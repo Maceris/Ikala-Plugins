@@ -1238,6 +1238,57 @@ public final class ConverterScripts {
     }
 
     /**
+     * Do what a tile's menu does, logging "Script: Action ..." with the result: "copyName path"
+     * (logs the clipboard after), "look path" (a look made from a texture), and "duplicate path" (a
+     * variant or copy), each logging the file made and its text.
+     *
+     * @param command The command and the file's path.
+     */
+    public static void action(String command) {
+        onWorkbench(
+                workbench -> {
+                    final String[] words = command.trim().split(SPACES);
+                    final Path file = Path.of(rest(words, 1));
+                    switch (words[0]) {
+                        case "copyName" ->
+                                log.info(
+                                        "Script: Action copied {}, clipboard {}",
+                                        workbench.copyName(file),
+                                        com.ikalagaming.graphics.gui.IkGui.getClipboardText());
+                        case "look", "duplicate" -> {
+                            final Path made =
+                                    "look".equals(words[0])
+                                            ? workbench.makeLook(file)
+                                            : workbench.duplicate(file);
+                            String text = null;
+                            try {
+                                text = made == null ? null : Files.readString(made);
+                            } catch (IOException e) {
+                                text = e.getMessage();
+                            }
+                            log.info(
+                                    "Script: Action {} made {}: {}",
+                                    words[0],
+                                    made == null ? null : made.getFileName(),
+                                    text == null ? null : text.replace('\n', ' ').trim());
+                        }
+                        default -> log.warn("Script: no action {}", words[0]);
+                    }
+                });
+    }
+
+    /**
+     * Do what a tile's menu does on a file in a folder, as {@link #action(String)} does.
+     *
+     * @param command The command.
+     * @param folder The folder.
+     * @param name The file's path in it.
+     */
+    public static void action(String command, String folder, String name) {
+        action(command + " " + Path.of(folder, name));
+    }
+
+    /**
      * Drive the rename dialog with a file in a folder, as {@link #rename(String)} does with the
      * command and the file's path.
      *

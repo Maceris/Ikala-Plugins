@@ -400,6 +400,7 @@ public class Workbench {
                 new RenameDialog(
                         assets::getSnapshot, file -> unsaved().contains(file), this::renamed);
         assetBrowser.setRename(renameDialog::start);
+        assetBrowser.setMoreActions(this::actions);
         assetSlots =
                 new AssetSlot(
                         assets::getSnapshot,
@@ -1063,6 +1064,128 @@ public class Workbench {
         return parent == null || parent.getFileName() == null
                 ? name.toString()
                 : parent.getFileName() + "/" + name;
+    }
+
+    /**
+     * The menu items a tile has beyond opening and renaming: copy its name, show it in the file
+     * manager, make a look from a texture, and duplicate it.
+     *
+     * @param file The tile's file.
+     * @return The items.
+     */
+    private List<com.ikalagaming.graphics.ui.MenuItem> actions(Path file) {
+        final List<com.ikalagaming.graphics.ui.MenuItem> items = new ArrayList<>();
+        final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
+        final com.ikalagaming.converter.index.AssetIndex.Entry entry = snapshot.entry(file);
+        if (entry == null) {
+            return items;
+        }
+        items.add(new com.ikalagaming.graphics.ui.MenuItem("Copy name", () -> copyName(file)));
+        items.add(
+                new com.ikalagaming.graphics.ui.MenuItem("Reveal in Explorer", () -> reveal(file)));
+        if (AssetActions.lookFor(snapshot, entry) != null) {
+            items.add(
+                    new com.ikalagaming.graphics.ui.MenuItem(
+                            "Create look from texture", () -> makeLook(file)));
+        }
+        final String kind = AssetActions.duplicateKind(entry);
+        if (kind != null) {
+            items.add(
+                    new com.ikalagaming.graphics.ui.MenuItem(
+                            "variant".equals(kind) ? "Duplicate as variant" : "Duplicate",
+                            () -> duplicate(file)));
+        }
+        return items;
+    }
+
+    /**
+     * Copy a file's name to the clipboard: its ID, or its path under its root.
+     *
+     * @param file The file.
+     * @return The name copied, or null if the file isn't indexed.
+     */
+    public @Nullable String copyName(@NonNull Path file) {
+        final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
+        final com.ikalagaming.converter.index.AssetIndex.Entry entry =
+                snapshot.entry(file.toAbsolutePath().normalize());
+        if (entry == null) {
+            return null;
+        }
+        final String name = AssetActions.nameOf(snapshot, entry);
+        IkGui.setClipboardText(name);
+        showStatus("Copied " + name);
+        return name;
+    }
+
+    /**
+     * Show a file selected in the system's file manager.
+     *
+     * @param file The file.
+     */
+    private void reveal(Path file) {
+        try {
+            AssetActions.reveal(file);
+        } catch (IOException e) {
+            showStatus("Can't show " + file.getFileName() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Make a block look naming a texture, and open it.
+     *
+     * @param file The texture.
+     * @return The look made, or null if none was.
+     */
+    public @Nullable Path makeLook(@NonNull Path file) {
+        final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
+        final com.ikalagaming.converter.index.AssetIndex.Entry entry =
+                snapshot.entry(file.toAbsolutePath().normalize());
+        return entry == null ? null : make(AssetActions.lookFor(snapshot, entry));
+    }
+
+    /**
+     * Make a variant or copy of a file beside it, and open it.
+     *
+     * @param file The file.
+     * @return The file made, or null if none was.
+     */
+    public @Nullable Path duplicate(@NonNull Path file) {
+        final com.ikalagaming.converter.index.AssetIndex.Entry entry =
+                assets.getSnapshot().entry(file.toAbsolutePath().normalize());
+        if (entry == null) {
+            return null;
+        }
+        try {
+            return make(AssetActions.duplicateOf(entry));
+        } catch (IOException e) {
+            showStatus("Can't read " + file.getFileName() + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Write a made file, scan it in, select and open it.
+     *
+     * @param made The file, or null for none.
+     * @return Where it was written, or null if it wasn't.
+     */
+    private @Nullable Path make(@Nullable AssetActions.Made made) {
+        if (made == null) {
+            return null;
+        }
+        try {
+            made.write();
+        } catch (IOException e) {
+            showStatus("Can't write " + made.file().getFileName() + ": " + e.getMessage());
+            return null;
+        }
+        assets.requestScan();
+        assetBrowser.select(made.file());
+        if (AssetKind.of(made.file()) != AssetKind.UNKNOWN) {
+            open(made.file());
+        }
+        showStatus("Made the " + made.what() + " " + made.file().getFileName());
+        return made.file();
     }
 
     /**

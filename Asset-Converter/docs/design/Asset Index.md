@@ -213,6 +213,17 @@ asks first, and the undo history is cleared after, as its steps name files by th
 forgets what Details read of the touched files, scans again, selects the file at its new path and reopens it if it
 was open.
 
+## The tile menu
+
+Beside Open, Show references and Rename, a tile's menu (`AssetActions`, with the workbench's `actions`) has Copy
+name (the file's ID, or its path under its root, to the clipboard), Reveal in Explorer (Explorer on Windows, Finder
+on macOS, the folder elsewhere), Create look from texture for a shipped texture with an ID (a block look at
+`looks/block/<the texture's path>` naming it, with the default cube model), and Duplicate. A graph's or instance's
+duplicate is a variant: a child instance beside it with a texture name of its own (`<texture>_variant`), so baking it
+doesn't overwrite its parent's; a game material's is a child naming it as its parent. Other files with values
+(material sources, blocks, looks, items and the rest) get a plain copy, `<name>_copy`. A made file takes the next free
+number when its name is taken, never replacing a file, and is selected and opened; F2 renames it.
+
 ## The References panel
 
 The References panel (`ReferenceViewer`) answers "what uses this" and "what does this use" for one file at a time,

@@ -54,6 +54,9 @@ public class Image extends Node<Image> {
     /** What clicking does, or null for nothing. */
     private Runnable onClick;
 
+    /** What double clicking does, or null for nothing. */
+    private Runnable onDoubleClick;
+
     /** Whether the mouse is over the image, reused each frame. */
     private final IkBoolean hovered = new IkBoolean(false);
 
@@ -144,6 +147,17 @@ public class Image extends Node<Image> {
         return self();
     }
 
+    /**
+     * Do something when the image is double clicked, after what a click does.
+     *
+     * @param action What to do, run on the render thread outside drawing, or null for nothing.
+     * @return This node.
+     */
+    public Image onDoubleClick(Runnable action) {
+        onDoubleClick = action;
+        return self();
+    }
+
     @Override
     public String styleType() {
         return "image";
@@ -169,6 +183,12 @@ public class Image extends Node<Image> {
         final boolean pressed = IkGuiInternal.buttonBehavior(bounds, id, hovered, held, 0);
         if (pressed && onClick != null) {
             frame.fire(onClick);
+        }
+        if (onDoubleClick != null
+                && hovered.get()
+                && IkGui.isMouseDoubleClicked(
+                        com.ikalagaming.graphics.gui.enums.MouseButton.LEFT)) {
+            frame.fire(onDoubleClick);
         }
         final TextureHandle shown = source == null ? texture : source.get();
         if (shown == null) {

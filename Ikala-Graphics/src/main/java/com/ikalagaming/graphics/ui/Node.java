@@ -433,6 +433,9 @@ public abstract class Node<S extends Node<S>> {
         return self();
     }
 
+    /** The point every node has for automation: its middle. */
+    public static final String CENTER_POINT = "center";
+
     /** Finds the node's named points, for automation, or null for none. */
     private Function<String, Vector2f> points;
 
@@ -451,14 +454,19 @@ public abstract class Node<S extends Node<S>> {
     }
 
     /**
-     * A point the node named, for automation.
+     * A point the node named, for automation. Every node has {@code center}, the middle of where it
+     * was last laid out, unless its own points name it otherwise.
      *
      * @param name The point's name, as the node understands it.
      * @return The point in IkGui screen pixels, or null if the node has no such point now.
      * @see #points(Function)
      */
     public Vector2f pointNamed(@NonNull String name) {
-        return points == null ? null : points.apply(name);
+        final Vector2f named = points == null ? null : points.apply(name);
+        if (named == null && CENTER_POINT.equals(name)) {
+            return new Vector2f(rect.getCenterX(), rect.getCenterY());
+        }
+        return named;
     }
 
     /**

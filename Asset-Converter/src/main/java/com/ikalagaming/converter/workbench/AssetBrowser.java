@@ -48,6 +48,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javax.annotation.Nullable;
 
 /**
@@ -99,6 +100,9 @@ public final class AssetBrowser implements AutoCloseable {
      * tile dropped on a folder. Null for none.
      */
     @Setter private @Nullable BiConsumer<Path, Path> rename;
+
+    /** More items for a tile's menu, after Rename, or null for none. */
+    @Setter private @Nullable Function<Path, List<MenuItem>> moreActions;
 
     /**
      * The files with edits not saved, marked on their tiles. -- SETTER -- Set where they come from.
@@ -547,7 +551,12 @@ public final class AssetBrowser implements AutoCloseable {
                                 .size(THUMBNAIL, THUMBNAIL)
                                 .pixelSharp(true)
                                 .onClick(() -> click(file))
+                                .onDoubleClick(() -> open.accept(file))
                         : new Label("asset-type" + index, entry.type()).classes("muted");
+        // The picture is the bigger target, so it takes the name's menu, tooltip and drag too
+        picture.tooltip(file + (entry.id() == null ? "" : "\n" + entry.id()))
+                .contextMenu(menu(file))
+                .dragSource(DRAG_TYPE, () -> file, name);
         return new Column("asset-tile" + index).align(Align.CENTER).add(picture, label);
     }
 
@@ -567,6 +576,10 @@ public final class AssetBrowser implements AutoCloseable {
         final BiConsumer<Path, Path> renaming = rename;
         if (renaming != null) {
             items.add(new MenuItem("Rename... (F2)", () -> renaming.accept(file, null)));
+        }
+        final Function<Path, List<MenuItem>> more = moreActions;
+        if (more != null) {
+            items.addAll(more.apply(file));
         }
         for (AssetCollections.Collection set : collections.all()) {
             if (set.isSearch()) {
