@@ -140,6 +140,32 @@ public final class PreviewShapes {
     }
 
     /**
+     * Make a scene of one mesh alone, where it was made, with a plain material, for placing in
+     * another scene.
+     *
+     * @param name What the mesh is called.
+     * @param data The mesh.
+     * @return The scene, named after the mesh.
+     */
+    public static ImportedScene modelScene(@NonNull String name, @NonNull MeshData data) {
+        final List<Mesh> meshes = List.of(new Mesh(name, data, 0));
+        final List<ImportedMaterial> materials =
+                List.of(
+                        new ImportedMaterial(
+                                name,
+                                new Vector4f(0.8f, 0.8f, 0.8f, 1),
+                                0.5f,
+                                0,
+                                new Vector3f(),
+                                Map.of()));
+        final Matrix4d identity = new Matrix4d();
+        final Node root = new Node(name, identity, null, identity, new int[0]);
+        root.addChild(new Node(name, identity, root, root.world(), new int[] {0}));
+        return new ImportedScene(
+                Path.of(name), meshes, materials, root, List.of(), 1, 1, List.of(), 0);
+    }
+
+    /**
      * Make a scene of one mesh, like a container's, standing on a floor at the origin, with a plain
      * material.
      *

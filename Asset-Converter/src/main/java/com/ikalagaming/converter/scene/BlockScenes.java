@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.graph.MeshData;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4d;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -153,6 +154,137 @@ public final class BlockScenes {
                 values,
                 List.copyOf(missing),
                 subject == null ? -1 : kinds.getOrDefault(ContextScene.SUBJECT, -1));
+    }
+
+    /**
+     * Stand a model in a built scene of blocks: its meshes and materials after the blocks', its
+     * nodes under the scene's root, centered across the origin and resting on y = 0, where a scene
+     * holding a model has the top of its floor.
+     *
+     * @param blocks The blocks, as built.
+     * @param model The model's scene.
+     * @return The scene with both, named after the blocks' scene.
+     */
+    public static Built withModel(@NonNull Built blocks, @NonNull ImportedScene model) {
+        final ImportedScene scene = blocks.scene();
+        final List<Mesh> meshes = new ArrayList<>(scene.meshes());
+        final List<ImportedMaterial> materials = new ArrayList<>(scene.materials());
+        final List<Material> values = new ArrayList<>(blocks.values());
+        final int meshOffset = meshes.size();
+        final int materialOffset = materials.size();
+        for (Mesh mesh : model.meshes()) {
+            meshes.add(new Mesh(mesh.name(), mesh.data(), mesh.material() + materialOffset));
+        }
+        materials.addAll(model.materials());
+        for (int i = 0; i < model.materials().size(); ++i) {
+            values.add(null);
+        }
+        final Matrix4d identity = new Matrix4d();
+        final Node root = new Node(scene.root().name(), identity, null, identity, new int[0]);
+        for (Node child : scene.root().children()) {
+            copy(child, root, 0);
+        }
+        // Where the model's meshes are, to stand it on the floor
+        final Vector3d min = new Vector3d(Double.MAX_VALUE);
+        final Vector3d max = new Vector3d(-Double.MAX_VALUE);
+        bounds(model.root(), model, min, max);
+        final Matrix4d place =
+                min.x > max.x
+                        ? new Matrix4d()
+                        : new Matrix4d()
+                                .translation(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2);
+        final Node standing = new Node(model.root().name(), place, root, root.world(), new int[0]);
+        root.addChild(standing);
+        for (Node child : model.root().children()) {
+            copy(child, standing, meshOffset);
+        }
+        final int[] own = model.root().meshes();
+        if (own.length > 0) {
+            standing.addChild(
+                    new Node(
+                            model.root().name(),
+                            model.root().local(),
+                            standing,
+                            standing.world(),
+                            offset(own, meshOffset)));
+        }
+        return new Built(
+                new ImportedScene(
+                        scene.file(),
+                        meshes,
+                        materials,
+                        root,
+                        model.lights(),
+                        scene.unitScale(),
+                        scene.upAxis(),
+                        model.warnings(),
+                        model.readMillis()),
+                values,
+                blocks.missing(),
+                blocks.subject());
+    }
+
+    /**
+     * Copy a node and everything below it under a new parent.
+     *
+     * @param node The node.
+     * @param parent The new parent.
+     * @param meshOffset How far its mesh indices move.
+     */
+    private static void copy(Node node, Node parent, int meshOffset) {
+        final Node made =
+                new Node(
+                        node.name(),
+                        node.local(),
+                        parent,
+                        parent.world(),
+                        offset(node.meshes(), meshOffset));
+        parent.addChild(made);
+        for (Node child : node.children()) {
+            copy(child, made, meshOffset);
+        }
+    }
+
+    /**
+     * Mesh indices moved along.
+     *
+     * @param meshes The indices.
+     * @param by How far.
+     * @return The moved indices.
+     */
+    private static int[] offset(int[] meshes, int by) {
+        final int[] out = meshes.clone();
+        for (int i = 0; i < out.length; ++i) {
+            out[i] += by;
+        }
+        return out;
+    }
+
+    /**
+     * Grow a box to hold a node's meshes and everything below it, in the scene's space.
+     *
+     * @param node The node.
+     * @param scene Its scene.
+     * @param min The box's low corner.
+     * @param max The box's high corner.
+     */
+    private static void bounds(Node node, ImportedScene scene, Vector3d min, Vector3d max) {
+        final Vector3d corner = new Vector3d();
+        for (int index : node.meshes()) {
+            final MeshData data = scene.meshes().get(index).data();
+            for (int i = 0; i < 8; ++i) {
+                corner.set(
+                        (i & 1) == 0 ? data.getAabbMin().x : data.getAabbMax().x,
+                        (i & 2) == 0 ? data.getAabbMin().y : data.getAabbMax().y,
+                        (i & 4) == 0 ? data.getAabbMin().z : data.getAabbMax().z);
+                node.world().transformPosition(corner);
+                min.min(corner);
+                max.max(corner);
+            }
+        }
+        for (Node child : node.children()) {
+            bounds(child, scene, min, max);
+        }
     }
 
     /**

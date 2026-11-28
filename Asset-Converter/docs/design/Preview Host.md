@@ -33,7 +33,12 @@ What it opens:
 - **Mesh containers** standing on a floor.
 - **Block looks** (`looks/block/*.kvt`), in the first context scene with a place for the block.
 - **Scenes from the list**: the shapes and shader ball to try materials on, the particle stage, and the context
-  scenes.
+  scenes. A context scene with `model: true`, like Placed model (a 3 m tile of grass), stands the model opened last
+  on its blocks (`BlockScenes.withModel`), centered across the origin and resting on y = 0.
+
+The view modes are the renderer's filter views (lit, base color, normals, roughness, metallic, far flat color,
+material, depth) and two map modes, Height and Mask, which put a texture graph's height or mask in place of its base
+color on the shape or model its maps are on and show it unlit.
 
 ## The graph panel
 

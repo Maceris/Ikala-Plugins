@@ -325,6 +325,9 @@ public class Workbench {
     /** The scene showing that model, to tell whether it still shows. */
     private @Nullable ScenePlacement graphModelPlacement;
 
+    /** The model opened last, which a context scene holding a model shows, or null. */
+    private @Nullable Path subjectModel;
+
     /** What to do once the scene being loaded is shown, like putting a graph's maps on it. */
     private @Nullable Runnable afterScene;
 
@@ -480,6 +483,12 @@ public class Workbench {
                                     @Nullable TextureHandle normal,
                                     @Nullable TextureHandle orm) {
                                 wearGraphModel(model, color, normal, orm);
+                            }
+
+                            @Override
+                            public void graphMaps(
+                                    @Nullable TextureHandle height, @Nullable TextureHandle mask) {
+                                sceneView.setGraphMaps(height, mask);
                             }
 
                             @Override
@@ -1509,6 +1518,7 @@ public class Workbench {
         refresh();
         if (kind == AssetKind.MODEL) {
             sceneShown = -1;
+            subjectModel = absolute;
             loader.execute(() -> loadScene(absolute, request));
         } else if (kind == AssetKind.CONTAINER) {
             loader.execute(() -> loadContainer(absolute, request));
@@ -1625,7 +1635,12 @@ public class Workbench {
                 openParticleStage(null);
             } else if (index - BUILT_IN_SCENES.size() < contexts().size()) {
                 sceneShown = index;
-                openContext(contexts().get(index - BUILT_IN_SCENES.size()));
+                final ContextScene context = contexts().get(index - BUILT_IN_SCENES.size());
+                if (context.holdsModel()) {
+                    openPlacedModel(context);
+                } else {
+                    openContext(context);
+                }
             }
         }
     }
@@ -1684,6 +1699,86 @@ public class Workbench {
                         post(() -> failed(request, message));
                     }
                 });
+    }
+
+    /**
+     * Show a context scene that holds a model: the model opened last standing on its blocks.
+     *
+     * @param context The scene.
+     */
+    private void openPlacedModel(ContextScene context) {
+        final Path model = subjectModel;
+        if (model == null) {
+            status.text("Open a model first, to place it in " + context.name());
+            return;
+        }
+        if (!GameContent.available()) {
+            status.text(
+                    context.name() + " needs " + GameContent.CORE_PLUGIN + ", which isn't loaded");
+            return;
+        }
+        final int request = requests.incrementAndGet();
+        status.text("Making " + context.name() + "...");
+        loader.execute(
+                () -> {
+                    try {
+                        final BlockScenes.Built built =
+                                BlockScenes.withModel(
+                                        BlockScenes.build(context, null), readModel(model));
+                        final ScenePlacement placement =
+                                ScenePlacement.prepare(graphics, built.scene());
+                        post(
+                                () -> {
+                                    sceneLoaded(request, placement);
+                                    if (request != requests.get()) {
+                                        return;
+                                    }
+                                    final List<Material> materials = placement.getMaterials();
+                                    for (int i = 0; i < built.values().size(); ++i) {
+                                        final Material values = built.values().get(i);
+                                        if (values != null && i < materials.size()) {
+                                            materials.get(i).setValues(values);
+                                        }
+                                    }
+                                    status.text(
+                                            "Showing "
+                                                    + model.getFileName()
+                                                    + " in "
+                                                    + context.name()
+                                                    + (built.missing().isEmpty()
+                                                            ? ""
+                                                            : "; not found, drawn gray: "
+                                                                    + String.join(
+                                                                            ", ",
+                                                                            built.missing())));
+                                });
+                    } catch (IOException | RuntimeException e) {
+                        log.warn("Could not make the scene {}", context.name(), e);
+                        final String message =
+                                "Can't make " + context.name() + ": " + e.getMessage();
+                        post(() -> failed(request, message));
+                    }
+                });
+    }
+
+    /**
+     * Read a model on its own: a shipped .ika's mesh, or a model source through the importer. On
+     * the loader thread.
+     *
+     * @param file The model.
+     * @return Its scene.
+     * @throws IOException If it can't be read.
+     */
+    private static ImportedScene readModel(Path file) throws IOException {
+        if (file.getFileName().toString().endsWith(".ika")) {
+            final MeshData mesh =
+                    MeshSection.decode(
+                            AssetFile.open(file)
+                                    .section(MeshSection.TAG)
+                                    .orElseThrow(() -> new IOException("it has no mesh")));
+            return PreviewShapes.modelScene(PreviewHost.stem(file.getFileName().toString()), mesh);
+        }
+        return SceneImporter.read(file, message -> {});
     }
 
     /**
@@ -1825,6 +1920,7 @@ public class Workbench {
             return;
         }
         final int request = requests.incrementAndGet();
+        subjectModel = file.toAbsolutePath().normalize();
         status.text("Reading the mesh in " + file.getFileName() + "...");
         loader.execute(() -> loadMesh(file, request));
     }

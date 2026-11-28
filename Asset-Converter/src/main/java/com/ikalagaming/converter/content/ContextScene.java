@@ -33,12 +33,29 @@ import java.util.stream.Stream;
  *     block: lotomation:stone
  * </pre>
  *
+ * <p>With {@code model: true}, the model opened last stands at the origin on the blocks, centered
+ * across and resting on y = 0, for judging a model where it is placed.
+ *
  * @param name What it is called.
  * @param order Where it is listed, lowest first.
  * @param cells The blocks, one per cell.
+ * @param holdsModel Whether the model opened last stands in it, at the origin on the blocks below
+ *     ({@code model: true}), as in a "Placed model" scene.
  */
 @Slf4j
-public record ContextScene(@NonNull String name, int order, @NonNull List<Cell> cells) {
+public record ContextScene(
+        @NonNull String name, int order, @NonNull List<Cell> cells, boolean holdsModel) {
+    /**
+     * A scene of blocks alone.
+     *
+     * @param name What it is called.
+     * @param order Where it is listed, lowest first.
+     * @param cells The blocks, one per cell.
+     */
+    public ContextScene(@NonNull String name, int order, @NonNull List<Cell> cells) {
+        this(name, order, cells, false);
+    }
+
     /** The end of a context scene file's name. */
     public static final String SUFFIX = ".context.yml";
 
@@ -129,7 +146,11 @@ public record ContextScene(@NonNull String name, int order, @NonNull List<Cell> 
                 throw new IllegalArgumentException("each of the blocks has at or fill");
             }
         }
-        return new ContextScene(String.valueOf(map.get("name")), order, List.copyOf(cells));
+        return new ContextScene(
+                String.valueOf(map.get("name")),
+                order,
+                List.copyOf(cells),
+                Boolean.TRUE.equals(map.get("model")));
     }
 
     /**

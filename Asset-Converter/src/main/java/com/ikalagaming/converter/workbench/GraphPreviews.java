@@ -129,6 +129,15 @@ public class GraphPreviews {
             wearMaps(color, normal, orm);
         }
 
+        /**
+         * Give the 3D view a graph's height and mask, for its Height and Mask modes, after its maps
+         * were put on.
+         *
+         * @param height The height map, or null.
+         * @param mask The mask, or null.
+         */
+        default void graphMaps(@Nullable TextureHandle height, @Nullable TextureHandle mask) {}
+
         /** Bring the graph panel to the front, as when the graph panel opens another file. */
         default void showGraph() {}
     }
@@ -188,8 +197,8 @@ public class GraphPreviews {
     /** The model the maps were last put on, or null for the preview shape. */
     private @Nullable Path wornOn;
 
-    /** The maps on the shape: base color, normal, occlusion-roughness-metallic. */
-    private final TextureHandle[] shapeMaps = new TextureHandle[3];
+    /** The maps on the shape: base color, normal, occlusion-roughness-metallic, height, mask. */
+    private final TextureHandle[] shapeMaps = new TextureHandle[5];
 
     /** The maps last made for the shown Output, or null. */
     private @Nullable Baker.Maps maps;
@@ -602,6 +611,9 @@ public class GraphPreviews {
         shapeMaps[0] = upload(shapeMaps[0], made.color(), left, width, true);
         shapeMaps[1] = upload(shapeMaps[1], made.normal(), left, width, false);
         shapeMaps[2] = upload(shapeMaps[2], made.orm(), left, width, false);
+        // Shown as they look as images, by the 3D view's Height and Mask modes
+        shapeMaps[3] = upload(shapeMaps[3], made.height(), left, width, true);
+        shapeMaps[4] = upload(shapeMaps[4], made.mask(), left, width, true);
         if (!java.util.Arrays.equals(before, shapeMaps)
                 || !worn
                 || !Objects.equals(model, wornOn)) {
@@ -611,6 +623,7 @@ public class GraphPreviews {
             } else {
                 host.wearMaps(shapeMaps[0], shapeMaps[1], shapeMaps[2]);
             }
+            host.graphMaps(shapeMaps[3], shapeMaps[4]);
             worn = true;
             wornOn = whole ? model : null;
         }

@@ -227,11 +227,32 @@ public class SceneView implements Viewer {
                     FilterView.MATERIAL,
                     FilterView.DEPTH);
 
-    /** The view modes' names, for the toolbar's list. */
+    /**
+     * Modes after the filter views that show one of a texture graph's maps in place of its base
+     * color: its height, then its mask.
+     */
+    static final List<String> MAP_MODES = List.of("Height", "Mask");
+
+    /** The view modes' names, for the toolbar's list: the filter views, then the map modes. */
     private static final String[] VIEW_MODE_NAMES =
-            VIEW_MODES.stream()
-                    .map(mode -> mode == FilterView.DEFAULT ? "Lit" : mode.getDisplayName())
+            java.util.stream.Stream.concat(
+                            VIEW_MODES.stream()
+                                    .map(
+                                            mode ->
+                                                    mode == FilterView.DEFAULT
+                                                            ? "Lit"
+                                                            : mode.getDisplayName()),
+                            MAP_MODES.stream())
                     .toArray(String[]::new);
+
+    /** A texture graph's base color on the scene, kept while a map mode shows another map. */
+    private @Nullable TextureHandle graphColor;
+
+    /** A texture graph's height map, for the Height mode, or null. */
+    private @Nullable TextureHandle graphHeight;
+
+    /** A texture graph's mask, for the Mask mode, or null. */
+    private @Nullable TextureHandle graphMask;
 
     /** Whether the view is supersampled, kept across previews. */
     private boolean supersample;
@@ -418,6 +439,7 @@ public class SceneView implements Viewer {
         final Material material = reuse ? graphMaterial : new Material();
         material.getBaseColor().set(1, 1, 1, 1);
         material.setTexture(color);
+        graphColor = color;
         material.setNormalMap(normal);
         material.setOcclusionRoughnessMetal(orm);
         material.setPackedOcclusion(orm != null);
@@ -427,6 +449,10 @@ public class SceneView implements Viewer {
             shown.addMaterial("Texture graph", material);
             graphMaterial = material;
             graphMaterialPlacement = shown;
+        }
+        // A map mode keeps showing its map in place of the new color
+        if (viewMode.get() >= VIEW_MODES.size()) {
+            applyViewMode();
         }
         for (Node node : shown.getImported().root().children()) {
             if (node.meshes().length > 0) {
@@ -566,6 +592,62 @@ public class SceneView implements Viewer {
     }
 
     /**
+     * Show the chosen view mode: a filter view, or a map mode, which puts a texture graph's map in
+     * place of its base color and shows the base color unlit.
+     */
+    private void applyViewMode() {
+        final PreviewView shown = preview;
+        if (shown == null) {
+            return;
+        }
+        final int mode = viewMode.get();
+        final Material material = graphMaterial;
+        if (mode < VIEW_MODES.size()) {
+            shown.setFilterView(VIEW_MODES.get(mode));
+            if (material != null && material.getTexture() != graphColor) {
+                material.setTexture(graphColor);
+                com.ikalagaming.graphics.GraphicsManager.getScene()
+                        .getMaterialCache()
+                        .setDirty(true);
+            }
+            return;
+        }
+        shown.setFilterView(FilterView.BASE_COLOR);
+        if (material != null) {
+            material.setTexture(mode == VIEW_MODES.size() ? graphHeight : graphMask);
+            com.ikalagaming.graphics.GraphicsManager.getScene().getMaterialCache().setDirty(true);
+        }
+        shown.requestFrames();
+    }
+
+    /**
+     * Give the map modes a texture graph's height and mask, shown on the scene the graph's maps
+     * were put on.
+     *
+     * @param height The height map, or null.
+     * @param mask The mask, or null.
+     */
+    public void setGraphMaps(@Nullable TextureHandle height, @Nullable TextureHandle mask) {
+        graphHeight = height;
+        graphMask = mask;
+        if (viewMode.get() >= VIEW_MODES.size()) {
+            applyViewMode();
+        }
+    }
+
+    /**
+     * Whether a map mode is shown and has a map to show.
+     *
+     * @return False in a filter view, or for a map the graph doesn't make.
+     */
+    public boolean showsMap() {
+        final int mode = viewMode.get();
+        return mode >= VIEW_MODES.size()
+                && graphMaterial != null
+                && (mode == VIEW_MODES.size() ? graphHeight : graphMask) != null;
+    }
+
+    /**
      * Show the lit scene or what its pixels are lit with, by name, as the toolbar's list does.
      *
      * @param name The mode's name, like "Lit" or "Roughness", ignoring case.
@@ -575,7 +657,7 @@ public class SceneView implements Viewer {
         for (int i = 0; i < VIEW_MODE_NAMES.length; ++i) {
             if (VIEW_MODE_NAMES[i].equalsIgnoreCase(name) && preview != null) {
                 viewMode.set(i);
-                preview.setFilterView(VIEW_MODES.get(i));
+                applyViewMode();
                 return true;
             }
         }
@@ -665,12 +747,13 @@ public class SceneView implements Viewer {
         IkGui.sameLine();
         IkGui.setNextItemWidth(VIEW_MODE_WIDTH);
         if (IkGui.combo("##view-mode", viewMode, VIEW_MODE_NAMES)) {
-            preview.setFilterView(VIEW_MODES.get(viewMode.get()));
+            applyViewMode();
         }
         IkGui.setItemTooltip(
                 "The lit scene, or what each pixel is lit with: its base color, normal,"
                         + " roughness and metalness, the flat color far levels of detail draw,"
-                        + " which material it is, or how far away");
+                        + " which material it is, or how far away; or a texture graph's height"
+                        + " or mask on its model");
         IkGui.sameLine();
         if (IkGui.checkbox("Supersample", preview.isSupersampled())) {
             setSupersampled(!preview.isSupersampled());
