@@ -248,6 +248,9 @@ public class Workbench {
      */
     @Getter private final ValidationLog validationLog;
 
+    /** The dialog a rename or move asks in. */
+    @Getter private final RenameDialog renameDialog;
+
     /** The panel the Details panel's state draws in. */
     private Panel detailsPanelNode;
 
@@ -393,6 +396,10 @@ public class Workbench {
                         editHistory);
         assetBrowser.setUnsaved(() -> java.util.Set.copyOf(unsaved()));
         validationLog = new ValidationLog(assets::getSnapshot, detailsPanel, this::pick);
+        renameDialog =
+                new RenameDialog(
+                        assets::getSnapshot, file -> unsaved().contains(file), this::renamed);
+        assetBrowser.setRename(renameDialog::start);
         assetSlots =
                 new AssetSlot(
                         assets::getSnapshot,
@@ -867,6 +874,7 @@ public class Workbench {
         }
         // Checked whether or not the log's panel is in front, so it is ready when shown
         validationLog.update();
+        renameDialog.draw(frame);
         final com.ikalagaming.graphics.gui.data.IkIO io = IkGui.getIO();
         if (io.keyCtrl && !io.wantTextInput) {
             if (IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.Z, false)) {
@@ -1055,6 +1063,36 @@ public class Workbench {
         return parent == null || parent.getFileName() == null
                 ? name.toString()
                 : parent.getFileName() + "/" + name;
+    }
+
+    /**
+     * After a rename: forget what was read of the files it moved and rewrote, drop the undo history
+     * (its steps name files by their old paths), scan again, and follow the file in the Assets
+     * panel and wherever it was open.
+     *
+     * @param plan The rename done.
+     */
+    private void renamed(Renames.Plan plan) {
+        final List<Path> touched = new ArrayList<>();
+        plan.moves().forEach(move -> touched.add(move.from()));
+        plan.changes().forEach(change -> touched.add(change.file()));
+        detailsPanel.forget(touched);
+        editHistory.forget(step -> true);
+        assets.requestScan();
+        final Path now = plan.after(plan.file());
+        assetBrowser.select(now);
+        final Path shown = openFile;
+        if (shown != null && touched.contains(shown)) {
+            open(plan.after(shown));
+        }
+        showStatus(
+                "Renamed "
+                        + plan.file().getFileName()
+                        + " to "
+                        + now.getFileName()
+                        + (plan.changes().isEmpty()
+                                ? ""
+                                : ", rewrote " + plan.changes().size() + " files"));
     }
 
     /**

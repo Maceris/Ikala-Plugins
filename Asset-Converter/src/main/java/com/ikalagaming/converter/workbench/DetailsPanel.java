@@ -1290,6 +1290,18 @@ public final class DetailsPanel {
     }
 
     /**
+     * Forget what was read of some files, as after they were renamed or rewritten on disk; they are
+     * read again when next shown. Edits not saved to them are dropped.
+     *
+     * @param changed The files.
+     */
+    public void forget(@NonNull java.util.Collection<Path> changed) {
+        for (Path file : changed) {
+            files.remove(file.toAbsolutePath().normalize());
+        }
+    }
+
+    /**
      * Set a field on the files shown, as editing its control does, for scripts.
      *
      * @param name The field.

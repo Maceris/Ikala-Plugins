@@ -93,6 +93,20 @@ class AssetIndexTest {
                                                         .resolve("textures/block/stone.ika")
                                                         .equals(l.file())),
                 snapshot.uses(graph).toString());
+
+        // What schemas declare: a block's tags, and world generation files naming each other
+        final AssetIndex.Entry solid = snapshot.entry(LOTOMATION.resolve("tags/solid.kvt"));
+        assertNotNull(solid);
+        assertTrue(
+                snapshot.usedBy(solid.file()).stream()
+                        .anyMatch(l -> l.label().startsWith("tags[") && l.file() != null),
+                snapshot.usedBy(solid.file()).toString());
+        final long worldgen =
+                snapshot.entries().stream()
+                        .filter(e -> e.file().toString().contains("worldgen"))
+                        .filter(e -> !snapshot.usedBy(e.file()).isEmpty())
+                        .count();
+        assertTrue(worldgen >= 10, worldgen + " world generation files are used by others");
     }
 
     @Test

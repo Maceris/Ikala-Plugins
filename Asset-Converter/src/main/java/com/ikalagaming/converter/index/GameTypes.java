@@ -1,8 +1,14 @@
 package com.ikalagaming.converter.index;
 
 import com.ikalagaming.converter.content.BlockContent;
+import com.ikalagaming.converter.content.GameValues;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.factory.registry.ContentSchemas;
+import com.ikalagaming.factory.world.gen.data.Kind;
+import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
+import com.ikalagaming.factory.world.gen.data.WorldgenFields;
+import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
 
@@ -34,6 +40,24 @@ public final class GameTypes {
     /** The game material type's name. */
     public static final String GAME_MATERIAL = "game material";
 
+    /** The item type's name. */
+    public static final String ITEM = "item";
+
+    /** The tag type's name. */
+    public static final String TAG = "tag";
+
+    /** The blocks folder. */
+    private static final String BLOCKS_FOLDER = "blocks";
+
+    /** The game materials folder. */
+    private static final String MATERIALS_FOLDER = "materials";
+
+    /** The items folder. */
+    private static final String ITEMS_FOLDER = "items";
+
+    /** The tags folder. */
+    private static final String TAGS_FOLDER = "tags";
+
     /** A content file's extension. */
     private static final String KVT = ".kvt";
 
@@ -46,103 +70,65 @@ public final class GameTypes {
      * @return The types.
      */
     public static List<AssetType> all() {
-        return List.of(
-                // Before block looks, which would take its folder, as the first type to match wins
-                new Kvt(WATER_LOOK, "looks/water") {
-                    @Override
-                    List<AssetIndex.Ref> references(Node root, String namespace) {
-                        return List.of();
-                    }
-                },
+        final List<AssetType> types = new ArrayList<>();
+        // Before block looks, which would take its folder, as the first type to match wins
+        types.add(new Kvt(WATER_LOOK, ContentSchemas.WATER_LOOKS_FOLDER));
+        types.add(
+                // Look IDs are under looks, like lotomation:block/stone
                 new Kvt(LOOK, "looks") {
                     @Override
-                    List<AssetIndex.Ref> references(Node root, String namespace) {
-                        final List<AssetIndex.Ref> refs = new ArrayList<>();
+                    List<AssetIndex.Ref> adjust(
+                            List<AssetIndex.Ref> refs, Path file, @Nullable String id)
+                            throws IOException {
                         // As the game reads it: no model is the default; a fluid's shape is
                         // made in code, so it names none
-                        final String model = text(root, "model");
-                        if (!BlockContent.FLUID.equals(model)) {
-                            refs.add(
+                        final String model = text(read(file), "model");
+                        final List<AssetIndex.Ref> out = new ArrayList<>();
+                        if (model == null) {
+                            out.add(
                                     AssetIndex.Ref.id(
+                                            "model",
                                             EditorTypes.MODEL,
-                                            EditorTypes.MODEL,
-                                            model == null ? BlockContent.DEFAULT_MODEL : model));
+                                            BlockContent.DEFAULT_MODEL));
                         }
-                        final String texture = text(root, "texture");
-                        if (texture != null) {
-                            refs.add(
-                                    AssetIndex.Ref.id(
-                                            EditorTypes.TEXTURE,
-                                            EditorTypes.TEXTURE,
-                                            stripMap(texture)));
+                        for (AssetIndex.Ref ref : refs) {
+                            if (!("model".equals(ref.label())
+                                    && BlockContent.FLUID.equals(model))) {
+                                out.add(ref);
+                            }
                         }
-                        final String material = text(root, "material");
-                        if (material != null) {
-                            refs.add(
-                                    AssetIndex.Ref.id(
-                                            "material", EditorTypes.RENDER_MATERIAL, material));
-                        }
-                        return refs;
+                        return out;
                     }
-                },
-                new Kvt(BLOCK, "blocks") {
+                });
+        types.add(
+                new Kvt(BLOCK, BLOCKS_FOLDER) {
                     @Override
-                    List<AssetIndex.Ref> references(Node root, String namespace) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public List<AssetIndex.Ref> references(
-                            @NonNull Path file,
-                            AssetIndex.@NonNull Root root,
-                            @NonNull String relative)
-                            throws IOException {
-                        final List<AssetIndex.Ref> refs =
-                                new ArrayList<>(super.references(file, root, relative));
-                        final String id = AssetIndex.idOf(root, relative, this);
-                        final Node node = read(file);
-                        final String material = text(node, "material");
-                        if (material != null && id != null) {
-                            refs.add(
-                                    AssetIndex.Ref.id(
-                                            "material", GAME_MATERIAL, qualify(material, id)));
+                    List<AssetIndex.Ref> adjust(
+                            List<AssetIndex.Ref> refs, Path file, @Nullable String id) {
+                        if (id == null) {
+                            return refs;
                         }
-                        if (id != null) {
-                            // Its look has its ID, under looks/block
-                            final int colon = id.indexOf(':');
-                            refs.add(
-                                    AssetIndex.Ref.id(
-                                                    LOOK,
-                                                    LOOK,
-                                                    id.substring(0, colon)
-                                                            + ":block/"
-                                                            + id.substring(colon + 1))
-                                            .optional(true));
-                        }
-                        return refs;
+                        // Its look has its ID, under looks/block
+                        final List<AssetIndex.Ref> out = new ArrayList<>(refs);
+                        final int colon = id.indexOf(':');
+                        out.add(
+                                AssetIndex.Ref.id(
+                                                LOOK,
+                                                LOOK,
+                                                id.substring(0, colon)
+                                                        + ":block/"
+                                                        + id.substring(colon + 1))
+                                        .optional(true));
+                        return out;
                     }
-                },
-                new Kvt(GAME_MATERIAL, "materials") {
-                    @Override
-                    List<AssetIndex.Ref> references(Node root, String namespace) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public List<AssetIndex.Ref> references(
-                            @NonNull Path file,
-                            AssetIndex.@NonNull Root root,
-                            @NonNull String relative)
-                            throws IOException {
-                        final String id = AssetIndex.idOf(root, relative, this);
-                        final String parent = text(read(file), "parent");
-                        return parent == null || id == null
-                                ? List.of()
-                                : List.of(
-                                        AssetIndex.Ref.id(
-                                                "parent", GAME_MATERIAL, qualify(parent, id)));
-                    }
-                },
+                });
+        types.add(new Kvt(GAME_MATERIAL, MATERIALS_FOLDER));
+        types.add(new Kvt(ITEM, ITEMS_FOLDER));
+        types.add(new Kvt(TAG, TAGS_FOLDER));
+        for (Kind kind : Kind.values()) {
+            types.add(new Kvt(worldgenType(kind), WorldgenFields.folder(kind)));
+        }
+        types.add(
                 new AssetType() {
                     @Override
                     public String name() {
@@ -155,6 +141,43 @@ public final class GameTypes {
                         return root.content() && relative.endsWith(KVT);
                     }
                 });
+        return List.copyOf(types);
+    }
+
+    /**
+     * A world generation kind's type name, like {@code terrain style}.
+     *
+     * @param kind The kind.
+     * @return Its name.
+     */
+    public static String worldgenType(@NonNull Kind kind) {
+        return kind.getFolder().replace('_', ' ');
+    }
+
+    /**
+     * The type whose files a schema's reference to a kind's folder names.
+     *
+     * @param folder The folder, like {@code materials}.
+     * @return The type's name, or null if no type has that folder.
+     */
+    static @Nullable String typeOfFolder(String folder) {
+        return switch (folder) {
+            case "models" -> EditorTypes.MODEL;
+            case "textures" -> EditorTypes.TEXTURE;
+            case "render_materials" -> EditorTypes.RENDER_MATERIAL;
+            case BLOCKS_FOLDER -> BLOCK;
+            case MATERIALS_FOLDER -> GAME_MATERIAL;
+            case ITEMS_FOLDER -> ITEM;
+            case TAGS_FOLDER -> TAG;
+            default -> {
+                for (Kind kind : Kind.values()) {
+                    if (WorldgenFields.folder(kind).equals(folder)) {
+                        yield worldgenType(kind);
+                    }
+                }
+                yield null;
+            }
+        };
     }
 
     /**
@@ -203,8 +226,11 @@ public final class GameTypes {
         return value instanceof String text ? text : null;
     }
 
-    /** A content file type with IDs under a folder. */
-    private abstract static class Kvt implements AssetType {
+    /**
+     * A content file type with IDs under a folder, whose references are the reference fields its
+     * schema declares, labeled by their paths.
+     */
+    private static class Kvt implements AssetType {
         /** The type's name. */
         private final String name;
 
@@ -246,16 +272,38 @@ public final class GameTypes {
         public List<AssetIndex.Ref> references(
                 @NonNull Path file, AssetIndex.@NonNull Root root, @NonNull String relative)
                 throws IOException {
-            return references(read(file), root.namespace());
+            final String id = AssetIndex.idOf(root, relative, this);
+            final GameValues values = GameValues.of(root, file).orElse(null);
+            final List<AssetIndex.Ref> refs = new ArrayList<>();
+            if (values != null) {
+                for (Schema.Reference ref : values.references(file)) {
+                    final String type = typeOfFolder(ref.refersTo());
+                    // A # name is a group the files themselves join, like a biome tag
+                    if (type == null || ref.id().startsWith(WorldgenCompiler.TAG_PREFIX)) {
+                        continue;
+                    }
+                    String named = id == null ? ref.id() : qualify(ref.id(), id);
+                    if (EditorTypes.TEXTURE.equals(type)) {
+                        named = stripMap(named);
+                    }
+                    refs.add(AssetIndex.Ref.id(ref.path(), type, named));
+                }
+            }
+            return adjust(refs, file, id);
         }
 
         /**
-         * What a file's tree references.
+         * Change what the schema finds, for references the game makes up.
          *
-         * @param root The tree.
-         * @param namespace The file's folder's namespace.
+         * @param refs What the schema's fields name.
+         * @param file The file.
+         * @param id Its ID, or null.
          * @return The references.
+         * @throws IOException If the file can't be read.
          */
-        abstract List<AssetIndex.Ref> references(Node root, String namespace);
+        List<AssetIndex.Ref> adjust(List<AssetIndex.Ref> refs, Path file, @Nullable String id)
+                throws IOException {
+            return refs;
+        }
     }
 }

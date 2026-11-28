@@ -23,10 +23,15 @@ An `AssetType` matches files, says where IDs of it live (`kind()` and `extension
 `EditorTypes` are the editor's own: textures, models and render materials, the sources that make them
 (`.material.yml`, model files), texture graphs and instances, shared parameter files and images. `GameTypes` read the
 game's content through Factory-Core, and are registered only while it is loaded: water looks (`looks/water`, a
-biome's water optics, naming nothing), block looks (their model as the game reads it, `cube_all` when none is named
-and none for a fluid, whose shape is made in code; their texture and render material), blocks (their game material,
-and the look of the same ID), game materials (their parent) and every other content file. The first type matching
-a file wins, so water looks come before block looks; files none matches are of type `file`.
+biome's water optics), block looks, blocks, game materials, items, tags, a type for each world generation kind
+(`density`, `terrain style` and so on) and every other content file. A content file's references are the reference
+fields its schema declares (`Schema.references` in Ikala-Core: a `reference` field, or a text list that refers to a
+kind, nested ones too), labeled by their schema path like `tags[0]` or `density.args[1].id`, so the References
+panel, the validation log and renames all see the same names. The schema's kind folder picks the type an ID
+resolves to; a `#` name, a group like a biome tag that files join, names no file. A few the game makes up are added
+by hand: a look's model as the game reads it (`cube_all` when none is named, none for a fluid, whose shape is made in
+code), and a block's look of the same ID. The first type matching a file wins, so water looks come before block
+looks; files none matches are of type `file`.
 
 A reference is by ID, resolved through the content roots as `ContentFolders.find` does (last root first, its own
 files or its `overrides/<ns>/`); by path, as a graph names its subgraphs, shared files and images; or a file a source
@@ -185,6 +190,28 @@ so an edit that breaks a value shows at once. Filters for errors and warnings an
 the list. Clicking an entry opens the file where it opens, selects it in the Assets panel, and
 outlines the field at fault in the Details panel, scrolling to it; fields the schema doesn't know
 have no row, so only the entry names them.
+
+## Renames
+
+Rename... on a tile's menu, F2 in the Assets panel, or a tile dropped on a folder in its tree opens the rename
+dialog (`RenameDialog`): the file's new path under its root, and below it what will happen. `Renames.plan` works it
+out without touching anything: the files moved (a block takes its look of the same ID along; a texture image takes
+its `.normal`, `.orm` and other map images), every file that names one of them rewritten, and a moved graph's or
+instance's own relative paths (its data and maps folders, subgraphs, images, shared parameters, parent) rebased from
+its new folder. References come from the index, so only indexed folders are rewritten: there are no redirects, and
+an ID's change warns that code and plugins that aren't indexed may name it. A rename can't leave its root or change
+the file's type (a block stays under `blocks/`, a graph keeps `.texgraph.yml`), can't take a path that exists, and
+waits while any file it touches has edits not saved.
+
+Content files are rewritten in place through `KvtText`, at the reference's path; an ID keeps the form it was written
+in, a short name staying short while the namespace doesn't change, and a suffix like `#normal` staying. Graphs,
+instances and shared parameter files are rewritten a scalar at a time, keeping their layout and quotes. A reference
+the game makes up (a block's look, a look's default model) has nothing written to rewrite, so the dialog warns that
+the file will lose it instead. `Renames.apply` checks each file is as planned, writes the rewrites, then moves the
+files, putting back what it did if a step fails. A rename isn't on the undo stack (the user chose this): the dialog
+asks first, and the undo history is cleared after, as its steps name files by their old paths. The workbench then
+forgets what Details read of the touched files, scans again, selects the file at its new path and reopens it if it
+was open.
 
 ## The References panel
 

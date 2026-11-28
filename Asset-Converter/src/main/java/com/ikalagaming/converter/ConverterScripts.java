@@ -13,6 +13,8 @@ import com.ikalagaming.converter.workbench.GraphTool;
 import com.ikalagaming.converter.workbench.LookEditor;
 import com.ikalagaming.converter.workbench.PreviewHost;
 import com.ikalagaming.converter.workbench.ReferenceViewer;
+import com.ikalagaming.converter.workbench.RenameDialog;
+import com.ikalagaming.converter.workbench.Renames;
 import com.ikalagaming.converter.workbench.SceneView;
 import com.ikalagaming.converter.workbench.Swatch;
 import com.ikalagaming.converter.workbench.TextureViewer;
@@ -1175,6 +1177,76 @@ public final class ConverterScripts {
                         default -> log.warn("Script: no validation command {}", words[0]);
                     }
                 });
+    }
+
+    /**
+     * Drive the rename dialog, logging "Script: Rename ..." with what it shows: "start path" (ask
+     * to rename that file, as F2 does), "name path" (type its new path, relative to its root), "log
+     * label" (whether it can be done, then each refusal, warning, move and rewrite, up to 20 of
+     * each), "confirm" (rename, as the button does) and "cancel".
+     *
+     * @param command The command and its words, separated by spaces.
+     */
+    public static void rename(String command) {
+        onWorkbench(
+                workbench -> {
+                    final RenameDialog dialog = workbench.getRenameDialog();
+                    final String[] words = command.trim().split(SPACES);
+                    switch (words[0]) {
+                        case "start" -> dialog.start(Path.of(rest(words, 1)));
+                        case "name" -> dialog.setName(rest(words, 1));
+                        case "log" -> {
+                            final Renames.Plan plan = dialog.currentPlan();
+                            if (plan == null) {
+                                log.info("Script: Rename {}: closed", rest(words, 1));
+                                return;
+                            }
+                            log.info(
+                                    "Script: Rename {}: can {}, {} moves, {} rewrites",
+                                    rest(words, 1),
+                                    plan.canApply(),
+                                    plan.moves().size(),
+                                    plan.changes().size());
+                            plan.refusals().stream()
+                                    .limit(20)
+                                    .forEach(r -> log.info("Script: Rename   refused: {}", r));
+                            plan.warnings().stream()
+                                    .limit(20)
+                                    .forEach(w -> log.info("Script: Rename   warning: {}", w));
+                            plan.moves().stream()
+                                    .limit(20)
+                                    .forEach(
+                                            m ->
+                                                    log.info(
+                                                            "Script: Rename   move {} to {}",
+                                                            m.from().getFileName(),
+                                                            m.to().getFileName()));
+                            plan.changes().stream()
+                                    .limit(20)
+                                    .forEach(
+                                            c ->
+                                                    log.info(
+                                                            "Script: Rename   rewrite {}: {}",
+                                                            c.file().getFileName(),
+                                                            String.join("; ", c.what())));
+                        }
+                        case "confirm" -> log.info("Script: Rename confirmed {}", dialog.confirm());
+                        case "cancel" -> dialog.cancel();
+                        default -> log.warn("Script: no rename command {}", words[0]);
+                    }
+                });
+    }
+
+    /**
+     * Drive the rename dialog with a file in a folder, as {@link #rename(String)} does with the
+     * command and the file's path.
+     *
+     * @param command The command.
+     * @param folder The folder.
+     * @param name The file's path in it.
+     */
+    public static void rename(String command, String folder, String name) {
+        rename(command + " " + Path.of(folder, name));
     }
 
     /**

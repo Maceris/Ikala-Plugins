@@ -50,7 +50,7 @@ public final class AssetIndex {
      * The cache file's format, raised when the types read files differently, so every file is read
      * again.
      */
-    private static final int FORMAT = 2;
+    private static final int FORMAT = 3;
 
     /** Folders never indexed. */
     private static final Set<String> SKIPPED = Set.of(".git", ".gradle", "build", "out");
@@ -279,6 +279,46 @@ public final class AssetIndex {
                 uses.put(entry.file(), List.copyOf(links));
             }
             usedBy.replaceAll((file, list) -> List.copyOf(list));
+        }
+
+        /**
+         * What a file at a path would be indexed as, whether or not one is there: under which root,
+         * of which type, with which ID.
+         *
+         * @param file The path.
+         * @return The entry it would have, with no references, or null if it is under no root.
+         */
+        public @Nullable Entry classify(@NonNull Path file) {
+            final Path absolute = file.toAbsolutePath().normalize();
+            // The deepest root holding it, as a scan would find it
+            int found = -1;
+            for (int i = 0; i < roots.size(); ++i) {
+                if (absolute.startsWith(roots.get(i).folder())
+                        && (found < 0
+                                || roots.get(i).folder().startsWith(roots.get(found).folder()))) {
+                    found = i;
+                }
+            }
+            if (found < 0) {
+                return null;
+            }
+            final Root root = roots.get(found);
+            final String relative =
+                    root.folder().relativize(absolute).toString().replace('\\', '/');
+            for (AssetType type : typesByName.values()) {
+                if (type.matches(root, relative)) {
+                    return new Entry(
+                            absolute,
+                            found,
+                            type.name(),
+                            idOf(root, relative, type),
+                            0,
+                            0,
+                            List.of(),
+                            null);
+                }
+            }
+            return new Entry(absolute, found, FILE, null, 0, 0, List.of(), null);
         }
 
         /**

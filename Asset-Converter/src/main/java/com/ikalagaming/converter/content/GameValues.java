@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,11 +76,21 @@ public final class GameValues implements AssetValues {
      */
     public static Optional<AssetValues> of(
             AssetIndex.@NonNull Entry entry, AssetIndex.@NonNull Snapshot snapshot) {
-        final AssetIndex.Root root = snapshot.roots().get(entry.root());
-        if (!root.content() || !entry.file().toString().endsWith(".kvt")) {
+        return of(snapshot.roots().get(entry.root()), entry.file()).map(AssetValues.class::cast);
+    }
+
+    /**
+     * The values of a content file, if its kind has a schema.
+     *
+     * @param root The file's root.
+     * @param file The file, absolute.
+     * @return The values, or empty if the file isn't in a kind with one.
+     */
+    public static Optional<GameValues> of(AssetIndex.@NonNull Root root, @NonNull Path file) {
+        if (!root.content() || !file.toString().endsWith(".kvt")) {
             return Optional.empty();
         }
-        String relative = root.folder().relativize(entry.file()).toString().replace('\\', '/');
+        String relative = root.folder().relativize(file).toString().replace('\\', '/');
         if (relative.startsWith("overrides/")) {
             // overrides/<namespace>/<kind>/...
             final int slash = relative.indexOf('/', "overrides/".length());
@@ -116,6 +127,25 @@ public final class GameValues implements AssetValues {
         return schema;
     }
 
+    /**
+     * Where a schema path is in the file's text, as {@link com.ikalagaming.factory.kvt.KvtText}
+     * finds values: a world generation file's paths drop its root field's name, since the file is
+     * that field's value.
+     *
+     * @param path The schema's path, like {@code density.args[1].id}.
+     * @return The path in the text, like {@code args[1].id}.
+     */
+    public String textPath(@NonNull String path) {
+        if (root == null) {
+            return path;
+        }
+        final String name = root.name();
+        if (path.equals(name)) {
+            return "";
+        }
+        return path.startsWith(name + ".") ? path.substring(name.length() + 1) : path;
+    }
+
     @Override
     public Schema.Values read(@NonNull Path file) throws IOException {
         return read(Files.readString(file, StandardCharsets.UTF_8), file);
@@ -130,12 +160,57 @@ public final class GameValues implements AssetValues {
      * @throws IOException If it isn't KVT.
      */
     private Schema.Values read(String text, Path file) throws IOException {
-        final Node tree =
-                TreeStringSerialization.fromString(text)
-                        .orElseThrow(() -> new IOException(file.getFileName() + " isn't KVT"));
-        return root == null
-                ? KvtSchemas.read(tree, schema)
-                : schema.read(Map.of(root.name(), KvtSchemas.raw(tree)));
+        return schema.read(raw(tree(text, file)));
+    }
+
+    /**
+     * Read a file's tree.
+     *
+     * @param text Its text.
+     * @param file The file, for messages.
+     * @return The tree.
+     * @throws IOException If it isn't KVT.
+     */
+    private static Node tree(String text, Path file) throws IOException {
+        return TreeStringSerialization.fromString(text)
+                .orElseThrow(() -> new IOException(file.getFileName() + " isn't KVT"));
+    }
+
+    /**
+     * A tree's keys and values as the schema reads them: a world generation file is its root
+     * field's value.
+     *
+     * @param tree The tree.
+     * @return The values.
+     */
+    private Map<String, Object> raw(Node tree) {
+        return root == null ? KvtSchemas.raw(tree) : Map.of(root.name(), KvtSchemas.raw(tree));
+    }
+
+    /**
+     * The IDs a file names in its schema's reference fields, with their paths. A world generation
+     * file's paths start with its root field's name, as its problems' do.
+     *
+     * @param file The file.
+     * @return The references.
+     * @throws IOException If it can't be read.
+     */
+    public List<Schema.Reference> references(@NonNull Path file) throws IOException {
+        return schema.references(raw(tree(Files.readString(file, StandardCharsets.UTF_8), file)));
+    }
+
+    /**
+     * The kinds of content with schemas, as their folders, like {@code materials} or {@code
+     * worldgen/density}.
+     *
+     * @return The folders.
+     */
+    public static List<String> folders() {
+        final List<String> out = new ArrayList<>(FOLDERS);
+        for (Kind kind : Kind.values()) {
+            out.add(WorldgenFields.folder(kind));
+        }
+        return out;
     }
 
     /**

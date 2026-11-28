@@ -9,6 +9,8 @@ import com.ikalagaming.converter.index.Thumbnails;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.Textures;
 import com.ikalagaming.graphics.gui.IkGui;
+import com.ikalagaming.graphics.gui.enums.Key;
+import com.ikalagaming.graphics.gui.flags.FocusedFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.ui.Align;
 import com.ikalagaming.graphics.ui.Button;
@@ -44,6 +46,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
@@ -90,6 +93,12 @@ public final class AssetBrowser implements AutoCloseable {
 
     /** Shows a file's references, from a tile's menu, or null for no such item. */
     @Setter private @Nullable Consumer<Path> showReferences;
+
+    /**
+     * Asks to rename a file, or move it to a folder keeping its name: from a tile's menu, F2, or a
+     * tile dropped on a folder. Null for none.
+     */
+    @Setter private @Nullable BiConsumer<Path, Path> rename;
 
     /**
      * The files with edits not saved, marked on their tiles. -- SETTER -- Set where they come from.
@@ -341,6 +350,15 @@ public final class AssetBrowser implements AutoCloseable {
             dirty = false;
             refilter(snapshot);
         }
+        final BiConsumer<Path, Path> renaming = rename;
+        if (renaming != null
+                && selection.size() == 1
+                && IkGui.isWindowFocused(FocusedFlags.ROOT_AND_CHILD_WINDOWS)
+                && !IkGui.getIO().wantTextInput
+                && IkGui.isKeyPressed(Key.F2, false)) {
+            final Path file = selection.iterator().next();
+            frame.fire(() -> renaming.accept(file, null));
+        }
     }
 
     /**
@@ -545,6 +563,10 @@ public final class AssetBrowser implements AutoCloseable {
         final Consumer<Path> references = showReferences;
         if (references != null) {
             items.add(new MenuItem("Show references", () -> references.accept(file)));
+        }
+        final BiConsumer<Path, Path> renaming = rename;
+        if (renaming != null) {
+            items.add(new MenuItem("Rename... (F2)", () -> renaming.accept(file, null)));
         }
         for (AssetCollections.Collection set : collections.all()) {
             if (set.isSearch()) {
@@ -867,6 +889,14 @@ public final class AssetBrowser implements AutoCloseable {
         final boolean open = IkGui.treeNodeEx(label + "##" + at, flags);
         if (IkGui.isItemClicked()) {
             frame.fire(() -> setFolder(at));
+        }
+        // A tile dropped on a folder moves there, through the rename dialog
+        final BiConsumer<Path, Path> renaming = rename;
+        if (renaming != null && IkGui.beginDragDropTarget()) {
+            if (IkGui.acceptDragDropPayload(DRAG_TYPE) instanceof Path dropped) {
+                frame.fire(() -> renaming.accept(dropped, at));
+            }
+            IkGui.endDragDropTarget();
         }
         if (open) {
             for (Path child : below) {

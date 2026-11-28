@@ -124,7 +124,7 @@ public final class EditorTypes {
      * @param relative Its path.
      * @return True if it is.
      */
-    static boolean isMap(String relative) {
+    public static boolean isMap(@NonNull String relative) {
         final String name = relative.substring(relative.lastIndexOf('/') + 1);
         final String[] parts = name.split("\\.");
         return parts.length >= 3 && MAPS.contains(parts[parts.length - 2]);
