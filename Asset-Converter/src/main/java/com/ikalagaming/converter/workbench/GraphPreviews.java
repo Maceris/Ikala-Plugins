@@ -37,6 +37,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
@@ -111,6 +112,23 @@ public class GraphPreviews {
                 @Nullable TextureHandle normal,
                 @Nullable TextureHandle orm);
 
+        /**
+         * Put maps laid out for a model on that model in the 3D view, loading it first if another
+         * scene is shown, so each face shows its own tile.
+         *
+         * @param model The model file.
+         * @param color Base color, sRGB, or null.
+         * @param normal The normal map, or null.
+         * @param orm Occlusion, roughness and metallic, or null.
+         */
+        default void wearModelMaps(
+                @NonNull Path model,
+                @Nullable TextureHandle color,
+                @Nullable TextureHandle normal,
+                @Nullable TextureHandle orm) {
+            wearMaps(color, normal, orm);
+        }
+
         /** Bring the graph panel to the front, as when the graph panel opens another file. */
         default void showGraph() {}
     }
@@ -166,6 +184,9 @@ public class GraphPreviews {
 
     /** Whether the shape wears the maps' textures now. */
     private boolean worn;
+
+    /** The model the maps were last put on, or null for the preview shape. */
+    private @Nullable Path wornOn;
 
     /** The maps on the shape: base color, normal, occlusion-roughness-metallic. */
     private final TextureHandle[] shapeMaps = new TextureHandle[3];
@@ -562,22 +583,51 @@ public class GraphPreviews {
         return out;
     }
 
-    /** Put the shown Output's first face's maps on the 3D view's shape. */
+    /**
+     * Put the shown Output's maps on the 3D view: the whole maps on the graph's model, whose UVs
+     * give each face its tile, or with no model to lay them out by, the first face's tile on the
+     * preview shape.
+     */
     private void putOnShape() {
         final Baker.Maps made = maps;
         if (made == null) {
             return;
         }
-        final int left = made.tiles().getFirst() * made.tileWidth();
+        final Path model = modelFile();
+        final boolean whole = model != null && made.color() != null;
+        final int left = whole ? 0 : made.tiles().getFirst() * made.tileWidth();
+        final int width =
+                whole ? Objects.requireNonNull(made.color()).getWidth() : made.tileWidth();
         final TextureHandle[] before = shapeMaps.clone();
-        shapeMaps[0] = upload(shapeMaps[0], made.color(), left, made.tileWidth(), true);
-        shapeMaps[1] = upload(shapeMaps[1], made.normal(), left, made.tileWidth(), false);
-        shapeMaps[2] = upload(shapeMaps[2], made.orm(), left, made.tileWidth(), false);
-        if (!java.util.Arrays.equals(before, shapeMaps) || !worn) {
+        shapeMaps[0] = upload(shapeMaps[0], made.color(), left, width, true);
+        shapeMaps[1] = upload(shapeMaps[1], made.normal(), left, width, false);
+        shapeMaps[2] = upload(shapeMaps[2], made.orm(), left, width, false);
+        if (!java.util.Arrays.equals(before, shapeMaps)
+                || !worn
+                || !Objects.equals(model, wornOn)) {
             // New pixels in the same textures show by themselves
-            host.wearMaps(shapeMaps[0], shapeMaps[1], shapeMaps[2]);
+            if (whole) {
+                host.wearModelMaps(model, shapeMaps[0], shapeMaps[1], shapeMaps[2]);
+            } else {
+                host.wearMaps(shapeMaps[0], shapeMaps[1], shapeMaps[2]);
+            }
             worn = true;
+            wornOn = whole ? model : null;
         }
+    }
+
+    /**
+     * The graph's model file, which lays out its maps.
+     *
+     * @return The file, or null if the graph names none or it isn't there.
+     */
+    private @Nullable Path modelFile() {
+        final Path data = dataFolder();
+        if (data == null || texture.getModel() == null) {
+            return null;
+        }
+        final Path file = data.resolve("models").resolve(texture.getModel() + ".ika").normalize();
+        return java.nio.file.Files.isRegularFile(file) ? file : null;
     }
 
     /**

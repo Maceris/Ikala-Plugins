@@ -804,6 +804,51 @@ public final class ConverterScripts {
                         case "previews" ->
                                 log.info(
                                         "Script: Graph previews {}", tool.getPreviews().describe());
+                        case "overlaps" -> {
+                            // Pairs of nodes whose boxes, as last drawn, overlap
+                            final var graph = tool.getHistory().getGraph();
+                            final List<String> pairs = new java.util.ArrayList<>();
+                            final List<Graph.Node> nodes = List.copyOf(graph.nodes());
+                            int sized = 0;
+                            for (int i = 0; i < nodes.size(); ++i) {
+                                final Graph.Node a = nodes.get(i);
+                                final float[] as = editor.sizeOf(a.getId());
+                                if (as == null) {
+                                    continue;
+                                }
+                                ++sized;
+                                for (int j = i + 1; j < nodes.size(); ++j) {
+                                    final Graph.Node b = nodes.get(j);
+                                    final float[] bs = editor.sizeOf(b.getId());
+                                    if (bs != null
+                                            && a.getX() < b.getX() + bs[0]
+                                            && b.getX() < a.getX() + as[0]
+                                            && a.getY() < b.getY() + bs[1]
+                                            && b.getY() < a.getY() + as[1]) {
+                                        pairs.add(a.getId() + "/" + b.getId());
+                                    }
+                                }
+                            }
+                            log.info(
+                                    "Script: Graph overlaps {} of {} nodes drawn: {}",
+                                    pairs.size(),
+                                    sized,
+                                    pairs);
+                        }
+                        case "sizes" -> {
+                            final var graph = tool.getHistory().getGraph();
+                            final List<String> sizes = new java.util.ArrayList<>();
+                            for (Graph.Node node : graph.nodes()) {
+                                final float[] size = editor.sizeOf(node.getId());
+                                sizes.add(
+                                        node.getId()
+                                                + (size == null
+                                                        ? " ?"
+                                                        : String.format(
+                                                                " %.0fx%.0f", size[0], size[1])));
+                            }
+                            log.info("Script: Graph sizes {}", sizes);
+                        }
                         case "describe" -> {
                             final var graph = tool.getHistory().getGraph();
                             final Graph.Node node = graph.node(words[1]);

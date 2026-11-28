@@ -467,4 +467,27 @@ class OperationsTest {
         final Map<String, String> unused = new LinkedHashMap<>();
         assertTrue(unused.isEmpty());
     }
+
+    @Test
+    void maskToOrmGivesEachMaskColorItsMaterial() {
+        final String materials = "#000000:0.9:0 #ffffff:0.3:1";
+        final Run black =
+                new Run(CoreNodes.MASK_TO_ORM)
+                        .set("materials", materials)
+                        .color("mask", "0", "0", "0", "1");
+        assertEquals(0.9f, at(black.out("roughness"), 1, 1, 0), 1e-6f);
+        assertEquals(0f, at(black.out("metallic"), 1, 1, 0), 1e-6f);
+        // Not quite white: the nearest color wins
+        final Run light =
+                new Run(CoreNodes.MASK_TO_ORM)
+                        .set("materials", materials)
+                        .color("mask", "0.8", "0.8", "0.8", "1");
+        assertEquals(0.3f, at(light.out("roughness"), 2, 3, 0), 1e-6f);
+        assertEquals(1f, at(light.out("metallic"), 2, 3, 0), 1e-6f);
+        final Run bad = new Run(CoreNodes.MASK_TO_ORM).set("materials", "#000000:rough");
+        bad.color("mask", "0", "0", "0", "1");
+        final Evaluator evaluator = new Evaluator(library);
+        assertEquals(null, evaluator.output(bad.graph, settings, bad.node, "roughness"));
+        assertTrue(evaluator.getErrors().get(bad.node).startsWith("Materials are"));
+    }
 }

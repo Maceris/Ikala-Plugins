@@ -1802,7 +1802,7 @@ public class GraphEditor {
      * @param id The node.
      * @return Its width and height, in canvas units, or null before it is drawn.
      */
-    private float[] sizeOf(String id) {
+    public float[] sizeOf(@NonNull String id) {
         final GraphNodeView view = views.get(id);
         final float unit = canvas.getUnit();
         if (view == null || unit <= 0) {

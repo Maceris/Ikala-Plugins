@@ -319,6 +319,15 @@ public class Workbench {
      *
      * @return The tool.
      */
+    /** The model a texture graph's maps were last put on, or null. */
+    private @Nullable Path graphModel;
+
+    /** The scene showing that model, to tell whether it still shows. */
+    private @Nullable ScenePlacement graphModelPlacement;
+
+    /** What to do once the scene being loaded is shown, like putting a graph's maps on it. */
+    private @Nullable Runnable afterScene;
+
     @Getter private final GraphTool graphTool;
 
     /** The panel the graph tool is in. */
@@ -462,6 +471,15 @@ public class Workbench {
                                     @Nullable TextureHandle normal,
                                     @Nullable TextureHandle orm) {
                                 wearGraphMaps(color, normal, orm);
+                            }
+
+                            @Override
+                            public void wearModelMaps(
+                                    @NonNull Path model,
+                                    @Nullable TextureHandle color,
+                                    @Nullable TextureHandle normal,
+                                    @Nullable TextureHandle orm) {
+                                wearGraphModel(model, color, normal, orm);
                             }
 
                             @Override
@@ -1808,32 +1826,33 @@ public class Workbench {
         }
         final int request = requests.incrementAndGet();
         status.text("Reading the mesh in " + file.getFileName() + "...");
-        loader.execute(
-                () -> {
-                    try {
-                        final MeshData mesh =
-                                MeshSection.decode(
-                                        AssetFile.open(file)
-                                                .section(MeshSection.TAG)
-                                                .orElseThrow(
-                                                        () ->
-                                                                new IllegalArgumentException(
-                                                                        "it has no mesh")));
-                        final String name = PreviewHost.stem(file.getFileName().toString());
-                        final ScenePlacement placement =
-                                ScenePlacement.prepare(
-                                        graphics, PreviewShapes.meshScene(name, mesh));
-                        post(() -> sceneLoaded(request, placement));
-                    } catch (RuntimeException e) {
-                        log.warn("Could not show the mesh in {}", file, e);
-                        final String message =
-                                "Can't show the mesh in "
-                                        + file.getFileName()
-                                        + ": "
-                                        + e.getMessage();
-                        post(() -> failed(request, message));
-                    }
-                });
+        loader.execute(() -> loadMesh(file, request));
+    }
+
+    /**
+     * Read the mesh in a container and show it in the 3D view. On the loader thread.
+     *
+     * @param file The container.
+     * @param request Which request this is, to drop it if a newer one was made.
+     */
+    private void loadMesh(Path file, int request) {
+        try {
+            final MeshData mesh =
+                    MeshSection.decode(
+                            AssetFile.open(file)
+                                    .section(MeshSection.TAG)
+                                    .orElseThrow(
+                                            () -> new IllegalArgumentException("it has no mesh")));
+            final String name = PreviewHost.stem(file.getFileName().toString());
+            final ScenePlacement placement =
+                    ScenePlacement.prepare(graphics, PreviewShapes.meshScene(name, mesh));
+            post(() -> sceneLoaded(request, placement));
+        } catch (RuntimeException e) {
+            log.warn("Could not show the mesh in {}", file, e);
+            final String message =
+                    "Can't show the mesh in " + file.getFileName() + ": " + e.getMessage();
+            post(() -> failed(request, message));
+        }
     }
 
     /**
@@ -2037,6 +2056,11 @@ public class Workbench {
                                                         sceneView.setTextureProgress(progress);
                                                     }
                                                 })));
+        final Runnable then = afterScene;
+        afterScene = null;
+        if (then != null) {
+            then.run();
+        }
     }
 
     /**
@@ -2081,7 +2105,38 @@ public class Workbench {
     }
 
     /**
-     * Put a texture graph's maps on the 3D view's shape, showing a cube first if no scene is shown.
+     * Put a texture graph's maps on its model in the 3D view, loading the model first if another
+     * scene is shown, so each face shows its own tile.
+     *
+     * @param model The model file.
+     * @param color Base color, sRGB, or null.
+     * @param normal The normal map, or null.
+     * @param orm Occlusion, roughness and metallic, or null.
+     */
+    private void wearGraphModel(
+            Path model,
+            @Nullable TextureHandle color,
+            @Nullable TextureHandle normal,
+            @Nullable TextureHandle orm) {
+        final ScenePlacement shown = sceneView.getPlacement();
+        if (shown != null && shown == graphModelPlacement && model.equals(graphModel)) {
+            sceneView.wearTextures(color, normal, orm);
+            return;
+        }
+        afterScene =
+                () -> {
+                    graphModel = model;
+                    graphModelPlacement = sceneView.getPlacement();
+                    sceneView.wearTextures(color, normal, orm);
+                };
+        final int request = requests.incrementAndGet();
+        sceneShown = -1;
+        loader.execute(() -> loadMesh(model, request));
+    }
+
+    /**
+     * Put a texture graph's maps on the 3D view's preview shape, showing a cube first if no scene
+     * is shown.
      *
      * @param color Base color, sRGB, or null.
      * @param normal The normal map, or null.

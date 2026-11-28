@@ -50,6 +50,13 @@ stored sRGB values weighed as the eye sees them, as the tool took it, not a lumi
 differs in the last bits and would change rounded normals. The migrated block graphs bake every existing color and
 normal map pixel for pixel, and a test holds them to it.
 
+## Masks become roughness and metallic
+
+Mask to ORM turns a painted mask into roughness and metallic for the Output: its setting lists each mask color with
+the roughness and metallic it stands for (`#808080:0.9:0 #c0c0c0:0.3:1`), and each pixel takes the nearest listed
+color's, so a mask painted with a few colors needs no exact matches. The colors are in the node, not a look, since a
+graph doesn't know which looks use it.
+
 ## Swatches read what validation evaluated
 
 The graph panel evaluates every node to find errors, so each node's swatch is that output, and showing swatches
@@ -57,7 +64,9 @@ costs nothing more. Swatches share one atlas texture with a 64 pixel cell per no
 outside 0..1, red above and blue below, so clipping shows. The shown node and an Output's maps are made at full
 size. The seed grid evaluates the shown node under nine seeds with an evaluator each, so its cache doesn't fight
 the graph's. Measure averages a node's output as linear albedo, with luminance as the overall figure, to check by
-hand against physical references.
+hand against physical references. An Output kept on the 3D view goes on the graph's own model when its content
+folder has it, with the whole maps, so each face shows its tile as the model's UVs place it; with no model to lay
+the maps out by, the first face's tile goes on the preview shape.
 
 ## Parameters are values a graph exposes
 

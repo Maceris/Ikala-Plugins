@@ -61,6 +61,9 @@ public final class CoreNodes {
     /** The Height to Normal node. */
     public static final String HEIGHT_TO_NORMAL = "surface/height_to_normal";
 
+    /** The Mask to ORM node: a painted mask's colors to roughness and metallic. */
+    public static final String MASK_TO_ORM = "surface/mask_to_orm";
+
     /** The Luminance node. */
     public static final String LUMINANCE = "channels/luminance";
 
@@ -875,5 +878,95 @@ public final class CoreNodes {
                                     context.number("strength"),
                                     context.flag("normalize")));
                 });
+        library.register(
+                type(
+                        MASK_TO_ORM,
+                        "Mask to ORM",
+                        SURFACE,
+                        List.of(pin("mask", COLOR)),
+                        List.of(pin("roughness", MASK), pin("metallic", MASK)),
+                        List.of(param("materials", "#000000:0.9:0 #ffffff:0.3:1"))),
+                context -> {
+                    final List<float[]> materials = materials(context.text("materials"));
+                    final Plane mask = context.input("mask");
+                    final int width = context.getWidth();
+                    final int height = context.getHeight();
+                    final Plane roughness = new Plane(width, height, 1);
+                    final Plane metallic = new Plane(width, height, 1);
+                    for (int y = 0; y < height; ++y) {
+                        for (int x = 0; x < width; ++x) {
+                            final float[] nearest = nearest(materials, mask, x, y);
+                            roughness.set(x, y, 0, nearest[3]);
+                            metallic.set(x, y, 0, nearest[4]);
+                        }
+                    }
+                    context.output("roughness", roughness);
+                    context.output("metallic", metallic);
+                });
+    }
+
+    /**
+     * Read a mask's materials, like {@code #808080:0.9:0 #c0c0c0:0.3:1}: each mask color, then the
+     * roughness and metallic it stands for.
+     *
+     * @param text The materials.
+     * @return Each one's linear red, green and blue, then its roughness and metallic.
+     * @throws TextureNode.NodeException If they can't be read.
+     */
+    static List<float[]> materials(String text) {
+        final List<float[]> out = new java.util.ArrayList<>();
+        for (String part : text.trim().split("\\s+")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            final String[] fields = part.split(":");
+            if (fields.length != 3) {
+                throw new TextureNode.NodeException(
+                        "Materials are #color:roughness:metallic, like #808080:0.9:0, not " + part);
+            }
+            final float[] color = GraphParameter.color(fields[0]);
+            try {
+                out.add(
+                        new float[] {
+                            color[0],
+                            color[1],
+                            color[2],
+                            Math.clamp(Float.parseFloat(fields[1]), 0, 1),
+                            Math.clamp(Float.parseFloat(fields[2]), 0, 1)
+                        });
+            } catch (NumberFormatException e) {
+                throw new TextureNode.NodeException("Not a roughness or metallic: " + part);
+            }
+        }
+        if (out.isEmpty()) {
+            throw new TextureNode.NodeException("A mask needs at least one material");
+        }
+        return out;
+    }
+
+    /**
+     * The material whose color is nearest a mask pixel's.
+     *
+     * @param materials The materials.
+     * @param mask The mask.
+     * @param x The column.
+     * @param y The row.
+     * @return The material.
+     */
+    private static float[] nearest(List<float[]> materials, Plane mask, int x, int y) {
+        float[] best = materials.getFirst();
+        float bestDistance = Float.MAX_VALUE;
+        for (float[] material : materials) {
+            float distance = 0;
+            for (int c = 0; c < 3; ++c) {
+                final float d = mask.get(x, y, c) - material[c];
+                distance += d * d;
+            }
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = material;
+            }
+        }
+        return best;
     }
 }
