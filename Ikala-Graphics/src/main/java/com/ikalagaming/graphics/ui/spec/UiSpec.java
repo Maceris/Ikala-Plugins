@@ -40,6 +40,7 @@ public record UiSpec(
      * @param classes Its style classes.
      * @param style Its own style.
      * @param title The title, for a spec shown as a dockable panel, or null for a plain surface.
+     * @param onClose The handler a panel's close button runs, or null for no close button.
      */
     public record SurfaceSpec(
             @NonNull String id,
@@ -51,5 +52,6 @@ public record UiSpec(
             boolean transparent,
             @NonNull List<String> classes,
             @NonNull Style style,
-            String title) {}
+            String title,
+            String onClose) {}
 }

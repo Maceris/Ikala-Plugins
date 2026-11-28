@@ -97,6 +97,9 @@ public class Canvas extends Container<Canvas> {
     private Node<?> dragging;
 
     /** Whether the left button went down on empty space, so the drag pans. */
+    /** Where the view has been panned past the children, in canvas units, or null. */
+    private @javax.annotation.Nullable RectFloat explored;
+
     private boolean panning;
 
     /** Whether the child being dragged has moved, so releasing it is a move and not a click. */
@@ -441,6 +444,60 @@ public class Canvas extends Container<Canvas> {
     }
 
     /**
+     * The area the canvas can be panned over, in canvas UI units: the children's bounds, grown to
+     * every place the view has been panned to, so panning never stops at the last child.
+     *
+     * @return The bounds.
+     */
+    private RectFloat roomBounds() {
+        final RectFloat bounds = childBounds();
+        final RectFloat seen = explored;
+        if (seen == null) {
+            return bounds;
+        }
+        return new RectFloat(
+                Math.min(bounds.getLeft(), seen.getLeft()),
+                Math.min(bounds.getTop(), seen.getTop()),
+                Math.max(bounds.getRight(), seen.getRight()),
+                Math.max(bounds.getBottom(), seen.getBottom()));
+    }
+
+    /**
+     * Make room for a pan past the scroll range, so the view can keep going: the panned area grows
+     * by as much as the pan went past an edge, and the scroll moves with the grown left or top so
+     * the view stays put.
+     *
+     * @param wantX The scroll the pan asks for, horizontally.
+     * @param wantY The scroll the pan asks for, vertically.
+     */
+    private void panTo(float wantX, float wantY) {
+        if (unit <= 0) {
+            return;
+        }
+        final RectFloat room = roomBounds();
+        float left = room.getLeft();
+        float top = room.getTop();
+        float right = room.getRight();
+        float bottom = room.getBottom();
+        final float maxX = IkGui.getScrollMaxX();
+        final float maxY = IkGui.getScrollMaxY();
+        if (wantX < 0) {
+            left += wantX / unit;
+        } else if (wantX > maxX) {
+            right += (wantX - maxX) / unit;
+        }
+        if (wantY < 0) {
+            top += wantY / unit;
+        } else if (wantY > maxY) {
+            bottom += (wantY - maxY) / unit;
+        }
+        explored = new RectFloat(left, top, right, bottom);
+        // Content grown on the left or top moves what was at scroll 0 to the right or down
+        IkGui.setScrollX(Math.max(0, wantX));
+        IkGui.setScrollY(Math.max(0, wantY));
+    }
+
+    /**
      * Whether the children have been laid out yet, so their sizes are known.
      *
      * @return True once any visible child has a size.
@@ -458,8 +515,9 @@ public class Canvas extends Container<Canvas> {
     protected void submit(@NonNull UiFrame frame) {
         LayoutContext context = zoomed(frame.context());
         float newUnit = context.scale();
-        RectFloat bounds = childBounds();
-        // The children can be panned to the edges of the view, and then a view further
+        RectFloat bounds = roomBounds();
+        // The children can be panned to the edges of the view, and then a view further, and
+        // panning past that makes more room
         float marginX = rect.getWidth();
         float marginY = rect.getHeight();
         IkGui.setNextWindowContentSize(
@@ -669,8 +727,7 @@ public class Canvas extends Container<Canvas> {
                     dragging.positionX + delta.x / unit, dragging.positionY + delta.y / unit);
         } else if ((panning && IkGui.isMouseDragging(MouseButton.LEFT))
                 || (windowHovered && IkGui.isMouseDragging(MouseButton.MIDDLE))) {
-            IkGui.setScrollX(scrollX - delta.x);
-            IkGui.setScrollY(scrollY - delta.y);
+            panTo(scrollX - delta.x, scrollY - delta.y);
         }
     }
 
@@ -694,7 +751,7 @@ public class Canvas extends Container<Canvas> {
         // origin = contentStart - scroll + margin - min * unit, and the point must stay put
         float originShiftX = canvasX * (newUnit - unit);
         float originShiftY = canvasY * (newUnit - unit);
-        RectFloat bounds = childBounds();
+        RectFloat bounds = roomBounds();
         float minShiftX = bounds.getLeft() * (newUnit - unit);
         float minShiftY = bounds.getTop() * (newUnit - unit);
         zoom = newZoom;

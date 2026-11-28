@@ -362,7 +362,16 @@ public final class SpecLoader {
         Map<String, Object> map = SpecValues.map(value, path);
         Set<String> known =
                 panel
-                        ? Set.of(ID, TITLE, ANCHORS, WIDTH, HEIGHT, TRANSPARENT, CLASSES, STYLE)
+                        ? Set.of(
+                                ID,
+                                TITLE,
+                                ON_CLOSE,
+                                ANCHORS,
+                                WIDTH,
+                                HEIGHT,
+                                TRANSPARENT,
+                                CLASSES,
+                                STYLE)
                         : Set.of(
                                 ID,
                                 ANCHORS,
@@ -414,7 +423,10 @@ public final class SpecLoader {
                         ? SpecValues.names(map.get(CLASSES), at(path, CLASSES))
                         : List.of(),
                 style,
-                panel ? SpecValues.name(map.get(TITLE), at(path, TITLE)) : null);
+                panel ? SpecValues.name(map.get(TITLE), at(path, TITLE)) : null,
+                panel && map.containsKey(ON_CLOSE)
+                        ? SpecValues.name(map.get(ON_CLOSE), at(path, ON_CLOSE))
+                        : null);
     }
 
     /**

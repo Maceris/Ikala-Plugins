@@ -79,6 +79,15 @@ public class Panel extends Surface {
     }
 
     /**
+     * Whether the panel has a close button.
+     *
+     * @return True if closing it runs an action.
+     */
+    public boolean isClosable() {
+        return onClose != null;
+    }
+
+    /**
      * Focus the panel the next time it is drawn: a docked panel's tab is picked, a floating one
      * comes in front of the others. For showing what a panel holds after something opens in it.
      *

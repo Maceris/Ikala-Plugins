@@ -13,6 +13,12 @@ public final class SpecKeys {
     /** Inside {@link #PANEL}: what its title bar or dock tab shows. */
     public static final String TITLE = "title";
 
+    /**
+     * Inside {@link #PANEL}: the handler its close button runs, which gives the panel a close
+     * button; without one the panel can't be closed.
+     */
+    public static final String ON_CLOSE = "onClose";
+
     /** The template definitions. */
     public static final String TEMPLATES = "templates";
 

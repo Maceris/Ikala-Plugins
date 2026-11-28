@@ -197,6 +197,28 @@ class UiAutomationInputTest {
     }
 
     @Test
+    void aKeyStepIsPressedOnce() {
+        final int[] pressed = {0, 0};
+        show(
+                "keys",
+                new Immediate(
+                        "watch",
+                        frame -> {
+                            if (IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.D)) {
+                                ++pressed[0];
+                            }
+                            if (IkGui.isKeyPressed(
+                                    com.ikalagaming.graphics.gui.enums.Key.D, false)) {
+                                ++pressed[1];
+                            }
+                        }));
+        driver.run(steps -> steps.key(com.ikalagaming.graphics.gui.enums.Key.D));
+        driver.frames(30);
+        assertEquals(1, pressed[0], "With repeat, one press reads as pressed once");
+        assertEquals(1, pressed[1], "Without repeat too");
+    }
+
+    @Test
     void mouseClicksReachCodeReadingInputOutsideTheUi() {
         showProbe();
         driver.run(

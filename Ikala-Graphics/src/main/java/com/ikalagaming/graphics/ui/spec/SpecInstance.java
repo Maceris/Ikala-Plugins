@@ -336,6 +336,14 @@ public final class SpecInstance {
         if (settings.movable()) {
             surface.movable();
         }
+        if (surface instanceof Panel panel && settings.onClose() != null) {
+            Consumer<String> close =
+                    scope.handler(
+                            settings.onClose(),
+                            from.source() + ": " + SpecKeys.PANEL + "." + SpecKeys.ON_CLOSE,
+                            root);
+            panel.onClose(() -> close.accept(null));
+        }
         if (settings.transparent()) {
             surface.transparent();
         }

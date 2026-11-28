@@ -114,6 +114,9 @@ public class GraphNodeView extends Node<GraphNodeView> {
     /** How wide the node is, in units: wide enough for its title and pin names. */
     private float unitsWide = WIDTH;
 
+    /** How tall the node is, in units. */
+    private float unitsTall = height(1);
+
     /**
      * Show a graph node.
      *
@@ -149,20 +152,53 @@ public class GraphNodeView extends Node<GraphNodeView> {
         }
         shape = now;
         if (isReroute()) {
+            unitsTall = REROUTE_SIZE;
             width(Sizing.fixed(REROUTE_SIZE));
-            height(Sizing.fixed(REROUTE_SIZE));
         } else if (isCollapsed()) {
             unitsWide = wideEnough();
+            unitsTall = TITLE;
             width(Sizing.fixed(unitsWide));
-            height(Sizing.fixed(TITLE));
         } else {
             unitsWide = wideEnough();
+            unitsTall =
+                    height(Math.max(shownPins(true).size(), shownPins(false).size()))
+                            + previewHeight(editor.previewOf(nodeId));
             width(Sizing.fixed(unitsWide));
-            height(
-                    Sizing.fixed(
-                            height(Math.max(shownPins(true).size(), shownPins(false).size()))
-                                    + previewHeight(editor.previewOf(nodeId))));
         }
+        height(Sizing.fixed(unitsTall));
+    }
+
+    /**
+     * The node's size in canvas units, as {@link #fit} made it: known as soon as the view is
+     * fitted, before the canvas lays it out or draws it.
+     *
+     * @return Its width and height.
+     */
+    float[] unitsSize() {
+        fit();
+        return new float[] {isReroute() ? REROUTE_SIZE : unitsWide, unitsTall};
+    }
+
+    /**
+     * How far below the node's top a pin's dot is, in canvas units, as {@link #pinPosition} places
+     * it once drawn.
+     *
+     * @param input Whether it is an input.
+     * @param name The pin's name.
+     * @return The distance, or null if the pin isn't shown.
+     */
+    @Nullable Float pinOffset(boolean input, @NonNull String name) {
+        fit();
+        if (isReroute() || isCollapsed()) {
+            return unitsTall / 2;
+        }
+        final List<NodeTypes.Pin> pins = shownPins(input);
+        for (int i = 0; i < pins.size(); ++i) {
+            if (pins.get(i).name().equals(name)) {
+                return TITLE + ROW * i + ROW / 2;
+            }
+        }
+        return null;
     }
 
     /**

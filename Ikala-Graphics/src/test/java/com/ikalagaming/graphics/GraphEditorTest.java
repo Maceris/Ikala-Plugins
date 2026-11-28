@@ -358,6 +358,74 @@ class GraphEditorTest {
     }
 
     @Test
+    void aNodePlacedHalfInsideAFrameGrowsIt() {
+        threeNodes();
+        editor.select(List.of("constant1"));
+        String id = editor.frameSelection("Inputs", 0, 0);
+        frames(2);
+        Graph.Frame frame = graph.frame(id);
+        float right = frame.getX() + frame.getWidth();
+        float bottom = frame.getY() + frame.getHeight();
+        // Its corner just inside the frame's, so most of it hangs out
+        String added = editor.addNode("math/constant", right - 10, bottom - 10);
+        float[] size = editor.sizeOf(added);
+        assertNotNull(size, "Sized the frame it is added, before it is drawn");
+        Graph.Frame grown = graph.frame(id);
+        assertTrue(
+                grown.getX() + grown.getWidth() >= right - 10 + size[0],
+                "The frame grew to hold it across");
+        assertTrue(grown.getY() + grown.getHeight() >= bottom - 10 + size[1], "and down");
+        assertTrue(graph.nodesIn(id).contains(added));
+        editor.undo();
+        assertEquals(
+                right,
+                graph.frame(id).getX() + graph.frame(id).getWidth(),
+                0.01,
+                "Adding and growing are one edit");
+    }
+
+    @Test
+    void alignAndStraightenWorkOnANodeAddedTheSameFrame() {
+        threeNodes();
+        // No frames between adding and lining up, as a script does
+        String added = editor.addNode("math/add", 260, 200);
+        editor.link("constant1", "value", added, "b");
+        assertTrue(editor.straighten(added), "Its pins are known before it is drawn");
+        frames(2);
+        assertEquals(
+                editor.pinOnScreen("constant1", "value", false).y,
+                editor.pinOnScreen(added, "b", true).y,
+                0.5f,
+                "The link is level");
+        String other = editor.addNode("math/constant", 600, 400);
+        editor.select(List.of("constant1", other));
+        editor.align(GraphEditor.Align.TOP);
+        assertEquals(0, graph.node(other).getY(), 0.01);
+    }
+
+    @Test
+    void panningPastTheNodesKeepsGoing() {
+        threeNodes();
+        Vector2f before = editor.getCanvas().toScreen(0, 0);
+        // Drag after drag across the view, far more than its width and the nodes' together
+        for (int drag = 0; drag < 8; ++drag) {
+            context.io.addMousePosEvent(100, 300);
+            frame();
+            context.io.addMouseButtonEvent(MouseButton.MIDDLE, true);
+            frame();
+            for (int step = 1; step <= 8; ++step) {
+                context.io.addMousePosEvent(100 + step * 50, 300);
+                frame();
+            }
+            context.io.addMouseButtonEvent(MouseButton.MIDDLE, false);
+            frame();
+        }
+        frames(2);
+        Vector2f after = editor.getCanvas().toScreen(0, 0);
+        assertEquals(before.x + 3200, after.x, 60, "The view followed every drag");
+    }
+
+    @Test
     void findSelectsAndAlignLinesUp() {
         threeNodes();
         editor.setComment("output1", "The final color");

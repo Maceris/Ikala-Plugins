@@ -172,6 +172,9 @@ public class GraphEditor {
     /** The frame being dragged or sized. */
     private String frameDragged;
 
+    /** Room kept between a frame's edge and a node it grows to hold, in canvas units. */
+    private static final float FRAME_PAD = 16;
+
     /** The nodes moving with the frame being dragged. */
     private List<String> frameNodes = List.of();
 
@@ -590,7 +593,12 @@ public class GraphEditor {
         final String[] added = new String[1];
         final NodeTypes.NodeType found = getGraph().getNodeTypes().get(type);
         final String title = found == null ? type : found.title();
-        history.edit("Add " + title, graph -> added[0] = graph.add(type, x, y).getId());
+        history.edit(
+                "Add " + title,
+                graph -> {
+                    added[0] = graph.add(type, x, y).getId();
+                    growFrames(graph, List.of(added[0]));
+                });
         select(List.of(added[0]));
         return added[0];
     }
@@ -682,7 +690,12 @@ public class GraphEditor {
         final float dx = x - minX;
         final float dy = y - minY;
         final List<String> added = new ArrayList<>();
-        history.edit("Paste", graph -> added.addAll(graph.paste(part, dx, dy)));
+        history.edit(
+                "Paste",
+                graph -> {
+                    added.addAll(graph.paste(part, dx, dy));
+                    growFrames(graph, added);
+                });
         select(added);
         return added;
     }
@@ -1125,6 +1138,7 @@ public class GraphEditor {
         final Drag ended = drag;
         drag = Drag.NONE;
         if (ended == Drag.MOVING && beforeMove != null) {
+            growFrames(getGraph(), selection);
             history.record(selection.size() == 1 ? "Move" : "Move nodes", beforeMove);
             beforeMove = null;
         } else if ((ended == Drag.FRAME_MOVE || ended == Drag.FRAME_SIZE) && beforeMove != null) {
@@ -1421,6 +1435,7 @@ public class GraphEditor {
                 }
             }
         }
+        growFrames(getGraph(), List.of(node.getId()));
         history.record("Add " + type.title(), before);
         select(List.of(node.getId()));
     }
@@ -1803,12 +1818,63 @@ public class GraphEditor {
      * @return Its width and height, in canvas units, or null before it is drawn.
      */
     public float[] sizeOf(@NonNull String id) {
-        final GraphNodeView view = views.get(id);
-        final float unit = canvas.getUnit();
-        if (view == null || unit <= 0) {
-            return null;
+        final GraphNodeView view = viewFor(id);
+        return view == null ? null : view.unitsSize();
+    }
+
+    /**
+     * A node's view, made now if the canvas hasn't drawn the node yet, so its size and pins are
+     * known the frame it is added.
+     *
+     * @param id The node.
+     * @return The view, or null if there is no such node.
+     */
+    private @Nullable GraphNodeView viewFor(String id) {
+        GraphNodeView view = views.get(id);
+        if (view == null && getGraph().node(id) != null) {
+            view = new GraphNodeView(this, id);
+            views.put(id, view);
+            canvas.add(view);
         }
-        return new float[] {view.getRect().getWidth() / unit, view.getRect().getHeight() / unit};
+        return view;
+    }
+
+    /**
+     * Grow each frame to hold the nodes whose top left corner is inside it, so a node placed half
+     * inside a frame ends up wholly inside it and moves with it.
+     *
+     * @param graph The graph, being changed.
+     * @param ids The nodes added or moved.
+     */
+    private void growFrames(Graph graph, Collection<String> ids) {
+        for (Graph.Frame frame : graph.frames()) {
+            float right = frame.getX() + frame.getWidth();
+            float bottom = frame.getY() + frame.getHeight();
+            boolean grow = false;
+            for (String id : ids) {
+                final Graph.Node node = graph.node(id);
+                final float[] size = node == null ? null : sizeOf(id);
+                if (size == null || !frame.contains(node.getX(), node.getY())) {
+                    continue;
+                }
+                if (node.getX() + size[0] + FRAME_PAD > right) {
+                    right = node.getX() + size[0] + FRAME_PAD;
+                    grow = true;
+                }
+                if (node.getY() + size[1] + FRAME_PAD > bottom) {
+                    bottom = node.getY() + size[1] + FRAME_PAD;
+                    grow = true;
+                }
+            }
+            if (grow) {
+                graph.placeFrame(
+                        frame.getId(),
+                        frame.getX(),
+                        frame.getY(),
+                        right - frame.getX(),
+                        bottom - frame.getY());
+            }
+        }
     }
 
     /**
@@ -1868,7 +1934,7 @@ public class GraphEditor {
      * @return True if it had a linked input to straighten.
      */
     public boolean straighten(@NonNull String id) {
-        final GraphNodeView view = views.get(id);
+        final GraphNodeView view = viewFor(id);
         if (view == null) {
             return false;
         }
@@ -1877,13 +1943,15 @@ public class GraphEditor {
             if (link == null) {
                 continue;
             }
-            final Vector2f in = pinAt(id, pin.name(), true, new Vector2f());
-            final Vector2f out = pinAt(link.fromNode(), link.fromPin(), false, new Vector2f());
+            // In canvas units from the nodes' places, so a node not drawn yet straightens too
+            final GraphNodeView from = viewFor(link.fromNode());
+            final Float in = view.pinOffset(true, pin.name());
+            final Float out = from == null ? null : from.pinOffset(false, link.fromPin());
             if (in == null || out == null) {
                 return false;
             }
-            final float dy = (out.y - in.y) / canvas.getUnit();
             final Graph.Node node = getGraph().node(id);
+            final float dy = getGraph().node(link.fromNode()).getY() + out - (node.getY() + in);
             history.edit("Straighten", graph -> graph.move(id, node.getX(), node.getY() + dy));
             return true;
         }

@@ -310,6 +310,41 @@ class PanelDockingTest {
         assertTrue(window("files").name.startsWith("Files###"), window("files").name);
     }
 
+    @Test
+    void aSpecPanelsCloseButtonRunsItsHandler() {
+        SpecInstance.open(
+                manager,
+                owner,
+                spec(
+                        "panel: { id: notes, title: Notes, onClose: closed }\n"
+                                + "content: { type: label, id: text, text: Notes }\n"),
+                new SpecBindings().handler("closed", () -> {}));
+        SpecInstance.open(
+                manager,
+                owner,
+                spec(
+                        "panel: { id: fixed, title: Fixed }\n"
+                                + "content: { type: label, id: text, text: Fixed }\n"),
+                new SpecBindings());
+        driver.frames(2);
+        assertTrue(((Panel) manager.get("notes")).isClosable());
+        assertFalse(((Panel) manager.get("fixed")).isClosable(), "No handler, no close button");
+        final com.ikalagaming.graphics.ui.spec.SpecException missing =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.ikalagaming.graphics.ui.spec.SpecException.class,
+                        () ->
+                                SpecInstance.open(
+                                        manager,
+                                        owner,
+                                        spec(
+                                                "panel: { id: other, title: Other, onClose: gone"
+                                                        + " }\n"
+                                                        + "content: { type: label, id: text,"
+                                                        + " text: Other }\n"),
+                                        new SpecBindings()));
+        assertTrue(missing.getMessage().contains("gone"), missing.getMessage());
+    }
+
     /**
      * Load a spec from text.
      *

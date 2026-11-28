@@ -13,7 +13,8 @@ the parent, and cached results recomputed only when something changes.
 - **Panels are surfaces the user owns,** for tools: titled, resizable, dockable, and placed by their anchors only
   the first time IkGui has never seen them. Placing a docked window would undock it, so a panel never sets its
   position once IkGui has its window or saved settings. Surfaces stay undockable, so a game HUD can never be
-  dragged into a dock.
+  dragged into a dock. A panel has a close button only when something handles closing it: `onClose` in Java, or
+  `onClose: <handler>` in a spec's `panel` settings.
 - **A dock space remembers which panels it placed,** in its own `gui.ini` entry (`DockSpaceSettings`). A panel a
   newer layout names, that a saved layout has never seen, is docked once beside a docked panel of its split, or in
   the middle. Without that record a new panel would float, since IkGui keeps the saved layout and only rebuilds it

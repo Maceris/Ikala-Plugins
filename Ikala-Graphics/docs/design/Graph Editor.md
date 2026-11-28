@@ -33,7 +33,8 @@ editor reads the mouse for all of them at once, after they are drawn, through th
 links under them through its underlay hook. It takes the mouse for its own drags by making its own item active, so
 the canvas doesn't pan, and turns off the canvas's left-drag panning, leaving that drag to the selection box. Pins
 are hit by distance to their dots, which reach a little past the node's edge, so a node's body and its pins don't
-fight over a click.
+fight over a click. The canvas's scroll range is the nodes' bounds and a view's width around them, grown to wherever
+a pan has pushed past that, so panning never stops at the last node.
 
 Pins, links, frames and the minimap are drawn, not nodes or IkGui items, so UI automation can't find them by
 selector or label. The editor names them as points on its canvas instead (`node add1`, `in add1 a`, `link
@@ -66,11 +67,14 @@ way.
 
 A comment frame is not a node. It holds the nodes inside it only by where they are: dragging a frame by its title
 brings along the nodes whose boxes are inside it when the drag starts, and nothing else ties them together, so
-moving a node out of a frame is just moving it. Collapsing, hiding unused pins and comments are a node's own
+moving a node out of a frame is just moving it. A node added, pasted or dropped with its corner inside a frame grows
+the frame to hold all of it, in the same undo step, so it moves with the frame from then on. Collapsing, hiding unused pins and comments are a node's own
 fields, written only when set.
 
 Colors in the file are `#RRGGBBAA`, the order IkGui packs colors in, so the value in the file and in code match.
 
 Searching and selecting by relation (upstream, downstream, unused) are model queries on `Graph`, so scripts and
-tests use them without the editor. Aligning and straightening need node sizes, which only the views know, so they
-live on the editor and act on what was last drawn.
+tests use them without the editor. Aligning, straightening and growing frames need node sizes and pin places, which
+the views know, so they live on the editor; a view works them out in canvas units from its node's type as soon as it
+exists (`GraphNodeView.unitsSize`, `pinOffset`), and the editor makes a node's view on demand, so they work on a node
+added the same frame, before it is drawn.
