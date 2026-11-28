@@ -43,8 +43,8 @@ some drives. A `Snapshot` never changes, so the UI reads the latest one without 
 
 ## In the workbench
 
-The file list shows the roots (jump, add the folder shown, remove it) and how much is indexed; the Problems panel,
-beside the Outliner, lists every problem, a click opening its file; and the properties of any open file end with its
+The file list shows the roots (jump, add the folder shown, remove it) and how much is indexed; the Validation panel,
+beside the Outliner, lists what every check found (see below); and the properties of any open file end with its
 references: its type and ID, every folder providing that ID with the winner marked, what it uses (missing ones in the
 error color) and what uses it, each a link to the file.
 
@@ -165,6 +165,26 @@ graph's history remembers the step it was saved at. Unsaved files have an asteri
 in the Assets panel, and Save all in the top bar (Ctrl+Shift+S) saves every one, each through its
 editor, listing them in its tooltip. A new graph needs a file chosen first. Back, with files
 unsaved, asks in the top bar whether to save them all, discard them or stay.
+
+## The validation log
+
+The Validation panel lists what every check found in the indexed files, errors first, each in the
+error or warning color: references that resolve to nothing and files the index couldn't read, from
+the index itself; and, from `FileChecks`, each file with values read through its schema (unknown
+fields are warnings, values that can't be used errors, each on its field), texture graphs and
+instances (they read, their shared parameters and parents read, their nodes evaluate, and a texture
+that ships is what the graph builds, compared like a bake; out of date is a warning naming
+`bin/buildTextures`), and `.ika` containers through the container viewer's validator. Containers
+over the viewer's size limit are left out, as they are read whole.
+
+The checks run on a low-priority thread after each scan whose files changed, whether or not the
+panel is in front. Each file's findings are kept by its time, so a run reads only changed files;
+graphs and instances read other files, so they run again when any file changes. Files edited in the
+Details panel and not saved are checked again from their edits, replacing their schema findings,
+so an edit that breaks a value shows at once. Filters for errors and warnings and a search narrow
+the list. Clicking an entry opens the file where it opens, selects it in the Assets panel, and
+outlines the field at fault in the Details panel, scrolling to it; fields the schema doesn't know
+have no row, so only the entry names them.
 
 ## The References panel
 

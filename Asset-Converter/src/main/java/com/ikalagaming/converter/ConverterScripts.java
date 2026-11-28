@@ -8,6 +8,7 @@ import com.ikalagaming.converter.workbench.AssetBrowser;
 import com.ikalagaming.converter.workbench.Comparison;
 import com.ikalagaming.converter.workbench.ContainerViewer;
 import com.ikalagaming.converter.workbench.DetailsPanel;
+import com.ikalagaming.converter.workbench.FileChecks;
 import com.ikalagaming.converter.workbench.GraphTool;
 import com.ikalagaming.converter.workbench.LookEditor;
 import com.ikalagaming.converter.workbench.PreviewHost;
@@ -15,6 +16,7 @@ import com.ikalagaming.converter.workbench.ReferenceViewer;
 import com.ikalagaming.converter.workbench.SceneView;
 import com.ikalagaming.converter.workbench.Swatch;
 import com.ikalagaming.converter.workbench.TextureViewer;
+import com.ikalagaming.converter.workbench.ValidationLog;
 import com.ikalagaming.converter.workbench.Viewer;
 import com.ikalagaming.converter.workbench.Workbench;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -1117,6 +1119,60 @@ public final class ConverterScripts {
                         case "files" -> logLookFiles(editor);
                         case "revert" -> editor.revert();
                         default -> log.warn("Script: no look command {}", words[0]);
+                    }
+                });
+    }
+
+    /**
+     * Drive the validation log, logging "Script: Validation ..." with what it shows: "log label"
+     * (whether it is checking, the counts, and each entry listed, up to 20), "filter errors
+     * warnings query" (true or false for each, then the search text), and "pick n" (open the n-th
+     * entry listed, from 0, as a click does, and log the field Details marks).
+     *
+     * @param command The command and its words, separated by spaces.
+     */
+    public static void validation(String command) {
+        onWorkbench(
+                workbench -> {
+                    final ValidationLog validation = workbench.getValidationLog();
+                    final String[] words = command.trim().split(SPACES);
+                    switch (words[0]) {
+                        case "log" -> {
+                            final List<FileChecks.Finding> all = validation.findings();
+                            final List<FileChecks.Finding> listed = validation.listed(all);
+                            log.info(
+                                    "Script: Validation {}: running {}, {} errors, {} warnings,"
+                                            + " {} listed",
+                                    rest(words, 1),
+                                    validation.isRunning(),
+                                    all.stream().filter(FileChecks.Finding::error).count(),
+                                    all.stream().filter(finding -> !finding.error()).count(),
+                                    listed.size());
+                            listed.stream()
+                                    .limit(20)
+                                    .forEach(
+                                            finding ->
+                                                    log.info(
+                                                            "Script: Validation   {} {} {}",
+                                                            finding.error() ? "error" : "warning",
+                                                            finding.check(),
+                                                            ValidationLog.line(finding)));
+                        }
+                        case "filter" ->
+                                validation.filter(
+                                        words.length > 1 && Boolean.parseBoolean(words[1]),
+                                        words.length > 2 && Boolean.parseBoolean(words[2]),
+                                        rest(words, 3));
+                        case "pick" -> {
+                            final FileChecks.Finding finding =
+                                    validation.pick(
+                                            words.length > 1 ? Integer.parseInt(words[1]) : 0);
+                            log.info(
+                                    "Script: Validation picked {}, Details marks {}",
+                                    finding == null ? null : ValidationLog.line(finding),
+                                    workbench.getDetailsPanel().getFocusField());
+                        }
+                        default -> log.warn("Script: no validation command {}", words[0]);
                     }
                 });
     }

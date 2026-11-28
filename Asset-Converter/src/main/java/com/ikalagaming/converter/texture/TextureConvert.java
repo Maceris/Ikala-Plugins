@@ -15,7 +15,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 
@@ -100,9 +102,8 @@ public final class TextureConvert {
      */
     public static TextureSection.Stored read(@NonNull Path base) throws IOException {
         final String name = stem(base);
-        int width = -1;
-        int height = -1;
-        final List<TextureSection.MapData> maps = new ArrayList<>();
+        final Map<TextureSection.Kind, BufferedImage> images =
+                new EnumMap<>(TextureSection.Kind.class);
         for (TextureSection.Kind kind : TextureSection.Kind.values()) {
             final Path file = base.resolveSibling(name + kind.suffix + PNG);
             if (!Files.isRegularFile(file)) {
@@ -115,12 +116,39 @@ public final class TextureConvert {
             if (image == null) {
                 throw new IOException(file + " isn't an image");
             }
+            images.put(kind, image);
+        }
+        return of(images, name);
+    }
+
+    /**
+     * A texture with mip levels from its maps' images, as read from PNGs.
+     *
+     * @param images The maps, the base color among them.
+     * @param name The texture's name, for errors.
+     * @return The texture.
+     * @throws IllegalArgumentException If the maps aren't all one size, or there is no base color.
+     */
+    public static TextureSection.Stored of(
+            @NonNull Map<TextureSection.Kind, BufferedImage> images, @NonNull String name) {
+        if (!images.containsKey(TextureSection.Kind.COLOR)) {
+            throw new IllegalArgumentException(name + " has no base color");
+        }
+        int width = -1;
+        int height = -1;
+        final List<TextureSection.MapData> maps = new ArrayList<>();
+        for (TextureSection.Kind kind : TextureSection.Kind.values()) {
+            final BufferedImage image = images.get(kind);
+            if (image == null) {
+                continue;
+            }
+            final String file = name + kind.suffix + PNG;
             if (width < 0) {
                 width = image.getWidth();
                 height = image.getHeight();
             } else if (image.getWidth() != width || image.getHeight() != height) {
                 throw new IllegalArgumentException(
-                        file.getFileName()
+                        file
                                 + " is "
                                 + image.getWidth()
                                 + " x "

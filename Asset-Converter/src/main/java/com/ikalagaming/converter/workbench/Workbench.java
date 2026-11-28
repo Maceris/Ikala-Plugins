@@ -115,8 +115,8 @@ public class Workbench {
     /** The ID of the asset browser panel. */
     static final String ASSETS_ID = "converter/workbench-assets";
 
-    /** The ID of the panel listing the asset index's problems. */
-    static final String PROBLEMS_ID = "converter/workbench-problems";
+    /** The ID of the validation log's panel: what every check found in the indexed files. */
+    static final String VALIDATION_ID = "converter/workbench-validation";
 
     /** The ID of the Details panel, the selected files' values. */
     static final String DETAILS_ID = "converter/workbench-details";
@@ -126,9 +126,6 @@ public class Workbench {
 
     /** The height of the asset roots strip in the files panel. */
     private static final float ROOTS_HEIGHT = 56;
-
-    /** The most problems listed, so a broken folder can't fill the panel for ever. */
-    private static final int MAX_PROBLEMS = 500;
 
     /** A missing reference's text, if the theme has no {@code converter.error} token. */
     private static final int MISSING_COLOR =
@@ -146,7 +143,7 @@ public class Workbench {
                     SCENE_ID,
                     GRAPH_ID,
                     PREVIEWS_ID,
-                    PROBLEMS_ID,
+                    VALIDATION_ID,
                     ASSETS_ID,
                     REFERENCES_ID,
                     DETAILS_ID);
@@ -161,7 +158,7 @@ public class Workbench {
     private static final DockLayout LAYOUT =
             new DockLayout()
                     .split(DockLayout.Side.LEFT, 0.17f, FILES_ID)
-                    .splitPrevious(DockLayout.Side.BOTTOM, 0.35f, OUTLINER_ID, PROBLEMS_ID)
+                    .splitPrevious(DockLayout.Side.BOTTOM, 0.35f, OUTLINER_ID, VALIDATION_ID)
                     .split(DockLayout.Side.RIGHT, 0.25f, PROPERTIES_ID, DETAILS_ID)
                     .split(DockLayout.Side.BOTTOM, 0.3f, ASSETS_ID)
                     .center(VIEWER_ID, SCENE_ID, GRAPH_ID, REFERENCES_ID, PREVIEWS_ID);
@@ -243,6 +240,13 @@ public class Workbench {
      * @return The panel's state.
      */
     @Getter private final DetailsPanel detailsPanel;
+
+    /**
+     * The validation log.
+     *
+     * @return The log.
+     */
+    @Getter private final ValidationLog validationLog;
 
     /** The panel the Details panel's state draws in. */
     private Panel detailsPanelNode;
@@ -388,6 +392,7 @@ public class Workbench {
                         this::showStatus,
                         editHistory);
         assetBrowser.setUnsaved(() -> java.util.Set.copyOf(unsaved()));
+        validationLog = new ValidationLog(assets::getSnapshot, detailsPanel, this::pick);
         assetSlots =
                 new AssetSlot(
                         assets::getSnapshot,
@@ -611,11 +616,17 @@ public class Workbench {
         panel(PREVIEWS_ID, "Previews", previewPanel.content());
         panel(ASSETS_ID, "Assets", assetBrowser.content());
         panel(
-                PROBLEMS_ID,
-                "Problems",
-                new Column("problems-root")
+                VALIDATION_ID,
+                "Validation",
+                new Column("validation-root")
                         .align(Align.STRETCH)
-                        .add(new Immediate("problems", this::drawProblems)));
+                        .add(
+                                new Immediate(
+                                        "validation",
+                                        frame -> {
+                                            assets.start();
+                                            validationLog.draw(frame);
+                                        })));
         for (String surface : SURFACES) {
             ui.setVisible(surface, false);
         }
@@ -854,6 +865,8 @@ public class Workbench {
             // A drag ended: the next change is a step of its own
             editHistory.endJoin();
         }
+        // Checked whether or not the log's panel is in front, so it is ready when shown
+        validationLog.update();
         final com.ikalagaming.graphics.gui.data.IkIO io = IkGui.getIO();
         if (io.keyCtrl && !io.wantTextInput) {
             if (IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.Z, false)) {
@@ -1009,10 +1022,9 @@ public class Workbench {
         final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
         IkGui.textDisabled(
                 String.format(
-                        "%d files in %d roots indexed, %d problems%s",
+                        "%d files in %d roots indexed%s",
                         snapshot.entries().size(),
                         roots.size(),
-                        snapshot.problems().size(),
                         assets.isScanning() ? "; reading..." : ""));
     }
 
@@ -1046,43 +1058,20 @@ public class Workbench {
     }
 
     /**
-     * Draw the asset index's problems: each reference that resolves to nothing, and each file that
-     * couldn't be read, with its file; a click opens the file.
+     * Open a file from the validation log: show it, select it in the Assets panel and mark the
+     * field at fault in Details.
      *
-     * @param frame The current frame.
+     * @param file The file.
+     * @param field The field's path, or null.
      */
-    private void drawProblems(UiFrame frame) {
+    private void pick(@NonNull Path file, @Nullable String field) {
         assets.start();
-        final List<com.ikalagaming.converter.index.AssetIndex.Problem> problems =
-                assets.getSnapshot().problems();
-        if (problems.isEmpty()) {
-            IkGui.textDisabled(
-                    assets.getRoots().isEmpty()
-                            ? "No asset roots: add folders in the file list to index them."
-                            : "No problems: every reference resolves.");
-            return;
+        if (AssetKind.of(file) != AssetKind.UNKNOWN) {
+            open(file);
         }
-        int shown = 0;
-        for (com.ikalagaming.converter.index.AssetIndex.Problem problem : problems) {
-            if (++shown > MAX_PROBLEMS) {
-                IkGui.textDisabled((problems.size() - MAX_PROBLEMS) + " more");
-                break;
-            }
-            final Path file = problem.file();
-            if (IkGui.selectable(
-                    file.getFileName()
-                            + ": "
-                            + problem.label()
-                            + " "
-                            + problem.name()
-                            + "##problem"
-                            + shown)) {
-                frame.fire(() -> open(file));
-            }
-            if (IkGui.isItemHovered()) {
-                IkGui.setTooltip(file.toString());
-            }
-        }
+        assetBrowser.select(file);
+        detailsPanel.focus(file, field);
+        showDetails();
     }
 
     /**
@@ -2106,6 +2095,7 @@ public class Workbench {
      * Safe from any thread.
      */
     public void stop() {
+        validationLog.close();
         assets.close();
         assetBrowser.close();
         requests.incrementAndGet();

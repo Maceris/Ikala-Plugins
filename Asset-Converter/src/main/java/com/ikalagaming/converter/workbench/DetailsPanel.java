@@ -112,6 +112,28 @@ public final class DetailsPanel {
     /** Scratch for a whole number. */
     private final int[] whole = new int[1];
 
+    /** The file whose field at fault is marked, or null. */
+    private @Nullable Path focusFile;
+
+    /** The path of the field at fault ({@code a.b[2].c}), or null. */
+    private @Nullable String focusField;
+
+    /** Whether to scroll to the field at fault when it is next drawn. */
+    private boolean focusScroll;
+
+    /** The path of the value being drawn, empty at a file's top. */
+    private String drawPath = "";
+
+    /** Scratch for the outlined item's corners. */
+    private final org.joml.Vector2f min = new org.joml.Vector2f();
+
+    /** Scratch for the outlined item's corners. */
+    private final org.joml.Vector2f max = new org.joml.Vector2f();
+
+    /** The color the field at fault is outlined in. */
+    private static final int FOCUS_COLOR =
+            com.ikalagaming.graphics.gui.util.Color.rgba(1.0f, 0.85f, 0.3f, 1.0f);
+
     /**
      * Make the panel's state.
      *
@@ -270,6 +292,19 @@ public final class DetailsPanel {
      * @return How its values are read and written, or empty.
      */
     static Optional<AssetValues> valuesOf(AssetIndex.Entry entry, AssetIndex.Snapshot snapshot) {
+        return valuesOf(entry, snapshot, GameContent.available());
+    }
+
+    /**
+     * The values of a file, if its kind has a schema.
+     *
+     * @param entry The file's entry.
+     * @param snapshot The index.
+     * @param game Whether game content is read, which needs Factory-Core.
+     * @return How its values are read and written, or empty.
+     */
+    static Optional<AssetValues> valuesOf(
+            AssetIndex.Entry entry, AssetIndex.Snapshot snapshot, boolean game) {
         if (EditorTypes.RENDER_MATERIAL.equals(entry.type())
                 || "material source".equals(entry.type())) {
             return Optional.of(MaterialValues.of(entry, snapshot));
@@ -285,7 +320,7 @@ public final class DetailsPanel {
             log.debug("No values for {}: {}", entry.file(), e.getMessage());
             return Optional.empty();
         }
-        return GameContent.available() ? GameValues.of(entry, snapshot) : Optional.empty();
+        return game ? GameValues.of(entry, snapshot) : Optional.empty();
     }
 
     /**
@@ -338,6 +373,37 @@ public final class DetailsPanel {
     }
 
     /**
+     * Mark a file's field at fault and scroll to it, as the validation log asks when an entry is
+     * clicked. The mark stays while the file is the one shown.
+     *
+     * @param file The file.
+     * @param field The field's path, as the schema names problems, or null for none.
+     */
+    public void focus(@NonNull Path file, @Nullable String field) {
+        focusFile = file.toAbsolutePath().normalize();
+        focusField = field;
+        focusScroll = field != null;
+    }
+
+    /**
+     * The field marked as at fault.
+     *
+     * @return Its path, or null.
+     */
+    public @Nullable String getFocusField() {
+        return focusField;
+    }
+
+    /**
+     * The files with edits not saved.
+     *
+     * @return Their states.
+     */
+    public List<Edited> unsavedStates() {
+        return files.values().stream().filter(Edited::dirty).toList();
+    }
+
+    /**
      * The selected files with values, if they are all of one kind.
      *
      * @return The files' states, empty if none has values or they are of different kinds.
@@ -385,6 +451,11 @@ public final class DetailsPanel {
             return;
         }
         final Schema schema = shown.getFirst().format().schema();
+        if (focusFile != null
+                && (shown.size() != 1 || !shown.getFirst().file().equals(focusFile))) {
+            focusFile = null;
+            focusField = null;
+        }
         IkGui.textUnformatted(
                 shown.size() == 1
                         ? schema.name() + ": " + shown.getFirst().file().getFileName()
@@ -401,10 +472,47 @@ public final class DetailsPanel {
         IkGui.endDisabled();
         IkGui.separator();
         for (Field field : schema.fields()) {
+            drawPath = "";
+            IkGui.beginGroup();
             drawField(field, shown);
+            IkGui.endGroup();
+            if (!nested(field)) {
+                mark(field.name());
+            }
         }
+        drawPath = "";
         drawProblems(shown);
         drawUnsaved(frame);
+    }
+
+    /**
+     * Outline the item just drawn, a group holding a value, if it is the field at fault, and scroll
+     * to it the first time.
+     *
+     * @param path The value's path.
+     */
+    private void mark(String path) {
+        if (focusFile == null || !path.equals(focusField)) {
+            return;
+        }
+        IkGui.getItemRectMin(min);
+        IkGui.getItemRectMax(max);
+        IkGui.getWindowDrawList()
+                .addRect(min.x - 2, min.y - 1, max.x + 2, max.y + 1, FOCUS_COLOR, 0, 0, 2);
+        if (focusScroll) {
+            IkGui.setScrollHereY(0.3f);
+            focusScroll = false;
+        }
+    }
+
+    /**
+     * A child value's path.
+     *
+     * @param name The child's name.
+     * @return The path, the name alone at a file's top.
+     */
+    private String childPath(String name) {
+        return drawPath.isEmpty() ? name : drawPath + "." + name;
     }
 
     /**
@@ -521,6 +629,27 @@ public final class DetailsPanel {
      * @return The same value if unchanged, the new one, or null when it was taken out.
      */
     private @Nullable Object drawChild(Field field, @Nullable Object value) {
+        final String parent = drawPath;
+        final String path = childPath(field.name());
+        drawPath = path;
+        IkGui.beginGroup();
+        try {
+            return drawChildAt(field, value);
+        } finally {
+            IkGui.endGroup();
+            drawPath = parent;
+            mark(path);
+        }
+    }
+
+    /**
+     * Draw one field's value inside a tree, its path already set.
+     *
+     * @param field The field.
+     * @param value Its value, or null if it has none.
+     * @return The same value if unchanged, the new one, or null when it was taken out.
+     */
+    private @Nullable Object drawChildAt(Field field, @Nullable Object value) {
         final String label = words(field.name());
         IkGui.pushID(field.name());
         try {
@@ -640,11 +769,18 @@ public final class DetailsPanel {
                         IkGui.setTooltip("Remove entry " + (i + 1));
                     }
                     IkGui.sameLine();
+                    final String parent = drawPath;
+                    final String path = drawPath + "[" + i + "]";
+                    drawPath = path;
+                    IkGui.beginGroup();
                     final Object element =
                             drawValue(
                                     shape.element().named(field.name()),
                                     list.get(i),
                                     "Entry " + (i + 1));
+                    IkGui.endGroup();
+                    drawPath = parent;
+                    mark(path);
                     if (removed) {
                         final List<Object> copy = new ArrayList<>(list);
                         copy.remove(i);
