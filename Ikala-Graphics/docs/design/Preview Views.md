@@ -56,8 +56,21 @@ particles run only for what belongs to the preview, above. A preview's sun is dr
 they were last built from, so a preview never blends or occludes with another view's history. Previews use a fixed
 exposure so two compare under the same light.
 
-## Known costs
+## Sky lighting and render targets
 
-- The sky's image-based lighting is one global set; previews with different skies make it recompute when the drawn
-  view changes.
-- A preview larger than the window's render targets is drawn at the targets' size and stretched.
+The sky's image-based lighting (its captured cube, the prefiltered levels and the diffuse harmonics) is kept for each
+of the four views drawn most recently (`Environment` slots, picked by `ViewSlots` before a frame records), so
+switching between previews with different skies reuses each one's lighting instead of capturing and filtering the
+sky again; a fifth view takes the slot used longest ago and captures its sky once. The physical sky's tables stay
+shared: two are filled once, and the sky view table is filled every frame for the drawn view anyway.
+
+Previews draw into a corner of the shared render targets, which only grow. A preview larger than them is drawn at
+their size for one frame, and asks for larger ones; the next frame grows them, after the device is idle, as a
+larger window does. Supersampling alone never grows them.
+
+## Who doesn't use a preview
+
+The Worldgen Lab draws its generated terrain as world sections, which previews leave out on purpose, and Lab mode is
+a full-screen mode where that terrain is the whole subject, so it draws the world and puts the renderer, lights and
+camera back when it closes. The character editor's stage also draws in the world for now: characters are skinned
+instances, which aren't per view yet.

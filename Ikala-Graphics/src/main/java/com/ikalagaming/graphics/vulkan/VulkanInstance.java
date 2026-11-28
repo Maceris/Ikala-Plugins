@@ -2042,6 +2042,18 @@ public class VulkanInstance {
             return;
         }
 
+        // A preview larger than the render targets asked for larger ones: grow them between frames
+        if (wantedTargetWidth > state.realSize.width()
+                || wantedTargetHeight > state.realSize.height()) {
+            checkError(vkDeviceWaitIdle(state.device.logical));
+            pipelineManager.resize(
+                    state,
+                    Math.max(wantedTargetWidth, state.realSize.width()),
+                    Math.max(wantedTargetHeight, state.realSize.height()));
+        }
+        wantedTargetWidth = 0;
+        wantedTargetHeight = 0;
+
         // Resizing or minimized windows wait until they have a swapchain that fits
         List<Presentation> acquired = new ArrayList<>(state.presentations.size());
         for (Presentation presentation : state.presentations.values()) {
@@ -2279,9 +2291,19 @@ public class VulkanInstance {
         }
         state.frameTimings.mark(commandBuffer, state.frameIndex, "Uploads");
 
+        // The drawn view's own sky lighting, before any stage reads it
+        if (state.environment != null) {
+            state.environment.select(scene.getViewID());
+        }
         // This will record the command buffer
         toRun.render(scene, target, state);
     }
+
+    /** The render targets' size a preview drawn this frame needs, 0 if none needs larger. */
+    private int wantedTargetWidth;
+
+    /** The render targets' height a preview drawn this frame needs. */
+    private int wantedTargetHeight;
 
     /**
      * Record a preview's frame through the preview pipeline, then copy it into its texture.
@@ -2290,6 +2312,9 @@ public class VulkanInstance {
      * @param commandBuffer The frame's command buffer.
      */
     private void recordPreview(@NonNull PreviewView view, @NonNull VkCommandBuffer commandBuffer) {
+        // Larger than the targets, it is drawn smaller this frame and they grow before the next
+        wantedTargetWidth = Math.max(wantedTargetWidth, view.getWidth());
+        wantedTargetHeight = Math.max(wantedTargetHeight, view.getHeight());
         // A supersampled preview is drawn larger, as far as the render targets allow, and the
         // copy into its texture filters it down
         final double scale =

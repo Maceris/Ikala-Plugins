@@ -20,8 +20,10 @@ import java.util.Arrays;
 /**
  * The light the sky gives, for image-based lighting: the sky captured into a cube map, its GGX
  * prefiltered levels for specular reflections by roughness, and its first 9 spherical harmonics
- * coefficients for diffuse light. The sky is at infinity, so all of it is global, worked out again
- * only when the sky changes, see {@code EnvironmentUpdate}.
+ * coefficients for diffuse light. The sky is at infinity, so none of it depends on where a view's
+ * camera is, only on its sky: each view drawn recently keeps its own set, worked out again only
+ * when its sky changes (see {@code EnvironmentUpdate}), so previews with different skies don't
+ * recompute the sky each time the drawn view changes. {@link #select} picks the drawn view's.
  *
  * <p>Everything is the sky's own radiance in linear light. The light stage scales it so its average
  * matches the ambient light's color times its intensity: a sky of one color lights as the ambient
@@ -106,6 +108,9 @@ public class Environment {
     /** The sky texture slot that stands for the physical sky. */
     public static final int PHYSICAL_SKY = -2;
 
+    /** How many views keep sky lighting of their own at once. */
+    public static final int SLOTS = 4;
+
     /** How many tables there are. */
     private static final int TABLES = 3;
 
@@ -115,31 +120,7 @@ public class Environment {
     /** Bindings in the set. */
     private static final int BINDINGS = 5 + 2 * TABLES;
 
-    /** The source cube. */
-    private final long sourceImage;
-
-    /** Its allocation. */
-    private final long sourceAllocation;
-
-    /** The environment cube. */
-    private final long environmentImage;
-
-    /** Its allocation. */
-    private final long environmentAllocation;
-
-    /** A cube view of each, all levels: source, then environment. */
-    private final long[] cubeViews = new long[2];
-
-    /** A view of each level of the source, as an array of its faces. */
-    private final long[] sourceLevelViews = new long[SOURCE_LEVELS];
-
-    /** A view of each level of the environment, as an array of its faces. */
-    private final long[] environmentLevelViews = new long[ENVIRONMENT_LEVELS];
-
-    /** The harmonics coefficients. */
-    private final SharedBuffer harmonics;
-
-    /** The physical sky's tables. */
+    /** The physical sky's tables, shared by every view: two filled once, one every frame. */
     private final long[] tableImages = new long[TABLES];
 
     /** Their allocations. */
@@ -161,37 +142,73 @@ public class Environment {
     private final long sampler;
 
     /**
-     * The set's layout. -- GETTER -- The set's layout.
+     * The set's layout, the same for every view's set. -- GETTER -- The set's layout.
      *
      * @return The VkDescriptorSetLayout.
      */
     @Getter private final long setLayout;
 
-    /** Where the set comes from. */
+    /** Where the sets come from. */
     private final long descriptorPool;
 
     /**
-     * The set, for the compute passes and the lighting. -- GETTER -- The set.
-     *
-     * @return The VkDescriptorSet.
+     * Each view's sky lighting, kept for the views drawn most recently, so switching between
+     * previews with different skies doesn't capture and filter the sky again.
      */
-    @Getter private final long set;
+    private final Slot[] slots = new Slot[SLOTS];
 
-    /** The skybox texture's bindless slot the cubes hold, or -1 for its color. */
-    private int capturedTexture = Integer.MIN_VALUE;
+    /** The view being drawn's slot. */
+    private Slot selected;
 
-    /** The skybox color the cubes hold, when it has no texture. */
-    private final Vector4f capturedColor = new Vector4f(Float.NaN);
-
-    /** The physical sky's sun and altitude steps the cubes hold, when they hold it. */
-    private final int[] capturedSteps = new int[3];
+    /** Which slot each view uses. */
+    private final ViewSlots assignment = new ViewSlots(SLOTS);
 
     /**
-     * Times the sky was captured and filtered. -- GETTER -- Times the sky was captured.
+     * Times the sky was captured and filtered, in any view. -- GETTER -- Times the sky was
+     * captured.
      *
      * @return The count.
      */
     @Getter private long updates;
+
+    /** One view's sky lighting: its cubes, harmonics and set, and which sky they hold. */
+    private static final class Slot {
+        /** The source cube. */
+        long sourceImage;
+
+        /** Its allocation. */
+        long sourceAllocation;
+
+        /** The environment cube. */
+        long environmentImage;
+
+        /** Its allocation. */
+        long environmentAllocation;
+
+        /** A cube view of each, all levels: source, then environment. */
+        final long[] cubeViews = new long[2];
+
+        /** A view of each level of the source, as an array of its faces. */
+        final long[] sourceLevelViews = new long[SOURCE_LEVELS];
+
+        /** A view of each level of the environment, as an array of its faces. */
+        final long[] environmentLevelViews = new long[ENVIRONMENT_LEVELS];
+
+        /** The harmonics coefficients. */
+        SharedBuffer harmonics;
+
+        /** The set, for the compute passes and the lighting. */
+        long set;
+
+        /** The skybox texture's bindless slot the cubes hold, or -1 for its color. */
+        int capturedTexture = Integer.MIN_VALUE;
+
+        /** The skybox color the cubes hold, when it has no texture. */
+        final Vector4f capturedColor = new Vector4f(Float.NaN);
+
+        /** The physical sky's sun and altitude steps the cubes hold, when they hold it. */
+        final int[] capturedSteps = new int[3];
+    }
 
     /**
      * Make the cubes, empty, and their set.
@@ -201,36 +218,6 @@ public class Environment {
     public Environment(@NonNull VulkanState state) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-            sourceImage = createCube(state, SOURCE_LEVELS, longOutput, stack);
-            sourceAllocation = longOutput.get(0);
-            environmentImage = createCube(state, ENVIRONMENT_LEVELS, longOutput, stack);
-            environmentAllocation = longOutput.get(0);
-            cubeViews[0] =
-                    createView(
-                            state, sourceImage, VK_IMAGE_VIEW_TYPE_CUBE, 0, SOURCE_LEVELS, stack);
-            cubeViews[1] =
-                    createView(
-                            state,
-                            environmentImage,
-                            VK_IMAGE_VIEW_TYPE_CUBE,
-                            0,
-                            ENVIRONMENT_LEVELS,
-                            stack);
-            for (int level = 0; level < SOURCE_LEVELS; ++level) {
-                sourceLevelViews[level] =
-                        createView(
-                                state, sourceImage, VK_IMAGE_VIEW_TYPE_2D_ARRAY, level, 1, stack);
-            }
-            for (int level = 0; level < ENVIRONMENT_LEVELS; ++level) {
-                environmentLevelViews[level] =
-                        createView(
-                                state,
-                                environmentImage,
-                                VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-                                level,
-                                1,
-                                stack);
-            }
             for (int table = 0; table < TABLES; ++table) {
                 tableImages[table] =
                         createTable(
@@ -242,11 +229,9 @@ public class Environment {
                 tableAllocations[table] = longOutput.get(0);
                 tableViews[table] = createTableView(state, tableImages[table], stack);
             }
-            harmonics =
-                    SharedBuffer.allocateDeviceLocal(
-                            HARMONICS_SIZE,
-                            state,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            for (int i = 0; i < SLOTS; ++i) {
+                slots[i] = createSlot(state, longOutput, stack);
+            }
 
             VkSamplerCreateInfo samplerInfo =
                     VkSamplerCreateInfo.calloc(stack)
@@ -316,33 +301,36 @@ public class Environment {
             poolSizes
                     .get(0)
                     .type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount(SOURCE_LEVELS + ENVIRONMENT_LEVELS + TABLES);
+                    .descriptorCount((SOURCE_LEVELS + ENVIRONMENT_LEVELS + TABLES) * SLOTS);
             poolSizes
                     .get(1)
                     .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(2 + TABLES);
-            poolSizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
+                    .descriptorCount((2 + TABLES) * SLOTS);
+            poolSizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(SLOTS);
             checkError(
                     vkCreateDescriptorPool(
                             state.device.logical,
                             VkDescriptorPoolCreateInfo.calloc(stack)
                                     .sType$Default()
-                                    .maxSets(1)
+                                    .maxSets(SLOTS)
                                     .pPoolSizes(poolSizes),
                             null,
                             longOutput));
             descriptorPool = longOutput.get(0);
-            LongBuffer sets = stack.mallocLong(1);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical,
-                            VkDescriptorSetAllocateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .descriptorPool(descriptorPool)
-                                    .pSetLayouts(stack.longs(setLayout)),
-                            sets));
-            set = sets.get(0);
-            writeSet(state, stack);
+            for (Slot slot : slots) {
+                LongBuffer sets = stack.mallocLong(1);
+                checkError(
+                        vkAllocateDescriptorSets(
+                                state.device.logical,
+                                VkDescriptorSetAllocateInfo.calloc(stack)
+                                        .sType$Default()
+                                        .descriptorPool(descriptorPool)
+                                        .pSetLayouts(stack.longs(setLayout)),
+                                sets));
+                slot.set = sets.get(0);
+                writeSet(state, slot, stack);
+            }
+            selected = slots[assignment.select(0)];
         }
 
         // Black until the first capture, in the general layout, where they stay
@@ -350,13 +338,21 @@ public class Environment {
                 state,
                 commandBuffer -> {
                     try (MemoryStack stack = MemoryStack.stackPush()) {
-                        clearWhole(commandBuffer, sourceImage, SOURCE_LEVELS, FACES, stack);
-                        clearWhole(
-                                commandBuffer, environmentImage, ENVIRONMENT_LEVELS, FACES, stack);
+                        for (Slot slot : slots) {
+                            clearWhole(
+                                    commandBuffer, slot.sourceImage, SOURCE_LEVELS, FACES, stack);
+                            clearWhole(
+                                    commandBuffer,
+                                    slot.environmentImage,
+                                    ENVIRONMENT_LEVELS,
+                                    FACES,
+                                    stack);
+                            vkCmdFillBuffer(
+                                    commandBuffer, slot.harmonics.buffer, 0, HARMONICS_SIZE, 0);
+                        }
                         for (long table : tableImages) {
                             clearWhole(commandBuffer, table, 1, 1, stack);
                         }
-                        vkCmdFillBuffer(commandBuffer, harmonics.buffer, 0, HARMONICS_SIZE, 0);
                     }
                 });
     }
@@ -373,37 +369,116 @@ public class Environment {
      * @return True if the cubes should be worked out again now.
      */
     public boolean takeChange(int skyTexture, @NonNull Vector4fc skyColor, int @NonNull [] steps) {
+        final Slot slot = selected;
         final boolean changed =
-                skyTexture != capturedTexture
-                        || skyTexture == -1 && !capturedColor.equals(skyColor)
-                        || !Arrays.equals(steps, capturedSteps);
+                skyTexture != slot.capturedTexture
+                        || skyTexture == -1 && !slot.capturedColor.equals(skyColor)
+                        || !Arrays.equals(steps, slot.capturedSteps);
         if (changed) {
-            capturedTexture = skyTexture;
-            capturedColor.set(skyColor);
-            System.arraycopy(steps, 0, capturedSteps, 0, capturedSteps.length);
+            slot.capturedTexture = skyTexture;
+            slot.capturedColor.set(skyColor);
+            System.arraycopy(steps, 0, slot.capturedSteps, 0, slot.capturedSteps.length);
             updates += 1;
         }
         return changed;
     }
 
-    /** Forget what the cubes hold, so they are worked out again next frame. */
+    /** Forget what every view's cubes hold, so they are worked out again when next drawn. */
     public void invalidate() {
-        capturedTexture = Integer.MIN_VALUE;
+        for (Slot slot : slots) {
+            slot.capturedTexture = Integer.MIN_VALUE;
+        }
     }
 
     /**
-     * Write the set's descriptors.
+     * Use a view's sky lighting for the frame being recorded: its own slot if it has one, else the
+     * slot used longest ago, which then captures the view's sky. Before any stage reads the set.
+     *
+     * @param viewID The view being drawn, 0 for the world.
+     */
+    public void select(int viewID) {
+        final Slot slot = slots[assignment.select(viewID)];
+        if (assignment.taken()) {
+            slot.capturedTexture = Integer.MIN_VALUE;
+        }
+        selected = slot;
+    }
+
+    /**
+     * The set of the view being drawn, for the compute passes and the lighting.
+     *
+     * @return The VkDescriptorSet.
+     */
+    public long getSet() {
+        return selected.set;
+    }
+
+    /**
+     * Make one view's cubes and harmonics.
      *
      * @param state The Vulkan state.
+     * @param longOutput Scratch for handles.
+     * @param stack The stack to allocate from.
+     * @return The slot, without its set yet.
+     */
+    private static Slot createSlot(
+            @NonNull VulkanState state,
+            @NonNull LongBuffer longOutput,
+            @NonNull MemoryStack stack) {
+        final Slot slot = new Slot();
+        slot.sourceImage = createCube(state, SOURCE_LEVELS, longOutput, stack);
+        slot.sourceAllocation = longOutput.get(0);
+        slot.environmentImage = createCube(state, ENVIRONMENT_LEVELS, longOutput, stack);
+        slot.environmentAllocation = longOutput.get(0);
+        slot.cubeViews[0] =
+                createView(
+                        state, slot.sourceImage, VK_IMAGE_VIEW_TYPE_CUBE, 0, SOURCE_LEVELS, stack);
+        slot.cubeViews[1] =
+                createView(
+                        state,
+                        slot.environmentImage,
+                        VK_IMAGE_VIEW_TYPE_CUBE,
+                        0,
+                        ENVIRONMENT_LEVELS,
+                        stack);
+        for (int level = 0; level < SOURCE_LEVELS; ++level) {
+            slot.sourceLevelViews[level] =
+                    createView(
+                            state, slot.sourceImage, VK_IMAGE_VIEW_TYPE_2D_ARRAY, level, 1, stack);
+        }
+        for (int level = 0; level < ENVIRONMENT_LEVELS; ++level) {
+            slot.environmentLevelViews[level] =
+                    createView(
+                            state,
+                            slot.environmentImage,
+                            VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                            level,
+                            1,
+                            stack);
+        }
+        slot.harmonics =
+                SharedBuffer.allocateDeviceLocal(
+                        HARMONICS_SIZE,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        return slot;
+    }
+
+    /**
+     * Write a view's set's descriptors.
+     *
+     * @param state The Vulkan state.
+     * @param slot The view's slot.
      * @param stack The stack to allocate from.
      */
-    private void writeSet(@NonNull VulkanState state, @NonNull MemoryStack stack) {
+    private void writeSet(
+            @NonNull VulkanState state, @NonNull Slot slot, @NonNull MemoryStack stack) {
         VkDescriptorImageInfo.Buffer sourceLevels =
                 VkDescriptorImageInfo.calloc(SOURCE_LEVELS, stack);
         for (int level = 0; level < SOURCE_LEVELS; ++level) {
             sourceLevels
                     .get(level)
-                    .imageView(sourceLevelViews[level])
+                    .imageView(slot.sourceLevelViews[level])
                     .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
         }
         VkDescriptorImageInfo.Buffer environmentLevels =
@@ -411,23 +486,23 @@ public class Environment {
         for (int level = 0; level < ENVIRONMENT_LEVELS; ++level) {
             environmentLevels
                     .get(level)
-                    .imageView(environmentLevelViews[level])
+                    .imageView(slot.environmentLevelViews[level])
                     .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
         }
         VkDescriptorImageInfo.Buffer sourceCube = VkDescriptorImageInfo.calloc(1, stack);
         sourceCube
                 .get(0)
                 .sampler(sampler)
-                .imageView(cubeViews[0])
+                .imageView(slot.cubeViews[0])
                 .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
         VkDescriptorImageInfo.Buffer environmentCube = VkDescriptorImageInfo.calloc(1, stack);
         environmentCube
                 .get(0)
                 .sampler(sampler)
-                .imageView(cubeViews[1])
+                .imageView(slot.cubeViews[1])
                 .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
         VkDescriptorBufferInfo.Buffer harmonicsInfo = VkDescriptorBufferInfo.calloc(1, stack);
-        harmonicsInfo.get(0).buffer(harmonics.buffer).offset(0).range(HARMONICS_SIZE);
+        harmonicsInfo.get(0).buffer(slot.harmonics.buffer).offset(0).range(HARMONICS_SIZE);
 
         VkDescriptorImageInfo.Buffer tableStorage = VkDescriptorImageInfo.calloc(TABLES, stack);
         VkDescriptorImageInfo.Buffer tableSampled = VkDescriptorImageInfo.calloc(TABLES, stack);
@@ -447,14 +522,14 @@ public class Environment {
         for (int table = 0; table < TABLES; ++table) {
             writes.get(5 + table)
                     .sType$Default()
-                    .dstSet(set)
+                    .dstSet(slot.set)
                     .dstBinding(TABLES_STORAGE_BINDING + table)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                     .descriptorCount(1)
                     .pImageInfo(VkDescriptorImageInfo.create(tableStorage.address(table), 1));
             writes.get(5 + TABLES + table)
                     .sType$Default()
-                    .dstSet(set)
+                    .dstSet(slot.set)
                     .dstBinding(TABLES_SAMPLED_BINDING + table)
                     .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .descriptorCount(1)
@@ -462,35 +537,35 @@ public class Environment {
         }
         writes.get(0)
                 .sType$Default()
-                .dstSet(set)
+                .dstSet(slot.set)
                 .dstBinding(SOURCE_LEVELS_BINDING)
                 .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                 .descriptorCount(SOURCE_LEVELS)
                 .pImageInfo(sourceLevels);
         writes.get(1)
                 .sType$Default()
-                .dstSet(set)
+                .dstSet(slot.set)
                 .dstBinding(ENVIRONMENT_LEVELS_BINDING)
                 .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                 .descriptorCount(ENVIRONMENT_LEVELS)
                 .pImageInfo(environmentLevels);
         writes.get(2)
                 .sType$Default()
-                .dstSet(set)
+                .dstSet(slot.set)
                 .dstBinding(SOURCE_CUBE_BINDING)
                 .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                 .descriptorCount(1)
                 .pImageInfo(sourceCube);
         writes.get(3)
                 .sType$Default()
-                .dstSet(set)
+                .dstSet(slot.set)
                 .dstBinding(ENVIRONMENT_CUBE_BINDING)
                 .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                 .descriptorCount(1)
                 .pImageInfo(environmentCube);
         writes.get(4)
                 .sType$Default()
-                .dstSet(set)
+                .dstSet(slot.set)
                 .dstBinding(HARMONICS_BINDING)
                 .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                 .descriptorCount(1)
@@ -711,22 +786,24 @@ public class Environment {
     public void cleanup(@NonNull VulkanState state) {
         vkDestroyDescriptorPool(state.device.logical, descriptorPool, null);
         vkDestroyDescriptorSetLayout(state.device.logical, setLayout, null);
-        for (long view : cubeViews) {
-            vkDestroyImageView(state.device.logical, view, null);
+        for (Slot slot : slots) {
+            for (long view : slot.cubeViews) {
+                vkDestroyImageView(state.device.logical, view, null);
+            }
+            for (long view : slot.sourceLevelViews) {
+                vkDestroyImageView(state.device.logical, view, null);
+            }
+            for (long view : slot.environmentLevelViews) {
+                vkDestroyImageView(state.device.logical, view, null);
+            }
+            vmaDestroyImage(state.vmaAllocator, slot.sourceImage, slot.sourceAllocation);
+            vmaDestroyImage(state.vmaAllocator, slot.environmentImage, slot.environmentAllocation);
+            SharedBuffer.free(slot.harmonics, state);
         }
-        for (long view : sourceLevelViews) {
-            vkDestroyImageView(state.device.logical, view, null);
-        }
-        for (long view : environmentLevelViews) {
-            vkDestroyImageView(state.device.logical, view, null);
-        }
-        vmaDestroyImage(state.vmaAllocator, sourceImage, sourceAllocation);
-        vmaDestroyImage(state.vmaAllocator, environmentImage, environmentAllocation);
         for (int table = 0; table < TABLES; ++table) {
             vkDestroyImageView(state.device.logical, tableViews[table], null);
             vmaDestroyImage(state.vmaAllocator, tableImages[table], tableAllocations[table]);
         }
         vkDestroySampler(state.device.logical, sampler, null);
-        SharedBuffer.free(harmonics, state);
     }
 }
