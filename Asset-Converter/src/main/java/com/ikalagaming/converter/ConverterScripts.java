@@ -493,18 +493,19 @@ public final class ConverterScripts {
      * id"; "downstream id"; "unused"; "find text"; "focus id"; "minimap on|off"; "describe id",
      * which logs a node's or frame's state and the selection; "setting
      * width|height|seed|data|texture|model|maps value", a texture graph setting; "bake", which
-     * bakes the saved graph and logs what it wrote; "display id|none", which shows a node in the
-     * Viewer; "measure id"; "pin node pin in|out", which logs its tooltip; "seeds on|off|other|pick
-     * n"; "map name", which map a shown Output shows; "shape on|off", the Output on the 3D shape;
-     * "previews", which logs the swatches, the shown node and each node's cost; "swatches on|off";
-     * "starter name", opening a starter graph as a new one; "view x y zoom", centering the canvas;
-     * "where", logging the view's middle; "param add name kind", "param set name value" and "param
-     * shared file...", which change the graph's parameters and log them; "subgraph make file
-     * id...", making a subgraph file (in the graph's folder) of nodes; "subgraph open id", opening
-     * the subgraph a node places; "subgraph back"; "subgraph check", reading changed subgraph files
-     * now; "instance new file [texture]", making an instance of the open graph beside it; "instance
-     * parent", opening the open instance's parent; "instances", logging each instance's swatch near
-     * the open graph, measured.
+     * bakes the saved graph and logs what it wrote and shipped; "users file", which bakes and ships
+     * every graph and instance reading a shared parameter file; "display id|none", which shows a
+     * node in the Viewer; "measure id"; "pin node pin in|out", which logs its tooltip; "seeds
+     * on|off|other|pick n"; "map name", which map a shown Output shows; "shape on|off", the Output
+     * on the 3D shape; "previews", which logs the swatches, the shown node and each node's cost;
+     * "swatches on|off"; "starter name", opening a starter graph as a new one; "view x y zoom",
+     * centering the canvas; "where", logging the view's middle; "param add name kind", "param set
+     * name value" and "param shared file...", which change the graph's parameters and log them;
+     * "subgraph make file id...", making a subgraph file (in the graph's folder) of nodes;
+     * "subgraph open id", opening the subgraph a node places; "subgraph back"; "subgraph check",
+     * reading changed subgraph files now; "instance new file [texture]", making an instance of the
+     * open graph beside it; "instance parent", opening the open instance's parent; "instances",
+     * logging each instance's swatch near the open graph, measured.
      *
      * @param command The command and its words, separated by spaces.
      */
@@ -620,6 +621,11 @@ public final class ConverterScripts {
                                             .toList(),
                                     result.unchanged().size(),
                                     result.problems());
+                            log.info("Script: Graph status {}", tool.getStatus());
+                        }
+                        case "users" -> {
+                            final int baked = tool.bakeUsers(Path.of(rest(words, 1)));
+                            log.info("Script: Graph baked {} users: {}", baked, tool.getStatus());
                         }
                         case "display" -> {
                             tool.getPreviews().show("none".equals(words[1]) ? null : words[1]);
@@ -1286,6 +1292,18 @@ public final class ConverterScripts {
      */
     public static void action(String command, String folder, String name) {
         action(command + " " + Path.of(folder, name));
+    }
+
+    /**
+     * Change the workbench's graph with a file in a folder, as {@link #graph(String)} does with the
+     * command and the file's path.
+     *
+     * @param command The command.
+     * @param folder The folder.
+     * @param name The file's path in it.
+     */
+    public static void graph(String command, String folder, String name) {
+        graph(command + " " + Path.of(folder, name));
     }
 
     /**

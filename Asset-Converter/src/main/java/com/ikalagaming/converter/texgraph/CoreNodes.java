@@ -145,6 +145,17 @@ public final class CoreNodes {
         return new NodeTypes.Param(name, value);
     }
 
+    /**
+     * The seed setting of a node that uses its seed: empty for the graph's seed mixed with the
+     * node's ID, a whole number, or a seed parameter's name after {@code $}. See {@link
+     * Evaluator#seedOf}.
+     *
+     * @return The parameter.
+     */
+    static NodeTypes.Param seedParam() {
+        return param(Evaluator.SEED, "");
+    }
+
     // ---- inputs
 
     /**
@@ -195,7 +206,7 @@ public final class CoreNodes {
                         INPUTS,
                         List.of(),
                         List.of(pin(VALUE, SCALAR)),
-                        List.of()),
+                        List.of(seedParam())),
                 context ->
                         context.output(
                                 VALUE,
@@ -818,7 +829,8 @@ public final class CoreNodes {
                                     param("size", "4"),
                                     param("octaves", "1"),
                                     param("persistence", "0.5"),
-                                    param("warp", "0"))),
+                                    param("warp", "0"),
+                                    seedParam())),
                     context ->
                             context.output(
                                     VALUE,

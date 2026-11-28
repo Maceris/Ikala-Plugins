@@ -470,6 +470,7 @@ public class Workbench {
                             }
                         });
         graphTool.useHistory(editHistory);
+        graphTool.setIndex(assets::getSnapshot);
         refresh();
     }
 

@@ -202,7 +202,7 @@ public final class BuildTextures {
      * @param maps The maps baked, or left as they were, this run.
      * @throws IOException If a list can't be read or written.
      */
-    static void ignoreBaked(@NonNull List<Path> maps) throws IOException {
+    public static void ignoreBaked(@NonNull List<Path> maps) throws IOException {
         final java.util.Map<Path, java.util.SortedSet<String>> byFolder = new java.util.TreeMap<>();
         for (Path map : maps) {
             final Path absolute = map.toAbsolutePath().normalize();

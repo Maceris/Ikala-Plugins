@@ -43,6 +43,15 @@ public final class Evaluator {
      */
     public static final String READ_PREFIX = "@read:";
 
+    /**
+     * The setting a node that uses its seed has: empty for the graph's seed mixed with the node's
+     * ID, a whole number for a seed of its own, or {@code $} and a seed parameter's name.
+     */
+    public static final String SEED = "seed";
+
+    /** Mixed into a seed set on a node, so it doesn't match the graph's seed of the same number. */
+    private static final long SEED_SALT = 0x5EED_5EED_5EEDL;
+
     /** The library the nodes come from. */
     private final TextureLibrary library;
 
@@ -369,7 +378,7 @@ public final class Evaluator {
                         type,
                         settings.width(),
                         settings.height(),
-                        nodeSeed(settings.seed(), id),
+                        seedOf(settings.seed(), id, params.get(SEED), settings.parameters()),
                         settings.seed(),
                         settings.folder(),
                         params,
@@ -413,13 +422,20 @@ public final class Evaluator {
         if (type == null) {
             return FAILED;
         }
+        final Settings settings = pass.settings();
+        final TextureNode node = library.get(type.id());
+        final Map<String, String> params = paramsFor(pass, id, type, node);
+        final long seed;
+        try {
+            seed = seedOf(settings.seed(), id, params.get(SEED), settings.parameters());
+        } catch (IllegalArgumentException e) {
+            errors.put(id, e.getMessage());
+            return FAILED;
+        }
         if (!pass.visiting().add(id)) {
             errors.put(id, "This node is in a loop");
             return FAILED;
         }
-        final Settings settings = pass.settings();
-        final TextureNode node = library.get(type.id());
-        final Map<String, String> params = paramsFor(pass, id, type, node);
         final Set<String> unused = node == null ? Set.of() : node.unused(params);
         final StringBuilder text =
                 new StringBuilder(type.id())
@@ -430,7 +446,7 @@ public final class Evaluator {
                         .append('x')
                         .append(settings.height())
                         .append('/')
-                        .append(nodeSeed(settings.seed(), id))
+                        .append(seed)
                         .append('/')
                         .append(params)
                         .append('/')
@@ -517,6 +533,48 @@ public final class Evaluator {
      */
     public static long nodeSeed(long graphSeed, @NonNull String id) {
         return mix(graphSeed ^ hash(id));
+    }
+
+    /**
+     * A node's seed from its seed setting: with none, {@link #nodeSeed}; with a whole number or a
+     * seed parameter's value, that number mixed with the graph's seed, so the same number on two
+     * nodes gives them the same seed, and changing the graph's seed still changes it.
+     *
+     * @param graphSeed The graph's seed.
+     * @param id The node's ID.
+     * @param setting The node's seed setting, or null if its type has none.
+     * @param parameters The graph's parameters, by name.
+     * @return The seed.
+     * @throws IllegalArgumentException If the setting is neither empty, a whole number, nor a seed
+     *     parameter's name after {@code $}.
+     */
+    public static long seedOf(
+            long graphSeed,
+            @NonNull String id,
+            @Nullable String setting,
+            @NonNull Map<String, GraphParameter> parameters) {
+        if (setting == null || setting.isBlank()) {
+            return nodeSeed(graphSeed, id);
+        }
+        final String text = setting.trim();
+        String number = text;
+        if (text.startsWith("$")) {
+            final String name = text.substring(1).trim();
+            final GraphParameter parameter = parameters.get(name);
+            if (parameter == null) {
+                throw new IllegalArgumentException("The graph has no parameter " + name);
+            }
+            if (parameter.kind() != GraphParameter.Kind.SEED) {
+                throw new IllegalArgumentException(name + " isn't a seed parameter");
+            }
+            number = parameter.value().trim();
+        }
+        try {
+            return mix(graphSeed ^ mix(Long.parseLong(number) ^ SEED_SALT));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "A seed is a whole number, or $ and a seed parameter's name", e);
+        }
     }
 
     /**

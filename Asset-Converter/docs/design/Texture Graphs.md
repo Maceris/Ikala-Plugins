@@ -13,7 +13,12 @@ art is drawn in. Every plane wraps at its edges and every noise is periodic over
 Each node's outputs are cached under a key: a hash of its type and version, its parameters, the graph's size, its
 seed, what it reads from outside (an Image node's file bytes), and the keys of what is linked into it. An edit
 changes the keys downstream of it, and only those nodes run again. A node's seed is the graph's seed mixed with the
-node's ID, so adding a node doesn't reshuffle the others.
+node's ID, so adding a node doesn't reshuffle the others. Every node that uses its seed (the noises, the Seed input,
+bricks, planks, tiles, wood grain, scratches and Cells) has a `seed` setting to re-roll it alone (`Evaluator.seedOf`):
+empty keeps the graph's seed mixed with the node's ID, so graphs from before it bake the same; a whole number, or `$`
+and a seed parameter's name so instances can set it, is mixed with the graph's seed instead of the ID. The same
+number on two nodes of a type gives the same pattern, and the graph's seed (the seed grid, an instance's seed) still
+changes it. The graph panel's New seed button picks one.
 
 Nodes must be deterministic. The same graph bakes the same pixels every run, which the golden hash test holds to.
 
@@ -66,8 +71,9 @@ part of its key: the branch it turns off costs nothing.
 Shared parameter files (`*.texparams.yml`) hold values many graphs read, like UE's material parameter collections.
 A graph lists the ones it reads; its own parameters of the same name win. Files are read again when they change on
 disk, so a bake picks up a new value. Changed in the graph panel, shared values apply to the open graph at once and
-are written on Save shared files, which then bakes the graphs that read them: for now those in the folder above the
-open graph's and below it, until the asset index knows every graph that does.
+are written on Save shared files, which then bakes and ships the graphs that read them and every instance of those,
+found through the asset index (or, for a file outside the asset roots, the graphs in the folder above the open
+graph's and below it).
 
 ## The library is sized in pixels and wraps
 
@@ -163,7 +169,10 @@ pixels rather than bytes, so a new converter version in the metadata doesn't rew
 
 `BuildTextures` (`bin/buildTextures`) bakes every graph under a sources folder and converts every texture there, or
 with `--uses` bakes only the graphs reading a shared parameter file; Lotomation's block textures are built that way,
-and a test fails when a block graph and the `.ika` shipped from it disagree.
+and a test fails when a block graph and the `.ika` shipped from it disagree. The graph panel's Bake does the same
+for the open graph: it bakes the maps, lists them as baked in their folder's `.gitignore`, and converts them to
+`textures/<texture>.ika` in the graph's content folder (`Baker.shipped`), so nothing else needs running before the
+game sees the change.
 
 ## The file
 

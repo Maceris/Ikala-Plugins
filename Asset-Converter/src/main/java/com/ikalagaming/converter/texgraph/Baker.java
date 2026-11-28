@@ -70,6 +70,26 @@ public final class Baker {
     }
 
     /**
+     * Where a graph's texture ships: its content folder's {@code textures/<texture>.ika}, as {@code
+     * bin/buildTextures} converts its baked maps to.
+     *
+     * @param texture The graph.
+     * @param graphFolder The folder the graph's file is in.
+     * @return The file, or null if the graph names no content folder or texture.
+     */
+    public static @Nullable Path shipped(@NonNull TextureGraph texture, @NonNull Path graphFolder) {
+        if (texture.getData() == null || texture.getTexture() == null) {
+            return null;
+        }
+        return graphFolder
+                .resolve(texture.getData())
+                .resolve("textures")
+                .resolve(texture.getTexture() + ".ika")
+                .toAbsolutePath()
+                .normalize();
+    }
+
+    /**
      * Bake a graph.
      *
      * @param texture The graph.

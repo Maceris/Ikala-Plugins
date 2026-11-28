@@ -699,7 +699,7 @@ public final class OperationNodes {
                         COORDS,
                         List.of(pin(COORDINATES_PIN, COORDINATES)),
                         List.of(pin("id", SCALAR), pin("local", COORDINATES)),
-                        List.of(param("across", "4"), param("down", "4"))),
+                        List.of(param("across", "4"), param("down", "4"), CoreNodes.seedParam())),
                 context -> {
                     final int across = Math.max(1, context.integer("across"));
                     final int down = Math.max(1, context.integer("down"));

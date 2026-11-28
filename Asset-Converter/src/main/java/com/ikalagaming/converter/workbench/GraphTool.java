@@ -114,8 +114,19 @@ public class GraphTool {
      */
     @Getter private @Nullable Path file;
 
+    /**
+     * The asset index, which names a shared parameter file's users, or null to search folders. --
+     * SETTER -- Set where the index comes from.
+     *
+     * @param index The index.
+     */
+    @lombok.Setter
+    private @Nullable java.util.function.Supplier<
+                    com.ikalagaming.converter.index.AssetIndex.Snapshot>
+            index;
+
     /** What happened last, for the toolbar. */
-    private String status = "";
+    @Getter private String status = "";
 
     /** Brings the graph panel to the front when it opens another file itself. */
     private final GraphPreviews.Host host;
@@ -723,6 +734,21 @@ public class GraphTool {
             }
             IkGui.endTable();
         }
+        if (type.params().stream().anyMatch(p -> Evaluator.SEED.equals(p.name()))) {
+            if (IkGui.button("New seed")) {
+                final String seed =
+                        Long.toString(
+                                java.util.concurrent.ThreadLocalRandom.current()
+                                        .nextInt(1, 100_000));
+                frame.fire(() -> editor.setParam(id, Evaluator.SEED, seed));
+            }
+            if (IkGui.isItemHovered()) {
+                IkGui.setTooltip(
+                        "Give this node a seed of its own, leaving the others as they are. An"
+                                + " empty seed is the graph's seed mixed with the node's ID;"
+                                + " $name reads a seed parameter, so instances can set it.");
+            }
+        }
         previews.drawProperties(frame);
     }
 
@@ -1114,70 +1140,167 @@ public class GraphTool {
     }
 
     /**
-     * Bake again every graph that reads a shared parameter file just saved: those in the folder
-     * above the open graph's, and below it, as {@code art/textures/*} graphs share files there.
+     * Bake again every graph that reads a shared parameter file just saved, and every instance of
+     * those graphs, shipping each as {@code bin/buildTextures} would. The asset index names them
+     * when it knows the file; otherwise graphs in the folder above the open graph's, and below it,
+     * are searched, as {@code art/textures/*} graphs share files there.
      *
      * @param shared The shared file.
-     * @return How many graphs baked.
+     * @return How many graphs and instances baked.
      */
     public int bakeUsers(@NonNull Path shared) {
         editor.revalidate();
-        if (file == null) {
-            return 0;
-        }
-        final Path root =
-                file.getParent().getParent() == null
-                        ? file.getParent()
-                        : file.getParent().getParent();
-        int baked = 0;
+        final Path sharedFile = shared.toAbsolutePath().normalize();
         final List<String> problems = new java.util.ArrayList<>();
-        try (java.util.stream.Stream<Path> files = Files.walk(root)) {
-            for (Path graphFile :
-                    files.filter(f -> f.toString().endsWith(SUFFIX)).sorted().toList()) {
-                final TextureGraph other = new TextureGraph(TextureLibraries.standard());
-                try {
-                    other.read(Files.readString(graphFile), graphFile.getParent());
-                } catch (IOException | RuntimeException e) {
-                    continue;
-                }
-                final boolean reads =
-                        other.getShared().stream()
-                                .anyMatch(
-                                        name ->
-                                                graphFile
-                                                        .getParent()
-                                                        .resolve(name)
-                                                        .toAbsolutePath()
-                                                        .normalize()
-                                                        .equals(shared));
-                if (!reads) {
-                    continue;
-                }
-                final Baker.Result result =
-                        Baker.bake(
-                                other,
-                                new Evaluator(other.getLibrary()),
-                                graphFile.getParent(),
-                                null);
-                if (result.ok()) {
-                    ++baked;
-                } else {
-                    problems.add(
-                            graphFile.getFileName() + ": " + String.join("; ", result.problems()));
+        final List<Path> graphs = new java.util.ArrayList<>();
+        final List<Path> instances = new java.util.ArrayList<>();
+        final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot =
+                index == null ? null : index.get();
+        if (snapshot != null && snapshot.entry(sharedFile) != null) {
+            for (com.ikalagaming.converter.index.AssetIndex.Link link :
+                    snapshot.usedBy(sharedFile)) {
+                if (link.file() != null && link.file().toString().endsWith(SUFFIX)) {
+                    graphs.add(link.file());
                 }
             }
-        } catch (IOException e) {
-            problems.add(e.getMessage());
+            // Instances of those graphs, and of those instances, down the chain
+            final java.util.Deque<Path> parents = new java.util.ArrayDeque<>(graphs);
+            while (!parents.isEmpty()) {
+                for (com.ikalagaming.converter.index.AssetIndex.Link link :
+                        snapshot.usedBy(parents.pop())) {
+                    if ("parent".equals(link.label())
+                            && link.file() != null
+                            && !instances.contains(link.file())) {
+                        instances.add(link.file());
+                        parents.add(link.file());
+                    }
+                }
+            }
+        } else if (file != null) {
+            final Path root =
+                    file.getParent().getParent() == null
+                            ? file.getParent()
+                            : file.getParent().getParent();
+            try (java.util.stream.Stream<Path> files = Files.walk(root)) {
+                for (Path graphFile :
+                        files.filter(f -> f.toString().endsWith(SUFFIX)).sorted().toList()) {
+                    if (readsShared(graphFile, sharedFile)) {
+                        graphs.add(graphFile.toAbsolutePath().normalize());
+                    }
+                }
+            } catch (IOException e) {
+                problems.add(e.getMessage());
+            }
+        }
+        int baked = 0;
+        for (Path graphFile : graphs.stream().sorted().toList()) {
+            final TextureGraph other = new TextureGraph(TextureLibraries.standard());
+            try {
+                other.read(Files.readString(graphFile), graphFile.getParent());
+            } catch (IOException | RuntimeException e) {
+                problems.add(graphFile.getFileName() + ": " + e.getMessage());
+                continue;
+            }
+            final Baker.Result result =
+                    Baker.bake(
+                            other, new Evaluator(other.getLibrary()), graphFile.getParent(), null);
+            baked += shipped(graphFile, result, other, graphFile.getParent(), problems);
+        }
+        for (Path instance : instances.stream().sorted().toList()) {
+            final TextureInstance.Chain chain = TextureInstance.chain(instance);
+            final List<String> read = new java.util.ArrayList<>();
+            final TextureGraph graph = TextureInstance.readGraph(chain, read);
+            if (graph == null || chain.graph() == null) {
+                problems.add(instance.getFileName() + ": " + String.join("; ", read));
+                continue;
+            }
+            final TextureGraph resolved =
+                    TextureInstance.resolve(chain, graph, chain.instances().size(), read);
+            baked +=
+                    shipped(
+                            instance,
+                            TextureInstance.bake(instance),
+                            resolved,
+                            chain.graph().getParent(),
+                            problems);
         }
         status =
                 "Saved "
                         + shared.getFileName()
                         + "; baked "
                         + baked
-                        + " graphs reading it"
+                        + " graphs and instances reading it"
                         + (problems.isEmpty() ? "" : ", problems: " + String.join("; ", problems));
         report.accept(status);
         return baked;
+    }
+
+    /**
+     * Whether a graph file lists a shared parameter file.
+     *
+     * @param graphFile The graph.
+     * @param shared The shared file, absolute.
+     * @return True if it reads it.
+     */
+    private static boolean readsShared(Path graphFile, Path shared) {
+        final TextureGraph other = new TextureGraph(TextureLibraries.standard());
+        try {
+            other.read(Files.readString(graphFile), graphFile.getParent());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+        return other.getShared().stream()
+                .anyMatch(
+                        name ->
+                                graphFile
+                                        .getParent()
+                                        .resolve(name)
+                                        .toAbsolutePath()
+                                        .normalize()
+                                        .equals(shared));
+    }
+
+    /**
+     * Ship what a bake made, noting problems.
+     *
+     * @param source The graph or instance baked.
+     * @param result The bake.
+     * @param texture The graph with its values, for where it ships.
+     * @param graphFolder The graph's folder.
+     * @param problems Gets what went wrong.
+     * @return 1 if it baked and shipped, else 0.
+     */
+    private static int shipped(
+            Path source,
+            Baker.Result result,
+            TextureGraph texture,
+            Path graphFolder,
+            List<String> problems) {
+        if (!result.ok()) {
+            problems.add(source.getFileName() + ": " + String.join("; ", result.problems()));
+            return 0;
+        }
+        final List<Path> maps = new java.util.ArrayList<>(result.written());
+        maps.addAll(result.unchanged());
+        final String shipping = ship(texture, graphFolder, baseOf(maps), maps);
+        if (shipping.startsWith("; can't")) {
+            problems.add(source.getFileName() + shipping);
+            return 0;
+        }
+        return 1;
+    }
+
+    /**
+     * The base color map among baked maps: the PNG whose name has no map suffix.
+     *
+     * @param maps The maps.
+     * @return It, or null.
+     */
+    private static @Nullable Path baseOf(List<Path> maps) {
+        return maps.stream()
+                .filter(f -> !f.getFileName().toString().matches(".*\\.[a-z]+\\.png"))
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -1500,6 +1623,40 @@ public class GraphTool {
     }
 
     /**
+     * After a bake, do what {@code bin/buildTextures} does for this texture: list its maps as baked
+     * in their folder's {@code .gitignore}, and convert them to the shipped {@code .ika}.
+     *
+     * @param texture The graph with its values.
+     * @param folder The graph's folder, or null if it isn't saved.
+     * @param base The base color map baked, or null.
+     * @param maps Every map baked or left as it was.
+     * @return What happened, for the status, starting with a separator, or empty.
+     */
+    private static String ship(
+            TextureGraph texture, @Nullable Path folder, @Nullable Path base, List<Path> maps) {
+        try {
+            com.ikalagaming.converter.texture.BuildTextures.ignoreBaked(maps);
+        } catch (IOException e) {
+            return "; can't list the baked maps to ignore: " + e.getMessage();
+        }
+        final Path target = base == null || folder == null ? null : Baker.shipped(texture, folder);
+        if (target == null) {
+            return "; set the content folder and texture to ship it as .ika";
+        }
+        try {
+            final com.ikalagaming.converter.texture.TextureConvert.Converted converted =
+                    com.ikalagaming.converter.texture.TextureConvert.convert(
+                            base, target, com.ikalagaming.converter.AssetConvert.version());
+            return (converted.written() ? "; shipped " : "; unchanged ")
+                    + target.getParent().getFileName()
+                    + "/"
+                    + target.getFileName();
+        } catch (IOException | RuntimeException e) {
+            return "; can't ship " + target.getFileName() + ": " + e.getMessage();
+        }
+    }
+
+    /**
      * Bake the graph to its maps, and show the baked texture.
      *
      * @return What the bake did.
@@ -1528,19 +1685,20 @@ public class GraphTool {
             report.accept(status);
             return result;
         }
+        final List<Path> files = new java.util.ArrayList<>(result.written());
+        files.addAll(result.unchanged());
+        final Path base = baseOf(files);
         status =
                 "Baked: "
                         + result.written().size()
                         + " written, "
                         + result.unchanged().size()
-                        + " unchanged";
+                        + " unchanged"
+                        + ship(texture, file.getParent(), base, files);
         report.accept(status);
-        final List<Path> files = new java.util.ArrayList<>(result.written());
-        files.addAll(result.unchanged());
-        files.stream()
-                .filter(f -> !f.getFileName().toString().matches(".*\\.[a-z]+\\.png"))
-                .findFirst()
-                .ifPresent(show);
+        if (base != null) {
+            show.accept(base);
+        }
         return result;
     }
 

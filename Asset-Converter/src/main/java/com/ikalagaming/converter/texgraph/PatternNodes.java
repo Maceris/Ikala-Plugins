@@ -250,7 +250,11 @@ public final class PatternNodes {
                         PATTERNS,
                         List.of(),
                         List.of(pin(VALUE, SCALAR)),
-                        List.of(param("lines", "4"), param("wobble", "0.3"), param("size", "8"))),
+                        List.of(
+                                param("lines", "4"),
+                                param("wobble", "0.3"),
+                                param("size", "8"),
+                                CoreNodes.seedParam())),
                 context -> {
                     final float lines = Math.max(1, Math.round(context.number("lines")));
                     final float wobble = context.number("wobble");
@@ -280,7 +284,7 @@ public final class PatternNodes {
                         PATTERNS,
                         List.of(),
                         List.of(pin(MASK_OUT, MASK)),
-                        List.of(param("count", "6"), param("length", "6"))),
+                        List.of(param("count", "6"), param("length", "6"), CoreNodes.seedParam())),
                 context -> {
                     final int count = Math.clamp(context.integer("count"), 0, 4096);
                     final float length = Math.max(1, context.number("length"));
@@ -331,6 +335,18 @@ public final class PatternNodes {
     private record PieceType(String id, String title) {}
 
     /**
+     * A pieces pattern's parameters and its seed, which shifts and shades its pieces.
+     *
+     * @param params The parameters.
+     * @return Them and the seed.
+     */
+    private static List<NodeTypes.Param> withSeed(List<NodeTypes.Param> params) {
+        final List<NodeTypes.Param> all = new java.util.ArrayList<>(params);
+        all.add(CoreNodes.seedParam());
+        return List.copyOf(all);
+    }
+
+    /**
      * Register a pieces pattern.
      *
      * @param library The library.
@@ -350,7 +366,7 @@ public final class PatternNodes {
                         PATTERNS,
                         List.of(),
                         List.of(pin(MASK_OUT, MASK), pin(ID, SCALAR), pin(HEIGHT_OUT, HEIGHT)),
-                        params),
+                        withSeed(params)),
                 node);
     }
 

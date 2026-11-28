@@ -186,6 +186,11 @@ public final class SubgraphMaker {
             if (does != null) {
                 read.addAll(does.parametersRead(Map.of()));
             }
+            // A seed set from a seed parameter reads it too
+            final String seed = graph.param(id, Evaluator.SEED);
+            if (seed != null && seed.trim().startsWith("$")) {
+                read.add(seed.trim().substring(1).trim());
+            }
         }
         for (String name : read) {
             final GraphParameter parameter = texture.parameter(name);
