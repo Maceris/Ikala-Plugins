@@ -254,6 +254,18 @@ public class SceneView implements Viewer {
     /** A texture graph's mask, for the Mask mode, or null. */
     private @Nullable TextureHandle graphMask;
 
+    /** The live B's preview, while one is pinned, or null. */
+    private @Nullable PreviewView pinnedView;
+
+    /** The scene mirrored into the live B, or null. */
+    private @Nullable ScenePlacement.Mirror pinnedMirror;
+
+    /** Places the live B's lights, or null. */
+    private @Nullable Lights pinnedLightsOwner;
+
+    /** The preset's point lights in the live B. */
+    private final List<LightHandle> pinnedLights = new ArrayList<>();
+
     /** Whether the view is supersampled, kept across previews. */
     private boolean supersample;
 
@@ -369,6 +381,7 @@ public class SceneView implements Viewer {
         particles = new ParticleViewer(graphics);
         overlays = new SceneOverlays(graphics);
         comparison = new Comparison(graphics.textures(), graphics.ui());
+        comparison.setPinner(this::pinLive);
     }
 
     /**
@@ -531,8 +544,117 @@ public class SceneView implements Viewer {
                                 SUN_INTENSITY * sun.intensity()));
     }
 
+    /**
+     * Pin the scene as it is now as a live B: a second preview with the same models, copies of the
+     * materials they are drawn with now, and the same lighting, which follows this view's camera.
+     * While A and B are both shown, each redraws every other frame, since the renderer draws one
+     * preview a frame.
+     *
+     * @return Whether there was a scene to pin.
+     */
+    public boolean pinLive() {
+        final PreviewView view = preview;
+        final ScenePlacement shown = placement;
+        if (view == null || shown == null) {
+            return false;
+        }
+        unpinLive();
+        final PreviewView b = graphics.previews().create(view.getWidth(), view.getHeight());
+        b.setDrawsDebug(false);
+        b.setFilterView(view.getFilterView());
+        b.setSupersampled(view.isSupersampled());
+        final Lights bLights = graphics.previews().lights(b);
+        final Scene from = view.getScene();
+        final Scene to = b.getScene();
+        // The preset's point lights at the same place, then this view's sun, sky and exposure
+        final List<LightingPreset> all = presets();
+        if (!all.isEmpty()) {
+            final Vector3d middle = new Vector3d();
+            if (shown.getImported().bounds(shown.getImported().root(), min, max)) {
+                middle.set(min).add(max).mul(0.5);
+            }
+            pinnedLights.addAll(
+                    all.get(Math.clamp(preset.get(), 0, all.size() - 1))
+                            .apply(to, bLights, middle));
+        }
+        final DirectionalLight sun = from.getSceneLights().getDirLight();
+        if (sun != null) {
+            to.getSceneLights()
+                    .setDirLight(
+                            new DirectionalLight(
+                                    new Vector3f(sun.getColor()),
+                                    new Vector3f(sun.getDirection()),
+                                    sun.getIntensity()));
+        }
+        final AmbientLight ambient = from.getSceneLights().getAmbientLight();
+        if (ambient != null) {
+            to.getSceneLights()
+                    .setAmbientLight(
+                            new AmbientLight(
+                                    new Vector3f(ambient.getColor()), ambient.getIntensity()));
+        }
+        to.setPhysicalSky(from.getPhysicalSky());
+        to.setSkyboxTexture(from.getSkyboxTexture(), from.getSkyboxLayout());
+        to.setExposureValue(from.getExposureValue());
+        pinnedMirror = shown.mirrorIn(b);
+        pinnedView = b;
+        pinnedLightsOwner = bLights;
+        followPinned(view);
+        comparison.setLive(b);
+        return true;
+    }
+
+    /** Stop showing a live B, closing its preview. */
+    public void unpinLive() {
+        final PreviewView b = pinnedView;
+        if (b == null) {
+            return;
+        }
+        comparison.setLive(null);
+        if (pinnedMirror != null) {
+            pinnedMirror.remove();
+            pinnedMirror = null;
+        }
+        final Lights bLights = pinnedLightsOwner;
+        if (bLights != null) {
+            for (LightHandle handle : pinnedLights) {
+                bLights.remove(handle);
+            }
+        }
+        pinnedLights.clear();
+        pinnedLightsOwner = null;
+        b.close();
+        pinnedView = null;
+    }
+
+    /**
+     * Keep a live B following this view: its camera, size and view mode, redrawn while this view
+     * is, and only while A and B are shown.
+     *
+     * @param view This view's preview.
+     */
+    private void followPinned(PreviewView view) {
+        final PreviewView b = pinnedView;
+        if (b == null || comparison.getMode() == Comparison.Mode.OFF) {
+            return;
+        }
+        b.resize(view.getWidth(), view.getHeight());
+        if (b.getFilterView() != view.getFilterView()) {
+            b.setFilterView(view.getFilterView());
+        }
+        if (b.isSupersampled() != view.isSupersampled()) {
+            b.setSupersampled(view.isSupersampled());
+        }
+        final var from = view.getScene().getCamera();
+        final var to = b.getScene().getCamera();
+        to.setPosition(from.getPosition().x(), from.getPosition().y(), from.getPosition().z());
+        to.setRotation(from.getRotation().x, from.getRotation().y);
+        b.requestFrames(2);
+    }
+
     /** Take the shown scene out of the preview, if there is one, keeping the preview. */
     public void clear() {
+        unpinLive();
         particles.stop();
         overlays.clear();
         select(null, -1);
@@ -1482,6 +1604,7 @@ public class SceneView implements Viewer {
         // in many places, and the editor draws nothing else
         view.requestFrames(2);
         plainSkyFromAmbient(view.getScene());
+        followPinned(view);
 
         final DrawList drawList = IkGui.getWindowDrawList();
         final float right = viewOrigin.x + viewSize.x;

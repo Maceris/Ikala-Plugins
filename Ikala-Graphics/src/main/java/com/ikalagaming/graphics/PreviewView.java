@@ -144,6 +144,9 @@ public final class PreviewView {
         }
     }
 
+    /** What the preview shows in place of the lit scene. */
+    private FilterView filterView = FilterView.DEFAULT;
+
     /**
      * Create a preview. Use {@code GraphicsContext.previews().create} instead.
      *
@@ -232,11 +235,21 @@ public final class PreviewView {
     }
 
     /**
+     * What the preview shows in place of the lit scene.
+     *
+     * @return The filter view, {@link FilterView#DEFAULT} for the lit scene.
+     */
+    public FilterView getFilterView() {
+        return filterView;
+    }
+
+    /**
      * Show the lit scene, or one of the g-buffer debug views in its place, like the roughness.
      *
      * @param view What to show; {@link FilterView#DEFAULT} for the lit scene.
      */
     public void setFilterView(@NonNull FilterView view) {
+        filterView = view;
         final boolean lit = view == FilterView.DEFAULT;
         scene.setFilterView(lit ? null : view);
         renderConfig = renderConfig.withFilters(!lit);

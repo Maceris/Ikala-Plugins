@@ -78,8 +78,12 @@ the Graph tab beside the Viewer to see both. The panel's pan, zoom and shown nod
 - **The plain sky follows the ambient light.** The renderer draws a sky with neither a map nor the physical sky at a
   fixed color, which blew out to white at a cave's exposure; the 3D view sets its preview's plain sky to the ambient
   light's luminance, so no sky light means a black sky. The world's plain sky is unchanged.
-- **A/B pins a frozen image.** B is a capture loaded back as a texture, so it keeps the camera and lighting it was
-  pinned with: pin, change something, compare. A live B, a second preview holding the pinned version, is not built.
+- **A/B pins a live B.** Pinning makes a second preview holding the scene as it was: instances of the same models
+  in its view (no second copy of the meshes), each mesh drawn with a copy of the material it had (`ScenePlacement`'s
+  `mirrorIn`), lit by the same preset with A's sun, sky and exposure copied. B follows A's camera, size and view mode,
+  so the camera can move while comparing; while both show, each redraws every other frame, since the renderer draws
+  one preview a frame. Textures are shared, so a texture changed in place (a texture graph's live maps) shows in both.
+  Opening another scene drops B.
 - **Game content is read as files.** Factory-Core is a soft dependency: when it is loaded, `BlockContent` reads looks
   with its KVT parser and finds IDs with its content-folder rules, from the installed content folders and the folder of
   every look file opened (the editor doesn't load the game's content plugins itself). A look's model, texture, normal

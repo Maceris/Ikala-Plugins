@@ -18,12 +18,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.Nullable;
 
 /**
- * A/B comparison in the 3D viewer: the view as it is now (A) beside a pinned image of it (B), side
- * by side or under a split line the mouse moves. B is a frozen image, taken from the preview once
- * it has settled, so it holds the camera and lighting it was pinned with: pin, change a material,
- * and compare without moving the camera. Render thread only.
+ * A/B comparison in the 3D viewer: the view as it is now (A) beside the scene as it was pinned (B),
+ * side by side or under a split line the mouse moves. B is live: a second preview holding the
+ * pinned scene's materials and lighting, following A's camera, so the camera can move while
+ * comparing (see {@code SceneView.pinLive}). Without a pinner it falls back to a frozen image of
+ * the preview, taken once it settles. Render thread only.
  */
 @Slf4j
 public class Comparison {
@@ -82,6 +84,17 @@ public class Comparison {
 
     /** The pinned image, or null before one is pinned. */
     private TextureHandle pinned;
+
+    /** The live B, a preview of the pinned scene, or null. */
+    private @Nullable PreviewView live;
+
+    /**
+     * Pins a live B in place of a frozen image, or null to pin images. -- SETTER -- Set what pins a
+     * live B.
+     *
+     * @param pinner What pins it.
+     */
+    @lombok.Setter private @Nullable Runnable pinner;
 
     /** Counts pins, so a slow one finishing after a newer one is dropped. */
     private final AtomicInteger pins = new AtomicInteger();
@@ -188,7 +201,33 @@ public class Comparison {
      * @return The mode; off while nothing is pinned.
      */
     public Mode getMode() {
-        return pinned == null ? Mode.OFF : Mode.values()[mode.get()];
+        return pinned == null && live == null ? Mode.OFF : Mode.values()[mode.get()];
+    }
+
+    /**
+     * Show a live preview as B, in place of any pinned image, and show A and B side by side if they
+     * were not shown yet.
+     *
+     * @param view The preview of the pinned scene, or null to stop showing it.
+     */
+    public void setLive(@Nullable PreviewView view) {
+        if (view != null) {
+            release();
+            status = "Pinned as B";
+            if (mode.get() == Mode.OFF.ordinal()) {
+                mode.set(Mode.SIDE_BY_SIDE.ordinal());
+            }
+        }
+        live = view;
+    }
+
+    /**
+     * The live B shown, if any.
+     *
+     * @return The preview, or null.
+     */
+    public @Nullable PreviewView getLive() {
+        return live;
     }
 
     /**
@@ -206,7 +245,7 @@ public class Comparison {
      * @return True once pinned.
      */
     public boolean isPinned() {
-        return pinned != null;
+        return pinned != null || live != null;
     }
 
     /**
@@ -216,12 +255,20 @@ public class Comparison {
      */
     public void drawControls(@NonNull PreviewView view) {
         if (IkGui.button("Pin as B")) {
-            pin(view);
+            final Runnable live = pinner;
+            if (live != null) {
+                live.run();
+            } else {
+                pin(view);
+            }
         }
         IkGui.setItemTooltip(
-                "Keep the view as it is now, to compare with after a change. Keep the camera and"
-                        + " lighting as they are.");
-        if (pinned != null) {
+                pinner != null
+                        ? "Keep the scene as it is now, its materials and lighting, to compare with"
+                                + " after a change. B follows A's camera."
+                        : "Keep the view as it is now, to compare with after a change. Keep the"
+                                + " camera and lighting as they are.");
+        if (isPinned()) {
             IkGui.sameLine();
             IkGui.setNextItemWidth(130);
             IkGui.combo("A/B##compare", mode, MODE_NAMES);
@@ -255,7 +302,14 @@ public class Comparison {
             boolean dragging) {
         final float right = left + width;
         final float bottom = top + height;
-        final TextureHandle b = pinned;
+        final PreviewView showing = this.live;
+        final TextureHandle liveTexture = showing == null ? null : showing.getTexture();
+        final TextureHandle b = showing != null ? liveTexture : pinned;
+        if (b == null && getMode() != Mode.OFF) {
+            // The live B hasn't drawn yet
+            drawList.addImage(live, left, top, right, bottom);
+            return;
+        }
         switch (getMode()) {
             case OFF -> drawList.addImage(live, left, top, right, bottom);
             case SIDE_BY_SIDE -> {

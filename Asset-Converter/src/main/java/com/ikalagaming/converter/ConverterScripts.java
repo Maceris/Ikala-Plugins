@@ -420,8 +420,8 @@ public final class ConverterScripts {
     }
 
     /**
-     * Pin the workbench's 3D view as B, for A/B comparison, once it settles, and show A and B a
-     * given way: "side by side" or "split".
+     * Pin the workbench's 3D view as a live B, for A/B comparison, and show A and B a given way:
+     * "side by side" or "split".
      *
      * @param mode How to show A and B.
      */
@@ -433,7 +433,9 @@ public final class ConverterScripts {
                         log.warn("Script: no scene to pin");
                         return;
                     }
-                    view.getComparison().pin(view.getPreview());
+                    if (!view.pinLive()) {
+                        view.getComparison().pin(view.getPreview());
+                    }
                     view.getComparison()
                             .setMode(
                                     "split".equalsIgnoreCase(mode)

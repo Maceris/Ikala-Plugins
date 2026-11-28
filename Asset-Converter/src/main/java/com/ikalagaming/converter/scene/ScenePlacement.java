@@ -564,6 +564,110 @@ public final class ScenePlacement {
     }
 
     /**
+     * The scene as it was drawn when mirrored into another preview, for comparing with it later:
+     * instances of the same models, each mesh with a copy of the material it had then. Remove it
+     * when done; the models stay this placement's.
+     */
+    public final class Mirror {
+        /** The mirrored instances. */
+        private final List<InstanceHandle> placed = new ArrayList<>();
+
+        /** The copied materials, in the material cache while mirrored. */
+        private final List<Material> copies = new ArrayList<>();
+
+        /** Whether it was removed. */
+        private boolean removed;
+
+        /** Take the instances and copied materials out. Render thread. */
+        public void remove() {
+            if (removed) {
+                return;
+            }
+            removed = true;
+            if (graphics.isClosed()) {
+                return;
+            }
+            for (InstanceHandle handle : placed) {
+                graphics.instances().remove(handle);
+            }
+            final MaterialCache cache = GraphicsManager.getScene().getMaterialCache();
+            for (Material copy : copies) {
+                cache.removeMaterial(copy);
+            }
+            cache.setDirty(true);
+        }
+    }
+
+    /**
+     * Mirror the scene as it is drawn now into another preview: the same models, placed again in
+     * that preview's view, each mesh drawn with a copy of the material it has now (hidden meshes
+     * stay hidden), so later edits to this scene's materials don't show there. Textures are shared,
+     * so a texture changed in place shows in both. Render thread, after {@link #placeIn}.
+     *
+     * @param preview The other preview.
+     * @return The mirror, to remove when done.
+     */
+    public Mirror mirrorIn(@NonNull PreviewView preview) {
+        final Mirror mirror = new Mirror();
+        final MaterialCache cache = GraphicsManager.getScene().getMaterialCache();
+        final Map<Material, Material> copied = new IdentityHashMap<>();
+        for (Placed model : models) {
+            for (Transform transform : model.transforms()) {
+                final InstanceHandle handle =
+                        preview.place(
+                                model.model(),
+                                transform.position(),
+                                transform.rotation(),
+                                transform.scale());
+                mirror.placed.add(handle);
+                for (int i = 0; i < model.sceneMeshes().length; ++i) {
+                    final int sceneMesh = model.sceneMeshes()[i];
+                    final Material shown =
+                            isHidden(transform.node(), sceneMesh)
+                                    ? invisible
+                                    : materialOf(transform.node(), sceneMesh);
+                    if (shown == null) {
+                        continue;
+                    }
+                    final Material copy =
+                            copied.computeIfAbsent(
+                                    shown,
+                                    source -> {
+                                        final Material made = snapshot(source);
+                                        cache.addMaterial(made);
+                                        mirror.copies.add(made);
+                                        return made;
+                                    });
+                    graphics.instances().setMaterial(handle, i, copy);
+                }
+            }
+        }
+        cache.setDirty(true);
+        return mirror;
+    }
+
+    /**
+     * A copy of a material as it is now: its values, textures, and top and bottom variants.
+     *
+     * @param source The material.
+     * @return The copy.
+     */
+    private static Material snapshot(Material source) {
+        final Material copy = new Material().setValues(source);
+        copy.setTexture(source.getTexture());
+        copy.setNormalMap(source.getNormalMap());
+        copy.setOcclusionRoughnessMetal(source.getOcclusionRoughnessMetal());
+        copy.setEmissiveMap(source.getEmissiveMap());
+        if (source.getTop() != null) {
+            copy.setTop(snapshot(source.getTop()));
+        }
+        if (source.getBottom() != null) {
+            copy.setBottom(snapshot(source.getBottom()));
+        }
+        return copy;
+    }
+
+    /**
      * Put the materials and models in the world scene and place every node's instance.
      *
      * @param placer Places one instance.
