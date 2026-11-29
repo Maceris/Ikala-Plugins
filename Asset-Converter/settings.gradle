@@ -1,6 +1,10 @@
 rootProject.name = 'Asset-Converter'
 include ':Ikala-Core'
 project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':EntityComponentSystem'
+project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')
+include ':Factory-Core'
+project(':Factory-Core').projectDir = new File('../Factory-Core')
 include ':Ikala-Graphics'
 project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')
 include ':Random'
