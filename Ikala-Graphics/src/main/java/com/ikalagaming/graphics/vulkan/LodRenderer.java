@@ -707,6 +707,12 @@ public class LodRenderer {
         /** The cluster of that piece registered next. */
         int cluster;
 
+        /** The piece {@link #isResident(Uploading)} looks at next. */
+        int residentPiece;
+
+        /** The cluster of that piece it looks at next. */
+        int residentCluster;
+
         /**
          * Start uploading a batch.
          *
@@ -892,6 +898,15 @@ public class LodRenderer {
 
         /** Units whose meshes are registered, waiting for them to be uploaded. Render thread. */
         final Set<Integer> uploadingUnits = new LinkedHashSet<>();
+
+        /** Whether a unit joined {@link #uploadingUnits} since they were last looked at. */
+        boolean uploadingJoined;
+
+        /** The registry's resident marks when the uploading units were last looked at. */
+        long lookedResident = -1;
+
+        /** The bakes' baked marks when the uploading units were last looked at. */
+        long lookedBaked = -1;
 
         /**
          * Whether the geometry arena or brick table had no room for a mesh, so no more are asked
@@ -1537,6 +1552,7 @@ public class LodRenderer {
         try {
             final long id = nextId++;
             worldSnapshot = null;
+            flagsDirty = true;
             worlds.put(
                     id,
                     new World(
@@ -2125,6 +2141,7 @@ public class LodRenderer {
             }
             worlds.remove(id);
             worldSnapshot = null;
+            flagsDirty = true;
             removedWorlds.add(world);
             removeInstancesOf(model -> model == world);
             return true;
@@ -2196,6 +2213,7 @@ public class LodRenderer {
                 cellSlots.give(slot);
             }
             removed.cells.clear();
+            flagsDirty = true;
             for (int slot : removed.unitSlotByKey.values()) {
                 setUnitBit(slot, false);
                 unitSlots.give(slot);
@@ -2238,7 +2256,7 @@ public class LodRenderer {
             final Uploading uploading = world.uploading;
             if (uploading != null && !uploading.registered()) {
                 registerSome(state, world, uploading);
-            } else if (uploading != null && isResident(uploading.meshes)) {
+            } else if (uploading != null && isResident(uploading)) {
                 // One batch a frame, and no streaming that frame, so no entry is written twice
                 world.uploading = null;
                 world.busy = false;
@@ -2594,6 +2612,7 @@ public class LodRenderer {
             }
             if (complete) {
                 world.uploadingUnits.add(done.unit());
+                world.uploadingJoined = true;
             }
         }
         // Have workers make the next wanted units' meshes: read their clusters the store keeps
@@ -2616,6 +2635,7 @@ public class LodRenderer {
             }
             if (needed.isEmpty()) {
                 world.uploadingUnits.add(unit);
+                world.uploadingJoined = true;
                 continue;
             }
             world.fetchingUnits.add(unit);
@@ -2623,10 +2643,20 @@ public class LodRenderer {
             final Queue<Fetched> into = world.fetched;
             streamer().execute(() -> into.add(fetch(unit, generation, needed)));
         }
-        // Units whose meshes have arrived, then show what can be
-        // Most frames have none uploading, so no iterator is made for them
+        // Units whose meshes have arrived, then show what can be. Only once a mesh became resident
+        // or a cluster baked, or a unit joined, since the last look: each unit's members are
+        // checked one by one, which added up every frame while a load was in flight
+        final long resident = arena.getRegistry().residentMarks();
+        final long baked = bakes.bakedMarks();
+        final boolean look =
+                world.uploadingJoined
+                        || resident != world.lookedResident
+                        || baked != world.lookedBaked;
+        world.uploadingJoined = false;
+        world.lookedResident = resident;
+        world.lookedBaked = baked;
         final Iterator<Integer> it =
-                world.uploadingUnits.isEmpty()
+                world.uploadingUnits.isEmpty() || !look
                         ? java.util.Collections.emptyIterator()
                         : world.uploadingUnits.iterator();
         while (it.hasNext()) {
@@ -2835,13 +2865,65 @@ public class LodRenderer {
      * @param piece The piece, or null for none.
      */
     private void invalidate(@NonNull World world, Piece piece) {
-        if (piece == null) {
+        if (piece == null || piece.clusters.length == 0) {
             return;
         }
+        // One box an octant around the piece's middle rather than one a cluster: a batch replaces
+        // cells up to the root with hundreds of clusters each, which flooded the caches with tens
+        // of thousands of boxes, while eight boxes still keep a big cell's empty parts out
+        final double[] middle = octantMiddle;
+        Arrays.fill(middle, 0);
         for (LodStore.PieceCluster cluster : piece.clusters) {
-            shadows.addLevelOfDetail(world.origin, cluster.info().tight());
+            final double[] sphere = cluster.info().tight();
+            for (int axis = 0; axis < AXES; ++axis) {
+                middle[axis] += sphere[axis];
+            }
+        }
+        for (int axis = 0; axis < AXES; ++axis) {
+            middle[axis] /= piece.clusters.length;
+        }
+        final double[] min = octantMin;
+        final double[] max = octantMax;
+        Arrays.fill(min, Double.MAX_VALUE);
+        Arrays.fill(max, -Double.MAX_VALUE);
+        for (LodStore.PieceCluster cluster : piece.clusters) {
+            final double[] sphere = cluster.info().tight();
+            final double radius = sphere[AXES];
+            int octant = 0;
+            for (int axis = 0; axis < AXES; ++axis) {
+                if (sphere[axis] >= middle[axis]) {
+                    octant |= 1 << axis;
+                }
+            }
+            for (int axis = 0; axis < AXES; ++axis) {
+                final int at = octant * AXES + axis;
+                min[at] = Math.min(min[at], world.origin[axis] + sphere[axis] - radius);
+                max[at] = Math.max(max[at], world.origin[axis] + sphere[axis] + radius);
+            }
+        }
+        final double[] boxMin = swapMin;
+        final double[] boxMax = swapMax;
+        for (int octant = 0; octant < OCTANTS; ++octant) {
+            if (min[octant * AXES] > max[octant * AXES]) {
+                continue;
+            }
+            System.arraycopy(min, octant * AXES, boxMin, 0, AXES);
+            System.arraycopy(max, octant * AXES, boxMax, 0, AXES);
+            shadows.addLevelOfDetailBox(boxMin, boxMax);
         }
     }
+
+    /** Octants a piece's changed clusters are boxed by. */
+    private static final int OCTANTS = 8;
+
+    /** The middle of a piece's clusters, for {@link #invalidate(World, Piece)}. Render thread. */
+    private final double[] octantMiddle = new double[AXES];
+
+    /** Each octant's box's minimum corner, by octant then axis. */
+    private final double[] octantMin = new double[OCTANTS * AXES];
+
+    /** Each octant's box's maximum corner. */
+    private final double[] octantMax = new double[OCTANTS * AXES];
 
     /**
      * Report where a unit's clusters are as changed, for cached shadow maps.
@@ -2942,13 +3024,19 @@ public class LodRenderer {
      * @param meshes The meshes, null where there are none.
      * @return True if all are.
      */
-    private boolean isResident(@NonNull MeshHandle[][] meshes) {
-        for (MeshHandle[] piece : meshes) {
-            for (MeshHandle mesh : piece) {
+    private boolean isResident(@NonNull Uploading uploading) {
+        // From where the last look stopped: a mesh once resident stays so while the batch waits,
+        // and looking from the start each frame went through the whole batch every frame
+        final MeshHandle[][] meshes = uploading.meshes;
+        for (; uploading.residentPiece < meshes.length; ++uploading.residentPiece) {
+            final MeshHandle[] piece = meshes[uploading.residentPiece];
+            for (; uploading.residentCluster < piece.length; ++uploading.residentCluster) {
+                final MeshHandle mesh = piece[uploading.residentCluster];
                 if (mesh != null && !arena.getRegistry().isResident(mesh)) {
                     return false;
                 }
             }
+            uploading.residentCluster = 0;
         }
         return true;
     }
@@ -2995,11 +3083,13 @@ public class LodRenderer {
         // Every new cell has its slot before any entry names it as a parent
         for (LiveLod.Piece piece : batch.added()) {
             world.cells.computeIfAbsent(piece.key(), key -> cellSlots.take());
+            flagsDirty = true;
         }
         for (LodStore.CellKey key : batch.removed()) {
             final Integer slot = world.cells.get(key);
             if (slot != null && !world.pieces.containsKey(key) && !isAdded(batch, key)) {
                 world.cells.remove(key);
+                flagsDirty = true;
                 setFlag(slot, 0);
                 cellSlots.give(slot);
             }
@@ -3031,6 +3121,7 @@ public class LodRenderer {
         }
         invalidateChanged(world, world.batchStale, batch.stale());
         world.batchStale = new HashSet<>(batch.stale());
+        flagsDirty = true;
         for (Map.Entry<LodStore.SectionPos, Long> entry : batch.covered().entrySet()) {
             world.covered.merge(entry.getKey(), entry.getValue(), Math::max);
             world.coveredChanges.add(entry.getKey());
@@ -3080,6 +3171,7 @@ public class LodRenderer {
                 final int[] slot = world.sections.get(section);
                 if (slot == null) {
                     world.sections.put(section, new int[] {sectionSlots.take(), 1});
+                    flagsDirty = true;
                 } else {
                     slot[1] += 1;
                 }
@@ -3350,6 +3442,7 @@ public class LodRenderer {
                 final int[] slot = world.sections.get(section);
                 if (slot != null && --slot[1] == 0) {
                     world.sections.remove(section);
+                    flagsDirty = true;
                     setHidden(slot[0], false);
                     sectionSlots.give(slot[0]);
                 }
@@ -3440,6 +3533,7 @@ public class LodRenderer {
         world.hidden = Set.copyOf(overrides);
         invalidateChanged(world, world.overrideStale, stale);
         world.overrideStale = stale;
+        flagsDirty = true;
     }
 
     /**
@@ -3494,6 +3588,12 @@ public class LodRenderer {
             setWord(word, word < wordCount ? wantWords[word] : 0);
         }
     }
+
+    /**
+     * Whether the cells, stale cells, hidden sections or worlds changed since {@link #updateFlags}
+     * last ran.
+     */
+    private volatile boolean flagsDirty = true;
 
     /** What {@link #updateFlags} wants each cell slot's flags to be, kept between frames. */
     private int[] wantFlagsScratch = new int[0];
@@ -3561,7 +3661,11 @@ public class LodRenderer {
      */
     public void record(@NonNull VulkanState state, @NonNull VkCommandBuffer commandBuffer) {
         arena.record(state, commandBuffer);
-        updateFlags();
+        // Only after something they come from changed, as they go through every cell
+        if (flagsDirty) {
+            flagsDirty = false;
+            updateFlags();
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             for (int slot = dirtyFlags.nextSetBit(0);
                     slot >= 0;
@@ -4025,6 +4129,7 @@ public class LodRenderer {
         try {
             worlds.clear();
             worldSnapshot = null;
+            flagsDirty = true;
             instances.clear();
             instanceSnapshot = null;
         } finally {

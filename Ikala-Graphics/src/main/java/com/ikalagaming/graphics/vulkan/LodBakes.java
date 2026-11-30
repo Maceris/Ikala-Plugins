@@ -566,6 +566,18 @@ public final class LodBakes {
         return ClusterMeshes.of(inPage(baked.cluster(), tile));
     }
 
+    /** How many clusters became baked, so callers can tell nothing new was baked. */
+    private volatile long bakedMarks;
+
+    /**
+     * How many clusters have become baked: unchanged means none was since.
+     *
+     * @return The count.
+     */
+    public long bakedMarks() {
+        return bakedMarks;
+    }
+
     /**
      * Whether a loaded cluster's tile has been baked: its job was taken, and so is written before
      * anything that frame draws.
@@ -1290,6 +1302,7 @@ public final class LodBakes {
                 final Job job = jobs.remove(0);
                 taken.add(job);
                 byWorld.get(job.world()).get(job.baked().cluster().id()).job = null;
+                ++bakedMarks;
                 total += job.tile().texels();
                 final Page page = pages.get(job.tile().page());
                 if (page.color == null && !toMake.contains(page)) {

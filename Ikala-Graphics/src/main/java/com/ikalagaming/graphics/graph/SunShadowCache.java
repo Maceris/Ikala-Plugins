@@ -277,7 +277,8 @@ public class SunShadowCache {
      * @param rect The rectangle.
      */
     static void addPending(@NonNull List<int[]> waiting, int @NonNull [] rect) {
-        for (int[] other : waiting) {
+        for (int k = 0; k < waiting.size(); ++k) {
+            final int[] other = waiting.get(k);
             if (fits(other, rect)) {
                 addRect(other, rect);
                 return;
@@ -293,7 +294,7 @@ public class SunShadowCache {
         for (int a = 0; a < waiting.size(); ++a) {
             for (int b = a + 1; b < waiting.size(); ++b) {
                 final long growth =
-                        area(union(waiting.get(a), waiting.get(b)))
+                        unionArea(waiting.get(a), waiting.get(b))
                                 - area(waiting.get(a))
                                 - area(waiting.get(b));
                 if (growth < bestGrowth) {
@@ -338,7 +339,21 @@ public class SunShadowCache {
      * @return True if so.
      */
     static boolean fits(int @NonNull [] a, int @NonNull [] b) {
-        return area(union(a, b)) <= MERGE_SLACK * (area(a) + area(b));
+        return unionArea(a, b) <= MERGE_SLACK * (area(a) + area(b));
+    }
+
+    /**
+     * The area of the rectangle around two, without making it: asked for every rectangle waiting
+     * each time one is added, many times a frame while streaming.
+     *
+     * @param a A rectangle.
+     * @param b Another.
+     * @return The area in texels.
+     */
+    static long unionArea(int @NonNull [] a, int @NonNull [] b) {
+        final long width = Math.max(0, Math.max(a[2], b[2]) - Math.min(a[0], b[0]));
+        final long height = Math.max(0, Math.max(a[3], b[3]) - Math.min(a[1], b[1]));
+        return width * height;
     }
 
     /**

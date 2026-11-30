@@ -386,6 +386,18 @@ public class MeshRegistry {
         }
     }
 
+    /** How many times a mesh was marked resident, so callers can tell nothing new arrived. */
+    private volatile long residentMarks;
+
+    /**
+     * How many times a mesh has been marked resident: unchanged means no mesh became resident.
+     *
+     * @return The count.
+     */
+    public long residentMarks() {
+        return residentMarks;
+    }
+
     /**
      * Mark a mesh as resident, once its upload is recorded before anything that could draw it.
      *
@@ -400,6 +412,7 @@ public class MeshRegistry {
             }
             states[handle.slot()] = State.RESIDENT;
             changed.set(handle.slot());
+            ++residentMarks;
             return true;
         } finally {
             lock.unlock();

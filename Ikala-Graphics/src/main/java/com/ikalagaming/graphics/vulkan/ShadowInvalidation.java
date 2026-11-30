@@ -140,6 +140,17 @@ public final class ShadowInvalidation {
     }
 
     /**
+     * Note a box where level of detail clusters changed, as {@link #addLevelOfDetail} does for a
+     * sphere: for many clusters close together at once, as one box around them.
+     *
+     * @param min The box's minimum corner, in the world.
+     * @param max The box's maximum corner, in the world.
+     */
+    public void addLevelOfDetailBox(double @NonNull [] min, double @NonNull [] max) {
+        put(min[0], min[1], min[2], max[0], max[1], max[2], Change.LEVEL_OF_DETAIL);
+    }
+
+    /**
      * Note a sphere where only a surface's level of detail changed, to another within its error.
      *
      * @param origin What the sphere's center is measured from, in the world.
