@@ -1121,7 +1121,9 @@ public final class ConverterScripts {
                                                     shown.label()
                                                             + "="
                                                             + (shown.file() == null
-                                                                    ? "empty"
+                                                                    ? (shown.filled()
+                                                                            ? "no file"
+                                                                            : "empty")
                                                                     : shown.file().getFileName()
                                                                             + (shown.missing()
                                                                                     ? " (missing)"

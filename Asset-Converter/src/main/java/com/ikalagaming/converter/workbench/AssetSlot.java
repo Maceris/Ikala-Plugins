@@ -55,8 +55,10 @@ public final class AssetSlot {
      * @param label Its label.
      * @param file The file it names, or null.
      * @param missing Whether that file isn't there.
+     * @param filled Whether it names a file or holds a texture with no file.
      */
-    public record Shown(@NonNull String label, @Nullable Path file, boolean missing) {}
+    public record Shown(
+            @NonNull String label, @Nullable Path file, boolean missing, boolean filled) {}
 
     /** A change a script asked for, done the next time the slot draws. */
     private record Request(String action, @Nullable String argument) {}
@@ -140,8 +142,10 @@ public final class AssetSlot {
         final Kind kind = new Kind(types, needsId);
         final AssetIndex.Snapshot snapshot = index.get();
         final boolean missing = file != null && !Files.isRegularFile(withoutMark(file));
-        shown.put(label, new Shown(label, file, missing));
-        Change change = scripted(label, kind, file, snapshot);
+        // A texture with no file, as one from an imported scene, still fills the slot
+        final boolean filled = file != null || texture != null;
+        shown.put(label, new Shown(label, file, missing, filled));
+        Change change = scripted(label, kind, filled, snapshot);
 
         IkGui.pushID(label);
         IkGui.beginGroup();
@@ -155,7 +159,7 @@ public final class AssetSlot {
         IkGui.beginGroup();
         IkGui.text(label);
         if (file == null) {
-            IkGui.textDisabled("empty");
+            IkGui.textDisabled(texture == null ? "empty" : "no file");
         } else if (missing) {
             IkGui.textColored(MISSING, file.getFileName() + " (missing)");
         } else {
@@ -190,7 +194,7 @@ public final class AssetSlot {
                 open.accept(withoutMark(file));
             }
         }
-        if (file != null) {
+        if (filled) {
             IkGui.sameLine();
             if (IkGui.button("Clear")) {
                 change = new Change(null);
@@ -323,12 +327,12 @@ public final class AssetSlot {
      *
      * @param label The slot.
      * @param kind What it takes.
-     * @param file What it names now.
+     * @param filled Whether it names a file or holds a texture now.
      * @param snapshot The index.
      * @return The change, or null.
      */
     private @Nullable Change scripted(
-            String label, Kind kind, @Nullable Path file, AssetIndex.Snapshot snapshot) {
+            String label, Kind kind, boolean filled, AssetIndex.Snapshot snapshot) {
         final Request request;
         lock.lock();
         try {
@@ -356,7 +360,7 @@ public final class AssetSlot {
                 final Path picked = selection.get();
                 yield picked != null && accepts(snapshot, kind, picked) ? new Change(picked) : null;
             }
-            case "clear" -> file == null ? null : new Change(null);
+            case "clear" -> filled ? new Change(null) : null;
             default -> null;
         };
     }

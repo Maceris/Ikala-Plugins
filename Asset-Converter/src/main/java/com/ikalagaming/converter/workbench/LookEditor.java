@@ -638,7 +638,10 @@ public final class LookEditor {
             IkGui.textDisabled("Drawn with the default material, which isn't edited here");
             return;
         }
+        // The scene's Material section may draw the same values in this window
+        IkGui.pushID("look");
         materials.drawValues(material);
+        IkGui.popID();
         final String values = valuesOf(material);
         final Path materialFile = liveFile;
         if (!values.equals(steppedValues) && stepped != null && materialFile != null) {
