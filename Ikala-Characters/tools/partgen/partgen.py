@@ -2389,10 +2389,45 @@ def run_editor(config, script, timeout):
     return done and not failed and process.returncode in (0, None)
 
 
+def sync_editor(config):
+    """Bring the capture editor up to date with the asset editor it was copied from (config.json's
+    "editorSource"): its Ikala-Core jar, libraries, plugin jars and the plugins' files, each copied
+    where the source's is newer or missing. Its own plugin configs (plugins/*/config/config.yml,
+    which point the character plugin at the content) are kept. A capture editor left behind ran
+    old code: unknown fields in new parts, or plugins that no longer start."""
+    import shutil
+    source = pathlib.Path(config["editorSource"])
+    editor = pathlib.Path(config["editor"])
+    wanted = list(source.glob("Ikala-Core-*.jar"))
+    for folder in ("libs", "plugins"):
+        wanted += [f for f in (source / folder).rglob("*") if f.is_file()]
+    if not wanted:
+        raise SystemExit("No asset editor build in the editorSource folder " + str(source))
+    copied = 0
+    for file in wanted:
+        relative = file.relative_to(source)
+        target = editor / relative
+        parts = relative.parts
+        own_config = (len(parts) == 4 and parts[0] == "plugins" and parts[2] == "config"
+                      and parts[3] == "config.yml")
+        if own_config and target.exists():
+            continue
+        # A newer file there, like a jar built from a branch and copied in, stays
+        if target.exists() and target.stat().st_mtime >= file.stat().st_mtime:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, target)
+        copied += 1
+    if copied:
+        print("Brought the capture editor up to date: %d files from %s" % (copied, source))
+
+
 def command_capture(config, batch, args):
     if "editor" not in config:
         raise SystemExit("config.json has no \"editor\" folder to capture with; see %s"
                          % CONFIG_EXAMPLE)
+    if config.get("editorSource"):
+        sync_editor(config)
     briefs = ready(batch.load(), args, lambda b: b["part"] is not None
                    and (args.redo or not b.get("captures")))
     if not briefs:
