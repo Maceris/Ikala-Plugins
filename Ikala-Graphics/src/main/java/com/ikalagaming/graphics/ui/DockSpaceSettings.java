@@ -39,8 +39,8 @@ public final class DockSpaceSettings {
         final SettingsHandler handler = new SettingsHandler(TYPE_NAME);
         final Map<Integer, Set<String>> placed = new HashMap<>();
         handler.userData = placed;
-        handler.clearAllFunction = (context, self) -> placed.clear();
-        handler.readInitFunction = (context, self) -> placed.clear();
+        handler.clearAllFunction = (context, self) -> forget(placed);
+        handler.readInitFunction = (context, self) -> forget(placed);
         handler.readOpenFunction = DockSpaceSettings::readOpen;
         handler.readLineFunction = DockSpaceSettings::readLine;
         handler.writeAllFunction = DockSpaceSettings::writeAll;
@@ -55,8 +55,39 @@ public final class DockSpaceSettings {
      */
     static @Nullable Set<String> placed(int dockID) {
         final Map<Integer, Set<String>> all = all();
-        return all == null ? null : all.computeIfAbsent(dockID, id -> new LinkedHashSet<>());
+        if (all == null) {
+            return null;
+        }
+        // The last answer while nothing was cleared, as boxing the ID would make an object a frame
+        if (all == lastMap && dockID == lastID && lastSet != null) {
+            return lastSet;
+        }
+        final Set<String> set = all.computeIfAbsent(dockID, id -> new LinkedHashSet<>());
+        lastMap = all;
+        lastID = dockID;
+        lastSet = set;
+        return set;
     }
+
+    /**
+     * Clear every dock space's placed panels, and the last answer.
+     *
+     * @param placed The map.
+     */
+    private static void forget(@NonNull Map<Integer, Set<String>> placed) {
+        placed.clear();
+        lastMap = null;
+        lastSet = null;
+    }
+
+    /** The map {@link #lastSet} came from. Render thread. */
+    private static Map<Integer, Set<String>> lastMap;
+
+    /** The dock space {@link #lastSet} belongs to. */
+    private static int lastID;
+
+    /** The last set {@link #placed(int)} handed out, or null. */
+    private static Set<String> lastSet;
 
     /**
      * Every dock space's placed panels.

@@ -62,6 +62,7 @@ public class WindowManager {
             @NonNull GraphicsContext owner, @NonNull String name, @NonNull GuiWindow component) {
         checkOpen(owner);
         Owned<GuiWindow> previous = windows.put(name, new Owned<>(owner, component));
+        changes.incrementAndGet();
         if (previous == null) {
             return;
         }
@@ -136,6 +137,7 @@ public class WindowManager {
                             }
                             return false;
                         });
+        changes.incrementAndGet();
         removeToolbar(owner);
         return removed[0];
     }
@@ -188,14 +190,14 @@ public class WindowManager {
 
         // A plugin's window or toolbar whose drawing throws stops being drawn, rather than taking
         // the render thread down with it
-        for (Map.Entry<String, Owned<GuiWindow>> entry : windows.entrySet()) {
-            final GuiWindow window = entry.getValue().value();
+        for (Named entry : snapshot()) {
+            final GuiWindow window = entry.owned().value();
             if (window.isVisible()
                     && !GuardedDraw.run(
-                            entry.getValue().owner().getOwner(),
+                            entry.owned().owner().getOwner(),
                             "Window",
-                            entry.getKey(),
-                            () -> window.draw(width, height))) {
+                            entry.name(),
+                            windowDraw.of(window, width, height))) {
                 window.setVisible(false);
             }
         }
@@ -245,8 +247,8 @@ public class WindowManager {
         }
 
         // A loop, not a stream: this runs every frame
-        for (Owned<GuiWindow> owned : windows.values()) {
-            final GuiWindow window = owned.value();
+        for (Named entry : snapshot()) {
+            final GuiWindow window = entry.owned().value();
             if (window.isVisible()) {
                 window.handleGuiInput(scene);
             }
@@ -259,8 +261,8 @@ public class WindowManager {
      * @param scene The scene we are rendering.
      */
     public void updateValues(@NonNull Scene scene) {
-        for (Owned<GuiWindow> owned : windows.values()) {
-            final GuiWindow window = owned.value();
+        for (Named entry : snapshot()) {
+            final GuiWindow window = entry.owned().value();
             if (window.isVisible()) {
                 window.updateValues(scene);
             }
@@ -281,12 +283,97 @@ public class WindowManager {
     }
 
     /**
+     * A window with its name, as {@link #snapshot()} lists them.
+     *
+     * @param name The window's name.
+     * @param owned The window and its owner.
+     */
+    private record Named(String name, Owned<GuiWindow> owned) {}
+
+    /** No windows. */
+    private static final Named[] NO_WINDOWS = {};
+
+    /** Counts changes to {@link #windows}, so the render thread knows to copy them again. */
+    private final java.util.concurrent.atomic.AtomicInteger changes =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * The windows as an array, or null before the first copy: walked a few times every frame, where
+     * the map would make an iterator each time. Render thread.
+     */
+    private Named[] snapshot;
+
+    /** The {@link #changes} count {@link #snapshot} was copied at. Render thread. */
+    private int snapshotChanges;
+
+    /**
+     * The windows, copied again after they change. Render thread.
+     *
+     * @return The windows with their names.
+     */
+    private Named[] snapshot() {
+        // Read before copying, so a change made while copying is seen next time
+        final int seen = changes.get();
+        Named[] current = snapshot;
+        if (current == null || seen != snapshotChanges) {
+            snapshotChanges = seen;
+            if (windows.isEmpty()) {
+                current = NO_WINDOWS;
+            } else {
+                final java.util.List<Named> named = new java.util.ArrayList<>(windows.size());
+                windows.forEach((name, owned) -> named.add(new Named(name, owned)));
+                current = named.toArray(NO_WINDOWS);
+            }
+            snapshot = current;
+        }
+        return current;
+    }
+
+    /** Draws a window, kept rather than made for each window each frame. Render thread. */
+    private final WindowDraw windowDraw = new WindowDraw();
+
+    /** Draws one window, set up just before it runs and cleared after, so it keeps nothing. */
+    private static final class WindowDraw implements Runnable {
+        /** The window to draw. */
+        private GuiWindow window;
+
+        /** The display width. */
+        private int width;
+
+        /** The display height. */
+        private int height;
+
+        /**
+         * Set up to draw a window.
+         *
+         * @param window The window.
+         * @param width The display width.
+         * @param height The display height.
+         * @return This.
+         */
+        WindowDraw of(GuiWindow window, int width, int height) {
+            this.window = window;
+            this.width = width;
+            this.height = height;
+            return this;
+        }
+
+        @Override
+        public void run() {
+            final GuiWindow drawn = window;
+            window = null;
+            drawn.draw(width, height);
+        }
+    }
+
+    /**
      * Remove and unregister a component by name.
      *
      * @param name The name of the component to remove.
      */
     public void removeWindow(@NonNull String name) {
         this.windows.remove(name);
+        changes.incrementAndGet();
     }
 
     /**

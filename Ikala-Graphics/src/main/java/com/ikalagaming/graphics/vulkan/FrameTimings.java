@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.vulkan;
 
 import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
+import static org.lwjgl.system.MemoryUtil.memGetLong;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -339,13 +340,15 @@ public class FrameTimings {
             return;
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer results = stack.mallocLong(count);
+            // By address, as a buffer would make a wrapper each frame
+            final long results = stack.nmalloc(Long.BYTES, count * Long.BYTES);
             final int result =
-                    vkGetQueryPoolResults(
+                    nvkGetQueryPoolResults(
                             state.device.logical,
                             queryPool,
                             frame * MAX_MARKS,
                             count,
+                            (long) count * Long.BYTES,
                             results,
                             Long.BYTES,
                             VK_QUERY_RESULT_64_BIT);
@@ -358,12 +361,18 @@ public class FrameTimings {
                 addPart(
                         frameNames.get(i),
                         millisecondsBetween(
-                                results.get(i - 1), results.get(i), validBits, tickNanoseconds));
+                                memGetLong(results + (i - 1L) * Long.BYTES),
+                                memGetLong(results + (long) i * Long.BYTES),
+                                validBits,
+                                tickNanoseconds));
             }
             addPart(
                     GPU_TOTAL,
                     millisecondsBetween(
-                            results.get(0), results.get(count - 1), validBits, tickNanoseconds));
+                            memGetLong(results),
+                            memGetLong(results + (count - 1L) * Long.BYTES),
+                            validBits,
+                            tickNanoseconds));
             addPart(CPU, cpuMilliseconds[frame]);
             addPart(FRAME_INTERVAL, intervalMilliseconds[frame]);
             addPart(WAIT, waitMilliseconds[frame]);

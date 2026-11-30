@@ -154,6 +154,11 @@ public final class SkinnedRenderer {
             @NonNull Observer observer,
             @NonNull MaterialCache materials) {
         final int frame = state.frameIndex;
+        if (registry.isEmpty()) {
+            // Nothing to pack, and no callbacks made for it
+            counts[frame] = SkinnedPacker.Counts.NONE;
+            return;
+        }
         observer.getProjectionMatrix().mul(observer.getViewMatrix(), projectionView);
         FrustumPlanes.extract(projectionView, observer.getPosition(), camera, planes);
         final MeshRegistry meshes = arena.getRegistry();

@@ -528,6 +528,20 @@ public final class SkinnedRegistry {
     }
 
     /**
+     * Whether there are no instances at all, so a frame can skip packing.
+     *
+     * @return True if none are placed.
+     */
+    public boolean isEmpty() {
+        lock.lock();
+        try {
+            return slots.size() == 0;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Read every instance that can be drawn: posed, with something to draw. The lock is held while
      * the reader runs, so nothing changes under it; keep it short.
      *

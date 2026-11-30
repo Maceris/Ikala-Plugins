@@ -34,6 +34,9 @@ final class DebugLabelOverlay {
     /** This frame's labels, scratch. */
     private static final List<DebugLabel> LABELS = new ArrayList<>();
 
+    /** Adds to {@link #LABELS}, kept rather than made each frame. */
+    private static final java.util.function.Consumer<DebugLabel> ADD_LABEL = LABELS::add;
+
     /** From render space to clip space, scratch. */
     private static final Matrix4f PROJECTION_VIEW = new Matrix4f();
 
@@ -57,7 +60,7 @@ final class DebugLabelOverlay {
      */
     static void draw(Scene scene, Window sceneWindow, Window mainWindow) {
         LABELS.clear();
-        GraphicsManager.collectDebugLabels(LABELS::add);
+        GraphicsManager.collectDebugLabels(ADD_LABEL);
         if (LABELS.isEmpty()
                 || scene == null
                 || sceneWindow == null
@@ -77,7 +80,8 @@ final class DebugLabelOverlay {
         final Vector3dc camera = scene.getCamera().getPosition();
         final DrawList drawList = IkGui.getForegroundDrawList(viewport);
         final int fontSize = IkGui.getFontSize();
-        for (DebugLabel label : LABELS) {
+        for (int labelIndex = 0; labelIndex < LABELS.size(); ++labelIndex) {
+            final DebugLabel label = LABELS.get(labelIndex);
             if (!toScreen(
                     PROJECTION_VIEW,
                     camera,

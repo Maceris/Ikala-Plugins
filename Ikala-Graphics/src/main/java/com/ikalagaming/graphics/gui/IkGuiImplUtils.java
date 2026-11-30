@@ -2249,8 +2249,11 @@ class IkGuiImplUtils {
         --context.pushedColorCounts[popped.type().ordinal()];
     }
 
-    /** How many stack entries of each kind are kept for reuse, a power of 2. */
-    private static final int MODS_KEPT = 256;
+    /** How many stack entries of each kind are kept for reuse, as a power of 2. */
+    private static final int MODS_KEPT_BITS = 10;
+
+    /** How many stack entries of each kind are kept for reuse. */
+    private static final int MODS_KEPT = 1 << MODS_KEPT_BITS;
 
     /** Color stack entries kept for reuse, by a hash of what they hold. */
     private static final ColorMod[] colorMods = new ColorMod[MODS_KEPT];
@@ -2322,7 +2325,8 @@ class IkGuiImplUtils {
      * @return The slot.
      */
     private static int slotOf(int hash) {
-        return (hash ^ (hash >>> 16)) & (MODS_KEPT - 1);
+        // Fibonacci hashing: colors differ mostly in a few bytes, which a mask alone would collide
+        return (hash * 0x9E3779B9) >>> (Integer.SIZE - MODS_KEPT_BITS);
     }
 
     public static void pushStyleVarFloat(@NonNull StyleVariable variable, float value) {

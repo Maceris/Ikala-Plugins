@@ -69,14 +69,24 @@ public class Hash {
         }
         // Labels are mostly the same every frame, if not the same strings, so their displayed
         // parts are kept
+        // Two ways per set, so two labels that land together don't evict each other every frame
         final int hash = label.hashCode();
-        final int slot = (hash ^ (hash >>> 16)) & (DISPLAYED_KEPT - 1);
-        final Displayed kept = displayed[slot];
-        if (kept != null && kept.label().equals(label)) {
-            return kept.text();
+        final int set = (hash ^ (hash >>> 16)) & (DISPLAYED_KEPT / 2 - 1);
+        final int first = set * 2;
+        final Displayed kept0 = displayed[first];
+        if (kept0 != null && kept0.label().equals(label)) {
+            displayedVictim[set] = 1;
+            return kept0.text();
+        }
+        final Displayed kept1 = displayed[first + 1];
+        if (kept1 != null && kept1.label().equals(label)) {
+            displayedVictim[set] = 0;
+            return kept1.text();
         }
         final String text = label.substring(0, hidden);
-        displayed[slot] = new Displayed(label, text);
+        final int victim = displayedVictim[set];
+        displayed[first + victim] = new Displayed(label, text);
+        displayedVictim[set] = (byte) (1 - victim);
         return text;
     }
 
@@ -89,7 +99,7 @@ public class Hash {
     private record Displayed(String label, String text) {}
 
     /** How many displayed parts are kept, a power of 2. */
-    private static final int DISPLAYED_KEPT = 1024;
+    private static final int DISPLAYED_KEPT = 2048;
 
     /**
      * Displayed parts of labels, by the label's hash. Each slot is replaced whole, so threads see a
@@ -97,9 +107,16 @@ public class Hash {
      */
     private static final Displayed[] displayed = new Displayed[DISPLAYED_KEPT];
 
+    /**
+     * Which way of each set to replace next: the one not used last. Only a hint, so a race between
+     * threads costs at most a miss.
+     */
+    private static final byte[] displayedVictim = new byte[DISPLAYED_KEPT / 2];
+
     /** Forget the displayed parts kept, when the IkGui context is destroyed. */
     public static void forgetDisplayed() {
         Arrays.fill(displayed, null);
+        Arrays.fill(displayedVictim, (byte) 0);
     }
 
     /**

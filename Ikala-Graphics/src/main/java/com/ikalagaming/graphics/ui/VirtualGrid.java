@@ -84,6 +84,12 @@ public class VirtualGrid extends Node<VirtualGrid> {
     /** The distance from one row to the next in the last frame, in pixels. */
     private float rowPitch;
 
+    /** Where the cells start on screen, set each frame. */
+    private final Vector2f start = new Vector2f();
+
+    /** The room for the cells, set each frame. */
+    private final Vector2f view = new Vector2f();
+
     /** Finds the rows shown, reused each frame. */
     private final ListClipper clipper = new ListClipper();
 
@@ -357,8 +363,11 @@ public class VirtualGrid extends Node<VirtualGrid> {
         float space = gapLength == null ? 0 : gapLength.resolve(0, scale, fontPixels);
 
         // The cursor already includes the scroll offset
-        Vector2f start = IkGui.getCursorScreenPos();
-        Vector2f view = IkGui.getContentRegionAvailable();
+        // Kept, as the grid is laid out every frame
+        final Vector2f start = this.start;
+        final Vector2f view = this.view;
+        IkGui.getCursorScreenPos(start);
+        IkGui.getContentRegionAvailable(view);
         if (columns > 0) {
             resolvedColumns = columns;
         } else {

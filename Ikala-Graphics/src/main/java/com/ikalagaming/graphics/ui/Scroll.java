@@ -24,6 +24,12 @@ public class Scroll extends Container<Scroll> {
     /** The child window from the last frame it was open, or null. */
     private Window window;
 
+    /** Where the content starts on screen, set each frame. */
+    private final Vector2f contentStart = new Vector2f();
+
+    /** The room for the content, set each frame. */
+    private final Vector2f contentView = new Vector2f();
+
     /**
      * Create a scroll that grows to fill its parent.
      *
@@ -115,8 +121,11 @@ public class Scroll extends Container<Scroll> {
             if (!children.isEmpty()) {
                 Node<?> content = children.getFirst();
                 // The cursor already includes the scroll offset
-                Vector2f start = IkGui.getCursorScreenPos();
-                Vector2f view = IkGui.getContentRegionAvailable();
+                // Kept, as the scroll is laid out every frame
+                final Vector2f start = contentStart;
+                final Vector2f view = contentView;
+                IkGui.getCursorScreenPos(start);
+                IkGui.getContentRegionAvailable(view);
                 float height = Math.max(view.y, content.fit[1]);
                 frame.engine().layout(content, start.x, start.y, view.x, height, frame.context());
                 content.submitTree(frame);

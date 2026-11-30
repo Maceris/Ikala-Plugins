@@ -2263,8 +2263,10 @@ public class VulkanInstance {
         // Each frame samples its pixels a little apart, which temporal anti-aliasing gathers up;
         // set before anything reads the projection
         if (GraphicsManager.getSettings().taa && scene.isTemporalAa()) {
-            final double[] jitter = TaaMath.jitter(state.frameNumber);
-            scene.getProjection().setJitter((float) jitter[0], (float) jitter[1]);
+            scene.getProjection()
+                    .setJitter(
+                            (float) TaaMath.jitterX(state.frameNumber),
+                            (float) TaaMath.jitterY(state.frameNumber));
         } else {
             scene.getProjection().setJitter(0, 0);
         }

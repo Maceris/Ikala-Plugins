@@ -51,9 +51,39 @@ public final class TaaMath {
      * @return The offset in pixels along x and y, each in [-0.5, 0.5).
      */
     public static double[] jitter(long frame) {
+        return new double[] {jitterX(frame), jitterY(frame)};
+    }
+
+    /**
+     * Where a frame's sample sits within its pixel along x, from its middle, without making an
+     * array as {@link #jitter(long)} does.
+     *
+     * @param frame The frame's number.
+     * @return The offset in pixels, in [-0.5, 0.5).
+     */
+    public static double jitterX(long frame) {
+        return halton(jitterIndex(frame), BASE_X) - 0.5;
+    }
+
+    /**
+     * Where a frame's sample sits within its pixel along y, from its middle.
+     *
+     * @param frame The frame's number.
+     * @return The offset in pixels, in [-0.5, 0.5).
+     */
+    public static double jitterY(long frame) {
+        return halton(jitterIndex(frame), BASE_Y) - 0.5;
+    }
+
+    /**
+     * Which element of the sequence a frame uses.
+     *
+     * @param frame The frame's number.
+     * @return The element, from 1.
+     */
+    private static int jitterIndex(long frame) {
         // Skip the sequence's first element, 0, which would put every eighth frame on the middle
-        final int index = (int) Math.floorMod(frame, JITTER_SAMPLES) + 1;
-        return new double[] {halton(index, BASE_X) - 0.5, halton(index, BASE_Y) - 0.5};
+        return (int) Math.floorMod(frame, JITTER_SAMPLES) + 1;
     }
 
     /**

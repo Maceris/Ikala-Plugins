@@ -240,17 +240,27 @@ public class GraphicsManager {
     private static final Map<String, GraphicsContext> contexts = new ConcurrentHashMap<>();
 
     /**
-     * The contexts as an array, made again after {@link #contexts} changes, or null: walked every
-     * frame, where the map would make an iterator each time.
+     * The contexts as an array, or null before the first copy: walked every frame, where the map
+     * would make an iterator each time. Render thread.
      */
-    private static volatile GraphicsContext[] contextSnapshot;
+    private static GraphicsContext[] contextSnapshot;
 
-    /** The contexts as an array, made again after they change. */
+    /** Counts changes to {@link #contexts}, so {@link #contextArray()} knows to copy them again. */
+    private static final java.util.concurrent.atomic.AtomicInteger contextChanges =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The {@link #contextChanges} count {@link #contextSnapshot} was copied at. */
+    private static int contextSnapshotChanges;
+
+    /** The contexts as an array, copied again after they change. Render thread. */
     private static GraphicsContext[] contextArray() {
+        // Read before copying, so a change made while copying is seen next time
+        final int seen = contextChanges.get();
         GraphicsContext[] snapshot = contextSnapshot;
-        if (snapshot == null) {
+        if (snapshot == null || seen != contextSnapshotChanges) {
             snapshot = contexts.values().toArray(new GraphicsContext[0]);
             contextSnapshot = snapshot;
+            contextSnapshotChanges = seen;
         }
         return snapshot;
     }
@@ -367,7 +377,7 @@ public class GraphicsManager {
                             replaced[0] = existing;
                             return new GraphicsContext(name, current);
                         });
-        contextSnapshot = null;
+        contextChanges.incrementAndGet();
         if (replaced[0] != null) {
             // An older instance of the plugin, whose unload we haven't processed yet
             release(replaced[0]);
@@ -394,7 +404,7 @@ public class GraphicsManager {
                     stale[0] = existing;
                     return null;
                 });
-        contextSnapshot = null;
+        contextChanges.incrementAndGet();
         if (stale[0] != null) {
             release(stale[0]);
         }
@@ -904,7 +914,7 @@ public class GraphicsManager {
         // The renderer releases every texture as it cleans up
         contexts.values().forEach(GraphicsContext::close);
         contexts.clear();
-        contextSnapshot = null;
+        contextChanges.incrementAndGet();
         if (scene != null) {
             // Queues everything up for deletion, which the renderer processes as it cleans up
             scene.cleanup();

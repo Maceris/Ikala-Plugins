@@ -334,80 +334,15 @@ public class InstanceTable {
             state.deferFree(() -> registry.free(free));
         }
 
-        // The culling shader writes the history, it only needs to be big enough
-        final List<ModelCount> models = new ArrayList<>();
-        final Predicate<MeshHandle> resident = state.geometry.getRegistry()::isResident;
-        final ShadowInvalidation.Visitor sky =
-                (min, max) -> {
-                    if (state.skyOcclusion != null) {
-                        state.skyOcclusion.invalidate(min, max);
-                    }
-                };
-        skyCasters.settle(resident, sky);
+        // One kept recorder, so the callbacks are not made again every frame
+        final Recorder recorder = this.recorder;
+        recorder.state = state;
+        recorder.materials = materials;
+        final List<ModelCount> models = recorder.models;
+        models.clear();
+        skyCasters.settle(recorder.resident, recorder.sky);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final InstanceRegistry.Capacities capacities =
-                    registry.takeChanges(
-                            new InstanceRegistry.Changes() {
-                                @Override
-                                public void instance(
-                                        int changed,
-                                        boolean alive,
-                                        @NonNull Vector3dc position,
-                                        @NonNull Quaternionfc rotation,
-                                        float scale,
-                                        int meshFirst,
-                                        int meshCount,
-                                        int overrideFirst,
-                                        @Nullable Model model,
-                                        boolean moving,
-                                        int view) {
-                                    writeEntry(
-                                            instanceEntries.next(changed),
-                                            alive,
-                                            position,
-                                            rotation,
-                                            scale,
-                                            meshFirst,
-                                            meshCount,
-                                            overrideFirst,
-                                            moving,
-                                            view);
-                                    // Previews' models cast nothing into the world's sky map
-                                    skyCasters.changed(
-                                            changed,
-                                            alive && view == InstanceRegistry.WORLD_VIEW,
-                                            position,
-                                            rotation,
-                                            scale,
-                                            model,
-                                            moving,
-                                            resident,
-                                            sky);
-                                }
-
-                                @Override
-                                public void modelMesh(
-                                        int index,
-                                        @Nullable MeshHandle mesh,
-                                        @Nullable Material material) {
-                                    writeModelMesh(
-                                            meshEntries.next(index),
-                                            mesh,
-                                            materials.getMaterialIndex(material));
-                                }
-
-                                @Override
-                                public void override(int index, @Nullable Material material) {
-                                    ByteBuffer out = overrideEntries.next(index);
-                                    out.putInt(
-                                            out.position(), materials.getMaterialIndex(material));
-                                }
-
-                                @Override
-                                public void model(@NonNull Model model, int instanceCount) {
-                                    models.add(new ModelCount(model, instanceCount));
-                                }
-                            });
+            final InstanceRegistry.Capacities capacities = registry.takeChanges(recorder);
             if (capacities.modelsReported()) {
                 snapshot = new Snapshot(List.copyOf(models), capacities.slots());
             } else if (snapshot.slotCapacity() != capacities.slots()) {
@@ -433,8 +368,94 @@ public class InstanceTable {
             meshEntries.clear();
             overrideEntries.clear();
             historyEntries.clear();
+            recorder.state = null;
+            recorder.materials = null;
+            recorder.models.clear();
         }
     }
+
+    /**
+     * Takes the registry's changes into the tables. Kept, with its callbacks, since changes are
+     * taken every frame; its frame's state is set before and cleared after. Render thread.
+     */
+    private final class Recorder implements InstanceRegistry.Changes {
+        /** The frame's Vulkan state. */
+        private VulkanState state;
+
+        /** The frame's material lookup. */
+        private MaterialCache materials;
+
+        /** The models reported, with their instance counts. */
+        private final List<ModelCount> models = new ArrayList<>();
+
+        /** Whether a mesh is resident in the geometry arena. */
+        private final Predicate<MeshHandle> resident =
+                mesh -> state.geometry.getRegistry().isResident(mesh);
+
+        /** Marks part of the sky map as needing to be drawn again. */
+        private final ShadowInvalidation.Visitor sky =
+                (min, max) -> {
+                    if (state.skyOcclusion != null) {
+                        state.skyOcclusion.invalidate(min, max);
+                    }
+                };
+
+        @Override
+        public void instance(
+                int changed,
+                boolean alive,
+                @NonNull Vector3dc position,
+                @NonNull Quaternionfc rotation,
+                float scale,
+                int meshFirst,
+                int meshCount,
+                int overrideFirst,
+                @Nullable Model model,
+                boolean moving,
+                int view) {
+            writeEntry(
+                    instanceEntries.next(changed),
+                    alive,
+                    position,
+                    rotation,
+                    scale,
+                    meshFirst,
+                    meshCount,
+                    overrideFirst,
+                    moving,
+                    view);
+            // Previews' models cast nothing into the world's sky map
+            skyCasters.changed(
+                    changed,
+                    alive && view == InstanceRegistry.WORLD_VIEW,
+                    position,
+                    rotation,
+                    scale,
+                    model,
+                    moving,
+                    resident,
+                    sky);
+        }
+
+        @Override
+        public void modelMesh(int index, @Nullable MeshHandle mesh, @Nullable Material material) {
+            writeModelMesh(meshEntries.next(index), mesh, materials.getMaterialIndex(material));
+        }
+
+        @Override
+        public void override(int index, @Nullable Material material) {
+            ByteBuffer out = overrideEntries.next(index);
+            out.putInt(out.position(), materials.getMaterialIndex(material));
+        }
+
+        @Override
+        public void model(@NonNull Model model, int instanceCount) {
+            models.add(new ModelCount(model, instanceCount));
+        }
+    }
+
+    /** Takes changes each frame. */
+    private final Recorder recorder = new Recorder();
 
     /**
      * Free the tables, when shutting down. The GPU must be idle.

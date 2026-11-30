@@ -10,6 +10,8 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import javax.annotation.Nullable;
+
 /**
  * The point of view used to decide what is visible, which level of detail to draw, and what to
  * stream in. Usually it follows the camera, but it can be frozen with {@link
@@ -50,8 +52,27 @@ public final class Observer {
      * @param projection The projection used with the camera.
      */
     public Observer(@NonNull Camera camera, @NonNull Projection projection) {
-        position = new Vector3d(camera.getPosition());
-        viewMatrix = new Matrix4f(camera.getViewMatrix());
+        this(camera, projection, null);
+    }
+
+    /**
+     * Capture the current point of view of a camera, sharing what is the same as an earlier
+     * observer's: with temporal anti-aliasing only the jitter changes each frame while the camera
+     * stands still. The shared parts are never changed, so sharing is safe.
+     *
+     * @param camera The camera.
+     * @param projection The projection used with the camera.
+     * @param last An earlier observer, or null.
+     */
+    Observer(@NonNull Camera camera, @NonNull Projection projection, @Nullable Observer last) {
+        position =
+                last != null && last.position.equals(camera.getPosition())
+                        ? last.position
+                        : new Vector3d(camera.getPosition());
+        viewMatrix =
+                last != null && last.viewMatrix.equals(camera.getViewMatrix())
+                        ? last.viewMatrix
+                        : new Matrix4f(camera.getViewMatrix());
         // Jittered like the depth the occlusion tests read
         projectionMatrix = new Matrix4f(projection.getJitteredProjectionMatrix());
     }

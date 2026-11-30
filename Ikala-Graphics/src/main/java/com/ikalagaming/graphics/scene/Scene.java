@@ -308,7 +308,7 @@ public class Scene {
         if (last != null && last.matches(camera, projection)) {
             return last;
         }
-        final Observer made = new Observer(camera, projection);
+        final Observer made = new Observer(camera, projection, last);
         lastObserver = made;
         return made;
     }
