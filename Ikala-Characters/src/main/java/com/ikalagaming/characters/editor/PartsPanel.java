@@ -18,6 +18,7 @@ import com.ikalagaming.graphics.ui.UiFrame;
 
 import lombok.NonNull;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -45,8 +46,14 @@ final class PartsPanel {
     /** The Costume tab's checkbox for putting pairs, like both claws, on together. */
     private static final String BOTH_SIDES_LABEL = "Both sides##both-sides";
 
-    /** Where the part panel's dropdowns start, after the slot names, in pixels. */
+    /**
+     * The least room for slot names before the part panel's dropdowns, in pixels; longer names
+     * widen it.
+     */
     private static final int NAME_COLUMN = 64;
+
+    /** Where slot names are measured, on the render thread. */
+    private static final Vector2f NAME_SIZE = new Vector2f();
 
     /** The room IkGui leaves between items on a row, in pixels, give or take. */
     private static final float ROW_SPACING = 12;
@@ -331,12 +338,21 @@ final class PartsPanel {
             if (!open) {
                 continue;
             }
+            // Wide enough for the longest name shown, like forearm_mount.L, so none runs into
+            // its row's arrows
+            float column = NAME_COLUMN;
+            for (int slot : category.slots()) {
+                if (isShown(session, slot)) {
+                    IkGui.calcTextSize(NAME_SIZE, session.look.slots().slots().get(slot).id());
+                    column = Math.max(column, NAME_SIZE.x + ROW_SPACING);
+                }
+            }
             for (int slot : category.slots()) {
                 if (!isShown(session, slot)) {
                     continue;
                 }
                 IkGui.pushID(slot);
-                int hovered = drawSlot(session, slot);
+                int hovered = drawSlot(session, slot, column);
                 if (hovered != Integer.MIN_VALUE) {
                     previewSlot = slot;
                     previewChoice = hovered;
@@ -365,16 +381,17 @@ final class PartsPanel {
      *
      * @param session The design shown.
      * @param slot The slot's position.
+     * @param column Where what fills it starts, after the names, in pixels.
      * @return The choice hovered in its open dropdown, or {@code Integer.MIN_VALUE} for none.
      */
-    private static int drawSlot(EditorSession session, int slot) {
+    private static int drawSlot(EditorSession session, int slot, float column) {
         PartSlots.Slot info = session.look.slots().slots().get(slot);
         int choice = session.look.choice(slot);
         String current = choice == CharacterLook.EMPTY ? EMPTY_LABEL : info.labels().get(choice);
         // The slot's name in a column of its own, so the rows line up
         IkGui.alignTextToFramePadding();
         IkGui.textUnformatted(info.id());
-        IkGui.sameLine(NAME_COLUMN);
+        IkGui.sameLine(column, -1);
         int cover = session.look.coveredBy(slot);
         if (cover >= 0) {
             PartSlots.Slot covering = session.look.slots().slots().get(cover);

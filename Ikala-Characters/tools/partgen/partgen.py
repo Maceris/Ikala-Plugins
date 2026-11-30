@@ -1887,6 +1887,8 @@ def fit_extension(config, batch, brief):
                  "--rule", json.dumps(rule), "--name", names[0], "--out", str(out),
                  "--preview", str(renders), "--tints", str(folder / ("tints%s.json" % suffix)),
                  "--report", str(report)] + size
+                + ([] if variant == GUIDE_VARIANT
+                   else ["--match-tints", str(folder / "tints.json")])
                 + (["--mirror", names[1]] if sided else []),
                 stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode != 0 or not report.exists():
@@ -1971,7 +1973,10 @@ def fit_accessory(config, batch, brief):
                      "--bone", place["bone"], "--rule", json.dumps(rule), "--name", name,
                      "--out", str(out), "--preview", str(renders), "--tints", str(tints),
                      "--image", str(folder / "images" / ("%d.png" % brief["mesh"]["image"]))]
-                    + (["--mirror"] if mirrored else []),
+                    + (["--mirror"] if mirrored else [])
+                    # Its tint groups take the guide's channels, so both bodies tint alike
+                    + ([] if variant == GUIDE_VARIANT
+                       else ["--match-tints", str(folder / "tints.json")]),
                     stdout=stream, stderr=subprocess.STDOUT)
             if result.returncode != 0:
                 print("fit failed for %s on the %s body; see %s" % (name, variant, log))
@@ -2079,6 +2084,8 @@ def fit_armor(config, batch, brief):
                                "--bone", bone, "--rule", json.dumps(rule), "--name", name,
                                "--out", target, "--preview", renders,
                                "--tints", out / ("tints_%s%s.json" % (name, suffix)),
+                               *([] if variant == GUIDE_VARIANT
+                                 else ["--match-tints", out / ("tints_%s.json" % name)]),
                                "--image", image, "--slots", ",".join(slots),
                                *(["--mirror"] if mirrored else []),
                                *(["--both-sides"] if rule.get("bothSides") else [])):

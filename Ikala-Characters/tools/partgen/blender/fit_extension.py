@@ -418,6 +418,9 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--preview", help="A folder for preview renders.")
     parser.add_argument("--tints", help="Where to write the default tint colors, as JSON.")
+    parser.add_argument("--match-tints",
+                        help="Another body's fit's default tints, as JSON, whose mask channels "
+                             "this fit's color groups take by nearest color.")
     parser.add_argument("--report", help="Where to write what the fit found, as JSON.")
     parser.add_argument("--mirror", help="The other side's mesh name, to write its copy too.")
     args = parser.parse_args(argv)
@@ -459,7 +462,8 @@ def main():
                                        mannequin)
     out = pathlib.Path(args.out)
     defaults, original = fit_accessory.tint_masks(
-        base, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX))
+        base, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
+        fit_accessory.matched_tints(args.match_tints))
     base.pack()
     weight(low, bones, root, scaled)
     attach(low, armature)

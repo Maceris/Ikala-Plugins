@@ -80,6 +80,12 @@ SIDES = {"front": (0, -1, 0), "back": (0, 1, 0), "up": (0, 0, 1)}
 # Slices the mesh is cut into to find its crown, and the points a slice needs to count
 CROWN_SLICES = 40
 SLICE_POINTS = 30
+# A slice's innermost ring, the crown's wall inside any turned-up brim: the points within
+# INNER_RING times the least distance from the slice's middle that holds points all the way
+# round, in RING_COVER of RING_SECTORS directions, so stray bits inside don't count
+INNER_RING = 1.3
+RING_SECTORS = 24
+RING_COVER = 0.8
 # The brim is looked for in this lower fraction of the height, and the crown measured in this
 # band above it, as fractions of the height
 BRIM_REGION = 0.4
@@ -129,6 +135,9 @@ TINT_SAMPLE = 20000
 TINT_SPREAD = 10.0
 TINT_SMALLEST = 0.03
 TINT_ALIKE = 12.0
+# How far apart, in the same weighted color space, a further group's color must be from every
+# other to be kept as a color of its own
+TINT_DISTINCT = 24.0
 TINT_REFERENCE = 80
 TINT_BAND = 5
 # How much of the texture's lightness a tinted group keeps, as a power of its lightness against
@@ -297,6 +306,33 @@ def width_at(points, z, band):
     return right - left, (lo + hi) / 2
 
 
+def inner_width_at(points, z, band):
+    """Side to side width, and center, of the innermost ring of the points within band of a
+    height: the points within INNER_RING of the least distance from the slice's middle at which
+    they go all the way round. That is the wall a head goes in, without a brim turned up around
+    it as a tricorn's is. Falls back to width_at where there is no such ring."""
+    near = points[np.abs(points[:, 2] - z) < band]
+    if len(near) < SLICE_POINTS:
+        return None
+    lo, hi = np.percentile(near, [1, 99], axis=0)
+    middle = (lo + hi) / 2
+    offset = near[:, :2] - middle[:2]
+    radius = np.linalg.norm(offset, axis=1)
+    sector = ((np.arctan2(offset[:, 1], offset[:, 0]) + np.pi) / (2 * np.pi)
+              * RING_SECTORS).astype(int) % RING_SECTORS
+    ring = None
+    for reach in np.percentile(radius, np.arange(2, 101, 2)):
+        within = radius <= reach * INNER_RING
+        if len(np.unique(sector[within])) >= RING_COVER * RING_SECTORS:
+            ring = near[within]
+            break
+    if ring is None or len(ring) < SLICE_POINTS:
+        return width_at(points, z, band)
+    left, right = np.percentile(ring[:, 0], [1, 99])
+    lo, hi = np.percentile(ring, [1, 99], axis=0)
+    return right - left, (lo + hi) / 2
+
+
 def section(obj, z):
     """Where an object's edges cross a height, as points; works on meshes with few vertices."""
     co = vertices(obj)
@@ -318,19 +354,22 @@ def measure_crown(points, low, height):
     the center, and the height below which lies the brim."""
     band = height / CROWN_SLICES
     slices = []
+    inner = {}
     for k in range(CROWN_SLICES):
         z = low + band * (k + 0.5)
         found = width_at(points, z, band / 2)
         if found is not None:
             slices.append(found + (z,))
+            inner[z] = inner_width_at(points, z, band / 2)
     lower = [s for s in slices if s[2] < low + height * BRIM_REGION]
     brim_z = max(lower, key=lambda s: s[0])[2]
     above = [s for s in slices
              if brim_z + height * CROWN_BAND[0] <= s[2] <= brim_z + height * CROWN_BAND[1]]
     if not above:
         above = [s for s in slices if s[2] >= brim_z]
-    width = float(np.median([s[0] for s in above]))
-    center = np.mean([s[1] for s in above], axis=0)
+    # The crown is the wall the head goes in, inside any brim turned up around it
+    width = float(np.median([inner[s[2]][0] for s in above]))
+    center = np.mean([inner[s[2]][1] for s in above], axis=0)
     return width, center, brim_z + height * CROWN_BAND[0]
 
 
@@ -1218,6 +1257,16 @@ def color_groups(linear):
         spread = np.linalg.norm(sample - centers[labels], axis=1).mean()
         if spread < TINT_SPREAD:
             break
+    # A minority color, like a hat's gold trim on black felt, barely moves the average spread,
+    # so one more group is kept while it is a color of its own: big enough and far from the rest
+    while len(centers) < len(MASK_CHANNELS):
+        more_labels, more = kmeans(sample, len(centers) + 1)
+        counts = np.bincount(more_labels, minlength=len(more))
+        gaps = np.linalg.norm(more[:, None] - more[None], axis=2)
+        np.fill_diagonal(gaps, np.inf)
+        if counts.min() < TINT_SMALLEST * len(sample) or gaps.min() < TINT_DISTINCT:
+            break
+        labels, centers = more_labels, more
     labels = np.argmin(((features[:, None, :] - centers[None]) ** 2).sum(2), axis=1)
     while len(centers) > 1:
         counts = np.bincount(labels, minlength=len(centers))
@@ -1243,17 +1292,21 @@ def color_groups(linear):
     return np.argsort(order)[labels], len(centers)
 
 
-def tint_masks(image, covered, folder):
+def tint_masks(image, covered, folder, match=None):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
-    whose channels pick the groups. A group's typical color is its default tint. Gives
-    the default colors, by mask channel, and the original pixels."""
+    whose channels pick the groups. A group's typical color is its default tint. Given another
+    fit's defaults (match), each group takes the mask channel whose color is nearest, so another
+    body's version of a part tints alike. Gives the default colors, by mask channel, and the
+    original pixels."""
     size = image.size[0]
     pixels = np.array(image.pixels[:]).reshape(-1, 4)
     original = pixels.copy()
     linear = srgb_to_linear(pixels[:, :3])
     labels = np.zeros(len(linear), dtype=np.int64)
     found, count = color_groups(linear[covered])
+    if match:
+        found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found
     if (~covered).any():
         # Texels nothing was baked into follow the nearest covered one in the same row
@@ -1291,6 +1344,35 @@ def tint_masks(image, covered, folder):
     out.save()
     print("[fit] %d tint groups: %s" % (count, defaults))
     return defaults, original
+
+
+def matched_tints(path):
+    """Another body's fit's default tints from a JSON file, or None."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf8") as stream:
+        return json.load(stream)
+
+
+def matched_channels(labels, count, linear, match):
+    """Renumber color groups so each takes the channel of the nearest of another fit's default
+    colors, nearest pairs first; groups left over take the channels left over."""
+    means = [linear[labels == g].mean(0) for g in range(count)]
+    wanted = [(channel, srgb_to_linear(np.array([int(color[i:i + 2], 16) / 255
+                                                 for i in (1, 3, 5)])))
+              for channel, color in match.items() if channel in MASK_CHANNELS]
+    pairs = sorted((float(np.linalg.norm(lab(means[g][None])[0] - lab(c[None])[0])), g, channel)
+                   for g in range(count) for channel, c in wanted)
+    taken = {}
+    for _, group, channel in pairs:
+        index = MASK_CHANNELS.index(channel)
+        if group not in taken and index not in taken.values() and index < count:
+            taken[group] = index
+    free = [i for i in range(count) if i not in taken.values()]
+    for group in range(count):
+        if group not in taken:
+            taken[group] = free.pop(0)
+    return np.array([taken[g] for g in range(count)])[labels]
 
 
 def rig(low, armature, bone):
@@ -1369,6 +1451,9 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--preview", help="A folder for preview renders.")
     parser.add_argument("--tints", help="Where to write the default tint colors, as JSON.")
+    parser.add_argument("--match-tints",
+                        help="Another body's fit's default tint colors, as JSON, whose mask "
+                             "channels this fit's color groups take by nearest color.")
     parser.add_argument("--image", help="The picture the mesh was made from, to turn it to face "
                         "as pictured.")
     parser.add_argument("--mirror", action="store_true",
@@ -1431,7 +1516,8 @@ def main():
     if rule.get("shell"):
         fill_unbaked(base, covered)
     out = pathlib.Path(args.out)
-    defaults, original = tint_masks(base, covered, out.with_name(out.stem + MASK_FOLDER_SUFFIX))
+    defaults, original = tint_masks(base, covered, out.with_name(out.stem + MASK_FOLDER_SUFFIX),
+                                    matched_tints(args.match_tints))
     base.pack()
     if args.both_sides:
         add_mirror(low)

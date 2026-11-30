@@ -39,10 +39,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
 import fit_extension  # noqa: E402
 
-# The template's columns across and rows down, and how many rows the collar takes
+# The template's columns across and rows down unless the rule's "triangles" (counting both sides
+# of the thickened sheet) sets them, keeping this shape, and how many rows the collar takes
 COLUMNS = 32
 ROWS = 56
 COLLAR_ROWS = 4
+# The fewest columns a budget may leave, for the sides to still wrap round
+LEAST_COLUMNS = 12
 # How far down from the base of the neck the shoulders' top is, and how far forward of the
 # chain's head the collar starts, in meters
 SHOULDER_DROP = 0.1
@@ -68,9 +71,21 @@ def bone_head(armature, name):
     return np.array(armature.matrix_world @ armature.data.bones[name].head_local)
 
 
+def grid_size(rule):
+    """The template's columns and rows: COLUMNS by ROWS, or as many in that shape as the rule's
+    "triangles" allow, two per square on each side of the thickened sheet."""
+    budget = rule.get("triangles")
+    if not budget:
+        return COLUMNS, ROWS
+    squares = budget / 4
+    columns = max(LEAST_COLUMNS, int((squares * COLUMNS / ROWS) ** 0.5))
+    return columns, max(COLLAR_ROWS + 2, int(squares / columns))
+
+
 def template(armature, chain, length, rule):
     """The template's points, rows from the collar down, columns from the character's right to
     its left, in world space."""
+    columns, rows = grid_size(rule)
     neck = bone_head(armature, "neck")
     left = bone_head(armature, "upperarm.L")
     right = bone_head(armature, "upperarm.R")
@@ -81,9 +96,9 @@ def template(armature, chain, length, rule):
     flare = rule.get("flare", FLARE)
     wrap = rule.get("wrap", WRAP)
     offset = rule.get("offset", OFFSET)
-    points = np.zeros((ROWS + 1, COLUMNS + 1, 3))
-    for r in range(ROWS + 1):
-        share = r / ROWS
+    points = np.zeros((rows + 1, columns + 1, 3))
+    for r in range(rows + 1):
+        share = r / rows
         z = top - share * length
         # Behind the chain where it reaches this height, or its head above it
         if z >= chain[0][2]:
@@ -93,8 +108,8 @@ def template(armature, chain, length, rule):
             center, _ = fit_extension.along(chain, lengths, down)
             center = center.copy()
         width = shoulders * (1 + (flare - 1) * share)
-        for c in range(COLUMNS + 1):
-            across = (c / COLUMNS - 0.5)
+        for c in range(columns + 1):
+            across = (c / columns - 0.5)
             x = center[0] + across * width
             # Curves round the sides, more as it widens
             y = center[1] + offset - wrap * (2 * across) ** 2
@@ -252,6 +267,9 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--preview")
     parser.add_argument("--tints")
+    parser.add_argument("--match-tints",
+                        help="Another body's fit's default tints, as JSON, whose mask channels "
+                             "this fit's color groups take by nearest color.")
     parser.add_argument("--report")
     args = parser.parse_args(argv)
     rule = json.loads(args.rule)
@@ -299,7 +317,8 @@ def main():
     image.colorspace_settings.name = "sRGB"
     image.pixels.foreach_set(np.array(picture.pixels[:], dtype=np.float32))
     defaults, original = fit_accessory.tint_masks(
-        image, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX))
+        image, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
+        fit_accessory.matched_tints(args.match_tints))
     image.pack()
     material(cape, image, args.name)
     fit_extension.weight(cape, bones, root, scaled)
