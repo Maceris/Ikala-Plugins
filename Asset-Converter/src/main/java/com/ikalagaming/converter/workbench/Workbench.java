@@ -279,6 +279,9 @@ public class Workbench {
     /** The open waiting on what to do with the edits it would drop, or null. */
     private @Nullable Replacing replacing;
 
+    /** The files not saved, as the toolbar last found them. */
+    private java.util.Set<Path> unsavedShown = java.util.Set.of();
+
     /** The toolbar's width for undo, redo and Save All, or the question asked on Back. */
     private static final float EDITS_WIDTH = 520;
 
@@ -420,7 +423,8 @@ public class Workbench {
                         assetBrowser::getSelection,
                         this::showStatus,
                         editHistory);
-        assetBrowser.setUnsaved(() -> java.util.Set.copyOf(unsaved()));
+        // As the toolbar last found them, so the panel doesn't make the list again each frame
+        assetBrowser.setUnsaved(() -> unsavedShown);
         validationLog = new ValidationLog(assets::getSnapshot, detailsPanel, this::pick);
         renameDialog =
                 new RenameDialog(
@@ -445,6 +449,11 @@ public class Workbench {
                         this::showStatus,
                         editHistory);
         sceneView.setHeader(lookEditor::drawStrip);
+        // Both write a render material whole, so neither saves over the other's edits
+        detailsPanel.setEditedElsewhere(
+                file -> lookEditor.unsavedMaterials().contains(file.toAbsolutePath().normalize()));
+        lookEditor.setEditedElsewhere(
+                file -> detailsPanel.unsaved().contains(file.toAbsolutePath().normalize()));
         assetBrowser.setStudio(
                 new ThumbnailStudio(
                         graphics,
@@ -513,6 +522,7 @@ public class Workbench {
         graphTool.useHistory(editHistory);
         graphTool.setIndex(assets::getSnapshot);
         graphTool.setBeforeReplacing(this::replacingGraph);
+        sceneView.setPinned(hold -> graphTool.getPreviews().setHolding(hold));
         refresh();
     }
 
@@ -1026,6 +1036,9 @@ public class Workbench {
             }
         }
         final List<Path> unsaved = unsaved();
+        if (unsavedShown.size() != unsaved.size() || !unsavedShown.containsAll(unsaved)) {
+            unsavedShown = java.util.Set.copyOf(unsaved);
+        }
         final int count = unsaved.size() + (newGraphUnsaved() ? 1 : 0);
         if (leaving) {
             if (count == 0) {
@@ -1583,6 +1596,8 @@ public class Workbench {
             final boolean same = open != null && open.toAbsolutePath().normalize().equals(absolute);
             final Runnable go =
                     () -> {
+                        // A scene still loading doesn't take over when it comes
+                        requests.incrementAndGet();
                         openFile = absolute;
                         final Path folder = absolute.getParent();
                         if (folder != null && !folder.equals(browser.getDirectory())) {
@@ -1644,6 +1659,7 @@ public class Workbench {
             }
             refresh();
             if (sceneView.getParticles().isActive()) {
+                requests.incrementAndGet();
                 sceneView.getParticles().openFile(absolute);
             } else {
                 openParticleStage(absolute);
@@ -2122,7 +2138,9 @@ public class Workbench {
                     post(
                             () -> {
                                 sceneLoaded(request, placement);
-                                if (effectFile != null && sceneView.getParticles().isActive()) {
+                                if (effectFile != null
+                                        && request == requests.get()
+                                        && sceneView.getParticles().isActive()) {
                                     sceneView.getParticles().openFile(effectFile);
                                 }
                             });

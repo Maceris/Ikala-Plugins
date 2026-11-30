@@ -65,9 +65,11 @@ public final class BakeTextures {
         for (Path target : targets) {
             if (Files.isDirectory(target)) {
                 try (Stream<Path> files = Files.walk(target)) {
+                    // Subgraphs are placed in graphs, not baked on their own
                     files.filter(
                                     f ->
                                             f.toString().endsWith(TextureGraph.SUFFIX)
+                                                            && !SubgraphNodes.isSubgraph(f)
                                                     || f.toString()
                                                             .endsWith(TextureInstance.SUFFIX))
                             .sorted()
@@ -89,7 +91,7 @@ public final class BakeTextures {
         for (Path file : graphs) {
             final Path absolute = file.toAbsolutePath().normalize();
             if (absolute.toString().endsWith(TextureInstance.SUFFIX)) {
-                final Baker.Result baked = TextureInstance.bake(absolute);
+                final Baker.Result baked = TextureInstance.bake(absolute, data);
                 if (!baked.ok()) {
                     err.println(file + ": " + String.join("; ", baked.problems()));
                     ++failed;

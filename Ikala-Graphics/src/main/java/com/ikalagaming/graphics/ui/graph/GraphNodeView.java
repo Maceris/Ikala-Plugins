@@ -289,6 +289,29 @@ public class GraphNodeView extends Node<GraphNodeView> {
         return node != null && node.isCollapsed();
     }
 
+    /** Scratch for pin positions while drawing. */
+    private final Vector2f pinScratch = new Vector2f();
+
+    /** The title a collapsed node shows, made from {@link #collapsedFrom}. */
+    private String collapsedTitle = "";
+
+    /** The type title {@link #collapsedTitle} was made from, or null. */
+    private @Nullable String collapsedFrom;
+
+    /**
+     * A collapsed node's title, kept while its type's title is the same.
+     *
+     * @param title The type's title.
+     * @return The title with a mark that there is more.
+     */
+    private String collapsedTitle(String title) {
+        if (!title.equals(collapsedFrom)) {
+            collapsedFrom = title;
+            collapsedTitle = title + "  ...";
+        }
+        return collapsedTitle;
+    }
+
     /**
      * The pins shown on a side, top to bottom: all of them, or only linked ones while unused pins
      * are hidden.
@@ -450,7 +473,7 @@ public class GraphNodeView extends Node<GraphNodeView> {
         }
         final int font = Math.max(1, Math.round(ROW * scale * TEXT_SIZE));
         final float textInset = TEXT_PAD * scale;
-        final String title = collapsed ? type.title() + "  ..." : type.title();
+        final String title = collapsed ? collapsedTitle(type.title()) : type.title();
         drawList.addText(font, left + textInset, top + (TITLE * scale - font) / 2, TEXT, title, 0);
         if (editor.errorOf(nodeId) != null) {
             drawList.addText(
@@ -476,12 +499,12 @@ public class GraphNodeView extends Node<GraphNodeView> {
                     DrawFlags.ROUND_CORNERS_ALL);
         }
         if (!collapsed) {
-            final Vector2f at = new Vector2f();
-            drawPins(drawList, shownPins(true), true, font, at);
-            drawPins(drawList, shownPins(false), false, font, at);
+            final List<NodeTypes.Pin> inputs = shownPins(true);
+            final List<NodeTypes.Pin> outputs = shownPins(false);
+            drawPins(drawList, inputs, true, font, pinScratch);
+            drawPins(drawList, outputs, false, font, pinScratch);
             if (preview != null) {
-                final int rows =
-                        Math.max(1, Math.max(shownPins(true).size(), shownPins(false).size()));
+                final int rows = Math.max(1, Math.max(inputs.size(), outputs.size()));
                 drawPreview(drawList, rect, preview, top + (TITLE + rows * ROW + BOTTOM) * scale);
             }
         }

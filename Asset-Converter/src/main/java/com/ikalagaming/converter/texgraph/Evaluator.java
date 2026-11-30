@@ -350,6 +350,8 @@ public final class Evaluator {
         }
         final Cached cached = cache.get(id);
         if (cached != null && cached.key() == key) {
+            // An error from a run since, as an input that failed and was put back, is gone
+            errors.remove(id);
             return cached.outputs();
         }
         final Graph graph = pass.graph();

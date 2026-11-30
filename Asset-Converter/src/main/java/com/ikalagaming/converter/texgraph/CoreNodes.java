@@ -20,7 +20,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import javax.imageio.ImageIO;
 
 /**
  * The first texture graph nodes: inputs, coordinates, math, channels, levels and blending, noise,
@@ -401,7 +400,8 @@ public final class CoreNodes {
                         "Save the graph first, so " + name + " can be found beside it");
             }
             try {
-                final BufferedImage image = ImageIO.read(file.toFile());
+                final BufferedImage image =
+                        com.ikalagaming.converter.texture.TextureConvert.readImage(file);
                 if (image == null) {
                     throw new TextureNode.NodeException(name + " isn't an image");
                 }

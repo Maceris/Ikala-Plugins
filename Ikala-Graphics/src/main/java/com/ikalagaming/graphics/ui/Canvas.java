@@ -443,6 +443,11 @@ public class Canvas extends Container<Canvas> {
         return new RectFloat(minX, minY, maxX, maxY);
     }
 
+    /** Forget where the view was panned past the children, as when it shows something new. */
+    public void forgetPanned() {
+        explored = null;
+    }
+
     /**
      * The area the canvas can be panned over, in canvas UI units: the children's bounds, grown to
      * every place the view has been panned to, so panning never stops at the last child.

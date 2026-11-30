@@ -26,6 +26,36 @@ import java.util.stream.Stream;
 
 /** Making a subgraph from part of a graph changes nothing it makes. */
 class SubgraphMakerTest {
+    @Test
+    void eachNodesTypeIsRenamedOnce() {
+        final String text =
+                String.join(
+                        "\n",
+                        "nodes:",
+                        "  a:",
+                        "    type: subgraph:sub/a.texgraph.yml",
+                        "  b:",
+                        "    type: 'subgraph:a.texgraph.yml'",
+                        "");
+        // The first's new name is the second's old one, which must not be renamed again
+        final String renamed =
+                SubgraphMaker.renameTypes(
+                        text,
+                        java.util.Map.of(
+                                "subgraph:sub/a.texgraph.yml", "subgraph:a.texgraph.yml",
+                                "subgraph:a.texgraph.yml", "subgraph:../a.texgraph.yml"));
+        assertEquals(
+                String.join(
+                        "\n",
+                        "nodes:",
+                        "  a:",
+                        "    type: subgraph:a.texgraph.yml",
+                        "  b:",
+                        "    type: 'subgraph:../a.texgraph.yml'",
+                        ""),
+                renamed);
+    }
+
     /** The editor's starter graphs, beside Ikala-Plugins. */
     private static final Path STARTERS =
             Path.of("../../Ikala-Asset-Editor/plugins/Asset-Converter/data/starters");

@@ -58,6 +58,78 @@ public class ParameterPanel {
     /** Changed shared values not saved yet, by file, then name. */
     private final Map<String, Map<String, GraphParameter>> sharedEdits = new LinkedHashMap<>();
 
+    /**
+     * The workbench's undo stack, which shared value changes go on, or null for none. -- SETTER --
+     * Set the undo stack.
+     *
+     * @param history The stack.
+     */
+    @lombok.Setter private @Nullable EditHistory history;
+
+    /**
+     * A change to a shared value not saved yet, undone by putting the unsaved value it had back.
+     *
+     * @param panel The panel.
+     * @param file The shared file.
+     * @param name The parameter.
+     * @param before Its unsaved value before, or null if it had none.
+     * @param after Its unsaved value after.
+     */
+    private record SharedStep(
+            ParameterPanel panel,
+            String file,
+            String name,
+            @Nullable GraphParameter before,
+            GraphParameter after)
+            implements EditHistory.Step {
+        @Override
+        public String name() {
+            return "Set " + name;
+        }
+
+        @Override
+        public void undo() {
+            panel.putShared(file, name, before);
+        }
+
+        @Override
+        public void redo() {
+            panel.putShared(file, name, after);
+        }
+
+        @Override
+        @Nullable public EditHistory.Step join(EditHistory.@NonNull Step later) {
+            return later instanceof SharedStep next
+                            && next.file.equals(file)
+                            && next.name.equals(name)
+                    ? new SharedStep(panel, file, name, before, next.after)
+                    : null;
+        }
+    }
+
+    /**
+     * Put an unsaved shared value in, or take it out, and evaluate again.
+     *
+     * @param file The shared file.
+     * @param name The parameter.
+     * @param value The value, or null for the file's own.
+     */
+    private void putShared(String file, String name, @Nullable GraphParameter value) {
+        if (value == null) {
+            final Map<String, GraphParameter> edits = sharedEdits.get(file);
+            if (edits != null) {
+                edits.remove(name);
+                if (edits.isEmpty()) {
+                    sharedEdits.remove(file);
+                }
+            }
+        } else {
+            sharedEdits.computeIfAbsent(file, f -> new LinkedHashMap<>()).put(name, value);
+        }
+        texture.setSharedOverrides(unsavedShared());
+        reevaluate.run();
+    }
+
     /** Text fields, by key, kept while typed in. */
     private final Map<String, IkString> texts = new HashMap<>();
 
@@ -129,6 +201,9 @@ public class ParameterPanel {
     /** Forget unsaved shared values and fields, as when another graph opens. */
     public void clear() {
         sharedEdits.clear();
+        if (history != null) {
+            history.forget(SharedStep.class::isInstance);
+        }
         texture.setSharedOverrides(Map.of());
         texts.clear();
         editing = null;
@@ -363,11 +438,19 @@ public class ParameterPanel {
                         texture.setSharedOverrides(overrides);
                         reevaluate.run();
                     } else {
-                        sharedEdits
-                                .computeIfAbsent(item.file(), f -> new LinkedHashMap<>())
-                                .put(parameter.name(), parameter.withValue(value));
-                        texture.setSharedOverrides(unsavedShared());
-                        reevaluate.run();
+                        final Map<String, GraphParameter> edits = sharedEdits.get(item.file());
+                        final GraphParameter before =
+                                edits == null ? null : edits.get(parameter.name());
+                        final GraphParameter after = parameter.withValue(value);
+                        putShared(item.file(), parameter.name(), after);
+                        final EditHistory stack = history;
+                        if (stack != null) {
+                            stack.push(
+                                    new SharedStep(
+                                            this, item.file(), parameter.name(), before, after),
+                                    "shared:" + item.file() + "#" + parameter.name(),
+                                    IkGui.isAnyItemActive());
+                        }
                         return;
                     }
                     changed.run();

@@ -720,6 +720,8 @@ public final class SubgraphNodes {
             try {
                 // What its nodes read from outside, like images
                 final Graph inner = graph.getGraph();
+                final Map<String, GraphParameter> values =
+                        parametersFor(graph, params::get, folder);
                 final List<Graph.Node> nodes = new ArrayList<>(inner.nodes());
                 nodes.sort(Comparator.comparing(Graph.Node::getId));
                 for (Graph.Node node : nodes) {
@@ -732,6 +734,24 @@ public final class SubgraphNodes {
                     final Map<String, String> innerParams = new HashMap<>();
                     for (NodeTypes.Param param : innerType.params()) {
                         innerParams.put(param.name(), inner.param(node.getId(), param.name()));
+                    }
+                    // What it reads of the subgraph's parameters, as evaluating gives it, so a
+                    // Texture Parameter's file is part of the print
+                    for (String name : does.parametersRead(innerParams)) {
+                        final GraphParameter parameter = values.get(name);
+                        innerParams.put(
+                                Evaluator.READ_PREFIX + name,
+                                parameter == null
+                                        ? ""
+                                        : parameter.kind().id + ":" + parameter.value());
+                    }
+                    final String read = does.parameterRead(innerParams);
+                    if (read != null) {
+                        final GraphParameter parameter = values.get(read);
+                        innerParams.put(
+                                Evaluator.READ_KIND, parameter == null ? "" : parameter.kind().id);
+                        innerParams.put(
+                                Evaluator.READ_VALUE, parameter == null ? "" : parameter.value());
                     }
                     print.append('|')
                             .append(node.getId())
@@ -789,31 +809,69 @@ public final class SubgraphNodes {
         }
 
         /**
+         * The subgraph's parameters with the values the placing node gives them: set on the node,
+         * or read from the outer graph's parameter of the same name and kind, else the subgraph's
+         * own. A texture's file named from outside is made absolute, as it names a file from the
+         * outer graph's folder, not the subgraph's.
+         *
+         * @param graph The subgraph.
+         * @param text The node's parameters by name, null or empty where not set, with the outer
+         *     parameters it reads under {@link Evaluator#READ_PREFIX}.
+         * @param outerFolder The outer graph's folder, or null while it is unsaved.
+         * @return The parameters, by name.
+         */
+        private Map<String, GraphParameter> parametersFor(
+                TextureGraph graph,
+                java.util.function.Function<String, String> text,
+                @Nullable Path outerFolder) {
+            final Map<String, GraphParameter> parameters =
+                    new LinkedHashMap<>(
+                            graph.resolveParameters(file.getParent(), new ArrayList<>()));
+            for (Map.Entry<String, GraphParameter> entry : parameters.entrySet()) {
+                final GraphParameter parameter = entry.getValue();
+                final String setText = text.apply(entry.getKey());
+                final String set = setText == null ? "" : setText.trim();
+                String value = null;
+                if (!set.isEmpty()) {
+                    value = set;
+                } else {
+                    final String outerText = text.apply(Evaluator.READ_PREFIX + entry.getKey());
+                    final String outer = outerText == null ? "" : outerText;
+                    final int colon = outer.indexOf(':');
+                    if (colon > 0 && outer.substring(0, colon).equals(parameter.kind().id)) {
+                        value = outer.substring(colon + 1);
+                    }
+                }
+                if (value == null) {
+                    continue;
+                }
+                if (parameter.kind() == GraphParameter.Kind.TEXTURE && !value.isBlank()) {
+                    final Path outside = CoreNodes.ImageNode.resolve(outerFolder, value);
+                    if (outside != null) {
+                        value = outside.toAbsolutePath().normalize().toString().replace('\\', '/');
+                    }
+                }
+                entry.setValue(parameter.withValue(value));
+            }
+            return parameters;
+        }
+
+        /**
          * Evaluate the subgraph's outputs.
          *
          * @param context The node's context.
          * @param graph The subgraph.
          */
         private void evaluate(NodeContext context, TextureGraph graph) {
-            final Path folder = file.getParent();
             final Map<String, GraphParameter> parameters =
-                    new LinkedHashMap<>(graph.resolveParameters(folder, new ArrayList<>()));
-            for (Map.Entry<String, GraphParameter> entry : parameters.entrySet()) {
-                final GraphParameter parameter = entry.getValue();
-                final String set =
-                        context.getType().defaultOf(entry.getKey()) == null
-                                ? ""
-                                : context.text(entry.getKey()).trim();
-                if (!set.isEmpty()) {
-                    entry.setValue(parameter.withValue(set));
-                    continue;
-                }
-                final String outer = context.text(Evaluator.READ_PREFIX + entry.getKey());
-                final int colon = outer.indexOf(':');
-                if (colon > 0 && outer.substring(0, colon).equals(parameter.kind().id)) {
-                    entry.setValue(parameter.withValue(outer.substring(colon + 1)));
-                }
-            }
+                    parametersFor(
+                            graph,
+                            name ->
+                                    context.getType().defaultOf(name) == null
+                                                    && !name.startsWith(Evaluator.READ_PREFIX)
+                                            ? null
+                                            : context.text(name),
+                            context.getFolder());
             final Map<String, Plane> fed = new HashMap<>();
             for (NodeTypes.Pin input : face.inputs()) {
                 if (context.linked(input.name())) {
@@ -834,7 +892,12 @@ public final class SubgraphNodes {
                             : Evaluator.mix(context.getOuterSeed() ^ variation);
             final Evaluator.Settings settings =
                     new Evaluator.Settings(
-                            context.getWidth(), context.getHeight(), seed, folder, parameters, fed);
+                            context.getWidth(),
+                            context.getHeight(),
+                            seed,
+                            file.getParent(),
+                            parameters,
+                            fed);
             final Evaluator inner = new Evaluator(innerLibrary(graph));
             final Graph innerGraph = graph.getGraph();
             for (NodeTypes.Pin output : face.outputs()) {

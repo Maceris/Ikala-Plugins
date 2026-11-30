@@ -254,6 +254,14 @@ public class SceneView implements Viewer {
     /** A texture graph's mask, for the Mask mode, or null. */
     private @Nullable TextureHandle graphMask;
 
+    /**
+     * Told when a live B is pinned and unpinned, so textures it shares are kept as they were. --
+     * SETTER -- Set what is told.
+     *
+     * @param pinned Told true when pinned, false when unpinned.
+     */
+    @lombok.Setter private java.util.function.@NonNull Consumer<Boolean> pinned = hold -> {};
+
     /** The live B's preview, while one is pinned, or null. */
     private @Nullable PreviewView pinnedView;
 
@@ -559,6 +567,8 @@ public class SceneView implements Viewer {
             return false;
         }
         unpinLive();
+        // Textures B shares keep how they look now
+        pinned.accept(true);
         final PreviewView b = graphics.previews().create(view.getWidth(), view.getHeight());
         b.setDrawsDebug(false);
         b.setFilterView(view.getFilterView());
@@ -625,6 +635,7 @@ public class SceneView implements Viewer {
         pinnedLightsOwner = null;
         b.close();
         pinnedView = null;
+        pinned.accept(false);
     }
 
     /**

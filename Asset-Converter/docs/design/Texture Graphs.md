@@ -108,8 +108,9 @@ else stays linear. The Viewer's pixel readout names the index under the mouse.
 
 ## Expression covers the gaps
 
-A one-line formula over four scalar inputs and the pixel's position, parsed once per evaluation into a tree. Its
-errors name the character, and show on the node like any other.
+A one-line formula over four scalar inputs and the pixel's position, parsed once per evaluation into a tree. Numbers
+may have exponents (`1e-3`). Its errors name the character, and show on the node like any other; a formula nested
+past a few hundred levels is an error rather than a stack overflow.
 
 ## Starter graphs
 
@@ -128,7 +129,9 @@ graph as one node: its inputs and outputs are the Input and Output nodes, top to
 parameters its own graph parameters. Subgraph files are authoring sources like any graph, never shipped, and a graph
 names one by its path relative to the graph's own file, which is the node's type (`subgraph:../subgraphs/mortar
 .texgraph.yml`), as it names shared parameter files. So each graph's library is its own: the bake, `BakeTextures` and
-`BuildTextures` read every graph with a library of its own, and Save As to another folder rewrites the paths. The node
+`BuildTextures` read every graph with a library of its own, and skip subgraph files, which are placed rather than
+baked; Save As to another folder rewrites the paths, each node's type once. A texture parameter's file named from
+the outer graph, set on the node or read from its parameters, is found from the outer graph's folder. The node
 search offers the subgraphs in the graph's folder and below it, and in a `subgraphs` folder beside any of its
 ancestors.
 
@@ -155,7 +158,8 @@ itself, and lists only what it overrides, one line each: the seed, the bake targ
 maps folder or model where they differ) and parameter values, the graph's own or ones it reads from shared files.
 So one recipe makes several textures, and a change to the recipe reaches all of them. Overrides apply from the graph
 down the chain, the nearest winning; a chain that loops is an error, and a value for a parameter the graph doesn't
-have stays in the file and is reported, never dropped. An instance must name its own texture, so it never bakes over
+have stays in the file and is reported, never dropped. A texture parameter's file is named from the instance's own
+folder. An instance must name its own texture, so it never bakes over
 its parent's maps. `BuildTextures` and `BakeTextures` bake instances with the graphs; with `--uses`, the instances of
 the graphs that baked.
 

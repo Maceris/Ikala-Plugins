@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -183,7 +182,7 @@ public final class Renames {
          * @param to Where it goes.
          */
         private void move(Path from, Path to) {
-            if (Files.exists(to)) {
+            if (Files.exists(to) && !sameFile(from, to)) {
                 refusals.add(name(to) + " already exists");
             }
             moves.put(from, to);
@@ -202,7 +201,8 @@ public final class Renames {
                 refusals.add(name(file) + " isn't indexed");
                 return done(file, target);
             }
-            if (file.equals(target)) {
+            // Compared as written: Windows paths ignore case, and Stone.png to stone.png renames
+            if (file.toString().equals(target.toString())) {
                 refusals.add("The new name is the same as the old one");
                 return done(file, target);
             }
@@ -381,7 +381,17 @@ public final class Renames {
                 return;
             }
             final AssetIndex.Root root = snapshot.roots().get(user.root());
-            final String path = KvtRenames.textPath(root, user, ref.label()).orElse(null);
+            final String path;
+            try {
+                path = KvtRenames.textPath(root, user, ref.label()).orElse(null);
+            } catch (LinkageError e) {
+                // Rewriting IDs reads KVT with Factory-Core, which isn't there
+                refusals.add(
+                        name(user.file())
+                                + " names it by ID, which can't be changed without "
+                                + com.ikalagaming.converter.content.GameContent.CORE_PLUGIN);
+                return;
+            }
             final String namespace =
                     user.id() != null
                             ? user.id().substring(0, user.id().indexOf(':'))
@@ -610,6 +620,39 @@ public final class Renames {
     }
 
     /**
+     * Whether two paths are one file, as a name differing only in case is on Windows.
+     *
+     * @param a One path.
+     * @param b The other.
+     * @return True if both exist and are the same file.
+     */
+    static boolean sameFile(Path a, Path b) {
+        try {
+            return Files.exists(a) && Files.exists(b) && Files.isSameFile(a, b);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Move a file, by way of another name when only its name's case changes, which a file system
+     * that ignores case would take as moving it onto itself.
+     *
+     * @param from Where it is.
+     * @param to Where it goes.
+     * @throws IOException If it can't be moved.
+     */
+    private static void moveFile(Path from, Path to) throws IOException {
+        if (sameFile(from, to)) {
+            final Path between = from.resolveSibling(from.getFileName() + ".renaming");
+            Files.move(from, between);
+            Files.move(between, to);
+            return;
+        }
+        Files.move(from, to);
+    }
+
+    /**
      * Apply a plan: write the rewritten files, then move the files. If a step fails, what was done
      * is put back before the error is thrown.
      *
@@ -635,13 +678,13 @@ public final class Renames {
             }
             for (Move move : plan.moves()) {
                 Files.createDirectories(move.to().getParent());
-                Files.move(move.from(), move.to());
+                moveFile(move.from(), move.to());
                 moved.add(move);
             }
         } catch (IOException | RuntimeException e) {
             for (Move move : moved.reversed()) {
                 try {
-                    Files.move(move.to(), move.from(), StandardCopyOption.REPLACE_EXISTING);
+                    moveFile(move.to(), move.from());
                 } catch (IOException back) {
                     e.addSuppressed(back);
                 }

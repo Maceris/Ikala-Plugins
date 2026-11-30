@@ -141,7 +141,7 @@ public final class AssetSlot {
             boolean needsId) {
         final Kind kind = new Kind(types, needsId);
         final AssetIndex.Snapshot snapshot = index.get();
-        final boolean missing = file != null && !Files.isRegularFile(withoutMark(file));
+        final boolean missing = file != null && !exists(snapshot, withoutMark(file));
         // A texture with no file, as one from an imported scene, still fills the slot
         final boolean filled = file != null || texture != null;
         shown.put(label, new Shown(label, file, missing, filled));
@@ -216,6 +216,28 @@ public final class AssetSlot {
         IkGui.popID();
         return change;
     }
+
+    /**
+     * Whether a file is there, looked at once while the index stays the same, rather than every
+     * frame: the index changes when files come and go.
+     *
+     * @param snapshot The index.
+     * @param file The file.
+     * @return True if it is a file.
+     */
+    private boolean exists(AssetIndex.Snapshot snapshot, Path file) {
+        if (snapshot != existenceFor) {
+            existenceFor = snapshot;
+            existence.clear();
+        }
+        return existence.computeIfAbsent(file, Files::isRegularFile);
+    }
+
+    /** Whether files are there, by file, for {@link #existenceFor}. */
+    private final Map<Path, Boolean> existence = new HashMap<>();
+
+    /** The index {@link #existence} was found with, or null. */
+    @Nullable private AssetIndex.Snapshot existenceFor;
 
     /**
      * Ask for a change to a slot, done the next time it draws, as if by hand: "drop path", "pick

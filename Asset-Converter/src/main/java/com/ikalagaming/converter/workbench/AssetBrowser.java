@@ -203,8 +203,17 @@ public final class AssetBrowser implements AutoCloseable {
     /** Every file selected, the one clicked last among them, in the order picked. */
     private final Set<Path> selection = new LinkedHashSet<>();
 
+    /**
+     * A thumbnail uploaded for a tile.
+     *
+     * @param thumbnail The thumbnail file it was read from, named by what it shows.
+     * @param handle The texture.
+     * @param checked The snapshot it was last known current in.
+     */
+    private record Loaded(Path thumbnail, TextureHandle handle, AssetIndex.Snapshot checked) {}
+
     /** Each shown thumbnail's texture, by file. */
-    private final Map<Path, TextureHandle> loaded = new HashMap<>();
+    private final Map<Path, Loaded> loaded = new HashMap<>();
 
     /** The types and namespaces offered, as last listed. */
     private List<String> typeOptions = List.of(ANY);
@@ -462,7 +471,7 @@ public final class AssetBrowser implements AutoCloseable {
                             if (still.contains(known.getKey())) {
                                 return false;
                             }
-                            textures.release(known.getValue());
+                            textures.release(known.getValue().handle());
                             return true;
                         });
         grid.releaseAll();
@@ -602,13 +611,22 @@ public final class AssetBrowser implements AutoCloseable {
      * @return The texture, or null until made.
      */
     @Nullable TextureHandle thumbnail(AssetIndex.Entry entry) {
-        final TextureHandle known = loaded.get(entry.file());
-        if (known != null) {
-            return known;
-        }
+        final Loaded known = loaded.get(entry.file());
         final AssetIndex.Snapshot snapshot = shownFrom;
+        if (known != null && (snapshot == null || known.checked() == snapshot)) {
+            return known.handle();
+        }
         if (snapshot == null) {
             return null;
+        }
+        if (known != null) {
+            // The index changed: the same thumbnail file if what it shows didn't
+            if (thumbnails.fileFor(entry, snapshot).equals(known.thumbnail())) {
+                loaded.put(entry.file(), new Loaded(known.thumbnail(), known.handle(), snapshot));
+                return known.handle();
+            }
+            textures.release(known.handle());
+            loaded.remove(entry.file());
         }
         Path made = null;
         if (Thumbnails.canMake(entry)) {
@@ -626,7 +644,7 @@ public final class AssetBrowser implements AutoCloseable {
         }
         try {
             final TextureHandle handle = textures.load(made.toString());
-            loaded.put(entry.file(), handle);
+            loaded.put(entry.file(), new Loaded(made, handle, snapshot));
             return handle;
         } catch (RuntimeException e) {
             log.debug("Can't upload the thumbnail {}", made, e);
@@ -1001,7 +1019,7 @@ public final class AssetBrowser implements AutoCloseable {
             studio.close();
         }
         thumbnails.close();
-        loaded.values().forEach(textures::release);
+        loaded.values().forEach(known -> textures.release(known.handle()));
         loaded.clear();
     }
 }

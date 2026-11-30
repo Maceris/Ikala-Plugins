@@ -2291,10 +2291,6 @@ public class VulkanInstance {
         }
         state.frameTimings.mark(commandBuffer, state.frameIndex, "Uploads");
 
-        // The drawn view's own sky lighting, before any stage reads it
-        if (state.environment != null) {
-            state.environment.select(scene.getViewID());
-        }
         // This will record the command buffer
         toRun.render(scene, target, state);
     }

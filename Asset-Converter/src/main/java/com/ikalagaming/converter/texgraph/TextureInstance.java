@@ -404,11 +404,19 @@ public final class TextureInstance {
         final Map<String, GraphParameter> shared = new LinkedHashMap<>(target.getSharedOverrides());
         for (Map.Entry<String, String> value : values.entrySet()) {
             final GraphParameter own = target.parameter(value.getKey());
+            final GraphParameter known = own != null ? own : readable.get(value.getKey());
+            // A texture's file is named from the instance's folder; the graph reads from its own
+            final String text =
+                    known != null
+                                    && known.kind() == GraphParameter.Kind.TEXTURE
+                                    && !value.getValue().isBlank()
+                                    && !Path.of(value.getValue()).isAbsolute()
+                            ? rebase(graphFolder, folder, value.getValue())
+                            : value.getValue();
             if (own != null) {
-                target.putParameter(own.withValue(value.getValue()));
+                target.putParameter(own.withValue(text));
             } else if (readable.containsKey(value.getKey())) {
-                shared.put(
-                        value.getKey(), readable.get(value.getKey()).withValue(value.getValue()));
+                shared.put(value.getKey(), readable.get(value.getKey()).withValue(text));
             } else {
                 problems.add("The graph has no parameter " + value.getKey());
             }
@@ -473,7 +481,14 @@ public final class TextureInstance {
         for (Map.Entry<String, GraphParameter> entry : after.entrySet()) {
             final GraphParameter was = before.get(entry.getKey());
             if (was != null && !was.value().equals(entry.getValue().value())) {
-                instance.setValue(entry.getKey(), entry.getValue().value());
+                final String value = entry.getValue().value();
+                instance.setValue(
+                        entry.getKey(),
+                        entry.getValue().kind() == GraphParameter.Kind.TEXTURE
+                                        && !value.isBlank()
+                                        && !Path.of(value).isAbsolute()
+                                ? rebase(folder, graphFolder, value)
+                                : value);
             }
         }
         return instance;
@@ -486,6 +501,18 @@ public final class TextureInstance {
      * @return What the bake did.
      */
     public static Baker.Result bake(@NonNull Path file) {
+        return bake(file, null);
+    }
+
+    /**
+     * Bake an instance file: its graph with its values.
+     *
+     * @param file The instance file.
+     * @param dataFolder The content folder to bake into in place of the one the graph names, as a
+     *     copy of it, or null.
+     * @return What the bake did.
+     */
+    public static Baker.Result bake(@NonNull Path file, @Nullable Path dataFolder) {
         final Chain chain = chain(file);
         final List<String> problems = new ArrayList<>(chain.problems());
         final TextureGraph graph = problems.isEmpty() ? readGraph(chain, problems) : null;
@@ -504,6 +531,9 @@ public final class TextureInstance {
             return new Baker.Result(List.of(), List.of(), problems);
         }
         return Baker.bake(
-                applied, new Evaluator(applied.getLibrary()), chain.graph().getParent(), null);
+                applied,
+                new Evaluator(applied.getLibrary()),
+                chain.graph().getParent(),
+                dataFolder);
     }
 }

@@ -584,11 +584,12 @@ public final class ScenePlacement {
                 return;
             }
             removed = true;
-            if (graphics.isClosed()) {
-                return;
-            }
-            for (InstanceHandle handle : placed) {
-                graphics.instances().remove(handle);
+            // Instances go with the context when it closes; the copied materials are in the
+            // world's cache, which outlives it
+            if (!graphics.isClosed()) {
+                for (InstanceHandle handle : placed) {
+                    graphics.instances().remove(handle);
+                }
             }
             final MaterialCache cache = GraphicsManager.getScene().getMaterialCache();
             for (Material copy : copies) {
@@ -823,6 +824,13 @@ public final class ScenePlacement {
      * @param name The file it was loaded from, to show.
      */
     public void adoptTexture(@NonNull TextureHandle texture, @NonNull String name) {
+        if (removed) {
+            // Loaded after the scene went: nothing will use it
+            if (graphics != null && !graphics.isClosed()) {
+                graphics.textures().release(texture);
+            }
+            return;
+        }
         editorTextures.add(texture);
         textureNames.put(texture, name);
     }

@@ -88,6 +88,18 @@ public final class Thumbnails implements AutoCloseable {
     private final Map<Path, CompletableFuture<Path>> making = new ConcurrentHashMap<>();
 
     /**
+     * Thumbnails known to be on disk and touched this run, so asking every frame needs no file
+     * system calls.
+     */
+    private final Set<Path> present = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Thumbnails that couldn't be made, not tried again this run; a changed file has another
+     * thumbnail key, so it is tried.
+     */
+    private final Set<Path> failed = ConcurrentHashMap.newKeySet();
+
+    /**
      * Use a cache folder.
      *
      * @param folder The folder, made when the first thumbnail is.
@@ -160,11 +172,18 @@ public final class Thumbnails implements AutoCloseable {
             return null;
         }
         final Path file = folder.resolve(key(entry, snapshot) + ".png");
-        if (Files.isRegularFile(file)) {
-            touch(file);
+        if (present.contains(file)) {
             return file;
         }
-        request(entry, file);
+        if (Files.isRegularFile(file)) {
+            // Once a run: the folder keeps the recently used ones when it is trimmed
+            touch(file);
+            present.add(file);
+            return file;
+        }
+        if (!failed.contains(file)) {
+            request(entry, file);
+        }
         return null;
     }
 
@@ -227,8 +246,12 @@ public final class Thumbnails implements AutoCloseable {
             return null;
         }
         final Path file = folder.resolve(key(entry, snapshot) + ".png");
-        if (Files.isRegularFile(file)) {
+        if (present.contains(file) || Files.isRegularFile(file)) {
             return CompletableFuture.completedFuture(file);
+        }
+        if (failed.contains(file)) {
+            return CompletableFuture.failedFuture(
+                    new IOException("Can't make a thumbnail of " + entry.file().getFileName()));
         }
         return request(entry, file);
     }
@@ -250,7 +273,15 @@ public final class Thumbnails implements AutoCloseable {
                                             return f;
                                         },
                                         worker)
-                                .whenComplete((done, error) -> making.remove(f)));
+                                .whenComplete(
+                                        (done, error) -> {
+                                            if (error != null) {
+                                                failed.add(f);
+                                            } else {
+                                                present.add(f);
+                                            }
+                                            making.remove(f);
+                                        }));
     }
 
     /**
@@ -304,7 +335,8 @@ public final class Thumbnails implements AutoCloseable {
             }
             return image;
         }
-        final BufferedImage image = ImageIO.read(source.toFile());
+        final BufferedImage image =
+                com.ikalagaming.converter.texture.TextureConvert.readImage(source);
         if (image == null) {
             throw new IOException("Not an image");
         }
@@ -394,6 +426,7 @@ public final class Thumbnails implements AutoCloseable {
             }
             try {
                 Files.deleteIfExists(file);
+                present.remove(file);
                 total -= stats.get(file)[0];
             } catch (IOException e) {
                 log.debug("Can't drop the thumbnail {}", file, e);

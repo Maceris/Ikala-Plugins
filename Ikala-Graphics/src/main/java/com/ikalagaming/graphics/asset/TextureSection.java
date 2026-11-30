@@ -186,6 +186,7 @@ public final class TextureSection {
         final List<byte[]> out = new ArrayList<>();
         out.add(top);
         byte[] above = top;
+        final double[] sum = new double[CHANNELS];
         for (int level = 1; level < levels; ++level) {
             final int aw = levelWidth(width, level - 1);
             final int ah = levelWidth(height, level - 1);
@@ -194,7 +195,7 @@ public final class TextureSection {
             final byte[] next = new byte[w * h * CHANNELS];
             for (int y = 0; y < h; ++y) {
                 for (int x = 0; x < w; ++x) {
-                    final double[] sum = new double[CHANNELS];
+                    java.util.Arrays.fill(sum, 0);
                     int count = 0;
                     for (int dy = 0; dy < 2; ++dy) {
                         for (int dx = 0; dx < 2; ++dx) {

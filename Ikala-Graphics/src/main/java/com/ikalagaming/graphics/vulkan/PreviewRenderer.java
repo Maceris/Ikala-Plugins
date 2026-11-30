@@ -55,7 +55,7 @@ public class PreviewRenderer {
         boolean drawn;
 
         /** Saves the image to files. */
-        final FrameCapture capture = new FrameCapture();
+        FrameCapture capture = new FrameCapture();
 
         /** When it was last drawn, in frames. */
         long lastDrawn = -1;
@@ -143,6 +143,9 @@ public class PreviewRenderer {
         }
     }
 
+    /** The open previews, copied each frame to choose from outside the lock. Render thread. */
+    private final List<PreviewView> scratchOpen = new java.util.ArrayList<>();
+
     /**
      * Free closed previews, then pick the one to draw this frame: the one that has waited longest
      * among those that want frames. Render thread.
@@ -151,7 +154,8 @@ public class PreviewRenderer {
      * @return The preview, or null if none wants a frame.
      */
     public PreviewView next(@NonNull VulkanState state) {
-        final List<PreviewView> open;
+        final List<PreviewView> open = scratchOpen;
+        open.clear();
         lock.lock();
         try {
             for (int i = views.size() - 1; i >= 0; --i) {
@@ -170,7 +174,7 @@ public class PreviewRenderer {
                     }
                 }
             }
-            open = List.copyOf(views);
+            open.addAll(views);
         } finally {
             lock.unlock();
         }
@@ -249,7 +253,7 @@ public class PreviewRenderer {
                     image,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     region,
-                    VK_FILTER_NEAREST);
+                    VK_FILTER_LINEAR);
         }
         Commands.imageBarrier(
                 commandBuffer,
@@ -329,8 +333,16 @@ public class PreviewRenderer {
             return target;
         }
         final long lastDrawn = target == null ? -1 : target.lastDrawn;
+        // Saves asked for go on with the new image, rather than being cancelled with the old
+        final FrameCapture carried = target == null ? null : target.capture;
+        if (target != null) {
+            target.capture = new FrameCapture();
+        }
         free(state, view, target);
         target = new Target();
+        if (carried != null) {
+            target.capture = carried;
+        }
         target.width = width;
         target.height = height;
         target.lastDrawn = lastDrawn;

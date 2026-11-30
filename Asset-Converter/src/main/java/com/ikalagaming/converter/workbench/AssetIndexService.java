@@ -245,14 +245,36 @@ public final class AssetIndexService implements AutoCloseable {
         scanning = true;
         try {
             final List<AssetIndex.Root> current = roots();
-            snapshot = index.scan(current, snapshot);
-            watchFolders(current);
-            AssetIndex.save(snapshot, cacheFile);
+            final AssetIndex.Snapshot before = snapshot;
+            final AssetIndex.Snapshot scanned = index.scan(current, before);
+            // Most polls find nothing new: the same snapshot kept, so those watching it see no
+            // change, no walking the folders again, no writing the cache
+            if (!scanned.sameAs(before)) {
+                snapshot = scanned;
+                watchFolders(current);
+                AssetIndex.save(scanned, cacheFile);
+            }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not index the asset roots: {}", e.getMessage());
         } finally {
             scanning = false;
         }
+    }
+
+    /**
+     * Whether a folder is in one the index skips, as a build's output or .git is.
+     *
+     * @param root The root it is under.
+     * @param dir The folder.
+     * @return True if it is skipped.
+     */
+    private static boolean skipped(Path root, Path dir) {
+        for (Path part : root.relativize(dir)) {
+            if (AssetIndex.skips(part.toString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -271,7 +293,7 @@ public final class AssetIndexService implements AutoCloseable {
             }
             try (Stream<Path> walk = Files.walk(root.folder())) {
                 walk.filter(Files::isDirectory)
-                        .filter(dir -> !dir.toString().contains(".git"))
+                        .filter(dir -> !skipped(root.folder(), dir))
                         .forEach(folders::add);
             } catch (IOException | UncheckedIOException e) {
                 log.debug("Can't list {} to watch it", root.folder(), e);

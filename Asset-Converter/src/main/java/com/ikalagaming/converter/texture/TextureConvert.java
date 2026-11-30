@@ -19,6 +19,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 
 /**
@@ -112,7 +113,7 @@ public final class TextureConvert {
                 }
                 continue;
             }
-            final BufferedImage image = ImageIO.read(file.toFile());
+            final BufferedImage image = readImage(file);
             if (image == null) {
                 throw new IOException(file + " isn't an image");
             }
@@ -261,6 +262,54 @@ public final class TextureConvert {
             }
         }
         return true;
+    }
+
+    /**
+     * Read an image, with a gray one's values as stored: Java reads gray PNGs as linear and
+     * brightens them to sRGB, which would change a painted mask or roughness map.
+     *
+     * @param file The image file.
+     * @return The image, whose {@code getRGB} gives the stored values, or null if it isn't one.
+     * @throws IOException If it can't be read.
+     */
+    public static @Nullable BufferedImage readImage(@NonNull Path file) throws IOException {
+        final BufferedImage image = ImageIO.read(file.toFile());
+        if (image == null
+                || image.getColorModel().getColorSpace().getType()
+                        != java.awt.color.ColorSpace.TYPE_GRAY) {
+            return image;
+        }
+        final java.awt.image.Raster raster = image.getRaster();
+        final int bands = raster.getNumBands();
+        final int bits = raster.getSampleModel().getSampleSize(0);
+        final int width = image.getWidth();
+        final int height = image.getHeight();
+        final BufferedImage out = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        final int[] pixel = new int[bands];
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                raster.getPixel(x, y, pixel);
+                final int gray = toByte(pixel[0], bits);
+                final int alpha = bands > 1 ? toByte(pixel[1], bits) : 0xFF;
+                out.setRGB(x, y, alpha << 24 | gray << 16 | gray << 8 | gray);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A sample of some bits as a byte, rounded.
+     *
+     * @param sample The sample.
+     * @param bits How many bits it has.
+     * @return It from 0 to 255.
+     */
+    private static int toByte(int sample, int bits) {
+        if (bits == Byte.SIZE) {
+            return sample;
+        }
+        final int max = (1 << bits) - 1;
+        return Math.round(sample * 255f / max);
     }
 
     /**

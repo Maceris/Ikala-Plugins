@@ -190,6 +190,10 @@ public record GraphParameter(
         throw new TextureNode.NodeException("A color is #RRGGBB or #RRGGBBAA in hex, not " + text);
     }
 
+    /** Values YAML reads back as they are written, so they can go unquoted. */
+    private static final java.util.regex.Pattern PLAIN =
+            java.util.regex.Pattern.compile("true|false|-?(0|[1-9][0-9]*)(\\.[0-9]+)?");
+
     /**
      * The parameter as one line of YAML after its name, leaving out settings at their defaults.
      *
@@ -198,9 +202,11 @@ public record GraphParameter(
     public String write() {
         final List<String> parts = new ArrayList<>();
         parts.add(TYPE + ": " + kind.id);
+        // Bare only where YAML reads it back as written: 010 would be octal 8, +5 would be 5
         final boolean bare =
                 (kind == Kind.SCALAR || kind == Kind.SWITCH || kind == Kind.SEED)
-                        && check(value) == null;
+                        && check(value) == null
+                        && PLAIN.matcher(value.trim()).matches();
         parts.add(VALUE + ": " + (bare ? value.trim() : quote(value)));
         if (kind == Kind.SCALAR) {
             if (min != 0) {

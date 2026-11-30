@@ -413,14 +413,22 @@ public final class ThumbnailStudio implements AutoCloseable {
                         (saved, error) ->
                                 post.accept(
                                         () -> {
-                                            if (error != null) {
-                                                finish(job, error);
+                                            if (error != null || job != current || closed) {
+                                                // Timed out, closed, or failed: not kept
+                                                forget(temporary);
+                                                finish(
+                                                        job,
+                                                        error != null
+                                                                ? error
+                                                                : new IllegalStateException(
+                                                                        "The render was dropped"));
                                                 return;
                                             }
                                             try {
                                                 thumbnails.adopt(saved, job.target());
                                                 finish(job, null);
                                             } catch (IOException e) {
+                                                forget(temporary);
                                                 finish(job, e);
                                             }
                                         }));
@@ -457,12 +465,31 @@ public final class ThumbnailStudio implements AutoCloseable {
         return job.file().getFileName().toString().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Delete a render that wasn't kept.
+     *
+     * @param file The render.
+     */
+    private static void forget(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.debug("Can't delete the render {}", file, e);
+        }
+    }
+
     @Override
     public void close() {
         closed = true;
         loader.shutdownNow();
         queue.forEach(job -> job.done().cancel(false));
         queue.clear();
+        final Job running = current;
+        // Its textures stop loading, as they check whether it is current
+        current = null;
+        if (running != null) {
+            running.done().cancel(false);
+        }
         view.close();
     }
 }

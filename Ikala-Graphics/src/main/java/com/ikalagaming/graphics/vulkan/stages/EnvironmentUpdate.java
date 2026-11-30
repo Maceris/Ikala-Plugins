@@ -137,6 +137,7 @@ public class EnvironmentUpdate implements RenderStage {
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
         final PhysicalSky physical = scene.getPhysicalSky();
         final int skyTexture;
+        int generation = 0;
         final int[] steps;
         final Vector3f sun;
         final double radius;
@@ -157,10 +158,13 @@ public class EnvironmentUpdate implements RenderStage {
                     state.textureRegistry.isValid(texture)
                             && state.textureRegistry.isResident(texture);
             skyTexture = textured ? state.textureRegistry.slotOrDefault(texture) : -1;
+            // A slot freed and used by another texture is another sky
+            generation = textured ? texture.generation() : 0;
             steps = new int[STEP_COUNT];
             steps[0] = scene.getSkyboxLayout().ordinal();
         }
-        if (!state.environment.takeChange(skyTexture, scene.getSkyboxDiffuse(), steps)) {
+        if (!state.environment.takeChange(
+                skyTexture, generation, scene.getSkyboxDiffuse(), steps)) {
             return;
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {

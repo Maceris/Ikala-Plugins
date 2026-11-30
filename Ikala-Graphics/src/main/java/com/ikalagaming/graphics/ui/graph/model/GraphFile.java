@@ -45,6 +45,9 @@ import java.util.TreeMap;
  * {@link Upgrader}.
  */
 public final class GraphFile {
+    /** How a problem reading a file says a node was left out for its unknown type. */
+    public static final String UNKNOWN_TYPE = "is of an unknown type";
+
     /** The grid positions are rounded to, in canvas units. */
     public static final float GRID = 8;
 
@@ -182,6 +185,28 @@ public final class GraphFile {
                 && !text.matches("(?i)true|false|yes|no|on|off|null|~")) {
             return text;
         }
+        if (text.chars().anyMatch(c -> c < ' ')) {
+            // Single quotes fold a line break into a space; double quotes keep escapes
+            final StringBuilder out = new StringBuilder("\"");
+            for (int i = 0; i < text.length(); ++i) {
+                final char c = text.charAt(i);
+                switch (c) {
+                    case '"' -> out.append("\\\"");
+                    case '\\' -> out.append("\\\\");
+                    case '\n' -> out.append("\\n");
+                    case '\r' -> out.append("\\r");
+                    case '\t' -> out.append("\\t");
+                    default -> {
+                        if (c < ' ') {
+                            out.append(String.format("\\x%02x", (int) c));
+                        } else {
+                            out.append(c);
+                        }
+                    }
+                }
+            }
+            return out.append('"').toString();
+        }
         return "'" + text.replace("'", "''") + "'";
     }
 
@@ -242,7 +267,7 @@ public final class GraphFile {
         final String typeId = String.valueOf(node.get("type"));
         final NodeTypes.NodeType type = into.getNodeTypes().get(typeId);
         if (type == null) {
-            problems.add("Node " + id + " is of an unknown type, " + typeId);
+            problems.add("Node " + id + " " + UNKNOWN_TYPE + ", " + typeId);
             return;
         }
         float x = 0;
@@ -362,6 +387,7 @@ public final class GraphFile {
             problems.add("Link " + text + " joins pins whose types don't link directly");
             return;
         }
-        into.link(fromNode, fromPin, toNode, toPin);
+        // As written, never converted again: what a reroute carries is known once all are read
+        into.putLink(new Graph.Link(fromNode, fromPin, toNode, toPin));
     }
 }

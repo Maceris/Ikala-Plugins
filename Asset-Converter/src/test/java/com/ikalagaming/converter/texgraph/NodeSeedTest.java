@@ -51,6 +51,22 @@ class NodeSeedTest {
     }
 
     @Test
+    void anErrorFixedBackToTheCachedSettingsGoes() {
+        final TextureGraph texture = new TextureGraph(library);
+        final Graph graph = texture.getGraph();
+        final String a = graph.add(NOISE, 0, 0).getId();
+        final Evaluator evaluator = new Evaluator(library);
+        assertNotNull(evaluator.output(graph, texture.settings(null), a, "value"));
+        graph.setParam(a, Evaluator.SEED, "abc");
+        assertNull(evaluator.output(graph, texture.settings(null), a, "value"));
+        assertTrue(evaluator.getErrors().containsKey(a));
+        // Back as it was: the cached outputs, and no error left over
+        graph.setParam(a, Evaluator.SEED, "");
+        assertNotNull(evaluator.output(graph, texture.settings(null), a, "value"));
+        assertFalse(evaluator.getErrors().containsKey(a), evaluator.getErrors().toString());
+    }
+
+    @Test
     void aSeedSetOnANodeChangesItAloneAndFollowsTheGraphSeed() {
         final TextureGraph texture = new TextureGraph(library);
         final Graph graph = texture.getGraph();

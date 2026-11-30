@@ -404,6 +404,22 @@ class GraphEditorTest {
     }
 
     @Test
+    void aSelectedFrameIsDuplicatedMovedAndDeleted() {
+        threeNodes();
+        editor.select(List.of());
+        final String frame = editor.frameSelection("Notes", 600, 400);
+        assertEquals(List.of(frame), List.copyOf(editor.getSelectedAll()));
+        assertTrue(editor.getSelection().isEmpty(), "The selection's nodes are only nodes");
+        final List<String> copies = editor.duplicateSelection();
+        assertEquals(1, copies.size());
+        assertEquals(2, graph.frames().size(), "The frame was copied");
+        editor.deleteSelection();
+        assertEquals(1, graph.frames().size(), "The selected copy is gone");
+        assertNotNull(graph.frame(frame));
+        frames(2);
+    }
+
+    @Test
     void aLockedGraphRefusesAddingQuietly() {
         threeNodes();
         editor.link("constant1", "value", "add1", "a");

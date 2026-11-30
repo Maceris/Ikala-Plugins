@@ -45,6 +45,11 @@ class ParameterTest {
                 () -> GraphParameter.of("2bad", GraphParameter.Kind.SCALAR));
         assertNotNull(GraphParameter.of("on", GraphParameter.Kind.SWITCH).check("maybe"));
         assertNull(wear().check("1.5"));
+        // YAML would read 010 as octal 8 and +5 as 5, so they are quoted
+        final GraphParameter seed = GraphParameter.of("grain", GraphParameter.Kind.SEED);
+        assertTrue(seed.withValue("010").write().contains("value: '010'"));
+        assertTrue(seed.withValue("+5").write().contains("value: '+5'"));
+        assertTrue(seed.withValue("12").write().contains("value: 12"));
     }
 
     @Test

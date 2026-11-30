@@ -61,6 +61,23 @@ class LibraryTest {
     }
 
     @Test
+    void expressionsReadExponentsAndRefuseDeepNesting() {
+        final double[] vars = new double[10];
+        assertEquals(0.001, Expression.parse("1e-3").value(vars), 1e-12);
+        assertEquals(250, Expression.parse("2.5E2").value(vars), 1e-9);
+        assertEquals(3, Expression.parse("1e+0 * 3").value(vars), 1e-9);
+        // Named rather than overflowing the stack
+        assertThrows(
+                TextureNode.NodeException.class,
+                () -> Expression.parse("(".repeat(5000) + "1" + ")".repeat(5000)));
+        assertThrows(
+                TextureNode.NodeException.class, () -> Expression.parse("-".repeat(5000) + "1"));
+        assertThrows(
+                TextureNode.NodeException.class,
+                () -> Expression.parse("abs(".repeat(5000) + "1" + ")".repeat(5000)));
+    }
+
+    @Test
     void expressionsFollowPrecedenceAndNameTheirMistakes() {
         final double[] vars = new double[10];
         vars[0] = 2;

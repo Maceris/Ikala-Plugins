@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -209,16 +210,17 @@ public final class SubgraphMaker {
         }
         sub.setShared(shared);
 
-        // Subgraphs it places are named from the new file's folder
-        String text = sub.write();
+        // Subgraphs it places are named from the new file's folder: each node's type once, so one
+        // renamed type never matches another's new name
+        final Map<String, String> renamed = new HashMap<>();
         for (String id : taken) {
             final String type = graph.node(id).getType();
             final Path placed = SubgraphNodes.fileOf(folder, type);
             if (placed != null) {
-                text = text.replace(type, SubgraphNodes.typeFor(targetFolder, placed));
+                renamed.put(type, SubgraphNodes.typeFor(targetFolder, placed));
             }
         }
-        Files.writeString(target, text);
+        Files.writeString(target, renameTypes(sub.write(), renamed));
         return new Made(
                 SubgraphNodes.typeFor(folder, target),
                 taken,
@@ -226,6 +228,33 @@ public final class SubgraphMaker {
                 middleY,
                 inputs,
                 outputs);
+    }
+
+    /**
+     * Change node types in a graph file's text, each node's {@code type:} line on its own.
+     *
+     * @param text The text.
+     * @param renamed New types, by old.
+     * @return The text with them changed.
+     */
+    public static String renameTypes(@NonNull String text, @NonNull Map<String, String> renamed) {
+        final String key = "    type: ";
+        final String[] lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; ++i) {
+            if (!lines[i].startsWith(key)) {
+                continue;
+            }
+            final String value = lines[i].substring(key.length());
+            final boolean quoted =
+                    value.length() >= 2 && value.startsWith("'") && value.endsWith("'");
+            final String bare =
+                    quoted ? value.substring(1, value.length() - 1).replace("''", "'") : value;
+            final String now = renamed.get(bare);
+            if (now != null) {
+                lines[i] = key + (quoted ? "'" + now.replace("'", "''") + "'" : now);
+            }
+        }
+        return String.join("\n", lines);
     }
 
     /**

@@ -29,7 +29,6 @@ import org.joml.Vector2f;
 
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -660,34 +659,40 @@ public class GraphPreviews {
             int width,
             boolean srgb) {
         if (image == null) {
-            textures.release(old);
+            letGo(old);
             return null;
         }
         final int height = image.getHeight();
-        final ByteBuffer pixels =
-                ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder());
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                final int argb = image.getRGB(left + x, y);
-                pixels.put((byte) (argb >> 16))
-                        .put((byte) (argb >> 8))
-                        .put((byte) argb)
-                        .put((byte) (argb >>> 24));
+        // Freed here: loading and updating copy the pixels before they return
+        final ByteBuffer pixels = org.lwjgl.system.MemoryUtil.memAlloc(width * height * 4);
+        try {
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    final int argb = image.getRGB(left + x, y);
+                    pixels.put((byte) (argb >> 16))
+                            .put((byte) (argb >> 8))
+                            .put((byte) argb)
+                            .put((byte) (argb >>> 24));
+                }
             }
+            pixels.flip();
+            final Format format = srgb ? Format.R8G8B8A8_SRGB : Format.R8G8B8A8_UNORM;
+            // Changed in place, unless a pinned B still shows it as it was
+            if (!holding
+                    && old != null
+                    && textures.isValid(old)
+                    && old.width() == width
+                    && old.height() == height
+                    && old.format() == format) {
+                textures.update(old, pixels, 0, 0, width, height);
+                return old;
+            }
+            letGo(old);
+            return textures.load(
+                    pixels, format, width, height, TextureWrap.REPEAT, TextureFilter.PIXELS);
+        } finally {
+            org.lwjgl.system.MemoryUtil.memFree(pixels);
         }
-        pixels.flip();
-        final Format format = srgb ? Format.R8G8B8A8_SRGB : Format.R8G8B8A8_UNORM;
-        if (old != null
-                && textures.isValid(old)
-                && old.width() == width
-                && old.height() == height
-                && old.format() == format) {
-            textures.update(old, pixels, 0, 0, width, height);
-            return old;
-        }
-        textures.release(old);
-        return textures.load(
-                pixels, format, width, height, TextureWrap.REPEAT, TextureFilter.PIXELS);
     }
 
     /** What the seed grid's atlas keys start with. */
@@ -1085,8 +1090,46 @@ public class GraphPreviews {
         seedBase = texture.getSeed();
     }
 
+    /**
+     * Keep maps that are replaced, rather than releasing them or changing them in place, while
+     * something else still shows them as they were, like a pinned B; release those kept when it
+     * stops.
+     *
+     * @param hold Whether to keep them.
+     */
+    public void setHolding(boolean hold) {
+        holding = hold;
+        if (!hold) {
+            held.forEach(textures::release);
+            held.clear();
+        }
+    }
+
+    /**
+     * Release a replaced map, or keep it while holding.
+     *
+     * @param texture The map, or null.
+     */
+    private void letGo(@Nullable TextureHandle texture) {
+        if (texture == null) {
+            return;
+        }
+        if (holding) {
+            held.add(texture);
+        } else {
+            textures.release(texture);
+        }
+    }
+
+    /** Whether replaced maps are kept; see {@link #setHolding}. */
+    private boolean holding;
+
+    /** Maps replaced while holding, released when it stops. */
+    private final List<TextureHandle> held = new ArrayList<>();
+
     /** Release the textures. */
     public void close() {
+        setHolding(false);
         atlas.close();
         for (int i = 0; i < shapeMaps.length; ++i) {
             textures.release(shapeMaps[i]);

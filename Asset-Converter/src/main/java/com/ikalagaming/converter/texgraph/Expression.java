@@ -53,6 +53,12 @@ public final class Expression {
     /** Where parsing is. */
     private int at;
 
+    /** How deep in brackets and signs parsing is, kept short of the stack's end. */
+    private int depth;
+
+    /** The deepest nesting a formula may have. */
+    private static final int MAX_DEPTH = 200;
+
     /**
      * Start parsing.
      *
@@ -270,13 +276,30 @@ public final class Expression {
      */
     private Term unary() {
         if (take("-")) {
-            final Term inner = unary();
+            final Term inner = nested(this::unary);
             return vars -> -inner.value(vars);
         }
         if (take("+")) {
-            return unary();
+            return nested(this::unary);
         }
         return power();
+    }
+
+    /**
+     * Parse a nested part, refusing a formula nested too deep to parse.
+     *
+     * @param part Parses the part.
+     * @return The term.
+     */
+    private Term nested(java.util.function.Supplier<Term> part) {
+        if (++depth > MAX_DEPTH) {
+            throw error("Nested too deeply");
+        }
+        try {
+            return part.get();
+        } finally {
+            --depth;
+        }
     }
 
     /**
@@ -301,7 +324,7 @@ public final class Expression {
     private Term atom() {
         skipSpace();
         if (take("(")) {
-            final Term inner = ternary();
+            final Term inner = nested(this::ternary);
             if (!take(")")) {
                 throw error("Expected ')'");
             }
@@ -316,6 +339,20 @@ public final class Expression {
             while (at < text.length()
                     && (Character.isDigit(text.charAt(at)) || text.charAt(at) == '.')) {
                 ++at;
+            }
+            // An exponent, as in 1e-3
+            if (at < text.length() && (text.charAt(at) == 'e' || text.charAt(at) == 'E')) {
+                int after = at + 1;
+                if (after < text.length()
+                        && (text.charAt(after) == '-' || text.charAt(after) == '+')) {
+                    ++after;
+                }
+                if (after < text.length() && Character.isDigit(text.charAt(after))) {
+                    at = after;
+                    while (at < text.length() && Character.isDigit(text.charAt(at))) {
+                        ++at;
+                    }
+                }
             }
             try {
                 final double number = Double.parseDouble(text.substring(start, at));
@@ -358,7 +395,7 @@ public final class Expression {
         final java.util.List<Term> args = new java.util.ArrayList<>();
         if (!take(")")) {
             do {
-                args.add(ternary());
+                args.add(nested(this::ternary));
             } while (take(","));
             if (!take(")")) {
                 throw error("Expected ')' or ','");

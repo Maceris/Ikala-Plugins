@@ -86,7 +86,8 @@ A slot (`AssetSlot`) is the widget for an asset reference, drawn in place by pan
 like the material editor. It shows the file it names with its thumbnail, or the loaded texture, and its name; a file
 that isn't there is named in red with a red outline. It takes a file dragged from the Assets panel, one found with
 its picker (a fuzzy search of the index), or the Assets panel's selection (the `<` arrow), and only files of its
-types in the index. Open opens the file in the workbench, and Clear empties the slot.
+types in the index. Open opens the file in the workbench, and Clear empties the slot, also when it holds a texture
+with no file, as a block's material loaded from its `.ika` does ("no file").
 
 The material editor's four texture slots take textures and images. A texture file holds a normal map beside its
 colors, so the normal slot names a texture file with the `#normal` mark, as looks do. The editor keeps the file each
@@ -155,7 +156,7 @@ their layout and comments.
 
 Every editor's edits go on one undo stack, the workbench's `EditHistory`, in the order they were
 made: the Details panel's, the look editor's (its pieces and its render material's values) and the
-graph tool's. Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), and the Undo and Redo buttons in the top bar,
+graph tool's, with its shared parameter values. Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), and the Undo and Redo buttons in the top bar,
 undo and redo the last edit wherever it was made; a text field being typed in keeps them for its own
 text. A step knows how to undo itself: the Details panel keeps each field's value before and after,
 which is enough as values are replaced, never changed in place; the look editor keeps the look, or
@@ -168,8 +169,17 @@ opened or it is reverted, a file's when its edits are reverted.
 A file is unsaved while it differs from what was saved, so undoing back to it is saved again; a
 graph's history remembers the step it was saved at. Unsaved files have an asterisk on their tiles
 in the Assets panel, and Save all in the top bar (Ctrl+Shift+S) saves every one, each through its
-editor, listing them in its tooltip. A new graph needs a file chosen first. Back, with files
-unsaved, asks in the top bar whether to save them all, discard them or stay.
+editor, listing them in its tooltip; shared parameter files with values not saved are among them.
+A new graph needs a file chosen first. Back, with files unsaved, asks in the top bar whether to save
+them all, discard them or stay; opening another graph, instance or look over one with edits asks
+whether to save them and open, discard them and open, or cancel, and opening the same file again
+shows it as it is. A render material edited both in Details and in the look editor is saved by
+neither until one of them is saved or reverted, as each writes the whole file. A graph opened with
+nodes of unknown types left out isn't saved over its file, which would lose them for good.
+
+Text files are written to a temporary file beside them that then replaces them, so a failed write
+leaves the old file; KVT files are parsed again before they are written, so an edit never leaves a
+file the game can't read.
 
 ## The validation log
 

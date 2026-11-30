@@ -256,7 +256,17 @@ public final class ValidationLog implements AutoCloseable {
                 live.put(state.file(), known);
             }
             replaced.put(state.file(), known.found());
+            checks.add(known);
         }
+        // The same as last frame unless the run or an edited file's checks changed
+        if (found == mergedFrom && sameItems(checks, mergedChecks)) {
+            checks.clear();
+            return merged;
+        }
+        mergedFrom = found;
+        mergedChecks.clear();
+        mergedChecks.addAll(checks);
+        checks.clear();
         final List<Finding> all = new ArrayList<>();
         for (Finding finding : found) {
             if (!(replaced.containsKey(finding.file())
@@ -266,8 +276,55 @@ public final class ValidationLog implements AutoCloseable {
         }
         replaced.values().forEach(all::addAll);
         all.sort(ORDER);
+        merged = all;
         return all;
     }
+
+    /**
+     * Whether two lists hold the same objects, in order.
+     *
+     * @param a One list.
+     * @param b The other.
+     * @return True if they do.
+     */
+    private static boolean sameItems(List<?> a, List<?> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); ++i) {
+            if (a.get(i) != b.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The run's findings {@link #merged} was made from, or null. */
+    private @Nullable List<Finding> mergedFrom;
+
+    /** The edited files' checks {@link #merged} was made with. */
+    private final List<Live> mergedChecks = new ArrayList<>();
+
+    /** Scratch for this frame's edited files' checks. */
+    private final List<Live> checks = new ArrayList<>();
+
+    /** The findings with edited files' checks, as last made. */
+    private List<Finding> merged = List.of();
+
+    /** The findings {@link #listedResult} was filtered from, or null. */
+    private @Nullable List<Finding> listedFrom;
+
+    /** The search, errors and warnings switches {@link #listedResult} was filtered with. */
+    private String listedQuery = "";
+
+    /** Whether {@link #listedResult} had errors shown. */
+    private boolean listedErrors;
+
+    /** Whether {@link #listedResult} had warnings shown. */
+    private boolean listedWarnings;
+
+    /** The findings listed, as last filtered. */
+    private List<Finding> listedResult = List.of();
 
     /**
      * The findings listed: those the filters and search let through.
@@ -277,6 +334,28 @@ public final class ValidationLog implements AutoCloseable {
      */
     public List<Finding> listed(@NonNull List<Finding> all) {
         final String query = search.get().trim().toLowerCase(Locale.ROOT);
+        if (all == listedFrom
+                && query.equals(listedQuery)
+                && showErrors == listedErrors
+                && showWarnings == listedWarnings) {
+            return listedResult;
+        }
+        listedFrom = all;
+        listedQuery = query;
+        listedErrors = showErrors;
+        listedWarnings = showWarnings;
+        listedResult = filter(all, query);
+        return listedResult;
+    }
+
+    /**
+     * The findings the filters and search let through.
+     *
+     * @param all Everything found.
+     * @param query The search, lower case.
+     * @return The findings listed.
+     */
+    private List<Finding> filter(List<Finding> all, String query) {
         return all.stream()
                 .filter(finding -> finding.error() ? showErrors : showWarnings)
                 .filter(

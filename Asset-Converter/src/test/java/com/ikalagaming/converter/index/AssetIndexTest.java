@@ -176,6 +176,25 @@ class AssetIndexTest {
         assertFalse(again.usedBy(base.resolve("models/block/cube.ika")).isEmpty());
     }
 
+    @Test
+    void aRootInsideAnotherIndexesItsOwnFiles(@TempDir Path temp) throws Exception {
+        final Path outer = temp.resolve("game");
+        final Path data = outer.resolve("plugins/Base/data");
+        final Path look = data.resolve("looks/block/rock.kvt");
+        write(look, "{model:\"base:block/cube\"}");
+        write(data.resolve("models/block/cube.ika"), "ika");
+        write(outer.resolve("art/rock.png"), "png");
+        final AssetIndex index = index();
+        // The outer root first, which used to take every file under it
+        final List<AssetIndex.Root> roots =
+                List.of(AssetIndex.Root.of(outer), AssetIndex.Root.of(data));
+        final AssetIndex.Snapshot snapshot = index.scan(roots, null);
+        assertEquals(1, snapshot.entry(look).root(), "The look is the data folder's");
+        assertNotNull(snapshot.entry(look).id(), "so it has its ID");
+        assertEquals(0, snapshot.entry(outer.resolve("art/rock.png")).root());
+        assertTrue(index.scan(roots, snapshot).sameAs(snapshot), "Nothing changed");
+    }
+
     private static void write(Path file, String text) throws Exception {
         Files.createDirectories(file.getParent());
         Files.writeString(file, text);

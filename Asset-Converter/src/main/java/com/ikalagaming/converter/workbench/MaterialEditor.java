@@ -466,11 +466,12 @@ public class MaterialEditor {
                 wanted,
                 slot.colorSpace,
                 loaded -> {
+                    // The scene keeps it either way, so it is released with the scene
+                    placement.adoptTexture(loaded, file.getFileName().toString());
                     if (!wanted.equals(filesOf(material)[slot.ordinal()])) {
                         // Changed again while this one loaded
                         return;
                     }
-                    placement.adoptTexture(loaded, file.getFileName().toString());
                     texturePaths.put(loaded, wanted);
                     slot.setter.accept(material, loaded);
                     if (slot == Slot.BASE_COLOR) {

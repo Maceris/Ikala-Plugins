@@ -413,7 +413,18 @@ public final class Graph {
                         effectiveType(toNode, toPin, true));
         switch (conversion.kind()) {
             case DIRECT -> {
-                replaceInto(toNode, toPin, new Link(fromNode, fromPin, toNode, toPin));
+                final Link old = linkInto(toNode, toPin);
+                final Link made = new Link(fromNode, fromPin, toNode, toPin);
+                replaceInto(toNode, toPin, made);
+                // A reroute or named reroute now carries this type on to links already leaving
+                // it, which must still take it as they are
+                if (PinTypes.ANY.equals(input.type()) && !downstreamFits(toNode)) {
+                    links.remove(made);
+                    if (old != null) {
+                        links.add(old);
+                    }
+                    return LinkResult.REFUSED;
+                }
                 return LinkResult.LINKED;
             }
             case NODE -> {
@@ -442,6 +453,59 @@ public final class Graph {
                 return LinkResult.REFUSED;
             }
         }
+    }
+
+    /**
+     * Whether the links leaving a node, and leaving the reroutes and named reroutes it feeds, all
+     * join types that link directly.
+     *
+     * @param start The node.
+     * @return True if they all do.
+     */
+    private boolean downstreamFits(String start) {
+        final Set<String> seen = new java.util.HashSet<>();
+        final java.util.ArrayDeque<String> open = new java.util.ArrayDeque<>();
+        open.push(start);
+        while (!open.isEmpty()) {
+            final String at = open.pop();
+            if (!seen.add(at)) {
+                continue;
+            }
+            final Node node = nodes.get(at);
+            if (node != null && NodeTypes.SEND.equals(node.type)) {
+                for (Node receiver : namedPartners(node, NodeTypes.RECEIVE)) {
+                    open.push(receiver.id);
+                }
+            }
+            for (Link link : links) {
+                if (!link.fromNode().equals(at)) {
+                    continue;
+                }
+                final NodeTypes.Pin into = inputPin(link.toNode(), link.toPin());
+                if (into != null && PinTypes.ANY.equals(into.type())) {
+                    open.push(link.toNode());
+                    continue;
+                }
+                final PinTypes.Conversion fits =
+                        pinTypes.conversion(
+                                effectiveType(link.fromNode(), link.fromPin(), false),
+                                effectiveType(link.toNode(), link.toPin(), true));
+                if (fits.kind() != PinTypes.Kind.DIRECT) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Put a link in as it is, replacing the input's link, with no conversion and no checks: as a
+     * file holds it.
+     *
+     * @param link The link.
+     */
+    void putLink(@NonNull Link link) {
+        replaceInto(link.toNode(), link.toPin(), link);
     }
 
     /**
@@ -762,6 +826,14 @@ public final class Graph {
      * @return The type's ID.
      */
     public String effectiveType(@NonNull String node, @NonNull String pin, boolean input) {
+        // Most pins have a type of their own; only reroutes look further, drawn every frame
+        final NodeTypes.Pin declared = input ? inputPin(node, pin) : outputPin(node, pin);
+        if (declared == null) {
+            return PinTypes.ANY;
+        }
+        if (!PinTypes.ANY.equals(declared.type())) {
+            return declared.type();
+        }
         return effectiveType(node, pin, input, new java.util.HashSet<>());
     }
 

@@ -94,6 +94,21 @@ public final class DetailsPanel {
     /** The workbench's undo stack, which every edit here goes on. */
     private final EditHistory history;
 
+    /**
+     * Files with no values to show, with no schema or that can't be read, by the time they had
+     * then, so they aren't read again every frame until they change.
+     */
+    private final Map<Path, Long> noValues = new java.util.HashMap<>();
+
+    /**
+     * Whether another editor has unsaved edits of a file, whose own save would then undo these. --
+     * SETTER -- Set what tells.
+     *
+     * @param editedElsewhere Tells, by file.
+     */
+    @lombok.Setter
+    private java.util.function.@NonNull Predicate<Path> editedElsewhere = file -> false;
+
     /** Files read, and maybe edited, by path. */
     private final Map<Path, Edited> files = new LinkedHashMap<>();
 
@@ -333,16 +348,25 @@ public final class DetailsPanel {
     @Nullable Edited edited(@NonNull Path file, AssetIndex.@NonNull Snapshot snapshot) {
         final Path normal = file.toAbsolutePath().normalize();
         final Edited known = files.get(normal);
-        final long modified = modifiedTime(normal);
-        if (known != null && (known.dirty() || known.modified() == modified)) {
+        if (known != null && known.dirty()) {
             return known;
         }
         final AssetIndex.Entry entry = snapshot.entry(normal);
+        // The index's time, as asked every frame: it sees changes as the watcher does
+        final long modified = entry == null ? modifiedTime(normal) : entry.modified();
+        if (known != null && known.modified() == modified) {
+            return known;
+        }
         if (entry == null) {
+            return null;
+        }
+        final Long none = noValues.get(normal);
+        if (none != null && none == modified) {
             return null;
         }
         final AssetValues format = valuesOf(entry, snapshot).orElse(null);
         if (format == null) {
+            noValues.put(normal, modified);
             return null;
         }
         try {
@@ -354,6 +378,7 @@ public final class DetailsPanel {
             return fresh;
         } catch (IOException | RuntimeException e) {
             log.debug("Can't read the values of {}: {}", normal, e.getMessage());
+            noValues.put(normal, modified);
             return null;
         }
     }
@@ -1254,6 +1279,14 @@ public final class DetailsPanel {
         for (Edited state : states) {
             if (!state.dirty()) {
                 continue;
+            }
+            if (editedElsewhere.test(state.file())) {
+                // Each writes the whole file, so saving here would be undone by the other's save
+                report.accept(
+                        state.file().getFileName()
+                                + " also has edits in the look not saved; save or revert those"
+                                + " first");
+                return written;
             }
             try {
                 state.format().write(state.file(), state.current());

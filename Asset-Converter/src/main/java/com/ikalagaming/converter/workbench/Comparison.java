@@ -313,9 +313,11 @@ public class Comparison {
         switch (getMode()) {
             case OFF -> drawList.addImage(live, left, top, right, bottom);
             case SIDE_BY_SIDE -> {
+                // The middle half of each, as both are drawn the panel's full size: shown whole
+                // in half the width they would be squeezed
                 final float middle = left + width / 2;
-                drawList.addImage(b, left, top, middle, bottom);
-                drawList.addImage(live, middle, top, right, bottom);
+                drawList.addImage(b, left, top, middle, bottom, 0.25f, 0, 0.75f, 1);
+                drawList.addImage(live, middle, top, right, bottom, 0.25f, 0, 0.75f, 1);
                 drawList.addLine(middle, top, middle, bottom, SPLIT_COLOR, 1);
                 labels(drawList, left, top, middle);
             }

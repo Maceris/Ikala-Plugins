@@ -120,6 +120,15 @@ public final class LookEditor {
     private String savedValues = "";
 
     /**
+     * Whether another editor has unsaved edits of a file, whose own save would then undo these. --
+     * SETTER -- Set what tells.
+     *
+     * @param editedElsewhere Tells, by file.
+     */
+    @lombok.Setter
+    private java.util.function.@NonNull Predicate<Path> editedElsewhere = file -> false;
+
+    /**
      * Render material values changed but not saved while their material isn't shown, by file: kept
      * across a rebuild, and when the look's material slot moves to another and back.
      */
@@ -344,7 +353,8 @@ public final class LookEditor {
      * @return The files.
      */
     public Set<Path> unsavedMaterials() {
-        final Set<Path> files = new java.util.LinkedHashSet<>(pending.keySet());
+        final Set<Path> files = new java.util.LinkedHashSet<>();
+        pending.keySet().forEach(material -> files.add(material.toAbsolutePath().normalize()));
         if (materialDirty() && liveFile != null) {
             files.add(liveFile.toAbsolutePath().normalize());
         }
@@ -705,6 +715,16 @@ public final class LookEditor {
         final BlockContent.Look look = edited;
         if (lookFile == null || look == null) {
             return false;
+        }
+        for (Path material : unsavedMaterials()) {
+            if (editedElsewhere.test(material)) {
+                // Each writes the whole material, so one save would undo the other's edits
+                report.accept(
+                        material.getFileName()
+                                + " also has edits in Details not saved; save or revert those"
+                                + " first");
+                return false;
+            }
         }
         try {
             if (lookDirty()) {

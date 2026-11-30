@@ -28,6 +28,7 @@ import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.UiFrame;
 import com.ikalagaming.graphics.ui.graph.GraphEditor;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.graphics.ui.graph.model.GraphFile;
 import com.ikalagaming.graphics.ui.graph.model.GraphHistory;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
@@ -187,6 +188,9 @@ public class GraphTool {
     /** When subgraph files were last checked. */
     private long subgraphsChecked;
 
+    /** The index snapshot subgraphs and instances were last looked for in, or null. */
+    @Nullable private com.ikalagaming.converter.index.AssetIndex.Snapshot checkedIndex;
+
     /** The side of an instance's swatch in the graph settings, in pixels. */
     private static final float INSTANCE_SWATCH = 48;
 
@@ -240,6 +244,12 @@ public class GraphTool {
      * @param beforeReplacing What runs it.
      */
     @Setter private Consumer<Runnable> beforeReplacing = Runnable::run;
+
+    /**
+     * How many nodes of unknown types were left out when the graph was opened: saving over its file
+     * would lose them for good.
+     */
+    private int leftOut;
 
     /** The saved state entry for choices that hold for every graph. */
     private static final String SAVED_ALL = "Texture graphs";
@@ -490,7 +500,12 @@ public class GraphTool {
 
     /** Keep the swatches up to date, and save the view while it changes. */
     private void updatePreviews() {
-        if (System.nanoTime() - subgraphsChecked > SUBGRAPH_CHECK_NANOS) {
+        // Files are read again when the index sees a change, else now and then without one
+        final var indexed = index == null ? null : index.get();
+        if (indexed != null
+                ? indexed != checkedIndex
+                : System.nanoTime() - subgraphsChecked > SUBGRAPH_CHECK_NANOS) {
+            checkedIndex = indexed;
             refreshSubgraphs();
             refreshInstances();
         }
@@ -1389,6 +1404,7 @@ public class GraphTool {
      */
     public void useHistory(@NonNull EditHistory shared) {
         this.shared = shared;
+        parameterPanel.setHistory(shared);
         history.setOnRecord(name -> shared.push(new GraphStep(name, editor), null, false));
         editor.setUndoKeys(false);
     }
@@ -1461,6 +1477,7 @@ public class GraphTool {
         history.getGraph().restore(library.newGraph());
         clearHistory();
         editor.select(List.of());
+        editor.getCanvas().forgetPanned();
         texture.setWidth(TextureGraph.DEFAULT_SIZE);
         texture.setHeight(TextureGraph.DEFAULT_SIZE);
         texture.setSeed(1);
@@ -1476,6 +1493,7 @@ public class GraphTool {
         evaluator.clear();
         previews.clear();
         file = null;
+        leftOut = 0;
         status = "";
         fields.clear();
     }
@@ -1551,6 +1569,7 @@ public class GraphTool {
         }
         history.getGraph().restore(read.getGraph());
         clearHistory();
+        editor.getCanvas().forgetPanned();
         texture.setWidth(read.getWidth());
         texture.setHeight(read.getHeight());
         texture.setSeed(read.getSeed());
@@ -1571,6 +1590,11 @@ public class GraphTool {
         editor.select(List.of());
         fields.clear();
         file = path.toAbsolutePath();
+        leftOut =
+                (int)
+                        problems.stream()
+                                .filter(problem -> problem.contains(GraphFile.UNKNOWN_TYPE))
+                                .count();
         subgraphVersions.clear();
         refreshSubgraphs();
         refreshInstances();
@@ -1599,18 +1623,32 @@ public class GraphTool {
         if (instanceFile != null) {
             return saveInstance(path);
         }
+        if (leftOut > 0 && path.toAbsolutePath().equals(file)) {
+            status =
+                    "Not saved: "
+                            + leftOut
+                            + " nodes of unknown types were left out when it opened, and saving"
+                            + " over it would lose them. Bring their types back and open it"
+                            + " again, or save it as another file";
+            report.accept(status);
+            return false;
+        }
         final Path oldFolder = folder();
         final Path newFolder = path.toAbsolutePath().getParent();
         String text = texture.write();
         boolean rebased = false;
         if (oldFolder != null && !oldFolder.equals(newFolder)) {
-            // Subgraphs are named from the graph's folder
+            // Subgraphs are named from the graph's folder, each type once
+            final java.util.Map<String, String> renamed = new java.util.HashMap<>();
             for (Graph.Node node : history.getGraph().nodes()) {
                 final Path placed = SubgraphNodes.fileOf(oldFolder, node.getType());
                 if (placed != null) {
-                    text = text.replace(node.getType(), SubgraphNodes.typeFor(newFolder, placed));
-                    rebased = true;
+                    renamed.put(node.getType(), SubgraphNodes.typeFor(newFolder, placed));
                 }
+            }
+            if (!renamed.isEmpty()) {
+                text = SubgraphMaker.renameTypes(text, renamed);
+                rebased = true;
             }
         }
         try {

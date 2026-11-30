@@ -392,8 +392,47 @@ public class GraphEditor {
      * @return Their IDs, in the order selected.
      */
     public Set<String> getSelection() {
-        selection.retainAll(nodeIds());
+        pruneSelection();
+        final Set<String> nodes = new LinkedHashSet<>(selection);
+        nodes.removeIf(id -> getGraph().node(id) == null);
+        return Collections.unmodifiableSet(nodes);
+    }
+
+    /**
+     * Everything selected: nodes and comment frames.
+     *
+     * @return Their IDs, in the order selected.
+     */
+    public Set<String> getSelectedAll() {
+        pruneSelection();
         return Collections.unmodifiableSet(selection);
+    }
+
+    /** Keep the selection to the nodes and frames that are left. */
+    private void pruneSelection() {
+        selection.removeIf(id -> getGraph().node(id) == null && getGraph().frame(id) == null);
+    }
+
+    /**
+     * Where the top left of the selected nodes and frames is.
+     *
+     * @return The corner, or null if nothing is selected.
+     */
+    private @Nullable Vector2f selectionCorner() {
+        float minX = Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        for (String id : getSelectedAll()) {
+            final Graph.Node node = getGraph().node(id);
+            final Graph.Frame frame = node == null ? getGraph().frame(id) : null;
+            if (node != null) {
+                minX = Math.min(minX, node.getX());
+                minY = Math.min(minY, node.getY());
+            } else if (frame != null) {
+                minX = Math.min(minX, frame.getX());
+                minY = Math.min(minY, frame.getY());
+            }
+        }
+        return minX == Float.MAX_VALUE ? null : new Vector2f(minX, minY);
     }
 
     /**
@@ -642,9 +681,9 @@ public class GraphEditor {
         history.edit("Set " + name, graph -> graph.setParam(node, name, value));
     }
 
-    /** Remove the selected nodes and their links. */
+    /** Remove the selected nodes, with their links, and the selected frames. */
     public void deleteSelection() {
-        final Set<String> doomed = new LinkedHashSet<>(getSelection());
+        final Set<String> doomed = new LinkedHashSet<>(getSelectedAll());
         if (doomed.isEmpty()) {
             return;
         }
@@ -658,7 +697,7 @@ public class GraphEditor {
      * @return The text, or null if nothing is selected.
      */
     public @Nullable String copySelection() {
-        if (getSelection().isEmpty()) {
+        if (getSelectedAll().isEmpty()) {
             return null;
         }
         return CLIPBOARD_HEADER + GraphFile.write(getGraph().part(selection));
@@ -679,10 +718,11 @@ public class GraphEditor {
         final Graph part = new Graph(getGraph().getNodeTypes(), getGraph().getPinTypes());
         try {
             GraphFile.read(text.substring(CLIPBOARD_HEADER.length()), part, (t, v, p) -> {});
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
+            // Not a graph after all, as broken YAML is
             return List.of();
         }
-        if (part.nodes().isEmpty()) {
+        if (part.nodes().isEmpty() && part.frames().isEmpty()) {
             return List.of();
         }
         float minX = Float.MAX_VALUE;
@@ -690,6 +730,10 @@ public class GraphEditor {
         for (Graph.Node node : part.nodes()) {
             minX = Math.min(minX, node.getX());
             minY = Math.min(minY, node.getY());
+        }
+        for (Graph.Frame frame : part.frames()) {
+            minX = Math.min(minX, frame.getX());
+            minY = Math.min(minY, frame.getY());
         }
         final float dx = x - minX;
         final float dy = y - minY;
@@ -711,29 +755,23 @@ public class GraphEditor {
      */
     public List<String> duplicateSelection() {
         final String text = copySelection();
-        if (text == null) {
+        final Vector2f corner = selectionCorner();
+        if (text == null || corner == null) {
             return List.of();
         }
-        float minX = Float.MAX_VALUE;
-        float minY = Float.MAX_VALUE;
-        for (String id : selection) {
-            final Graph.Node node = getGraph().node(id);
-            minX = Math.min(minX, node.getX());
-            minY = Math.min(minY, node.getY());
-        }
-        return paste(text, minX + DUPLICATE_OFFSET, minY + DUPLICATE_OFFSET);
+        return paste(text, corner.x + DUPLICATE_OFFSET, corner.y + DUPLICATE_OFFSET);
     }
 
     /** Undo the last edit, keeping the selection to nodes that are left. */
     public void undo() {
         history.undo();
-        selection.retainAll(nodeIds());
+        pruneSelection();
     }
 
     /** Redo the last edit undone. */
     public void redo() {
         history.redo();
-        selection.retainAll(nodeIds());
+        pruneSelection();
     }
 
     /**
@@ -1083,9 +1121,24 @@ public class GraphEditor {
         if (drag == Drag.MOVING) {
             final Vector2f delta = IkGui.getIO().mouseDelta;
             final float unit = canvas.getUnit();
-            for (String id : getSelection()) {
+            final float dx = delta.x / unit;
+            final float dy = delta.y / unit;
+            for (String id : getSelectedAll()) {
                 final Graph.Node node = getGraph().node(id);
-                getGraph().move(id, node.getX() + delta.x / unit, node.getY() + delta.y / unit);
+                if (node != null) {
+                    getGraph().move(id, node.getX() + dx, node.getY() + dy);
+                    continue;
+                }
+                final Graph.Frame frame = getGraph().frame(id);
+                if (frame != null) {
+                    getGraph()
+                            .placeFrame(
+                                    id,
+                                    frame.getX() + dx,
+                                    frame.getY() + dy,
+                                    frame.getWidth(),
+                                    frame.getHeight());
+                }
             }
         } else if (drag == Drag.FRAME_MOVE || drag == Drag.FRAME_SIZE) {
             final Vector2f delta = IkGui.getIO().mouseDelta;
@@ -1296,8 +1349,8 @@ public class GraphEditor {
                     continue;
                 }
                 String target = nodeUnder(mouse.x, mouse.y);
-                if (target == null && selection.size() == 1) {
-                    target = selection.iterator().next();
+                if (target == null && getSelection().size() == 1) {
+                    target = getSelection().iterator().next();
                 }
                 if (target != null) {
                     bound.getValue().accept(target);

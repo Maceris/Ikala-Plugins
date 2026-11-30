@@ -2,6 +2,7 @@ package com.ikalagaming.converter.texture;
 
 import com.ikalagaming.converter.texgraph.Baker;
 import com.ikalagaming.converter.texgraph.Evaluator;
+import com.ikalagaming.converter.texgraph.SubgraphNodes;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.converter.texgraph.TextureInstance;
 import com.ikalagaming.converter.texgraph.TextureLibraries;
@@ -81,7 +82,12 @@ public final class BuildTextures {
         final List<Path> instances;
         try (Stream<Path> files = Files.walk(sources)) {
             final List<Path> all = files.sorted().toList();
-            graphs = all.stream().filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).toList();
+            // Subgraphs are placed in graphs, not baked on their own
+            graphs =
+                    all.stream()
+                            .filter(f -> f.toString().endsWith(TextureGraph.SUFFIX))
+                            .filter(f -> !SubgraphNodes.isSubgraph(f))
+                            .toList();
             instances =
                     all.stream()
                             .filter(f -> f.toString().endsWith(TextureInstance.SUFFIX))

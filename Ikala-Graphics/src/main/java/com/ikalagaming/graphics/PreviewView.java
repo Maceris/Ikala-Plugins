@@ -111,6 +111,16 @@ public final class PreviewView {
     /** The instances placed in it, removed when it closes. Guarded by {@link #lock}. */
     private final List<InstanceHandle> placed = new ArrayList<>();
 
+    /** How many placed instances it starts dropping removed ones from. */
+    private static final int PRUNE_START = 256;
+
+    /**
+     * How many instances were kept when removed ones were last dropped: they are dropped again at
+     * twice as many, so a preview that shows scene after scene doesn't keep every one it had.
+     * Guarded by {@link #lock}.
+     */
+    private int prunedAt = PRUNE_START;
+
     /**
      * Whether it was closed. -- GETTER -- Whether it was closed.
      *
@@ -202,6 +212,11 @@ public final class PreviewView {
                 instances.getRegistry().place(owner, model, position, rotation, scale, viewID);
         lock.lock();
         try {
+            if (placed.size() >= prunedAt * 2) {
+                // Instances removed by their owner since, as when a scene is shown in their place
+                placed.removeIf(old -> !instances.getRegistry().isValid(old));
+                prunedAt = Math.max(PRUNE_START, placed.size());
+            }
             placed.add(handle);
         } finally {
             lock.unlock();
@@ -353,6 +368,9 @@ public final class PreviewView {
     private List<Capture> take(boolean all) {
         lock.lock();
         try {
+            if (captures.isEmpty()) {
+                return List.of();
+            }
             final List<Capture> taken = new ArrayList<>();
             captures.removeIf(
                     pending -> {

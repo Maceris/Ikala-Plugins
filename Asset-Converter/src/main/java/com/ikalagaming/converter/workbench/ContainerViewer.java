@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.asset.AssetMetadata;
 import com.ikalagaming.graphics.asset.AssetValidator;
 import com.ikalagaming.graphics.asset.MaterialSection;
 import com.ikalagaming.graphics.asset.MeshSection;
+import com.ikalagaming.graphics.asset.Section;
 import com.ikalagaming.graphics.asset.SectionTag;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.flags.SelectableFlags;
@@ -21,8 +22,8 @@ import com.ikalagaming.graphics.ui.style.Token;
 import lombok.Getter;
 import lombok.NonNull;
 
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
@@ -259,38 +260,64 @@ public class ContainerViewer implements Viewer {
         if (entry.section() == null) {
             IkGui.textColored(errorColor, "The payload is outside the file");
         } else {
-            drawHex(entry.section().data());
+            drawHex(entry.section());
         }
     }
+
+    /** Each byte as two hex digits. */
+    private static final String[] HEX = new String[256];
+
+    static {
+        for (int b = 0; b < HEX.length; ++b) {
+            HEX[b] = String.format("%02X", b);
+        }
+    }
+
+    /** The section {@link #hexLines} were made from, or null. */
+    private @Nullable Section hexFor;
+
+    /** The hex dump's lines, kept while the same section shows. */
+    private List<HexDump.Line> hexLines = List.of();
+
+    /** How many bytes past the dump there are, as shown, or null for none. */
+    private @Nullable String hexMore;
 
     /**
      * Draw a hex view as a table, one column per byte, so it lines up without a monospace font.
      *
-     * @param data The section payload.
+     * @param section The section.
      */
-    private void drawHex(ByteBuffer data) {
+    private void drawHex(Section section) {
         final int columns = HexDump.BYTES_PER_LINE + 2;
         if (!IkGui.beginTable(
                 "hex", columns, TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS_INNER_V)) {
             return;
         }
-        for (HexDump.Line line : HexDump.lines(data, PREVIEW_BYTES)) {
+        if (section != hexFor) {
+            hexFor = section;
+            final java.nio.ByteBuffer data = section.data();
+            hexLines = HexDump.lines(data, PREVIEW_BYTES);
+            hexMore =
+                    data.remaining() > PREVIEW_BYTES
+                            ? String.format("... %,d more bytes", data.remaining() - PREVIEW_BYTES)
+                            : null;
+        }
+        for (HexDump.Line line : hexLines) {
             IkGui.tableNextRow();
             IkGui.tableNextColumn();
             IkGui.textColored(offsetColor, line.offsetText());
             for (int i = 0; i < HexDump.BYTES_PER_LINE; ++i) {
                 IkGui.tableNextColumn();
                 if (i < line.bytes().length) {
-                    IkGui.textUnformatted(String.format("%02X", line.bytes()[i]));
+                    IkGui.textUnformatted(HEX[line.bytes()[i] & 0xFF]);
                 }
             }
             IkGui.tableNextColumn();
             IkGui.textUnformatted(line.text());
         }
         IkGui.endTable();
-        if (data.remaining() > PREVIEW_BYTES) {
-            IkGui.textUnformatted(
-                    String.format("... %,d more bytes", data.remaining() - PREVIEW_BYTES));
+        if (hexMore != null) {
+            IkGui.textUnformatted(hexMore);
         }
     }
 

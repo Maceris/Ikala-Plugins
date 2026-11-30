@@ -59,9 +59,11 @@ exposure so two compare under the same light.
 ## Sky lighting and render targets
 
 The sky's image-based lighting (its captured cube, the prefiltered levels and the diffuse harmonics) is kept for each
-of the four views drawn most recently (`Environment` slots, picked by `ViewSlots` before a frame records), so
-switching between previews with different skies reuses each one's lighting instead of capturing and filtering the
-sky again; a fifth view takes the slot used longest ago and captures its sky once. The physical sky's tables stay
+of the four skies drawn most recently (`Environment` slots, picked by `ViewSlots` when `EnvironmentUpdate` runs),
+keyed by the sky itself: its texture's bindless slot and generation, or its color, and the physical sky's steps.
+Views with the same sky share a slot, so any number of previews of one sky capture it once, and switching between
+previews with different skies reuses each one's lighting; a fifth sky takes the slot used longest ago. The
+generation keeps a texture that took a freed bindless slot from being mistaken for the one before it. The physical sky's tables stay
 shared: two are filled once, and the sky view table is filled every frame for the drawn view anyway.
 
 Previews draw into a corner of the shared render targets, which only grow. A preview larger than them is drawn at

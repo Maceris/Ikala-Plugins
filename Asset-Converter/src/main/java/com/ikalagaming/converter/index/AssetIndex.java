@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,16 @@ public final class AssetIndex {
 
     /** Folders never indexed. */
     private static final Set<String> SKIPPED = Set.of(".git", ".gradle", "build", "out");
+
+    /**
+     * Whether a folder is never indexed, by its name, as a build's output is.
+     *
+     * @param name The folder's name.
+     * @return True if it is skipped.
+     */
+    public static boolean skips(@NonNull String name) {
+        return SKIPPED.contains(name);
+    }
 
     /** What a namespace looks like, as the game's. */
     private static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
@@ -403,6 +414,16 @@ public final class AssetIndex {
         }
 
         /**
+         * Whether another snapshot has the same roots and entries, so nothing changed between them.
+         *
+         * @param other The other snapshot, or null.
+         * @return True if they are the same.
+         */
+        public boolean sameAs(@Nullable Snapshot other) {
+            return other != null && roots.equals(other.roots) && entries.equals(other.entries);
+        }
+
+        /**
          * The roots.
          *
          * @return The roots, in order.
@@ -498,6 +519,11 @@ public final class AssetIndex {
      */
     private Snapshot scan(List<Root> roots, Map<Path, Entry> known) {
         final Map<Path, Entry> entries = new HashMap<>();
+        // A root inside another is indexed as its own, not as part of the outer one
+        final Set<Path> rootFolders = new HashSet<>();
+        for (Root root : roots) {
+            rootFolders.add(root.folder().toAbsolutePath().normalize());
+        }
         for (int i = 0; i < roots.size(); ++i) {
             final Root root = roots.get(i);
             final int index = i;
@@ -512,9 +538,12 @@ public final class AssetIndex {
                             public FileVisitResult preVisitDirectory(
                                     Path dir, BasicFileAttributes attributes) {
                                 final Path name = dir.getFileName();
-                                return !dir.equals(root.folder())
-                                                && name != null
-                                                && SKIPPED.contains(name.toString())
+                                if (dir.equals(root.folder())) {
+                                    return FileVisitResult.CONTINUE;
+                                }
+                                return name != null && SKIPPED.contains(name.toString())
+                                                || rootFolders.contains(
+                                                        dir.toAbsolutePath().normalize())
                                         ? FileVisitResult.SKIP_SUBTREE
                                         : FileVisitResult.CONTINUE;
                             }
@@ -663,11 +692,55 @@ public final class AssetIndex {
         }
         final Map<String, Object> root = new LinkedHashMap<>();
         root.put("asset index", FORMAT);
+        root.put("made by", fingerprint(snapshot.typesByName.values()));
         root.put("entries", list);
         final DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         Files.createDirectories(file.toAbsolutePath().getParent());
         Files.writeString(file, new Yaml(options).dump(root));
+    }
+
+    /**
+     * What made the entries: the types, and the builds of the code that reads their references, so
+     * a cache from other code isn't trusted.
+     *
+     * @param types The types.
+     * @return The fingerprint.
+     */
+    private static String fingerprint(Collection<AssetType> types) {
+        final StringBuilder print = new StringBuilder();
+        final Set<String> names = new java.util.LinkedHashSet<>();
+        types.forEach(type -> names.add(type.name()));
+        for (String name : names) {
+            print.append(name).append(',');
+        }
+        print.append(stamp(AssetIndex.class.getName()));
+        print.append(',').append(stamp("com.ikalagaming.factory.kvt.KvtSchemas"));
+        print.append(',').append(com.ikalagaming.converter.content.GameContent.available());
+        return print.toString();
+    }
+
+    /**
+     * When the jar or folder a class comes from last changed, and how big it is.
+     *
+     * @param className The class.
+     * @return The stamp, or "none" if the class isn't there.
+     */
+    private static String stamp(String className) {
+        try {
+            final Class<?> found =
+                    Class.forName(className, false, AssetIndex.class.getClassLoader());
+            final var source = found.getProtectionDomain().getCodeSource();
+            if (source == null) {
+                return "unknown";
+            }
+            final Path where = Path.of(source.getLocation().toURI());
+            return Files.size(where) + "@" + Files.getLastModifiedTime(where).toMillis();
+        } catch (ClassNotFoundException | LinkageError e) {
+            return "none";
+        } catch (IOException | java.net.URISyntaxException | RuntimeException e) {
+            return "unknown";
+        }
     }
 
     /**
@@ -687,6 +760,8 @@ public final class AssetIndex {
             if (!(document instanceof Map<?, ?> root)
                     || !(root.get("asset index") instanceof Number version)
                     || version.intValue() != FORMAT
+                    // Other types, or a build that finds other references, read files again
+                    || !fingerprint(types).equals(root.get("made by"))
                     || !(root.get("entries") instanceof List<?> list)) {
                 return null;
             }

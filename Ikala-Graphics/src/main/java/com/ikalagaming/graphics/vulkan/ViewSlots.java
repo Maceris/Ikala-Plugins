@@ -1,15 +1,17 @@
 package com.ikalagaming.graphics.vulkan;
 
-import java.util.Arrays;
+import java.util.Objects;
 
 /**
- * Which of a few slots each view uses, for state kept per view, like its sky lighting: a view keeps
- * its slot while it is drawn now and then, and a view without one takes the slot used longest ago.
- * Render thread only.
+ * Which of a few slots holds what, for state made from a key and kept while it is used now and
+ * then, like the sky lighting made from a sky: a key keeps its slot, and a key without one takes
+ * the slot used longest ago. Render thread only.
+ *
+ * @param <K> The keys, compared by equals.
  */
-final class ViewSlots {
-    /** The view each slot belongs to, or -1 for none yet. */
-    private final int[] views;
+final class ViewSlots<K> {
+    /** The key each slot holds, or null for none yet. */
+    private final Object[] views;
 
     /** When each slot was last used. */
     private final long[] lastUse;
@@ -26,22 +28,26 @@ final class ViewSlots {
      * @param count How many.
      */
     ViewSlots(int count) {
-        views = new int[count];
+        views = new Object[count];
         lastUse = new long[count];
-        Arrays.fill(views, -1);
+    }
+
+    /** Forget what every slot holds, so each key makes its state again. */
+    void clear() {
+        java.util.Arrays.fill(views, null);
     }
 
     /**
-     * The slot a view uses now: its own, else the one used longest ago, which becomes its.
+     * The slot a key uses now: its own, else the one used longest ago, which becomes its.
      *
-     * @param view The view.
+     * @param view The key.
      * @return The slot's index.
      */
-    int select(int view) {
+    int select(K view) {
         ++uses;
         int oldest = 0;
         for (int i = 0; i < views.length; ++i) {
-            if (views[i] == view) {
+            if (Objects.equals(views[i], view)) {
                 lastUse[i] = uses;
                 taken = false;
                 return i;
@@ -57,8 +63,8 @@ final class ViewSlots {
     }
 
     /**
-     * Whether the last {@link #select} gave its view a slot that held another view's state, or
-     * none, so the state must be made again.
+     * Whether the last {@link #select} gave its key a slot that held another key's state, or none,
+     * so the state must be made again.
      *
      * @return True if it did.
      */

@@ -7,7 +7,6 @@ import static org.lwjgl.vulkan.VK13.*;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
-import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -15,7 +14,6 @@ import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
-import java.util.Arrays;
 
 /**
  * The light the sky gives, for image-based lighting: the sky captured into a cube map, its GGX
@@ -23,7 +21,8 @@ import java.util.Arrays;
  * coefficients for diffuse light. The sky is at infinity, so none of it depends on where a view's
  * camera is, only on its sky: each view drawn recently keeps its own set, worked out again only
  * when its sky changes (see {@code EnvironmentUpdate}), so previews with different skies don't
- * recompute the sky each time the drawn view changes. {@link #select} picks the drawn view's.
+ * recompute the sky each time the drawn view changes. {@link #takeChange} picks the drawn view's
+ * slot: views with the same sky share one.
  *
  * <p>Everything is the sky's own radiance in linear light. The light stage scales it so its average
  * matches the ambient light's color times its intensity: a sky of one color lights as the ambient
@@ -160,8 +159,33 @@ public class Environment {
     /** The view being drawn's slot. */
     private Slot selected;
 
-    /** Which slot each view uses. */
-    private final ViewSlots assignment = new ViewSlots(SLOTS);
+    /** Which slot each sky uses. */
+    private final ViewSlots<SkyKey> assignment = new ViewSlots<>(SLOTS);
+
+    /**
+     * A sky a slot's cubes are made from: views with the same sky share them.
+     *
+     * @param texture The skybox texture's bindless slot, -1 for its color, or {@link
+     *     #PHYSICAL_SKY}.
+     * @param generation The texture's generation, as a slot is used again by another texture.
+     * @param red The skybox color's red, when it has no texture.
+     * @param green Its green.
+     * @param blue Its blue.
+     * @param alpha Its alpha.
+     * @param step0 The physical sky's first step, or the skybox layout.
+     * @param step1 Its second step.
+     * @param step2 Its third step.
+     */
+    private record SkyKey(
+            int texture,
+            int generation,
+            float red,
+            float green,
+            float blue,
+            float alpha,
+            int step0,
+            int step1,
+            int step2) {}
 
     /**
      * Times the sky was captured and filtered, in any view. -- GETTER -- Times the sky was
@@ -199,15 +223,6 @@ public class Environment {
 
         /** The set, for the compute passes and the lighting. */
         long set;
-
-        /** The skybox texture's bindless slot the cubes hold, or -1 for its color. */
-        int capturedTexture = Integer.MIN_VALUE;
-
-        /** The skybox color the cubes hold, when it has no texture. */
-        final Vector4f capturedColor = new Vector4f(Float.NaN);
-
-        /** The physical sky's sun and altitude steps the cubes hold, when they hold it. */
-        final int[] capturedSteps = new int[3];
     }
 
     /**
@@ -330,7 +345,7 @@ public class Environment {
                 slot.set = sets.get(0);
                 writeSet(state, slot, stack);
             }
-            selected = slots[assignment.select(0)];
+            selected = slots[0];
         }
 
         // Black until the first capture, in the general layout, where they stay
@@ -358,50 +373,44 @@ public class Environment {
     }
 
     /**
-     * Whether the sky changed since it was last captured, and if so, note it as captured.
+     * Use the slot holding the view's sky, or if none does, the slot used longest ago, noting it as
+     * holding this sky, to be captured now. Before any stage reads the set.
      *
      * @param skyTexture The skybox texture's bindless slot, -1 for its color, or {@link
      *     #PHYSICAL_SKY}.
+     * @param generation The skybox texture's generation, or 0.
      * @param skyColor The skybox's color, used without a texture.
      * @param steps For the physical sky, the steps its sun's direction and the camera's altitude
      *     are in, three of them, so the cubes follow it a step at a time; for a skybox texture, its
      *     layout, then zeros.
      * @return True if the cubes should be worked out again now.
      */
-    public boolean takeChange(int skyTexture, @NonNull Vector4fc skyColor, int @NonNull [] steps) {
-        final Slot slot = selected;
-        final boolean changed =
-                skyTexture != slot.capturedTexture
-                        || skyTexture == -1 && !slot.capturedColor.equals(skyColor)
-                        || !Arrays.equals(steps, slot.capturedSteps);
-        if (changed) {
-            slot.capturedTexture = skyTexture;
-            slot.capturedColor.set(skyColor);
-            System.arraycopy(steps, 0, slot.capturedSteps, 0, slot.capturedSteps.length);
-            updates += 1;
+    public boolean takeChange(
+            int skyTexture, int generation, @NonNull Vector4fc skyColor, int @NonNull [] steps) {
+        // The color only matters without a texture
+        final boolean colored = skyTexture == -1;
+        final SkyKey key =
+                new SkyKey(
+                        skyTexture,
+                        generation,
+                        colored ? skyColor.x() : 0,
+                        colored ? skyColor.y() : 0,
+                        colored ? skyColor.z() : 0,
+                        colored ? skyColor.w() : 0,
+                        steps.length > 0 ? steps[0] : 0,
+                        steps.length > 1 ? steps[1] : 0,
+                        steps.length > 2 ? steps[2] : 0);
+        selected = slots[assignment.select(key)];
+        if (!assignment.taken()) {
+            return false;
         }
-        return changed;
+        updates += 1;
+        return true;
     }
 
-    /** Forget what every view's cubes hold, so they are worked out again when next drawn. */
+    /** Forget what every slot's cubes hold, so they are worked out again when next drawn. */
     public void invalidate() {
-        for (Slot slot : slots) {
-            slot.capturedTexture = Integer.MIN_VALUE;
-        }
-    }
-
-    /**
-     * Use a view's sky lighting for the frame being recorded: its own slot if it has one, else the
-     * slot used longest ago, which then captures the view's sky. Before any stage reads the set.
-     *
-     * @param viewID The view being drawn, 0 for the world.
-     */
-    public void select(int viewID) {
-        final Slot slot = slots[assignment.select(viewID)];
-        if (assignment.taken()) {
-            slot.capturedTexture = Integer.MIN_VALUE;
-        }
-        selected = slot;
+        assignment.clear();
     }
 
     /**

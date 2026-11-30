@@ -229,6 +229,46 @@ class GraphModelTest {
     }
 
     @Test
+    void aRerouteRefusesATypeItsLinksOutCantTake() {
+        graph.add(NodeTypes.REROUTE, 100, 0);
+        graph.add("math/add", 200, 0);
+        graph.add("math/gray", 0, 0);
+        assertEquals(Graph.LinkResult.LINKED, graph.link("reroute1", "out", "add1", "a"));
+        // A color into it would reach the scalar input with no conversion
+        assertEquals(Graph.LinkResult.REFUSED, graph.link("gray1", "color", "reroute1", "in"));
+        assertNull(graph.linkInto("reroute1", "in"));
+        assertEquals(1, graph.links().size());
+    }
+
+    @Test
+    void linksAreReadAsWrittenWithNoConversionsAdded() {
+        graph.add("math/constant", 0, 0);
+        graph.add(NodeTypes.REROUTE, 100, 0);
+        graph.add("out/output", 200, 0);
+        // As an older file may hold it: a scalar rerouted straight into a color
+        graph.putLink(new Graph.Link("constant1", "value", "reroute1", "in"));
+        graph.putLink(new Graph.Link("reroute1", "out", "output1", "color"));
+        final String text = GraphFile.write(graph);
+        final Graph read = new Graph(TestGraphTypes.nodes(), TestGraphTypes.pins());
+        GraphFile.read(text, read, (t, v, p) -> {});
+        assertEquals(3, read.nodes().size(), "No conversion node made");
+        assertEquals(text, GraphFile.write(read));
+    }
+
+    @Test
+    void textOverLinesSurvivesTheFile() {
+        graph.add("math/add", 0, 0);
+        final String note = "First line\nsecond: \"quoted\" \\ and\ttab";
+        graph.setComment("add1", note);
+        graph.addFrame(0, 0, 100, 100, "Two\nlines", 0xFF000000);
+        final String text = GraphFile.write(graph);
+        final Graph read = new Graph(TestGraphTypes.nodes(), TestGraphTypes.pins());
+        assertTrue(GraphFile.read(text, read, (t, v, p) -> {}).isEmpty());
+        assertEquals(note, read.node("add1").getComment());
+        assertEquals("Two\nlines", read.frame("frame1").getText());
+    }
+
+    @Test
     void namedReroutesCarryAValueWithoutAWire() {
         graph.add("math/constant", 0, 0);
         graph.add(NodeTypes.SEND, 100, 0);

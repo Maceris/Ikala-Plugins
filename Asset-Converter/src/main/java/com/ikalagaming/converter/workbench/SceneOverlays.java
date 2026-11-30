@@ -215,13 +215,21 @@ public class SceneOverlays {
     static void gridLines(Vector3d min, Vector3d max, List<DebugShape> out) {
         final double y = min.y;
         // A step past the bounds each way, on the grid
-        final double x0 = Math.floor(min.x) - 1;
-        final double x1 = Math.ceil(max.x) + 1;
-        final double z0 = Math.floor(min.z) - 1;
-        final double z1 = Math.ceil(max.z) + 1;
+        double x0 = Math.floor(min.x) - 1;
+        double x1 = Math.ceil(max.x) + 1;
+        double z0 = Math.floor(min.z) - 1;
+        double z1 = Math.ceil(max.z) + 1;
         final boolean fine =
                 (x1 - x0) / GRID_STEP <= MAX_GRID_LINES && (z1 - z0) / GRID_STEP <= MAX_GRID_LINES;
-        final double step = fine ? GRID_STEP : 1;
+        double step = fine ? GRID_STEP : 1;
+        // Wide scenes take lines every 2, 4, 8... meters, so there are never too many
+        while (!fine && ((x1 - x0) / step > MAX_GRID_LINES || (z1 - z0) / step > MAX_GRID_LINES)) {
+            step *= 2;
+            x0 = Math.floor(min.x / step) * step - step;
+            x1 = Math.ceil(max.x / step) * step + step;
+            z0 = Math.floor(min.z / step) * step - step;
+            z1 = Math.ceil(max.z / step) * step + step;
+        }
         final long xs = Math.round((x1 - x0) / step);
         final long zs = Math.round((z1 - z0) / step);
         for (long i = 0; i <= xs; ++i) {

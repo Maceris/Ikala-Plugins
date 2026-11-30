@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class ViewSlotsTest {
     @Test
     void viewsDrawnInTurnKeepTheirSlots() {
-        final ViewSlots slots = new ViewSlots(4);
+        final ViewSlots<Integer> slots = new ViewSlots<Integer>(4);
         final int world = slots.select(0);
         assertTrue(slots.taken(), "The first time, it has none");
         final int preview = slots.select(3);
@@ -28,7 +28,7 @@ class ViewSlotsTest {
 
     @Test
     void aFifthViewTakesTheSlotUsedLongestAgo() {
-        final ViewSlots slots = new ViewSlots(4);
+        final ViewSlots<Integer> slots = new ViewSlots<Integer>(4);
         final int first = slots.select(10);
         slots.select(11);
         slots.select(12);
