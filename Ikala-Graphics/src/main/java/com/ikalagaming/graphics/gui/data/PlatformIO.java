@@ -173,7 +173,7 @@ public class PlatformIO {
     public BiConsumer<Viewport, Object> platformSwapBuffers;
 
     /** (N) Optional, fetch the DPI scale for the viewport, where 1.0 = 96 DPI. */
-    public Function<Viewport, Float> platformGetWindowDpiScale;
+    public com.ikalagaming.graphics.gui.util.ToFloatFunction<Viewport> platformGetWindowDpiScale;
 
     /**
      * (F) Optional, called during begin() every time the viewport we are outputting into changes,

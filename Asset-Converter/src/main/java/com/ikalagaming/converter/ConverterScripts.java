@@ -84,6 +84,20 @@ public final class ConverterScripts {
     }
 
     /**
+     * Wait on the script's thread while frames go on, without a UI test run driving them, so a
+     * check can measure the app at rest.
+     *
+     * @param milliseconds How long to wait.
+     */
+    public static void sleep(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
      * Write a line to the log, for checks to report what they found.
      *
      * @param message The line, in plain ASCII.
@@ -124,6 +138,12 @@ public final class ConverterScripts {
     /** The render thread's allocated bytes at the last {@link #logAllocation}, -1 before any. */
     private static long lastAllocated = -1;
 
+    /** The render thread's ID, or -1 before {@link #logAllocation} first looks for it. */
+    private static long renderThreadID = -1;
+
+    /** Every thread's allocated bytes at the last {@link #logAllocation}. */
+    private static long lastEveryThread;
+
     /** The frame number at the last {@link #logAllocation}. */
     private static long lastFrame;
 
@@ -141,27 +161,35 @@ public final class ConverterScripts {
             log.info("Allocation {}: none", label);
             return;
         }
-        // The render thread is the one that started the app
-        long renderThread = -1;
-        for (Thread thread : Thread.getAllStackTraces().keySet()) {
-            if ("main".equals(thread.getName())) {
-                renderThread = thread.threadId();
+        // The render thread is the one that started the app. Found once: listing threads stops
+        // each of them for a stack trace, which the render thread pays for in allocations
+        long renderThread = renderThreadID;
+        if (renderThread < 0) {
+            for (Thread thread : Thread.getAllStackTraces().keySet()) {
+                if ("main".equals(thread.getName())) {
+                    renderThread = thread.threadId();
+                }
             }
+            renderThreadID = renderThread;
         }
         final long allocated = threads.getThreadAllocatedBytes(renderThread);
+        final long everyThread = threads.getTotalThreadAllocatedBytes();
         final long frame = renderer.getState().frameNumber;
         if (lastAllocated >= 0 && frame > lastFrame) {
+            final long bytes = allocated - lastAllocated;
             log.info(
-                    "Allocation {}: {} KiB per frame over {} frames",
+                    "Allocation {}: {} KiB per frame over {} frames ({} bytes in all; {} bytes on"
+                            + " every thread, this check's own included)",
                     label,
-                    String.format(
-                            "%.2f",
-                            (allocated - lastAllocated) / BYTES_PER_KIB / (frame - lastFrame)),
-                    frame - lastFrame);
+                    String.format("%.2f", bytes / BYTES_PER_KIB / (frame - lastFrame)),
+                    frame - lastFrame,
+                    bytes,
+                    everyThread - lastEveryThread);
         } else {
             log.info("Allocation {}: counting from frame {}", label, frame);
         }
         lastAllocated = allocated;
+        lastEveryThread = everyThread;
         lastFrame = frame;
     }
 

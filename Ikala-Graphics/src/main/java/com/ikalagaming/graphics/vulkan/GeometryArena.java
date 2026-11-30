@@ -435,6 +435,19 @@ public class GeometryArena {
         out.putFloat(base + MESH_MAX_OFFSET + 2 * Float.BYTES, aabbMax.z());
     }
 
+    /** Writes changed meshes into {@link #meshEntries}, kept rather than made each frame. */
+    private final MeshRegistry.EntryWriter meshWriter =
+            (slot, resident, generation, vertexOffset, firstIndex, indexCount, min, max) ->
+                    writeMeshEntry(
+                            meshEntries.next(slot),
+                            resident,
+                            generation,
+                            vertexOffset,
+                            firstIndex,
+                            indexCount,
+                            min,
+                            max);
+
     /**
      * Copy the mesh table entries that changed into the GPU's copy.
      *
@@ -445,25 +458,7 @@ public class GeometryArena {
             @NonNull VulkanState state, @NonNull VkCommandBuffer commandBuffer) {
         final DeviceTable.Entries entries = meshEntries;
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final int capacity =
-                    registry.takeChanged(
-                            (slot,
-                                    resident,
-                                    generation,
-                                    vertexOffset,
-                                    firstIndex,
-                                    indexCount,
-                                    min,
-                                    max) ->
-                                    writeMeshEntry(
-                                            entries.next(slot),
-                                            resident,
-                                            generation,
-                                            vertexOffset,
-                                            firstIndex,
-                                            indexCount,
-                                            min,
-                                            max));
+            final int capacity = registry.takeChanged(meshWriter);
             if (!meshTable.hasWork(capacity, entries)) {
                 return;
             }

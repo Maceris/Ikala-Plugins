@@ -13,6 +13,13 @@ import org.joml.Vector2f;
 /** Table headers, angled headers, and the table context menu. */
 @Slf4j
 class IkGuiImplTableHeaders {
+
+    /** Scratch for hovered, which nothing keeps. */
+    private static final IkBoolean HEADER_HOVERED = new IkBoolean();
+
+    /** Scratch for held, which nothing keeps. */
+    private static final IkBoolean HEADER_HELD = new IkBoolean();
+
     private static final String TABLE_SIZE_ONE = "Size column to fit###SizeOne";
     private static final String TABLE_SIZE_ALL_FIT = "Size all columns to fit###SizeAll";
     private static final String TABLE_SIZE_ALL_DEFAULT = "Size all columns to default###SizeAll";
@@ -218,8 +225,8 @@ class IkGuiImplTableHeaders {
         // Using allow overlap mode because we cover the whole cell, and we want the user to be
         // able to submit subsequent items
         final boolean highlight = table.highlightColumnHeader == columnIndex;
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        final IkBoolean hovered = HEADER_HOVERED.with(false);
+        final IkBoolean held = HEADER_HELD.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, held, ButtonFlags.ALLOW_OVERLAP);
         if (held.get() || hovered.get() || highlight) {

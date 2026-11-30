@@ -20,7 +20,6 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -178,6 +177,29 @@ public class UiManager {
 
     /** Adds an event to run after the frame, kept rather than made each frame. */
     private final java.util.function.Consumer<Runnable> eventAdder = this::addEvent;
+
+    /**
+     * The surfaces as an array, in the order added, or null after they change: walked twice a
+     * frame, where the map would make an iterator each time. Render thread.
+     */
+    private Entry[] surfaceArray;
+
+    /** No surfaces. */
+    private static final Entry[] NO_SURFACES = {};
+
+    /**
+     * The surfaces, copied after they last changed.
+     *
+     * @return The surfaces in the order added.
+     */
+    private Entry[] surfaceArray() {
+        Entry[] current = surfaceArray;
+        if (current == null) {
+            current = surfaces.values().toArray(NO_SURFACES);
+            surfaceArray = current;
+        }
+        return current;
+    }
 
     /** The area surfaces are drawn in, set each frame. Render thread. */
     private final RectFloat drawArea = new RectFloat();
@@ -410,6 +432,7 @@ public class UiManager {
             Entry entry = surfaces.get(surface.getId());
             if (entry != null && entry.surface() == surface) {
                 surfaces.remove(surface.getId());
+                surfaceArray = null;
             }
         }
     }
@@ -459,6 +482,7 @@ public class UiManager {
         }
         surface.setVisible(true);
         Entry previous = surfaces.put(surface.getId(), new Entry(owner, surface));
+        surfaceArray = null;
         if (previous != null && previous.surface() != surface) {
             surfaceGone(previous.surface());
             if (previous.owner().getOwner().equals(owner.getOwner())) {
@@ -508,6 +532,7 @@ public class UiManager {
         Entry entry = surfaces.get(id);
         if (entry != null && entry.owner() == owner) {
             surfaces.remove(id);
+            surfaceArray = null;
             surfaceGone(entry.surface());
         }
     }
@@ -636,7 +661,7 @@ public class UiManager {
         if (surfaces.isEmpty()) {
             return;
         }
-        for (Entry entry : surfaces.values()) {
+        for (Entry entry : surfaceArray()) {
             if (entry.surface().isVisible()) {
                 shown.add(entry.surface());
             }
@@ -739,7 +764,7 @@ public class UiManager {
             frame = new UiFrame(context, eventAdder, engine);
             lastFrame = frame;
         }
-        for (Entry entry : surfaces.values()) {
+        for (Entry entry : surfaceArray()) {
             final Surface surface = entry.surface();
             if (surface.isVisible()
                     && !GuardedDraw.run(
@@ -775,6 +800,10 @@ public class UiManager {
 
     /** Rebuild open specs whose files changed. Render thread only. */
     public void reloadChangedSpecs() {
+        // Checked first without making anything, as this runs every second and mostly finds none
+        if (!anySpecChanged()) {
+            return;
+        }
         for (SpecInstance spec : List.copyOf(specs)) {
             UiSpec current = spec.getSpec();
             if (current.files().isEmpty()) {
@@ -802,17 +831,61 @@ public class UiManager {
      * @param spec The spec.
      * @return Modification times by file, with -1 for a file that can't be read.
      */
-    private static Map<Path, Long> stamps(UiSpec spec) {
+    private Map<Path, Long> stamps(UiSpec spec) {
         Map<Path, Long> stamps = new HashMap<>();
         for (Path file : spec.files()) {
-            try {
-                stamps.put(file, Files.getLastModifiedTime(file).toMillis());
-            } catch (IOException e) {
-                stamps.put(file, -1L);
-            }
+            stamps.put(file, modified(file));
         }
         return stamps;
     }
+
+    /**
+     * Whether any open spec's files changed since they were last read, found without making any
+     * objects once each file has been seen.
+     *
+     * @return True if one did.
+     */
+    private boolean anySpecChanged() {
+        for (int i = 0; i < specs.size(); ++i) {
+            final SpecInstance spec = specs.get(i);
+            final List<Path> files = spec.getSpec().files();
+            final Map<Path, Long> known = specStamps.get(spec);
+            if (known == null) {
+                if (!files.isEmpty()) {
+                    return true;
+                }
+                continue;
+            }
+            for (int f = 0; f < files.size(); ++f) {
+                final Path file = files.get(f);
+                final Long stamp = known.get(file);
+                if (stamp == null || stamp != modified(file)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * When a file was last changed, through a kept {@link java.io.File}, which asks without making
+     * objects as {@link Files#getLastModifiedTime} would.
+     *
+     * @param file The file.
+     * @return The time in milliseconds, or -1 if it can't be read.
+     */
+    private long modified(Path file) {
+        java.io.File asFile = specFiles.get(file);
+        if (asFile == null) {
+            asFile = file.toFile();
+            specFiles.put(file, asFile);
+        }
+        final long time = asFile.lastModified();
+        return time == 0 ? -1 : time;
+    }
+
+    /** Spec files as {@link java.io.File}s, kept for asking when they changed. Render thread. */
+    private final Map<Path, java.io.File> specFiles = new HashMap<>();
 
     /**
      * Run the actions nodes fired while drawing, such as button clicks. Render thread only, outside

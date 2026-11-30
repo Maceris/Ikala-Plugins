@@ -605,7 +605,7 @@ public class Context {
     public final Vector2f mouseLastValidPosition;
 
     /** Persistent multi-select states, by ID. */
-    public final Map<Integer, MultiSelectState> multiSelectStorage;
+    public final com.ikalagaming.graphics.gui.util.IdMap<MultiSelectState> multiSelectStorage;
 
     /**
      * Temporary multi-select data for nested scopes. Entries are reused, so use {@link
@@ -777,7 +777,7 @@ public class Context {
     public final Deque<StyleMod> styleVariableStack;
 
     /** Tab bars that are not part of a dock node, by ID. */
-    public final Map<Integer, TabBar> tabBars;
+    public final com.ikalagaming.graphics.gui.util.IdMap<TabBar> tabBars;
 
     /** All tables, indexed by their table index. */
     public final List<Table> tables;
@@ -1177,7 +1177,7 @@ public class Context {
         menuIDsSubmittedThisFrame = new IntArrayList();
         mouseCursor = MouseCursor.ARROW;
         mouseLastValidPosition = new Vector2f(0, 0);
-        multiSelectStorage = new HashMap<>();
+        multiSelectStorage = new com.ikalagaming.graphics.gui.util.IdMap<>();
         multiSelectTempData = new ArrayList<>();
         multiSelectTempDataStackSize = 0;
         navActivateDownID = 0;
@@ -1257,7 +1257,7 @@ public class Context {
         stackSizesInNewFrame = new ErrorRecoveryState();
         style = new Style();
         styleVariableStack = new ArrayDeque<>();
-        tabBars = new HashMap<>();
+        tabBars = new com.ikalagaming.graphics.gui.util.IdMap<>();
         tables = new ArrayList<>();
         tablesByID = new com.ikalagaming.graphics.gui.util.IdMap<>();
         settingsTables = new ArrayList<>();

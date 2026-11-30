@@ -1193,6 +1193,7 @@ public class LodRenderer {
                 throw new IllegalStateException("Out of level of detail instance slots");
             }
             final long id = nextId++;
+            instanceSnapshot = null;
             instances.put(
                     id,
                     new Instance(
@@ -1295,6 +1296,7 @@ public class LodRenderer {
                 return false;
             }
             instances.remove(id);
+            instanceSnapshot = null;
             removedInstances.add(instance);
             return true;
         } finally {
@@ -1319,32 +1321,52 @@ public class LodRenderer {
     }
 
     /**
-     * The instances, copied into a list kept for the caller.
+     * The instances, copied after they last changed. Not to be changed.
      *
-     * @param into The list to copy them into, emptied first.
-     * @return The list.
+     * @return The instances.
      */
-    private List<Instance> snapshotInstances(List<Instance> into) {
-        into.clear();
+    private List<Instance> snapshotInstances() {
         lock.lock();
         try {
-            for (Instance instance : instances.values()) {
-                into.add(instance);
+            // Copied again only after the instances change, as this is asked every frame
+            List<Instance> snapshot = instanceSnapshot;
+            if (snapshot == null) {
+                snapshot = List.copyOf(instances.values());
+                instanceSnapshot = snapshot;
             }
+            return snapshot;
         } finally {
             lock.unlock();
         }
-        return into;
     }
+
+    /** The instances as last copied, or null after they change. Guarded by the lock. */
+    private List<Instance> instanceSnapshot;
+
+    /**
+     * A buffer over a frame's mapped world table, the one made last time while the mapping and size
+     * are the same, as this is asked every frame.
+     *
+     * @param frame The frame in flight.
+     * @param address The mapped table.
+     * @param bytes Its size in bytes.
+     * @return The buffer.
+     */
+    private ByteBuffer worldTable(int frame, long address, int bytes) {
+        final ByteBuffer kept = worldTables[frame];
+        if (kept != null && MemoryUtil.memAddress(kept) == address && kept.capacity() == bytes) {
+            return kept;
+        }
+        final ByteBuffer made = MemoryUtil.memByteBuffer(address, bytes);
+        worldTables[frame] = made;
+        return made;
+    }
+
+    /** Each frame's world table buffer, kept. Render thread. */
+    private final ByteBuffer[] worldTables = new ByteBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
 
     /** No instances, for views other than the world. */
     private static final List<Instance> NO_INSTANCES = List.of();
-
-    /** The instances as updating them copies them, kept to be reused. Render thread. */
-    private final List<Instance> updateSnapshot = new ArrayList<>();
-
-    /** The instances as drawing copies them, kept to be reused. Render thread. */
-    private final List<Instance> drawSnapshot = new ArrayList<>();
 
     /**
      * Give new instances their pairs and take removed ones' out. Render thread, at the start of a
@@ -1372,7 +1394,7 @@ public class LodRenderer {
                 lock.unlock();
             }
         }
-        final List<Instance> snapshot = snapshotInstances(updateSnapshot);
+        final List<Instance> snapshot = snapshotInstances();
         for (int instanceIndex = 0; instanceIndex < snapshot.size(); ++instanceIndex) {
             final Instance instance = snapshot.get(instanceIndex);
             if (instance.firstPair < 0) {
@@ -3600,7 +3622,7 @@ public class LodRenderer {
                 Math.abs(observer.getProjectionMatrix().m11()) * heightPixels / 2;
         final Vector3dc eye = observer.getPosition();
         final List<World> all = snapshotWorlds();
-        final List<Instance> placed = viewID == 0 ? snapshotInstances(drawSnapshot) : NO_INSTANCES;
+        final List<Instance> placed = viewID == 0 ? snapshotInstances() : NO_INSTANCES;
         int slots = 0;
         int drawn = 0;
         for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
@@ -3629,7 +3651,8 @@ public class LodRenderer {
                 (long) Math.max(1, slots) * LodCullMath.WORLD_ENTRY_SIZE, state);
         frameData.lodDrawCommands.ensureCapacity(commands * COMMAND_SIZE, state);
         final ByteBuffer table =
-                MemoryUtil.memByteBuffer(
+                worldTable(
+                        state.frameIndex,
                         frameData.lodWorlds.allocationInfo.pMappedData(),
                         Math.max(1, slots) * LodCullMath.WORLD_ENTRY_SIZE);
         MemoryUtil.memSet(MemoryUtil.memAddress(table), 0, table.capacity());
@@ -3910,6 +3933,7 @@ public class LodRenderer {
             worlds.clear();
             worldSnapshot = null;
             instances.clear();
+            instanceSnapshot = null;
         } finally {
             lock.unlock();
         }

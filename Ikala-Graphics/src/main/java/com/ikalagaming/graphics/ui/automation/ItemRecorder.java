@@ -128,10 +128,16 @@ final class ItemRecorder implements TestEngineHooks {
         return hooked != null && hooked == IkGui.getContext();
     }
 
+    /** Items older than this frame are pruned. */
+    private int pruneBefore;
+
+    /** Whether an item is older than {@link #pruneBefore}, kept rather than made each frame. */
+    private final java.util.function.Predicate<Item> tooOld = item -> item.frame < pruneBefore;
+
     /** Forget items not submitted lately. Called once a frame. */
     void prune() {
-        int oldest = IkGui.getContext().frameCount - KEEP_FRAMES;
-        items.removeIf(item -> item.frame < oldest, item -> item.id);
+        pruneBefore = IkGui.getContext().frameCount - KEEP_FRAMES;
+        items.removeIf(tooOld, item -> item.id);
     }
 
     /**

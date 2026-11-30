@@ -93,7 +93,13 @@ class IkGuiImplTabs {
         }
 
         final int id = window.getID(stringID);
-        final TabBar tabBar = context.tabBars.computeIfAbsent(id, key -> new TabBar());
+        // By int ID, with no boxing
+        TabBar found = context.tabBars.get(id);
+        if (found == null) {
+            found = new TabBar();
+            context.tabBars.put(id, found);
+        }
+        final TabBar tabBar = found;
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat barBB =

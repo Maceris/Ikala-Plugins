@@ -157,6 +157,9 @@ public class InstanceRegistry {
      */
     public record Capacities(int slots, int modelMeshes, int overrides, boolean modelsReported) {}
 
+    /** The capacities last handed out. Guarded by the lock. */
+    private Capacities lastCapacities;
+
     /**
      * The instances of one model, and where its meshes are in the model mesh list.
      *
@@ -665,8 +668,23 @@ public class InstanceRegistry {
                 byModel.forEach((model, state) -> changes.model(model, state.slots().size()));
                 countsChanged = false;
             }
-            return new Capacities(
-                    handles.length, modelMeshes.getCapacity(), overrides.getCapacity(), report);
+            // The last again while they are the same, as a still scene asks every frame
+            final Capacities last = lastCapacities;
+            if (last != null
+                    && last.slots() == handles.length
+                    && last.modelMeshes() == modelMeshes.getCapacity()
+                    && last.overrides() == overrides.getCapacity()
+                    && last.modelsReported() == report) {
+                return last;
+            }
+            final Capacities made =
+                    new Capacities(
+                            handles.length,
+                            modelMeshes.getCapacity(),
+                            overrides.getCapacity(),
+                            report);
+            lastCapacities = made;
+            return made;
         } finally {
             lock.unlock();
         }

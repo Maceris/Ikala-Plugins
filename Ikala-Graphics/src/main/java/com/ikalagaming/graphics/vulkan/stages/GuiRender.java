@@ -511,13 +511,13 @@ public class GuiRender {
         }
 
         final int fallback = fontAtlas.slot();
-        ByteBuffer textureIndices =
-                MemoryUtil.memByteBuffer(
-                        frameData.guiTextureIndices.allocationInfo.pMappedData(),
-                        textureCount * Integer.BYTES);
-        textureIndices.putInt(0, fallback);
+        // By address, as a buffer over the mapping would be made every frame
+        final long textureIndices = frameData.guiTextureIndices.allocationInfo.pMappedData();
+        MemoryUtil.memPutInt(textureIndices, fallback);
         for (int i = 0; i < textures.size(); ++i) {
-            textureIndices.putInt(i * Integer.BYTES, getBindlessIndex(state, textures.get(i)));
+            MemoryUtil.memPutInt(
+                    textureIndices + (long) i * Integer.BYTES,
+                    getBindlessIndex(state, textures.get(i)));
         }
     }
 

@@ -1194,7 +1194,7 @@ public class SectionManager {
         // Before swapping, so a section put back where one was removed keeps its new brick
         lock.lock();
         try {
-            if (state.volumeBricks != null) {
+            if (state.volumeBricks != null && !volumeRemovals.isEmpty()) {
                 for (LodStore.SectionPos position : volumeRemovals) {
                     state.volumeBricks.remove(position);
                 }

@@ -308,13 +308,36 @@ public class Scene {
         if (last != null && last.matches(camera, projection)) {
             return last;
         }
+        // Temporal anti-aliasing cycles the projection through a few jitters, so a still camera
+        // comes back to an earlier observer
+        final Observer[] recent = recentObservers;
+        for (int i = 0; i < recent.length; ++i) {
+            final Observer earlier = recent[i];
+            if (earlier != null && earlier.matches(camera, projection)) {
+                lastObserver = earlier;
+                return earlier;
+            }
+        }
         final Observer made = new Observer(camera, projection, last);
+        recent[nextRecentObserver] = made;
+        nextRecentObserver = (nextRecentObserver + 1) % recent.length;
         lastObserver = made;
         return made;
     }
 
     /** The last observer made by {@link #getObserver()}, for when the camera hasn't changed. */
     private volatile Observer lastObserver;
+
+    /**
+     * Observers made lately, reused when the camera is back where one was: twice the jitter cycle,
+     * so a still camera with temporal anti-aliasing makes none. Only a cache, so threads racing on
+     * it at worst make an observer again.
+     */
+    private final Observer[] recentObservers =
+            new Observer[2 * com.ikalagaming.graphics.graph.TaaMath.JITTER_SAMPLES];
+
+    /** Where the next observer made goes in {@link #recentObservers}. */
+    private int nextRecentObserver;
 
     /**
      * Stop the observer following the camera, keeping its current point of view until {@link

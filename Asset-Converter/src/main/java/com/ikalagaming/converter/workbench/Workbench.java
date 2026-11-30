@@ -1045,7 +1045,9 @@ public class Workbench {
             }
         }
         final List<Path> unsaved = unsaved();
-        if (unsavedShown.size() != unsaved.size() || !unsavedShown.containsAll(unsaved)) {
+        // Nothing to compare while nothing is unsaved, the usual case, so no iterator is made
+        if (unsavedShown.size() != unsaved.size()
+                || (!unsaved.isEmpty() && !unsavedShown.containsAll(unsaved))) {
             unsavedShown = java.util.Set.copyOf(unsaved);
         }
         final int count = unsaved.size() + (newGraphUnsaved() ? 1 : 0);
@@ -1215,16 +1217,14 @@ public class Workbench {
         // Made again only when what it says changes
         final int files = snapshot.entries().size();
         final boolean scanning = assets.isScanning();
-        if (files != indexedFiles || roots.size() != indexedRoots || scanning != indexedScanning) {
+        // Both wordings made when the counts change, as each scan turns reading on and off
+        if (files != indexedFiles || roots.size() != indexedRoots) {
             indexedFiles = files;
             indexedRoots = roots.size();
-            indexedScanning = scanning;
-            indexedText =
-                    String.format(
-                            "%d files in %d roots indexed%s",
-                            files, roots.size(), scanning ? "; reading..." : "");
+            indexedText = files + " files in " + roots.size() + " roots indexed";
+            indexedReadingText = indexedText + "; reading...";
         }
-        IkGui.textDisabled(indexedText);
+        IkGui.textDisabled(scanning ? indexedReadingText : indexedText);
     }
 
     /** The file list's folder as last drawn, to tell when {@link #shownNormalized} changes. */
@@ -1239,8 +1239,8 @@ public class Workbench {
     /** How many roots {@link #indexedText} counts. */
     private int indexedRoots;
 
-    /** Whether {@link #indexedText} says the index is being read. */
-    private boolean indexedScanning;
+    /** {@link #indexedText} while the index is being read. */
+    private String indexedReadingText = "";
 
     /** What the roots line says about the index. */
     private String indexedText = "";

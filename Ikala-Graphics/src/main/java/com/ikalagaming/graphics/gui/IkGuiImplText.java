@@ -26,6 +26,13 @@ import java.util.Objects;
 
 @Slf4j
 class IkGuiImplText {
+
+    /** Scratch for hovered, which nothing keeps. */
+    private static final IkBoolean TEXT_LINK_HOVERED = new IkBoolean();
+
+    /** Scratch for held, which nothing keeps. */
+    private static final IkBoolean TEXT_LINK_HELD = new IkBoolean();
+
     /** Scratch for a text item's size, as text is submitted many times a frame. */
     private static final Vector2f TEXT_SIZE = new Vector2f();
 
@@ -324,8 +331,8 @@ class IkGuiImplText {
             return false;
         }
 
-        final IkBoolean hovered = new IkBoolean(false);
-        final IkBoolean held = new IkBoolean(false);
+        final IkBoolean hovered = TEXT_LINK_HOVERED.with(false);
+        final IkBoolean held = TEXT_LINK_HELD.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, held, ButtonFlags.NONE);
         IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.NONE, -1.0f);

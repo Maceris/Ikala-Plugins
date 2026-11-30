@@ -423,13 +423,43 @@ public class VirtualGrid extends Node<VirtualGrid> {
      * @param lastRow The last row shown, or -1 if none were.
      */
     private void dropFarCells(int firstRow, int lastRow) {
-        List<Integer> far = new ArrayList<>();
+        // Nothing can have become far while the rows shown and the cells made stay the same
+        if (firstRow == droppedFirstRow
+                && lastRow == droppedLastRow
+                && resolvedColumns == droppedColumns
+                && made.size() == droppedMadeCount) {
+            return;
+        }
+        final List<Integer> far = farScratch;
+        far.clear();
         for (int index : made.keySet()) {
             int row = index / resolvedColumns;
             if (row < firstRow - KEPT_ROWS || row > lastRow + KEPT_ROWS) {
                 far.add(index);
             }
         }
-        far.forEach(this::release);
+        for (int i = 0; i < far.size(); ++i) {
+            release(far.get(i));
+        }
+        far.clear();
+        droppedFirstRow = firstRow;
+        droppedLastRow = lastRow;
+        droppedMadeCount = made.size();
+        droppedColumns = resolvedColumns;
     }
+
+    /** The cells found far by {@link #dropFarCells}, reused. */
+    private final List<Integer> farScratch = new ArrayList<>();
+
+    /** The first row shown when cells were last dropped. */
+    private int droppedFirstRow = Integer.MIN_VALUE;
+
+    /** The last row shown when cells were last dropped. */
+    private int droppedLastRow = Integer.MIN_VALUE;
+
+    /** How many columns there were when cells were last dropped. */
+    private int droppedColumns;
+
+    /** How many cells were made after cells were last dropped. */
+    private int droppedMadeCount = -1;
 }

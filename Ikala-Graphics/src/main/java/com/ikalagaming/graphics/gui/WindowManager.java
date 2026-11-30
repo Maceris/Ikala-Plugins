@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.gui;
 
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.gui.component.Component;
+import com.ikalagaming.graphics.gui.component.Drawable;
 import com.ikalagaming.graphics.gui.component.GuiWindow;
 import com.ikalagaming.graphics.gui.component.MainToolbar;
 import com.ikalagaming.graphics.gui.windows.IkGuiDemo;
@@ -213,7 +214,7 @@ public class WindowManager {
                         currentToolbar.owner().getOwner(),
                         "Toolbar",
                         currentToolbar.value().getClass().getName(),
-                        () -> currentToolbar.value().draw(width, height))) {
+                        windowDraw.of(currentToolbar.value(), width, height))) {
             toolbar.compareAndSet(currentToolbar, null);
         }
 
@@ -329,13 +330,18 @@ public class WindowManager {
         return current;
     }
 
-    /** Draws a window, kept rather than made for each window each frame. Render thread. */
+    /**
+     * Draws a window or the toolbar, kept rather than made for each one each frame. Render thread.
+     */
     private final WindowDraw windowDraw = new WindowDraw();
 
-    /** Draws one window, set up just before it runs and cleared after, so it keeps nothing. */
+    /**
+     * Draws one window or toolbar, set up just before it runs and cleared after, so it keeps
+     * nothing.
+     */
     private static final class WindowDraw implements Runnable {
-        /** The window to draw. */
-        private GuiWindow window;
+        /** The window or toolbar to draw. */
+        private Drawable window;
 
         /** The display width. */
         private int width;
@@ -344,14 +350,14 @@ public class WindowManager {
         private int height;
 
         /**
-         * Set up to draw a window.
+         * Set up to draw a window or toolbar.
          *
-         * @param window The window.
+         * @param window The window or toolbar.
          * @param width The display width.
          * @param height The display height.
          * @return This.
          */
-        WindowDraw of(GuiWindow window, int width, int height) {
+        WindowDraw of(Drawable window, int width, int height) {
             this.window = window;
             this.width = width;
             this.height = height;
@@ -360,7 +366,7 @@ public class WindowManager {
 
         @Override
         public void run() {
-            final GuiWindow drawn = window;
+            final Drawable drawn = window;
             window = null;
             drawn.draw(width, height);
         }

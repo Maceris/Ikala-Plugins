@@ -709,6 +709,16 @@ public class IkGuiInternal {
     }
 
     /**
+     * Whether a debug tool wants to hear about an ID, so callers can skip making its data.
+     *
+     * @param id The ID.
+     * @return True if {@link #debugHookIDInfo(int, Object)} would pass it on.
+     */
+    public static boolean isDebugHookIDInfo(int id) {
+        return context != null && context.debugHookIDInfoID == id && id != 0;
+    }
+
+    /**
      * Hook called by the ID functions, which reports to the ID stack tool when it is looking for
      * the produced ID. This is cheap when the tool is not in use.
      *

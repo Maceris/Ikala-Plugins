@@ -22,6 +22,13 @@ import org.joml.Vector2f;
 
 @Slf4j
 class IkGuiImplTrees {
+
+    /** Scratch for multiSelectButtonFlags, which nothing keeps. */
+    private static final IkInt TREE_MULTI_SELECT_FLAGS = new IkInt();
+
+    /** Scratch for pressedState, which nothing keeps. */
+    private static final IkBoolean TREE_PRESSED_STATE = new IkBoolean();
+
     /** Scratch for a tree node's selected state, as tree nodes are drawn every frame. */
     private static final IkBoolean TREE_SELECTED = new IkBoolean();
 
@@ -699,7 +706,7 @@ class IkGuiImplTrees {
         // Multi-selection support (header)
         if (isMultiSelect) {
             // Handle multi-select and alter the button flags for it
-            final IkInt multiSelectButtonFlags = new IkInt(buttonFlags);
+            final IkInt multiSelectButtonFlags = TREE_MULTI_SELECT_FLAGS.with(buttonFlags);
             IkGuiImplMultiSelect.multiSelectItemHeader(id, selectedState, multiSelectButtonFlags);
             buttonFlags = multiSelectButtonFlags.get();
             selected = selectedState.get();
@@ -758,7 +765,7 @@ class IkGuiImplTrees {
 
         // Multi-selection support (footer)
         if (isMultiSelect) {
-            final IkBoolean pressedState = new IkBoolean(pressed && !toggled);
+            final IkBoolean pressedState = TREE_PRESSED_STATE.with(pressed && !toggled);
             IkGuiImplMultiSelect.multiSelectItemFooter(
                     id, selectedState, pressedState, MultiSelectFlags.NONE);
             selected = selectedState.get();

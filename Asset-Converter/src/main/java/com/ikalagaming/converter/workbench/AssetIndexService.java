@@ -46,7 +46,7 @@ public final class AssetIndexService implements AutoCloseable {
     /** The saved state entry holding the roots. */
     private static final String SAVED = "Asset roots";
 
-    /** How often the roots are scanned even without a change seen, in seconds. */
+    /** How often the roots are scanned when their folders can't be watched, in seconds. */
     private static final long POLL_SECONDS = 10;
 
     /** How long changes are gathered before a scan, in milliseconds. */
@@ -58,7 +58,7 @@ public final class AssetIndexService implements AutoCloseable {
     /** The roots, in the order content folders are read. */
     private final List<Path> roots = new CopyOnWriteArrayList<>();
 
-    /** Runs scans, one at a time, and the poll. */
+    /** Runs scans, one at a time, and the poll when folders can't be watched. */
     private final ScheduledExecutorService scanner =
             Executors.newSingleThreadScheduledExecutor(
                     runnable -> {
@@ -138,7 +138,13 @@ public final class AssetIndexService implements AutoCloseable {
             log.info("Not watching asset folders, polling them: {}", e.getMessage());
             watcher = null;
         }
-        scanner.scheduleWithFixedDelay(this::scanNow, 0, POLL_SECONDS, TimeUnit.SECONDS);
+        if (watcher != null) {
+            // Every change the watcher sees, an overflow included, scans again, so nothing is
+            // polled: walking the folders on a timer made garbage while nothing changed
+            scanner.execute(this::scanNow);
+        } else {
+            scanner.scheduleWithFixedDelay(this::scanNow, 0, POLL_SECONDS, TimeUnit.SECONDS);
+        }
     }
 
     /**

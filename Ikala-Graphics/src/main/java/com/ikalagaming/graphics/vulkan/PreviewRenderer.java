@@ -164,6 +164,7 @@ public class PreviewRenderer {
                     views.remove(i);
                     usedViews.clear(view.getViewID());
                     free(state, view, targets.remove(view));
+                    targetArray = null;
                     if (state.particleView == view.getViewID()) {
                         // The particles go back to the world, without the preview's
                         state.particleView = 0;
@@ -174,7 +175,10 @@ public class PreviewRenderer {
                     }
                 }
             }
-            open.addAll(views);
+            // One at a time, as addAll makes an array
+            for (int i = 0; i < views.size(); ++i) {
+                open.add(views.get(i));
+            }
         } finally {
             lock.unlock();
         }
@@ -296,10 +300,19 @@ public class PreviewRenderer {
      * @param index The frame index.
      */
     public void collect(int index) {
-        for (Target target : targets.values()) {
+        // From an array copied after the targets change, so no iterator is made each frame
+        Target[] all = targetArray;
+        if (all == null) {
+            all = targets.values().toArray(new Target[0]);
+            targetArray = all;
+        }
+        for (Target target : all) {
             target.capture.collect(index);
         }
     }
+
+    /** The targets as an array, or null after they change. Render thread. */
+    private Target[] targetArray;
 
     /**
      * Free every preview's image, when the renderer shuts down. Render thread, with the device
@@ -313,6 +326,7 @@ public class PreviewRenderer {
             entry.getKey().setTexture(null);
         }
         targets.clear();
+        targetArray = null;
     }
 
     /**
@@ -366,6 +380,7 @@ public class PreviewRenderer {
         state.bindlessTextures.update(state, target.image);
         state.textureRegistry.markResident(target.handle);
         targets.put(view, target);
+        targetArray = null;
         return target;
     }
 

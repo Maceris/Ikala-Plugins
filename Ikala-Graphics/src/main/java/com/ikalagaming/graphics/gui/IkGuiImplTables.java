@@ -33,6 +33,13 @@ import java.util.Arrays;
  */
 @Slf4j
 class IkGuiImplTables {
+
+    /** Scratch for hovered, which nothing keeps. */
+    private static final IkBoolean TABLE_RESIZE_HOVERED = new IkBoolean();
+
+    /** Scratch for held, which nothing keeps. */
+    private static final IkBoolean TABLE_RESIZE_HELD = new IkBoolean();
+
     /** The draw channel for row/cell backgrounds and borders. */
     static final int TABLE_DRAW_CHANNEL_BG0 = 0;
 
@@ -1561,8 +1568,8 @@ class IkGuiImplTables {
                             borderY2Hit);
             IkGuiInternal.itemAdd(hitRect, columnID, null, ItemFlags.NO_NAV);
 
-            final IkBoolean hovered = new IkBoolean();
-            final IkBoolean held = new IkBoolean();
+            final IkBoolean hovered = TABLE_RESIZE_HOVERED.with(false);
+            final IkBoolean held = TABLE_RESIZE_HELD.with(false);
             final boolean pressed =
                     IkGuiInternal.buttonBehavior(
                             hitRect,

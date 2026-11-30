@@ -2554,7 +2554,7 @@ class IkGuiImplDocking {
                 || context.activeID == titleBarID) {
             // Allow overlap mode is required for appending into the dock node tab bar, otherwise
             // dragging the window will steal the hovered ID and amended tabs cannot get them
-            final IkBoolean held = new IkBoolean();
+            final IkBoolean held = TITLE_BAR_HELD.with(false);
             IkGuiInternal.keepAliveID(titleBarID);
             IkGuiInternal.buttonBehavior(
                     titleBarRect, titleBarID, null, held, ButtonFlags.ALLOW_OVERLAP);
@@ -3981,6 +3981,9 @@ class IkGuiImplDocking {
 
     /** Scratch for whether a docked window's tab is open, as tab bars update every frame. */
     private static final IkBoolean TAB_OPEN = new IkBoolean();
+
+    /** Scratch for whether a dock node's title bar is held, which nothing keeps. */
+    private static final IkBoolean TITLE_BAR_HELD = new IkBoolean();
 
     /**
      * A dock space's window title, as last made for its ID.

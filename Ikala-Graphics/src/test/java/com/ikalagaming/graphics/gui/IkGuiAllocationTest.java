@@ -23,8 +23,7 @@ import java.lang.management.ManagementFactory;
 /**
  * How much IkGui allocates per frame for each widget family, once warmed up, held to a budget so
  * allocations don't creep back. Each family draws a steady scene with fixed labels, so only IkGui
- * allocates, with the mouse resting over it so hover paths run. The budgets come down as families
- * reach zero.
+ * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing.
  */
 class IkGuiAllocationTest {
     /** Frames drawn before measuring, so pools and caches reach their size. */
@@ -41,9 +40,8 @@ class IkGuiAllocationTest {
             (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
 
     /**
-     * The widget families, with their budgets in bytes per frame: what each allocates now, so a
-     * change that allocates more fails. Lower a budget when a family allocates less; zero is the
-     * aim for every family.
+     * The widget families, with their budgets in bytes per frame: zero for every one, so a change
+     * that makes a family allocate fails.
      */
     enum Family {
         EMPTY_WINDOW(0),
@@ -51,17 +49,17 @@ class IkGuiAllocationTest {
         CHECKBOXES_AND_RADIOS(0),
         SELECTABLES(0),
         TREES(0),
-        TABLES(14),
+        TABLES(0),
         FROZEN_TABLE(0),
-        MULTI_SELECT(16),
+        MULTI_SELECT(0),
         SLIDERS_AND_DRAGS(0),
         INPUT_TEXT(0),
-        COLOR_EDIT(32),
-        COLOR_PICKER(48),
+        COLOR_EDIT(0),
+        COLOR_PICKER(0),
         COMBO_AND_LIST(0),
         MENU_BAR(0),
         POPUP_AND_TOOLTIP(0),
-        TAB_BAR(16),
+        TAB_BAR(0),
         CHILD_SCROLLING(0),
         DOCKING(0),
         PLOTS_AND_PROGRESS(0);

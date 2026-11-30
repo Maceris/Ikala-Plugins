@@ -470,6 +470,7 @@ public class VulkanInstance {
             presentation.destroy(state);
         }
         state.presentations.clear();
+        presentationsChanged();
 
         for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
             vkDestroyFence(state.device.logical, state.fences[i], null);
@@ -1099,6 +1100,7 @@ public class VulkanInstance {
             return;
         }
         state.presentations.put(window, new Presentation(state, window));
+        presentationsChanged();
         log.trace("Created presentation for {}", window.getTitle());
     }
 
@@ -1113,6 +1115,7 @@ public class VulkanInstance {
         if (presentation == null) {
             return;
         }
+        presentationsChanged();
         checkError(vkDeviceWaitIdle(state.device.logical));
         presentation.destroy(state);
         log.trace("Destroyed presentation for {}", window.getTitle());
@@ -2021,7 +2024,8 @@ public class VulkanInstance {
      */
     public void render(
             @NonNull Scene scene, @NonNull Window sceneWindow, @NonNull Map<Window, DrawData> gui) {
-        for (Presentation presentation : state.presentations.values()) {
+        final Presentation[] presentations = presentationArray;
+        for (Presentation presentation : presentations) {
             if (presentation.shouldRegenerateSwapchain()) {
                 regenerateSwapchain(presentation, presentation.getWindow() == sceneWindow);
             }
@@ -2062,7 +2066,7 @@ public class VulkanInstance {
         // Kept, as frames are drawn many times a second
         final List<Presentation> acquired = acquiredScratch;
         acquired.clear();
-        for (Presentation presentation : state.presentations.values()) {
+        for (Presentation presentation : presentations) {
             if (!presentation.updateSwapchain && presentation.acquire(state)) {
                 acquired.add(presentation);
             }
@@ -2086,11 +2090,13 @@ public class VulkanInstance {
         checkError(vkResetCommandBuffer(commandBuffer, 0));
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkCommandBufferBeginInfo commandBufferBeginInfo =
-                    VkCommandBufferBeginInfo.calloc(stack)
-                            .sType$Default()
-                            .flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
-            checkError(vkBeginCommandBuffer(commandBuffer, commandBufferBeginInfo));
+            // By address, as a wrapper for the struct would be made every frame
+            final long beginInfo =
+                    stack.ncalloc(
+                            VkCommandBufferBeginInfo.ALIGNOF, 1, VkCommandBufferBeginInfo.SIZEOF);
+            VkCommandBufferBeginInfo.nsType(beginInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+            VkCommandBufferBeginInfo.nflags(beginInfo, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+            checkError(nvkBeginCommandBuffer(commandBuffer, beginInfo));
         }
         // Resources freed from here until the next frame starts may be used by this frame
         state.recordingFrame = true;
@@ -2104,7 +2110,7 @@ public class VulkanInstance {
             final Window window = sceneTarget.getWindow();
             recordScene(
                     scene,
-                    new SceneTarget(window.getWidth(), window.getHeight(), sceneTarget),
+                    sceneTargetFor(window.getWidth(), window.getHeight(), sceneTarget),
                     commandBuffer,
                     pipeline,
                     false);
@@ -2112,7 +2118,12 @@ public class VulkanInstance {
         final boolean sceneCopied =
                 drawScene && PipelineManagerVulkan.drawsFinalImage(renderConfig);
         final GuiRender guiRender = pipelineManager.getGuiRender();
-        guiRender.prepare(commandBuffer, state, gui.values());
+        // Copied into a kept list through forEach, which walks the map without an iterator
+        final List<DrawData> guiList = guiScratch;
+        guiList.clear();
+        gui.forEach(guiAdder);
+        guiRender.prepare(commandBuffer, state, guiList);
+        guiList.clear();
         for (int presentationIndex = 0; presentationIndex < acquired.size(); ++presentationIndex) {
             final Presentation presentation = acquired.get(presentationIndex);
             // Readies every image to present, even in windows with nothing drawn yet; the main
@@ -2345,6 +2356,46 @@ public class VulkanInstance {
                 pipelineManager.getPipeline(view.getRenderConfig()),
                 true);
         previews.copy(commandBuffer, state, pipelineManager, view, width, height);
+    }
+
+    /**
+     * The scene target for a window, the last one again while it is the same.
+     *
+     * @param width The width.
+     * @param height The height.
+     * @param presentation The window's presentation.
+     * @return The target.
+     */
+    private SceneTarget sceneTargetFor(int width, int height, Presentation presentation) {
+        final SceneTarget last = lastSceneTarget;
+        if (last != null
+                && last.width() == width
+                && last.height() == height
+                && last.presentation() == presentation) {
+            return last;
+        }
+        final SceneTarget made = new SceneTarget(width, height, presentation);
+        lastSceneTarget = made;
+        return made;
+    }
+
+    /** The frame's GUI draw data, as a list. Render thread. */
+    private final List<DrawData> guiScratch = new ArrayList<>();
+
+    /** Adds a window's draw data to {@link #guiScratch}. */
+    private final java.util.function.BiConsumer<Window, DrawData> guiAdder =
+            (window, data) -> guiScratch.add(data);
+
+    /** The last scene target drawn to, reused while it is the same. Render thread. */
+    private SceneTarget lastSceneTarget;
+
+    /** The presentations as an array, copied after they change. Render thread. */
+    private Presentation[] presentationArray = new Presentation[0];
+
+    /** Copy the presentations again, after one was added or removed. */
+    private void presentationsChanged() {
+        presentationArray = state.presentations.values().toArray(new Presentation[0]);
+        lastSceneTarget = null;
     }
 
     /**

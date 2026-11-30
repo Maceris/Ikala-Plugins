@@ -535,8 +535,12 @@ class IkGuiImplMultiSelect {
         }
 
         // Bind storage
-        final MultiSelectState storage =
-                context.multiSelectStorage.computeIfAbsent(id, k -> new MultiSelectState());
+        // By int ID, with no boxing
+        MultiSelectState storage = context.multiSelectStorage.get(id);
+        if (storage == null) {
+            storage = new MultiSelectState();
+            context.multiSelectStorage.put(id, storage);
+        }
         storage.id = id;
         storage.lastFrameActive = context.frameCount;
         storage.lastSelectionSize = selectionSize;

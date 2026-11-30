@@ -107,6 +107,9 @@ final class GlfwGuiBackend {
     /** Reused for reading window positions and sizes. */
     private final int[] intY = new int[1];
 
+    /** What the window position, size and scale callbacks return, which IkGui copies at once. */
+    private final Vector2f windowVector = new Vector2f();
+
     /** Reused for reading cursor positions. */
     private final double[] doubleX = new double[1];
 
@@ -251,6 +254,21 @@ final class GlfwGuiBackend {
     }
 
     /**
+     * Whether any mouse button is down, as IkGui last saw.
+     *
+     * @param io The IO.
+     * @return True if one is.
+     */
+    private static boolean anyMouseDown(@NonNull IkIO io) {
+        for (int i = 0; i < io.mouseDown.length; ++i) {
+            if (io.mouseDown[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Move the OS cursor where IkGui asked, and keep the mouse position up to date while the cursor
      * is outside every window, like while dragging a window out of another. Also tell IkGui which
      * viewport the mouse is over.
@@ -276,8 +294,10 @@ final class GlfwGuiBackend {
                     glfwSetCursorPos(
                             handle, io.mousePosition.x - offsetX, io.mousePosition.y - offsetY);
                 }
-                // GLFW stops sending positions once the cursor leaves our windows, so read it
-                if (viewports && mouseWindow == null) {
+                // GLFW stops sending positions once the cursor leaves our windows, so read it.
+                // Only while a button is down: otherwise IkGui forgets a position outside the
+                // windows each frame, and posting it would make an event every frame for nothing
+                if (viewports && mouseWindow == null && anyMouseDown(io)) {
                     glfwGetCursorPos(handle, doubleX, doubleY);
                     glfwGetWindowPos(handle, intX, intY);
                     final float x = (float) doubleX[0] + intX[0];
@@ -516,14 +536,15 @@ final class GlfwGuiBackend {
                                 data.window.getWindowHandle(), (int) position.x, (int) position.y);
                     }
                 };
+        // IkGui copies what these return at once, so one vector serves them all
         platformIO.platformGetWindowPos =
                 viewport -> {
                     final ViewportData data = dataOf(viewport);
                     if (data == null) {
-                        return new Vector2f();
+                        return windowVector.set(0, 0);
                     }
                     glfwGetWindowPos(data.window.getWindowHandle(), intX, intY);
-                    return new Vector2f(intX[0], intY[0]);
+                    return windowVector.set(intX[0], intY[0]);
                 };
         platformIO.platformSetWindowSize =
                 (viewport, size) -> {
@@ -538,16 +559,16 @@ final class GlfwGuiBackend {
                 viewport -> {
                     final ViewportData data = dataOf(viewport);
                     if (data == null) {
-                        return new Vector2f();
+                        return windowVector.set(0, 0);
                     }
                     glfwGetWindowSize(data.window.getWindowHandle(), intX, intY);
-                    return new Vector2f(intX[0], intY[0]);
+                    return windowVector.set(intX[0], intY[0]);
                 };
         platformIO.platformGetWindowFramebufferScale =
                 viewport -> {
                     final ViewportData data = dataOf(viewport);
                     if (data == null) {
-                        return new Vector2f(1, 1);
+                        return windowVector.set(1, 1);
                     }
                     final long handle = data.window.getWindowHandle();
                     glfwGetWindowSize(handle, intX, intY);
@@ -555,9 +576,9 @@ final class GlfwGuiBackend {
                     final int windowHeight = intY[0];
                     glfwGetFramebufferSize(handle, intX, intY);
                     if (windowWidth <= 0 || windowHeight <= 0) {
-                        return new Vector2f(1, 1);
+                        return windowVector.set(1, 1);
                     }
-                    return new Vector2f(
+                    return windowVector.set(
                             (float) intX[0] / windowWidth, (float) intY[0] / windowHeight);
                 };
         platformIO.platformSetWindowFocus =

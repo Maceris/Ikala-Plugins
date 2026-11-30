@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.gui.data;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.enums.*;
 import com.ikalagaming.graphics.gui.event.GuiInputEvent;
+import com.ikalagaming.graphics.gui.event.GuiInputEventQueue;
 import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
@@ -13,9 +14,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 
-import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.Queue;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
@@ -283,7 +282,7 @@ public class IkIO {
     public final Vector2f displaySize;
 
     /** The queue of all events. */
-    private final Queue<GuiInputEvent> eventQueue;
+    private final GuiInputEventQueue eventQueue;
 
     private final ReentrantLock eventQueueLock;
 
@@ -610,7 +609,7 @@ public class IkIO {
         deltaTime = 0;
         displayFramebufferScale = new Vector2f(1, 1);
         displaySize = new Vector2f(0, 0);
-        eventQueue = new ArrayDeque<>();
+        eventQueue = new GuiInputEventQueue();
         eventQueueLock = new ReentrantLock();
         fonts = new FontAtlas();
         iniFilename = "ikgui.ini";
@@ -724,27 +723,6 @@ public class IkIO {
         return (backendFlags & flags) != 0;
     }
 
-    /**
-     * Find the latest queued event of a type, to filter out duplicate events. Call while holding
-     * the event queue lock.
-     *
-     * @param type The event type.
-     * @param matches Checks the event data, for events of a specific key or button.
-     * @return The latest event, or null if there is none queued.
-     */
-    private GuiInputEvent findLatestEvent(
-            @NonNull GuiInputEventType type,
-            @NonNull java.util.function.Predicate<GuiInputEvent.EventData> matches) {
-        final var iterator = ((ArrayDeque<GuiInputEvent>) eventQueue).descendingIterator();
-        while (iterator.hasNext()) {
-            final GuiInputEvent event = iterator.next();
-            if (event.type() == type && matches.test(event.data())) {
-                return event;
-            }
-        }
-        return null;
-    }
-
     public void addFocusEvent(boolean focused) {
         if (!appAcceptingEvents) {
             return;
@@ -752,19 +730,12 @@ public class IkIO {
         eventQueueLock.lock();
         try {
             // Filter duplicates
-            final GuiInputEvent latest = findLatestEvent(GuiInputEventType.FOCUS, data -> true);
-            final boolean latestFocused =
-                    latest != null
-                            ? ((GuiInputEvent.Focused) latest.data()).focused()
-                            : !appFocusLost;
+            final GuiInputEvent latest = eventQueue.latest(GuiInputEventType.FOCUS);
+            final boolean latestFocused = latest != null ? latest.focused() : !appFocusLost;
             if (latestFocused == focused || (configDebugIgnoreFocusLoss && !focused)) {
                 return;
             }
-            eventQueue.add(
-                    new GuiInputEvent(
-                            GuiInputEventType.FOCUS,
-                            GuiInputSource.NONE,
-                            new GuiInputEvent.Focused(focused)));
+            eventQueue.add(GuiInputEventType.FOCUS, GuiInputSource.NONE).focus(focused);
         } finally {
             eventQueueLock.unlock();
         }
@@ -809,27 +780,18 @@ public class IkIO {
         eventQueueLock.lock();
         try {
             // Filter duplicates, modifier keys and gamepad analog values are commonly spammed
-            final Key eventKey = key;
-            final GuiInputEvent latest =
-                    findLatestEvent(
-                            GuiInputEventType.KEY,
-                            data -> ((GuiInputEvent.KeyPress) data).key() == eventKey);
-            final boolean latestDown =
-                    latest != null
-                            ? ((GuiInputEvent.KeyPress) latest.data()).down()
-                            : keysDown[key.ordinal()];
+            final GuiInputEvent latest = eventQueue.latestKey(key);
+            final boolean latestDown = latest != null ? latest.down() : keysDown[key.ordinal()];
             final float latestAnalog =
-                    latest != null
-                            ? ((GuiInputEvent.KeyPress) latest.data()).analogValue()
-                            : keysAnalogValue[key.ordinal()];
+                    latest != null ? latest.analogValue() : keysAnalogValue[key.ordinal()];
             if (latestDown == down && latestAnalog == analogValue) {
                 return;
             }
-            eventQueue.add(
-                    new GuiInputEvent(
+            eventQueue
+                    .add(
                             GuiInputEventType.KEY,
-                            key.isGamepadKey() ? GuiInputSource.GAMEPAD : GuiInputSource.KEYBOARD,
-                            new GuiInputEvent.KeyPress(key, down, analogValue)));
+                            key.isGamepadKey() ? GuiInputSource.GAMEPAD : GuiInputSource.KEYBOARD)
+                    .keyPress(key, down, analogValue);
         } finally {
             eventQueueLock.unlock();
         }
@@ -845,24 +807,15 @@ public class IkIO {
         eventQueueLock.lock();
         try {
             // Filter duplicates
-            final GuiInputEvent latest =
-                    findLatestEvent(GuiInputEventType.MOUSE_POSITION, data -> true);
-            final float latestX =
-                    latest != null
-                            ? ((GuiInputEvent.MousePosition) latest.data()).posX()
-                            : mousePosition.x;
-            final float latestY =
-                    latest != null
-                            ? ((GuiInputEvent.MousePosition) latest.data()).posY()
-                            : mousePosition.y;
+            final GuiInputEvent latest = eventQueue.latest(GuiInputEventType.MOUSE_POSITION);
+            final float latestX = latest != null ? latest.posX() : mousePosition.x;
+            final float latestY = latest != null ? latest.posY() : mousePosition.y;
             if (latestX == posX && latestY == posY) {
                 return;
             }
-            eventQueue.add(
-                    new GuiInputEvent(
-                            GuiInputEventType.MOUSE_POSITION,
-                            GuiInputSource.MOUSE,
-                            new GuiInputEvent.MousePosition(posX, posY, mouseSource)));
+            eventQueue
+                    .add(GuiInputEventType.MOUSE_POSITION, GuiInputSource.MOUSE)
+                    .mouse(posX, posY, mouseSource);
         } finally {
             eventQueueLock.unlock();
         }
@@ -890,15 +843,8 @@ public class IkIO {
         eventQueueLock.lock();
         try {
             // Filter duplicates
-            final MouseButton eventButton = button;
-            final GuiInputEvent latest =
-                    findLatestEvent(
-                            GuiInputEventType.MOUSE_BUTTON,
-                            data -> ((GuiInputEvent.MouseButton) data).button() == eventButton);
-            final boolean latestDown =
-                    latest != null
-                            ? ((GuiInputEvent.MouseButton) latest.data()).down()
-                            : mouseDown[button.index];
+            final GuiInputEvent latest = eventQueue.latestButton(button);
+            final boolean latestDown = latest != null ? latest.down() : mouseDown[button.index];
             if (latestDown == down) {
                 return;
             }
@@ -906,34 +852,22 @@ public class IkIO {
             // macOS: convert Ctrl (super) + left click into a right click. This is the physical
             // Ctrl key, which is super for us.
             if (configMacOSXBehaviors && button == MouseButton.LEFT && down) {
-                final GuiInputEvent latestSuper =
-                        findLatestEvent(
-                                GuiInputEventType.KEY,
-                                data -> ((GuiInputEvent.KeyPress) data).key() == Key.MOD_SUPER);
-                if (latestSuper != null
-                        ? ((GuiInputEvent.KeyPress) latestSuper.data()).down()
-                        : keySuper) {
+                final GuiInputEvent latestSuper = eventQueue.latestKey(Key.MOD_SUPER);
+                if (latestSuper != null ? latestSuper.down() : keySuper) {
                     mouseCtrlLeftAsRightClick = true;
                     button = MouseButton.RIGHT;
-                    final GuiInputEvent latestRight =
-                            findLatestEvent(
-                                    GuiInputEventType.MOUSE_BUTTON,
-                                    data ->
-                                            ((GuiInputEvent.MouseButton) data).button()
-                                                    == MouseButton.RIGHT);
+                    final GuiInputEvent latestRight = eventQueue.latestButton(MouseButton.RIGHT);
                     if (latestRight != null
-                            ? ((GuiInputEvent.MouseButton) latestRight.data()).down()
+                            ? latestRight.down()
                             : mouseDown[MouseButton.RIGHT.index]) {
                         return;
                     }
                 }
             }
 
-            eventQueue.add(
-                    new GuiInputEvent(
-                            GuiInputEventType.MOUSE_BUTTON,
-                            GuiInputSource.MOUSE,
-                            new GuiInputEvent.MouseButton(button, down, mouseSource)));
+            eventQueue
+                    .add(GuiInputEventType.MOUSE_BUTTON, GuiInputSource.MOUSE)
+                    .mouseButton(button, down, mouseSource);
         } finally {
             eventQueueLock.unlock();
         }
@@ -946,11 +880,9 @@ public class IkIO {
         }
         eventQueueLock.lock();
         try {
-            eventQueue.add(
-                    new GuiInputEvent(
-                            GuiInputEventType.MOUSE_WHEEL,
-                            GuiInputSource.MOUSE,
-                            new GuiInputEvent.MouseWheel(wheelX, wheelY, mouseSource)));
+            eventQueue
+                    .add(GuiInputEventType.MOUSE_WHEEL, GuiInputSource.MOUSE)
+                    .mouse(wheelX, wheelY, mouseSource);
         } finally {
             eventQueueLock.unlock();
         }
@@ -962,12 +894,13 @@ public class IkIO {
         }
         eventQueueLock.lock();
         try {
-            GuiInputEvent event =
-                    new GuiInputEvent(
-                            GuiInputEventType.MOUSE_VIEWPORT,
-                            GuiInputSource.NONE,
-                            new GuiInputEvent.Viewport(id));
-            eventQueue.add(event);
+            // Filter duplicates
+            final GuiInputEvent latest = eventQueue.latest(GuiInputEventType.MOUSE_VIEWPORT);
+            final int latestID = latest != null ? latest.viewportID() : mouseHoveredViewport;
+            if (latestID == id) {
+                return;
+            }
+            eventQueue.add(GuiInputEventType.MOUSE_VIEWPORT, GuiInputSource.NONE).viewport(id);
         } finally {
             eventQueueLock.unlock();
         }
@@ -984,12 +917,7 @@ public class IkIO {
         }
         eventQueueLock.lock();
         try {
-            GuiInputEvent event =
-                    new GuiInputEvent(
-                            GuiInputEventType.TEXT,
-                            GuiInputSource.KEYBOARD,
-                            new GuiInputEvent.Text(c));
-            eventQueue.add(event);
+            eventQueue.add(GuiInputEventType.TEXT, GuiInputSource.KEYBOARD).text(c);
         } finally {
             eventQueueLock.unlock();
         }
@@ -1004,8 +932,12 @@ public class IkIO {
         if (!Character.isValidCodePoint(codePoint)) {
             return;
         }
-        for (char c : Character.toChars(codePoint)) {
-            addInputCharacter(c);
+        // Without Character.toChars, which makes an array
+        if (Character.isBmpCodePoint(codePoint)) {
+            addInputCharacter((char) codePoint);
+        } else {
+            addInputCharacter(Character.highSurrogate(codePoint));
+            addInputCharacter(Character.lowSurrogate(codePoint));
         }
     }
 
@@ -1267,26 +1199,25 @@ public class IkIO {
                                         || textInputted)) {
                             break processing;
                         }
-                        final GuiInputEvent.MousePosition data =
-                                (GuiInputEvent.MousePosition) event.data();
-                        mousePosition.set(data.posX(), data.posY());
-                        mouseSource = data.source();
+                        mousePosition.set(event.posX(), event.posY());
+                        mouseSource = event.mouseSource();
                         mouseMoved = true;
                     }
                     case GuiInputEventType.MOUSE_BUTTON -> {
-                        final GuiInputEvent.MouseButton data =
-                                (GuiInputEvent.MouseButton) event.data();
+                        final GuiInputEvent data = event;
                         final int buttonMask = 1 << data.button().index;
                         // Trickling: stop if we got multiple actions on the same button
                         if (trickle && ((mouseButtonChanged & buttonMask) != 0 || mouseWheeled)) {
                             break processing;
                         }
                         // Touch screens have no initial hover
-                        if (trickle && data.source() == MouseSource.TOUCH_SCREEN && mouseMoved) {
+                        if (trickle
+                                && data.mouseSource() == MouseSource.TOUCH_SCREEN
+                                && mouseMoved) {
                             break processing;
                         }
                         handleMouseDown(data.button(), data.down());
-                        mouseSource = data.source();
+                        mouseSource = data.mouseSource();
                         mouseButtonChanged |= buttonMask;
                     }
                     case GuiInputEventType.MOUSE_WHEEL -> {
@@ -1294,21 +1225,18 @@ public class IkIO {
                         if (trickle && (mouseMoved || mouseButtonChanged != 0)) {
                             break processing;
                         }
-                        final GuiInputEvent.MouseWheel data =
-                                (GuiInputEvent.MouseWheel) event.data();
-                        handleMouseWheel(data.wheelX(), data.wheelY());
-                        mouseSource = data.source();
+                        handleMouseWheel(event.wheelX(), event.wheelY());
+                        mouseSource = event.mouseSource();
                         mouseWheeled = true;
                     }
                     case GuiInputEventType.MOUSE_VIEWPORT -> {
-                        final GuiInputEvent.Viewport data = (GuiInputEvent.Viewport) event.data();
-                        handleMouseViewport(data.id());
+                        handleMouseViewport(event.viewportID());
                     }
                     case GuiInputEventType.KEY -> {
                         if (noKeyboard) {
                             break;
                         }
-                        final GuiInputEvent.KeyPress data = (GuiInputEvent.KeyPress) event.data();
+                        final GuiInputEvent data = event;
                         final int keyIndex = data.key().ordinal();
                         // Trickling: stop if we got multiple actions on the same key
                         if (trickle
@@ -1345,8 +1273,7 @@ public class IkIO {
                         if (trickleInterleavedNonCharKeysAndText && keyChangedNonChar) {
                             break processing;
                         }
-                        final GuiInputEvent.Text data = (GuiInputEvent.Text) event.data();
-                        inputQueueCharacters.append(data.character());
+                        inputQueueCharacters.append(event.character());
                         if (trickleInterleavedNonCharKeysAndText) {
                             textInputted = true;
                         }
@@ -1354,8 +1281,7 @@ public class IkIO {
                     case GuiInputEventType.FOCUS -> {
                         // Processed in newFrame(), to give multi-viewport backends a chance to
                         // queue a focus loss and gain in the same frame
-                        final GuiInputEvent.Focused data = (GuiInputEvent.Focused) event.data();
-                        appFocusLost = !data.focused();
+                        appFocusLost = !event.focused();
                     }
                     case GuiInputEventType.NONE -> {}
                 }

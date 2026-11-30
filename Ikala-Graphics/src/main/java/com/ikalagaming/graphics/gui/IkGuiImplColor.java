@@ -32,6 +32,10 @@ import java.util.Locale;
 /** Color edits, color pickers, color buttons, and their helpers. */
 @Slf4j
 class IkGuiImplColor {
+
+    /** The hue bar's colors, scratch for the color picker. */
+    private static final int[] COLOR_HUES = new int[7];
+
     /** Scratch for whether a color button is hovered. */
     private static final IkBoolean COLOR_BUTTON_HOVERED = new IkBoolean();
 
@@ -302,7 +306,8 @@ class IkGuiImplColor {
                             : widthInputs + style.itemInnerSpacing.x;
             window.cursorPosition.set(posX + buttonOffsetX, posY);
 
-            final float[] previewColor = {color[0], color[1], color[2], alpha ? color[3] : 1.0f};
+            final float[] previewColor =
+                    context.scratch.floats(color[0], color[1], color[2], alpha ? color[3] : 1.0f);
             if (colorButton("##ColorButton", previewColor, flags, 0, 0)
                     && (flags & ColorEditFlags.NO_PICKER) == 0) {
                 // Store the current color and open a picker
@@ -852,15 +857,15 @@ class IkGuiImplColor {
         final int colorBlack = Color.rgba(0, 0, 0, styleAlpha8);
         final int colorWhite = Color.rgba(255, 255, 255, styleAlpha8);
         final int colorMidGrey = Color.rgba(128, 128, 128, styleAlpha8);
-        final int[] colorHues = {
-            Color.rgba(255, 0, 0, styleAlpha8),
-            Color.rgba(255, 255, 0, styleAlpha8),
-            Color.rgba(0, 255, 0, styleAlpha8),
-            Color.rgba(0, 255, 255, styleAlpha8),
-            Color.rgba(0, 0, 255, styleAlpha8),
-            Color.rgba(255, 0, 255, styleAlpha8),
-            Color.rgba(255, 0, 0, styleAlpha8)
-        };
+        // Filled in place, as the picker is drawn every frame; nothing else uses it meanwhile
+        final int[] colorHues = COLOR_HUES;
+        colorHues[0] = Color.rgba(255, 0, 0, styleAlpha8);
+        colorHues[1] = Color.rgba(255, 255, 0, styleAlpha8);
+        colorHues[2] = Color.rgba(0, 255, 0, styleAlpha8);
+        colorHues[3] = Color.rgba(0, 255, 255, styleAlpha8);
+        colorHues[4] = Color.rgba(0, 0, 255, styleAlpha8);
+        colorHues[5] = Color.rgba(255, 0, 255, styleAlpha8);
+        colorHues[6] = Color.rgba(255, 0, 0, styleAlpha8);
 
         final float[] hueRGB = context.scratch.floats(0, 0, 0);
         Color.hsvToColor(context.scratch.floats(hsv[0], 1, 1), hueRGB);

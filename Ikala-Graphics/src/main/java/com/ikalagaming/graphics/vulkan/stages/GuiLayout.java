@@ -155,45 +155,61 @@ final class GuiLayout {
      * @param drawData The draw data for each window that shows GUI. Each is laid out once.
      */
     void layOut(@NonNull Collection<DrawData> drawData) {
-        final GuiLayout layout = this;
         offsets.clear();
         order.clear();
         vertexBytes = 0;
         commandBytes = 0;
         pointBytes = 0;
         detailBytes = 0;
-        for (DrawData data : drawData) {
-            if (layout.offsets.containsKey(data)) {
-                continue;
+        // By index when it is a list, so no iterator is made each frame
+        if (drawData instanceof List<DrawData> list) {
+            for (int i = 0; i < list.size(); ++i) {
+                add(list.get(i));
             }
-            final int count = data.getDrawListCount();
-            final int place = layout.order.size();
-            DrawListOffsets[] lists = place < kept.size() ? kept.get(place) : null;
-            if (lists == null || lists.length != count) {
-                lists = new DrawListOffsets[count];
-                for (int i = 0; i < count; ++i) {
-                    lists[i] = new DrawListOffsets(0, 0, 0, 0);
-                }
-                if (place < kept.size()) {
-                    kept.set(place, lists);
-                } else {
-                    kept.add(lists);
-                }
+        } else {
+            for (DrawData data : drawData) {
+                add(data);
             }
-            for (int i = 0; i < count; ++i) {
-                lists[i].set(
-                        layout.vertexBytes,
-                        (int) (layout.commandBytes / DrawData.SIZE_OF_DRAW_COMMAND),
-                        (int) (layout.pointBytes / DrawData.SIZE_OF_POINT),
-                        (int) (layout.detailBytes / DrawData.SIZE_OF_POINT_DETAIL));
-                layout.vertexBytes += remaining(data.getDrawListVertexBuffer(i));
-                layout.commandBytes += remaining(data.getDrawListCommandBuffer(i));
-                layout.pointBytes += remaining(data.getDrawListPointBuffer(i));
-                layout.detailBytes += remaining(data.getDrawListPointDetailBuffer(i));
-            }
-            layout.offsets.put(data, lists);
-            layout.order.add(data);
         }
+    }
+
+    /**
+     * Lay out one draw data after those before it, unless it is already laid out.
+     *
+     * @param data The draw data.
+     */
+    private void add(@NonNull DrawData data) {
+        final GuiLayout layout = this;
+        if (layout.offsets.containsKey(data)) {
+            return;
+        }
+        final int count = data.getDrawListCount();
+        final int place = layout.order.size();
+        DrawListOffsets[] lists = place < kept.size() ? kept.get(place) : null;
+        if (lists == null || lists.length != count) {
+            lists = new DrawListOffsets[count];
+            for (int i = 0; i < count; ++i) {
+                lists[i] = new DrawListOffsets(0, 0, 0, 0);
+            }
+            if (place < kept.size()) {
+                kept.set(place, lists);
+            } else {
+                kept.add(lists);
+            }
+        }
+        for (int i = 0; i < count; ++i) {
+            lists[i].set(
+                    layout.vertexBytes,
+                    (int) (layout.commandBytes / DrawData.SIZE_OF_DRAW_COMMAND),
+                    (int) (layout.pointBytes / DrawData.SIZE_OF_POINT),
+                    (int) (layout.detailBytes / DrawData.SIZE_OF_POINT_DETAIL));
+            layout.vertexBytes += remaining(data.getDrawListVertexBuffer(i));
+            layout.commandBytes += remaining(data.getDrawListCommandBuffer(i));
+            layout.pointBytes += remaining(data.getDrawListPointBuffer(i));
+            layout.detailBytes += remaining(data.getDrawListPointDetailBuffer(i));
+        }
+        layout.offsets.put(data, lists);
+        layout.order.add(data);
     }
 
     /**

@@ -513,7 +513,7 @@ class IkGuiImplViewports {
             // Update DPI scale
             final float newDpiScale;
             if (platformIO.platformGetWindowDpiScale != null && platformFunctionsAvailable) {
-                newDpiScale = platformIO.platformGetWindowDpiScale.apply(viewport);
+                newDpiScale = platformIO.platformGetWindowDpiScale.applyAsFloat(viewport);
             } else if (viewport.platformMonitor != -1) {
                 newDpiScale = platformIO.monitors.get(viewport.platformMonitor).dpiScale;
             } else {

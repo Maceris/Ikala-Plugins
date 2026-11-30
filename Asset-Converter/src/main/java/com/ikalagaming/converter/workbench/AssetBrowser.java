@@ -225,7 +225,7 @@ public final class AssetBrowser implements AutoCloseable {
     private List<String> collectionOptions = List.of(ALL_ASSETS);
 
     /** Each folder's subfolders holding indexed files, for the tree. */
-    private Map<Path, SortedSet<Path>> children = Map.of();
+    private Map<Path, List<Path>> children = Map.of();
 
     /**
      * Make the panel's state.
@@ -398,7 +398,10 @@ public final class AssetBrowser implements AutoCloseable {
                 at = parent;
             }
         }
-        children = folders;
+        // As sorted lists, walked by index every frame without iterators
+        final Map<Path, List<Path>> sorted = new java.util.HashMap<>();
+        folders.forEach((folder, below) -> sorted.put(folder, List.copyOf(below)));
+        children = sorted;
         typeOptions = withFirst(ANY, types);
         namespaceOptions = withFirst(ANY, namespaces);
         typeBox.options(typeOptions)
@@ -910,7 +913,7 @@ public final class AssetBrowser implements AutoCloseable {
      * @param root Whether it is a root, named after its parent too.
      */
     private void drawFolder(UiFrame frame, Path at, boolean root) {
-        final SortedSet<Path> below = children.getOrDefault(at, NO_FOLDERS);
+        final List<Path> below = children.getOrDefault(at, NO_FOLDERS);
         int flags = TreeNodeFlags.OPEN_ON_ARROW | TreeNodeFlags.SPAN_AVAIL_WIDTH;
         if (at.equals(folder)) {
             flags |= TreeNodeFlags.SELECTED;
@@ -939,15 +942,15 @@ public final class AssetBrowser implements AutoCloseable {
             IkGui.endDragDropTarget();
         }
         if (open) {
-            for (Path child : below) {
-                drawFolder(frame, child, false);
+            for (int i = 0; i < below.size(); ++i) {
+                drawFolder(frame, below.get(i), false);
             }
             IkGui.treePop();
         }
     }
 
     /** No subfolders. */
-    private static final SortedSet<Path> NO_FOLDERS = java.util.Collections.emptySortedSet();
+    private static final List<Path> NO_FOLDERS = List.of();
 
     /** Each folder's tree label, its name and its path as the ID, made once. */
     private final Map<Path, String> treeLabels = new java.util.HashMap<>();

@@ -795,7 +795,10 @@ public class Window {
      */
     public int getID(int value) {
         final int id = Hash.getID(value, idStack.peek());
-        IkGuiInternal.debugHookIDInfo(id, value);
+        // Checked here, so the value is only boxed when a debug tool asks about this ID
+        if (IkGuiInternal.isDebugHookIDInfo(id)) {
+            IkGuiInternal.debugHookIDInfo(id, value);
+        }
         return id;
     }
 
