@@ -1412,9 +1412,7 @@ public final class DagBuilder {
                     pool.submit(
                             () -> {
                                 for (int i = from; i < to; ++i) {
-                                    placed[i] =
-                                            TJunctions.place(
-                                                    start(edges.get(i)), end(edges.get(i)));
+                                    placed[i] = TJunctions.place(edges.get(i));
                                 }
                             }));
         }
@@ -1762,12 +1760,12 @@ public final class DagBuilder {
         final TJunctions index = seamless ? new TJunctions() : null;
         if (seamless) {
             for (float[] edge : edges) {
-                index.add(start(edge), end(edge), 0, -1, -1);
+                index.add(edge, 0, -1, -1);
             }
         }
         for (int i = 0; i < edges.size(); ++i) {
             final float[] edge = edges.get(i);
-            if (open.get(i) && !(seamless && index.covered(start(edge), end(edge)))) {
+            if (open.get(i) && !(seamless && index.covered(edge))) {
                 out.add(
                         Grouping.Edge.of(
                                 Grouping.Corner.of(edge, 0), Grouping.Corner.of(edge, AXES)));
@@ -1810,7 +1808,7 @@ public final class DagBuilder {
      * @param mesh The merged mesh, whose locks change.
      */
     private static void lockEars(@NonNull LodMesh mesh) {
-        final LongIntMap uses = new LongIntMap(mesh.getTriangleCount() * AXES);
+        final LongIntMap uses = KeptMaps.take(EAR_USES, mesh.getTriangleCount() * AXES);
         final IntArrayList counts = new IntArrayList();
         for (int t = 0; t < mesh.getTriangleCount(); ++t) {
             for (int corner = 0; corner < AXES; ++corner) {
@@ -1857,7 +1855,7 @@ public final class DagBuilder {
             LodMesh.@NonNull Builder builder,
             @NonNull LodMesh merged,
             @NonNull List<Grouping.Edge> rim) {
-        final LongIntMap own = new LongIntMap(merged.getTriangleCount() * AXES);
+        final LongIntMap own = KeptMaps.take(OWN_EDGES, merged.getTriangleCount() * AXES);
         for (int t = 0; t < merged.getTriangleCount(); ++t) {
             for (int corner = 0; corner < AXES; ++corner) {
                 final int v = merged.corner(t, corner);
@@ -1893,7 +1891,7 @@ public final class DagBuilder {
      */
     private static long[] meetingsIn(
             @NonNull LodMesh merged, @NonNull Set<Grouping.Edge> meetings) {
-        final LongIntMap out = new LongIntMap(merged.getTriangleCount() * AXES);
+        final LongIntMap out = KeptMaps.take(MEETING_EDGES, merged.getTriangleCount() * AXES);
         final IntArrayList pairs = new IntArrayList();
         for (int t = 0; t < merged.getTriangleCount(); ++t) {
             for (int corner = 0; corner < AXES; ++corner) {
@@ -2131,21 +2129,23 @@ public final class DagBuilder {
         // is baked instead, so nothing about appearance holds simplifying back
         final boolean baking = !averaging && bakes(children);
         final AverageTransfer average =
-                averaging ? new AverageTransfer(options.named() ? options.averages() : null) : null;
+                averaging
+                        ? AVERAGES.get().reset(options.named() ? options.averages() : null)
+                        : null;
         final float[] look = new float[MaterialAverages.VALUES];
+        final int[] made = new int[AXES];
         for (int id : children) {
             final LodDag.Cluster cluster = dag.clusters().get(id);
             final float[] corners = cluster.corners();
             final int[] attributes = cluster.attributes();
             for (int t = 0; t < cluster.triangleCount(); ++t) {
-                final int[] v = new int[AXES];
                 final int material = cluster.materials()[t];
                 for (int corner = 0; corner < AXES; ++corner) {
                     final int at = t * TRIANGLE_VALUES + corner * AXES;
-                    v[corner] = builder.vertex(corners[at], corners[at + 1], corners[at + 2]);
+                    made[corner] = builder.vertex(corners[at], corners[at + 1], corners[at + 2]);
                     final Grouping.Corner key = Grouping.Corner.of(corners, at);
                     if (owners.getOrDefault(key, -1) < 0 || openBorder.contains(key)) {
-                        builder.lock(v[corner]);
+                        builder.lock(made[corner]);
                     }
                 }
                 if (averaging) {
@@ -2157,7 +2157,11 @@ public final class DagBuilder {
                             look);
                 }
                 if (builder.triangle(
-                        v[0], v[1], v[2], cluster.materials()[t], cluster.visibility()[t])) {
+                        made[0],
+                        made[1],
+                        made[2],
+                        cluster.materials()[t],
+                        cluster.visibility()[t])) {
                     sourceCluster.addInt(id);
                     sourceTriangle.addInt(t);
                 }
@@ -2363,12 +2367,12 @@ public final class DagBuilder {
             final int t = baseTriangle(packed);
             baseError = Math.max(baseError, base.error());
             final float[] corners = base.corners();
-            final int[] v = new int[AXES];
             for (int corner = 0; corner < AXES; ++corner) {
                 final int at = t * TRIANGLE_VALUES + corner * AXES;
-                v[corner] = baseBuilder.vertex(corners[at], corners[at + 1], corners[at + 2]);
+                made[corner] = baseBuilder.vertex(corners[at], corners[at + 1], corners[at + 2]);
             }
-            baseBuilder.triangle(v[0], v[1], v[2], base.materials()[t], base.visibility()[t]);
+            baseBuilder.triangle(
+                    made[0], made[1], made[2], base.materials()[t], base.visibility()[t]);
         }
         final LodMesh baseMesh = baseBuilder.build();
         final double simplifyError =
@@ -3406,7 +3410,7 @@ public final class DagBuilder {
      * @return The length, or the leaves' if the mesh has no edges.
      */
     private double averageEdge(@NonNull LodMesh mesh) {
-        final LongIntMap seen = new LongIntMap(mesh.getTriangleCount() * AXES);
+        final LongIntMap seen = KeptMaps.take(AVERAGED_EDGES, mesh.getTriangleCount() * AXES);
         double total = 0;
         for (int t = 0; t < mesh.getTriangleCount(); ++t) {
             for (int corner = 0; corner < AXES; ++corner) {
@@ -3433,7 +3437,7 @@ public final class DagBuilder {
      * @return The locked edges, then all edges.
      */
     private static int[] countEdges(@NonNull LodMesh mesh) {
-        final LongIntMap edges = new LongIntMap(mesh.getTriangleCount() * AXES);
+        final LongIntMap edges = KeptMaps.take(COUNTED_EDGES, mesh.getTriangleCount() * AXES);
         int locked = 0;
         for (int t = 0; t < mesh.getTriangleCount(); ++t) {
             for (int corner = 0; corner < AXES; ++corner) {
@@ -3513,4 +3517,26 @@ public final class DagBuilder {
                         built.nanos(),
                         built.bakeTiles()));
     }
+
+    /** Each thread's map for lockEars. */
+    private static final ThreadLocal<LongIntMap> EAR_USES = KeptMaps.perThread();
+
+    /** Each thread's map for meetingsIn. */
+    private static final ThreadLocal<LongIntMap> MEETING_EDGES = KeptMaps.perThread();
+
+    /** Each thread's map for countEdges. */
+    private static final ThreadLocal<LongIntMap> COUNTED_EDGES = KeptMaps.perThread();
+
+    /** Each thread's map for averageEdge. */
+    private static final ThreadLocal<LongIntMap> AVERAGED_EDGES = KeptMaps.perThread();
+
+    /** Each thread's map for keepOpen. */
+    private static final ThreadLocal<LongIntMap> OWN_EDGES = KeptMaps.perThread();
+
+    /**
+     * Each builder thread's transfer of the input's look, reset for each group that averages, so
+     * its grid lists keep their room.
+     */
+    private static final ThreadLocal<AverageTransfer> AVERAGES =
+            ThreadLocal.withInitial(() -> new AverageTransfer(null));
 }

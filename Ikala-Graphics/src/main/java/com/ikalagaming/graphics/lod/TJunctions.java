@@ -186,6 +186,12 @@ public final class TJunctions {
     private static final ThreadLocal<Probe> PROBES = ThreadLocal.withInitial(Probe::new);
 
     /**
+     * Each thread's probe for {@link #place(double[], double[])}, apart from {@link #PROBES} so
+     * placing never overwrites a probe in use.
+     */
+    private static final ThreadLocal<Probe> PLACE_PROBES = ThreadLocal.withInitial(Probe::new);
+
+    /**
      * An edge on a line.
      *
      * @param from Where it starts along the line.
@@ -237,8 +243,22 @@ public final class TJunctions {
      * @return Where it lies, or null if it has no length.
      */
     static Placed place(double @NonNull [] a, double @NonNull [] b) {
-        final Probe probe = new Probe();
-        if (!place(a, b, probe)) {
+        final Probe probe = PLACE_PROBES.get();
+        if (!place(a[0], a[1], a[2], b[0], b[1], b[2], probe)) {
+            return null;
+        }
+        return new Placed(probe.line(), probe.from, probe.to, probe.forward);
+    }
+
+    /**
+     * Where an edge lies, from its ends as floats, without copying them out.
+     *
+     * @param edge The edge, start x, y, z then end x, y, z.
+     * @return Where it lies, or null if it has no length.
+     */
+    static Placed place(float @NonNull [] edge) {
+        final Probe probe = PLACE_PROBES.get();
+        if (!place(edge[0], edge[1], edge[2], edge[3], edge[4], edge[5], probe)) {
             return null;
         }
         return new Placed(probe.line(), probe.from, probe.to, probe.forward);
@@ -253,10 +273,28 @@ public final class TJunctions {
      * @return False if it has no length, and nothing was written.
      */
     private static boolean place(double @NonNull [] a, double @NonNull [] b, @NonNull Probe out) {
+        return place(a[0], a[1], a[2], b[0], b[1], b[2], out);
+    }
+
+    /**
+     * Where an edge between two points lies, into a probe, from the points' coordinates.
+     *
+     * @param ax One end's x.
+     * @param ay Its y.
+     * @param az Its z.
+     * @param bx The other end's x.
+     * @param by Its y.
+     * @param bz Its z.
+     * @param out Receives the line and where the edge lies on it.
+     * @return False if it has no length, and nothing was written.
+     */
+    @SuppressWarnings("java:S107") // Six coordinates, so no arrays are made for them
+    private static boolean place(
+            double ax, double ay, double az, double bx, double by, double bz, @NonNull Probe out) {
         // In locals rather than arrays: edges are placed for every collapse a simplifier checks
-        double dx = b[0] - a[0];
-        double dy = b[1] - a[1];
-        double dz = b[2] - a[2];
+        double dx = bx - ax;
+        double dy = by - ay;
+        double dz = bz - az;
         final double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (length == 0) {
             return false;
@@ -270,14 +308,14 @@ public final class TJunctions {
         dx *= scale;
         dy *= scale;
         dz *= scale;
-        final double ta = a[0] * dx + a[1] * dy + a[2] * dz;
-        final double tb = b[0] * dx + b[1] * dy + b[2] * dz;
+        final double ta = ax * dx + ay * dy + az * dz;
+        final double tb = bx * dx + by * dy + bz * dz;
         out.dx = Math.round(dx / DIRECTION_STEP);
         out.dy = Math.round(dy / DIRECTION_STEP);
         out.dz = Math.round(dz / DIRECTION_STEP);
-        out.px = Math.round((a[0] - ta * dx) / POINT_STEP);
-        out.py = Math.round((a[1] - ta * dy) / POINT_STEP);
-        out.pz = Math.round((a[2] - ta * dz) / POINT_STEP);
+        out.px = Math.round((ax - ta * dx) / POINT_STEP);
+        out.py = Math.round((ay - ta * dy) / POINT_STEP);
+        out.pz = Math.round((az - ta * dz) / POINT_STEP);
         out.from = Math.min(ta, tb);
         out.to = Math.max(ta, tb);
         out.forward = forward;
@@ -295,6 +333,18 @@ public final class TJunctions {
      */
     public void add(double @NonNull [] a, double @NonNull [] b, int tag, int first, int last) {
         add(place(a, b), tag, first, last);
+    }
+
+    /**
+     * File an open edge from its ends as floats.
+     *
+     * @param edge The edge, start x, y, z then end x, y, z.
+     * @param tag Who it belongs to.
+     * @param first The vertex at its start, or -1.
+     * @param last The vertex at its end, or -1.
+     */
+    void add(float @NonNull [] edge, int tag, int first, int last) {
+        add(place(edge), tag, first, last);
     }
 
     /**
@@ -327,7 +377,27 @@ public final class TJunctions {
      * @return True if it is covered.
      */
     public boolean covered(double @NonNull [] a, double @NonNull [] b) {
-        final Placed placed = place(a, b);
+        return covered(place(a, b));
+    }
+
+    /**
+     * Whether open edges running the other way cover an edge, as {@link #covered(double[],
+     * double[])}, from its ends as floats.
+     *
+     * @param edge The edge, start x, y, z then end x, y, z.
+     * @return True if it is covered.
+     */
+    boolean covered(float @NonNull [] edge) {
+        return covered(place(edge));
+    }
+
+    /**
+     * Whether open edges running the other way cover a placed edge from end to end.
+     *
+     * @param placed Where it lies, or null if it has no length.
+     * @return True if it is covered.
+     */
+    private boolean covered(Placed placed) {
         if (placed == null) {
             return true;
         }
@@ -572,7 +642,7 @@ public final class TJunctions {
      */
     public static LodMesh weld(@NonNull LodMesh mesh, @NonNull IntArrayList from) {
         final int triangles = mesh.getTriangleCount();
-        final LongIntMap uses = new LongIntMap(triangles * CORNERS);
+        final LongIntMap uses = KeptMaps.take(WELD_USES, triangles * CORNERS);
         for (int t = 0; t < triangles; ++t) {
             for (int c = 0; c < CORNERS; ++c) {
                 final long key = edgeKey(mesh.corner(t, c), mesh.corner(t, (c + 1) % CORNERS));
@@ -708,4 +778,7 @@ public final class TJunctions {
     private static double[] position(@NonNull LodMesh mesh, int v) {
         return new double[] {mesh.position(v, 0), mesh.position(v, 1), mesh.position(v, 2)};
     }
+
+    /** Each thread's map for weld. */
+    private static final ThreadLocal<LongIntMap> WELD_USES = KeptMaps.perThread();
 }

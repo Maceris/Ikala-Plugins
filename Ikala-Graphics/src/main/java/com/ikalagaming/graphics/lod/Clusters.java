@@ -72,7 +72,7 @@ public final class Clusters {
             return new int[][] {subset.clone()};
         }
         Graph.Builder builder = new Graph.Builder(n);
-        final LongIntMap firstUse = new LongIntMap(n * CORNERS);
+        final LongIntMap firstUse = KeptMaps.take(FIRST_USES, n * CORNERS);
         for (int i = 0; i < n; ++i) {
             final int t = subset[i];
             double x = 0;
@@ -240,4 +240,7 @@ public final class Clusters {
 
     /** Static helpers only. */
     private Clusters() {}
+
+    /** Each thread's map for split. */
+    private static final ThreadLocal<LongIntMap> FIRST_USES = KeptMaps.perThread();
 }

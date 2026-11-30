@@ -129,8 +129,8 @@ final class Hausdorff {
      * @return The distance.
      */
     static double between(@NonNull LodMesh simplified, @NonNull LodMesh input, double spacing) {
-        final LongIntMap simplifiedKeys = keys(simplified);
-        final LongIntMap inputKeys = keys(input);
+        final LongIntMap simplifiedKeys = keys(simplified, SIMPLIFIED_KEYS);
+        final LongIntMap inputKeys = keys(input, INPUT_KEYS);
         final double out =
                 oneWay(
                         simplified,
@@ -279,10 +279,11 @@ final class Hausdorff {
      * Every triangle of a mesh, by {@link #key}.
      *
      * @param mesh The mesh.
+     * @param kept This thread's map to fill, which the caller uses until it returns.
      * @return The keys.
      */
-    private static LongIntMap keys(@NonNull LodMesh mesh) {
-        final LongIntMap keys = new LongIntMap(mesh.getTriangleCount());
+    private static LongIntMap keys(@NonNull LodMesh mesh, @NonNull ThreadLocal<LongIntMap> kept) {
+        final LongIntMap keys = KeptMaps.take(kept, mesh.getTriangleCount());
         for (int t = 0; t < mesh.getTriangleCount(); ++t) {
             keys.putIfAbsent(key(mesh, t), t);
         }
@@ -388,4 +389,10 @@ final class Hausdorff {
 
     /** Static helpers only. */
     private Hausdorff() {}
+
+    /** Each thread's map for the simplified mesh's keys. */
+    private static final ThreadLocal<LongIntMap> SIMPLIFIED_KEYS = KeptMaps.perThread();
+
+    /** Each thread's map for the input mesh's keys. */
+    private static final ThreadLocal<LongIntMap> INPUT_KEYS = KeptMaps.perThread();
 }

@@ -168,7 +168,7 @@ public final class MacroSurfaces {
         }
         // The triangles in each cell, in order, as runs of one array: cell i's run is
         // members[start[i]] up to members[start[i + 1]]
-        final LongIntMap cells = new LongIntMap(n);
+        final LongIntMap cells = KeptMaps.take(CELLS, n);
         final int[] cellOf = new int[n];
         int cellCount = 0;
         for (int t = 0; t < n; ++t) {
@@ -499,4 +499,7 @@ public final class MacroSurfaces {
 
     /** Static helpers only. */
     private MacroSurfaces() {}
+
+    /** Each thread's map for covered. */
+    private static final ThreadLocal<LongIntMap> CELLS = KeptMaps.perThread();
 }

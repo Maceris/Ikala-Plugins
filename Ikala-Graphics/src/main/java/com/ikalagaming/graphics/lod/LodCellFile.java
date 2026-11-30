@@ -15,9 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * One region cell of a {@link LodStore} in an {@code .ika} file, so a cell whose inputs haven't
@@ -641,16 +639,84 @@ public final class LodCellFile {
     private record Packed(int vertexCount, float[] positions, int[] attributes, short[] indices) {}
 
     /**
-     * A vertex's identity: its position's bits and its attributes.
-     *
-     * @param x The x bits.
-     * @param y The y bits.
-     * @param z The z bits.
-     * @param normal The normal, or 0.
-     * @param tangent The tangent, or 0.
-     * @param uv The texture coordinates, or 0.
+     * Room for finding a cluster's distinct vertices, kept on each thread: a vertex is its
+     * position's bits and its first three attributes, the normal, tangent and texture coordinates.
      */
-    private record VertexKey(int x, int y, int z, int normal, int tangent, int uv) {}
+    private static final class PackScratch {
+        /** The distinct vertices' positions so far. */
+        float[] positions = new float[0];
+
+        /** Their attributes. */
+        int[] kept = new int[0];
+
+        /** Each slot's vertex plus one, 0 where empty, by {@link #vertexHash}. */
+        int[] table = new int[0];
+
+        /** The table size in use less one. */
+        int mask;
+
+        /**
+         * Make room for a cluster's corners and empty the table.
+         *
+         * @param corners How many corners the cluster has.
+         * @return This scratch.
+         */
+        PackScratch reserve(int corners) {
+            if (positions.length < corners * AXES) {
+                positions = new float[corners * AXES];
+                kept = new int[corners * Attributes.VALUES];
+            }
+            final int size = Integer.highestOneBit(Math.max(MIN_TABLE, corners * 2) - 1) << 1;
+            if (table.length < size) {
+                table = new int[size];
+            } else {
+                Arrays.fill(table, 0, size, 0);
+            }
+            mask = size - 1;
+            return this;
+        }
+    }
+
+    /** The smallest vertex table. */
+    private static final int MIN_TABLE = 16;
+
+    /** Each thread's room for packing clusters, which are packed one at a time. */
+    private static final ThreadLocal<PackScratch> PACK_SCRATCH =
+            ThreadLocal.withInitial(PackScratch::new);
+
+    /**
+     * A vertex's hash, mixed so nearby positions spread over the table.
+     *
+     * @param x The position's x bits.
+     * @param y Its y bits.
+     * @param z Its z bits.
+     * @param normal Its first attribute.
+     * @param tangent Its second.
+     * @param uv Its third.
+     * @return The hash.
+     */
+    @SuppressWarnings("java:S107") // Six ints, so no key object is made per corner
+    private static int vertexHash(int x, int y, int z, int normal, int tangent, int uv) {
+        long h = x;
+        h = h * HASH_PRIME + y;
+        h = h * HASH_PRIME + z;
+        h = h * HASH_PRIME + normal;
+        h = h * HASH_PRIME + tangent;
+        h = h * HASH_PRIME + uv;
+        h ^= h >>> HASH_SHIFT;
+        h *= HASH_MIX;
+        h ^= h >>> HASH_SHIFT;
+        return (int) h;
+    }
+
+    /** The multiplier that folds a vertex's ints together. */
+    private static final long HASH_PRIME = 0x100000001b3L;
+
+    /** The MurmurHash3 finalizer's shift. */
+    private static final int HASH_SHIFT = 33;
+
+    /** The MurmurHash3 finalizer's multiplier. */
+    private static final long HASH_MIX = 0xff51afd7ed558ccdL;
 
     /**
      * Find a cluster's distinct vertices.
@@ -663,32 +729,49 @@ public final class LodCellFile {
         final int[] attributes = cluster.attributes();
         final boolean any = attributes.length > 0;
         final int cornerCount = corners.length / AXES;
-        final Map<VertexKey, Integer> seen = new HashMap<>();
-        final float[] positions = new float[corners.length];
-        final int[] kept = any ? new int[cornerCount * Attributes.VALUES] : null;
+        final PackScratch scratch = PACK_SCRATCH.get().reserve(cornerCount);
+        final float[] positions = scratch.positions;
+        final int[] kept = scratch.kept;
+        final int[] table = scratch.table;
+        final int mask = scratch.mask;
         final short[] indices = new short[cornerCount];
         int count = 0;
         for (int c = 0; c < cornerCount; ++c) {
             final int a = c * Attributes.VALUES;
-            final VertexKey key =
-                    new VertexKey(
-                            Float.floatToRawIntBits(corners[c * AXES]),
-                            Float.floatToRawIntBits(corners[c * AXES + 1]),
-                            Float.floatToRawIntBits(corners[c * AXES + 2]),
-                            any ? attributes[a] : 0,
-                            any ? attributes[a + 1] : 0,
-                            any ? attributes[a + 2] : 0);
-            Integer index = seen.get(key);
-            if (index == null) {
-                index = count++;
-                seen.put(key, index);
-                System.arraycopy(corners, c * AXES, positions, index * AXES, AXES);
-                if (any) {
-                    System.arraycopy(
-                            attributes, a, kept, index * Attributes.VALUES, Attributes.VALUES);
+            // A vertex is its position's bits and its first three attributes, as found first
+            final int x = Float.floatToRawIntBits(corners[c * AXES]);
+            final int y = Float.floatToRawIntBits(corners[c * AXES + 1]);
+            final int z = Float.floatToRawIntBits(corners[c * AXES + 2]);
+            final int normal = any ? attributes[a] : 0;
+            final int tangent = any ? attributes[a + 1] : 0;
+            final int uv = any ? attributes[a + 2] : 0;
+            int slot = vertexHash(x, y, z, normal, tangent, uv) & mask;
+            int index;
+            while (true) {
+                final int held = table[slot];
+                if (held == 0) {
+                    index = count++;
+                    table[slot] = index + 1;
+                    System.arraycopy(corners, c * AXES, positions, index * AXES, AXES);
+                    if (any) {
+                        System.arraycopy(
+                                attributes, a, kept, index * Attributes.VALUES, Attributes.VALUES);
+                    }
+                    break;
                 }
+                index = held - 1;
+                if (Float.floatToRawIntBits(positions[index * AXES]) == x
+                        && Float.floatToRawIntBits(positions[index * AXES + 1]) == y
+                        && Float.floatToRawIntBits(positions[index * AXES + 2]) == z
+                        && (!any
+                                || kept[index * Attributes.VALUES] == normal
+                                        && kept[index * Attributes.VALUES + 1] == tangent
+                                        && kept[index * Attributes.VALUES + 2] == uv)) {
+                    break;
+                }
+                slot = (slot + 1) & mask;
             }
-            indices[c] = (short) (int) index;
+            indices[c] = (short) index;
         }
         if (count > MAX_VERTICES) {
             throw new IllegalArgumentException("A cluster has too many vertices: " + count);

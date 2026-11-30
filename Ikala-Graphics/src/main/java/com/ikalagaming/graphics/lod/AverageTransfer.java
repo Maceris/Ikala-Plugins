@@ -63,7 +63,7 @@ final class AverageTransfer {
      * What materials look like averaged, if corners name the material they mostly blend and their
      * shade against it, else null for corners that carry the blend's color.
      */
-    private final MaterialAverages named;
+    private MaterialAverages named;
 
     /**
      * Start a transfer.
@@ -73,6 +73,24 @@ final class AverageTransfer {
      */
     AverageTransfer(MaterialAverages named) {
         this.named = named;
+    }
+
+    /**
+     * Start again, as a new transfer would, keeping the room the last one grew, so a builder thread
+     * can use one for every group.
+     *
+     * @param named What materials look like averaged, as for {@link
+     *     #AverageTransfer(MaterialAverages)}.
+     * @return This transfer.
+     */
+    AverageTransfer reset(MaterialAverages named) {
+        this.named = named;
+        corners.clear();
+        normals.clear();
+        weights.clear();
+        values.clear();
+        materials.clear();
+        return this;
     }
 
     /** How far around a corner the input is blended from, set by {@link #transfer}. */
