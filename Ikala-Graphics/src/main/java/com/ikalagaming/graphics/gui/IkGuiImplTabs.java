@@ -40,6 +40,17 @@ class IkGuiImplTabs {
     static Context context;
 
     /** Layout data for one section of a tab bar (leading, central, trailing). */
+    /** A tab's hover state, kept between calls of {@link #tabItemEx}, which doesn't nest. */
+    private static final IkBoolean TAB_HOVERED = new IkBoolean();
+
+    /** A tab's held state, kept between calls of {@link #tabItemEx}. */
+    private static final IkBoolean TAB_HELD = new IkBoolean();
+
+    /** The sections {@link #tabBarLayout} works in, cleared each call. */
+    private static final TabBarSection[] SECTIONS = {
+        new TabBarSection(), new TabBarSection(), new TabBarSection()
+    };
+
     private static class TabBarSection {
         /** Number of tabs in this section. */
         int tabCount;
@@ -276,9 +287,13 @@ class IkGuiImplTabs {
 
         // Garbage collect by compacting the list, and detect if we need to sort the tab list (e.g.
         // in the rare case where a tab changed section)
-        final TabBarSection[] sections = {
-            new TabBarSection(), new TabBarSection(), new TabBarSection()
-        };
+        final TabBarSection[] sections = SECTIONS;
+        for (TabBarSection section : sections) {
+            section.tabCount = 0;
+            section.width = 0;
+            section.widthAfterShrinkMinWidth = 0;
+            section.spacing = 0;
+        }
         boolean needSortBySection = false;
         final List<TabItem> tabs = tabBar.tabs;
         for (int i = 0; i < tabs.size(); ) {
@@ -1487,8 +1502,11 @@ class IkGuiImplTabs {
                 && !context.dragDropPayload.isDataType(IkGuiImplDragDrop.PAYLOAD_TYPE_WINDOW)) {
             buttonFlags |= ButtonFlags.INTERNAL_PRESSED_ON_DRAG_DROP_HOLD;
         }
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        // Kept between calls, as every docked tab is submitted every frame
+        final IkBoolean hovered = TAB_HOVERED;
+        final IkBoolean held = TAB_HELD;
+        hovered.set(false);
+        held.set(false);
         boolean pressed = false;
         if ((tabItemFlags & TabItemFlags.INTERNAL_INVISIBLE) == 0) {
             pressed = IkGuiInternal.buttonBehavior(bb, id, hovered, held, buttonFlags);

@@ -1441,9 +1441,11 @@ class IkGuiImplViewports {
      *
      * @param viewport The viewport.
      */
+    /** Scratch for {@link #updateViewportPlatformMonitor}, run for every viewport each frame. */
+    private static final RectFloat MONITOR_RECT = new RectFloat();
+
     static void updateViewportPlatformMonitor(@NonNull Viewport viewport) {
-        viewport.platformMonitor =
-                findPlatformMonitorForRect(viewport.getMainRect(new RectFloat()));
+        viewport.platformMonitor = findPlatformMonitorForRect(viewport.getMainRect(MONITOR_RECT));
     }
 
     /**

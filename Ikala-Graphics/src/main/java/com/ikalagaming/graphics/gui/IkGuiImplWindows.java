@@ -3030,6 +3030,9 @@ class IkGuiImplWindows {
      * @param resizeGripColors The colors of the resize grips.
      * @param resizeGripDrawSize The size of the resize grips.
      */
+    /** Scratch for {@link #renderWindowDecorations}, run for every window each frame. */
+    private static final RectFloat DECORATIONS_RECT = new RectFloat();
+
     private static void renderWindowDecorations(
             @NonNull Window window,
             @NonNull RectFloat titleBarRect,
@@ -3052,7 +3055,8 @@ class IkGuiImplWindows {
         final float windowBorderSize = window.borderSize;
         // The backgrounds fade at the edges of the whole window, so they fade as one shape, to the
         // theme's fade color
-        final RectFloat windowRect = window.getRect();
+        // Read, never kept, by what draws with it
+        final RectFloat windowRect = window.getRect(DECORATIONS_RECT);
         final int fadeColor =
                 IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.WINDOW_BACKGROUND_SECONDARY);
         if (window.collapsed) {
@@ -3463,13 +3467,22 @@ class IkGuiImplWindows {
      * @param dockNode The dock node, if this is the window menu button of a dock node, else null.
      * @return True if pressed.
      */
+    /** The collapse button's hover state, kept between calls. */
+    private static final IkBoolean COLLAPSE_HOVERED = new IkBoolean();
+
+    /** The collapse button's held state, kept between calls. */
+    private static final IkBoolean COLLAPSE_HELD = new IkBoolean();
+
     static boolean collapseButton(int id, float posX, float posY, DockNode dockNode) {
         final Window window = context.windowCurrent;
         final float size = IkGuiInternal.getFontSize();
         final RectFloat bb = new RectFloat(posX, posY, posX + size, posY + size);
         final boolean isClipped = !IkGuiInternal.itemAdd(bb, id);
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        // Kept between calls, as every window with a title bar has one each frame
+        final IkBoolean hovered = COLLAPSE_HOVERED;
+        final IkBoolean held = COLLAPSE_HELD;
+        hovered.set(false);
+        held.set(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, held, ButtonFlags.NONE);
         if (isClipped) {

@@ -89,6 +89,30 @@ class IkGuiImplPopups {
      * @param extraWindowFlags Additional window flags.
      * @return True, currently always.
      */
+    /** Tooltip window names made so far, by drag and drop or not, then count. */
+    private static final String[][] TOOLTIP_NAMES = new String[2][100];
+
+    /**
+     * A tooltip window's name, made once for each count rather than formatted every frame.
+     *
+     * @param dragDrop Whether it is a drag and drop tooltip.
+     * @param count How many tooltips overrode one before it this frame.
+     * @return The name.
+     */
+    private static String tooltipName(boolean dragDrop, int count) {
+        final String format = dragDrop ? "##Tooltip_DragDrop_%02d" : "##Tooltip_%02d";
+        if (count < 0 || count >= TOOLTIP_NAMES[0].length) {
+            return String.format(format, count);
+        }
+        final String[] names = TOOLTIP_NAMES[dragDrop ? 1 : 0];
+        String name = names[count];
+        if (name == null) {
+            name = String.format(format, count);
+            names[count] = name;
+        }
+        return name;
+    }
+
     static boolean beginTooltipEx(boolean overridePrevious, int extraWindowFlags) {
         final boolean isDragDropTooltip =
                 context.dragDropWithinSource || context.dragDropWithinTarget;
@@ -132,10 +156,7 @@ class IkGuiImplPopups {
             context.tooltipOverrideCount++;
         }
 
-        final String windowName =
-                String.format(
-                        isDragDropTooltip ? "##Tooltip_DragDrop_%02d" : "##Tooltip_%02d",
-                        context.tooltipOverrideCount);
+        final String windowName = tooltipName(isDragDropTooltip, context.tooltipOverrideCount);
         final int flags =
                 WindowFlags.INTERNAL_TOOLTIP
                         | WindowFlags.NO_INPUTS

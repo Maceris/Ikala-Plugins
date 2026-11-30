@@ -136,6 +136,9 @@ public class DockNode {
     /** Note, unordered list. Iterate tabBar.tabs for user-order. */
     public List<Window> windows;
 
+    /** A copy of {@link #windows} the tab bar walks each frame, kept to be reused. */
+    public final List<Window> tabWindowsScratch = new java.util.ArrayList<>();
+
     public DockNode(int id) {
         authorityForPosition = DataAuthority.DOCK_NODE;
         authorityForSize = DataAuthority.DOCK_NODE;

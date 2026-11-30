@@ -16,6 +16,12 @@ public final class GuardedDraw {
 
     private GuardedDraw() {}
 
+    /** The states stored before drawing, one for each level of nesting. Render thread. */
+    private static final java.util.List<ErrorRecoveryState> STATES = new java.util.ArrayList<>();
+
+    /** How deep in guarded drawing the render thread is. */
+    private static int depth;
+
     /**
      * Run a plugin's drawing, recovering if it throws. Render thread only, between IkGui's new
      * frame and render.
@@ -31,8 +37,13 @@ public final class GuardedDraw {
             @NonNull String kind,
             @NonNull String name,
             @NonNull Runnable draw) {
-        final ErrorRecoveryState before = new ErrorRecoveryState();
+        // One state for each level of nesting, kept, as every panel and surface draws through here
+        if (depth == STATES.size()) {
+            STATES.add(new ErrorRecoveryState());
+        }
+        final ErrorRecoveryState before = STATES.get(depth);
         IkGuiInternal.errorRecoveryStoreState(before);
+        ++depth;
         try {
             draw.run();
             return true;
@@ -45,6 +56,8 @@ public final class GuardedDraw {
                     plugin,
                     e);
             return false;
+        } finally {
+            --depth;
         }
     }
 

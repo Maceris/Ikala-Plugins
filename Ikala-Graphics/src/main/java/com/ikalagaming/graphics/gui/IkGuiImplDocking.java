@@ -2422,7 +2422,11 @@ class IkGuiImplDocking {
 
         // Submit the actual tabs
         node.visibleWindow = null;
-        for (Window window : new ArrayList<>(node.windows)) {
+        // A copy, as the loop can take windows out; kept on the node, as this runs every frame
+        final List<Window> windows = node.tabWindowsScratch;
+        windows.clear();
+        windows.addAll(node.windows);
+        for (Window window : windows) {
             if (window.lastFrameActive + 1 < context.frameCount && nodeWasActive) {
                 // Windows are normally removed in dockNodeUpdateFlagsAndCollapse()
                 continue;
@@ -3929,6 +3933,44 @@ class IkGuiImplDocking {
      * @return The dockspace ID.
      * @see DockNodeFlags
      */
+    /**
+     * A dock space's window title, as last made for its ID.
+     *
+     * @param id The dock space's ID.
+     * @param hostName The window it is in.
+     * @param title The title.
+     */
+    private record DockSpaceTitle(int id, String hostName, String title) {}
+
+    /**
+     * Dock space window titles, made again only when the host changes; a list, as there are few and
+     * a map would box the ID on every lookup.
+     */
+    private static final List<DockSpaceTitle> DOCK_SPACE_TITLES = new ArrayList<>();
+
+    /**
+     * A dock space's window title, its host window's name and its ID, formatted once.
+     *
+     * @param hostName The host window's name.
+     * @param dockspaceID The dock space's ID.
+     * @return The title.
+     */
+    private static String dockSpaceTitle(String hostName, int dockspaceID) {
+        for (int i = 0; i < DOCK_SPACE_TITLES.size(); ++i) {
+            final DockSpaceTitle kept = DOCK_SPACE_TITLES.get(i);
+            if (kept.id() == dockspaceID) {
+                if (kept.hostName().equals(hostName)) {
+                    return kept.title();
+                }
+                DOCK_SPACE_TITLES.remove(i);
+                break;
+            }
+        }
+        final String title = String.format("%s/DockSpace_%08X", hostName, dockspaceID);
+        DOCK_SPACE_TITLES.add(new DockSpaceTitle(dockspaceID, hostName, title));
+        return title;
+    }
+
     static int dockSpace(
             int dockspaceID, float width, float height, int flags, WindowClass windowClass) {
         Window window = IkGuiInternal.getCurrentWindowRead();
@@ -4035,7 +4077,7 @@ class IkGuiImplDocking {
                         | WindowFlags.NO_SCROLL_WITH_MOUSE
                         | WindowFlags.NO_BACKGROUND;
 
-        final String title = String.format("%s/DockSpace_%08X", window.name, dockspaceID);
+        final String title = dockSpaceTitle(window.name, dockspaceID);
 
         IkGuiImplUtils.pushStyleVarFloat(StyleVariable.CHILD_BORDER_SIZE, 0.0f);
         IkGuiImplWindows.begin(title, null, windowFlags);

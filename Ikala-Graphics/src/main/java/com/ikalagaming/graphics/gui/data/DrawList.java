@@ -3417,17 +3417,25 @@ public class DrawList {
     }
 
     /**
-     * Fetch the current path as a flat array of x, y pairs.
+     * Fetch the current path as a flat array of x, y pairs, in an array kept for it: valid until
+     * the next call, and longer than the path, whose size says how much is used.
      *
      * @return The path coordinates.
      */
     private float[] pathCoordinates() {
-        float[] coordinates = new float[path.size()];
-        for (int i = 0; i < coordinates.length; ++i) {
+        // Reused, as strokes are drawn many times a frame; the callers read the path's size of it
+        if (pathScratch.length < path.size()) {
+            pathScratch = new float[Math.max(path.size(), pathScratch.length * 2)];
+        }
+        final float[] coordinates = pathScratch;
+        for (int i = 0; i < path.size(); ++i) {
             coordinates[i] = path.getFloat(i);
         }
         return coordinates;
     }
+
+    /** The path's coordinates, filled by {@link #pathCoordinates()}, grown as needed. */
+    private float[] pathScratch = new float[64];
 
     /**
      * Calculate how many line segments we need to approximate an arc closely enough.

@@ -26,6 +26,9 @@ import java.util.Objects;
 
 @Slf4j
 class IkGuiImplText {
+    /** Scratch for a text item's size, as text is submitted many times a frame. */
+    private static final Vector2f TEXT_SIZE = new Vector2f();
+
     static Context context;
 
     /**
@@ -282,7 +285,8 @@ class IkGuiImplText {
         final float wrapWidth =
                 wrapEnabled ? IkGuiInternal.calcWrapWidthForPos(textPosX, wrapPosX) : 0.0f;
 
-        final Vector2f textSize = new Vector2f();
+        // Read just below, never kept
+        final Vector2f textSize = TEXT_SIZE;
         IkGuiImplUtils.calcTextSize(textSize, text, false, wrapWidth);
         final RectFloat bb =
                 new RectFloat(textPosX, textPosY, textPosX + textSize.x, textPosY + textSize.y);

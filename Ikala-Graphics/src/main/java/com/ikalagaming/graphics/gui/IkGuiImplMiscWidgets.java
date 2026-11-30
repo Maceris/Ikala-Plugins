@@ -27,6 +27,8 @@ import java.util.function.IntFunction;
 
 @Slf4j
 class IkGuiImplMiscWidgets {
+    /** Scratch for a selectable's label size, as rows are submitted many times a frame. */
+    private static final Vector2f SELECTABLE_LABEL_SIZE = new Vector2f();
 
     /**
      * Reused for whether an item is hovered, as button behavior always sets it. IkGui runs on one
@@ -1307,7 +1309,8 @@ class IkGuiImplMiscWidgets {
         // larger/spanning rectangle
         final int id = window.getID(label);
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        // Read just below, never kept
+        final Vector2f labelSize = SELECTABLE_LABEL_SIZE;
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
         float sizeX = width != 0.0f ? width : labelSize.x;
         final float sizeY = height != 0.0f ? height : labelSize.y;
