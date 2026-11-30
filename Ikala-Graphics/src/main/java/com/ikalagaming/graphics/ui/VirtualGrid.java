@@ -84,6 +84,9 @@ public class VirtualGrid extends Node<VirtualGrid> {
     /** The distance from one row to the next in the last frame, in pixels. */
     private float rowPitch;
 
+    /** Finds the rows shown, reused each frame. */
+    private final ListClipper clipper = new ListClipper();
+
     /**
      * Create an empty virtual grid that grows to fill its parent.
      *
@@ -371,7 +374,8 @@ public class VirtualGrid extends Node<VirtualGrid> {
 
         int firstRow = Integer.MAX_VALUE;
         int lastRow = -1;
-        ListClipper clipper = new ListClipper();
+        // Kept, as the grid is drawn every frame
+        final ListClipper clipper = this.clipper;
         clipper.begin(rows, pitchY);
         while (clipper.step()) {
             for (int row = clipper.displayStart; row < clipper.displayEnd; ++row) {

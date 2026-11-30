@@ -136,9 +136,12 @@ public class DockSpace extends Node<DockSpace> {
      */
     private void placeNewPanels(int dockID, Set<String> placed) {
         boolean changed = false;
-        for (List<String> group : groups()) {
+        final List<List<String>> groups = groups();
+        for (int groupIndex = 0; groupIndex < groups.size(); ++groupIndex) {
+            final List<String> group = groups.get(groupIndex);
             int target = 0;
-            for (String panelID : group) {
+            for (int panelIndex = 0; panelIndex < group.size(); ++panelIndex) {
+                final String panelID = group.get(panelIndex);
                 if (placed.contains(panelID)) {
                     continue;
                 }

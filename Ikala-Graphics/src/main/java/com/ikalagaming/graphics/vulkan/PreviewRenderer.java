@@ -180,7 +180,8 @@ public class PreviewRenderer {
         }
         PreviewView best = null;
         long bestDrawn = Long.MAX_VALUE;
-        for (PreviewView view : open) {
+        for (int viewIndex = 0; viewIndex < open.size(); ++viewIndex) {
+            final PreviewView view = open.get(viewIndex);
             if (view.getFramesWanted() <= 0) {
                 continue;
             }

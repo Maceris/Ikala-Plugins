@@ -180,7 +180,8 @@ class IkGuiImplTables {
 
         // If an outer size is specified ahead we will be able to early out when not visible
         final boolean useChildWindow = (flags & (TableFlags.SCROLL_X | TableFlags.SCROLL_Y)) != 0;
-        final Vector2f available = IkGuiImplUtils.getContentRegionAvailable();
+        final Vector2f available = context.scratch.vector();
+        IkGuiImplUtils.getContentRegionAvailable(available);
         final Vector2f actualOuterSize =
                 IkGuiInternal.calcItemSize(
                         context.scratch.vector(outerWidth, outerHeight),

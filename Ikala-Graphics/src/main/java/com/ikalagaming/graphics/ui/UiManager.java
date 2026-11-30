@@ -25,7 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -177,6 +176,24 @@ public class UiManager {
         }
     }
 
+    /** Adds an event to run after the frame, kept rather than made each frame. */
+    private final java.util.function.Consumer<Runnable> eventAdder = this::addEvent;
+
+    /** The area surfaces are drawn in, set each frame. Render thread. */
+    private final RectFloat drawArea = new RectFloat();
+
+    /** The frame details last drawn with, reused while the layout context is the same. */
+    private UiFrame lastFrame;
+
+    /**
+     * Add an event to run after the frame.
+     *
+     * @param event The event.
+     */
+    private void addEvent(Runnable event) {
+        events.add(event);
+    }
+
     /** Draws the surfaces, one at a time. */
     private final SurfaceDraw surfaceDraw = new SurfaceDraw();
 
@@ -294,15 +311,26 @@ public class UiManager {
      * @return The variants.
      */
     static Set<String> variantsFor(float width, float height, float scale) {
-        Set<String> variants = new HashSet<>();
-        if (height > width) {
-            variants.add(VARIANT_PORTRAIT);
+        // One of four fixed sets, as this is asked every frame
+        final boolean portrait = height > width;
+        final boolean compact = Math.min(width, height) / scale < COMPACT_SIZE;
+        if (portrait) {
+            return compact ? PORTRAIT_COMPACT : PORTRAIT;
         }
-        if (Math.min(width, height) / scale < COMPACT_SIZE) {
-            variants.add(VARIANT_COMPACT);
-        }
-        return variants;
+        return compact ? COMPACT : NO_VARIANTS;
     }
+
+    /** No variants. */
+    private static final Set<String> NO_VARIANTS = Set.of();
+
+    /** Only portrait. */
+    private static final Set<String> PORTRAIT = Set.of(VARIANT_PORTRAIT);
+
+    /** Only compact. */
+    private static final Set<String> COMPACT = Set.of(VARIANT_COMPACT);
+
+    /** Portrait and compact. */
+    private static final Set<String> PORTRAIT_COMPACT = Set.of(VARIANT_PORTRAIT, VARIANT_COMPACT);
 
     /**
      * Run a change on the render thread at the start of the next frame. Safe from any thread.
@@ -593,14 +621,30 @@ public class UiManager {
      * @return The visible surfaces.
      */
     public List<Surface> getShownSurfaces() {
-        List<Surface> shown = new ArrayList<>();
+        final List<Surface> shown = new ArrayList<>();
+        collectShown(shown);
+        return shown;
+    }
+
+    /**
+     * Put the surfaces being drawn into a list, after clearing it.
+     *
+     * @param shown Where to put them.
+     */
+    private void collectShown(List<Surface> shown) {
+        shown.clear();
+        if (surfaces.isEmpty()) {
+            return;
+        }
         for (Entry entry : surfaces.values()) {
             if (entry.surface().isVisible()) {
                 shown.add(entry.surface());
             }
         }
-        return shown;
     }
+
+    /** The surfaces drawn this frame, kept for automation. Render thread. */
+    private final List<Surface> shownScratch = new ArrayList<>();
 
     /** Run posted changes. Render thread only. */
     void runPending() {
@@ -632,7 +676,8 @@ public class UiManager {
         runPending();
         drawSurfaces();
         // After submission, so automation sees where everything is this frame
-        automation.afterDraw(getShownSurfaces());
+        collectShown(shownScratch);
+        automation.afterDraw(shownScratch);
     }
 
     /**
@@ -682,13 +727,18 @@ public class UiManager {
                         style.variable.framePadding.x,
                         style.variable.framePadding.y,
                         theme);
-        final RectFloat area =
-                new RectFloat(
-                        viewport.workPosition.x,
-                        viewport.workPosition.y,
-                        viewport.workPosition.x + viewport.workSize.x,
-                        viewport.workPosition.y + viewport.workSize.y);
-        final UiFrame frame = new UiFrame(context, events::add, engine);
+        final RectFloat area = drawArea;
+        area.set(
+                viewport.workPosition.x,
+                viewport.workPosition.y,
+                viewport.workPosition.x + viewport.workSize.x,
+                viewport.workPosition.y + viewport.workSize.y);
+        // The same frame details while the context stays the same, as they hold nothing else
+        UiFrame frame = lastFrame;
+        if (frame == null || frame.context() != context) {
+            frame = new UiFrame(context, eventAdder, engine);
+            lastFrame = frame;
+        }
         for (Entry entry : surfaces.values()) {
             final Surface surface = entry.surface();
             if (surface.isVisible()
@@ -801,11 +851,19 @@ public class UiManager {
             float framePaddingX,
             float framePaddingY,
             ActiveTheme theme) {
-        LayoutContext next =
-                new LayoutContext(scale, fontSize, framePaddingX, framePaddingY, measurer, theme);
-        if (!next.equals(lastContext)) {
-            lastContext = next;
+        // Compared field by field, so a frame like the last makes no context
+        final LayoutContext last = lastContext;
+        if (last != null
+                && Float.compare(last.scale(), scale) == 0
+                && Float.compare(last.fontSize(), fontSize) == 0
+                && Float.compare(last.framePaddingX(), framePaddingX) == 0
+                && Float.compare(last.framePaddingY(), framePaddingY) == 0
+                && java.util.Objects.equals(last.text(), measurer)
+                && java.util.Objects.equals(last.theme(), theme)) {
+            return last;
         }
+        lastContext =
+                new LayoutContext(scale, fontSize, framePaddingX, framePaddingY, measurer, theme);
         return lastContext;
     }
 }

@@ -416,6 +416,7 @@ public class VulkanInstance {
     /** Clean up all the rendering resources. */
     public void cleanup() {
         checkError(vkDeviceWaitIdle(state.device.logical));
+        presentStructs.free();
         // Bakers and level of detail builders read bake sources and hand batches to the level of
         // detail renderer, so they end before anything below is freed
         state.sections.stopWorkers();
@@ -2354,73 +2355,148 @@ public class VulkanInstance {
     private void submitAndPresent(
             @NonNull VkCommandBuffer commandBuffer, @NonNull List<Presentation> acquired) {
         final int count = acquired.size();
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkSemaphoreSubmitInfo.Buffer waitSemaphoreInfos =
-                    VkSemaphoreSubmitInfo.calloc(count, stack);
-            VkSemaphoreSubmitInfo.Buffer signalSemaphoreInfos =
-                    VkSemaphoreSubmitInfo.calloc(count, stack);
-            LongBuffer renderComplete = stack.mallocLong(count);
-            LongBuffer swapchains = stack.mallocLong(count);
-            IntBuffer imageIndices = stack.mallocInt(count);
-            for (int i = 0; i < count; ++i) {
-                Presentation presentation = acquired.get(i);
-                final long rendered =
-                        presentation.renderCompleteSemaphores[presentation.currentSwapchainIndex];
-                // The first write to every swapchain image waits at this stage
-                waitSemaphoreInfos
-                        .get(i)
-                        .sType$Default()
-                        .semaphore(presentation.imageAcquiredSemaphores[state.frameIndex])
-                        .stageMask(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-                signalSemaphoreInfos
-                        .get(i)
-                        .sType$Default()
-                        .semaphore(rendered)
-                        .stageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-                renderComplete.put(i, rendered);
-                swapchains.put(i, presentation.swapchainHandle);
-                imageIndices.put(i, presentation.currentSwapchainIndex);
-            }
-
-            VkCommandBufferSubmitInfo.Buffer commandBufferSubmitInfos =
-                    VkCommandBufferSubmitInfo.calloc(1, stack);
-            commandBufferSubmitInfos.get(0).sType$Default().commandBuffer(commandBuffer);
-
-            VkSubmitInfo2.Buffer submitInfos = VkSubmitInfo2.calloc(1, stack);
-            submitInfos
-                    .get(0)
+        // Kept between frames, so presenting makes no structs or buffers
+        final PresentStructs structs = presentStructs.fit(count);
+        final VkSemaphoreSubmitInfo.Buffer waitSemaphoreInfos = structs.wait;
+        final VkSemaphoreSubmitInfo.Buffer signalSemaphoreInfos = structs.signal;
+        for (int i = 0; i < count; ++i) {
+            final Presentation presentation = acquired.get(i);
+            final long rendered =
+                    presentation.renderCompleteSemaphores[presentation.currentSwapchainIndex];
+            // The first write to every swapchain image waits at this stage
+            waitSemaphoreInfos
+                    .position(i)
                     .sType$Default()
-                    .pWaitSemaphoreInfos(waitSemaphoreInfos)
-                    .pCommandBufferInfos(commandBufferSubmitInfos)
-                    .pSignalSemaphoreInfos(signalSemaphoreInfos);
-            checkError(
-                    vkQueueSubmit2(
-                            state.device.graphicsQueue,
-                            submitInfos,
-                            state.fences[state.frameIndex]));
+                    .semaphore(presentation.imageAcquiredSemaphores[state.frameIndex])
+                    .stageMask(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+            signalSemaphoreInfos
+                    .position(i)
+                    .sType$Default()
+                    .semaphore(rendered)
+                    .stageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+            structs.renderComplete.put(i, rendered);
+            structs.swapchains.put(i, presentation.swapchainHandle);
+            structs.imageIndices.put(i, presentation.currentSwapchainIndex);
+        }
+        waitSemaphoreInfos.position(0);
+        signalSemaphoreInfos.position(0);
 
-            IntBuffer results = stack.mallocInt(count);
-            VkPresentInfoKHR presentInfo =
-                    VkPresentInfoKHR.calloc(stack)
-                            .sType$Default()
-                            .pWaitSemaphores(renderComplete)
-                            .swapchainCount(count)
-                            .pSwapchains(swapchains)
-                            .pImageIndices(imageIndices)
-                            .pResults(results);
-            // The graphics queue family is required to support presenting during device selection
-            final int result = vkQueuePresentKHR(state.device.graphicsQueue, presentInfo);
-            if (result != VK_SUCCESS
-                    && result != VK_SUBOPTIMAL_KHR
-                    && result != VK_ERROR_OUT_OF_DATE_KHR) {
-                checkError(result);
-            }
-            // Each window finds out whether its own swapchain went out of date
-            for (int i = 0; i < count; ++i) {
-                acquired.get(i).checkResult(results.get(i));
-            }
+        structs.commandBufferInfo.sType$Default().commandBuffer(commandBuffer);
+        structs.submitInfo
+                .sType$Default()
+                .pWaitSemaphoreInfos(waitSemaphoreInfos)
+                .pCommandBufferInfos(structs.commandBufferInfo)
+                .pSignalSemaphoreInfos(signalSemaphoreInfos);
+        checkError(
+                vkQueueSubmit2(
+                        state.device.graphicsQueue,
+                        structs.submitInfo,
+                        state.fences[state.frameIndex]));
+
+        structs.presentInfo
+                .sType$Default()
+                .pWaitSemaphores(structs.renderComplete)
+                .swapchainCount(count)
+                .pSwapchains(structs.swapchains)
+                .pImageIndices(structs.imageIndices)
+                .pResults(structs.results);
+        // The graphics queue family is required to support presenting during device selection
+        final int result = vkQueuePresentKHR(state.device.graphicsQueue, structs.presentInfo);
+        if (result != VK_SUCCESS
+                && result != VK_SUBOPTIMAL_KHR
+                && result != VK_ERROR_OUT_OF_DATE_KHR) {
+            checkError(result);
+        }
+        // Each window finds out whether its own swapchain went out of date
+        for (int i = 0; i < count; ++i) {
+            acquired.get(i).checkResult(structs.results.get(i));
         }
     }
+
+    /**
+     * The structs and buffers presenting fills each frame, kept rather than made every frame: room
+     * for some windows, grown when more present at once. Render thread.
+     */
+    private static final class PresentStructs {
+        /** How many windows there is room for. */
+        private int capacity;
+
+        /** Each window's acquired image semaphore, to wait on. */
+        private VkSemaphoreSubmitInfo.Buffer wait;
+
+        /** Each window's render complete semaphore, to signal. */
+        private VkSemaphoreSubmitInfo.Buffer signal;
+
+        /** Each window's render complete semaphore, for presenting. */
+        private LongBuffer renderComplete;
+
+        /** Each window's swapchain. */
+        private LongBuffer swapchains;
+
+        /** Each window's swapchain image. */
+        private IntBuffer imageIndices;
+
+        /** Each window's present result. */
+        private IntBuffer results;
+
+        /** The command buffer submitted. */
+        private VkCommandBufferSubmitInfo.Buffer commandBufferInfo;
+
+        /** The submit. */
+        private VkSubmitInfo2.Buffer submitInfo;
+
+        /** The present. */
+        private VkPresentInfoKHR presentInfo;
+
+        /**
+         * Make sure there is room for some windows, and limit the buffers to them.
+         *
+         * @param count How many windows present.
+         * @return This.
+         */
+        PresentStructs fit(int count) {
+            if (count > capacity) {
+                free();
+                capacity = Math.max(count, 2);
+                wait = VkSemaphoreSubmitInfo.calloc(capacity);
+                signal = VkSemaphoreSubmitInfo.calloc(capacity);
+                renderComplete = MemoryUtil.memAllocLong(capacity);
+                swapchains = MemoryUtil.memAllocLong(capacity);
+                imageIndices = MemoryUtil.memAllocInt(capacity);
+                results = MemoryUtil.memAllocInt(capacity);
+                commandBufferInfo = VkCommandBufferSubmitInfo.calloc(1);
+                submitInfo = VkSubmitInfo2.calloc(1);
+                presentInfo = VkPresentInfoKHR.calloc();
+            }
+            wait.clear().limit(count);
+            signal.clear().limit(count);
+            renderComplete.clear().limit(count);
+            swapchains.clear().limit(count);
+            imageIndices.clear().limit(count);
+            results.clear().limit(count);
+            return this;
+        }
+
+        /** Free the structs and buffers. */
+        void free() {
+            if (capacity == 0) {
+                return;
+            }
+            wait.free();
+            signal.free();
+            MemoryUtil.memFree(renderComplete);
+            MemoryUtil.memFree(swapchains);
+            MemoryUtil.memFree(imageIndices);
+            MemoryUtil.memFree(results);
+            commandBufferInfo.free();
+            submitInfo.free();
+            presentInfo.free();
+            capacity = 0;
+        }
+    }
+
+    /** What presenting fills each frame. */
+    private final PresentStructs presentStructs = new PresentStructs();
 
     /**
      * Note that a window was resized, so its swapchain is regenerated once resizing settles.

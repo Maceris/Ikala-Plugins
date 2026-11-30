@@ -226,7 +226,18 @@ public class DockNode {
     }
 
     public RectFloat rect() {
-        return new RectFloat(position.x, position.y, position.x + size.x, position.y + size.y);
+        return rect(new RectFloat());
+    }
+
+    /**
+     * The node's rectangle, into one given, so drawing every frame makes none.
+     *
+     * @param output Where to put it.
+     * @return The output.
+     */
+    public RectFloat rect(@NonNull RectFloat output) {
+        output.set(position.x, position.y, position.x + size.x, position.y + size.y);
+        return output;
     }
 
     public boolean isNoDockingOverMe() {

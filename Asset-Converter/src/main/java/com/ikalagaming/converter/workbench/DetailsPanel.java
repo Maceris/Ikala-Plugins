@@ -287,6 +287,9 @@ public final class DetailsPanel {
      */
     public List<Path> unsaved() {
         // Asked every frame, and mostly nothing is unsaved
+        if (files.isEmpty()) {
+            return List.of();
+        }
         List<Path> out = null;
         for (Edited state : files.values()) {
             if (state.dirty()) {

@@ -148,7 +148,8 @@ class IkGuiImplConfig {
      */
     static SettingsHandler findSettingsHandler(@NonNull String typeName) {
         final int typeHash = Hash.getID(typeName);
-        for (SettingsHandler handler : context.settingsHandlers) {
+        for (int i = 0; i < context.settingsHandlers.size(); ++i) {
+            final SettingsHandler handler = context.settingsHandlers.get(i);
             if (handler.typeHash == typeHash) {
                 return handler;
             }

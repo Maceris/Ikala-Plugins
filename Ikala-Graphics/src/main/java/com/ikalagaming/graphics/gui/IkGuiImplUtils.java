@@ -2404,16 +2404,28 @@ class IkGuiImplUtils {
                     variable.getExpectedType().getSimpleName());
             return;
         }
-        for (float value : new float[] {x, y, z, w}) {
-            if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-                log.warn(
-                        "Variable {} value outside the expected float range({}, {})",
-                        variable,
-                        variable.getMinValue(),
-                        variable.getMaxValue());
-            }
-        }
+        // Each checked in turn, without an array of them
+        warnIfOutOfRange(variable, x);
+        warnIfOutOfRange(variable, y);
+        warnIfOutOfRange(variable, z);
+        warnIfOutOfRange(variable, w);
         pushStyleVarRaw(variable, x, y, z, w);
+    }
+
+    /**
+     * Warn if a value is outside a style variable's range.
+     *
+     * @param variable The variable.
+     * @param value The value.
+     */
+    private static void warnIfOutOfRange(@NonNull StyleVariable variable, float value) {
+        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
+            log.warn(
+                    "Variable {} value outside the expected float range({}, {})",
+                    variable,
+                    variable.getMinValue(),
+                    variable.getMaxValue());
+        }
     }
 
     /**

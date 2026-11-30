@@ -32,6 +32,9 @@ import java.util.Locale;
 /** Color edits, color pickers, color buttons, and their helpers. */
 @Slf4j
 class IkGuiImplColor {
+    /** Scratch for whether a color button is hovered. */
+    private static final IkBoolean COLOR_BUTTON_HOVERED = new IkBoolean();
+
     /** The hex field's text, set each frame it is drawn. */
     private static final IkString HEX_BUFFER = new IkString(64);
 
@@ -565,7 +568,7 @@ class IkGuiImplColor {
         final float bar1PosX = bar0PosX + barsWidth + style.itemInnerSpacing.x;
         final float barsTrianglesHalfSize = IkGuiInternal.truncate(barsWidth * 0.20f);
 
-        final float[] backupInitialColor = new float[4];
+        final float[] backupInitialColor = context.scratch.floats(0, 0, 0, 0);
         System.arraycopy(color, 0, backupInitialColor, 0, components);
 
         final float wheelThickness = svPickerSize * 0.08f;
@@ -1090,7 +1093,7 @@ class IkGuiImplColor {
             return false;
         }
 
-        final IkBoolean hovered = new IkBoolean(false);
+        final IkBoolean hovered = COLOR_BUTTON_HOVERED.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, null, ButtonFlags.NONE);
 

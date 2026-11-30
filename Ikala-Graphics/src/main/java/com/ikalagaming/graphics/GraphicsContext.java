@@ -365,7 +365,8 @@ public final class GraphicsContext {
 
     /** Run the frame tasks, each on its own, so one failing doesn't stop the rest. */
     void runFrameTasks() {
-        if (closed) {
+        // Most frames have none, so no iterator is made for them
+        if (closed || frameTasks.isEmpty()) {
             return;
         }
         for (Runnable task : frameTasks) {

@@ -33,6 +33,9 @@ class IkGuiImplMiscWidgets {
     /** Scratch for a selectable's button flags while multi-selecting. */
     private static final IkInt SELECTABLE_BUTTON_FLAGS = new IkInt();
 
+    /** The clipper list boxes draw their rows through, reused. */
+    private static final ListClipper LIST_BOX_CLIPPER = new ListClipper();
+
     /** Scratch for whether a plot is hovered. */
     private static final IkBoolean PLOT_HOVERED = new IkBoolean();
 
@@ -702,7 +705,8 @@ class IkGuiImplMiscWidgets {
 
         // We know exactly our line height here so we pass it as a minor optimization
         boolean valueChanged = false;
-        final ListClipper clipper = new ListClipper();
+        // Kept: begin() sets what a list box uses, and list boxes don't nest
+        final ListClipper clipper = LIST_BOX_CLIPPER;
         clipper.begin(items.length, IkGuiImplLayout.getTextLineHeightWithSpacing());
         if (currentItem.get() >= 0 && currentItem.get() < items.length) {
             clipper.includeItemByIndex(currentItem.get());

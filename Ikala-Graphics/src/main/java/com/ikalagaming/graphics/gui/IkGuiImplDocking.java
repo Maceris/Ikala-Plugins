@@ -1355,6 +1355,9 @@ class IkGuiImplDocking {
     }
 
     /** Results of searching a node tree, from dockNodeFindInfo(). */
+    /** The tree info a root node's update searches into, reused. */
+    private static final DockNodeTreeInfo TREE_INFO = new DockNodeTreeInfo();
+
     private static class DockNodeTreeInfo {
         DockNode centralNode;
         DockNode firstNodeWithWindows;
@@ -1591,7 +1594,11 @@ class IkGuiImplDocking {
         //   to display a regular title bar)
         // Cannot merge this with dockNodeUpdateFlagsAndCollapse() because firstNodeWithWindows is
         // found after window removal and child collapsing
-        final DockNodeTreeInfo info = new DockNodeTreeInfo();
+        // Kept: read just below, before anything else could search a tree
+        final DockNodeTreeInfo info = TREE_INFO;
+        info.centralNode = null;
+        info.firstNodeWithWindows = null;
+        info.countNodesWithWindows = 0;
         dockNodeFindInfo(node, info);
         node.centralNode = info.centralNode;
         node.onlyNodeWithWindows =
@@ -1942,8 +1949,8 @@ class IkGuiImplDocking {
                         log, "Passthrough central nodes require the dockSpace() API");
             }
             final DockNode rootNode = dockNodeGetRootNode(centralNode);
-            final RectFloat rootRect = rootNode.rect();
-            final RectFloat holeRect = centralNode.rect();
+            final RectFloat rootRect = rootNode.rect(context.scratch.rect());
+            final RectFloat holeRect = centralNode.rect(context.scratch.rect());
             final float padding = context.windowBorderHoverPadding;
             if (holeRect.getLeft() > rootRect.getLeft()) {
                 holeRect.setLeft(holeRect.getLeft() + padding);
@@ -2022,7 +2029,11 @@ class IkGuiImplDocking {
             final int color = IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.WINDOW_BACKGROUND);
             if (centralNodeHole) {
                 IkGuiInternal.renderRectFilledWithHole(
-                        hostWindow.drawList, node.rect(), centralNode.rect(), color, 0.0f);
+                        hostWindow.drawList,
+                        node.rect(context.scratch.rect()),
+                        centralNode.rect(context.scratch.rect()),
+                        color,
+                        0.0f);
             } else {
                 hostWindow.drawList.addRectFilled(
                         node.position.x,
@@ -2446,7 +2457,10 @@ class IkGuiImplDocking {
         // A copy, as the loop can take windows out; kept on the node, as this runs every frame
         final List<Window> windows = node.tabWindowsScratch;
         windows.clear();
-        windows.addAll(node.windows);
+        // One at a time: addAll would copy the list to an array first
+        for (int i = 0; i < node.windows.size(); ++i) {
+            windows.add(node.windows.get(i));
+        }
         for (int windowIndex = 0; windowIndex < windows.size(); ++windowIndex) {
             final Window window = windows.get(windowIndex);
             if (window.lastFrameActive + 1 < context.frameCount && nodeWasActive) {
@@ -3004,7 +3018,7 @@ class IkGuiImplDocking {
         data.splitDirection = Direction.NONE;
         data.isSplitDirectionExplicit = false;
         if (!hostWindow.collapsed) {
-            final RectFloat futureRect = data.futureNode.rect();
+            final RectFloat futureRect = data.futureNode.rect(context.scratch.rect());
             for (Direction direction : DIRECTIONS_WITH_NONE) {
                 if (direction == Direction.NONE && !data.isCenterAvailable) {
                     continue;
@@ -3139,7 +3153,7 @@ class IkGuiImplDocking {
         final boolean canPreviewTabs =
                 rootPayload.dockNodeAsHost == null || !rootPayload.dockNodeAsHost.windows.isEmpty();
         if (data.isDropAllowed) {
-            final RectFloat overlayRect = data.futureNode.rect();
+            final RectFloat overlayRect = data.futureNode.rect(context.scratch.rect());
             if (data.splitDirection == Direction.NONE && canPreviewTabs) {
                 overlayRect.setTop(overlayRect.getTop() + IkGuiImplLayout.getFrameHeight());
             }
@@ -3868,7 +3882,7 @@ class IkGuiImplDocking {
             return null;
         }
 
-        if (!node.rect().contains(position)) {
+        if (!node.rect(context.scratch.rect()).contains(position)) {
             return null;
         }
 

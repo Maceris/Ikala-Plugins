@@ -239,27 +239,34 @@ public class GuiRender {
             DrawData drawData,
             boolean toCopy,
             @NonNull Object where) {
+        transitionToDraw(commandBuffer, image, sceneCopied);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            transitionToDraw(commandBuffer, image, sceneCopied, stack);
-
-            VkRenderingAttachmentInfo.Buffer colorAttachments =
-                    VkRenderingAttachmentInfo.calloc(1, stack);
-            colorAttachments
-                    .get(0)
-                    .sType$Default()
-                    .imageView(view)
-                    .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                    .loadOp(sceneCopied ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
-                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+            // Written by address, as wrappers for the structs would be made every frame
+            final long colorAttachment =
+                    stack.ncalloc(
+                            VkRenderingAttachmentInfo.ALIGNOF, 1, VkRenderingAttachmentInfo.SIZEOF);
+            VkRenderingAttachmentInfo.nsType(
+                    colorAttachment, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
+            VkRenderingAttachmentInfo.nimageView(colorAttachment, view);
+            VkRenderingAttachmentInfo.nimageLayout(
+                    colorAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VkRenderingAttachmentInfo.nloadOp(
+                    colorAttachment,
+                    sceneCopied ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR);
+            VkRenderingAttachmentInfo.nstoreOp(colorAttachment, VK_ATTACHMENT_STORE_OP_STORE);
             // The clear value is already zeroed, which matches the OpenGL default clear color
 
-            VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(imageWidth, imageHeight))
-                            .layerCount(1)
-                            .pColorAttachments(colorAttachments);
-            vkCmdBeginRendering(commandBuffer, renderingInfo);
+            final long renderingInfo =
+                    stack.ncalloc(VkRenderingInfo.ALIGNOF, 1, VkRenderingInfo.SIZEOF);
+            VkRenderingInfo.nsType(renderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO);
+            final long extent = renderingInfo + VkRenderingInfo.RENDERAREA + VkRect2D.EXTENT;
+            VkExtent2D.nwidth(extent, imageWidth);
+            VkExtent2D.nheight(extent, imageHeight);
+            VkRenderingInfo.nlayerCount(renderingInfo, 1);
+            VkRenderingInfo.ncolorAttachmentCount(renderingInfo, 1);
+            MemoryUtil.memPutAddress(
+                    renderingInfo + VkRenderingInfo.PCOLORATTACHMENTS, colorAttachment);
+            nvkCmdBeginRendering(commandBuffer, renderingInfo);
 
             final GuiLayout.DrawListOffsets[] offsets =
                     drawData == null ? null : prepared.offsetsOf(drawData);
@@ -274,9 +281,8 @@ public class GuiRender {
             }
 
             vkCmdEndRendering(commandBuffer);
-
-            transitionAfterDraw(commandBuffer, image, toCopy, stack);
         }
+        transitionAfterDraw(commandBuffer, image, toCopy);
     }
 
     /**
@@ -286,45 +292,35 @@ public class GuiRender {
      * @param commandBuffer The command buffer to record into.
      * @param image The swapchain image.
      * @param sceneCopied Whether the scene was just copied into the image.
-     * @param stack The stack to allocate on.
      */
     private static void transitionToDraw(
-            @NonNull VkCommandBuffer commandBuffer,
-            long image,
-            boolean sceneCopied,
-            @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(1, stack);
-        barriers.get(0)
-                .sType$Default()
-                .dstStageMask(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
-                .dstAccessMask(
-                        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
-                                | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
-                .newLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(1)
-                                        .layerCount(1));
+            @NonNull VkCommandBuffer commandBuffer, long image, boolean sceneCopied) {
+        // Through Commands, which makes no wrapper objects for the structs
         if (sceneCopied) {
             // Written by the blit from the scene
-            barriers.get(0)
-                    .srcStageMask(VK_PIPELINE_STAGE_2_BLIT_BIT)
-                    .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                    .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            Commands.imageBarrier(
+                    commandBuffer,
+                    image,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_BLIT_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         } else {
             // Chained to the acquire semaphore, which the submit waits on at this stage
-            barriers.get(0)
-                    .srcStageMask(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
-                    .srcAccessMask(VK_ACCESS_2_NONE)
-                    .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED);
+            Commands.imageBarrier(
+                    commandBuffer,
+                    image,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_NONE,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
-        VkDependencyInfo dependencyInfo =
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
     }
 
     /**
@@ -334,38 +330,21 @@ public class GuiRender {
      * @param commandBuffer The command buffer to record into.
      * @param image The image.
      * @param toCopy Whether to ready it to copy from rather than to present.
-     * @param stack The stack to allocate on.
      */
     private static void transitionAfterDraw(
-            @NonNull VkCommandBuffer commandBuffer,
-            long image,
-            boolean toCopy,
-            @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(1, stack);
+            @NonNull VkCommandBuffer commandBuffer, long image, boolean toCopy) {
         // Presenting waits on the render complete semaphore, so nothing needs to wait there; a
         // copy for a frame capture follows in the same command buffer
-        barriers.get(0)
-                .sType$Default()
-                .srcStageMask(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
-                .srcAccessMask(VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
-                .dstStageMask(toCopy ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_NONE)
-                .dstAccessMask(toCopy ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_NONE)
-                .oldLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                .newLayout(
-                        toCopy
-                                ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-                                : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(1)
-                                        .layerCount(1));
-        VkDependencyInfo dependencyInfo =
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+        Commands.imageBarrier(
+                commandBuffer,
+                image,
+                VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                toCopy ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_NONE,
+                toCopy ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_NONE,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                toCopy ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
 
     /**
@@ -464,11 +443,11 @@ public class GuiRender {
      * @param frameData The data for the current frame.
      */
     private void updateUniforms(@NonNull PerFrameData frameData) {
-        ByteBuffer uniformData =
-                MemoryUtil.memByteBuffer(
-                        frameData.guiUniforms.allocationInfo.pMappedData(),
-                        ShaderBindings.GUI.UNIFORMS_BUFFER_SIZE);
-        uniformData.putInt(ShaderBindings.GUI.UNIFORM_BUFFER_FONT_TEXTURE_OFFSET, fontAtlas.slot());
+        // By address, as a buffer over the mapping would be made every frame
+        MemoryUtil.memPutInt(
+                frameData.guiUniforms.allocationInfo.pMappedData()
+                        + ShaderBindings.GUI.UNIFORM_BUFFER_FONT_TEXTURE_OFFSET,
+                fontAtlas.slot());
     }
 
     /**
@@ -637,26 +616,32 @@ public class GuiRender {
                     descriptorSets[state.frameIndex],
                     state.bindlessTextures.getDescriptorSet());
 
-            LongBuffer vertexBuffers =
-                    stack.longs(state.perFrameData[state.frameIndex].guiVertices.buffer);
-            LongBuffer vertexOffsets = stack.callocLong(1);
-            ByteBuffer pushConstants = stack.calloc(ShaderBindings.GUI.PUSH_CONSTANTS_SIZE);
+            final long vertexBuffer = state.perFrameData[state.frameIndex].guiVertices.buffer;
+            // By address, as buffers over the stack would make a wrapper each
+            final long pushConstants =
+                    stack.ncalloc(Float.BYTES, 1, ShaderBindings.GUI.PUSH_CONSTANTS_SIZE);
             // Vulkan NDC has y pointing down like our display coordinates, unlike OpenGL
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_SCALE_OFFSET, 2.0f / displayWidth);
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_SCALE_OFFSET + Float.BYTES,
+            MemoryUtil.memPutFloat(
+                    pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_SCALE_OFFSET,
+                    2.0f / displayWidth);
+            MemoryUtil.memPutFloat(
+                    pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_SCALE_OFFSET + Float.BYTES,
                     2.0f / displayHeight);
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_DISPLAY_POSITION_OFFSET,
+            MemoryUtil.memPutFloat(
+                    pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_DISPLAY_POSITION_OFFSET,
                     drawData.displayPosition.x);
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_DISPLAY_POSITION_OFFSET + Float.BYTES,
+            MemoryUtil.memPutFloat(
+                    pushConstants
+                            + ShaderBindings.GUI.PUSH_CONSTANT_DISPLAY_POSITION_OFFSET
+                            + Float.BYTES,
                     drawData.displayPosition.y);
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_FRAMEBUFFER_SCALE_OFFSET, scaleX);
-            pushConstants.putFloat(
-                    ShaderBindings.GUI.PUSH_CONSTANT_FRAMEBUFFER_SCALE_OFFSET + Float.BYTES,
+            MemoryUtil.memPutFloat(
+                    pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_FRAMEBUFFER_SCALE_OFFSET,
+                    scaleX);
+            MemoryUtil.memPutFloat(
+                    pushConstants
+                            + ShaderBindings.GUI.PUSH_CONSTANT_FRAMEBUFFER_SCALE_OFFSET
+                            + Float.BYTES,
                     scaleY);
 
             for (int i = 0; i < offsets.length; ++i) {
@@ -664,18 +649,25 @@ public class GuiRender {
                 if (vertexCount <= 0) {
                     continue;
                 }
-                pushConstants.putInt(
-                        ShaderBindings.GUI.PUSH_CONSTANT_COMMAND_OFFSET, offsets[i].commands());
-                pushConstants.putInt(
-                        ShaderBindings.GUI.PUSH_CONSTANT_POINT_OFFSET, offsets[i].points());
-                pushConstants.putInt(
-                        ShaderBindings.GUI.PUSH_CONSTANT_DETAIL_OFFSET, offsets[i].details());
-                vkCmdPushConstants(
-                        commandBuffer, pipelineLayout, PUSH_CONSTANT_STAGES, 0, pushConstants);
+                MemoryUtil.memPutInt(
+                        pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_COMMAND_OFFSET,
+                        offsets[i].commands());
+                MemoryUtil.memPutInt(
+                        pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_POINT_OFFSET,
+                        offsets[i].points());
+                MemoryUtil.memPutInt(
+                        pushConstants + ShaderBindings.GUI.PUSH_CONSTANT_DETAIL_OFFSET,
+                        offsets[i].details());
+                nvkCmdPushConstants(
+                        commandBuffer,
+                        pipelineLayout,
+                        PUSH_CONSTANT_STAGES,
+                        0,
+                        ShaderBindings.GUI.PUSH_CONSTANTS_SIZE,
+                        pushConstants);
 
                 // The vertex shader works out the command from the vertex index, so start at 0
-                vertexOffsets.put(0, offsets[i].vertexBytes());
-                vkCmdBindVertexBuffers(commandBuffer, 0, vertexBuffers, vertexOffsets);
+                Commands.bindVertexBuffer(commandBuffer, 0, vertexBuffer, offsets[i].vertexBytes());
                 vkCmdDraw(commandBuffer, vertexCount, 1, 0, 0);
             }
         }
@@ -925,19 +917,25 @@ public class GuiRender {
      * @param state The Vulkan state.
      * @param frameData The data for the current frame.
      */
+    /** The bindings of the GUI's buffers, in the order of {@link #bindingBuffers}. */
+    private static final int[] BINDINGS = {
+        ShaderBindings.GUI.COMMANDS_BINDING,
+        ShaderBindings.GUI.POINTS_BINDING,
+        ShaderBindings.GUI.POINT_DETAILS_BINDING,
+        ShaderBindings.GUI.TEXTURE_INDICES_BINDING
+    };
+
+    /** The frame's GUI buffers, set each time the bindings are updated. Render thread. */
+    private final SharedBuffer[] bindingBuffers = new SharedBuffer[4];
+
     private void updateBindings(@NonNull VulkanState state, @NonNull PerFrameData frameData) {
-        final SharedBuffer[] buffers = {
-            frameData.guiCommands,
-            frameData.guiPoints,
-            frameData.guiPointDetails,
-            frameData.guiTextureIndices
-        };
-        final int[] bindings = {
-            ShaderBindings.GUI.COMMANDS_BINDING,
-            ShaderBindings.GUI.POINTS_BINDING,
-            ShaderBindings.GUI.POINT_DETAILS_BINDING,
-            ShaderBindings.GUI.TEXTURE_INDICES_BINDING
-        };
+        // Kept, as this runs every frame
+        final SharedBuffer[] buffers = bindingBuffers;
+        buffers[0] = frameData.guiCommands;
+        buffers[1] = frameData.guiPoints;
+        buffers[2] = frameData.guiPointDetails;
+        buffers[3] = frameData.guiTextureIndices;
+        final int[] bindings = BINDINGS;
 
         int updateCount = 0;
         for (SharedBuffer buffer : buffers) {

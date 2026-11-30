@@ -633,7 +633,11 @@ public class InstanceRegistry {
                 }
             }
             changed.clear();
-            for (Model model : changedModels) {
+            // Most frames change no models, so no iterator is made for them
+            for (Model model :
+                    changedModels.isEmpty()
+                            ? java.util.Collections.<Model>emptySet()
+                            : changedModels) {
                 ModelState state = byModel.get(model);
                 List<MeshData> meshes = model.getMeshDataList();
                 for (int i = 0; i < state.meshCount(); ++i) {

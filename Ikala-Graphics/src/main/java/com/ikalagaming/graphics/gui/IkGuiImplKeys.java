@@ -20,7 +20,6 @@ import com.ikalagaming.graphics.gui.util.KeyChord;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -86,14 +85,15 @@ class IkGuiImplKeys {
                 // Most keys have no routing, and an iterator each would be made every frame
                 continue;
             }
-            for (Iterator<KeyRoutingData> it = entries.iterator(); it.hasNext(); ) {
-                final KeyRoutingData entry = it.next();
+            // By index, as this runs every frame; a removed entry's place is looked at again
+            for (int entryIndex = 0; entryIndex < entries.size(); ++entryIndex) {
+                final KeyRoutingData entry = entries.get(entryIndex);
                 entry.routingCurrScore = entry.routingNextScore;
                 entry.routingCurr = entry.routingNext;
                 entry.routingNext = KEY_OWNER_NO_OWNER;
                 entry.routingNextScore = 0;
                 if (entry.routingCurr == KEY_OWNER_NO_OWNER) {
-                    it.remove();
+                    entries.remove(entryIndex--);
                     continue;
                 }
                 // Apply routing to the owner if there isn't already an owner

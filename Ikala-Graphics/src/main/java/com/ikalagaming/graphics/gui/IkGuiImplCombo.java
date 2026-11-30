@@ -15,6 +15,11 @@ import java.util.function.IntFunction;
 /** Combo boxes. */
 @Slf4j
 class IkGuiImplCombo {
+    /** Scratch for whether a combo's box is hovered, as combos are drawn every frame. */
+    private static final IkBoolean COMBO_HOVERED = new IkBoolean();
+
+    /** Scratch for whether a combo's box is held. */
+    private static final IkBoolean COMBO_HELD = new IkBoolean();
 
     static Context context;
 
@@ -109,8 +114,8 @@ class IkGuiImplCombo {
         }
 
         // Open on click
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        final IkBoolean hovered = COMBO_HOVERED.with(false);
+        final IkBoolean held = COMBO_HELD.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, held, ButtonFlags.NONE);
         final int popupID = Hash.getID("##ComboPopup", id);

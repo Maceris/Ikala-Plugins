@@ -920,15 +920,24 @@ public class Workbench {
      * @return The files.
      */
     public List<Path> unsaved() {
-        final java.util.Set<Path> files = new java.util.LinkedHashSet<>(detailsPanel.unsaved());
+        final List<Path> details = detailsPanel.unsaved();
+        final Path graph = graphTool.editedFile();
+        final List<Path> shared = graphTool.getParameterPanel().unsavedSharedFiles();
+        // Asked every frame, and mostly nothing is unsaved
+        if (details.isEmpty()
+                && shared.isEmpty()
+                && !(lookEditor.isDirty() && lookEditor.getFile() != null)
+                && !(graph != null && graphTool.getHistory().isDirty())) {
+            return List.of();
+        }
+        final java.util.Set<Path> files = new java.util.LinkedHashSet<>(details);
         if (lookEditor.isDirty() && lookEditor.getFile() != null) {
             files.add(lookEditor.getFile());
         }
-        final Path graph = graphTool.editedFile();
         if (graph != null && graphTool.getHistory().isDirty()) {
             files.add(graph.toAbsolutePath().normalize());
         }
-        files.addAll(graphTool.getParameterPanel().unsavedSharedFiles());
+        files.addAll(shared);
         return List.copyOf(files);
     }
 
@@ -1180,7 +1189,12 @@ public class Workbench {
             IkGui.endCombo();
         }
         IkGui.sameLine();
-        final Path shown = browser.getDirectory().toAbsolutePath().normalize();
+        final Path directory = browser.getDirectory();
+        if (directory != shownDirectory) {
+            shownDirectory = directory;
+            shownNormalized = directory.toAbsolutePath().normalize();
+        }
+        final Path shown = shownNormalized;
         final boolean isRoot = roots.contains(shown);
         if (IkGui.button(isRoot ? "Remove root" : "Add as root")) {
             frame.fire(
@@ -1212,6 +1226,12 @@ public class Workbench {
         }
         IkGui.textDisabled(indexedText);
     }
+
+    /** The file list's folder as last drawn, to tell when {@link #shownNormalized} changes. */
+    private Path shownDirectory;
+
+    /** {@link #shownDirectory}, absolute and normalized. */
+    private Path shownNormalized;
 
     /** How many files {@link #indexedText} counts, or -1 before it is made. */
     private int indexedFiles = -1;

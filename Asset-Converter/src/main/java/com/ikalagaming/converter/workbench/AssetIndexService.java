@@ -156,8 +156,12 @@ public final class AssetIndexService implements AutoCloseable {
      * @return The folders, in the order content folders are read.
      */
     public List<Path> getRoots() {
-        return List.copyOf(roots);
+        // A view, not a copy, as this is asked every frame
+        return rootsView;
     }
+
+    /** The roots, read only. */
+    private final List<Path> rootsView = java.util.Collections.unmodifiableList(roots);
 
     /**
      * The index as last read.

@@ -83,7 +83,8 @@ class IkGuiImplViewports {
      * @return The viewport, or null if not found.
      */
     static Viewport findViewportByPlatformHandle(Object platformHandle) {
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             if (viewport.platformHandle != null && viewport.platformHandle.equals(platformHandle)) {
                 return viewport;
             }
@@ -382,7 +383,8 @@ class IkGuiImplViewports {
     static Viewport findHoveredViewportFromPlatformWindowStack(float mouseX, float mouseY) {
         Viewport bestCandidate = null;
         final RectFloat rect = context.scratch.rect();
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             if ((viewport.flags & (ViewportFlags.NO_INPUTS | ViewportFlags.IS_MINIMIZED)) == 0
                     && viewport.getMainRect(rect).contains(mouseX, mouseY)
                     && (bestCandidate == null
@@ -561,7 +563,8 @@ class IkGuiImplViewports {
     private static void updateViewportsPlatformFocus() {
         final PlatformIO platformIO = context.platformIO;
         Viewport focusedViewport = null;
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             final boolean platformFunctionsAvailable = viewport.platformWindowCreated;
             if (platformIO.platformGetWindowMinimized != null && platformFunctionsAvailable) {
                 if (platformIO.platformGetWindowMinimized.test(viewport)) {
@@ -1514,7 +1517,8 @@ class IkGuiImplViewports {
      * backend, before destroying the context.
      */
     static void destroyPlatformWindows() {
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             destroyPlatformWindow(viewport);
         }
     }
@@ -1713,7 +1717,8 @@ class IkGuiImplViewports {
         // Perform simple checks on platform monitor data
         final RectFloat mainRect = context.scratch.rect();
         final RectFloat workRect = context.scratch.rect();
-        for (PlatformMonitor monitor : platformIO.monitors) {
+        for (int monitorIndex = 0; monitorIndex < platformIO.monitors.size(); ++monitorIndex) {
+            final PlatformMonitor monitor = platformIO.monitors.get(monitorIndex);
             if (monitor.mainSize.x <= 0.0f || monitor.mainSize.y <= 0.0f) {
                 IkGuiImplDebugTools.reportError(log, "Monitor main bounds are not set up properly");
             }

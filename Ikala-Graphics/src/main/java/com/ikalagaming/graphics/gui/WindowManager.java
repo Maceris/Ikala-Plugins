@@ -275,9 +275,9 @@ public class WindowManager {
      * @return Whether the specified component is enabled.
      */
     public boolean isVisible(@NonNull String name) {
-        return Optional.ofNullable(value(windows.get(name)))
-                .map(Component::isVisible)
-                .orElse(false);
+        // Without an Optional, as this is asked every frame
+        final Component component = value(windows.get(name));
+        return component != null && component.isVisible();
     }
 
     /**

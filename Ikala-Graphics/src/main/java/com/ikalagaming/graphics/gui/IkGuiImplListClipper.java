@@ -196,7 +196,7 @@ class IkGuiImplListClipper {
             return;
         }
         if (itemBegin < itemEnd) {
-            data.ranges.add(ListClipperRange.fromIndices(itemBegin, itemEnd));
+            data.ranges.add(data.rangeFromIndices(itemBegin, itemEnd));
         }
     }
 
@@ -257,8 +257,7 @@ class IkGuiImplListClipper {
             clipper.startPosY = window.cursorPosition.y;
             if (clipper.itemsHeight <= 0.0f) {
                 // Submit the first item (or range) so we can measure its height
-                data.ranges.addFirst(
-                        ListClipperRange.fromIndices(data.itemsFrozen, data.itemsFrozen + 1));
+                data.ranges.addFirst(data.rangeFromIndices(data.itemsFrozen, data.itemsFrozen + 1));
                 clipper.displayStart = Math.max(data.ranges.getFirst().min, data.itemsFrozen);
                 clipper.displayEnd = Math.min(data.ranges.getFirst().max, clipper.itemsCount);
                 data.stepNumber = 1;
@@ -308,7 +307,7 @@ class IkGuiImplListClipper {
 
             if (context.logEnabled) {
                 // If logging is active, do not perform any clipping
-                data.ranges.add(ListClipperRange.fromIndices(0, clipper.itemsCount));
+                data.ranges.add(data.rangeFromIndices(0, clipper.itemsCount));
             } else {
                 // Add the range selected to be included for navigation
                 final boolean isNavRequest =
@@ -322,7 +321,7 @@ class IkGuiImplListClipper {
                         isNavRequest && context.navMoveClipDirection == Direction.DOWN ? 1 : 0;
                 if (isNavRequest) {
                     data.ranges.add(
-                            ListClipperRange.fromPositions(
+                            data.rangeFromPositions(
                                     context.navScoringRect.getTop(),
                                     context.navScoringRect.getBottom(),
                                     navOffsetMin,
@@ -331,7 +330,7 @@ class IkGuiImplListClipper {
                     if (noClip.getLeft() <= noClip.getRight()
                             && noClip.getTop() <= noClip.getBottom()) {
                         data.ranges.add(
-                                ListClipperRange.fromPositions(
+                                data.rangeFromPositions(
                                         noClip.getTop(),
                                         noClip.getBottom(),
                                         navOffsetMin,
@@ -342,8 +341,7 @@ class IkGuiImplListClipper {
                         && (context.navMoveFlags & NavMoveFlags.IS_TABBING) != 0
                         && context.navTabbingDirection == -1) {
                     data.ranges.add(
-                            ListClipperRange.fromIndices(
-                                    clipper.itemsCount - 1, clipper.itemsCount));
+                            data.rangeFromIndices(clipper.itemsCount - 1, clipper.itemsCount));
                 }
 
                 // Add the focused/active item
@@ -354,7 +352,7 @@ class IkGuiImplListClipper {
                                     window.navRectRelative[0],
                                     context.scratch.rect(0, 0, 0, 0));
                     data.ranges.add(
-                            ListClipperRange.fromPositions(
+                            data.rangeFromPositions(
                                     navRectAbsolute.getTop(), navRectAbsolute.getBottom(), 0, 0));
                 }
 
@@ -375,7 +373,7 @@ class IkGuiImplListClipper {
                     // Box-select on a 2D area requires different clipping
                     if (bs.unclipMode) {
                         data.ranges.add(
-                                ListClipperRange.fromPositions(
+                                data.rangeFromPositions(
                                         bs.unclipRect.getTop() - padY,
                                         bs.unclipRect.getBottom() + padY,
                                         0,
@@ -384,8 +382,7 @@ class IkGuiImplListClipper {
                 }
 
                 // Add the main visible range
-                data.ranges.add(
-                        ListClipperRange.fromPositions(minY, maxY, navOffsetMin, navOffsetMax));
+                data.ranges.add(data.rangeFromPositions(minY, maxY, navOffsetMin, navOffsetMax));
             }
 
             // Convert position ranges to item index ranges
@@ -394,7 +391,8 @@ class IkGuiImplListClipper {
             // - Due to selectable extra padding they tend to be unaligned with exact units in the
             //   item list, which with flooring/ceiling tends to lead to 2 items being submitted
             //   instead of one.
-            for (ListClipperRange range : data.ranges) {
+            for (int rangeIndex = 0; rangeIndex < data.ranges.size(); ++rangeIndex) {
+                final ListClipperRange range = data.ranges.get(rangeIndex);
                 if (!range.positionToIndexConvert) {
                     continue;
                 }

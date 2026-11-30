@@ -1517,7 +1517,11 @@ public class SectionManager {
         final MeshRegistry registry = state.bakedGeometry.getRegistry();
         lock.lock();
         try {
-            final Iterator<Section> waiting = pendingSections.iterator();
+            // Most frames have none waiting, so no iterator is made for them
+            final Iterator<Section> waiting =
+                    pendingSections.isEmpty()
+                            ? java.util.Collections.emptyIterator()
+                            : pendingSections.iterator();
             while (waiting.hasNext()) {
                 final Section section = waiting.next();
                 final Version pending = section.pending;
@@ -1770,7 +1774,11 @@ public class SectionManager {
      */
     private void updateOverrides(@NonNull VulkanState state, @NonNull Observer observer) {
         final Vector3dc eye = observer.getPosition();
-        lastEye = new Vector3d(eye);
+        // A new copy only when the eye moved, as other threads read it without the lock
+        final Vector3dc last = lastEye;
+        if (last == null || !last.equals(eye)) {
+            lastEye = new Vector3d(eye);
+        }
         final double reach = GraphicsManager.getSettings().lodOverrideDistance;
         int count = 0;
         int behindCount = 0;

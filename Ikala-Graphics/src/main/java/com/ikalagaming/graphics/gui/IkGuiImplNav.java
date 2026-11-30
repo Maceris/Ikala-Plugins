@@ -2204,6 +2204,9 @@ class IkGuiImplNav {
         context.navWindowingTarget = null;
     }
 
+    /** The keys that toggle the menu layer, kept rather than made each frame. */
+    private static final Key[] WINDOWING_TOGGLE_KEYS = {Key.LEFT_ALT, Key.RIGHT_ALT};
+
     /**
      * Window management. Keyboard: Ctrl+Tab to change focus, Alt to toggle the menu layer, Ctrl
      * Tab+arrows to move windows. Gamepad: hold the menu button to change focus with L1/R1, tap it
@@ -2380,7 +2383,7 @@ class IkGuiImplNav {
         // Keyboard: press and release Alt to toggle the menu layer
         boolean windowingToggleLayerStart = false;
         if (navWindowAcceptsInputs() && navKeyboardActive) {
-            for (Key toggleKey : new Key[] {Key.LEFT_ALT, Key.RIGHT_ALT}) {
+            for (Key toggleKey : WINDOWING_TOGGLE_KEYS) {
                 if (IkGuiImplKeys.isKeyPressed(toggleKey, 0, KEY_OWNER_NO_OWNER)) {
                     windowingToggleLayerStart = true;
                     context.navWindowingToggleLayer = true;

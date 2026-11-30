@@ -18,6 +18,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.IntBuffer;
@@ -267,21 +268,26 @@ public class Presentation {
      *     the semaphore was not signaled and the swapchain is flagged for regeneration.
      */
     boolean acquire(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer imageIndex = stack.mallocInt(1);
-            final boolean acquired =
-                    checkResult(
-                            vkAcquireNextImageKHR(
-                                    state.device.logical,
-                                    swapchainHandle,
-                                    Long.MAX_VALUE,
-                                    imageAcquiredSemaphores[state.frameIndex],
-                                    VK_NULL_HANDLE,
-                                    imageIndex));
-            currentSwapchainIndex = acquired ? imageIndex.get(0) : INVALID_SWAPCHAIN_INDEX;
-            return acquired;
+        // Into memory kept for it, as images are acquired every frame
+        if (imageIndexAddress == MemoryUtil.NULL) {
+            imageIndexAddress = MemoryUtil.nmemAllocChecked(Integer.BYTES);
         }
+        final boolean acquired =
+                checkResult(
+                        org.lwjgl.vulkan.KHRSwapchain.nvkAcquireNextImageKHR(
+                                state.device.logical,
+                                swapchainHandle,
+                                Long.MAX_VALUE,
+                                imageAcquiredSemaphores[state.frameIndex],
+                                VK_NULL_HANDLE,
+                                imageIndexAddress));
+        currentSwapchainIndex =
+                acquired ? MemoryUtil.memGetInt(imageIndexAddress) : INVALID_SWAPCHAIN_INDEX;
+        return acquired;
     }
+
+    /** Where acquiring writes the image's index, allocated on first use, or NULL. */
+    private long imageIndexAddress = MemoryUtil.NULL;
 
     /**
      * Create the swapchain, along with its image views and semaphores. If there already is one it
@@ -475,6 +481,10 @@ public class Presentation {
      * @param state The Vulkan state.
      */
     void destroy(@NonNull VulkanState state) {
+        if (imageIndexAddress != MemoryUtil.NULL) {
+            MemoryUtil.nmemFree(imageIndexAddress);
+            imageIndexAddress = MemoryUtil.NULL;
+        }
         destroySwapchainResources(state);
         for (int i = 0; i < imageAcquiredSemaphores.length; ++i) {
             vkDestroySemaphore(state.device.logical, imageAcquiredSemaphores[i], null);

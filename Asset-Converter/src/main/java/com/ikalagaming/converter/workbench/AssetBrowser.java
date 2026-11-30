@@ -896,8 +896,9 @@ public final class AssetBrowser implements AutoCloseable {
         if (IkGui.selectable("All roots", folder == null)) {
             frame.fire(() -> setFolder(null));
         }
-        for (Path root : assets.getRoots()) {
-            drawFolder(frame, root, true);
+        final List<Path> roots = assets.getRoots();
+        for (int i = 0; i < roots.size(); ++i) {
+            drawFolder(frame, roots.get(i), true);
         }
     }
 
@@ -918,16 +919,13 @@ public final class AssetBrowser implements AutoCloseable {
             flags |= TreeNodeFlags.LEAF;
         }
         // Made once a folder, as the tree is drawn every frame
-        final String treeLabel =
-                (root ? rootTreeLabels : treeLabels)
-                        .computeIfAbsent(
-                                at,
-                                folderPath ->
-                                        (root
-                                                        ? rootLabel(folderPath)
-                                                        : String.valueOf(folderPath.getFileName()))
-                                                + "##"
-                                                + folderPath);
+        // Without computeIfAbsent, whose lambda would capture root each call
+        final Map<Path, String> labels = root ? rootTreeLabels : treeLabels;
+        String treeLabel = labels.get(at);
+        if (treeLabel == null) {
+            treeLabel = (root ? rootLabel(at) : String.valueOf(at.getFileName())) + "##" + at;
+            labels.put(at, treeLabel);
+        }
         final boolean open = IkGui.treeNodeEx(treeLabel, flags);
         if (IkGui.isItemClicked()) {
             frame.fire(() -> setFolder(at));

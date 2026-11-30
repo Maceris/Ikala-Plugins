@@ -109,8 +109,8 @@ public class Dropdown extends Node<Dropdown> {
     protected void measure(@NonNull LayoutContext context, float[] out) {
         // One line tall, as wide as the widest option; the arrow and padding come from the layout
         float widest = 0;
-        for (String option : options) {
-            context.text().measure(option, fontPixels, out);
+        for (int i = 0; i < options.size(); ++i) {
+            context.text().measure(options.get(i), fontPixels, out);
             widest = Math.max(widest, out[0]);
         }
         context.text().measure(" ", fontPixels, out);

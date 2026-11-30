@@ -21,6 +21,12 @@ import org.joml.Vector2f;
 
 @Slf4j
 class IkGuiImplLayout {
+    /** Scratch for whether a splitter is hovered, as splitters are drawn every frame. */
+    private static final IkBoolean SPLITTER_HOVERED = new IkBoolean();
+
+    /** Scratch for whether a splitter is held. */
+    private static final IkBoolean SPLITTER_HELD = new IkBoolean();
+
     static Context context;
 
     /** separatorTextEx's label size, reused. Render thread only. */
@@ -603,8 +609,8 @@ class IkGuiImplLayout {
         }
 
         final int buttonFlags = ButtonFlags.INTERNAL_FLATTEN_CHILDREN;
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        final IkBoolean hovered = SPLITTER_HOVERED.with(false);
+        final IkBoolean held = SPLITTER_HELD.with(false);
         final RectFloat bbInteract = context.scratch.rect(bb);
         if (axis == Axis.Y) {
             bbInteract.expand(0.0f, hoverExtend);

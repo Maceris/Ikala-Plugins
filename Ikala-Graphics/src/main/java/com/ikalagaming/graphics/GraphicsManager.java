@@ -43,7 +43,6 @@ import org.lwjgl.glfw.GLFWVidMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -240,6 +239,22 @@ public class GraphicsManager {
     /** The graphics context for each plugin that asked for one, by plugin name. */
     private static final Map<String, GraphicsContext> contexts = new ConcurrentHashMap<>();
 
+    /**
+     * The contexts as an array, made again after {@link #contexts} changes, or null: walked every
+     * frame, where the map would make an iterator each time.
+     */
+    private static volatile GraphicsContext[] contextSnapshot;
+
+    /** The contexts as an array, made again after they change. */
+    private static GraphicsContext[] contextArray() {
+        GraphicsContext[] snapshot = contextSnapshot;
+        if (snapshot == null) {
+            snapshot = contexts.values().toArray(new GraphicsContext[0]);
+            contextSnapshot = snapshot;
+        }
+        return snapshot;
+    }
+
     /** The settings to use for rendering. Should be set up before initializing. */
     @Getter private static final GraphicsSettings settings = new GraphicsSettings();
 
@@ -352,6 +367,7 @@ public class GraphicsManager {
                             replaced[0] = existing;
                             return new GraphicsContext(name, current);
                         });
+        contextSnapshot = null;
         if (replaced[0] != null) {
             // An older instance of the plugin, whose unload we haven't processed yet
             release(replaced[0]);
@@ -378,6 +394,7 @@ public class GraphicsManager {
                     stale[0] = existing;
                     return null;
                 });
+        contextSnapshot = null;
         if (stale[0] != null) {
             release(stale[0]);
         }
@@ -494,7 +511,9 @@ public class GraphicsManager {
      * @param consumer Receives each shape.
      */
     public static void collectDebugShapes(int viewID, @NonNull Consumer<DebugShape> consumer) {
-        contexts.values().forEach(context -> context.collectDebugShapes(viewID, consumer));
+        for (GraphicsContext context : contextArray()) {
+            context.collectDebugShapes(viewID, consumer);
+        }
     }
 
     /**
@@ -503,7 +522,9 @@ public class GraphicsManager {
      * @param consumer Receives each label.
      */
     public static void collectDebugLabels(@NonNull Consumer<DebugLabel> consumer) {
-        contexts.values().forEach(context -> context.collectDebugLabels(consumer));
+        for (GraphicsContext context : contextArray()) {
+            context.collectDebugLabels(consumer);
+        }
     }
 
     /**
@@ -558,8 +579,11 @@ public class GraphicsManager {
         }
     }
 
-    /** {@link #guiDrawData()}'s map, refilled each frame and used only within it. */
-    private static final Map<Window, DrawData> GUI_DRAW_DATA = new HashMap<>();
+    /**
+     * {@link #guiDrawData()}'s map, refilled each frame and used only within it. By identity, which
+     * windows are compared by anyway, so putting makes no entry objects.
+     */
+    private static final Map<Window, DrawData> GUI_DRAW_DATA = new java.util.IdentityHashMap<>();
 
     /**
      * The GUI draw data for each window, from IkGui's viewports: the main viewport is drawn in the
@@ -574,7 +598,9 @@ public class GraphicsManager {
         if (main != null) {
             gui.put(mainWindow, main);
         }
-        for (Viewport viewport : IkGui.getPlatformIO().viewports) {
+        final List<Viewport> viewports = IkGui.getPlatformIO().viewports;
+        for (int i = 0; i < viewports.size(); ++i) {
+            final Viewport viewport = viewports.get(i);
             if (viewport.platformHandle instanceof Window window
                     && window != mainWindow
                     && guiWindows.contains(window)
@@ -878,6 +904,7 @@ public class GraphicsManager {
         // The renderer releases every texture as it cleans up
         contexts.values().forEach(GraphicsContext::close);
         contexts.clear();
+        contextSnapshot = null;
         if (scene != null) {
             // Queues everything up for deletion, which the renderer processes as it cleans up
             scene.cleanup();
@@ -996,7 +1023,7 @@ public class GraphicsManager {
         if (currentTime >= nextRenderTime) {
             // Drives the gate benchmark's camera and timings, if one is running
             GateBenchmark.update(scene);
-            for (GraphicsContext context : contexts.values()) {
+            for (GraphicsContext context : contextArray()) {
                 context.runFrameTasks();
             }
             render();

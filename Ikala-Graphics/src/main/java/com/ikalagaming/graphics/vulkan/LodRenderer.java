@@ -1319,25 +1319,40 @@ public class LodRenderer {
     }
 
     /**
-     * The instances, copied.
+     * The instances, copied into a list kept for the caller.
      *
-     * @return The instances.
+     * @param into The list to copy them into, emptied first.
+     * @return The list.
      */
-    private List<Instance> snapshotInstances() {
+    private List<Instance> snapshotInstances(List<Instance> into) {
+        into.clear();
         lock.lock();
         try {
-            return new ArrayList<>(instances.values());
+            for (Instance instance : instances.values()) {
+                into.add(instance);
+            }
         } finally {
             lock.unlock();
         }
+        return into;
     }
+
+    /** No instances, for views other than the world. */
+    private static final List<Instance> NO_INSTANCES = List.of();
+
+    /** The instances as updating them copies them, kept to be reused. Render thread. */
+    private final List<Instance> updateSnapshot = new ArrayList<>();
+
+    /** The instances as drawing copies them, kept to be reused. Render thread. */
+    private final List<Instance> drawSnapshot = new ArrayList<>();
 
     /**
      * Give new instances their pairs and take removed ones' out. Render thread, at the start of a
      * frame.
      */
     private void updateInstances() {
-        for (int[] range : freePairsNextFrame) {
+        for (int i = 0; i < freePairsNextFrame.size(); ++i) {
+            final int[] range = freePairsNextFrame.get(i);
             pairRanges.free(range[0], range[1]);
         }
         freePairsNextFrame.clear();
@@ -1357,7 +1372,9 @@ public class LodRenderer {
                 lock.unlock();
             }
         }
-        for (Instance instance : snapshotInstances()) {
+        final List<Instance> snapshot = snapshotInstances(updateSnapshot);
+        for (int instanceIndex = 0; instanceIndex < snapshot.size(); ++instanceIndex) {
+            final Instance instance = snapshot.get(instanceIndex);
             if (instance.firstPair < 0) {
                 instance.firstPair = pairRanges.allocate(instance.model.modelClusters);
                 writePairs(instance.firstPair, instance.model.modelClusters, instance.slot + 1);
@@ -1438,6 +1455,7 @@ public class LodRenderer {
         lock.lock();
         try {
             final long id = nextId++;
+            worldSnapshot = null;
             worlds.put(
                     id,
                     new World(
@@ -2025,6 +2043,7 @@ public class LodRenderer {
                 return false;
             }
             worlds.remove(id);
+            worldSnapshot = null;
             removedWorlds.add(world);
             removeInstancesOf(model -> model == world);
             return true;
@@ -2078,7 +2097,8 @@ public class LodRenderer {
         registerUntil = System.nanoTime() + REGISTER_NANOS_PER_FRAME;
         // Materials may change between frames
         Arrays.fill(cutOutMaterials, MATERIAL_UNKNOWN);
-        for (int[] range : freeNextFrame) {
+        for (int i = 0; i < freeNextFrame.size(); ++i) {
+            final int[] range = freeNextFrame.get(i);
             ranges.free(range[0], range[1]);
         }
         freeNextFrame.clear();
@@ -2122,7 +2142,9 @@ public class LodRenderer {
                 lock.unlock();
             }
         }
-        for (World world : snapshotWorlds()) {
+        final List<World> worldList = snapshotWorlds();
+        for (int worldIndex = 0; worldIndex < worldList.size(); ++worldIndex) {
+            final World world = worldList.get(worldIndex);
             if (world.uploading == null && !world.incoming.isEmpty()) {
                 final List<LiveLod.Batch> waiting = new ArrayList<>();
                 LiveLod.Batch next;
@@ -2801,11 +2823,20 @@ public class LodRenderer {
     private List<World> snapshotWorlds() {
         lock.lock();
         try {
-            return new ArrayList<>(worlds.values());
+            // Made again only after the worlds change, as this is asked every frame
+            List<World> snapshot = worldSnapshot;
+            if (snapshot == null) {
+                snapshot = List.copyOf(worlds.values());
+                worldSnapshot = snapshot;
+            }
+            return snapshot;
         } finally {
             lock.unlock();
         }
     }
+
+    /** The worlds as last copied, or null after they change. Guarded by the lock. */
+    private List<World> worldSnapshot;
 
     /**
      * Whether every mesh is uploaded.
@@ -3327,7 +3358,9 @@ public class LodRenderer {
         final int[] wantWords = wantWordsScratch;
         Arrays.fill(wantFlags, 0, flagCount, 0);
         Arrays.fill(wantWords, 0, wordCount, 0);
-        for (World world : snapshotWorlds()) {
+        final List<World> worldList = snapshotWorlds();
+        for (int worldIndex = 0; worldIndex < worldList.size(); ++worldIndex) {
+            final World world = worldList.get(worldIndex);
             int stale = 0;
             for (Map.Entry<LodStore.CellKey, Integer> entry : world.cells.entrySet()) {
                 if (world.batchStale.contains(entry.getKey())
@@ -3567,16 +3600,18 @@ public class LodRenderer {
                 Math.abs(observer.getProjectionMatrix().m11()) * heightPixels / 2;
         final Vector3dc eye = observer.getPosition();
         final List<World> all = snapshotWorlds();
-        final List<Instance> placed = viewID == 0 ? snapshotInstances() : List.of();
+        final List<Instance> placed = viewID == 0 ? snapshotInstances(drawSnapshot) : NO_INSTANCES;
         int slots = 0;
         int drawn = 0;
-        for (World world : all) {
+        for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
+            final World world = all.get(worldIndex);
             slots = Math.max(slots, world.slot + 1);
             if (world.viewID == viewID && world.visible && world.shown && world.settled) {
                 ++drawn;
             }
         }
-        for (Instance instance : placed) {
+        for (int instanceIndex = 0; instanceIndex < placed.size(); ++instanceIndex) {
+            final Instance instance = placed.get(instanceIndex);
             slots = Math.max(slots, instance.slot + 1);
         }
         final int capacity = ranges.getCapacity();
@@ -3598,7 +3633,8 @@ public class LodRenderer {
                         frameData.lodWorlds.allocationInfo.pMappedData(),
                         Math.max(1, slots) * LodCullMath.WORLD_ENTRY_SIZE);
         MemoryUtil.memSet(MemoryUtil.memAddress(table), 0, table.capacity());
-        for (World world : all) {
+        for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
+            final World world = all.get(worldIndex);
             // A world of another view keeps the eye its own view last gave it, and isn't drawn
             final boolean inView = world.viewID == viewID;
             if (inView) {
@@ -3629,7 +3665,8 @@ public class LodRenderer {
         final Map<World, List<double[]>> modelEyes =
                 placed.isEmpty() ? Map.of() : new java.util.IdentityHashMap<>();
         final double[] from = {eye.x(), eye.y(), eye.z()};
-        for (Instance instance : placed) {
+        for (int instanceIndex = 0; instanceIndex < placed.size(); ++instanceIndex) {
+            final Instance instance = placed.get(instanceIndex);
             final World model = instance.model;
             final Placement placement = instance.placement;
             final double[] modelEye =
@@ -3670,7 +3707,8 @@ public class LodRenderer {
         }
         // Instances are the world's, so a preview leaves their models' eyes as they were
         if (viewID == 0) {
-            for (World world : all) {
+            for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
+                final World world = all.get(worldIndex);
                 if (world.modelClusters >= 0) {
                     world.eyes = modelEyes.getOrDefault(world, List.of()).toArray(new double[0][]);
                 }
@@ -3870,6 +3908,7 @@ public class LodRenderer {
         lock.lock();
         try {
             worlds.clear();
+            worldSnapshot = null;
             instances.clear();
         } finally {
             lock.unlock();
