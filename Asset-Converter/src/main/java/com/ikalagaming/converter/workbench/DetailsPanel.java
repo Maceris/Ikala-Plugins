@@ -286,7 +286,17 @@ public final class DetailsPanel {
      * @return Their paths.
      */
     public List<Path> unsaved() {
-        return files.values().stream().filter(Edited::dirty).map(Edited::file).toList();
+        // Asked every frame, and mostly nothing is unsaved
+        List<Path> out = null;
+        for (Edited state : files.values()) {
+            if (state.dirty()) {
+                if (out == null) {
+                    out = new java.util.ArrayList<>();
+                }
+                out.add(state.file());
+            }
+        }
+        return out == null ? List.of() : List.copyOf(out);
     }
 
     /**

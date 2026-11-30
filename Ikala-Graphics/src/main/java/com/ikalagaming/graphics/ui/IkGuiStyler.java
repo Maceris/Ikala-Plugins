@@ -12,6 +12,7 @@ import lombok.NonNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import javax.annotation.Nullable;
 
 /**
  * Turns a node's computed style into the IkGui style colors and variables to push around it. The
@@ -190,27 +191,56 @@ final class IkGuiStyler {
     static Pushed push(@NonNull Kind kind, @NonNull Node<?> node, @NonNull UiFrame frame) {
         final float scale = frame.context().scale();
         // Nodes are drawn every frame with the same style, so their pushes are kept
-        Cached cached = node.stylePushes;
-        if (cached == null
-                || cached.kind() != kind
-                || cached.style() != node.style
-                || !Objects.equals(cached.padding(), node.resolvedPadding)
-                || cached.scale() != scale
-                || cached.fontPixels() != node.fontPixels) {
-            final List<Push> pushes =
-                    List.copyOf(
-                            pushes(kind, node.style, node.resolvedPadding, scale, node.fontPixels));
-            cached =
-                    new Cached(
-                            kind,
-                            node.style,
-                            node.resolvedPadding,
-                            scale,
-                            node.fontPixels,
-                            pushes,
-                            counts(pushes));
-            node.stylePushes = cached;
+        final Cached cached =
+                kept(
+                        node.stylePushes,
+                        kind,
+                        node.style,
+                        node.resolvedPadding,
+                        scale,
+                        node.fontPixels);
+        node.stylePushes = cached;
+        apply(cached.pushes());
+        return cached.pushed();
+    }
+
+    /**
+     * Pushes kept from before if they were worked out from the same things, else worked out now.
+     *
+     * @param cached The pushes kept, or null.
+     * @param kind What is drawn.
+     * @param style The computed style.
+     * @param padding The padding, or null.
+     * @param scale Pixels per UI unit.
+     * @param fontPixels The font size in pixels.
+     * @return The pushes to use, and keep.
+     */
+    static Cached kept(
+            @Nullable Cached cached,
+            @NonNull Kind kind,
+            @NonNull ComputedStyle style,
+            @Nullable Insets padding,
+            float scale,
+            float fontPixels) {
+        if (cached != null
+                && cached.kind() == kind
+                && cached.style() == style
+                && Objects.equals(cached.padding(), padding)
+                && cached.scale() == scale
+                && cached.fontPixels() == fontPixels) {
+            return cached;
         }
+        final List<Push> pushes = List.copyOf(pushes(kind, style, padding, scale, fontPixels));
+        return new Cached(kind, style, padding, scale, fontPixels, pushes, counts(pushes));
+    }
+
+    /**
+     * Apply kept pushes to IkGui.
+     *
+     * @param cached The pushes.
+     * @return What to pop afterwards.
+     */
+    static Pushed push(@NonNull Cached cached) {
         apply(cached.pushes());
         return cached.pushed();
     }

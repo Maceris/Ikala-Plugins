@@ -897,7 +897,7 @@ public final class AssetBrowser implements AutoCloseable {
             frame.fire(() -> setFolder(null));
         }
         for (Path root : assets.getRoots()) {
-            drawFolder(frame, root, rootLabel(root));
+            drawFolder(frame, root, true);
         }
     }
 
@@ -906,10 +906,10 @@ public final class AssetBrowser implements AutoCloseable {
      *
      * @param frame The current frame.
      * @param at The folder.
-     * @param label Its name.
+     * @param root Whether it is a root, named after its parent too.
      */
-    private void drawFolder(UiFrame frame, Path at, String label) {
-        final SortedSet<Path> below = children.getOrDefault(at, new TreeSet<>());
+    private void drawFolder(UiFrame frame, Path at, boolean root) {
+        final SortedSet<Path> below = children.getOrDefault(at, NO_FOLDERS);
         int flags = TreeNodeFlags.OPEN_ON_ARROW | TreeNodeFlags.SPAN_AVAIL_WIDTH;
         if (at.equals(folder)) {
             flags |= TreeNodeFlags.SELECTED;
@@ -917,7 +917,18 @@ public final class AssetBrowser implements AutoCloseable {
         if (below.isEmpty()) {
             flags |= TreeNodeFlags.LEAF;
         }
-        final boolean open = IkGui.treeNodeEx(label + "##" + at, flags);
+        // Made once a folder, as the tree is drawn every frame
+        final String treeLabel =
+                (root ? rootTreeLabels : treeLabels)
+                        .computeIfAbsent(
+                                at,
+                                folderPath ->
+                                        (root
+                                                        ? rootLabel(folderPath)
+                                                        : String.valueOf(folderPath.getFileName()))
+                                                + "##"
+                                                + folderPath);
+        final boolean open = IkGui.treeNodeEx(treeLabel, flags);
         if (IkGui.isItemClicked()) {
             frame.fire(() -> setFolder(at));
         }
@@ -931,11 +942,20 @@ public final class AssetBrowser implements AutoCloseable {
         }
         if (open) {
             for (Path child : below) {
-                drawFolder(frame, child, child.getFileName().toString());
+                drawFolder(frame, child, false);
             }
             IkGui.treePop();
         }
     }
+
+    /** No subfolders. */
+    private static final SortedSet<Path> NO_FOLDERS = java.util.Collections.emptySortedSet();
+
+    /** Each folder's tree label, its name and its path as the ID, made once. */
+    private final Map<Path, String> treeLabels = new java.util.HashMap<>();
+
+    /** Each root's tree label, named after its parent too, made once. */
+    private final Map<Path, String> rootTreeLabels = new java.util.HashMap<>();
 
     /**
      * A root's name: its folder's, after its parent's.

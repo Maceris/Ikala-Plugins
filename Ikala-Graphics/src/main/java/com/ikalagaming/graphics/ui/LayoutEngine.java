@@ -37,7 +37,52 @@ public final class LayoutEngine {
      * @param context The layout context.
      */
     private record Placement(
-            float x, float y, float width, float height, float font, LayoutContext context) {}
+            float x, float y, float width, float height, float font, LayoutContext context) {
+        /**
+         * Whether this is the placement given, compared field by field, so checking it every frame
+         * makes no new placement.
+         *
+         * @param x The left edge.
+         * @param y The top edge.
+         * @param width The width.
+         * @param height The height.
+         * @param font The inherited font size.
+         * @param context The layout context.
+         * @return True if they match, as {@code equals} would.
+         */
+        boolean is(float x, float y, float width, float height, float font, LayoutContext context) {
+            return Float.compare(this.x, x) == 0
+                    && Float.compare(this.y, y) == 0
+                    && Float.compare(this.width, width) == 0
+                    && Float.compare(this.height, height) == 0
+                    && Float.compare(this.font, font) == 0
+                    && java.util.Objects.equals(this.context, context);
+        }
+    }
+
+    /**
+     * Whether a root was last laid out at a placement and hasn't changed since.
+     *
+     * @return True if it is laid out already.
+     */
+    private boolean laidOut(
+            Node<?> root,
+            float x,
+            float y,
+            float width,
+            float height,
+            float font,
+            LayoutContext context) {
+        final Placement last = lastPlacements.get(root);
+        return !root.dirty && last != null && last.is(x, y, width, height, font, context);
+    }
+
+    /**
+     * Scratch for a leaf's measured size, as every leaf is measured on each axis every frame. Per
+     * thread, as layouts may run on more than one.
+     */
+    private static final ThreadLocal<float[]> MEASURED =
+            ThreadLocal.withInitial(() -> new float[2]);
 
     /** Where each root was last placed. */
     private final Map<Node<?>, Placement> lastPlacements = new WeakHashMap<>();
@@ -63,10 +108,10 @@ public final class LayoutEngine {
         // The content of a scroll is laid out on its own, but keeps the scroll's font
         float inherited =
                 root.parent != null ? root.parent.fontPixels : context.fontSize() * context.scale();
-        Placement placement = new Placement(x, y, width, height, inherited, context);
-        if (!root.dirty && placement.equals(lastPlacements.get(root))) {
+        if (laidOut(root, x, y, width, height, inherited, context)) {
             return false;
         }
+        final Placement placement = new Placement(x, y, width, height, inherited, context);
         resolveStyles(root, inherited, context);
         for (Axis axis : Axis.BOTH) {
             fit(root, axis, context);
@@ -97,10 +142,10 @@ public final class LayoutEngine {
             float y,
             float inheritedFont,
             @NonNull LayoutContext context) {
-        Placement placement = new Placement(x, y, -1, -1, inheritedFont, context);
-        if (!root.dirty && placement.equals(lastPlacements.get(root))) {
+        if (laidOut(root, x, y, -1, -1, inheritedFont, context)) {
             return false;
         }
+        final Placement placement = new Placement(x, y, -1, -1, inheritedFont, context);
         resolveStyles(root, inheritedFont, context);
         for (Axis axis : Axis.BOTH) {
             fit(root, axis, context);
@@ -233,7 +278,9 @@ public final class LayoutEngine {
                 }
             }
         } else {
-            float[] measured = new float[2];
+            final float[] measured = MEASURED.get();
+            measured[0] = 0;
+            measured[1] = 0;
             node.measure(context, measured);
             content = measured[axis.index()];
         }

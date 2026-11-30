@@ -1198,13 +1198,32 @@ public class Workbench {
                         : "Index this folder's files and their references: a plugin's data folder,"
                                 + " whose files have IDs, or a folder of sources like art.");
         final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
-        IkGui.textDisabled(
-                String.format(
-                        "%d files in %d roots indexed%s",
-                        snapshot.entries().size(),
-                        roots.size(),
-                        assets.isScanning() ? "; reading..." : ""));
+        // Made again only when what it says changes
+        final int files = snapshot.entries().size();
+        final boolean scanning = assets.isScanning();
+        if (files != indexedFiles || roots.size() != indexedRoots || scanning != indexedScanning) {
+            indexedFiles = files;
+            indexedRoots = roots.size();
+            indexedScanning = scanning;
+            indexedText =
+                    String.format(
+                            "%d files in %d roots indexed%s",
+                            files, roots.size(), scanning ? "; reading..." : "");
+        }
+        IkGui.textDisabled(indexedText);
     }
+
+    /** How many files {@link #indexedText} counts, or -1 before it is made. */
+    private int indexedFiles = -1;
+
+    /** How many roots {@link #indexedText} counts. */
+    private int indexedRoots;
+
+    /** Whether {@link #indexedText} says the index is being read. */
+    private boolean indexedScanning;
+
+    /** What the roots line says about the index. */
+    private String indexedText = "";
 
     /**
      * Show one of the asset roots in the file list.

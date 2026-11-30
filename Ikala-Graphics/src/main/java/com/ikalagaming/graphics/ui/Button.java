@@ -27,7 +27,11 @@ public class Button extends Node<Button> {
     public Button(@NonNull String id, @NonNull String text) {
         super(id);
         this.text = text;
+        label = text + "###button";
     }
+
+    /** The IkGui label: the text, with an ID that stays the same when the text changes. */
+    private String label;
 
     /**
      * The text on the button.
@@ -47,6 +51,7 @@ public class Button extends Node<Button> {
     public Button text(@NonNull String newText) {
         if (!text.equals(newText)) {
             text = newText;
+            label = newText + "###button";
             markDirty();
         }
         return this;
@@ -97,7 +102,7 @@ public class Button extends Node<Button> {
         IkGuiStyler.Pushed pushed = IkGuiStyler.push(IkGuiStyler.Kind.BUTTON, this, frame);
         IkGui.setCursorScreenPos(rect.getLeft(), rect.getTop());
         // ### keeps the ID the same when the text changes
-        boolean clicked = IkGui.button(text + "###button", rect.getWidth(), rect.getHeight());
+        boolean clicked = IkGui.button(label, rect.getWidth(), rect.getHeight());
         recordItem(IkGui.getItemID());
         if (clicked) {
             frame.fire(onClick);

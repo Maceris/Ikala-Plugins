@@ -26,6 +26,9 @@ public class Checkbox extends Node<Checkbox> {
      */
     @Getter private String text;
 
+    /** The IkGui label: the text, with an ID that stays the same when the text changes. */
+    private String label;
+
     /**
      * Whether it is checked.
      *
@@ -45,6 +48,7 @@ public class Checkbox extends Node<Checkbox> {
     public Checkbox(@NonNull String id, @NonNull String text) {
         super(id);
         this.text = text;
+        label = text + "###checkbox";
     }
 
     /**
@@ -56,6 +60,7 @@ public class Checkbox extends Node<Checkbox> {
     public Checkbox text(@NonNull String newText) {
         if (!text.equals(newText)) {
             text = newText;
+            label = newText + "###checkbox";
             markDirty();
         }
         return this;
@@ -101,7 +106,7 @@ public class Checkbox extends Node<Checkbox> {
         IkGuiStyler.Pushed pushed = IkGuiStyler.push(IkGuiStyler.Kind.LABEL, this, frame);
         IkGui.setCursorScreenPos(rect.getLeft(), rect.getTop());
         // ### keeps the ID the same when the text changes
-        if (IkGui.checkbox(text + "###checkbox", checked)) {
+        if (IkGui.checkbox(label, checked)) {
             checked = !checked;
             if (onChange != null) {
                 final Consumer<Boolean> action = onChange;

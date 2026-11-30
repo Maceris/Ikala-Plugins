@@ -6,6 +6,7 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.FocusedFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.RectFloat;
+import com.ikalagaming.graphics.ui.style.ActiveTheme;
 import com.ikalagaming.graphics.ui.style.ComputedStyle;
 import com.ikalagaming.graphics.ui.style.Style;
 import com.ikalagaming.graphics.ui.style.StyleKey;
@@ -15,6 +16,7 @@ import lombok.NonNull;
 import org.joml.Vector2f;
 
 import java.util.List;
+import javax.annotation.Nullable;
 
 /**
  * The root of a piece of retained UI, drawn as one IkGui window. Its anchors and sizing place the
@@ -43,6 +45,24 @@ public class Surface {
      * @return The ID, unique among all surfaces.
      */
     @Getter private final String id;
+
+    /** The theme {@link #surfaceStyle} was computed with, or null. Render thread. */
+    private @Nullable ActiveTheme styledBy;
+
+    /** The classes {@link #surfaceStyle} was computed from. Render thread. */
+    private @Nullable List<String> styledClasses;
+
+    /** The inline style {@link #surfaceStyle} was computed from. Render thread. */
+    private @Nullable Style styledInline;
+
+    /** The surface's own computed style, kept while it stays the same. Render thread. */
+    private @Nullable ComputedStyle surfaceStyle;
+
+    /** The window's style pushes, kept while they stay the same. Render thread. */
+    @Nullable private IkGuiStyler.Cached surfacePushes;
+
+    /** Scratch for the window padding. Render thread. */
+    private final Vector2f paddingScratch = new Vector2f();
 
     /** The IkGui window name, made once, as it is asked for every frame. */
     private final String windowName;
@@ -277,45 +297,86 @@ public class Surface {
      */
     RectFloat place(
             @NonNull RectFloat viewport, @NonNull LayoutContext context, Vector2f windowPadding) {
-        float[] contentFit = new float[2];
+        // Every surface is placed every frame, so this works in scratch rather than arrays
         LayoutEngine.fitSize(content, context, contentFit);
-        float[] origin = {viewport.getLeft(), viewport.getTop()};
-        float[] screen = {viewport.getWidth(), viewport.getHeight()};
-        float[] padding = {windowPadding.x * 2, windowPadding.y * 2};
-        float[] min = {anchors.minX(), anchors.minY()};
-        float[] max = {anchors.maxX(), anchors.maxY()};
-        Length[] offsetMin = {anchors.offsetMinX(), anchors.offsetMinY()};
-        Length[] offsetMax = {anchors.offsetMaxX(), anchors.offsetMaxY()};
-        Sizing[] sizing = {width, height};
-        float fontPixels = context.fontSize() * context.scale();
+        final float fontPixels = context.fontSize() * context.scale();
+        placeAxis(
+                0,
+                viewport.getLeft(),
+                viewport.getWidth(),
+                windowPadding.x * 2,
+                anchors.minX(),
+                anchors.maxX(),
+                anchors.offsetMinX(),
+                anchors.offsetMaxX(),
+                width,
+                fontPixels,
+                context);
+        placeAxis(
+                1,
+                viewport.getTop(),
+                viewport.getHeight(),
+                windowPadding.y * 2,
+                anchors.minY(),
+                anchors.maxY(),
+                anchors.offsetMinY(),
+                anchors.offsetMaxY(),
+                height,
+                fontPixels,
+                context);
+        return new RectFloat(placed[0], placed[1], placed[0] + placed[2], placed[1] + placed[3]);
+    }
 
-        float[] start = new float[2];
-        float[] size = new float[2];
-        for (int i = 0; i < 2; ++i) {
-            float low = offsetMin[i].resolve(screen[i], context.scale(), fontPixels);
-            if (min[i] != max[i]) {
-                float high = offsetMax[i].resolve(screen[i], context.scale(), fontPixels);
-                start[i] = origin[i] + min[i] * screen[i] + low;
-                size[i] = Math.max(0, (max[i] - min[i]) * screen[i] + high - low);
-                continue;
-            }
-            size[i] =
-                    switch (sizing[i]) {
-                        case Sizing.Fixed fixed ->
-                                fixed.length().resolve(screen[i], context.scale(), fontPixels);
-                        case Sizing.Fit fit ->
-                                clamp(
-                                        contentFit[i] + padding[i],
-                                        fit.min(),
-                                        fit.max(),
-                                        screen[i],
-                                        context);
-                        case Sizing.Grow grow ->
-                                clamp(screen[i], grow.min(), grow.max(), screen[i], context);
-                    };
-            start[i] = origin[i] + min[i] * (screen[i] - size[i]) + low;
+    /** Scratch for the content's fitted size. Render thread. */
+    private final float[] contentFit = new float[2];
+
+    /** Scratch for the placed start across and down, then size across and down. Render thread. */
+    private final float[] placed = new float[4];
+
+    /**
+     * Work out where the window starts and how big it is along one axis, into {@link #placed}.
+     *
+     * @param i 0 across, 1 down.
+     * @param origin The usable area's start.
+     * @param screen The usable area's size.
+     * @param padding Both sides' window padding.
+     * @param min The low anchor.
+     * @param max The high anchor.
+     * @param offsetMin The low edge's offset.
+     * @param offsetMax The high edge's offset.
+     * @param sizing How it is sized, when its anchors are one point.
+     * @param fontPixels The font size in pixels, for ems.
+     * @param context The layout context.
+     */
+    private void placeAxis(
+            int i,
+            float origin,
+            float screen,
+            float padding,
+            float min,
+            float max,
+            Length offsetMin,
+            Length offsetMax,
+            Sizing sizing,
+            float fontPixels,
+            LayoutContext context) {
+        final float low = offsetMin.resolve(screen, context.scale(), fontPixels);
+        if (min != max) {
+            final float high = offsetMax.resolve(screen, context.scale(), fontPixels);
+            placed[i] = origin + min * screen + low;
+            placed[2 + i] = Math.max(0, (max - min) * screen + high - low);
+            return;
         }
-        return new RectFloat(start[0], start[1], start[0] + size[0], start[1] + size[1]);
+        final float size =
+                switch (sizing) {
+                    case Sizing.Fixed fixed ->
+                            fixed.length().resolve(screen, context.scale(), fontPixels);
+                    case Sizing.Fit fit ->
+                            clamp(contentFit[i] + padding, fit.min(), fit.max(), screen, context);
+                    case Sizing.Grow grow -> clamp(screen, grow.min(), grow.max(), screen, context);
+                };
+        placed[2 + i] = size;
+        placed[i] = origin + min * (screen - size) + low;
     }
 
     /**
@@ -382,24 +443,36 @@ public class Surface {
     void draw(@NonNull RectFloat viewport, @NonNull UiFrame frame, @NonNull LayoutEngine engine) {
         final LayoutContext layoutContext = frame.context();
         final float fontPixels = layoutContext.fontSize() * layoutContext.scale();
-        final ComputedStyle style = layoutContext.theme().compute("surface", classes, inline);
+        // Kept while what it is computed from is the same, as it is most frames; classes and
+        // inline styles are replaced, never changed in place
+        if (styledBy != layoutContext.theme()
+                || styledClasses != classes
+                || styledInline != inline
+                || surfaceStyle == null) {
+            styledBy = layoutContext.theme();
+            styledClasses = classes;
+            styledInline = inline;
+            surfaceStyle = layoutContext.theme().compute("surface", classes, inline);
+        }
+        final ComputedStyle style = surfaceStyle;
         final Insets padding = style.insets(StyleKey.PADDING);
         final Vector2f windowPadding =
                 padding == null
-                        ? new Vector2f(IkGui.getStyle().variable.windowPadding)
-                        : new Vector2f(
+                        ? paddingScratch.set(IkGui.getStyle().variable.windowPadding)
+                        : paddingScratch.set(
                                 padding.left().resolve(0, layoutContext.scale(), fontPixels),
                                 padding.top().resolve(0, layoutContext.scale(), fontPixels));
         placeWindow(place(viewport, layoutContext, windowPadding));
         // The window reads its colors, borders and padding when it begins
-        final IkGuiStyler.Pushed pushed =
-                IkGuiStyler.push(
-                        IkGuiStyler.pushes(
-                                IkGuiStyler.Kind.SURFACE,
-                                style,
-                                padding,
-                                layoutContext.scale(),
-                                fontPixels));
+        surfacePushes =
+                IkGuiStyler.kept(
+                        surfacePushes,
+                        IkGuiStyler.Kind.SURFACE,
+                        style,
+                        padding,
+                        layoutContext.scale(),
+                        fontPixels);
+        final IkGuiStyler.Pushed pushed = IkGuiStyler.push(surfacePushes);
         final boolean open = beginWindow(frame);
         pushed.pop();
         switch (layer) {

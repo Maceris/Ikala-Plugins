@@ -42,7 +42,11 @@ public class Selectable extends Node<Selectable> {
     public Selectable(@NonNull String id, @NonNull String text) {
         super(id);
         this.text = text;
+        label = text + "###selectable";
     }
+
+    /** The IkGui label: the text, with an ID that stays the same when the text changes. */
+    private String label;
 
     /**
      * Change the text.
@@ -53,6 +57,7 @@ public class Selectable extends Node<Selectable> {
     public Selectable text(@NonNull String newText) {
         if (!text.equals(newText)) {
             text = newText;
+            label = newText + "###selectable";
             markDirty();
         }
         return this;
@@ -111,11 +116,7 @@ public class Selectable extends Node<Selectable> {
         // ### keeps the ID the same when the text changes
         boolean clicked =
                 IkGui.selectable(
-                        text + "###selectable",
-                        selected,
-                        SelectableFlags.NONE,
-                        rect.getWidth(),
-                        rect.getHeight());
+                        label, selected, SelectableFlags.NONE, rect.getWidth(), rect.getHeight());
         recordItem(IkGui.getItemID());
         if (clicked) {
             frame.fire(onClick);
