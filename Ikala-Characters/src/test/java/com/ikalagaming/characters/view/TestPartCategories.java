@@ -100,6 +100,61 @@ class TestPartCategories {
     }
 
     /**
+     * A mesh with vertices at some points.
+     *
+     * @param name Its name.
+     * @param points The points' x, y and z, one after another.
+     * @return The part.
+     */
+    private static ImportedCharacter.Part mesh(String name, float... points) {
+        int count = points.length / 3;
+        float[] vertices = new float[count * 14];
+        Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+        Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+        for (int i = 0; i < count; ++i) {
+            System.arraycopy(points, i * 3, vertices, i * 14, 3);
+            Vector3f point = new Vector3f(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+            min.min(point);
+            max.max(point);
+        }
+        return new ImportedCharacter.Part(
+                name, vertices, new int[0], new float[0], new int[0], -1, min, max);
+    }
+
+    /**
+     * A pair of pieces, one on each side with nothing near the middle, is framed by the left one; a
+     * part across the middle, or on one side, by all of it.
+     */
+    @Test
+    void testFramedPairs() {
+        List<ImportedCharacter.Part> parts = new ArrayList<>();
+        parts.add(mesh("human_gloves", 0.6f, 1, 0, 0.7f, 1.1f, 0, -0.6f, 1, 0, -0.7f, 1.1f, 0));
+        parts.add(mesh("human_pants", 0.2f, 0, 0, 0, 0.9f, 0, -0.2f, 0, 0));
+        parts.add(mesh("human_arm", 0.3f, 1.2f, 0, 0.6f, 1, 0));
+        Rig rig =
+                new Rig(
+                        Id.parse("test:rig/one"),
+                        List.of(new Rig.Bone("root", null, Rig.BoneKind.DEFORM)));
+        ImportedCharacter character =
+                new ImportedCharacter(
+                        "test", rig, Map.of(), parts, List.of(), List.of(), List.of());
+        Vector3f min = new Vector3f();
+        Vector3f max = new Vector3f();
+
+        PartCategories.framedBounds(character, List.of(0), min, max);
+        Assertions.assertEquals(0.6f, min.x, 1e-6f);
+        Assertions.assertEquals(0.7f, max.x, 1e-6f);
+
+        PartCategories.framedBounds(character, List.of(1), min, max);
+        Assertions.assertEquals(-0.2f, min.x, 1e-6f);
+        Assertions.assertEquals(0.2f, max.x, 1e-6f);
+
+        PartCategories.framedBounds(character, List.of(2), min, max);
+        Assertions.assertEquals(0.3f, min.x, 1e-6f);
+        Assertions.assertEquals(0.6f, max.x, 1e-6f);
+    }
+
+    /**
      * The IDs of a category's slots.
      *
      * @param slots The slots.

@@ -36,6 +36,15 @@ public record PartCategories(
     /** The extras category's ID, for extension chains. */
     public static final String EXTRAS = "extras";
 
+    /** Floats per vertex in a part's mesh: position, normal, tangent, bitangent, uv. */
+    private static final int VERTEX_FLOATS = 14;
+
+    /**
+     * How near the body's middle, in meters, a piece of a part may come and the part still be a
+     * pair of pieces, one per side, framed by the left one alone.
+     */
+    static final float PAIR_GAP = 0.05f;
+
     /** How far up the body, as a fraction of its height, a slot's middle must be for the head. */
     static final float HEAD_FROM = 0.82f;
 
@@ -187,6 +196,51 @@ public record PartCategories(
         if (min.x > max.x) {
             min.zero();
             max.zero();
+        }
+    }
+
+    /**
+     * The box to look at some parts in: around all of them, or around the left one alone when they
+     * are a pair, like gloves or boots, with pieces on both sides and nothing near the middle, so a
+     * close look isn't as wide as the whole body.
+     *
+     * @param character The character.
+     * @param parts The parts' indices.
+     * @param min Where to put the minimum corner.
+     * @param max Where to put the maximum corner.
+     */
+    public static void framedBounds(
+            ImportedCharacter character, Collection<Integer> parts, Vector3f min, Vector3f max) {
+        boolean left = false;
+        boolean right = false;
+        for (int index : parts) {
+            float[] vertices = character.parts().get(index).vertices();
+            for (int base = 0; base < vertices.length; base += VERTEX_FLOATS) {
+                float x = vertices[base];
+                if (Math.abs(x) < PAIR_GAP) {
+                    bounds(character, parts, min, max);
+                    return;
+                }
+                left |= x > 0;
+                right |= x < 0;
+            }
+        }
+        if (!left || !right) {
+            bounds(character, parts, min, max);
+            return;
+        }
+        min.set(Float.POSITIVE_INFINITY);
+        max.set(Float.NEGATIVE_INFINITY);
+        Vector3f point = new Vector3f();
+        for (int index : parts) {
+            float[] vertices = character.parts().get(index).vertices();
+            for (int base = 0; base < vertices.length; base += VERTEX_FLOATS) {
+                if (vertices[base] > 0) {
+                    point.set(vertices[base], vertices[base + 1], vertices[base + 2]);
+                    min.min(point);
+                    max.max(point);
+                }
+            }
         }
     }
 }

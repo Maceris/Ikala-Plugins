@@ -1170,7 +1170,8 @@ public final class CharacterEditor {
             if (found == null) {
                 return false;
             }
-            PartCategories.bounds(
+            // A pair, like gloves, is looked at by its left piece
+            PartCategories.framedBounds(
                     session.prepared.character(),
                     session.prepared.slots().slots().get(found[0]).options().get(found[1]),
                     min,

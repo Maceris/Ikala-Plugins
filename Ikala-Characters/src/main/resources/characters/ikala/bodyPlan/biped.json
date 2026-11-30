@@ -64,7 +64,7 @@
   // radius; a layer's "standoff" is how far its clothing usually stands out from the part under it,
   // and its "reach" the furthest, for layers that others go over
   "sockets": [
-    {"id": "head_top", "bone": "socket.head_top", "type": "head_top"},
+    {"id": "head_top", "bone": "socket.head_top", "type": "head_top", "rests": {"slot": "head", "out": [0, 1, 0]}},
     {"id": "face", "bone": "socket.face", "type": "face", "rests": {"slot": "head", "out": [0, 0, 1]}},
     {"id": "back", "bone": "socket.back", "type": "back.large", "rests": {"slot": "torso", "out": [0, 0, -1]}},
     {"id": "hip_back", "bone": "socket.hip_back", "type": "hip", "rests": {"slot": "pelvis", "out": [0, 0, -1]}},

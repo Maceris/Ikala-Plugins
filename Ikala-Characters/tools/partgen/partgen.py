@@ -147,7 +147,8 @@ CAPTURE_START_FRAMES = 180
 CAPTURE_START_SECONDS = 90
 CAPTURE_BRIEF_SECONDS = 60
 # Log lines that mean the capture script stopped
-CAPTURE_FAILURES = ("Script failed", "stopping it", "Could not start the startup script")
+CAPTURE_FAILURES = ("Script failed", "stopping it", "Could not start the startup script",
+                    "Script: no tool")
 # The palette channels a generated part's tint mask channels take, biggest color group first
 MASK_PALETTE = {"r": "primary", "g": "secondary", "b": "tertiary", "a": "accent"}
 MANIFEST = "manifest.json"
@@ -1108,8 +1109,10 @@ def command_meshes(config, batch, args):
         print("mesh", brief["id"])
 
 
-def saved_placement(definition):
-    """The placement an earlier part definition holds, or None."""
+def saved_placement(definition, meshes):
+    """The placement an earlier part definition holds, or None: by variant, only for the
+    variants that show the same mesh file as before. A variant given its own mesh, like a female
+    fit where the male mesh was shown before, loses the placement that lined the old one up."""
     if not definition.exists():
         return None
     text = "\n".join(line for line in definition.read_text(encoding="utf8").splitlines()
@@ -1119,9 +1122,26 @@ def saved_placement(definition):
     except json.JSONDecodeError:
         print("Couldn't read %s; its placement, if any, is lost" % definition)
         return None
+    def shown(variant, by_variant):
+        mesh = by_variant.get(variant, by_variant.get("*", ""))
+        return mesh.split("#", 1)[0]
+
     for part in parts if isinstance(parts, list) else [parts]:
         if part.get("placement"):
-            return part["placement"]
+            old = part.get("meshes", {})
+            kept = {variant: placement for variant, placement in part["placement"].items()
+                    if shown(variant, old) == shown(variant, meshes)}
+            # A variant with its own mesh now would fall back to the "*" placement, which lined
+            # up another mesh: it stays where its own fit put it instead
+            for variant in meshes:
+                if (variant != "*" and variant not in kept and "*" in kept
+                        and shown(variant, meshes) != shown("*", old)):
+                    kept[variant] = {}
+            dropped = sorted(set(part["placement"]) - set(kept))
+            if dropped:
+                print("%s: its %s placement was for another mesh, so it is dropped"
+                      % (definition.name, ", ".join(dropped)))
+            return kept or None
     return None
 
 
@@ -1977,7 +1997,7 @@ def fit_accessory(config, batch, brief):
         definition = content / "part" / ("%s.json" % name)
         definition.parent.mkdir(parents=True, exist_ok=True)
         # A placement lined up by hand in the character editor outlives a refit
-        placement = saved_placement(definition)
+        placement = saved_placement(definition, part["meshes"])
         if placement:
             part["placement"] = placement
         header = ("// %s, batch %s, image %d\n"
@@ -2228,6 +2248,9 @@ def capture_script(config, batch, briefs):
     lines = ["// Editor captures for batch %s" % batch.name,
              "// Written by Ikala-Characters/tools/partgen/partgen.py capture",
              "Object t = ui.test();",
+             # The script starts while the editor's plugins are still enabling; frames start
+             # once they all are, and the character editor's tool is listed by then
+             "await(t.frames(2));",
              'converter.openTool("characters/editor");',
              "await(characters.settle());",
              "characters.markers(false);",
@@ -2306,8 +2329,9 @@ def stop_tree(process):
 
 
 def run_editor(config, script, timeout):
-    """Run the editor headless on a script until it logs "capture done", fails or times out,
-    printing its progress. Only the editor started here is stopped. Returns True if it finished."""
+    """Run the editor headless on a script, printing its progress: it closes itself when the
+    script ends (exitAfterScript), and is stopped here if it logs a failure or runs past the
+    timeout. Returns True if the script logged "capture done" and the editor exited cleanly."""
     editor = pathlib.Path(config["editor"])
     core = sorted(editor.glob("Ikala-Core-*.jar"))
     if not core:
@@ -2315,38 +2339,47 @@ def run_editor(config, script, timeout):
     log = editor / "logs" / "latest.log"
     start = log.stat().st_size if log.exists() else 0
     size = config.get("captureSize", CAPTURE_SIZE)
+    # Its home and cache are the editor folder's own, so its log is where it is read from here
+    # and its settings and caches stay apart from an editor someone has open
     process = subprocess.Popen(
         [config.get("java", "java"), "-Dikala.headless=%dx%d" % (size, size),
-         "-Dikala.test.script=" + str(script), "-jar", core[-1].name],
+         "-Dikala.home=" + str(editor), "-Dikala.cache=" + str(editor / "cache"),
+         "-Dikala.test.script=" + str(script), "-Dikala.test.exitAfterScript=true",
+         "-jar", core[-1].name],
         cwd=editor, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    finished = False
+    done = False
+    failed = False
     deadline = time.time() + timeout
     try:
-        while time.time() < deadline and process.poll() is None:
-            time.sleep(0.5)
-            if not log.exists():
-                continue
-            if log.stat().st_size < start:  # a new log was started
-                start = 0
-            with open(log, "rb") as file:
-                file.seek(start)
-                data = file.read()
-            start += len(data)
-            text = data.decode("utf8", errors="replace")
-            for line in text.splitlines():
-                if "Script: capture " in line:
-                    print(line.split("Script: ", 1)[1], flush=True)
-                if "Script: capture done" in line:
-                    finished = True
-                elif any(failure in line for failure in CAPTURE_FAILURES):
-                    print(line, flush=True)
-            if finished or any(failure in text for failure in CAPTURE_FAILURES):
+        while time.time() < deadline and not failed:
+            exited = process.poll() is not None
+            if not exited:
+                time.sleep(0.5)
+            if log.exists():
+                if log.stat().st_size < start:  # a new log was started
+                    start = 0
+                with open(log, "rb") as file:
+                    file.seek(start)
+                    data = file.read()
+                start += len(data)
+                for line in data.decode("utf8", errors="replace").splitlines():
+                    if "Script: capture " in line:
+                        print(line.split("Script: ", 1)[1], flush=True)
+                    if "Script: capture done" in line:
+                        done = True
+                    elif any(failure in line for failure in CAPTURE_FAILURES):
+                        print(line, flush=True)
+                        failed = True
+            # The last of its log is read after it exits
+            if exited:
                 break
     finally:
         stop_tree(process)
-    if not finished and time.time() >= deadline:
+    if not done and not failed and time.time() >= deadline:
         print("The editor didn't finish within %d s" % timeout)
-    return finished
+    elif done and process.returncode not in (0, None):
+        print("The editor exited with %s: a check or a saved frame failed" % process.returncode)
+    return done and not failed and process.returncode in (0, None)
 
 
 def command_capture(config, batch, args):
