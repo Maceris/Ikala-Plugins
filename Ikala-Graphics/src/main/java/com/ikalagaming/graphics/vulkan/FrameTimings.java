@@ -180,7 +180,7 @@ public class FrameTimings {
     private long readBacks;
 
     /** Told about every frame's timings as they are read back, by part name, or null. */
-    @Nullable private volatile Consumer<Map<String, Double>> listener;
+    @Nullable private volatile Consumer<Frame> listener;
 
     /**
      * Set up timings for the selected device.
@@ -321,7 +321,10 @@ public class FrameTimings {
         cpuMilliseconds[frame] = (lastEnd - cpuStart) / 1_000_000.0;
         pending[frame] = true;
         if (!supported) {
-            record(Map.of(CPU, cpuMilliseconds[frame]));
+            readBacks += 1;
+            frameParts.clear();
+            addPart(CPU, cpuMilliseconds[frame]);
+            recordParts();
             pending[frame] = false;
         }
     }
@@ -402,8 +405,8 @@ public class FrameTimings {
     }
 
     /**
-     * Add the parts of the frame read back to the statistics, and tell the listener, making a map
-     * of them only for it, since this happens every frame.
+     * Add the parts of the frame read back to the statistics, and tell the listener through the
+     * kept {@link #frameView}, since this happens every frame.
      */
     private void recordParts() {
         lock.lock();
@@ -416,43 +419,75 @@ public class FrameTimings {
         } finally {
             lock.unlock();
         }
-        final Consumer<Map<String, Double>> current = listener;
+        final Consumer<Frame> current = listener;
         if (current != null) {
-            final Map<String, Double> frameTimes = new LinkedHashMap<>();
-            for (int i = 0; i < frameParts.size(); ++i) {
-                final String name = frameParts.get(i);
-                frameTimes.put(name, partSums.get(name)[PART_MILLISECONDS]);
-            }
-            current.accept(frameTimes);
+            current.accept(frameView);
         }
     }
 
     /**
-     * Add one frame's timings to the statistics, and tell the listener.
-     *
-     * @param frameTimes Each part's time, in milliseconds.
+     * The parts of the frame read back last, for a listener: valid only during the call, as it is
+     * the same object every frame.
      */
-    private void record(@NonNull Map<String, Double> frameTimes) {
-        lock.lock();
-        try {
-            frameTimes.forEach(
-                    (name, ms) -> rolling.computeIfAbsent(name, n -> new Rolling()).add(ms));
-        } finally {
-            lock.unlock();
+    public final class Frame {
+        /** Only the timings make it. */
+        private Frame() {}
+
+        /**
+         * How many parts the frame has.
+         *
+         * @return The count.
+         */
+        public int size() {
+            return frameParts.size();
         }
-        final Consumer<Map<String, Double>> current = listener;
-        if (current != null) {
-            current.accept(frameTimes);
+
+        /**
+         * A part's name.
+         *
+         * @param index Which part, in the order read back.
+         * @return The name.
+         */
+        public String name(int index) {
+            return frameParts.get(index);
+        }
+
+        /**
+         * A part's time.
+         *
+         * @param index Which part, in the order read back.
+         * @return The time in milliseconds.
+         */
+        public double milliseconds(int index) {
+            return partSums.get(frameParts.get(index))[PART_MILLISECONDS];
+        }
+
+        /**
+         * A part's time by name.
+         *
+         * @param name The part.
+         * @param fallback What to give if the frame doesn't have it.
+         * @return The time in milliseconds, or the fallback.
+         */
+        public double get(@NonNull String name, double fallback) {
+            final double[] sum = partSums.get(name);
+            return sum != null && sum[PART_READ_BACK] == readBacks
+                    ? sum[PART_MILLISECONDS]
+                    : fallback;
         }
     }
+
+    /** What the listener is given each frame. */
+    private final Frame frameView = new Frame();
 
     /**
      * Listen for every frame's timings as they are read back, a frame or two after it was drawn.
      * Called on the render thread.
      *
-     * @param listener Takes each part's time in milliseconds, or null to stop listening.
+     * @param listener Takes the frame's parts, valid only during the call, or null to stop
+     *     listening.
      */
-    public void setListener(@Nullable Consumer<Map<String, Double>> listener) {
+    public void setListener(@Nullable Consumer<Frame> listener) {
         this.listener = listener;
     }
 

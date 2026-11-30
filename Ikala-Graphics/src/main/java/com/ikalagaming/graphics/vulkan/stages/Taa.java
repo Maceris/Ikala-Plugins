@@ -164,7 +164,7 @@ public class Taa implements RenderStage {
 
         final Matrix4f projection = scene.getProjection().getProjectionMatrix();
         final Matrix4f view = scene.getCamera().getViewMatrix();
-        final Vector3d camera = new Vector3d(scene.getCamera().getPosition());
+        final Vector3d camera = cameraScratch.set(scene.getCamera().getPosition());
         final Vector3d cameraMove = this.cameraMove.set(camera).sub(previousCamera);
         final boolean showView = scene.getDebugVisualizers().isTaaView();
         final boolean readHistory =
@@ -176,10 +176,10 @@ public class Taa implements RenderStage {
                         && cameraMove.length() <= MAX_CAMERA_MOVE;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
+            final long barriers = Commands.imageBarriers(stack, 2);
             // The light, skybox and transparency stages drew the scene color
             SceneRender.imageBarrier(
-                    barriers.get(0),
+                    Commands.barrierAt(barriers, 0),
                     frameData.sceneColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -190,7 +190,7 @@ public class Taa implements RenderStage {
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             // Last read as history by the frame before, and by the tone map stage before that
             SceneRender.imageBarrier(
-                    barriers.get(1),
+                    Commands.barrierAt(barriers, 1),
                     frameData.taaColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -199,9 +199,7 @@ public class Taa implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, 2, stack);
 
             VkRenderingAttachmentInfo.Buffer colorAttachments =
                     VkRenderingAttachmentInfo.calloc(1, stack);
@@ -213,9 +211,8 @@ public class Taa implements RenderStage {
                     .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -227,7 +224,7 @@ public class Taa implements RenderStage {
                         pipelineLayout,
                         0,
                         state.bindlessTextures.getDescriptorSet());
-                ByteBuffer constants = stack.calloc(ShaderBindings.Taa.PUSH_CONSTANTS_SIZE);
+                final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
                 reprojectionFloat
                         .set(
                                 TaaMath.reprojection(
@@ -280,4 +277,11 @@ public class Taa implements RenderStage {
         previousView.set(view);
         previousCamera.set(camera);
     }
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Taa.PUSH_CONSTANTS_SIZE);
+
+    /** The camera's position this frame, kept. Render thread. */
+    private final Vector3d cameraScratch = new Vector3d();
 }

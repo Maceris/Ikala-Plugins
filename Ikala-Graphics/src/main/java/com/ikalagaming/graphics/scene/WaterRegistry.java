@@ -281,7 +281,11 @@ public class WaterRegistry {
         into.clear();
         lock.lock();
         try {
-            into.addAll(paints.subList(0, Math.min(most, paints.size())));
+            // One at a time, as addAll makes an array
+            final int count = Math.min(most, paints.size());
+            for (int i = 0; i < count; ++i) {
+                into.add(paints.get(i));
+            }
             paints.clear();
         } finally {
             lock.unlock();

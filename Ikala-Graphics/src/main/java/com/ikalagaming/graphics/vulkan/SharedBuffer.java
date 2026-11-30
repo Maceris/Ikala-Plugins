@@ -55,6 +55,48 @@ public class SharedBuffer {
     /** The device address on the GPU side. */
     public long deviceAddress = VK_NULL_HANDLE;
 
+    /** A view of the mapped memory, kept by {@link #mapped}. Render thread. */
+    private java.nio.ByteBuffer mappedView;
+
+    /** An int view of the mapped memory, kept by {@link #mappedInts}. Render thread. */
+    private java.nio.IntBuffer mappedIntView;
+
+    /**
+     * An int view of the mapped memory, the one made last time while the mapping and size are the
+     * same. Its position is 0 and its limit the count.
+     *
+     * @param count How many ints to view.
+     * @return The view, native byte order.
+     */
+    public java.nio.IntBuffer mappedInts(int count) {
+        final long address = allocationInfo.pMappedData();
+        java.nio.IntBuffer view = mappedIntView;
+        if (view == null || MemoryUtil.memAddress0(view) != address || view.capacity() != count) {
+            view = MemoryUtil.memIntBuffer(address, count);
+            mappedIntView = view;
+        }
+        view.clear();
+        return view;
+    }
+
+    /**
+     * A view of the mapped memory, the one made last time while the mapping and size are the same,
+     * so writing the buffer every frame makes nothing. Its position is 0 and its limit the size.
+     *
+     * @param bytes How many bytes to view.
+     * @return The view, native byte order.
+     */
+    public java.nio.ByteBuffer mapped(int bytes) {
+        final long address = allocationInfo.pMappedData();
+        java.nio.ByteBuffer view = mappedView;
+        if (view == null || MemoryUtil.memAddress0(view) != address || view.capacity() != bytes) {
+            view = MemoryUtil.memByteBuffer(address, bytes);
+            mappedView = view;
+        }
+        view.clear();
+        return view;
+    }
+
     /** Whether the buffer has been updated, and would need bindings updated. */
     public boolean updated = false;
 

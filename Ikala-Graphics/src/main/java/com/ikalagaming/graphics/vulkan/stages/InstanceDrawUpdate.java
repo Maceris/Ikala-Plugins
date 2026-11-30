@@ -85,6 +85,19 @@ public class InstanceDrawUpdate implements RenderStage {
     /** Each mesh slot's room in the visible lists, kept while it fits. */
     private final VisibleRooms rooms = new VisibleRooms(MeshKind.ALL.length);
 
+    /** Logs a slot whose room moved, kept rather than made each frame. */
+    private final VisibleRooms.Moved roomMoved =
+            (kind, slot) -> logChange(slot, MeshKind.ALL[kind].isBaked());
+
+    /** The layout this frame's commands are written for, kept. Render thread. */
+    private final long[] layoutScratch = new long[4];
+
+    /** Scratch for the observer's projection and view, which nothing keeps. Render thread. */
+    private static final Matrix4f PROJECTION_VIEW_SCRATCH = new Matrix4f();
+
+    /** Scratch for the pyramid's projection, which nothing keeps. Render thread. */
+    private static final Matrix4f PYRAMID_SCRATCH = new Matrix4f();
+
     /**
      * The slots whose culled commands changed, in order: {@code slot * 2}, plus 1 for the baked
      * mesh table, from {@link #changesStart} on. Each frame in flight writes those since it last
@@ -297,9 +310,7 @@ public class InstanceDrawUpdate implements RenderStage {
         final int count = cache.getMaterialCount();
         frameData.materialTransparency.ensureCapacity(
                 (long) Math.max(count, 1) * Integer.BYTES, state);
-        final IntBuffer translucent =
-                MemoryUtil.memIntBuffer(
-                        frameData.materialTransparency.allocationInfo.pMappedData(), count);
+        final IntBuffer translucent = frameData.materialTransparency.mappedInts(count);
         boolean any = false;
         for (int i = 0; i < count; ++i) {
             final boolean isTranslucent =
@@ -500,8 +511,7 @@ public class InstanceDrawUpdate implements RenderStage {
             }
         }
         countVisible(snapshot.models(), need);
-        final int culledEntries =
-                rooms.place(need, (kind, slot) -> logChange(slot, MeshKind.ALL[kind].isBaked()));
+        final int culledEntries = rooms.place(need, roomMoved);
         for (MeshKind kind : MeshKind.ALL) {
             firstVisible[kind.ordinal()] = rooms.starts(kind.ordinal());
         }
@@ -515,7 +525,9 @@ public class InstanceDrawUpdate implements RenderStage {
         final MaterialCache materialCache = scene.getMaterialCache();
         final Map<Model, ModelInstances> listed = listedModels;
         listed.clear();
-        for (InstanceTable.ModelCount modelCount : snapshot.models()) {
+        final List<InstanceTable.ModelCount> models = snapshot.models();
+        for (int m = 0; m < models.size(); ++m) {
+            final InstanceTable.ModelCount modelCount = models.get(m);
             final Model model = modelCount.model();
             if ((!model.isAnimated() && !debugLines) || isBaked(model)) {
                 continue;
@@ -550,7 +562,10 @@ public class InstanceDrawUpdate implements RenderStage {
         int poseCount = 0;
         final Map<Model, Poses> modelPoses = listedPoses;
         modelPoses.clear();
-        for (var entry : listed.entrySet()) {
+        for (var entry :
+                listed.isEmpty()
+                        ? java.util.Collections.<Map.Entry<Model, ModelInstances>>emptySet()
+                        : listed.entrySet()) {
             final Model model = entry.getKey();
             final ModelInstances modelInstances = entry.getValue();
             int modelPoseCount = 0;
@@ -591,15 +606,15 @@ public class InstanceDrawUpdate implements RenderStage {
 
         // The buffers are host coherent and the GPU is done with this frame's copies
         final ByteBuffer commands =
-                MemoryUtil.memByteBuffer(
-                        frameData.sceneDrawCommands.allocationInfo.pMappedData(),
-                        Math.max(1, commandCount) * DRAW_COMMAND_SIZE);
+                frameData.sceneDrawCommands.mapped(Math.max(1, commandCount) * DRAW_COMMAND_SIZE);
         // Every culled command when the layout changed, else only those of slots whose mesh or
         // room changed since this frame's commands were last written: the GPU zeroes the
         // instance counts before culling, see InstanceCull
-        final long[] layout = {
-            frameData.sceneDrawCommands.buffer, meshSlots, bakedSlots, culledEntries
-        };
+        final long[] layout = layoutScratch;
+        layout[0] = frameData.sceneDrawCommands.buffer;
+        layout[1] = meshSlots;
+        layout[2] = bakedSlots;
+        layout[3] = culledEntries;
         final boolean whole = !Arrays.equals(layout, frameData.drawnLayout);
         System.arraycopy(layout, 0, frameData.drawnLayout, 0, layout.length);
         final int frame = vulkanState.frameIndex;
@@ -849,14 +864,13 @@ public class InstanceDrawUpdate implements RenderStage {
         if (frameData.cullCounters.allocationInfo.size() < (long) COUNTER_COUNT * Integer.BYTES) {
             return;
         }
-        IntBuffer counters =
-                MemoryUtil.memIntBuffer(
-                        frameData.cullCounters.allocationInfo.pMappedData(), COUNTER_COUNT);
-        counters.get(0, counts);
-        instances.setDrawnCounts(counts);
+        // By address, as a buffer over the mapping would be made every frame
+        final long counters = frameData.cullCounters.allocationInfo.pMappedData();
         for (int i = 0; i < COUNTER_COUNT; ++i) {
-            counters.put(i, 0);
+            counts[i] = MemoryUtil.memGetInt(counters + (long) i * Integer.BYTES);
+            MemoryUtil.memPutInt(counters + (long) i * Integer.BYTES, 0);
         }
+        instances.setDrawnCounts(counts);
     }
 
     /**
@@ -963,7 +977,9 @@ public class InstanceDrawUpdate implements RenderStage {
         final Observer observer = scene.getObserver();
         final Vector3dc camera = scene.getCamera().getPosition();
         final Matrix4f observerProjectionView =
-                new Matrix4f(observer.getProjectionMatrix()).mul(observer.getViewMatrix());
+                PROJECTION_VIEW_SCRATCH
+                        .set(observer.getProjectionMatrix())
+                        .mul(observer.getViewMatrix());
         FrustumPlanes.extract(observerProjectionView, observer.getPosition(), camera, out);
         planes.put(0, out);
         final CascadeShadowSplit[] cascades = frameData.cascadeShadowSplits;
@@ -1045,12 +1061,15 @@ public class InstanceDrawUpdate implements RenderStage {
      * @return True if one does.
      */
     private static boolean hasStandardInstances(@NonNull List<InstanceTable.ModelCount> models) {
-        for (InstanceTable.ModelCount modelCount : models) {
+        // By index, as this is asked every frame
+        for (int i = 0; i < models.size(); ++i) {
+            final InstanceTable.ModelCount modelCount = models.get(i);
             if (modelCount.instanceCount() == 0 || modelCount.model().isAnimated()) {
                 continue;
             }
-            for (MeshData mesh : modelCount.model().getMeshDataList()) {
-                final MeshHandle handle = mesh.getMesh();
+            final List<MeshData> meshes = modelCount.model().getMeshDataList();
+            for (int m = 0; m < meshes.size(); ++m) {
+                final MeshHandle handle = meshes.get(m).getMesh();
                 if (handle != null && handle.kind() == MeshKind.STANDARD) {
                     return true;
                 }
@@ -1092,15 +1111,14 @@ public class InstanceDrawUpdate implements RenderStage {
                     Math.min(sceneTarget.width(), frameData.gBuffer.width()),
                     Math.min(sceneTarget.height(), frameData.gBuffer.height()),
                     observer.getPosition(),
-                    new Matrix4f(observer.getProjectionMatrix()).mul(observer.getViewMatrix()),
+                    PROJECTION_VIEW_SCRATCH
+                            .set(observer.getProjectionMatrix())
+                            .mul(observer.getViewMatrix()),
                     scene.getViewID());
         }
 
-        final ByteBuffer view =
-                MemoryUtil.memByteBuffer(
-                        frameData.cullView.allocationInfo.pMappedData(),
-                        ShaderBindings.Cull.VIEW_SIZE);
-        pyramid.projectionFrom(scene.getCamera().getPosition(), new Matrix4f())
+        final ByteBuffer view = frameData.cullView.mapped(ShaderBindings.Cull.VIEW_SIZE);
+        pyramid.projectionFrom(scene.getCamera().getPosition(), PYRAMID_SCRATCH)
                 .get(ShaderBindings.Cull.VIEW_MATRIX_OFFSET, view);
         view.putInt(ShaderBindings.Cull.VIEW_DEPTH_SIZE_OFFSET, pyramid.getDepthWidth());
         view.putInt(

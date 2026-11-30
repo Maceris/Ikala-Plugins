@@ -293,7 +293,7 @@ public class WaveGrid {
                 Math.abs(cornerX - lastCornerX) >= WaveletMath.GRID_SIZE
                         || Math.abs(cornerZ - lastCornerZ) >= WaveletMath.GRID_SIZE;
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-        ByteBuffer constants = stack.calloc(ShaderBindings.Water.WAVELETS_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         constants.putLong(ShaderBindings.Water.WAVELETS_LAST_OFFSET, grids[last].deviceAddress);
         constants.putLong(ShaderBindings.Water.WAVELETS_NEXT_OFFSET, grids[current].deviceAddress);
         constants.putLong(ShaderBindings.Water.WAVELETS_MASK_OFFSET, masks[frame].deviceAddress);
@@ -449,4 +449,8 @@ public class WaveGrid {
             @NonNull MemoryStack stack) {
         Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Water.WAVELETS_CONSTANTS_SIZE);
 }

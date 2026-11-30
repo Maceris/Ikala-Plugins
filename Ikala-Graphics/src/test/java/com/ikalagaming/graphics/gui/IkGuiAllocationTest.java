@@ -26,14 +26,17 @@ import java.lang.management.ManagementFactory;
  * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing.
  */
 class IkGuiAllocationTest {
-    /** Frames drawn before measuring, so pools and caches reach their size. */
-    private static final int WARMUP = 120;
+    /**
+     * Frames drawn before measuring, so pools and caches reach their size and the JIT has compiled
+     * the family's code: before that, objects it would keep off the heap still count.
+     */
+    private static final int WARMUP = 1000;
 
     /** Frames in each measurement. */
     private static final int MEASURED = 60;
 
     /** Measurements per family; the lowest counts, as the JIT settles. */
-    private static final int RUNS = 3;
+    private static final int RUNS = 5;
 
     /** Counts the bytes this thread allocates. */
     private static final com.sun.management.ThreadMXBean THREADS =

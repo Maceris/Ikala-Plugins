@@ -182,9 +182,19 @@ public class CascadeShadowSplit {
      * @return The depth of each slice's far end, nearest first, the last at the shadow distance.
      */
     public static float[] splitDepths(double shadowDistance) {
+        return splitDepths(shadowDistance, new float[SHADOW_MAP_CASCADE_COUNT]);
+    }
+
+    /**
+     * The depths where the cascades split, into an array, so a caller each frame makes none.
+     *
+     * @param shadowDistance How far the shadows reach, in meters.
+     * @param depths Where the depths go, one per cascade.
+     * @return The depths.
+     */
+    public static float[] splitDepths(double shadowDistance, float @NonNull [] depths) {
         final double near = Projection.Z_NEAR;
         final double far = Math.max(shadowDistance, 2 * near);
-        final float[] depths = new float[SHADOW_MAP_CASCADE_COUNT];
         for (int i = 0; i < SHADOW_MAP_CASCADE_COUNT; ++i) {
             final double power = (i + 1) / (double) SHADOW_MAP_CASCADE_COUNT;
             final double logarithmic = near * Math.pow(far / near, power);

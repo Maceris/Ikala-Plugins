@@ -128,10 +128,10 @@ public class ToneMap implements RenderStage {
         final int height = Math.min(sceneTarget.height(), state.realSize.height());
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
+            final long barriers = Commands.imageBarriers(stack, 2);
             // The light, skybox and transparency stages drew the scene color
             SceneRender.imageBarrier(
-                    barriers.get(0),
+                    Commands.barrierAt(barriers, 0),
                     source.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -143,7 +143,7 @@ public class ToneMap implements RenderStage {
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             // Last used by the blit to the swapchain or by the filter, a frame or more ago
             SceneRender.imageBarrier(
-                    barriers.get(1),
+                    Commands.barrierAt(barriers, 1),
                     target.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -152,9 +152,7 @@ public class ToneMap implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, 2, stack);
 
             // Meter what is about to be shown, outside the render pass
             final boolean auto = scene != null && scene.isAutoExposure();
@@ -174,9 +172,8 @@ public class ToneMap implements RenderStage {
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);

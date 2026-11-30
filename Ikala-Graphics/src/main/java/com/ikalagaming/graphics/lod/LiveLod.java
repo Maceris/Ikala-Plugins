@@ -412,7 +412,11 @@ public final class LiveLod implements AutoCloseable {
      * @param z Its z.
      */
     public void setNear(double x, double y, double z) {
-        near = new double[] {x, y, z};
+        // A new array only when it moved, as this is set every frame and read from other threads
+        final double[] last = near;
+        if (last == null || last[0] != x || last[1] != y || last[2] != z) {
+            near = new double[] {x, y, z};
+        }
     }
 
     /**

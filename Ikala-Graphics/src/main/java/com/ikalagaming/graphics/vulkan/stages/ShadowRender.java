@@ -49,6 +49,39 @@ import java.util.Map;
 @Slf4j
 public class ShadowRender implements RenderStage {
 
+    /** The storage buffers' bindings, in the order of {@link #storageBuffers}. */
+    private static final int[] STORAGE_BINDINGS = {
+        ShaderBindings.Shadow.MODEL_MATRICES_BINDING, ShaderBindings.Shadow.MATERIALS_BINDING
+    };
+
+    /** The storage buffers, kept. Render thread. */
+    private final SharedBuffer[] storageBufferScratch = new SharedBuffer[2];
+
+    /** The cascades' push constants, kept, as recording copies them. */
+    private final ByteBuffer cascadeConstants =
+            Commands.keptBuffer(ShaderBindings.Shadow.PUSH_CONSTANTS_SIZE);
+
+    /** The bricks' push constants, kept. */
+    private final ByteBuffer keptBrickConstants = Commands.keptBuffer(Long.BYTES);
+
+    /** The vertex buffer bound for each draw, kept. */
+    private final LongBuffer keptVertexBuffers = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /** The vertex offsets bound for each draw, kept. */
+    private final LongBuffer keptVertexOffsets = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /**
+     * The frame's storage buffers, in the order of {@link #STORAGE_BINDINGS}.
+     *
+     * @param frameData The frame.
+     * @return The kept array, filled.
+     */
+    private SharedBuffer[] storageBuffers(@NonNull PerFrameData frameData) {
+        storageBufferScratch[0] = frameData.sceneModelMatrices;
+        storageBufferScratch[1] = frameData.materials;
+        return storageBufferScratch;
+    }
+
     /**
      * How far every surface is pushed from the light in the shadow maps, in units of the smallest
      * depth step at its depth. Tiny with a 32-bit float depth buffer; the slope term does the work.
@@ -308,11 +341,8 @@ public class ShadowRender implements RenderStage {
         SceneRender.writeStorageBindings(
                 vulkanState,
                 descriptorSets[vulkanState.frameIndex],
-                new SharedBuffer[] {frameData.sceneModelMatrices, frameData.materials},
-                new int[] {
-                    ShaderBindings.Shadow.MODEL_MATRICES_BINDING,
-                    ShaderBindings.Shadow.MATERIALS_BINDING
-                },
+                storageBuffers(frameData),
+                STORAGE_BINDINGS,
                 writtenBuffers[vulkanState.frameIndex]);
 
         // The volume bricks standing in for meshes off the GPU, cast with what doesn't move
@@ -329,7 +359,8 @@ public class ShadowRender implements RenderStage {
         }
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            ByteBuffer pushConstants = stack.calloc(ShaderBindings.Shadow.PUSH_CONSTANTS_SIZE);
+            // Kept: recording copies push constants, so one buffer serves every frame
+            final ByteBuffer pushConstants = Commands.cleared(cascadeConstants);
             pushConstants.putLong(
                     ShaderBindings.Shadow.PUSH_CONSTANT_VISIBLE_OFFSET,
                     frameData.visibleInstances.deviceAddress);
@@ -538,9 +569,7 @@ public class ShadowRender implements RenderStage {
                             .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             depthAttachment.clearValue().depthStencil().depth(1.0f);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(size, size))
+                    Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), size, size)
                             .layerCount(1)
                             .pDepthAttachment(depthAttachment);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -750,9 +779,7 @@ public class ShadowRender implements RenderStage {
                         .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
                         .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
         VkRenderingInfo renderingInfo =
-                VkRenderingInfo.calloc(stack)
-                        .sType$Default()
-                        .renderArea(area -> area.extent().set(size, size))
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), size, size)
                         .layerCount(1)
                         .pDepthAttachment(depthAttachment);
         vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -886,13 +913,12 @@ public class ShadowRender implements RenderStage {
                             .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             depthAttachment.clearValue().depthStencil().depth(1.0f);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(
-                                    area -> {
-                                        area.offset().set(x0, y0);
-                                        area.extent().set(width, height);
-                                    })
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(),
+                                    x0,
+                                    y0,
+                                    width,
+                                    height)
                             .layerCount(1)
                             .pDepthAttachment(depthAttachment);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -937,8 +963,10 @@ public class ShadowRender implements RenderStage {
                         VK_SHADER_STAGE_VERTEX_BIT,
                         0,
                         pushConstants);
-                LongBuffer vertexBuffers = stack.callocLong(1);
-                LongBuffer vertexOffsets = stack.callocLong(1);
+                final LongBuffer vertexBuffers = keptVertexBuffers;
+                final LongBuffer vertexOffsets = keptVertexOffsets;
+                vertexBuffers.put(0, 0);
+                vertexOffsets.put(0, 0);
 
                 // Level of detail clusters, the cut the scene sees, in this cascade's frustum: the
                 // opaque ones, then those with cut out materials, alpha tested
@@ -990,7 +1018,7 @@ public class ShadowRender implements RenderStage {
                             pipelineLayout,
                             BRICK_SET,
                             state.volumeBricks.getSet());
-                    final ByteBuffer brickConstants = stack.calloc(Long.BYTES);
+                    final ByteBuffer brickConstants = Commands.cleared(keptBrickConstants);
                     brickConstants.putLong(0, state.volumeBricks.shadowList(state.frameIndex));
                     vkCmdPushConstants(
                             commandBuffer,

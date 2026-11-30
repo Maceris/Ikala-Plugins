@@ -183,7 +183,10 @@ final class GateStream {
         streaming.follow(camera.x(), camera.y(), camera.z());
         if (++pollFrames >= STREAM_POLL_FRAMES) {
             pollFrames = 0;
-            streaming.poll(graphics.sections()::isResident, graphics.sections()::isValid);
+            // Only while sections wait, as the method references are made each call
+            if (streaming.hasWaiting()) {
+                streaming.poll(graphics.sections()::isResident, graphics.sections()::isValid);
+            }
         }
         final double every = measuring ? STREAM_LOG_SECONDS : STREAM_LOG_KEPT_SECONDS;
         final long now = System.nanoTime();

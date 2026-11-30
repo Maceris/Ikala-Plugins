@@ -203,6 +203,15 @@ public class PointShadows {
                                     range));
                 });
         castingLights = lights.size();
+        if (lights.isEmpty()) {
+            // What an empty cut comes to, without making the tree for it every frame
+            java.util.Arrays.fill(maps, null);
+            order.clear();
+            mapOfLight.clear();
+            shadowedLights = 0;
+            mapCount = 0;
+            return;
+        }
         // Most scenes have no shadowed point lights, so the set is made only when some are
         final Set<Integer> kept = lights.isEmpty() ? Set.of() : new HashSet<>();
         if (!lights.isEmpty()) {

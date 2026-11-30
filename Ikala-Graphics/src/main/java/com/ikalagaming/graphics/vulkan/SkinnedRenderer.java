@@ -198,7 +198,7 @@ public final class SkinnedRenderer {
      */
     private static ByteBuffer mapped(SharedBuffer buffer, long bytes, VulkanState state) {
         buffer.ensureCapacity(bytes, state);
-        return MemoryUtil.memByteBuffer(buffer.allocationInfo.pMappedData(), (int) bytes);
+        return buffer.mapped((int) bytes);
     }
 
     /**

@@ -47,6 +47,12 @@ import java.util.List;
 @Slf4j
 public class SunShadowCache {
 
+    /** The cascades' split depths, kept as they are worked out every frame. */
+    private final float[] depthScratch = new float[CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT];
+
+    /** The light's direction this frame, kept. */
+    private final Vector3d directionScratch = new Vector3d();
+
     /** What of a cascade's map is drawn this frame. */
     public enum Redraw {
         /** Nothing: the map is kept as it is. */
@@ -453,8 +459,8 @@ public class SunShadowCache {
             @NonNull Vector3fc lightDirection,
             double shadowDistance,
             boolean enabled) {
-        final float[] depths = CascadeShadowSplit.splitDepths(shadowDistance);
-        final Vector3d direction = new Vector3d(lightDirection);
+        final float[] depths = CascadeShadowSplit.splitDepths(shadowDistance, depthScratch);
+        final Vector3d direction = directionScratch.set(lightDirection);
         if (direction.lengthSquared() == 0) {
             direction.set(0, -1, 0);
         }

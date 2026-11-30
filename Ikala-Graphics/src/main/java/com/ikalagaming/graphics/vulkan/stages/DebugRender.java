@@ -27,7 +27,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
 import org.joml.Vector3dc;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -167,10 +166,7 @@ public class DebugRender implements RenderStage {
 
         if (vertexCount > 0) {
             frameData.debugVertices.ensureCapacity((long) vertexCount * VERTEX_SIZE, vulkanState);
-            ByteBuffer vertices =
-                    MemoryUtil.memByteBuffer(
-                            frameData.debugVertices.allocationInfo.pMappedData(),
-                            vertexCount * VERTEX_SIZE);
+            ByteBuffer vertices = frameData.debugVertices.mapped(vertexCount * VERTEX_SIZE);
             depthTested.copyTo(vertices, 0);
             onTop.copyTo(vertices, depthTested.count() * VERTEX_SIZE);
         }
@@ -220,9 +216,8 @@ public class DebugRender implements RenderStage {
                             .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                             .storeOp(VK_ATTACHMENT_STORE_OP_NONE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments)
                             .pDepthAttachment(depthAttachment);
@@ -305,8 +300,7 @@ public class DebugRender implements RenderStage {
 
         // Written by the instance draw update stage this frame, still mapped
         ByteBuffer commands =
-                MemoryUtil.memByteBuffer(
-                        frameData.sceneDrawCommands.allocationInfo.pMappedData(),
+                frameData.sceneDrawCommands.mapped(
                         (int) frameData.sceneDrawCommands.allocationInfo.size());
 
         for (var entry : frameData.modelDrawInfo.entrySet()) {

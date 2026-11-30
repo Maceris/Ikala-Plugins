@@ -187,8 +187,53 @@ public final class LodStore implements AutoCloseable {
 
         @Override
         public int compareTo(@NonNull SectionPos o) {
-            return Arrays.compare(new int[] {x, y, z, level}, new int[] {o.x, o.y, o.z, o.level});
+            // Field by field, as comparing arrays made two each time
+            int c = Integer.compare(x, o.x);
+            if (c == 0) {
+                c = Integer.compare(y, o.y);
+            }
+            if (c == 0) {
+                c = Integer.compare(z, o.z);
+            }
+            return c != 0 ? c : Integer.compare(level, o.level);
         }
+
+        /**
+         * The place packed into a long, for maps keyed without objects: {@link #key(int, int, int,
+         * int)} of its fields.
+         *
+         * @return The key.
+         */
+        public long key() {
+            return key(x, y, z, level);
+        }
+
+        /**
+         * A place packed into a long: 19 bits for each axis and 6 for the level, so places within
+         * 2^18 sections of the origin along each axis (about 4,190 km) and levels below 64 have
+         * keys of their own.
+         *
+         * @param x Along x.
+         * @param y Along y.
+         * @param z Along z.
+         * @param level The level.
+         * @return The key.
+         */
+        public static long key(int x, int y, int z, int level) {
+            return (x & KEY_AXIS_MASK)
+                    | (y & KEY_AXIS_MASK) << KEY_AXIS_BITS
+                    | (z & KEY_AXIS_MASK) << (2 * KEY_AXIS_BITS)
+                    | (level & KEY_LEVEL_MASK) << (3 * KEY_AXIS_BITS);
+        }
+
+        /** Bits of each axis in a {@link #key()}. */
+        private static final int KEY_AXIS_BITS = 19;
+
+        /** Keeps an axis's bits. */
+        private static final long KEY_AXIS_MASK = (1L << KEY_AXIS_BITS) - 1;
+
+        /** Keeps the level's bits. */
+        private static final long KEY_LEVEL_MASK = (1L << (Long.SIZE - 3 * KEY_AXIS_BITS)) - 1;
     }
 
     /**
@@ -227,7 +272,15 @@ public final class LodStore implements AutoCloseable {
 
         @Override
         public int compareTo(@NonNull CellKey o) {
-            return Arrays.compare(new int[] {level, x, y, z}, new int[] {o.level, o.x, o.y, o.z});
+            // Field by field, as comparing arrays made two each time
+            int c = Integer.compare(level, o.level);
+            if (c == 0) {
+                c = Integer.compare(x, o.x);
+            }
+            if (c == 0) {
+                c = Integer.compare(y, o.y);
+            }
+            return c != 0 ? c : Integer.compare(z, o.z);
         }
     }
 

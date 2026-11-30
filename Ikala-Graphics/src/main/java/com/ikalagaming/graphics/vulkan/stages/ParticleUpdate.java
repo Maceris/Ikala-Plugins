@@ -224,7 +224,7 @@ public class ParticleUpdate implements RenderStage {
             // Spawns are seeded from the frame count, so a cleared run repeats its particles
             frames = 0;
         }
-        final Vector3d shift = new Vector3d();
+        final Vector3d shift = shiftScratch.zero();
         pool.follow(scene.getCamera().getPosition(), shift);
         ++frames;
         cameraPosition.set(scene.getCamera().getPosition());
@@ -318,7 +318,7 @@ public class ParticleUpdate implements RenderStage {
             int groups,
             @NonNull MemoryStack stack) {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, controlPipeline);
-        ByteBuffer constants = stack.calloc(ShaderBindings.Particles.CONTROL_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_4);
         constants.putLong(
                 ShaderBindings.Particles.CONTROL_CONTROL_OFFSET, pool.getControl().deviceAddress);
         constants.putLong(
@@ -355,16 +355,15 @@ public class ParticleUpdate implements RenderStage {
                 0,
                 state.occupancy.getSet(),
                 state.bindlessTextures.getDescriptorSet());
-        ByteBuffer constants = stack.calloc(ShaderBindings.Particles.SIMULATE_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_3);
         final int current = pool.getCurrent();
-        final long[] addresses = {
-            pool.getParticles().deviceAddress,
-            pool.aliveListAddress(current),
-            pool.aliveListAddress(1 - current),
-            pool.getDeadList().deviceAddress,
-            pool.getControl().deviceAddress,
-            linkBuffers[state.frameIndex].deviceAddress
-        };
+        final long[] addresses = KEPT_ADDRESSES_3;
+        addresses[0] = pool.getParticles().deviceAddress;
+        addresses[1] = pool.aliveListAddress(current);
+        addresses[2] = pool.aliveListAddress(1 - current);
+        addresses[3] = pool.getDeadList().deviceAddress;
+        addresses[4] = pool.getControl().deviceAddress;
+        addresses[5] = linkBuffers[state.frameIndex].deviceAddress;
         for (int i = 0; i < addresses.length; ++i) {
             constants.putLong(
                     ShaderBindings.Particles.SIMULATE_POOL_OFFSET + i * Long.BYTES, addresses[i]);
@@ -416,16 +415,15 @@ public class ParticleUpdate implements RenderStage {
             @NonNull ParticlePool pool,
             @NonNull MemoryStack stack) {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, splashPipeline);
-        ByteBuffer constants = stack.calloc(ShaderBindings.Particles.SPLASH_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_2);
         final int next = 1 - pool.getCurrent();
-        final long[] addresses = {
-            pool.getParticles().deviceAddress,
-            pool.aliveListAddress(next),
-            pool.getDeadList().deviceAddress,
-            pool.getControl().deviceAddress,
-            linkBuffers[state.frameIndex].deviceAddress,
-            pool.getHits().deviceAddress
-        };
+        final long[] addresses = KEPT_ADDRESSES_2;
+        addresses[0] = pool.getParticles().deviceAddress;
+        addresses[1] = pool.aliveListAddress(next);
+        addresses[2] = pool.getDeadList().deviceAddress;
+        addresses[3] = pool.getControl().deviceAddress;
+        addresses[4] = linkBuffers[state.frameIndex].deviceAddress;
+        addresses[5] = pool.getHits().deviceAddress;
         for (int i = 0; i < addresses.length; ++i) {
             constants.putLong(
                     ShaderBindings.Particles.SPLASH_POOL_OFFSET + i * Long.BYTES, addresses[i]);
@@ -468,16 +466,15 @@ public class ParticleUpdate implements RenderStage {
                 0,
                 state.occupancy.getSet(),
                 state.bindlessTextures.getDescriptorSet());
-        ByteBuffer constants = stack.calloc(ShaderBindings.Particles.EMIT_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         final int next = 1 - pool.getCurrent();
-        final long[] addresses = {
-            pool.getParticles().deviceAddress,
-            pool.aliveListAddress(next),
-            pool.getDeadList().deviceAddress,
-            pool.getControl().deviceAddress,
-            emitterBuffers[state.frameIndex].deviceAddress,
-            linkBuffers[state.frameIndex].deviceAddress
-        };
+        final long[] addresses = KEPT_ADDRESSES;
+        addresses[0] = pool.getParticles().deviceAddress;
+        addresses[1] = pool.aliveListAddress(next);
+        addresses[2] = pool.getDeadList().deviceAddress;
+        addresses[3] = pool.getControl().deviceAddress;
+        addresses[4] = emitterBuffers[state.frameIndex].deviceAddress;
+        addresses[5] = linkBuffers[state.frameIndex].deviceAddress;
         for (int i = 0; i < addresses.length; ++i) {
             constants.putLong(
                     ShaderBindings.Particles.EMIT_POOL_OFFSET + i * Long.BYTES, addresses[i]);
@@ -589,11 +586,13 @@ public class ParticleUpdate implements RenderStage {
                     (int) Math.floor(pool.getAnchor().z() / WaveletMath.CELL_SIZE));
         }
         splashes = false;
-        final Vector3d position = new Vector3d();
-        final Vector3d origin = new Vector3d();
-        final ParticleEffect[] waterLinks = {
-            water.spray(), water.mist(), water.splash(), water.drop()
-        };
+        final Vector3d position = positionScratch.zero();
+        final Vector3d origin = originScratch.zero();
+        final ParticleEffect[] waterLinks = waterLinkScratch;
+        waterLinks[0] = water.spray();
+        waterLinks[1] = water.mist();
+        waterLinks[2] = water.splash();
+        waterLinks[3] = water.drop();
         for (int i = 0; i < waterLinks.length; ++i) {
             final ParticleEffect effect = waterLinks[i];
             if (effect == null || effect.getBurst() <= 0) {
@@ -961,4 +960,41 @@ public class ParticleUpdate implements RenderStage {
                         state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
         return longOutput.get(0);
     }
+
+    /** How far the pool moved this frame, kept. Render thread. */
+    private final Vector3d shiftScratch = new Vector3d();
+
+    /** Scratch for a link's position. */
+    private final Vector3d positionScratch = new Vector3d();
+
+    /** Scratch for a link's origin. */
+    private final Vector3d originScratch = new Vector3d();
+
+    /** The water's linked effects, kept. */
+    private final ParticleEffect[] waterLinkScratch = new ParticleEffect[4];
+
+    /** Kept for addresses, filled each frame; only read while recording. */
+    private static final long[] KEPT_ADDRESSES = new long[6];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Particles.EMIT_CONSTANTS_SIZE);
+
+    /** Kept for addresses, filled each frame; only read while recording. */
+    private static final long[] KEPT_ADDRESSES_2 = new long[6];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS_2 =
+            Commands.keptBuffer(ShaderBindings.Particles.SPLASH_CONSTANTS_SIZE);
+
+    /** Kept for addresses, filled each frame; only read while recording. */
+    private static final long[] KEPT_ADDRESSES_3 = new long[6];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS_3 =
+            Commands.keptBuffer(ShaderBindings.Particles.SIMULATE_CONSTANTS_SIZE);
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS_4 =
+            Commands.keptBuffer(ShaderBindings.Particles.CONTROL_CONSTANTS_SIZE);
 }

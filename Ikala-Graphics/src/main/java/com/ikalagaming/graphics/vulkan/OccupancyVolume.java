@@ -487,8 +487,9 @@ public class OccupancyVolume {
      * @param camera The camera's world position.
      */
     public void follow(@NonNull Vector3dc camera) {
-        for (OccupancyClipmap.Box box : clipmap.update(camera)) {
-            clearAndQueue(box);
+        final List<OccupancyClipmap.Box> exposed = clipmap.update(camera);
+        for (int i = 0; i < exposed.size(); ++i) {
+            clearAndQueue(exposed.get(i));
         }
     }
 
@@ -575,7 +576,15 @@ public class OccupancyVolume {
      * @return The boxes.
      */
     public List<OccupancyClipmap.Box> takeClears() {
-        final List<OccupancyClipmap.Box> out = new ArrayList<>(clears);
+        // Kept for the caller, which reads it this frame; most frames clear nothing
+        final List<OccupancyClipmap.Box> out = clearsTaken;
+        out.clear();
+        if (clears.isEmpty()) {
+            return out;
+        }
+        for (int i = 0; i < clears.size(); ++i) {
+            out.add(clears.get(i));
+        }
         clears.clear();
         Arrays.fill(clearCounts, 0);
         Arrays.fill(clearedWhole, false);
@@ -592,22 +601,29 @@ public class OccupancyVolume {
      * @return The jobs.
      */
     public Jobs takeJobs(@NonNull SectionManager sections, VolumeBricks bricks) {
-        final List<Job> jobs = new ArrayList<>();
-        final List<BrickJob> brickJobs = new ArrayList<>();
+        // Kept for the caller, which reads them this frame
+        final List<Job> jobs = jobsTaken;
+        final List<BrickJob> brickJobs = brickJobsTaken;
+        jobs.clear();
+        brickJobs.clear();
         long triangles = 0;
         final int size = Sections.SECTION_SIZE;
         for (int level = 0; level < OccupancyClipmap.LEVELS; ++level) {
-            final Iterator<LodStore.SectionPos> it = queued.get(level).iterator();
+            final Set<LodStore.SectionPos> queuedHere = queued.get(level);
+            // Most frames have nothing queued, so no iterator is made for them
+            final Iterator<LodStore.SectionPos> it =
+                    queuedHere.isEmpty()
+                            ? java.util.Collections.emptyIterator()
+                            : queuedHere.iterator();
             while (it.hasNext() && triangles < MAX_TRIANGLES_PER_FRAME) {
                 final LodStore.SectionPos corner = it.next();
                 it.remove();
                 // Its brick is marked from here, if it stands in
                 queuedBricks.get(level).remove(corner);
-                final double[] min = {
-                    (double) corner.x() * size,
-                    (double) corner.y() * size,
-                    (double) corner.z() * size
-                };
+                final double[] min = cornerScratch;
+                min[0] = (double) corner.x() * size;
+                min[1] = (double) corner.y() * size;
+                min[2] = (double) corner.z() * size;
                 for (SectionManager.Caster caster : sections.meshesAt(min)) {
                     final MeshHandle mesh = caster.mesh();
                     final int bit =
@@ -630,7 +646,11 @@ public class OccupancyVolume {
                 }
                 triangles += addBrickJob(sections, bricks, level, corner, brickJobs);
             }
-            final Iterator<LodStore.SectionPos> late = queuedBricks.get(level).iterator();
+            final Set<LodStore.SectionPos> lateHere = queuedBricks.get(level);
+            final Iterator<LodStore.SectionPos> late =
+                    lateHere.isEmpty()
+                            ? java.util.Collections.emptyIterator()
+                            : lateHere.iterator();
             while (late.hasNext() && triangles < MAX_TRIANGLES_PER_FRAME) {
                 final LodStore.SectionPos corner = late.next();
                 late.remove();
@@ -661,8 +681,23 @@ public class OccupancyVolume {
                     String.format("%.1f", (System.nanoTime() - busySince) / NANOS_PER_MILLI));
             busySince = 0;
         }
-        return new Jobs(jobs, brickJobs);
+        return jobsKept;
     }
+
+    /** The boxes {@link #takeClears} hands out, kept. */
+    private final List<OccupancyClipmap.Box> clearsTaken = new ArrayList<>();
+
+    /** The mesh jobs {@link #takeJobs} hands out, kept. */
+    private final List<Job> jobsTaken = new ArrayList<>();
+
+    /** The brick jobs {@link #takeJobs} hands out, kept. */
+    private final List<BrickJob> brickJobsTaken = new ArrayList<>();
+
+    /** What {@link #takeJobs} hands out, over the kept lists. */
+    private final Jobs jobsKept = new Jobs(jobsTaken, brickJobsTaken);
+
+    /** A section's corner in the world, kept for {@link #takeJobs}. */
+    private final double[] cornerScratch = new double[3];
 
     /**
      * Add a job marking a section's brick into a level, if the brick stands in for meshes off the

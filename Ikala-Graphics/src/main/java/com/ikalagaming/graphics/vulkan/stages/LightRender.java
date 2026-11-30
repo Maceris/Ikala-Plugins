@@ -23,7 +23,6 @@ import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -48,6 +47,44 @@ public class LightRender implements RenderStage {
 
     /** The most the fog's phase anisotropy goes either way, short of all one way. */
     private static final float MAX_ANISOTROPY = 0.95f;
+
+    /** Scratch for the sun's direction in view space, as the uniforms are written every frame. */
+    private static final Vector4f AUX_DIR = new Vector4f();
+
+    /** Scratch for the sun's color. */
+    private static final Vector3f SUN_COLOR = new Vector3f();
+
+    /** Scratch for a vector written straight into the uniforms. */
+    private static final Vector3f SCRATCH3 = new Vector3f();
+
+    /** Scratch for the environment light's scale. */
+    private static final Vector4f ENVIRONMENT_SCALE = new Vector4f();
+
+    /** Scratch for the sky's glow. */
+    private static final Vector4f ENVIRONMENT_GLOW = new Vector4f();
+
+    /** The sets the fog, particles and lighting share, kept. Render thread. */
+    private final long[] lightSets = new long[4];
+
+    /** The lighting pass's sets: {@link #lightSets} and the fog volume's. */
+    private final long[] lightingSets = new long[5];
+
+    /** The storage buffers, kept. */
+    private final SharedBuffer[] storageBuffers = new SharedBuffer[4];
+
+    /**
+     * The frame's storage buffers, in the order of {@link #STORAGE_BINDINGS}.
+     *
+     * @param frameData The frame.
+     * @return The kept array, filled.
+     */
+    private SharedBuffer[] storageBuffers(@NonNull PerFrameData frameData) {
+        storageBuffers[0] = frameData.lights;
+        storageBuffers[1] = frameData.materials;
+        storageBuffers[2] = frameData.lightClusters;
+        storageBuffers[3] = frameData.pointShadowMaps;
+        return storageBuffers;
+    }
 
     /** The storage buffer bindings in the descriptor set, in the order we update them. */
     private static final int[] STORAGE_BINDINGS = {
@@ -173,23 +210,18 @@ public class LightRender implements RenderStage {
         SceneRender.writeStorageBindings(
                 vulkanState,
                 descriptorSets[vulkanState.frameIndex],
-                new SharedBuffer[] {
-                    frameData.lights,
-                    frameData.materials,
-                    frameData.lightClusters,
-                    frameData.pointShadowMaps
-                },
+                storageBuffers(frameData),
                 STORAGE_BINDINGS,
                 writtenBuffers[vulkanState.frameIndex]);
 
         final int width = Math.min(sceneTarget.width(), vulkanState.realSize.width());
         final int height = Math.min(sceneTarget.height(), vulkanState.realSize.height());
-        final long[] sets = {
-            descriptorSets[vulkanState.frameIndex],
-            vulkanState.bindlessTextures.getDescriptorSet(),
-            vulkanState.occupancy.getSet(),
-            vulkanState.environment.getSet()
-        };
+        // Kept, as they are set every frame; the fog and particles only read them in the call
+        final long[] sets = lightSets;
+        sets[0] = descriptorSets[vulkanState.frameIndex];
+        sets[1] = vulkanState.bindlessTextures.getDescriptorSet();
+        sets[2] = vulkanState.occupancy.getSet();
+        sets[3] = vulkanState.environment.getSet();
         // The fog, lit by what lights the scene, before the scene is lit through it
         if (frameData.fogFilled && width > 0 && height > 0) {
             fogRender.record(commandBuffer, vulkanState, sets, width, height, scene);
@@ -225,9 +257,8 @@ public class LightRender implements RenderStage {
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -235,18 +266,15 @@ public class LightRender implements RenderStage {
             if (width > 0 && height > 0) {
                 vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
-                vkCmdBindDescriptorSets(
+                final long[] lighting = lightingSets;
+                System.arraycopy(sets, 0, lighting, 0, sets.length);
+                lighting[sets.length] = vulkanState.fogVolume.getReadSet();
+                Commands.bindDescriptorSets(
                         commandBuffer,
                         VK_PIPELINE_BIND_POINT_GRAPHICS,
                         pipelineLayout,
                         0,
-                        stack.longs(
-                                sets[0],
-                                sets[1],
-                                sets[2],
-                                sets[3],
-                                vulkanState.fogVolume.getReadSet()),
-                        null);
+                        lighting);
                 FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);
             }
 
@@ -293,10 +321,8 @@ public class LightRender implements RenderStage {
             @NonNull PerFrameData frameData,
             int lightCount,
             boolean preview) {
-        ByteBuffer uniformData =
-                MemoryUtil.memByteBuffer(
-                        frameData.lightUniforms.allocationInfo.pMappedData(),
-                        ShaderBindings.Light.UNIFORMS_BUFFER_SIZE);
+        final ByteBuffer uniformData =
+                frameData.lightUniforms.mapped(ShaderBindings.Light.UNIFORMS_BUFFER_SIZE);
 
         scene.getProjection()
                 .getInverseJitteredProjectionMatrix()
@@ -316,12 +342,12 @@ public class LightRender implements RenderStage {
 
         // The light direction is in view space, like the other lights and the normals
         DirectionalLight dirLight = scene.getSceneLights().getDirLight();
-        Vector4f auxDir = new Vector4f(dirLight.getDirection(), 0);
+        final Vector4f auxDir = AUX_DIR.set(dirLight.getDirection(), 0);
         auxDir.mul(scene.getCamera().getViewMatrix());
         offset = ShaderBindings.Light.DIRECTIONAL_LIGHT_OFFSET;
         // Under a physical sky the sun's light crosses the atmosphere first, going red near the
         // horizon and out below it
-        final Vector3f sunColor = new Vector3f(dirLight.getColor());
+        final Vector3f sunColor = SUN_COLOR.set(dirLight.getColor());
         final PhysicalSky atmosphere = scene.getPhysicalSky();
         if (atmosphere != null) {
             final Vector3f toward = AtmosphereMath.towardSun(atmosphere, dirLight.getDirection());
@@ -332,7 +358,7 @@ public class LightRender implements RenderStage {
                             toward.y));
         }
         sunColor.get(offset + ShaderBindings.Light.DirectionalLight.COLOR, uniformData);
-        new Vector3f(auxDir.x, auxDir.y, auxDir.z)
+        SCRATCH3.set(auxDir.x, auxDir.y, auxDir.z)
                 .get(offset + ShaderBindings.Light.DirectionalLight.DIRECTION, uniformData);
         uniformData.putFloat(
                 offset + ShaderBindings.Light.DirectionalLight.INTENSITY,
@@ -433,7 +459,7 @@ public class LightRender implements RenderStage {
                 offset + ShaderBindings.Light.Fog.LOG_SCALE,
                 VoxelOitMath.logScale(scene.getViewDistance()));
         // Its base height in render space, which is world space with the camera at the origin
-        new Vector3f(
+        SCRATCH3.set(
                         fog.getHeightFalloff(),
                         (float) (fog.getBaseHeight() - scene.getCamera().getPosition().y()),
                         Math.clamp(fog.getAnisotropy(), -MAX_ANISOTROPY, MAX_ANISOTROPY))
@@ -494,21 +520,21 @@ public class LightRender implements RenderStage {
         // A physical sky's light is per unit of the sun's, so it follows the sun; w stays 0 for a
         // skybox, scaled to the ambient light in the shader (JOML's new Vector4f() has w 1)
         final PhysicalSky physicalSky = scene.getPhysicalSky();
-        final Vector4f environmentScale = new Vector4f(0, 0, 0, 0);
+        final Vector4f environmentScale = ENVIRONMENT_SCALE.set(0, 0, 0, 0);
         if (physicalSky != null) {
             final DirectionalLight sun = scene.getSceneLights().getDirLight();
             environmentScale.set(
-                    new Vector3f(sun.getColor())
+                    SCRATCH3.set(sun.getColor())
                             .mul(sun.getIntensity() * physicalSky.getStrength() * preExposure),
                     1);
         }
         environmentScale.get(ShaderBindings.Light.ENVIRONMENT_SCALE_OFFSET, uniformData);
         // The sky's own glow, which does not follow the sun
-        final Vector4f environmentGlow = new Vector4f(0, 0, 0, 0);
+        final Vector4f environmentGlow = ENVIRONMENT_GLOW.set(0, 0, 0, 0);
         if (physicalSky != null) {
             final Vector3f ground = physicalSky.getGroundAlbedo();
             environmentGlow.set(
-                    new Vector3f(physicalSky.getGlow()).mul(preExposure),
+                    SCRATCH3.set(physicalSky.getGlow()).mul(preExposure),
                     (ground.x + ground.y + ground.z) / 3);
         }
         environmentGlow.get(ShaderBindings.Light.ENVIRONMENT_GLOW_OFFSET, uniformData);

@@ -1254,6 +1254,10 @@ public class VolumeBricks {
      * back, so a key's builds don't pile up.
      */
     private void startBuilds() {
+        // Most frames have none marked, so no iterator is made for them
+        if (dirty.isEmpty()) {
+            return;
+        }
         final Iterator<LodStore.SectionPos> it = dirty.iterator();
         int started = 0;
         while (it.hasNext() && started < BUILDS_PER_FRAME) {
@@ -1359,28 +1363,32 @@ public class VolumeBricks {
      */
     private void weighRings(@NonNull Vector3dc camera, double pixelsPerMeter) {
         final double volumeDistance = GraphicsManager.getSettings().volumeDistance;
-        final double[] distances;
+        // Worked out into scratch, and kept only when they changed, as this runs every frame
+        final double[] distances = ringScratch;
         if (volumeDistance <= 0
                 || pixelsPerMeter <= 0
                 || !GraphicsManager.getSettings().coarseBricks) {
-            distances = new double[] {0, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+            distances[0] = 0;
+            distances[1] = Double.POSITIVE_INFINITY;
+            distances[2] = Double.POSITIVE_INFINITY;
         } else {
             final double occupancyReach =
                     OccupancyClipmap.SIZE
                             * OccupancyClipmap.VOXEL_SIZES[OccupancyClipmap.LEVELS - 1]
                             / 2.0;
-            distances =
-                    CoarseBricks.distances(
-                            pixelsPerMeter,
-                            GraphicsManager.getSettings().lodThresholdPixels,
-                            Math.max(VolumeMath.fadeEnd(volumeDistance), occupancyReach)
-                                    + COARSE_CLEARANCE);
+            CoarseBricks.distances(
+                    pixelsPerMeter,
+                    GraphicsManager.getSettings().lodThresholdPixels,
+                    Math.max(VolumeMath.fadeEnd(volumeDistance), occupancyReach) + COARSE_CLEARANCE,
+                    distances);
         }
         final boolean changed = !Arrays.equals(distances, ringDistances);
         if (!changed && ringsAt != null && ringsAt.distance(camera) <= RING_DISTANCE) {
             return;
         }
-        ringDistances = distances;
+        if (changed) {
+            ringDistances = distances.clone();
+        }
         ringsAt = new Vector3d(camera);
         for (Parent parent : parentList) {
             final double away = boxDistance(parent.key, camera);
@@ -1730,6 +1738,10 @@ public class VolumeBricks {
      * @return The bricks and their slots.
      */
     public List<Upload> takeUploads(int maxBricks) {
+        // Most frames have none, so nothing is made for them
+        if (uploads.isEmpty()) {
+            return List.of();
+        }
         final List<Upload> out = new ArrayList<>();
         final Iterator<Map.Entry<LodStore.SectionPos, VolumeVoxelizer.Brick>> it =
                 uploads.entrySet().iterator();
@@ -1768,8 +1780,7 @@ public class VolumeBricks {
             uploadBuffers[frame] = buffer;
         }
         buffer.ensureCapacity(bytes, state);
-        final ByteBuffer data =
-                MemoryUtil.memByteBuffer(buffer.allocationInfo.pMappedData(), (int) bytes);
+        final ByteBuffer data = buffer.mapped((int) bytes);
         final int blocks = (int) blocksOffset(batch.size());
         for (int i = 0; i < batch.size(); ++i) {
             data.putInt(i * Integer.BYTES, batch.get(i).slot());
@@ -2248,4 +2259,7 @@ public class VolumeBricks {
         vkDestroyImageView(state.device.logical, view, null);
         vmaDestroyImage(state.vmaAllocator, image, imageAllocation);
     }
+
+    /** The rings' distances this frame, kept; see {@link #ringDistances} for those in use. */
+    private final double[] ringScratch = new double[CoarseBricks.MAX_LEVEL + 1];
 }

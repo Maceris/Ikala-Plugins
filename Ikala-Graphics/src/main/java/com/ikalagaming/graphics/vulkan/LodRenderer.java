@@ -411,6 +411,65 @@ public class LodRenderer {
      * @param which Which of a level's counters: clusters, triangles, or triangles in view.
      * @return Each level's count.
      */
+    /** How many frames apart new stats are made at most, about a tenth of a second. */
+    private static final int STATS_FRAMES = 16;
+
+    /** Frames since stats were last made. Render thread. */
+    private int framesSinceStats;
+
+    /**
+     * Whether stats hold the counts read back, so they needn't be made again.
+     *
+     * @param stats The stats.
+     * @param counts The counters.
+     * @return True if every count is the same.
+     */
+    private static boolean sameStats(@NonNull Stats stats, @NonNull IntBuffer counts) {
+        if (stats.selectedClusters() != counts.get(COUNTER_SELECTED)
+                || stats.selectedTriangles() != counts.get(COUNTER_TRIANGLES)
+                || stats.outside() != counts.get(COUNTER_OUTSIDE)
+                || stats.occluded() != counts.get(COUNTER_OCCLUDED)
+                || stats.early()
+                        != counts.get(InstanceDrawUpdate.LIST_SCENE_EARLY)
+                                + counts.get(CUT_OUT_LISTS + InstanceDrawUpdate.LIST_SCENE_EARLY)
+                || stats.late()
+                        != counts.get(InstanceDrawUpdate.LIST_SCENE_LATE)
+                                + counts.get(CUT_OUT_LISTS + InstanceDrawUpdate.LIST_SCENE_LATE)) {
+            return false;
+        }
+        int levels = 0;
+        for (int level = 0; level < LEVEL_COUNTERS; ++level) {
+            if (counts.get(COUNTER_LEVELS + level * COUNTERS_PER_LEVEL) != 0) {
+                levels = level + 1;
+            }
+        }
+        return sameLevels(stats.levelClusters(), counts, 0, levels)
+                && sameLevels(stats.levelTriangles(), counts, 1, levels)
+                && sameLevels(stats.levelInView(), counts, 2, levels);
+    }
+
+    /**
+     * Whether one of the stats' per level counts holds the counters read back.
+     *
+     * @param kept The stats' counts.
+     * @param counts The counters.
+     * @param which Which count of each level.
+     * @param levels How many levels have counts.
+     * @return True if they are the same.
+     */
+    private static boolean sameLevels(
+            int @NonNull [] kept, @NonNull IntBuffer counts, int which, int levels) {
+        if (kept.length != levels) {
+            return false;
+        }
+        for (int level = 0; level < levels; ++level) {
+            if (kept[level] != counts.get(COUNTER_LEVELS + level * COUNTERS_PER_LEVEL + which)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static int[] levelCounts(@NonNull IntBuffer counts, int which) {
         int levels = 0;
         for (int level = 0; level < LEVEL_COUNTERS; ++level) {
@@ -2481,12 +2540,16 @@ public class LodRenderer {
                         String.format("%.1f", residency.budgetScale()));
             }
             world.overBudget = residency.budgetScale() > 1;
-            for (int unit :
-                    residency.toEvict(now, GraphicsManager.getSettings().lodResidentBytes)) {
-                evict(world, unit);
+            // By index, as the lists are often empty and an empty list's iterator is an object
+            final List<Integer> evicted =
+                    residency.toEvict(now, GraphicsManager.getSettings().lodResidentBytes);
+            for (int i = 0; i < evicted.size(); ++i) {
+                evict(world, evicted.get(i));
             }
             world.loadQueue.clear();
-            for (int unit : residency.toLoad()) {
+            final List<Integer> toLoad = residency.toLoad();
+            for (int i = 0; i < toLoad.size(); ++i) {
+                final int unit = toLoad.get(i);
                 if (!world.uploadingUnits.contains(unit) && !world.fetchingUnits.contains(unit)) {
                     world.loadQueue.add(unit);
                 }
@@ -2561,7 +2624,11 @@ public class LodRenderer {
             streamer().execute(() -> into.add(fetch(unit, generation, needed)));
         }
         // Units whose meshes have arrived, then show what can be
-        final Iterator<Integer> it = world.uploadingUnits.iterator();
+        // Most frames have none uploading, so no iterator is made for them
+        final Iterator<Integer> it =
+                world.uploadingUnits.isEmpty()
+                        ? java.util.Collections.emptyIterator()
+                        : world.uploadingUnits.iterator();
         while (it.hasNext()) {
             final int unit = it.next();
             if (isLoaded(world, world.unitByIndex.get(unit).members)) {
@@ -2570,7 +2637,9 @@ public class LodRenderer {
                 it.remove();
             }
         }
-        for (int unit : residency.toShow()) {
+        final List<Integer> toShow = residency.toShow();
+        for (int i = 0; i < toShow.size(); ++i) {
+            final int unit = toShow.get(i);
             if (setUnitBit(world.unitSlotOf[unit], true)) {
                 invalidateSwap(world, world.unitByIndex.get(unit).members);
             }
@@ -2582,15 +2651,22 @@ public class LodRenderer {
             }
             world.settled = residency.wantedAllShown() || now - world.firstWanted >= SETTLE_NANOS;
         }
-        world.residencyNumbers =
-                new long[] {
-                    residency.count(),
-                    residency.shownCount(),
-                    residency.loadedBytes(),
-                    residency.wantedBytes(),
-                    residency.totalBytes(),
-                    Math.round(residency.budgetScale() * SCALE_PER_UNIT)
-                };
+        // A new array only when a number changed, as other threads read it
+        final long[] numbers = world.residencyNumbers;
+        final long count = residency.count();
+        final long shown = residency.shownCount();
+        final long loaded = residency.loadedBytes();
+        final long wanted = residency.wantedBytes();
+        final long total = residency.totalBytes();
+        final long scale = Math.round(residency.budgetScale() * SCALE_PER_UNIT);
+        if (numbers[0] != count
+                || numbers[1] != shown
+                || numbers[2] != loaded
+                || numbers[3] != wanted
+                || numbers[4] != total
+                || numbers[5] != scale) {
+            world.residencyNumbers = new long[] {count, shown, loaded, wanted, total, scale};
+        }
     }
 
     /**
@@ -3311,6 +3387,10 @@ public class LodRenderer {
         if (world == null) {
             return;
         }
+        // Most frames have none, so no iterator is made for them
+        if (world.coveredChanges.isEmpty()) {
+            return;
+        }
         for (LodStore.SectionPos section : world.coveredChanges) {
             into.accept(section);
         }
@@ -3392,7 +3472,11 @@ public class LodRenderer {
                 }
             }
             int hidden = 0;
-            for (LodStore.SectionPos section : world.hidden) {
+            // Most frames hide nothing, so no iterator is made for them
+            for (LodStore.SectionPos section :
+                    world.hidden.isEmpty()
+                            ? java.util.Collections.<LodStore.SectionPos>emptySet()
+                            : world.hidden) {
                 final int[] slot = world.sections.get(section);
                 if (slot != null) {
                     wantWords[slot[0] / LodCullMath.BITS_PER_WORD] |=
@@ -3572,9 +3656,7 @@ public class LodRenderer {
             DebugVisualizers.@NonNull LodColors colors,
             int viewID) {
         frameData.lodCounts.ensureCapacity((long) COUNTER_COUNT * Integer.BYTES, state);
-        final IntBuffer counts =
-                MemoryUtil.memIntBuffer(
-                        frameData.lodCounts.allocationInfo.pMappedData(), COUNTER_COUNT);
+        final IntBuffer counts = frameData.lodCounts.mappedInts(COUNTER_COUNT);
         final int slotCount = ranges.getCapacity() + Math.max(1, pairRanges.getCapacity());
         for (int list = 0; list < LIST_SLOTS; ++list) {
             final int count = frameData.lodWorldCount > 0 ? counts.get(list) : 0;
@@ -3596,7 +3678,12 @@ public class LodRenderer {
                             listRooms[kind + InstanceDrawUpdate.LIST_SCENE_LATE],
                             listRooms[kind + InstanceDrawUpdate.LIST_SCENE_EARLY]);
         }
-        if (frameData.lodWorldCount > 0) {
+        // A new record only when the counts changed, and then at most every few frames: the
+        // culling's counts move a little most frames, and only the debug views and gate read them
+        if (frameData.lodWorldCount > 0
+                && (++framesSinceStats >= STATS_FRAMES || stats == Stats.NONE)
+                && !sameStats(stats, counts)) {
+            framesSinceStats = 0;
             stats =
                     new Stats(
                             counts.get(COUNTER_SELECTED),
@@ -3660,13 +3747,17 @@ public class LodRenderer {
             final World world = all.get(worldIndex);
             // A world of another view keeps the eye its own view last gave it, and isn't drawn
             final boolean inView = world.viewID == viewID;
+            boolean eyeMoved = false;
             if (inView) {
-                world.eye =
-                        new double[] {
-                            eye.x() - world.origin[0],
-                            eye.y() - world.origin[1],
-                            eye.z() - world.origin[2]
-                        };
+                // A new array only when the eye moved, as other threads read it
+                final double x = eye.x() - world.origin[0];
+                final double y = eye.y() - world.origin[1];
+                final double z = eye.z() - world.origin[2];
+                final double[] last = world.eye;
+                if (last[0] != x || last[1] != y || last[2] != z) {
+                    world.eye = new double[] {x, y, z};
+                    eyeMoved = true;
+                }
                 world.pixelsPerUnit = pixelsPerUnit;
             }
             putWorld(
@@ -3679,7 +3770,9 @@ public class LodRenderer {
                     (float) world.thresholdPixels,
                     pixelsPerUnit,
                     colors);
-            if (inView && world.modelClusters < 0) {
+            if (inView
+                    && world.modelClusters < 0
+                    && (eyeMoved || world.eyes.length != 1 || world.eyes[0] != world.eye)) {
                 world.eyes = new double[][] {world.eye};
             }
         }

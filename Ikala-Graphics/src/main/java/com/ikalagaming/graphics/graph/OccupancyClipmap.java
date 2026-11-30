@@ -124,8 +124,19 @@ public class OccupancyClipmap {
      * @return The origin, in the level's voxels.
      */
     static long[] originFor(int level, @NonNull Vector3dc camera) {
+        return originFor(level, camera, new long[AXES]);
+    }
+
+    /**
+     * Where a level would be for the camera where it is, into an array.
+     *
+     * @param level The level.
+     * @param camera The camera's world position.
+     * @param origin Where the origin goes.
+     * @return The origin, in the level's voxels.
+     */
+    static long[] originFor(int level, @NonNull Vector3dc camera, long @NonNull [] origin) {
         final int size = VOXEL_SIZES[level];
-        final long[] origin = new long[AXES];
         for (int axis = 0; axis < AXES; ++axis) {
             final long voxel = (long) Math.floor(camera.get(axis) / size);
             origin[axis] = Math.floorDiv(voxel - SIZE / 2, SNAP) * SNAP;
@@ -133,18 +144,30 @@ public class OccupancyClipmap {
         return origin;
     }
 
+    /** The boxes {@link #update} hands out, kept. */
+    private final List<Box> exposedScratch = new ArrayList<>();
+
+    /** Where a level would go, kept for {@link #update}. */
+    private final long[] nextScratch = new long[AXES];
+
     /**
      * Move the levels to the camera, and say which voxels each newly covers: the whole level the
      * first time or after a jump past its size, otherwise up to one slab an axis.
      *
      * @param camera The camera's world position.
-     * @return The boxes to clear and write, in each level's voxels.
+     * @return The boxes to clear and write, in each level's voxels: a list kept for the next call,
+     *     so read it before then.
      */
     public List<Box> update(@NonNull Vector3dc camera) {
-        final List<Box> exposed = new ArrayList<>();
+        // Kept, and boxes made only for levels that moved, as this runs every frame
+        final List<Box> exposed = exposedScratch;
+        exposed.clear();
         for (int level = 0; level < LEVELS; ++level) {
-            final long[] next = originFor(level, camera);
+            final long[] next = originFor(level, camera, nextScratch);
             final long[] previous = origins[level];
+            if (valid[level] && Arrays.equals(next, previous)) {
+                continue;
+            }
             boolean jumped = !valid[level];
             for (int axis = 0; axis < AXES && !jumped; ++axis) {
                 jumped = Math.abs(next[axis] - previous[axis]) >= SIZE;

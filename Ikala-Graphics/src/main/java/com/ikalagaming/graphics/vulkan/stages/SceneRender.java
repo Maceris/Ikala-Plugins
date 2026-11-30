@@ -26,7 +26,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -97,10 +96,7 @@ public class SceneRender implements RenderStage {
             return;
         }
 
-        ByteBuffer materialData =
-                MemoryUtil.memByteBuffer(
-                        frameData.materials.allocationInfo.pMappedData(),
-                        materialCount * MATERIAL_SIZE);
+        ByteBuffer materialData = frameData.materials.mapped(materialCount * MATERIAL_SIZE);
 
         for (int i = 0; i < materialCount; ++i) {
             writeMaterial(
@@ -514,9 +510,7 @@ public class SceneRender implements RenderStage {
         depthAttachment.clearValue().depthStencil().depth(1.0f);
 
         VkRenderingInfo renderingInfo =
-                VkRenderingInfo.calloc(stack)
-                        .sType$Default()
-                        .renderArea(area -> area.extent().set(width, height))
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                         .layerCount(1)
                         .pColorAttachments(colorAttachments)
                         .pDepthAttachment(depthAttachment);
@@ -584,7 +578,7 @@ public class SceneRender implements RenderStage {
                 descriptorSets[state.frameIndex],
                 state.bindlessTextures.getDescriptorSet());
         // Where sections' cut out blocks hand over to their volume bricks
-        final ByteBuffer fade = stack.calloc(4 * Float.BYTES);
+        final ByteBuffer fade = Commands.cleared(KEPT_FADE);
         fade.putFloat(0, VolumeMath.fadeStart(GraphicsManager.getSettings().volumeDistance));
         fade.putFloat(Float.BYTES, (float) VolumeMath.FADE_LENGTH);
         fade.putInt(2 * Float.BYTES, (int) state.frameNumber);
@@ -598,8 +592,10 @@ public class SceneRender implements RenderStage {
                 ShaderBindings.Scene.PUSH_CONSTANT_VOLUME_FADE_OFFSET,
                 fade);
 
-        LongBuffer vertexBuffers = stack.callocLong(1);
-        LongBuffer vertexOffsets = stack.callocLong(1);
+        final LongBuffer vertexBuffers = KEPT_VERTEX_BUFFERS;
+        org.lwjgl.system.MemoryUtil.memSet(vertexBuffers.clear(), 0);
+        final LongBuffer vertexOffsets = KEPT_VERTEX_OFFSETS;
+        org.lwjgl.system.MemoryUtil.memSet(vertexOffsets.clear(), 0);
 
         // Level of detail clusters, the list's share of the cut, as many as culling counted: the
         // opaque ones, then those with cut out materials, alpha tested
@@ -956,6 +952,43 @@ public class SceneRender implements RenderStage {
      * @param newLayout The layout to transition to.
      */
     static void imageBarrier(
+            long barrier,
+            long image,
+            int aspect,
+            long srcStage,
+            long srcAccess,
+            long dstStage,
+            long dstAccess,
+            int oldLayout,
+            int newLayout) {
+        // All by address, so recording makes no wrapper objects; the memory starts zeroed
+        VkImageMemoryBarrier2.nsType(barrier, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2);
+        VkImageMemoryBarrier2.nsrcStageMask(barrier, srcStage);
+        VkImageMemoryBarrier2.nsrcAccessMask(barrier, srcAccess);
+        VkImageMemoryBarrier2.ndstStageMask(barrier, dstStage);
+        VkImageMemoryBarrier2.ndstAccessMask(barrier, dstAccess);
+        VkImageMemoryBarrier2.noldLayout(barrier, oldLayout);
+        VkImageMemoryBarrier2.nnewLayout(barrier, newLayout);
+        VkImageMemoryBarrier2.nsrcQueueFamilyIndex(barrier, VK_QUEUE_FAMILY_IGNORED);
+        VkImageMemoryBarrier2.ndstQueueFamilyIndex(barrier, VK_QUEUE_FAMILY_IGNORED);
+        VkImageMemoryBarrier2.nimage(barrier, image);
+        Commands.wholeRange(barrier + VkImageMemoryBarrier2.SUBRESOURCERANGE, aspect);
+    }
+
+    /**
+     * Fill in an image barrier, through its wrapper.
+     *
+     * @param barrier The barrier.
+     * @param image The image.
+     * @param aspect Its aspects.
+     * @param srcStage The stages to wait for.
+     * @param srcAccess The writes to make available.
+     * @param dstStage The stages that wait.
+     * @param dstAccess The accesses to make them visible to.
+     * @param oldLayout The layout it is in.
+     * @param newLayout The layout to move it to.
+     */
+    static void imageBarrier(
             @NonNull VkImageMemoryBarrier2 barrier,
             long image,
             int aspect,
@@ -987,9 +1020,7 @@ public class SceneRender implements RenderStage {
      */
     private static void updateUniforms(@NonNull Scene scene, @NonNull PerFrameData frameData) {
         ByteBuffer uniformData =
-                MemoryUtil.memByteBuffer(
-                        frameData.sceneUniforms.allocationInfo.pMappedData(),
-                        ShaderBindings.Scene.UNIFORMS_BUFFER_SIZE);
+                frameData.sceneUniforms.mapped(ShaderBindings.Scene.UNIFORMS_BUFFER_SIZE);
         // Jittered for temporal anti-aliasing, so each frame samples the pixels a little apart
         scene.getProjection()
                 .getJitteredProjectionMatrix()
@@ -1573,4 +1604,13 @@ public class SceneRender implements RenderStage {
     public long getDescriptorSet(int frameIndex) {
         return descriptorSets[frameIndex];
     }
+
+    /** Kept for vertexOffsets, zeroed each use; only read while recording. */
+    private static final LongBuffer KEPT_VERTEX_OFFSETS = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /** Kept for vertexBuffers, zeroed each use; only read while recording. */
+    private static final LongBuffer KEPT_VERTEX_BUFFERS = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /** Kept for fade: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_FADE = Commands.keptBuffer(4 * Float.BYTES);
 }

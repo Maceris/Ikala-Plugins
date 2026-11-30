@@ -144,9 +144,8 @@ public class VolumeSplat implements RenderStage {
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(tilesX, tilesY))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), tilesX, tilesY)
                             .layerCount(1);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
             TranslucentRender.setViewport(commandBuffer, tilesX, tilesY, stack);

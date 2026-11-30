@@ -37,6 +37,31 @@ public final class Commands {
     private Commands() {}
 
     /**
+     * Make a buffer for push constants or other small data written every frame, kept by the caller
+     * and handed to {@link #cleared} each use. Vulkan copies push constants into the command buffer
+     * as they are recorded, so one buffer serves every frame. The garbage collector frees it with
+     * its owner.
+     *
+     * @param bytes Its size.
+     * @return The buffer.
+     */
+    public static java.nio.ByteBuffer keptBuffer(int bytes) {
+        return org.lwjgl.BufferUtils.createByteBuffer(bytes);
+    }
+
+    /**
+     * Zero a kept buffer and make it whole again, ready to write as if just allocated.
+     *
+     * @param kept The buffer, from {@link #keptBuffer}.
+     * @return It.
+     */
+    public static java.nio.ByteBuffer cleared(java.nio.@NonNull ByteBuffer kept) {
+        kept.clear();
+        org.lwjgl.system.MemoryUtil.memSet(kept, 0);
+        return kept;
+    }
+
+    /**
      * Record a global memory barrier.
      *
      * @param commandBuffer The command buffer.
@@ -112,6 +137,146 @@ public final class Commands {
             memPutAddress(dependency + VkDependencyInfo.PIMAGEMEMORYBARRIERS, barrier);
             nvkCmdPipelineBarrier2(commandBuffer, dependency);
         }
+    }
+
+    /**
+     * Room on the stack for image barriers, zeroed, written by address with {@link #barrierAt} so
+     * recording makes no wrapper objects.
+     *
+     * @param stack The stack.
+     * @param count How many barriers.
+     * @return Their address.
+     */
+    public static long imageBarriers(@NonNull MemoryStack stack, int count) {
+        return stack.ncalloc(VkImageMemoryBarrier2.ALIGNOF, count, VkImageMemoryBarrier2.SIZEOF);
+    }
+
+    /**
+     * One of the barriers {@link #imageBarriers} made room for.
+     *
+     * @param barriers Their address.
+     * @param index Which.
+     * @return Its address.
+     */
+    public static long barrierAt(long barriers, int index) {
+        return barriers + (long) index * VkImageMemoryBarrier2.SIZEOF;
+    }
+
+    /**
+     * Record image barriers written by address.
+     *
+     * @param commandBuffer The command buffer.
+     * @param barriers Their address, from {@link #imageBarriers}.
+     * @param count How many.
+     * @param stack The stack.
+     */
+    public static void pipelineImageBarriers(
+            @NonNull VkCommandBuffer commandBuffer,
+            long barriers,
+            int count,
+            @NonNull MemoryStack stack) {
+        final long dependency = stack.ncalloc(VkDependencyInfo.ALIGNOF, 1, VkDependencyInfo.SIZEOF);
+        VkDependencyInfo.nsType(dependency, VK13.VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+        VkDependencyInfo.nimageMemoryBarrierCount(dependency, count);
+        memPutAddress(dependency + VkDependencyInfo.PIMAGEMEMORYBARRIERS, barriers);
+        nvkCmdPipelineBarrier2(commandBuffer, dependency);
+    }
+
+    /**
+     * Set a rendering info's area, by address: the usual {@code renderArea(area -> ...)} makes a
+     * lambda and a view each time.
+     *
+     * @param info The rendering info.
+     * @param x Where it starts along x.
+     * @param y Where it starts along y.
+     * @param width The width.
+     * @param height The height.
+     * @return The info, to go on building it.
+     */
+    public static org.lwjgl.vulkan.VkRenderingInfo renderArea(
+            org.lwjgl.vulkan.@NonNull VkRenderingInfo info, int x, int y, int width, int height) {
+        final long offset =
+                info.address() + org.lwjgl.vulkan.VkRenderingInfo.RENDERAREA + VkRect2D.OFFSET;
+        VkOffset2D.nx(offset, x);
+        VkOffset2D.ny(offset, y);
+        return renderArea(info, width, height);
+    }
+
+    /**
+     * Set a rendering info's area to start at the corner and cover a size, by address.
+     *
+     * @param info The rendering info.
+     * @param width The width.
+     * @param height The height.
+     * @return The info, to go on building it.
+     */
+    public static org.lwjgl.vulkan.VkRenderingInfo renderArea(
+            org.lwjgl.vulkan.@NonNull VkRenderingInfo info, int width, int height) {
+        final long extent =
+                info.address() + org.lwjgl.vulkan.VkRenderingInfo.RENDERAREA + VkRect2D.EXTENT;
+        VkExtent2D.nwidth(extent, width);
+        VkExtent2D.nheight(extent, height);
+        return info;
+    }
+
+    /**
+     * A rendering attachment on the stack, written by address.
+     *
+     * @param stack The stack.
+     * @param view The image view.
+     * @param layout Its layout while drawn.
+     * @param loadOp What happens to it as drawing starts.
+     * @param storeOp What happens to it as drawing ends.
+     * @return Its address.
+     */
+    public static long renderingAttachment(
+            @NonNull MemoryStack stack, long view, int layout, int loadOp, int storeOp) {
+        final long attachment =
+                stack.ncalloc(
+                        org.lwjgl.vulkan.VkRenderingAttachmentInfo.ALIGNOF,
+                        1,
+                        org.lwjgl.vulkan.VkRenderingAttachmentInfo.SIZEOF);
+        org.lwjgl.vulkan.VkRenderingAttachmentInfo.nsType(
+                attachment, VK13.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
+        org.lwjgl.vulkan.VkRenderingAttachmentInfo.nimageView(attachment, view);
+        org.lwjgl.vulkan.VkRenderingAttachmentInfo.nimageLayout(attachment, layout);
+        org.lwjgl.vulkan.VkRenderingAttachmentInfo.nloadOp(attachment, loadOp);
+        org.lwjgl.vulkan.VkRenderingAttachmentInfo.nstoreOp(attachment, storeOp);
+        return attachment;
+    }
+
+    /**
+     * Begin rendering with one color attachment and a depth attachment, all by address, from the
+     * corner over a size.
+     *
+     * @param commandBuffer The command buffer.
+     * @param stack The stack.
+     * @param width The width.
+     * @param height The height.
+     * @param color The color attachment, from {@link #renderingAttachment}.
+     * @param depth The depth attachment, from {@link #renderingAttachment}.
+     */
+    public static void beginRendering(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull MemoryStack stack,
+            int width,
+            int height,
+            long color,
+            long depth) {
+        final long info =
+                stack.ncalloc(
+                        org.lwjgl.vulkan.VkRenderingInfo.ALIGNOF,
+                        1,
+                        org.lwjgl.vulkan.VkRenderingInfo.SIZEOF);
+        org.lwjgl.vulkan.VkRenderingInfo.nsType(info, VK13.VK_STRUCTURE_TYPE_RENDERING_INFO);
+        final long extent = info + org.lwjgl.vulkan.VkRenderingInfo.RENDERAREA + VkRect2D.EXTENT;
+        VkExtent2D.nwidth(extent, width);
+        VkExtent2D.nheight(extent, height);
+        org.lwjgl.vulkan.VkRenderingInfo.nlayerCount(info, 1);
+        org.lwjgl.vulkan.VkRenderingInfo.ncolorAttachmentCount(info, 1);
+        memPutAddress(info + org.lwjgl.vulkan.VkRenderingInfo.PCOLORATTACHMENTS, color);
+        memPutAddress(info + org.lwjgl.vulkan.VkRenderingInfo.PDEPTHATTACHMENT, depth);
+        VK13.nvkCmdBeginRendering(commandBuffer, info);
     }
 
     /**

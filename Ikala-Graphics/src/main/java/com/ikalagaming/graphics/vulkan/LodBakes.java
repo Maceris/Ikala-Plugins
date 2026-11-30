@@ -20,7 +20,6 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
@@ -1697,9 +1696,7 @@ public final class LodBakes {
             uploads[frame] = buffer;
         }
         buffer.ensureCapacity(Math.max(bytes, 1), state);
-        final ByteBuffer data =
-                MemoryUtil.memByteBuffer(buffer.allocationInfo.pMappedData(), (int) bytes)
-                        .order(ByteOrder.LITTLE_ENDIAN);
+        final ByteBuffer data = buffer.mapped((int) bytes).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < batch.size(); ++i) {
             final Job job = batch.get(i);
             data.position((int) offsets[i * OFFSETS]);

@@ -21,7 +21,6 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -387,9 +386,7 @@ public class OccupancyVoxelize implements RenderStage {
         }
         final SharedBuffer buffer = brickJobBuffers[state.frameIndex];
         buffer.ensureCapacity((long) bricks.size() * BRICK_JOB_SIZE, state);
-        final ByteBuffer out =
-                MemoryUtil.memByteBuffer(
-                        buffer.allocationInfo.pMappedData(), bricks.size() * BRICK_JOB_SIZE);
+        final ByteBuffer out = buffer.mapped(bricks.size() * BRICK_JOB_SIZE);
         final OccupancyClipmap clipmap = state.occupancy.getClipmap();
         for (int i = 0; i < bricks.size(); ++i) {
             final OccupancyVolume.BrickJob job = bricks.get(i);
@@ -442,9 +439,7 @@ public class OccupancyVoxelize implements RenderStage {
     private void writeJobs(@NonNull VulkanState state, @NonNull List<OccupancyVolume.Job> jobs) {
         final SharedBuffer buffer = jobBuffers[state.frameIndex];
         buffer.ensureCapacity((long) Math.max(1, jobs.size()) * JOB_SIZE, state);
-        final ByteBuffer out =
-                MemoryUtil.memByteBuffer(
-                        buffer.allocationInfo.pMappedData(), Math.max(1, jobs.size()) * JOB_SIZE);
+        final ByteBuffer out = buffer.mapped(Math.max(1, jobs.size()) * JOB_SIZE);
         final MeshRegistry registry = state.bakedGeometry.getRegistry();
         final OccupancyClipmap clipmap = state.occupancy.getClipmap();
         long triangles = 0;

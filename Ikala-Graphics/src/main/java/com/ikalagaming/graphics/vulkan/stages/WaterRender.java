@@ -623,30 +623,23 @@ public class WaterRender implements RenderStage {
             clearGate(commandBuffer, frameData, width, height, stack);
             copyBehind(commandBuffer, frameData, width, height, false, stack);
 
-            VkRenderingAttachmentInfo.Buffer colorAttachments =
-                    VkRenderingAttachmentInfo.calloc(1, stack);
-            colorAttachments
-                    .get(0)
-                    .sType$Default()
-                    .imageView(color.view)
-                    .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                    .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
-                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-            VkRenderingAttachmentInfo depthAttachment =
-                    VkRenderingAttachmentInfo.calloc(stack)
-                            .sType$Default()
-                            .imageView(depth.view)
-                            .imageLayout(VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL)
-                            .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
-                            .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-            vkCmdBeginRendering(
-                    commandBuffer,
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
-                            .layerCount(1)
-                            .pColorAttachments(colorAttachments)
-                            .pDepthAttachment(depthAttachment));
+            // By address, as the struct wrappers would be made every frame
+            final long colorAttachment =
+                    Commands.renderingAttachment(
+                            stack,
+                            color.view,
+                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            VK_ATTACHMENT_LOAD_OP_LOAD,
+                            VK_ATTACHMENT_STORE_OP_STORE);
+            final long depthAttachment =
+                    Commands.renderingAttachment(
+                            stack,
+                            depth.view,
+                            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                            VK_ATTACHMENT_LOAD_OP_LOAD,
+                            VK_ATTACHMENT_STORE_OP_STORE);
+            Commands.beginRendering(
+                    commandBuffer, stack, width, height, colorAttachment, depthAttachment);
             TranslucentRender.setViewport(commandBuffer, width, height, stack);
             bindSurface(commandBuffer, state, frameData, pipelines[variant()], stack);
             // The surfaces: from above, water only ever has its own water under it
@@ -657,14 +650,8 @@ public class WaterRender implements RenderStage {
                 // The sides: over a copy of the scene with the surfaces drawn, so a side shows the
                 // water behind it, the sea, a pool below, as well as the ground and the sky
                 copyBehind(commandBuffer, frameData, width, height, true, stack);
-                vkCmdBeginRendering(
-                        commandBuffer,
-                        VkRenderingInfo.calloc(stack)
-                                .sType$Default()
-                                .renderArea(area -> area.extent().set(width, height))
-                                .layerCount(1)
-                                .pColorAttachments(colorAttachments)
-                                .pDepthAttachment(depthAttachment));
+                Commands.beginRendering(
+                        commandBuffer, stack, width, height, colorAttachment, depthAttachment);
                 TranslucentRender.setViewport(commandBuffer, width, height, stack);
                 bindSurface(commandBuffer, state, frameData, pipelines[variant()], stack);
                 vkCmdDrawIndexed(commandBuffer, sides, 1, surfaceIndexCounts[frame], 0, 0);
@@ -772,7 +759,7 @@ public class WaterRender implements RenderStage {
                     frame,
                     camera,
                     version,
-                    () -> cellData,
+                    cellDataSupplier,
                     disturbances,
                     climateBuffers[frame].deviceAddress,
                     paints,
@@ -802,7 +789,7 @@ public class WaterRender implements RenderStage {
             @NonNull PerFrameData frameData,
             @NonNull MemoryStack stack) {
         final int frame = state.frameIndex;
-        ByteBuffer constants = stack.calloc(ShaderBindings.Water.PUSH_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_2);
         constants.putLong(
                 ShaderBindings.Water.PUSH_CONSTANT_TILES_OFFSET, tileBuffers[frame].deviceAddress);
         constants.putLong(
@@ -880,18 +867,13 @@ public class WaterRender implements RenderStage {
             @NonNull MemoryStack stack) {
         final int frame = state.frameIndex;
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layerPipeline);
-        vkCmdBindDescriptorSets(
-                commandBuffer,
-                VK_PIPELINE_BIND_POINT_GRAPHICS,
-                pipelineLayout,
-                0,
-                stack.longs(
-                        lightRender.getDescriptorSet(frame),
-                        state.bindlessTextures.getDescriptorSet(),
-                        sceneRender.getDescriptorSet(frame),
-                        state.environment.getSet(),
-                        state.fogVolume.getReadSet()),
-                null);
+        KEPT_SETS[0] = lightRender.getDescriptorSet(frame);
+        KEPT_SETS[1] = state.bindlessTextures.getDescriptorSet();
+        KEPT_SETS[2] = sceneRender.getDescriptorSet(frame);
+        KEPT_SETS[3] = state.environment.getSet();
+        KEPT_SETS[4] = state.fogVolume.getReadSet();
+        Commands.bindDescriptorSets(
+                commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, KEPT_SETS);
         vkCmdPushConstants(
                 commandBuffer,
                 pipelineLayout,
@@ -936,12 +918,10 @@ public class WaterRender implements RenderStage {
             depthAttachment.clearValue().depthStencil().depth(water ? 1 : 0);
             vkCmdBeginRendering(
                     commandBuffer,
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(
-                                    area ->
-                                            area.extent()
-                                                    .set(Math.max(width, 1), Math.max(height, 1)))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(),
+                                    Math.max(width, 1),
+                                    Math.max(height, 1))
                             .layerCount(1)
                             .pDepthAttachment(depthAttachment));
             if (water) {
@@ -990,9 +970,7 @@ public class WaterRender implements RenderStage {
         depthAttachment.clearValue().depthStencil().depth(0);
         vkCmdBeginRendering(
                 commandBuffer,
-                VkRenderingInfo.calloc(stack)
-                        .sType$Default()
-                        .renderArea(area -> area.extent().set(width, height))
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                         .layerCount(1)
                         .pDepthAttachment(depthAttachment));
         vkCmdEndRendering(commandBuffer);
@@ -1018,11 +996,11 @@ public class WaterRender implements RenderStage {
         final long attachment =
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
                         | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
+        final long barrier = Commands.imageBarriers(stack, 1);
         if (toDraw) {
             // Whatever it held before: last frame's, or what the transparent stages read
             SceneRender.imageBarrier(
-                    barrier.get(0),
+                    Commands.barrierAt(barrier, 0),
                     frameData.waterGate.texture,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -1033,7 +1011,7 @@ public class WaterRender implements RenderStage {
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
         } else {
             SceneRender.imageBarrier(
-                    barrier.get(0),
+                    Commands.barrierAt(barrier, 0),
                     frameData.waterGate.texture,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
                     tests,
@@ -1043,9 +1021,7 @@ public class WaterRender implements RenderStage {
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
         }
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
+        Commands.pipelineImageBarriers(commandBuffer, barrier, 1, stack);
     }
 
     /**
@@ -1148,7 +1124,12 @@ public class WaterRender implements RenderStage {
      * @return Each tile's level.
      */
     private int[] pickLevels(@NonNull Vector3dc from) {
-        final int[] tileLevels = new int[tiles.size()];
+        // Kept while the tiles are the same, as this runs every frame
+        int[] tileLevels = tileLevelScratch;
+        if (tileLevels.length != tiles.size()) {
+            tileLevels = new int[tiles.size()];
+            tileLevelScratch = tileLevels;
+        }
         final int[] meshLevels = mesh.levels();
         for (int i = 0; i < tiles.size(); ++i) {
             final WaterTile tile = tiles.get(i);
@@ -1509,7 +1490,7 @@ public class WaterRender implements RenderStage {
             return;
         }
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavesPipeline);
-        ByteBuffer constants = stack.calloc(ShaderBindings.Water.WAVES_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         constants.putLong(
                 ShaderBindings.Water.WAVES_SAMPLES_OFFSET, sampleBuffers[frame].deviceAddress);
         constants.putLong(
@@ -1590,9 +1571,9 @@ public class WaterRender implements RenderStage {
         final TextureInfoVulkan depth = frameData.gBuffer.depth();
         final TextureInfoVulkan behindColor = frameData.waterBehindColor;
         final TextureInfoVulkan behindDepth = frameData.waterBehindDepth;
-        VkImageMemoryBarrier2.Buffer before = VkImageMemoryBarrier2.calloc(4, stack);
+        final long before = Commands.imageBarriers(stack, 4);
         SceneRender.imageBarrier(
-                before.get(0),
+                Commands.barrierAt(before, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1602,7 +1583,7 @@ public class WaterRender implements RenderStage {
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         SceneRender.imageBarrier(
-                before.get(1),
+                Commands.barrierAt(before, 1),
                 depth.texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -1618,7 +1599,7 @@ public class WaterRender implements RenderStage {
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         for (int i = 0; i < 2; ++i) {
             SceneRender.imageBarrier(
-                    before.get(2 + i),
+                    Commands.barrierAt(before, 2 + i),
                     i == 0 ? behindColor.texture : behindDepth.texture,
                     i == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -1628,28 +1609,36 @@ public class WaterRender implements RenderStage {
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         }
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(before));
+        Commands.pipelineImageBarriers(commandBuffer, before, 4, stack);
 
         for (int i = 0; i < 2; ++i) {
             final int aspect = i == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
-            VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
-            region.get(0).srcSubresource(layers -> layers.aspectMask(aspect).layerCount(1));
-            region.get(0).dstSubresource(layers -> layers.aspectMask(aspect).layerCount(1));
-            region.get(0).extent().set(width, height, 1);
-            vkCmdCopyImage(
+            // By address, as the usual lambdas capture the aspect and make views each frame
+            final long region = stack.ncalloc(VkImageCopy.ALIGNOF, 1, VkImageCopy.SIZEOF);
+            org.lwjgl.vulkan.VkImageSubresourceLayers.naspectMask(
+                    region + VkImageCopy.SRCSUBRESOURCE, aspect);
+            org.lwjgl.vulkan.VkImageSubresourceLayers.nlayerCount(
+                    region + VkImageCopy.SRCSUBRESOURCE, 1);
+            org.lwjgl.vulkan.VkImageSubresourceLayers.naspectMask(
+                    region + VkImageCopy.DSTSUBRESOURCE, aspect);
+            org.lwjgl.vulkan.VkImageSubresourceLayers.nlayerCount(
+                    region + VkImageCopy.DSTSUBRESOURCE, 1);
+            org.lwjgl.vulkan.VkExtent3D.nwidth(region + VkImageCopy.EXTENT, width);
+            org.lwjgl.vulkan.VkExtent3D.nheight(region + VkImageCopy.EXTENT, height);
+            org.lwjgl.vulkan.VkExtent3D.ndepth(region + VkImageCopy.EXTENT, 1);
+            nvkCmdCopyImage(
                     commandBuffer,
                     i == 0 ? color.texture : depth.texture,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     i == 0 ? behindColor.texture : behindDepth.texture,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    1,
                     region);
         }
 
-        VkImageMemoryBarrier2.Buffer after = VkImageMemoryBarrier2.calloc(4, stack);
+        final long after = Commands.imageBarriers(stack, 4);
         SceneRender.imageBarrier(
-                after.get(0),
+                Commands.barrierAt(after, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -1659,7 +1648,7 @@ public class WaterRender implements RenderStage {
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         SceneRender.imageBarrier(
-                after.get(1),
+                Commands.barrierAt(after, 1),
                 depth.texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -1672,7 +1661,7 @@ public class WaterRender implements RenderStage {
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
         for (int i = 0; i < 2; ++i) {
             SceneRender.imageBarrier(
-                    after.get(2 + i),
+                    Commands.barrierAt(after, 2 + i),
                     i == 0 ? behindColor.texture : behindDepth.texture,
                     i == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -1682,9 +1671,7 @@ public class WaterRender implements RenderStage {
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
         }
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(after));
+        Commands.pipelineImageBarriers(commandBuffer, after, 4, stack);
     }
 
     /**
@@ -1932,4 +1919,21 @@ public class WaterRender implements RenderStage {
                         state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
         return longOutput.get(0);
     }
+
+    /** Kept descriptor sets, filled each frame; only read while recording. */
+    private static final long[] KEPT_SETS = new long[5];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Water.WAVES_CONSTANTS_SIZE);
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS_2 =
+            Commands.keptBuffer(ShaderBindings.Water.PUSH_CONSTANTS_SIZE);
+
+    /** Each tile's level this frame, kept. Render thread. */
+    private int[] tileLevelScratch = new int[0];
+
+    /** Hands the wave grid the water's cells, kept rather than made each frame. */
+    private final java.util.function.Supplier<WaterMesh.CellData> cellDataSupplier = () -> cellData;
 }

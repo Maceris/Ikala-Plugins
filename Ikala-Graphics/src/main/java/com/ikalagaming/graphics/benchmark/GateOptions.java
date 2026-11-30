@@ -40,6 +40,7 @@ final class GateOptions {
      */
     void putAll(@NonNull Map<String, String> set) {
         options.putAll(set);
+        measureSeconds = Double.NaN;
     }
 
     /**
@@ -50,7 +51,16 @@ final class GateOptions {
      */
     @Nullable String get(@NonNull String key) {
         final String value = options.get(key);
-        return value != null ? value : System.getProperty(GateBenchmark.PROPERTY + "." + key);
+        if (value != null) {
+            return value;
+        }
+        // The property's name made once a key, as some options are asked every frame
+        String name = propertyNames.get(key);
+        if (name == null) {
+            name = GateBenchmark.PROPERTY + "." + key;
+            propertyNames.put(key, name);
+        }
+        return System.getProperty(name);
     }
 
     /**
@@ -104,10 +114,15 @@ final class GateOptions {
      * @return The seconds.
      */
     double measureSeconds() {
-        final String value = get("seconds");
-        return value == null
-                ? GateBenchmark.TURN_SECONDS
-                : Math.max(1, Double.parseDouble(value.trim()));
+        // Worked out once, as it is asked every frame while measuring
+        if (Double.isNaN(measureSeconds)) {
+            final String value = get("seconds");
+            measureSeconds =
+                    value == null
+                            ? GateBenchmark.TURN_SECONDS
+                            : Math.max(1, Double.parseDouble(value.trim()));
+        }
+        return measureSeconds;
     }
 
     /**
@@ -240,4 +255,10 @@ final class GateOptions {
             debug.setSkyOcclusionView(true);
         }
     }
+
+    /** Each option's startup property name, by option. */
+    private final Map<String, String> propertyNames = new java.util.HashMap<>();
+
+    /** {@link #measureSeconds()}, or NaN before it is worked out. */
+    private double measureSeconds = Double.NaN;
 }

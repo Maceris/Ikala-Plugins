@@ -46,6 +46,13 @@ import java.nio.LongBuffer;
 @Slf4j
 public class TranslucentRender implements RenderStage {
 
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Translucent.PUSH_CONSTANTS_SIZE);
+
+    /** Kept for sets, filled each frame; only read while recording. */
+    private static final long[] KEPT_SETS = new long[7];
+
     /** The kinds of mesh that can be translucent, each with its own pipeline. */
     static final MeshKind[] KINDS = {MeshKind.STANDARD, MeshKind.BAKED_TRANSLUCENT};
 
@@ -155,10 +162,10 @@ public class TranslucentRender implements RenderStage {
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Last read by the resolve, a frame or more ago
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
+            final long barriers = Commands.imageBarriers(stack, 2);
             for (int i = 0; i < 2; ++i) {
                 SceneRender.imageBarrier(
-                        barriers.get(i),
+                        Commands.barrierAt(barriers, i),
                         i == 0 ? frameData.oitAccum.texture : frameData.oitExtinction.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -169,9 +176,7 @@ public class TranslucentRender implements RenderStage {
                         VK_IMAGE_LAYOUT_UNDEFINED,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             }
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, 2, stack);
 
             // Cleared to nothing in front of the scene
             VkRenderingAttachmentInfo.Buffer colorAttachments =
@@ -208,27 +213,25 @@ public class TranslucentRender implements RenderStage {
                             .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                             .storeOp(VK_ATTACHMENT_STORE_OP_NONE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments)
                             .pDepthAttachment(depthAttachment);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
             if (width > 0 && height > 0) {
                 setViewport(commandBuffer, width, height, stack);
-                final long[] sets = {
-                    lightRender.getDescriptorSet(state.frameIndex),
-                    state.bindlessTextures.getDescriptorSet(),
-                    sceneRender.getDescriptorSet(state.frameIndex),
-                    state.oitVolume.getReadSet(),
-                    state.occupancy.getSet(),
-                    state.environment.getSet(),
-                    state.fogVolume.getReadSet()
-                };
+                final long[] sets = KEPT_SETS;
+                sets[0] = lightRender.getDescriptorSet(state.frameIndex);
+                sets[1] = state.bindlessTextures.getDescriptorSet();
+                sets[2] = sceneRender.getDescriptorSet(state.frameIndex);
+                sets[3] = state.oitVolume.getReadSet();
+                sets[4] = state.occupancy.getSet();
+                sets[5] = state.environment.getSet();
+                sets[6] = state.fogVolume.getReadSet();
                 Commands.bindDescriptorSets(
                         commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, sets);
-                ByteBuffer constants = stack.calloc(ShaderBindings.Translucent.PUSH_CONSTANTS_SIZE);
+                final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
                 constants.putFloat(
                         ShaderBindings.Translucent.PUSH_CONSTANT_SCREEN_SIZE_OFFSET, width);
                 constants.putFloat(

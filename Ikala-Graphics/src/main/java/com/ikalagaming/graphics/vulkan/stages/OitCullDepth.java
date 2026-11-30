@@ -133,9 +133,8 @@ public class OitCullDepth implements RenderStage {
                             .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
                             .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pDepthAttachment(depthAttachment);
             vkCmdBeginRendering(commandBuffer, renderingInfo);

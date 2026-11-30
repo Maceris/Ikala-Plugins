@@ -37,6 +37,9 @@ import java.nio.LongBuffer;
 @Slf4j
 public class VolumeColor implements RenderStage {
 
+    /** Kept descriptor sets, filled each frame; only read while recording. */
+    private static final long[] KEPT_SETS = new long[7];
+
     /** Vertices of a brick's box: 12 triangles. */
     static final int BOX_VERTICES = 36;
 
@@ -162,29 +165,23 @@ public class VolumeColor implements RenderStage {
                         .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             }
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
             TranslucentRender.setViewport(commandBuffer, width, height, stack);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            vkCmdBindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    pipelineLayout,
-                    0,
-                    stack.longs(
-                            lightRender.getDescriptorSet(state.frameIndex),
-                            state.bindlessTextures.getDescriptorSet(),
-                            sceneRender.getDescriptorSet(state.frameIndex),
-                            state.oitVolume.getReadSet(),
-                            bricks.getSet(),
-                            state.environment.getSet(),
-                            state.fogVolume.getReadSet()),
-                    null);
-            final ByteBuffer constants = stack.calloc(CONSTANTS_SIZE);
+            KEPT_SETS[0] = lightRender.getDescriptorSet(state.frameIndex);
+            KEPT_SETS[1] = state.bindlessTextures.getDescriptorSet();
+            KEPT_SETS[2] = sceneRender.getDescriptorSet(state.frameIndex);
+            KEPT_SETS[3] = state.oitVolume.getReadSet();
+            KEPT_SETS[4] = bricks.getSet();
+            KEPT_SETS[5] = state.environment.getSet();
+            KEPT_SETS[6] = state.fogVolume.getReadSet();
+            Commands.bindDescriptorSets(
+                    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, KEPT_SETS);
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
             constants.putLong(0, bricks.drawList(state.frameIndex));
             constants.putFloat(SCREEN_SIZE_OFFSET, width);
             constants.putFloat(SCREEN_SIZE_OFFSET + Float.BYTES, height);
@@ -354,4 +351,7 @@ public class VolumeColor implements RenderStage {
             return longOutput.get(0);
         }
     }
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS = Commands.keptBuffer(CONSTANTS_SIZE);
 }

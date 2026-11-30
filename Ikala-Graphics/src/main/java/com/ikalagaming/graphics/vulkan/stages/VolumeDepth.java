@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -132,29 +133,26 @@ public class VolumeDepth implements RenderStage {
         final long depthImage = frameData.gBuffer.depth().texture;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // No solid face anywhere yet
-            VkMemoryBarrier2.Buffer memory = VkMemoryBarrier2.calloc(1, stack);
-            memory.get(0)
-                    .sType$Default()
-                    .srcStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                    .srcAccessMask(VK_ACCESS_2_SHADER_STORAGE_READ_BIT)
-                    .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                    .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT);
-            vkCmdPipelineBarrier2(
+            // Barriers by address, so recording makes no wrapper objects
+            Commands.memoryBarrier(
                     commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pMemoryBarriers(memory));
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT);
             vkCmdFillBuffer(
                     commandBuffer, hits.buffer, 0, (long) width * height * Integer.BYTES, NO_HIT);
-            memory.get(0)
-                    .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                    .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                    .dstStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                    .dstAccessMask(
-                            VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                    | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            final long memory = stack.ncalloc(VkMemoryBarrier2.ALIGNOF, 1, VkMemoryBarrier2.SIZEOF);
+            memoryBarrier(
+                    memory,
+                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
             // The depth, read only since the light stage, is written again
-            VkImageMemoryBarrier2.Buffer image = VkImageMemoryBarrier2.calloc(1, stack);
+            final long image = Commands.imageBarriers(stack, 1);
             SceneRender.imageBarrier(
-                    image.get(0),
+                    image,
                     depthImage,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
@@ -168,12 +166,7 @@ public class VolumeDepth implements RenderStage {
                             | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack)
-                            .sType$Default()
-                            .pMemoryBarriers(memory)
-                            .pImageMemoryBarriers(image));
+            bothBarriers(commandBuffer, memory, image, stack);
 
             VkRenderingAttachmentInfo depthAttachment =
                     VkRenderingAttachmentInfo.calloc(stack)
@@ -183,26 +176,20 @@ public class VolumeDepth implements RenderStage {
                             .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                             .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pDepthAttachment(depthAttachment);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
             TranslucentRender.setViewport(commandBuffer, width, height, stack);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            vkCmdBindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    pipelineLayout,
-                    0,
-                    stack.longs(
-                            lightRender.getDescriptorSet(state.frameIndex),
-                            state.bindlessTextures.getDescriptorSet(),
-                            sceneRender.getDescriptorSet(state.frameIndex),
-                            bricks.getSet()),
-                    null);
-            final ByteBuffer constants = stack.calloc(CONSTANTS_SIZE);
+            KEPT_SETS[0] = lightRender.getDescriptorSet(state.frameIndex);
+            KEPT_SETS[1] = state.bindlessTextures.getDescriptorSet();
+            KEPT_SETS[2] = sceneRender.getDescriptorSet(state.frameIndex);
+            KEPT_SETS[3] = bricks.getSet();
+            Commands.bindDescriptorSets(
+                    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, KEPT_SETS);
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
             constants.putLong(0, bricks.drawList(state.frameIndex));
             constants.putLong(HITS_OFFSET, hits.deviceAddress);
             constants.putInt(HIT_WIDTH_OFFSET, width);
@@ -222,13 +209,14 @@ public class VolumeDepth implements RenderStage {
             vkCmdEndRendering(commandBuffer);
 
             // Read only again for the stages after, and the hits for the splat and color passes
-            memory.get(0)
-                    .srcStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                    .srcAccessMask(VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)
-                    .dstStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                    .dstAccessMask(VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            memoryBarrier(
+                    memory,
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
             SceneRender.imageBarrier(
-                    image.get(0),
+                    image,
                     depthImage,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -241,13 +229,47 @@ public class VolumeDepth implements RenderStage {
                             | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack)
-                            .sType$Default()
-                            .pMemoryBarriers(memory)
-                            .pImageMemoryBarriers(image));
+            bothBarriers(commandBuffer, memory, image, stack);
         }
+    }
+
+    /**
+     * Fill in a memory barrier by address.
+     *
+     * @param barrier Its address.
+     * @param srcStage The stages to wait for.
+     * @param srcAccess The writes to make available.
+     * @param dstStage The stages that wait.
+     * @param dstAccess The accesses to make them visible to.
+     */
+    private static void memoryBarrier(
+            long barrier, long srcStage, long srcAccess, long dstStage, long dstAccess) {
+        VkMemoryBarrier2.nsType(barrier, VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+        VkMemoryBarrier2.nsrcStageMask(barrier, srcStage);
+        VkMemoryBarrier2.nsrcAccessMask(barrier, srcAccess);
+        VkMemoryBarrier2.ndstStageMask(barrier, dstStage);
+        VkMemoryBarrier2.ndstAccessMask(barrier, dstAccess);
+    }
+
+    /**
+     * Record one memory barrier and one image barrier, both written by address.
+     *
+     * @param commandBuffer The command buffer.
+     * @param memory The memory barrier's address.
+     * @param image The image barrier's address.
+     * @param stack The stack.
+     */
+    private static void bothBarriers(
+            @NonNull VkCommandBuffer commandBuffer, long memory, long image, MemoryStack stack) {
+        final long dependency = stack.ncalloc(VkDependencyInfo.ALIGNOF, 1, VkDependencyInfo.SIZEOF);
+        VkDependencyInfo.nsType(dependency, VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+        VkDependencyInfo.nmemoryBarrierCount(dependency, 1);
+        org.lwjgl.system.MemoryUtil.memPutAddress(
+                dependency + VkDependencyInfo.PMEMORYBARRIERS, memory);
+        VkDependencyInfo.nimageMemoryBarrierCount(dependency, 1);
+        org.lwjgl.system.MemoryUtil.memPutAddress(
+                dependency + VkDependencyInfo.PIMAGEMEMORYBARRIERS, image);
+        nvkCmdPipelineBarrier2(commandBuffer, dependency);
     }
 
     /**
@@ -330,4 +352,10 @@ public class VolumeDepth implements RenderStage {
             return longOutput.get(0);
         }
     }
+
+    /** Kept descriptor sets, filled each frame; only read while recording. */
+    private static final long[] KEPT_SETS = new long[4];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS = Commands.keptBuffer(CONSTANTS_SIZE);
 }

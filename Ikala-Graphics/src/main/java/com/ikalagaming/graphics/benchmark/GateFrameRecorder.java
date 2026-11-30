@@ -51,8 +51,53 @@ final class GateFrameRecorder {
     /** Whether frames read back now are measured; timings read back late are dropped otherwise. */
     private final BooleanSupplier measuring;
 
-    /** Every measured frame's timings, by part. */
-    private final Map<String, List<Double>> samples = new LinkedHashMap<>();
+    /** Every measured frame's timings, by part, in the order first seen. */
+    private final Map<String, Series> samples = new LinkedHashMap<>();
+
+    /** A part's samples, kept in a growing array so recording a frame makes nothing. */
+    private static final class Series {
+        /** The samples. */
+        private double[] values = new double[INITIAL_SAMPLES];
+
+        /** How many there are. */
+        private int size;
+
+        /**
+         * Add a sample.
+         *
+         * @param value The sample.
+         */
+        void add(double value) {
+            if (size == values.length) {
+                values = java.util.Arrays.copyOf(values, values.length * 2);
+            }
+            values[size++] = value;
+        }
+
+        /**
+         * The samples.
+         *
+         * @return A copy, as many as were added.
+         */
+        double[] toArray() {
+            return java.util.Arrays.copyOf(values, size);
+        }
+    }
+
+    /**
+     * A part's samples.
+     *
+     * @param name The part.
+     * @return Its series, made the first time.
+     */
+    private Series series(@NonNull String name) {
+        Series series = samples.get(name);
+        if (series == null) {
+            series = new Series();
+            samples.put(name, series);
+        }
+        return series;
+    }
 
     /** How many frames were measured. */
     private final AtomicInteger frames = new AtomicInteger();
@@ -74,17 +119,19 @@ final class GateFrameRecorder {
      *
      * @param frame Each part's time, in milliseconds.
      */
-    void record(@NonNull Map<String, Double> frame) {
+    void record(FrameTimings.@NonNull Frame frame) {
         if (!measuring.getAsBoolean()) {
             return;
         }
         frames.incrementAndGet();
-        frame.forEach((name, ms) -> samples.computeIfAbsent(name, n -> new ArrayList<>()).add(ms));
-        // What the render thread allocated since the last frame, this bookkeeping included
+        for (int i = 0; i < frame.size(); ++i) {
+            series(frame.name(i)).add(frame.milliseconds(i));
+        }
+        // What the render thread allocated since the last frame, this bookkeeping included, which
+        // makes nothing once each part's series is made
         final long allocated = THREADS.getCurrentThreadAllocatedBytes();
         if (lastAllocated >= 0) {
-            samples.computeIfAbsent(RENDER_THREAD_KB, n -> new ArrayList<>())
-                    .add((allocated - lastAllocated) / BYTES_PER_KB);
+            series(RENDER_THREAD_KB).add((allocated - lastAllocated) / BYTES_PER_KB);
         }
         lastAllocated = allocated;
         logHitch(frame);
@@ -112,11 +159,9 @@ final class GateFrameRecorder {
         order.add(FrameTimings.CPU);
         samples.keySet().stream().filter(name -> !order.contains(name)).forEach(order::add);
         for (String name : order) {
-            final List<Double> values = samples.get(name);
+            final Series values = samples.get(name);
             if (values != null) {
-                timings.add(
-                        FrameTimings.summarize(
-                                name, values.stream().mapToDouble(Double::doubleValue).toArray()));
+                timings.add(FrameTimings.summarize(name, values.toArray()));
             }
         }
         return timings;
@@ -129,14 +174,19 @@ final class GateFrameRecorder {
      *
      * @param frame The frame's timings, in milliseconds.
      */
-    private static void logHitch(@NonNull Map<String, Double> frame) {
-        final double interval = frame.getOrDefault(FrameTimings.FRAME_INTERVAL, 0.0);
-        final double cpu = frame.getOrDefault(FrameTimings.CPU, 0.0);
+    private static void logHitch(FrameTimings.@NonNull Frame frame) {
+        final double interval = frame.get(FrameTimings.FRAME_INTERVAL, 0.0);
+        final double cpu = frame.get(FrameTimings.CPU, 0.0);
         if (interval <= HITCH_MS && cpu <= HITCH_MS) {
             return;
         }
+        // Only for a hitch, so what this makes doesn't count against ordinary frames
+        final Map<String, Double> parts = new LinkedHashMap<>();
+        for (int i = 0; i < frame.size(); ++i) {
+            parts.put(frame.name(i), frame.milliseconds(i));
+        }
         final StringBuilder stages = new StringBuilder();
-        frame.entrySet().stream()
+        parts.entrySet().stream()
                 .filter(entry -> !NOT_STAGES.contains(entry.getKey()))
                 .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
                 .limit(HITCH_STAGES)
@@ -152,8 +202,11 @@ final class GateFrameRecorder {
                 LocalTime.now(),
                 String.format("%.1f", interval),
                 String.format("%.1f", cpu),
-                String.format("%.1f", frame.getOrDefault(FrameTimings.WAIT, 0.0)),
-                String.format("%.1f", frame.getOrDefault(FrameTimings.GPU_TOTAL, 0.0)),
+                String.format("%.1f", frame.get(FrameTimings.WAIT, 0.0)),
+                String.format("%.1f", frame.get(FrameTimings.GPU_TOTAL, 0.0)),
                 stages);
     }
+
+    /** Room for a minute or so of frames, so measuring rarely grows a series mid-run. */
+    private static final int INITIAL_SAMPLES = 16_384;
 }

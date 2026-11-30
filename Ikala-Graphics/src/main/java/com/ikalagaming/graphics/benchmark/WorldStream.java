@@ -461,6 +461,15 @@ final class WorldStream {
     }
 
     /**
+     * Whether any composed section waits to be seen resident, so {@link #poll} has work.
+     *
+     * @return True if one does.
+     */
+    public boolean hasWaiting() {
+        return !justComposed.isEmpty() || !composedAt.isEmpty();
+    }
+
+    /**
      * Note which composed sections are drawn now, for how long they took. Render thread.
      *
      * @param isResident Whether a section's first bake is drawn.

@@ -27,7 +27,6 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 
 /**
@@ -173,19 +172,26 @@ public class LightCull implements RenderStage {
      * @param frameData The data for the current frame.
      */
     private static void readStats(@NonNull VulkanState state, @NonNull PerFrameData frameData) {
-        IntBuffer stats =
-                MemoryUtil.memIntBuffer(
-                        frameData.lightClusterStats.allocationInfo.pMappedData(),
-                        ShaderBindings.LightCull.STATS_COUNT);
-        state.lightStats =
-                new Stats(
-                        frameData.lightCount,
-                        stats.get(ShaderBindings.LightCull.STATS_BUSIEST),
-                        stats.get(ShaderBindings.LightCull.STATS_OVERFLOWING),
-                        Integer.toUnsignedLong(stats.get(ShaderBindings.LightCull.STATS_LISTED)));
-        for (int i = 0; i < ShaderBindings.LightCull.STATS_COUNT; ++i) {
-            stats.put(i, 0);
+        // By address, and a new record only when the numbers changed, as this runs every frame
+        final long stats = frameData.lightClusterStats.allocationInfo.pMappedData();
+        final int busiest =
+                MemoryUtil.memGetInt(
+                        stats + ShaderBindings.LightCull.STATS_BUSIEST * Integer.BYTES);
+        final int overflowing =
+                MemoryUtil.memGetInt(
+                        stats + ShaderBindings.LightCull.STATS_OVERFLOWING * Integer.BYTES);
+        final long listed =
+                Integer.toUnsignedLong(
+                        MemoryUtil.memGetInt(
+                                stats + ShaderBindings.LightCull.STATS_LISTED * Integer.BYTES));
+        final Stats last = state.lightStats;
+        if (last.lights() != frameData.lightCount
+                || last.busiest() != busiest
+                || last.overflowing() != overflowing
+                || last.listed() != listed) {
+            state.lightStats = new Stats(frameData.lightCount, busiest, overflowing, listed);
         }
+        MemoryUtil.memSet(stats, 0, (long) ShaderBindings.LightCull.STATS_COUNT * Integer.BYTES);
     }
 
     /**
@@ -208,15 +214,12 @@ public class LightCull implements RenderStage {
         }
 
         final ByteBuffer buffer =
-                MemoryUtil.memByteBuffer(
-                        frameData.lights.allocationInfo.pMappedData(),
-                        capacity * ShaderBindings.Light.LightStruct.SIZEOF);
+                frameData.lights.mapped(capacity * ShaderBindings.Light.LightStruct.SIZEOF);
         final Matrix4f viewMatrix = scene.getCamera().getViewMatrix();
         final Vector3dc origin = scene.getCamera().getPosition();
         final Vector4f scratch = new Vector4f();
         state.pointShadows.write(
-                MemoryUtil.memByteBuffer(
-                        frameData.pointShadowMaps.allocationInfo.pMappedData(),
+                frameData.pointShadowMaps.mapped(
                         PointShadows.MAX_MAPS * PointShadows.MAP_ENTRY_SIZE),
                 origin);
         final int[] written = {0};

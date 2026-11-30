@@ -40,6 +40,13 @@ import java.nio.LongBuffer;
 @Slf4j
 public class OitSplat implements RenderStage {
 
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.OitVolume.SPLAT_PUSH_CONSTANTS_SIZE);
+
+    /** Kept for sets, filled each frame; only read while recording. */
+    private static final long[] KEPT_SETS = new long[3];
+
     /** The shaders for meshes in the full vertex format. */
     @NonNull private final ShaderVulkan shader;
 
@@ -159,20 +166,18 @@ public class OitSplat implements RenderStage {
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(tilesX, tilesY))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), tilesX, tilesY)
                             .layerCount(1);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
             TranslucentRender.setViewport(commandBuffer, tilesX, tilesY, stack);
-            final long[] sets = {
-                lightRender.getDescriptorSet(state.frameIndex),
-                state.bindlessTextures.getDescriptorSet(),
-                sceneRender.getDescriptorSet(state.frameIndex)
-            };
+            final long[] sets = KEPT_SETS;
+            sets[0] = lightRender.getDescriptorSet(state.frameIndex);
+            sets[1] = state.bindlessTextures.getDescriptorSet();
+            sets[2] = sceneRender.getDescriptorSet(state.frameIndex);
             Commands.bindDescriptorSets(
                     commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, sets);
-            ByteBuffer constants = stack.calloc(ShaderBindings.OitVolume.SPLAT_PUSH_CONSTANTS_SIZE);
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
             constants.putLong(
                     ShaderBindings.OitVolume.PUSH_CONSTANT_EXTINCTION_OFFSET,
                     volume.getExtinction().deviceAddress);

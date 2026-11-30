@@ -1632,9 +1632,7 @@ public class VulkanInstance {
 
         // NOTE(ches) memByteBuffer rejects the null mapping of an empty buffer
         if (totalSize > 0) {
-            ByteBuffer animations =
-                    MemoryUtil.memByteBuffer(
-                            animationBuffer.allocationInfo.pMappedData(), totalSize);
+            ByteBuffer animations = animationBuffer.mapped(totalSize);
             for (Model.Animation animation : model.getAnimationList()) {
                 animations.put(animation.frameData());
             }
@@ -1655,9 +1653,7 @@ public class VulkanInstance {
                             boneWeights.length, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             meshData.setBoneWeightBuffer(boneWeightBuffer);
             if (boneWeights.length > 0) {
-                MemoryUtil.memByteBuffer(
-                                boneWeightBuffer.allocationInfo.pMappedData(), boneWeights.length)
-                        .put(boneWeights);
+                boneWeightBuffer.mapped(boneWeights.length).put(boneWeights);
             }
         }
     }

@@ -467,17 +467,30 @@ public final class LodResidency {
      * @return The units to load.
      */
     public List<Integer> toLoad() {
-        final List<Integer> out = new ArrayList<>();
+        // A list made only when some are waiting, as this is asked a few times a second
+        List<Integer> out = null;
         for (int i = 0; i < units.size(); ++i) {
             if (wanted[i] && !loaded[i]) {
+                if (out == null) {
+                    out = new ArrayList<>();
+                }
                 out.add(i);
             }
         }
-        out.sort(
-                Comparator.<Integer>comparingInt(i -> rank[i])
-                        .thenComparingDouble(i -> distance[i]));
+        if (out == null) {
+            return List.of();
+        }
+        if (loadOrder == null) {
+            loadOrder =
+                    Comparator.<Integer>comparingInt(i -> rank[i])
+                            .thenComparingDouble(i -> distance[i]);
+        }
+        out.sort(loadOrder);
         return out;
     }
+
+    /** Parents first, then nearest first, made the first time it is needed. */
+    private Comparator<Integer> loadOrder;
 
     /**
      * How deep a unit is: one more than its deepest parent. Parents are ranked first.
@@ -519,7 +532,7 @@ public final class LodResidency {
             return List.of();
         }
         mayShow = false;
-        final List<Integer> out = new ArrayList<>();
+        List<Integer> out = null;
         for (int unit : order) {
             if (shown[unit] || !loaded[unit] || !wanted[unit]) {
                 continue;
@@ -531,10 +544,13 @@ public final class LodResidency {
             if (parentsShown) {
                 shown[unit] = true;
                 ++shownTotal;
+                if (out == null) {
+                    out = new ArrayList<>();
+                }
                 out.add(unit);
             }
         }
-        return out;
+        return out == null ? List.of() : out;
     }
 
     /**
@@ -547,7 +563,7 @@ public final class LodResidency {
      */
     public List<Integer> toEvict(long now, long capBytes) {
         final boolean over = loadedBytes() > capBytes;
-        final List<Integer> out = new ArrayList<>();
+        List<Integer> out = null;
         for (int k = order.length - 1; k >= 0; --k) {
             final int unit = order[k];
             if (!loaded[unit] || wanted[unit] || unwantedSince[unit] == WANTED) {
@@ -567,9 +583,12 @@ public final class LodResidency {
             shownTotal -= shown[unit] ? 1 : 0;
             loaded[unit] = false;
             shown[unit] = false;
+            if (out == null) {
+                out = new ArrayList<>();
+            }
             out.add(unit);
         }
-        return out;
+        return out == null ? List.of() : out;
     }
 
     /**

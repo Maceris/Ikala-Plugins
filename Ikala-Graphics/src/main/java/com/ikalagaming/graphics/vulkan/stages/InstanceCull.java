@@ -126,7 +126,7 @@ public class InstanceCull implements RenderStage {
                     pipelineLayout,
                     0,
                     state.depthPyramid.getReadSet());
-            final ByteBuffer constants = stack.calloc(ShaderBindings.Cull.PUSH_CONSTANTS_SIZE);
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_2);
             constants.putLong(
                     ShaderBindings.Cull.PUSH_CONSTANT_COMMANDS_OFFSET,
                     frameData.sceneDrawCommands.deviceAddress);
@@ -187,7 +187,7 @@ public class InstanceCull implements RenderStage {
                     pipelineLayout,
                     0,
                     state.depthPyramid.getReadSet());
-            ByteBuffer constants = stack.calloc(ShaderBindings.Cull.PUSH_CONSTANTS_SIZE);
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
             constants.putLong(
                     ShaderBindings.Cull.PUSH_CONSTANT_INSTANCES_OFFSET,
                     state.instances.getInstances().getBuffer().deviceAddress);
@@ -261,4 +261,12 @@ public class InstanceCull implements RenderStage {
                             | VK_ACCESS_2_HOST_READ_BIT);
         }
     }
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Cull.PUSH_CONSTANTS_SIZE);
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS_2 =
+            Commands.keptBuffer(ShaderBindings.Cull.PUSH_CONSTANTS_SIZE);
 }

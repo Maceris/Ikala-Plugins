@@ -160,7 +160,9 @@ public class EnvironmentUpdate implements RenderStage {
             skyTexture = textured ? state.textureRegistry.slotOrDefault(texture) : -1;
             // A slot freed and used by another texture is another sky
             generation = textured ? texture.generation() : 0;
-            steps = new int[STEP_COUNT];
+            // Kept: the environment reads them in the call below
+            steps = stepScratch;
+            java.util.Arrays.fill(steps, 0);
             steps[0] = scene.getSkyboxLayout().ordinal();
         }
         if (!state.environment.takeChange(
@@ -397,4 +399,7 @@ public class EnvironmentUpdate implements RenderStage {
             @NonNull MemoryStack stack) {
         Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
+
+    /** The steps of a sky without a physical sky, kept. Render thread. */
+    private final int[] stepScratch = new int[STEP_COUNT];
 }

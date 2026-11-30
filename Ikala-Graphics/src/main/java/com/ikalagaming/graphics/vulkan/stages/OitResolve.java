@@ -111,11 +111,11 @@ public class OitResolve implements RenderStage {
         final int height = Math.min(sceneTarget.height(), state.realSize.height());
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(3, stack);
+            final long barriers = Commands.imageBarriers(stack, 3);
             // The transparent stage drew these
             for (int i = 0; i < 2; ++i) {
                 SceneRender.imageBarrier(
-                        barriers.get(i),
+                        Commands.barrierAt(barriers, i),
                         i == 0 ? frameData.oitAccum.texture : frameData.oitExtinction.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -127,7 +127,7 @@ public class OitResolve implements RenderStage {
             }
             // The light and skybox stages drew the scene color, which this blends onto
             SceneRender.imageBarrier(
-                    barriers.get(2),
+                    Commands.barrierAt(barriers, 2),
                     frameData.sceneColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -136,9 +136,7 @@ public class OitResolve implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, 3, stack);
 
             VkRenderingAttachmentInfo.Buffer colorAttachments =
                     VkRenderingAttachmentInfo.calloc(1, stack);
@@ -150,9 +148,8 @@ public class OitResolve implements RenderStage {
                     .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);

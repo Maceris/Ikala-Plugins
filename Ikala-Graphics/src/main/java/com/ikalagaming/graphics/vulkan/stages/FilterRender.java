@@ -15,7 +15,6 @@ import lombok.NonNull;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -194,9 +193,8 @@ public class FilterRender implements RenderStage {
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments);
             vkCmdBeginRendering(commandBuffer, renderingInfo);
@@ -293,9 +291,7 @@ public class FilterRender implements RenderStage {
             int height,
             boolean hasScene) {
         ByteBuffer uniformData =
-                MemoryUtil.memByteBuffer(
-                        frameData.filterUniforms.allocationInfo.pMappedData(),
-                        ShaderBindings.Filter.UNIFORMS_BUFFER_SIZE);
+                frameData.filterUniforms.mapped(ShaderBindings.Filter.UNIFORMS_BUFFER_SIZE);
 
         scene.getProjection()
                 .getProjectionMatrix()

@@ -362,8 +362,8 @@ public class FogRender {
         final Matrix4fc invProjection = scene.getProjection().getInverseJitteredProjectionMatrix();
         final Matrix4f view = scene.getCamera().getViewMatrix();
         final Matrix4f projection = scene.getProjection().getProjectionMatrix();
-        final Vector3d camera = new Vector3d(scene.getCamera().getPosition());
-        final Vector3d cameraMove = new Vector3d(camera).sub(previousCamera);
+        final Vector3d camera = cameraScratch.set(scene.getCamera().getPosition());
+        final Vector3d cameraMove = cameraMoveScratch.set(camera).sub(previousCamera);
         // The frames before only blend in where they hold the same place on the same screen
         final boolean history =
                 volume.isHistoryValid()
@@ -406,10 +406,11 @@ public class FogRender {
             sets.put(lightSets).put(volume.getInjectSet()).flip();
             vkCmdBindDescriptorSets(
                     commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, injectLayout, 0, sets, null);
-            ByteBuffer inject = stack.calloc(INJECT_CONSTANTS_SIZE);
+            final ByteBuffer inject = Commands.cleared(KEPT_INJECT);
             // From this frame's render space to last frame's view, where it was when the camera was
             // where it was
-            new Matrix4f(previousView)
+            toPreviousScratch
+                    .set(previousView)
                     .translate((float) cameraMove.x, (float) cameraMove.y, (float) cameraMove.z)
                     .get(INJECT_TO_PREVIOUS_OFFSET, inject);
             inject.putFloat(INJECT_PREVIOUS_PROJECTION_OFFSET, previousProjection.m00());
@@ -460,7 +461,7 @@ public class FogRender {
                     integrateLayout,
                     0,
                     volume.getIntegrateSet());
-            ByteBuffer integrate = stack.calloc(INTEGRATE_CONSTANTS_SIZE);
+            final ByteBuffer integrate = Commands.cleared(KEPT_INTEGRATE);
             invProjection.get(0, integrate);
             integrate.putInt(INTEGRATE_TILES_OFFSET, tilesX);
             integrate.putInt(INTEGRATE_TILES_OFFSET + Integer.BYTES, tilesY);
@@ -656,7 +657,7 @@ public class FogRender {
                 lightSets[0],
                 lightSets[1]);
         final Vector3d anchor = new Vector3d(pool.getAnchor()).sub(scene.getCamera().getPosition());
-        ByteBuffer constants = stack.calloc(FROXEL_CONSTANTS_SIZE);
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         constants.putLong(0, pool.getParticles().deviceAddress);
         constants.putLong(FROXEL_DRAWN_OFFSET, pool.aliveListAddress(pool.getCurrent()));
         constants.putLong(FROXEL_CONTROL_OFFSET, pool.getControl().deviceAddress);
@@ -710,4 +711,22 @@ public class FogRender {
             @NonNull MemoryStack stack) {
         Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS = Commands.keptBuffer(FROXEL_CONSTANTS_SIZE);
+
+    /** Kept for integrate: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_INTEGRATE = Commands.keptBuffer(INTEGRATE_CONSTANTS_SIZE);
+
+    /** Kept for inject: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_INJECT = Commands.keptBuffer(INJECT_CONSTANTS_SIZE);
+
+    /** The camera's position this frame, kept. Render thread. */
+    private final Vector3d cameraScratch = new Vector3d();
+
+    /** How far the camera moved since last frame, kept. */
+    private final Vector3d cameraMoveScratch = new Vector3d();
+
+    /** Scratch for the matrix to last frame's view. */
+    private final Matrix4f toPreviousScratch = new Matrix4f();
 }

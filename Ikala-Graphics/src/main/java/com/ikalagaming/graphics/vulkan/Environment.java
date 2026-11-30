@@ -389,17 +389,28 @@ public class Environment {
             int skyTexture, int generation, @NonNull Vector4fc skyColor, int @NonNull [] steps) {
         // The color only matters without a texture
         final boolean colored = skyTexture == -1;
-        final SkyKey key =
-                new SkyKey(
-                        skyTexture,
-                        generation,
-                        colored ? skyColor.x() : 0,
-                        colored ? skyColor.y() : 0,
-                        colored ? skyColor.z() : 0,
-                        colored ? skyColor.w() : 0,
-                        steps.length > 0 ? steps[0] : 0,
-                        steps.length > 1 ? steps[1] : 0,
-                        steps.length > 2 ? steps[2] : 0);
+        final float r = colored ? skyColor.x() : 0;
+        final float g = colored ? skyColor.y() : 0;
+        final float b = colored ? skyColor.z() : 0;
+        final float a = colored ? skyColor.w() : 0;
+        final int step0 = steps.length > 0 ? steps[0] : 0;
+        final int step1 = steps.length > 1 ? steps[1] : 0;
+        final int step2 = steps.length > 2 ? steps[2] : 0;
+        // The last key again while nothing changed, as this is asked every frame
+        SkyKey key = lastKey;
+        if (key == null
+                || key.texture() != skyTexture
+                || key.generation() != generation
+                || Float.compare(key.red(), r) != 0
+                || Float.compare(key.green(), g) != 0
+                || Float.compare(key.blue(), b) != 0
+                || Float.compare(key.alpha(), a) != 0
+                || key.step0() != step0
+                || key.step1() != step1
+                || key.step2() != step2) {
+            key = new SkyKey(skyTexture, generation, r, g, b, a, step0, step1, step2);
+            lastKey = key;
+        }
         selected = slots[assignment.select(key)];
         if (!assignment.taken()) {
             return false;
@@ -815,4 +826,7 @@ public class Environment {
         }
         vkDestroySampler(state.device.logical, sampler, null);
     }
+
+    /** The sky key last asked about, reused while it is the same. Render thread. */
+    private SkyKey lastKey;
 }

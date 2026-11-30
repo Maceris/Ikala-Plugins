@@ -856,7 +856,8 @@ public final class GateBenchmark {
      * @param seconds How long it has walked.
      */
     private void placeCamera(@NonNull Scene scene, double turns, double seconds) {
-        final Vector3d position = new Vector3d(cameraPosition);
+        // Kept, as the camera is placed every frame
+        final Vector3d position = placeScratch.set(cameraPosition);
         final SyntheticTerrain world = terrain;
         if (walkSpeed > 0 && world != null) {
             if (walkPath == null) {
@@ -871,8 +872,13 @@ public final class GateBenchmark {
             position.y = Math.max(position.y, world.top(x, z) + 1 + WALK_CLEARANCE);
         }
         scene.getCamera().setPosition(position.x, position.y, position.z);
-        scene.getCamera().setRotation(PITCH, (float) (2 * Math.PI * Math.min(1, turns)));
+        // The .still option keeps facing one way, for measuring a camera at rest
+        final double facing = options.flag("still") ? 0 : Math.min(1, turns);
+        scene.getCamera().setRotation(PITCH, (float) (2 * Math.PI * facing));
     }
+
+    /** Where the camera goes this frame, kept. Render thread. */
+    private final Vector3d placeScratch = new Vector3d();
 
     /**
      * Read the {@code .walkPath} option: x,z waypoints separated by semicolons.

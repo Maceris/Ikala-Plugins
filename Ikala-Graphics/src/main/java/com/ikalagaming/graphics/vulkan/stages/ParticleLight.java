@@ -128,13 +128,12 @@ public class ParticleLight {
                     commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, lightSets);
             final Vector3d anchor =
                     new Vector3d(pool.getAnchor()).sub(scene.getCamera().getPosition());
-            ByteBuffer constants = stack.calloc(ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE);
-            final long[] addresses = {
-                pool.getParticles().deviceAddress,
-                pool.aliveListAddress(pool.getCurrent()),
-                pool.getControl().deviceAddress,
-                pool.getRadiance().deviceAddress
-            };
+            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
+            final long[] addresses = KEPT_ADDRESSES;
+            addresses[0] = pool.getParticles().deviceAddress;
+            addresses[1] = pool.aliveListAddress(pool.getCurrent());
+            addresses[2] = pool.getControl().deviceAddress;
+            addresses[3] = pool.getRadiance().deviceAddress;
             for (int i = 0; i < addresses.length; ++i) {
                 constants.putLong(
                         ShaderBindings.Particles.LIGHT_POOL_OFFSET + i * Long.BYTES, addresses[i]);
@@ -178,4 +177,11 @@ public class ParticleLight {
             @NonNull MemoryStack stack) {
         Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
+
+    /** Kept for addresses, filled each frame; only read while recording. */
+    private static final long[] KEPT_ADDRESSES = new long[4];
+
+    /** Kept for constants: recording copies it, so one buffer serves every frame. */
+    private static final ByteBuffer KEPT_CONSTANTS =
+            Commands.keptBuffer(ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE);
 }

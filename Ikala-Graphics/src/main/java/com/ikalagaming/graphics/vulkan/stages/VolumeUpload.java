@@ -139,7 +139,8 @@ public class VolumeUpload implements RenderStage {
         upload(state, uploads);
         // Bricks standing in for meshes off the GPU stand in for them in the occupancy volume and
         // the shadow maps too, which draw them again where a new one came in
-        for (VolumeBricks.Upload upload : uploads) {
+        for (int i = 0; i < uploads.size(); ++i) {
+            final VolumeBricks.Upload upload = uploads.get(i);
             if (upload.position().level() > 0) {
                 // A coarse brick, far past the occupancy volume, stands in for all its sections
                 if (state.shadowInvalidation != null) {

@@ -71,7 +71,21 @@ public final class CoarseBricks {
      */
     public static double[] distances(
             double pixelsPerMeter, double thresholdPixels, double minimum) {
-        final double[] out = new double[MAX_LEVEL + 1];
+        return distances(pixelsPerMeter, thresholdPixels, minimum, new double[MAX_LEVEL + 1]);
+    }
+
+    /**
+     * Each level's distance, into an array, so a caller each frame makes none.
+     *
+     * @param pixelsPerMeter Pixels a meter covers at a distance of one meter.
+     * @param thresholdPixels The most pixels a voxel may cover.
+     * @param minimum The least distance any coarse level draws at, in meters.
+     * @param out Where the distances go, {@link #MAX_LEVEL} + 1 of them.
+     * @return The distances.
+     */
+    public static double[] distances(
+            double pixelsPerMeter, double thresholdPixels, double minimum, double[] out) {
+        out[0] = 0;
         for (int level = 1; level <= MAX_LEVEL; ++level) {
             final double projected =
                     span(level) * VolumeMath.VOXEL_SIZE * pixelsPerMeter / thresholdPixels;

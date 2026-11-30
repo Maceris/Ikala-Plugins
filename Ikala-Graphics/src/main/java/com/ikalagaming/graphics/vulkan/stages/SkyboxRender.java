@@ -22,7 +22,6 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -195,9 +194,8 @@ public class SkyboxRender implements RenderStage {
             depthAttachment.clearValue().depthStencil().depth(1.0f);
 
             VkRenderingInfo renderingInfo =
-                    VkRenderingInfo.calloc(stack)
-                            .sType$Default()
-                            .renderArea(area -> area.extent().set(width, height))
+                    Commands.renderArea(
+                                    VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                             .layerCount(1)
                             .pColorAttachments(colorAttachments)
                             .pDepthAttachment(depthAttachment);
@@ -241,9 +239,7 @@ public class SkyboxRender implements RenderStage {
     private void updateUniforms(
             @NonNull Scene scene, @NonNull VulkanState state, @NonNull PerFrameData frameData) {
         ByteBuffer uniformData =
-                MemoryUtil.memByteBuffer(
-                        frameData.skyboxUniforms.allocationInfo.pMappedData(),
-                        ShaderBindings.Skybox.UNIFORMS_BUFFER_SIZE);
+                frameData.skyboxUniforms.mapped(ShaderBindings.Skybox.UNIFORMS_BUFFER_SIZE);
 
         scene.getProjection()
                 .getJitteredProjectionMatrix()
@@ -274,8 +270,10 @@ public class SkyboxRender implements RenderStage {
         if (physicalSky == null) {
             // An environment map is drawn as bright as it lights, scaled to the ambient light
             final AmbientLight ambient = scene.getSceneLights().getAmbientLight();
-            new Vector4f(
-                            new Vector3f(ambient.getColor())
+            SKY_SCALE
+                    .set(
+                            SKY_COLOR
+                                    .set(ambient.getColor())
                                     .mul(ambient.getIntensity() * preExposure),
                             2)
                     .get(ShaderBindings.Skybox.SKY_SCALE_OFFSET, uniformData);
@@ -531,4 +529,10 @@ public class SkyboxRender implements RenderStage {
             return longOutput.get(0);
         }
     }
+
+    /** Scratch for the sky's scale, as the uniforms are written every frame. Render thread. */
+    private static final Vector4f SKY_SCALE = new Vector4f();
+
+    /** Scratch for the ambient color. */
+    private static final Vector3f SKY_COLOR = new Vector3f();
 }

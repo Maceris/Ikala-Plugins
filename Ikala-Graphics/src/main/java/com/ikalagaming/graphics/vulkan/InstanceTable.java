@@ -313,7 +313,17 @@ public class InstanceTable {
      * @param counts The counts.
      */
     public void setDrawnCounts(int @NonNull [] counts) {
-        drawnCounts = counts.clone();
+        // Two arrays taken in turn, as the counts change most frames: a reader holds one only
+        // while it shows the counts, well within a frame
+        if (!java.util.Arrays.equals(drawnCounts, counts)) {
+            int[] next = drawnSpare;
+            if (next == null || next.length != counts.length) {
+                next = new int[counts.length];
+            }
+            System.arraycopy(counts, 0, next, 0, counts.length);
+            drawnSpare = drawnCounts;
+            drawnCounts = next;
+        }
     }
 
     /**
@@ -477,4 +487,7 @@ public class InstanceTable {
         historyEntries.free();
         historyEntries = new DeviceTable.Entries(HISTORY_SIZE);
     }
+
+    /** The counts array not shown now, written next. Render thread. */
+    private int[] drawnSpare;
 }

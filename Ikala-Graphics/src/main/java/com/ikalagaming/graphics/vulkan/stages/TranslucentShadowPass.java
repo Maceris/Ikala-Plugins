@@ -33,6 +33,31 @@ import java.nio.LongBuffer;
  */
 final class TranslucentShadowPass {
 
+    /** The kinds of mesh drawn, in order. */
+    private static final MeshKind[] DRAWN_KINDS = {MeshKind.STANDARD, MeshKind.BAKED_TRANSLUCENT};
+
+    /** The two maps, kept. Render thread. */
+    private final TextureInfoVulkan[] mapScratch = new TextureInfoVulkan[2];
+
+    /** The vertex buffer bound for each draw, kept. */
+    private final LongBuffer keptVertexBuffers = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /** The vertex offsets bound for each draw, kept. */
+    private final LongBuffer keptVertexOffsets = org.lwjgl.BufferUtils.createLongBuffer(1);
+
+    /**
+     * The two maps as an array, kept: only read while recording.
+     *
+     * @param moments The moments map.
+     * @param absorbance The absorbance map.
+     * @return The kept array, filled.
+     */
+    private TextureInfoVulkan[] maps(TextureInfoVulkan moments, TextureInfoVulkan absorbance) {
+        mapScratch[0] = moments;
+        mapScratch[1] = absorbance;
+        return mapScratch;
+    }
+
     /** Where the texture coordinates are in a standard vertex: after its position and normal. */
     private static final int STANDARD_UV_OFFSET = 4 * 3 * Float.BYTES;
 
@@ -126,7 +151,7 @@ final class TranslucentShadowPass {
         // After the light stage and the rest read them last frame; what they held is thrown away
         barrier(
                 commandBuffer,
-                new TextureInfoVulkan[] {moments, absorbance},
+                maps(moments, absorbance),
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -136,7 +161,7 @@ final class TranslucentShadowPass {
                 stack);
 
         VkRenderingAttachmentInfo.Buffer attachments = VkRenderingAttachmentInfo.calloc(2, stack);
-        final TextureInfoVulkan[] targets = {moments, absorbance};
+        final TextureInfoVulkan[] targets = maps(moments, absorbance);
         for (int i = 0; i < targets.length; ++i) {
             attachments
                     .get(i)
@@ -150,9 +175,7 @@ final class TranslucentShadowPass {
         }
         vkCmdBeginRendering(
                 commandBuffer,
-                VkRenderingInfo.calloc(stack)
-                        .sType$Default()
-                        .renderArea(area -> area.extent().set(size, size))
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), size, size)
                         .layerCount(1)
                         .pColorAttachments(attachments));
 
@@ -169,9 +192,11 @@ final class TranslucentShadowPass {
                     descriptorSet,
                     state.bindlessTextures.getDescriptorSet());
             vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, pushConstants);
-            final LongBuffer vertexBuffers = stack.callocLong(1);
-            final LongBuffer vertexOffsets = stack.callocLong(1);
-            for (MeshKind kind : new MeshKind[] {MeshKind.STANDARD, MeshKind.BAKED_TRANSLUCENT}) {
+            final LongBuffer vertexBuffers = keptVertexBuffers;
+            final LongBuffer vertexOffsets = keptVertexOffsets;
+            vertexBuffers.put(0, 0);
+            vertexOffsets.put(0, 0);
+            for (MeshKind kind : DRAWN_KINDS) {
                 final int slots =
                         InstanceDrawUpdate.slotsOf(
                                 kind, frameData.meshSlotCount, frameData.bakedSlotCount);

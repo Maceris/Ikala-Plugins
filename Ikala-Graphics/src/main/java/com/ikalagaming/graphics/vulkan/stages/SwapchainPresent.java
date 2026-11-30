@@ -112,41 +112,33 @@ public class SwapchainPresent implements RenderStage {
                             .pImageMemoryBarriers(outputBarriers);
             vkCmdPipelineBarrier2(commandBuffer, barrierDependencyInfo);
 
-            VkImageSubresourceLayers sourceLayers =
-                    VkImageSubresourceLayers.calloc(stack)
-                            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                            .layerCount(1)
-                            .mipLevel(0);
-            // The same region the other stages render to
-            VkOffset3D.Buffer sourceOffsets = VkOffset3D.calloc(2, stack);
-            sourceOffsets.get(0).set(0, 0, 0);
-            sourceOffsets.get(1).set(renderWidth, renderHeight, 1);
+            // Written by address, as the struct wrappers would be made every frame. The same
+            // region the other stages render to; the swapchain is usually the same size, but can
+            // briefly disagree with the window
+            final long blit = stack.ncalloc(VkImageBlit.ALIGNOF, 1, VkImageBlit.SIZEOF);
+            VkImageSubresourceLayers.naspectMask(
+                    blit + VkImageBlit.SRCSUBRESOURCE, VK_IMAGE_ASPECT_COLOR_BIT);
+            VkImageSubresourceLayers.nlayerCount(blit + VkImageBlit.SRCSUBRESOURCE, 1);
+            VkImageSubresourceLayers.naspectMask(
+                    blit + VkImageBlit.DSTSUBRESOURCE, VK_IMAGE_ASPECT_COLOR_BIT);
+            VkImageSubresourceLayers.nlayerCount(blit + VkImageBlit.DSTSUBRESOURCE, 1);
+            final long sourceFar = blit + VkImageBlit.SRCOFFSETS + VkOffset3D.SIZEOF;
+            VkOffset3D.nx(sourceFar, renderWidth);
+            VkOffset3D.ny(sourceFar, renderHeight);
+            VkOffset3D.nz(sourceFar, 1);
+            final long destFar = blit + VkImageBlit.DSTOFFSETS + VkOffset3D.SIZEOF;
+            VkOffset3D.nx(destFar, destWidth);
+            VkOffset3D.ny(destFar, destHeight);
+            VkOffset3D.nz(destFar, 1);
 
-            VkImageSubresourceLayers destLayers =
-                    VkImageSubresourceLayers.calloc(stack)
-                            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                            .layerCount(1)
-                            .mipLevel(0);
-            VkOffset3D.Buffer destOffsets = VkOffset3D.calloc(2, stack);
-            destOffsets.get(0).set(0, 0, 0);
-            // Usually the same size, but the swapchain can briefly disagree with the window
-            destOffsets.get(1).set(destWidth, destHeight, 1);
-
-            VkImageBlit.Buffer blitRegions = VkImageBlit.calloc(1, stack);
-            blitRegions
-                    .get(0)
-                    .srcOffsets(sourceOffsets)
-                    .dstOffsets(destOffsets)
-                    .srcSubresource(sourceLayers)
-                    .dstSubresource(destLayers);
-
-            vkCmdBlitImage(
+            nvkCmdBlitImage(
                     commandBuffer,
                     sourceImage,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     swapchainImage,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    blitRegions,
+                    1,
+                    blit,
                     VK_FILTER_LINEAR);
         }
         if (presentation != null) {

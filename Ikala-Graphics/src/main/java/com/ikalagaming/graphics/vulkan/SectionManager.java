@@ -27,6 +27,7 @@ import com.ikalagaming.graphics.lod.MaterialAverages;
 import com.ikalagaming.graphics.lod.PlanarMerge;
 import com.ikalagaming.graphics.scene.Observer;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.util.LongObjectMap;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -349,8 +350,11 @@ public class SectionManager {
     /** Where changed sections are reported, for cached shadow maps. */
     private final ShadowInvalidation shadows;
 
-    /** Each section on the section grid, by position. Guarded by {@link #lock}. */
-    private final Map<LodStore.SectionPos, Section> byPosition = new HashMap<>();
+    /**
+     * Each section on the section grid, by {@link LodStore.SectionPos#key()}, so looking one up
+     * makes no key object. Guarded by {@link #lock}.
+     */
+    private final LongObjectMap<Section> byPosition = new LongObjectMap<>();
 
     /**
      * A baked mesh that casts point light shadows.
@@ -458,6 +462,40 @@ public class SectionManager {
 
     /** Each plugin's live world, by owner. Guarded by {@link #lock}. */
     private final Map<String, Live> live = new HashMap<>();
+
+    /** {@link #live}'s worlds as an array, or null after it changes. Guarded by {@link #lock}. */
+    private Live[] liveArray;
+
+    /** The owners of {@link #liveArray}'s worlds, in the same order. Guarded by {@link #lock}. */
+    private String[] liveOwners;
+
+    /**
+     * The live worlds, from an array made again after they change, as they are walked every frame;
+     * {@link #liveOwners} holds their owners. Call with {@link #lock} held.
+     *
+     * @return The worlds.
+     */
+    private Live[] liveWorlds() {
+        Live[] worlds = liveArray;
+        if (worlds == null) {
+            worlds = new Live[live.size()];
+            final String[] owners = new String[live.size()];
+            int at = 0;
+            for (Map.Entry<String, Live> entry : live.entrySet()) {
+                owners[at] = entry.getKey();
+                worlds[at++] = entry.getValue();
+            }
+            liveOwners = owners;
+            liveArray = worlds;
+        }
+        return worlds;
+    }
+
+    /** Each live world's overrides, by owner, kept and cleared each frame. Guarded by the lock. */
+    private final Map<String, Set<LodStore.SectionPos>> overridesByWorld = new HashMap<>();
+
+    /** The sections that may override this frame, kept. Guarded by {@link #lock}. */
+    private final List<Section> candidateScratch = new ArrayList<>();
 
     /** Owners already warned about sections off the section grid. Guarded by {@link #lock}. */
     private final Set<String> warnedOffGrid = new HashSet<>();
@@ -711,7 +749,7 @@ public class SectionManager {
             section.position = sectionPos(owner, request.origin());
             sections.put(id, section);
             if (section.position != null) {
-                byPosition.put(section.position, section);
+                byPosition.put(section.position.key(), section);
                 final Live world = live.get(owner);
                 if (world != null) {
                     // A section streamed back in goes on from where the one taken out there
@@ -974,7 +1012,7 @@ public class SectionManager {
             sections.remove(id);
             surfaces.remove(id);
             if (section.position != null) {
-                byPosition.remove(section.position, section);
+                byPosition.remove(section.position.key(), section);
             }
             if (section.current != null) {
                 shadows.addSection(section.current.origin());
@@ -1017,7 +1055,7 @@ public class SectionManager {
                                     return false;
                                 }
                                 if (section.position != null) {
-                                    byPosition.remove(section.position, section);
+                                    byPosition.remove(section.position.key(), section);
                                     volumeRemovals.add(section.position);
                                 }
                                 discard(section);
@@ -1028,6 +1066,7 @@ public class SectionManager {
                                 return true;
                             });
             world = live.remove(owner);
+            liveArray = null;
             warnedOffGrid.remove(owner);
             removed = before - sections.size();
         } finally {
@@ -1229,11 +1268,12 @@ public class SectionManager {
      * @return Its meshes with its corner, empty if there is none there or it isn't drawn yet.
      */
     public List<Caster> meshesAt(double @NonNull [] corner) {
-        final LodStore.SectionPos position =
-                new LodStore.SectionPos(
+        final long position =
+                LodStore.SectionPos.key(
                         (int) Math.floor(corner[0] / SECTION_SIZE),
                         (int) Math.floor(corner[1] / SECTION_SIZE),
-                        (int) Math.floor(corner[2] / SECTION_SIZE));
+                        (int) Math.floor(corner[2] / SECTION_SIZE),
+                        0);
         lock.lock();
         try {
             final Section section = byPosition.get(position);
@@ -1260,7 +1300,7 @@ public class SectionManager {
     public boolean bricksStandIn(LodStore.@NonNull SectionPos position) {
         lock.lock();
         try {
-            final Section section = byPosition.get(position);
+            final Section section = byPosition.get(position.key());
             final Version current = section == null ? null : section.current;
             return current != null
                     && (current.offGpu().contains(Material.Transparency.CUTOUT)
@@ -1642,6 +1682,7 @@ public class SectionManager {
             id[0] = state.lods.addLive(owner, origin, lod::cellOf, thresholdPixels);
             world = new Live(id[0], lod, new HashMap<>());
             live.put(owner, world);
+            liveArray = null;
             for (Map.Entry<Long, Section> entry : sections.entrySet()) {
                 if (entry.getValue().owner.equals(owner) && entry.getValue().request != null) {
                     rebake.add(new long[] {entry.getKey()});
@@ -1676,6 +1717,7 @@ public class SectionManager {
                 return false;
             }
             stopped = live.remove(owner);
+            liveArray = null;
             for (Map.Entry<Long, Section> entry : sections.entrySet()) {
                 if (entry.getValue().owner.equals(owner) && entry.getValue().request != null) {
                     rebake.add(new long[] {entry.getKey()});
@@ -1789,20 +1831,32 @@ public class SectionManager {
                 lodBehind = 0;
                 return;
             }
-            final Map<String, Set<LodStore.SectionPos>> overrides = new HashMap<>();
+            // Kept between frames and cleared, as this runs every frame
+            final Map<String, Set<LodStore.SectionPos>> overrides = overridesByWorld;
+            if (overrides.size() != live.size()) {
+                overrides.keySet().retainAll(live.keySet());
+            }
             final double keep = keepDistance();
-            for (Map.Entry<String, Live> entry : live.entrySet()) {
-                entry.getValue().lod().setNear(eye.x(), eye.y(), eye.z());
-                entry.getValue().lod().setKeepDistance(keep);
-                overrides.put(entry.getKey(), new HashSet<>());
+            final Live[] worlds = liveWorlds();
+            final String[] owners = liveOwners;
+            for (int w = 0; w < worlds.length; ++w) {
+                final Live world = worlds[w];
+                world.lod().setNear(eye.x(), eye.y(), eye.z());
+                world.lod().setKeepDistance(keep);
+                Set<LodStore.SectionPos> worldOverrides = overrides.get(owners[w]);
+                if (worldOverrides == null) {
+                    worldOverrides = new HashSet<>();
+                    overrides.put(owners[w], worldOverrides);
+                }
+                worldOverrides.clear();
             }
             // Only sections that joined the waiting, or that the level of detail now shows newer,
             // can have stopped waiting: while loading, tens of thousands wait at once
-            for (Live world : live.values()) {
+            for (Live world : worlds) {
                 state.lods.takeCoveredChanges(
                         world.world(),
                         position -> {
-                            final Section section = byPosition.get(position);
+                            final Section section = byPosition.get(position.key());
                             if (section != null && behind.contains(section)) {
                                 recheck.add(section);
                             }
@@ -1816,17 +1870,26 @@ public class SectionManager {
                             }
                         });
             }
-            for (Section section : recheck) {
-                if (behind.contains(section) && !waiting(state, section)) {
-                    behind.remove(section);
+            if (!recheck.isEmpty()) {
+                for (Section section : recheck) {
+                    if (behind.contains(section) && !waiting(state, section)) {
+                        behind.remove(section);
+                    }
                 }
+                recheck.clear();
             }
-            recheck.clear();
             // Only a waiting section within reach of the observer can be an override, or one that
             // is one now and may stop being
-            final List<Section> candidates = new ArrayList<>(overriding);
+            final List<Section> candidates = candidateScratch;
+            candidates.clear();
+            if (!overriding.isEmpty()) {
+                for (Section section : overriding) {
+                    candidates.add(section);
+                }
+            }
             addWaitingNear(eye, reach, candidates);
-            for (Section section : candidates) {
+            for (int candidate = 0; candidate < candidates.size(); ++candidate) {
+                final Section section = candidates.get(candidate);
                 final Live world = live.get(section.owner);
                 if (world == null || section.position == null) {
                     behind.remove(section);
@@ -1887,9 +1950,15 @@ public class SectionManager {
             if (sweep) {
                 removedSweep = 0;
             }
-            for (Map.Entry<String, Live> entry : live.entrySet()) {
-                final Live world = entry.getValue();
-                final var it = world.removed().entrySet().iterator();
+            for (int w = 0; w < worlds.length; ++w) {
+                final Live world = worlds[w];
+                final Set<LodStore.SectionPos> worldOverrides = overrides.get(owners[w]);
+                // Most frames, no world has sections taken out waiting
+                final var it =
+                        world.removed().isEmpty()
+                                ? java.util.Collections
+                                        .<Map.Entry<LodStore.SectionPos, Long>>emptyIterator()
+                                : world.removed().entrySet().iterator();
                 while (it.hasNext()) {
                     final var removed = it.next();
                     final boolean near = distance(eye, removed.getKey()) <= reach;
@@ -1902,15 +1971,15 @@ public class SectionManager {
                         state.lods.forgetCovered(world.world(), removed.getKey());
                         it.remove();
                     } else if (near) {
-                        overrides.get(entry.getKey()).add(removed.getKey());
+                        worldOverrides.add(removed.getKey());
                         ++count;
                     }
                 }
-                state.lods.setOverrides(world.world(), overrides.get(entry.getKey()));
+                state.lods.setOverrides(world.world(), worldOverrides);
             }
             behindCount = behind.size();
             int waitingRemoved = 0;
-            for (Live world : live.values()) {
+            for (Live world : worlds) {
                 waitingRemoved += world.removed().size();
             }
             lodRemovedWaiting = waitingRemoved;
@@ -1961,7 +2030,11 @@ public class SectionManager {
      * @param into The list, whose sections aren't added again.
      */
     private void addWaitingNear(@NonNull Vector3dc eye, double reach, @NonNull List<Section> into) {
-        final Set<Section> already = new HashSet<>(into);
+        // The list holds the overriding sections; any other is found once, by its cell or in the
+        // waiting set, so only those need skipping
+        if (behind.isEmpty()) {
+            return;
+        }
         final double[] at = {eye.x(), eye.y(), eye.z()};
         final int[] low = new int[at.length];
         final int[] high = new int[at.length];
@@ -1975,7 +2048,7 @@ public class SectionManager {
             for (Section section : behind) {
                 if (section.position != null
                         && distance(eye, section.position) <= reach
-                        && already.add(section)) {
+                        && !overriding.contains(section)) {
                     into.add(section);
                 }
             }
@@ -1984,12 +2057,12 @@ public class SectionManager {
         for (int x = low[0]; x <= high[0]; ++x) {
             for (int y = low[1]; y <= high[1]; ++y) {
                 for (int z = low[2]; z <= high[2]; ++z) {
-                    final LodStore.SectionPos position = new LodStore.SectionPos(x, y, z);
-                    final Section section = byPosition.get(position);
+                    // By packed key, so checking a cell makes nothing
+                    final Section section = byPosition.get(LodStore.SectionPos.key(x, y, z, 0));
                     if (section != null
                             && behind.contains(section)
-                            && distance(eye, position) <= reach
-                            && already.add(section)) {
+                            && distance(eye, x, y, z) <= reach
+                            && !overriding.contains(section)) {
                         into.add(section);
                     }
                 }
@@ -2721,15 +2794,34 @@ public class SectionManager {
      * @return The distance, 0 inside it.
      */
     private static double distance(@NonNull Vector3dc point, LodStore.@NonNull SectionPos section) {
-        final double[] at = {point.x(), point.y(), point.z()};
-        final int[] corner = {section.x(), section.y(), section.z()};
-        double sum = 0;
-        for (int axis = 0; axis < at.length; ++axis) {
-            final double min = (double) corner[axis] * SECTION_SIZE;
-            final double d = Math.max(0, Math.max(min - at[axis], at[axis] - (min + SECTION_SIZE)));
-            sum += d * d;
-        }
-        return Math.sqrt(sum);
+        return distance(point, section.x(), section.y(), section.z());
+    }
+
+    /**
+     * How far a point is from a section's box, from its corner in sections.
+     *
+     * @param point The point, in the world.
+     * @param x The section's corner along x, in sections.
+     * @param y Along y.
+     * @param z Along z.
+     * @return The distance, 0 inside it.
+     */
+    private static double distance(@NonNull Vector3dc point, int x, int y, int z) {
+        final double dx = outside(point.x(), (double) x * SECTION_SIZE);
+        final double dy = outside(point.y(), (double) y * SECTION_SIZE);
+        final double dz = outside(point.z(), (double) z * SECTION_SIZE);
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * How far a value is outside a section's span along one axis.
+     *
+     * @param at The value.
+     * @param min Where the span starts.
+     * @return The distance, 0 inside it.
+     */
+    private static double outside(double at, double min) {
+        return Math.max(0, Math.max(min - at, at - (min + SECTION_SIZE)));
     }
 
     /**
@@ -2740,16 +2832,21 @@ public class SectionManager {
      * @return The distance.
      */
     private static double farthest(@NonNull Vector3dc point, LodStore.@NonNull SectionPos section) {
-        final double[] at = {point.x(), point.y(), point.z()};
-        final int[] corner = {section.x(), section.y(), section.z()};
-        double sum = 0;
-        for (int axis = 0; axis < at.length; ++axis) {
-            final double min = (double) corner[axis] * SECTION_SIZE;
-            final double d =
-                    Math.max(Math.abs(min - at[axis]), Math.abs(min + SECTION_SIZE - at[axis]));
-            sum += d * d;
-        }
-        return Math.sqrt(sum);
+        final double dx = farthestAlong(point.x(), (double) section.x() * SECTION_SIZE);
+        final double dy = farthestAlong(point.y(), (double) section.y() * SECTION_SIZE);
+        final double dz = farthestAlong(point.z(), (double) section.z() * SECTION_SIZE);
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * How far a value is from the farther end of a section's span along one axis.
+     *
+     * @param at The value.
+     * @param min Where the span starts.
+     * @return The distance.
+     */
+    private static double farthestAlong(double at, double min) {
+        return Math.max(Math.abs(min - at), Math.abs(min + SECTION_SIZE - at));
     }
 
     /**
@@ -2760,17 +2857,10 @@ public class SectionManager {
      * @return The distance, 0 inside it.
      */
     private static double distance(@NonNull Vector3dc point, @NonNull Vector3dc origin) {
-        final double[] at = {point.x(), point.y(), point.z()};
-        final double[] min = {origin.x(), origin.y(), origin.z()};
-        double sum = 0;
-        for (int axis = 0; axis < at.length; ++axis) {
-            final double d =
-                    Math.max(
-                            0,
-                            Math.max(min[axis] - at[axis], at[axis] - (min[axis] + SECTION_SIZE)));
-            sum += d * d;
-        }
-        return Math.sqrt(sum);
+        final double dx = outside(point.x(), origin.x());
+        final double dy = outside(point.y(), origin.y());
+        final double dz = outside(point.z(), origin.z());
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /**
@@ -2889,6 +2979,7 @@ public class SectionManager {
         lock.lock();
         try {
             live.clear();
+            liveArray = null;
             sections.clear();
             checks.clear();
             behind.clear();
