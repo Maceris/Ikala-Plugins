@@ -33,6 +33,7 @@ import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 
@@ -231,6 +232,14 @@ public class GraphTool {
      * @return The section.
      */
     @Getter private final ParameterPanel parameterPanel;
+
+    /**
+     * Runs an action that replaces the open graph, once its edits are saved or dropped, or at once
+     * if there are none. -- SETTER -- Set what asks first.
+     *
+     * @param beforeReplacing What runs it.
+     */
+    @Setter private Consumer<Runnable> beforeReplacing = Runnable::run;
 
     /** The saved state entry for choices that hold for every graph. */
     private static final String SAVED_ALL = "Texture graphs";
@@ -613,10 +622,12 @@ public class GraphTool {
         }
         if (IkGui.button("New")) {
             frame.fire(
-                    () -> {
-                        parents.clear();
-                        newGraph();
-                    });
+                    () ->
+                            beforeReplacing.accept(
+                                    () -> {
+                                        parents.clear();
+                                        newGraph();
+                                    }));
         }
         IkGui.sameLine();
         if (IkGui.button("Open...")) {
@@ -627,8 +638,11 @@ public class GraphTool {
                                     file == null ? null : file.toAbsolutePath().getParent(),
                                     chosen -> {
                                         if (chosen != null) {
-                                            parents.clear();
-                                            open(chosen);
+                                            beforeReplacing.accept(
+                                                    () -> {
+                                                        parents.clear();
+                                                        open(chosen);
+                                                    });
                                         }
                                     },
                                     "yml"));
@@ -647,10 +661,12 @@ public class GraphTool {
             for (Path starter : starters()) {
                 if (IkGui.selectable(starterName(starter))) {
                     frame.fire(
-                            () -> {
-                                parents.clear();
-                                openStarter(starter);
-                            });
+                            () ->
+                                    beforeReplacing.accept(
+                                            () -> {
+                                                parents.clear();
+                                                openStarter(starter);
+                                            }));
                 }
             }
             IkGui.endCombo();
@@ -858,7 +874,7 @@ public class GraphTool {
             }
             first = false;
             if (previews.drawSwatch(instance.toString(), INSTANCE_SWATCH)) {
-                frame.fire(() -> openInstance(instance));
+                frame.fire(() -> beforeReplacing.accept(() -> openInstance(instance)));
             }
             if (IkGui.isItemHovered()) {
                 IkGui.setTooltip(instance.getFileName() + "; click to open it");

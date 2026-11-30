@@ -585,6 +585,12 @@ public final class KvtSchemas {
         if ("D".equalsIgnoreCase(suffix)) {
             return Double.toString(number) + "D";
         }
+        // A long, short or byte keeps its type, rounded if need be
+        if ("L".equalsIgnoreCase(suffix)
+                || "S".equalsIgnoreCase(suffix)
+                || "B".equalsIgnoreCase(suffix)) {
+            return Math.round(number) + suffix;
+        }
         final boolean whole =
                 !old.isEmpty() && old.chars().allMatch(c -> c == '-' || Character.isDigit(c));
         if (whole && number == Math.rint(number) && Math.abs(number) < Long.MAX_VALUE) {

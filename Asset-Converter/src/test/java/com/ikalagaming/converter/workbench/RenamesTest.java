@@ -100,6 +100,28 @@ class RenamesTest {
     }
 
     @Test
+    void aTextureTakesOnlyItsOwnMaps() throws IOException {
+        final Path folder = data.resolve("textures/loose");
+        Files.createDirectories(folder);
+        final Path image = art.resolve("textures/block/stone.png");
+        for (String name :
+                List.of("rock.png", "rock.normal.png", "rock.moss.png", "rock.moss.normal.png")) {
+            Files.copy(image, folder.resolve(name));
+        }
+        final Renames.Plan plan =
+                Renames.plan(
+                        scan(),
+                        folder.resolve("rock.png"),
+                        folder.resolve("granite.png"),
+                        path -> false);
+        assertTrue(plan.canApply(), plan.refusals().toString());
+        final List<String> moved =
+                plan.moves().stream().map(m -> m.to().getFileName().toString()).sorted().toList();
+        // rock.moss.normal.png is rock.moss's, not rock's
+        assertEquals(List.of("granite.normal.png", "granite.png"), moved);
+    }
+
+    @Test
     void aBlockTakesItsLookAndEveryWorldGenerationFileAlong() throws IOException {
         final Renames.Plan plan =
                 rename(data.resolve("blocks/grass.kvt"), data.resolve("blocks/plants/turf.kvt"));

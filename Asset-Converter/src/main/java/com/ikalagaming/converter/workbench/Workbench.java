@@ -65,6 +65,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
@@ -264,6 +265,19 @@ public class Workbench {
 
     /** Whether Back was pressed with files unsaved, so the toolbar asks what to do with them. */
     @Getter private boolean leaving;
+
+    /**
+     * An open that would drop an editor's edits, waiting while the toolbar asks whether to save
+     * them first.
+     *
+     * @param name What has the edits, for the question.
+     * @param save Saves them, and says whether it could.
+     * @param go The open.
+     */
+    private record Replacing(String name, BooleanSupplier save, Runnable go) {}
+
+    /** The open waiting on what to do with the edits it would drop, or null. */
+    private @Nullable Replacing replacing;
 
     /** The toolbar's width for undo, redo and Save All, or the question asked on Back. */
     private static final float EDITS_WIDTH = 520;
@@ -498,6 +512,7 @@ public class Workbench {
                         });
         graphTool.useHistory(editHistory);
         graphTool.setIndex(assets::getSnapshot);
+        graphTool.setBeforeReplacing(this::replacingGraph);
         refresh();
     }
 
@@ -785,6 +800,88 @@ public class Workbench {
         updateSurfaces();
     }
 
+    /**
+     * Run an open that replaces the graph editor's graph or instance, first asking what to do with
+     * its edits and its shared files' unsaved values, if it has any.
+     *
+     * @param go The open.
+     */
+    void replacingGraph(@NonNull Runnable go) {
+        final boolean graphDirty = graphTool.getHistory().isDirty();
+        final boolean sharedDirty = !graphTool.getParameterPanel().unsavedSharedFiles().isEmpty();
+        if (!graphDirty && !sharedDirty) {
+            go.run();
+            return;
+        }
+        final Path edited = graphTool.editedFile();
+        replacing =
+                new Replacing(
+                        !graphDirty
+                                ? "Its shared files"
+                                : edited == null
+                                        ? "The new graph"
+                                        : edited.getFileName().toString(),
+                        () -> {
+                            if (graphDirty && !graphTool.saveInPlace()) {
+                                return false;
+                            }
+                            return graphTool.getParameterPanel().saveShared();
+                        },
+                        go);
+    }
+
+    /**
+     * Run an open that replaces the look being edited, first asking what to do with its edits and
+     * its render material's, if it has any.
+     *
+     * @param go The open.
+     */
+    private void replacingLook(@NonNull Runnable go) {
+        final Path edited = lookEditor.getFile();
+        if (!lookEditor.isDirty() || edited == null) {
+            go.run();
+            return;
+        }
+        replacing = new Replacing(edited.getFileName().toString(), lookEditor::save, go);
+    }
+
+    /**
+     * What the toolbar is asking about before an open, if anything.
+     *
+     * @return What has edits the open would drop, or null.
+     */
+    public @Nullable String getReplacing() {
+        final Replacing waiting = replacing;
+        return waiting == null ? null : waiting.name();
+    }
+
+    /**
+     * Answer the toolbar's question before an open: save the edits and open, drop them and open, or
+     * don't open.
+     *
+     * @param save True to save first, false to drop them, null to stay as it is.
+     */
+    public void answerReplacing(@Nullable Boolean save) {
+        final Replacing waiting = replacing;
+        if (waiting == null) {
+            return;
+        }
+        if (save == null) {
+            replacing = null;
+            showStatus("Kept " + waiting.name() + " open");
+            return;
+        }
+        if (save && !waiting.save().getAsBoolean()) {
+            // The editor said why; the question stays
+            return;
+        }
+        replacing = null;
+        if (!save) {
+            graphTool.getParameterPanel().forgetShared();
+        }
+        waiting.go().run();
+    }
+
     /** Stop asking what to do with unsaved files, and stay in the workbench. */
     public void stay() {
         leaving = false;
@@ -821,6 +918,7 @@ public class Workbench {
         if (graph != null && graphTool.getHistory().isDirty()) {
             files.add(graph.toAbsolutePath().normalize());
         }
+        files.addAll(graphTool.getParameterPanel().unsavedSharedFiles());
         return List.copyOf(files);
     }
 
@@ -839,6 +937,16 @@ public class Workbench {
      * @return Whether all of them were written; a new graph needs a file chosen first.
      */
     public boolean saveAll() {
+        // Each writes the whole material, so one would undo the other's edits
+        final java.util.Set<Path> both = new java.util.LinkedHashSet<>(detailsPanel.unsaved());
+        both.retainAll(lookEditor.unsavedMaterials());
+        if (!both.isEmpty()) {
+            showStatus(
+                    both.iterator().next().getFileName()
+                            + " is edited both in Details and in the look; save or revert one of"
+                            + " them first");
+            return false;
+        }
         final int count = unsaved().size();
         boolean ok = detailsPanel.saveAll();
         if (lookEditor.isDirty()) {
@@ -847,6 +955,7 @@ public class Workbench {
         if (graphTool.editedFile() != null && graphTool.getHistory().isDirty()) {
             ok &= graphTool.saveInPlace();
         }
+        ok &= graphTool.getParameterPanel().saveShared();
         if (ok) {
             showStatus(
                     newGraphUnsaved()
@@ -865,6 +974,7 @@ public class Workbench {
         if (graphTool.getHistory().isDirty()) {
             graphTool.discard();
         }
+        graphTool.getParameterPanel().forgetShared();
         showStatus("Dropped the edits not saved");
     }
 
@@ -945,6 +1055,24 @@ public class Workbench {
             IkGui.sameLine();
             if (IkGui.button("Stay")) {
                 stay();
+            }
+            return;
+        }
+        final Replacing waiting = replacing;
+        if (waiting != null) {
+            IkGui.alignTextToFramePadding();
+            IkGui.textUnformatted(waiting.name() + " has edits not saved");
+            IkGui.sameLine();
+            if (IkGui.button("Save and open")) {
+                frame.fire(() -> answerReplacing(true));
+            }
+            IkGui.sameLine();
+            if (IkGui.button("Discard and open")) {
+                frame.fire(() -> answerReplacing(false));
+            }
+            IkGui.sameLine();
+            if (IkGui.button("Cancel##replacing")) {
+                frame.fire(() -> answerReplacing(null));
             }
             return;
         }
@@ -1450,36 +1578,51 @@ public class Workbench {
                             + " or particle effect");
             return;
         }
-        if (kind == AssetKind.INSTANCE) {
-            openFile = absolute;
-            final Path folder = absolute.getParent();
-            if (folder != null && !folder.equals(browser.getDirectory())) {
-                browser.navigate(folder);
+        if (kind == AssetKind.INSTANCE || kind == AssetKind.GRAPH) {
+            final Path open = graphTool.editedFile();
+            final boolean same = open != null && open.toAbsolutePath().normalize().equals(absolute);
+            final Runnable go =
+                    () -> {
+                        openFile = absolute;
+                        final Path folder = absolute.getParent();
+                        if (folder != null && !folder.equals(browser.getDirectory())) {
+                            browser.navigate(folder);
+                        }
+                        refresh();
+                        // Already open: shown as it is, edits and all, rather than read again
+                        if (!same) {
+                            if (kind == AssetKind.INSTANCE) {
+                                graphTool.openInstance(absolute);
+                            } else {
+                                graphTool.open(absolute);
+                            }
+                        }
+                        showGraphPanel();
+                    };
+            if (same) {
+                go.run();
+            } else {
+                replacingGraph(go);
             }
-            refresh();
-            graphTool.openInstance(absolute);
-            showGraphPanel();
-            return;
-        }
-        if (kind == AssetKind.GRAPH) {
-            openFile = absolute;
-            final Path folder = absolute.getParent();
-            if (folder != null && !folder.equals(browser.getDirectory())) {
-                browser.navigate(folder);
-            }
-            refresh();
-            graphTool.open(absolute);
-            showGraphPanel();
             return;
         }
         if (kind == AssetKind.LOOK) {
-            openFile = absolute;
-            final Path folder = absolute.getParent();
-            if (folder != null && !folder.equals(browser.getDirectory())) {
-                browser.navigate(folder);
+            final Runnable go =
+                    () -> {
+                        openFile = absolute;
+                        final Path folder = absolute.getParent();
+                        if (folder != null && !folder.equals(browser.getDirectory())) {
+                            browser.navigate(folder);
+                        }
+                        refresh();
+                        openLook(absolute);
+                    };
+            // The same look opens with its edits kept
+            if (absolute.equals(lookEditor.getFile())) {
+                go.run();
+            } else {
+                replacingLook(go);
             }
-            refresh();
-            openLook(absolute);
             return;
         }
         if (kind == AssetKind.MATERIAL) {

@@ -224,8 +224,9 @@ public final class GameValues implements AssetValues {
     @Override
     public void write(@NonNull Path file, @NonNull Map<String, Object> values) throws IOException {
         if (!Files.isRegularFile(file)) {
-            Files.writeString(
-                    file, KvtSchemas.write(null, schema, values, numbers), StandardCharsets.UTF_8);
+            final String made = KvtSchemas.write(null, schema, values, numbers);
+            tree(made, file);
+            TextFiles.write(file, made);
             return;
         }
         final String original = Files.readString(file, StandardCharsets.UTF_8);
@@ -244,6 +245,8 @@ public final class GameValues implements AssetValues {
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
         }
-        Files.writeString(file, edited, StandardCharsets.UTF_8);
+        // Never leave a file the game can't read
+        tree(edited, file);
+        TextFiles.write(file, edited);
     }
 }

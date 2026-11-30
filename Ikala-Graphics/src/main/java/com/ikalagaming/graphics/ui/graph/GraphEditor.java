@@ -587,9 +587,9 @@ public class GraphEditor {
      * @param type The node type.
      * @param x Where, across, in canvas units.
      * @param y Where, down.
-     * @return The node's ID.
+     * @return The node's ID, or null if the history is locked.
      */
-    public String addNode(@NonNull String type, float x, float y) {
+    public @Nullable String addNode(@NonNull String type, float x, float y) {
         final String[] added = new String[1];
         final NodeTypes.NodeType found = getGraph().getNodeTypes().get(type);
         final String title = found == null ? type : found.title();
@@ -599,6 +599,10 @@ public class GraphEditor {
                     added[0] = graph.add(type, x, y).getId();
                     growFrames(graph, List.of(added[0]));
                 });
+        if (added[0] == null) {
+            // The history is locked, as an instance's graph is
+            return null;
+        }
         select(List.of(added[0]));
         return added[0];
     }
@@ -1709,9 +1713,9 @@ public class GraphEditor {
      * @param link The link.
      * @param x Where, across, in canvas units: the dot's middle.
      * @param y Where, down.
-     * @return The reroute's ID.
+     * @return The reroute's ID, or null if the history is locked.
      */
-    public String insertReroute(@NonNull Graph.Link link, float x, float y) {
+    public @Nullable String insertReroute(@NonNull Graph.Link link, float x, float y) {
         final String[] added = new String[1];
         final float half = GraphNodeView.REROUTE_SIZE / 2;
         history.edit(
@@ -1723,6 +1727,10 @@ public class GraphEditor {
                     graph.link(reroute.getId(), "out", link.toNode(), link.toPin());
                     added[0] = reroute.getId();
                 });
+        if (added[0] == null) {
+            // The history is locked, as an instance's graph is
+            return null;
+        }
         select(List.of(added[0]));
         return added[0];
     }
@@ -1767,9 +1775,9 @@ public class GraphEditor {
      * @param text Its title.
      * @param x Where, if nothing is selected, in canvas units.
      * @param y Where, if nothing is selected.
-     * @return The frame's ID.
+     * @return The frame's ID, or null if the history is locked.
      */
-    public String frameSelection(@NonNull String text, float x, float y) {
+    public @Nullable String frameSelection(@NonNull String text, float x, float y) {
         float minX = Float.MAX_VALUE;
         float minY = Float.MAX_VALUE;
         float maxX = -Float.MAX_VALUE;
@@ -1807,6 +1815,10 @@ public class GraphEditor {
                         added[0] =
                                 graph.addFrame(left, top, width, height, text, FRAME_COLOR)
                                         .getId());
+        if (added[0] == null) {
+            // The history is locked, as an instance's graph is
+            return null;
+        }
         select(List.of(added[0]));
         return added[0];
     }

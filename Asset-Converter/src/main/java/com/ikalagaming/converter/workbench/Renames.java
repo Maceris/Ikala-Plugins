@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.workbench;
 
 import com.ikalagaming.converter.content.KvtRenames;
+import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.index.GameTypes;
@@ -301,7 +302,11 @@ public final class Renames {
                 try (Stream<Path> siblings = Files.list(file.getParent())) {
                     for (Path sibling : siblings.toList()) {
                         final String name = sibling.getFileName().toString();
-                        if (name.startsWith(base + ".") && EditorTypes.isMap(name)) {
+                        // Only its own maps, base.<map>.png: stone.moss.normal.png is
+                        // stone.moss's
+                        if (name.startsWith(base + ".")
+                                && name.indexOf('.', base.length() + 1) == name.lastIndexOf('.')
+                                && EditorTypes.isMap(name)) {
                             move(
                                     sibling.toAbsolutePath().normalize(),
                                     becomes.file()
@@ -624,8 +629,9 @@ public final class Renames {
                         .equals(change.before())) {
                     throw new IOException(name(change.file()) + " changed since the plan");
                 }
-                Files.writeString(change.file(), change.after(), StandardCharsets.UTF_8);
+                // Kept before writing, so a failure part way puts it back too
                 written.add(change);
+                TextFiles.write(change.file(), change.after());
             }
             for (Move move : plan.moves()) {
                 Files.createDirectories(move.to().getParent());
@@ -642,7 +648,7 @@ public final class Renames {
             }
             for (Change change : written) {
                 try {
-                    Files.writeString(change.file(), change.before(), StandardCharsets.UTF_8);
+                    TextFiles.write(change.file(), change.before());
                 } catch (IOException back) {
                     e.addSuppressed(back);
                 }

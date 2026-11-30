@@ -35,7 +35,7 @@ public class Node implements KVT {
                 && !TreeStringSerialization.LITERAL_KEY_PATTERN.matcher(key).matches()) {
             return key;
         }
-        return "\"" + key + "\"";
+        return TreeStringSerialization.quote(key);
     }
 
     /** The key value pairs in the node. */

@@ -404,6 +404,20 @@ class GraphEditorTest {
     }
 
     @Test
+    void aLockedGraphRefusesAddingQuietly() {
+        threeNodes();
+        editor.link("constant1", "value", "add1", "a");
+        final int nodes = graph.nodes().size();
+        editor.getHistory().setLocked(true);
+        // As an instance's graph is: nothing added, and nothing thrown
+        assertNull(editor.addNode("math/constant", 10, 10));
+        assertNull(editor.insertReroute(graph.links().iterator().next(), 50, 50));
+        assertNull(editor.frameSelection("Comment", 0, 0));
+        assertEquals(nodes, graph.nodes().size());
+        frames(2);
+    }
+
+    @Test
     void panningPastTheNodesKeepsGoing() {
         threeNodes();
         Vector2f before = editor.getCanvas().toScreen(0, 0);

@@ -2,6 +2,7 @@ package com.ikalagaming.converter.workbench;
 
 import com.ikalagaming.converter.AssetConvert;
 import com.ikalagaming.converter.content.BlockContent;
+import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.scene.BlockScenes;
@@ -22,6 +23,8 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -116,11 +119,11 @@ public final class LookEditor {
     /** The live material's values as saved, as text, to tell when they changed. */
     private String savedValues = "";
 
-    /** Values changed but not saved, kept across a rebuild of the same material, or null. */
-    private @Nullable Material pending;
-
-    /** The material file {@link #pending} belongs to. */
-    private @Nullable Path pendingFile;
+    /**
+     * Render material values changed but not saved while their material isn't shown, by file: kept
+     * across a rebuild, and when the look's material slot moves to another and back.
+     */
+    private final Map<Path, Material> pending = new LinkedHashMap<>();
 
     /** The workbench's undo stack, which every edit here goes on. */
     private final EditHistory history;
@@ -241,7 +244,7 @@ public final class LookEditor {
         saved = look;
         edited = look;
         live = null;
-        pending = null;
+        pending.clear();
         showing = false;
         // The last look's edits were dropped with it
         history.forget(step -> step instanceof LookStep || step instanceof MaterialStep);
@@ -276,8 +279,7 @@ public final class LookEditor {
             stepped = MaterialEditor.copy(values);
             steppedValues = valuesOf(stepped);
         } else {
-            pending = MaterialEditor.copy(values);
-            pendingFile = materialFile;
+            pending.put(materialFile, MaterialEditor.copy(values));
         }
     }
 
@@ -312,10 +314,10 @@ public final class LookEditor {
         }
         // As saved: the file's values, which the scene was built with
         savedValues = valuesOf(live);
-        if (pending != null && Objects.equals(pendingFile, liveFile)) {
-            live.setValues(pending);
+        final Material kept = liveFile == null ? null : pending.remove(liveFile);
+        if (kept != null) {
+            live.setValues(kept);
         }
-        pending = null;
         stepped = MaterialEditor.copy(live);
         steppedValues = valuesOf(live);
     }
@@ -333,7 +335,20 @@ public final class LookEditor {
      * @return True if either does.
      */
     public boolean isDirty() {
-        return lookDirty() || materialDirty() || pending != null;
+        return lookDirty() || materialDirty() || !pending.isEmpty();
+    }
+
+    /**
+     * The render material files with values changed here and not saved.
+     *
+     * @return The files.
+     */
+    public Set<Path> unsavedMaterials() {
+        final Set<Path> files = new java.util.LinkedHashSet<>(pending.keySet());
+        if (materialDirty() && liveFile != null) {
+            files.add(liveFile.toAbsolutePath().normalize());
+        }
+        return files;
     }
 
     /**
@@ -518,9 +533,8 @@ public final class LookEditor {
 
     /** Keep the live material's unsaved values, so a rebuild of the same material keeps them. */
     private void rememberPending() {
-        if (materialDirty()) {
-            pending = MaterialEditor.copy(Objects.requireNonNull(live));
-            pendingFile = liveFile;
+        if (materialDirty() && liveFile != null) {
+            pending.put(liveFile, MaterialEditor.copy(Objects.requireNonNull(live)));
         }
     }
 
@@ -667,7 +681,7 @@ public final class LookEditor {
                 }
             }
         }
-        pending = null;
+        pending.clear();
         if (live != null) {
             stepped = MaterialEditor.copy(live);
             steppedValues = valuesOf(live);
@@ -695,19 +709,19 @@ public final class LookEditor {
         try {
             if (lookDirty()) {
                 final String text = Files.readString(lookFile, StandardCharsets.UTF_8);
-                Files.writeString(
-                        lookFile,
-                        rewrite(text, Objects.requireNonNull(saved), look),
-                        StandardCharsets.UTF_8);
+                TextFiles.write(lookFile, rewrite(text, Objects.requireNonNull(saved), look));
                 saved = look;
             }
             if (materialDirty()) {
                 saveMaterial(Objects.requireNonNull(live), Objects.requireNonNull(liveFile));
                 savedValues = valuesOf(live);
-            } else if (live == null && pending != null && pendingFile != null) {
-                // Edited, then the view moved on: the values kept for it
-                saveMaterial(pending, pendingFile);
-                pending = null;
+            }
+            // Edited, then the view moved on or the slot changed: the values kept for them
+            final var kept = pending.entrySet().iterator();
+            while (kept.hasNext()) {
+                final Map.Entry<Path, Material> entry = kept.next();
+                saveMaterial(entry.getValue(), entry.getKey());
+                kept.remove();
             }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not save the look {}", lookFile, e);
@@ -739,10 +753,7 @@ public final class LookEditor {
         AssetConvert.writeMaterial(materialFile, material, textures, source);
         if (source != null) {
             try {
-                Files.writeString(
-                        source,
-                        MaterialText.writeDiffering(material, textures),
-                        StandardCharsets.UTF_8);
+                TextFiles.write(source, MaterialText.writeDiffering(material, textures));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

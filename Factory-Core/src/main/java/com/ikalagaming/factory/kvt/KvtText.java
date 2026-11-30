@@ -64,6 +64,9 @@ public final class KvtText {
     /** Each entry's span, by the entry's value's path. */
     private final Map<String, Entry> entries = new HashMap<>();
 
+    /** Each code point's char index, or null when they are the same, as in most files. */
+    private int[] charIndex;
+
     /** The edits so far, applied by {@link #result()}. */
     private final List<Edit> edits = new ArrayList<>();
 
@@ -108,6 +111,18 @@ public final class KvtText {
             return Optional.empty();
         }
         final KvtText indexed = new KvtText(text);
+        if (text.length() != text.codePointCount(0, text.length())) {
+            // The lexer counts code points, the text chars: a character past the basic plane is
+            // one of the first and two of the second
+            final int[] chars = new int[text.codePointCount(0, text.length()) + 1];
+            int at = 0;
+            for (int i = 0; i < chars.length - 1; ++i) {
+                chars[i] = at;
+                at += Character.charCount(text.codePointAt(at));
+            }
+            chars[chars.length - 1] = at;
+            indexed.charIndex = chars;
+        }
         indexed.indexValue("", unit.node());
         return Optional.of(indexed);
     }
@@ -155,8 +170,21 @@ public final class KvtText {
      * @param context The tree.
      * @return Its span.
      */
-    private static Span span(ParserRuleContext context) {
-        return new Span(context.getStart().getStartIndex(), context.getStop().getStopIndex() + 1);
+    private Span span(ParserRuleContext context) {
+        return new Span(
+                charAt(context.getStart().getStartIndex()),
+                charAt(context.getStop().getStopIndex() + 1));
+    }
+
+    /**
+     * The char index of a code point index from the lexer.
+     *
+     * @param codePoint The code point index.
+     * @return The char index.
+     */
+    private int charAt(int codePoint) {
+        final int[] chars = charIndex;
+        return chars == null ? codePoint : chars[codePoint];
     }
 
     /**
@@ -166,9 +194,7 @@ public final class KvtText {
      * @return The key.
      */
     private static String unquote(String key) {
-        return key.length() >= 2 && key.startsWith("\"") && key.endsWith("\"")
-                ? key.substring(1, key.length() - 1)
-                : key;
+        return TreeStringSerialization.trimQuotes(key);
     }
 
     /**

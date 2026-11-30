@@ -147,7 +147,7 @@ public class TreeStringSerialization {
             return;
         }
         if (context.StringLiteral() != null) {
-            root.addString(key, valueText.substring(1, valueText.length() - 1));
+            root.addString(key, TreeStringSerialization.trimQuotes(valueText));
             return;
         }
         throw new IllegalArgumentException();
@@ -291,11 +291,66 @@ public class TreeStringSerialization {
      * @param text The string, which may or may not be surrounded by double quotes.
      * @return The string without quotes on the outside.
      */
-    private static String trimQuotes(final @NonNull String text) {
+    static String trimQuotes(final @NonNull String text) {
         if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
-            return text.substring(1, text.length() - 1);
+            return TreeStringSerialization.unescape(text.substring(1, text.length() - 1));
         }
         return text;
+    }
+
+    /**
+     * Text as a quoted string literal, with the characters the lexer can't take bare escaped.
+     *
+     * @param text The text.
+     * @return The literal, quotes included.
+     */
+    static String quote(final @NonNull String text) {
+        final StringBuilder out = new StringBuilder(text.length() + 2).append('"');
+        for (int i = 0; i < text.length(); ++i) {
+            final char c = text.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\b' -> out.append("\\b");
+                case '\t' -> out.append("\\t");
+                case '\n' -> out.append("\\n");
+                case '\f' -> out.append("\\f");
+                case '\r' -> out.append("\\r");
+                default -> out.append(c);
+            }
+        }
+        return out.append('"').toString();
+    }
+
+    /**
+     * A string literal's text with its escapes read, the reverse of {@link #quote}.
+     *
+     * @param text The text between the quotes.
+     * @return The string.
+     */
+    static String unescape(final @NonNull String text) {
+        if (text.indexOf('\\') < 0) {
+            return text;
+        }
+        final StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ++i) {
+            final char c = text.charAt(i);
+            if (c != '\\' || i + 1 >= text.length()) {
+                out.append(c);
+                continue;
+            }
+            final char next = text.charAt(++i);
+            out.append(
+                    switch (next) {
+                        case 'b' -> '\b';
+                        case 't' -> '\t';
+                        case 'n' -> '\n';
+                        case 'f' -> '\f';
+                        case 'r' -> '\r';
+                        default -> next;
+                    });
+        }
+        return out.toString();
     }
 
     /** Private constructor so that this class is not instantiated. */

@@ -219,8 +219,10 @@ class TestNodes {
                         "{%s}",
                         String.join(
                                 ",",
-                                "\"annoying name 7!@#$%^ %^&_+'-={}|[]\\\\*()\\\"\":"
-                                        + "\"annoying value 7!@#$%^ %^&_+'-={}|[]\\\\*()\\\"\"",
+                                // Backslashes and quotes escaped
+                                "\"annoying name 7!@#$%^ %^&_+'-={}|[]\\\\\\\\*()\\\\\\\"\":"
+                                        + "\"annoying value 7!@#$%^ %^&_+'-={}|[]\\\\\\\\*()"
+                                        + "\\\\\\\"\"",
                                 "bool:true",
                                 "boolArray:[Z;true,false]",
                                 "byte:1B",

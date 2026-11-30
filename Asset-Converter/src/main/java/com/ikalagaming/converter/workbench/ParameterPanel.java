@@ -190,12 +190,7 @@ public class ParameterPanel {
             }
             IkGui.sameLine();
             if (IkGui.button("Forget shared changes")) {
-                frame.fire(
-                        () -> {
-                            sharedEdits.clear();
-                            texture.setSharedOverrides(Map.of());
-                            reevaluate.run();
-                        });
+                frame.fire(this::forgetShared);
             }
         }
         drawAdd(frame);
@@ -379,25 +374,63 @@ public class ParameterPanel {
                 });
     }
 
-    /** Write the shared files with unsaved values, then bake the graphs reading them. */
-    private void saveShared() {
+    /**
+     * The shared files with values not saved.
+     *
+     * @return Their paths, or empty while there are none or the graph has no folder.
+     */
+    public List<Path> unsavedSharedFiles() {
+        final Path base = folder.get();
+        if (base == null || sharedEdits.isEmpty()) {
+            return List.of();
+        }
+        final List<Path> files = new ArrayList<>();
+        for (String file : sharedEdits.keySet()) {
+            files.add(base.resolve(file).toAbsolutePath().normalize());
+        }
+        return files;
+    }
+
+    /**
+     * Write the shared files with unsaved values, then bake the graphs reading them. Those written
+     * are kept saved if a later one fails.
+     *
+     * @return Whether all of them were written.
+     */
+    public boolean saveShared() {
+        if (sharedEdits.isEmpty()) {
+            return true;
+        }
         final Path base = folder.get();
         if (base == null) {
-            return;
+            report.accept("Save the graph first, so its shared files can be found");
+            return false;
         }
-        for (Map.Entry<String, Map<String, GraphParameter>> edits : sharedEdits.entrySet()) {
+        final var iterator = sharedEdits.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<String, Map<String, GraphParameter>> edits = iterator.next();
             final Path file = base.resolve(edits.getKey());
             try {
                 final Map<String, GraphParameter> parameters =
                         new LinkedHashMap<>(SharedParameters.read(file).parameters());
                 parameters.putAll(edits.getValue());
                 SharedParameters.save(file, parameters.values());
+                iterator.remove();
                 sharedSaved.accept(file.toAbsolutePath().normalize());
             } catch (IOException | RuntimeException e) {
                 report.accept("Can't save " + edits.getKey() + ": " + e.getMessage());
-                return;
+                texture.setSharedOverrides(unsavedShared());
+                reevaluate.run();
+                return false;
             }
         }
+        texture.setSharedOverrides(Map.of());
+        reevaluate.run();
+        return true;
+    }
+
+    /** Drop the shared values not saved. */
+    public void forgetShared() {
         sharedEdits.clear();
         texture.setSharedOverrides(Map.of());
         reevaluate.run();

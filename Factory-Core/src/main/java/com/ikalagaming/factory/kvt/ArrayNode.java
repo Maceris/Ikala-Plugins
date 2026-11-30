@@ -43,7 +43,7 @@ class ArrayNode<T> implements KVT {
                             NODE_ARRAY,
                             SHORT_ARRAY ->
                     value.toString();
-            case STRING_ARRAY -> String.format("\"%s\"", value.toString());
+            case STRING_ARRAY -> TreeStringSerialization.quote(value.toString());
             default -> throw new UnsupportedOperationException();
         };
     }

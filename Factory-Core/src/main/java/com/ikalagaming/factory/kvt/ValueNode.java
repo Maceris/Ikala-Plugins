@@ -131,7 +131,7 @@ public class ValueNode<T> implements KVT {
             case FLOAT -> value.toString() + "F";
             case LONG -> value.toString() + "L";
             case SHORT -> value.toString() + "S";
-            case STRING -> String.format("\"%s\"", value.toString());
+            case STRING -> TreeStringSerialization.quote(value.toString());
         };
     }
 }

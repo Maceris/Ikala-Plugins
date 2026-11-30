@@ -1370,8 +1370,10 @@ public final class ConverterScripts {
     /**
      * Drive the workbench's undo stack and saving, logging "Script: Edits ..." with what it did:
      * "undo" and "redo" (the last edit in any editor), "saveAll", "back" (as the Back button: asks
-     * when files are unsaved), "discard" (drop every edit not saved), "stay", and "log label" (what
-     * undo and redo would do, the files not saved, and whether Back is asking).
+     * when files are unsaved), "discard" (drop every edit not saved), "stay", "open save", "open
+     * discard" and "open cancel" (answers to the question an open asks when it would drop edits),
+     * and "log label" (what undo and redo would do, the files not saved, whether Back is asking,
+     * and what an open is asking about).
      *
      * @param command The command and its words, separated by spaces.
      */
@@ -1387,16 +1389,25 @@ public final class ConverterScripts {
                         case "back" -> workbench.goBack();
                         case "discard" -> workbench.discardAll();
                         case "stay" -> workbench.stay();
+                        case "open" ->
+                                workbench.answerReplacing(
+                                        switch (words.length > 1 ? words[1] : "") {
+                                            case "save" -> Boolean.TRUE;
+                                            case "discard" -> Boolean.FALSE;
+                                            default -> null;
+                                        });
                         case "log" ->
                                 log.info(
-                                        "Script: Edits {}: undo {}, redo {}, unsaved {}, asking {}",
+                                        "Script: Edits {}: undo {}, redo {}, unsaved {}, asking {},"
+                                                + " opening over {}",
                                         rest(words, 1),
                                         workbench.getEditHistory().nextUndo(),
                                         workbench.getEditHistory().nextRedo(),
                                         workbench.unsaved().stream()
                                                 .map(file -> file.getFileName().toString())
                                                 .toList(),
-                                        workbench.isLeaving());
+                                        workbench.isLeaving(),
+                                        workbench.getReplacing());
                         default -> log.warn("Script: no edits command {}", words[0]);
                     }
                 });
