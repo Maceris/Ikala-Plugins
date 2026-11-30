@@ -16,13 +16,17 @@ import java.util.Map;
  * neighbors). Over a slot whose worn body part has a thinner form the move is scaled down by the
  * forms' offsets, so jeans over a robot leg stand out around that leg and stay snug at the waist. A
  * vertex takes the largest of its slots' scaled moves, not their sum, so it doesn't stand out twice
- * as far where two bulky slots meet.
+ * as far where two bulky slots meet. Normals turn with the surface (see {@link #bend}), so the
+ * pushed-out cloth is shaded by its new shape.
  *
  * @author Ches Burks
  */
 public final class PartForms {
     /** Floats per vertex in a part. */
     private static final int STRIDE = 14;
+
+    /** How little a vertex's face normal may change and its normal be left as it is. */
+    private static final float BEND_LEAST = 1e-4f;
 
     /**
      * How far over each slot clothing is pushed out, as shares of the bulkiest form's offset.
@@ -125,7 +129,124 @@ public final class PartForms {
             min.min(position);
             max.max(position);
         }
+        bend(part.vertices(), vertices, part.indices());
         return part.withVertices(vertices, min, max);
+    }
+
+    /**
+     * Turn moved vertices' normals with their surface: each normal changes by as much as the
+     * vertex's normal from its faces does between the two shapes, so detail in the normals stays,
+     * and its tangent and bitangent are made square to it again.
+     *
+     * @param before The vertices before the move.
+     * @param after The vertices after the move, whose normals and tangents are changed in place.
+     * @param indices The triangles.
+     */
+    static void bend(float[] before, float[] after, int[] indices) {
+        float[] from = faceNormals(before, indices);
+        float[] to = faceNormals(after, indices);
+        Vector3f normal = new Vector3f();
+        Vector3f tangent = new Vector3f();
+        Vector3f bitangent = new Vector3f();
+        Vector3f cross = new Vector3f();
+        int count = after.length / STRIDE;
+        for (int v = 0; v < count; ++v) {
+            float dx = to[v * 3] - from[v * 3];
+            float dy = to[v * 3 + 1] - from[v * 3 + 1];
+            float dz = to[v * 3 + 2] - from[v * 3 + 2];
+            if (dx * dx + dy * dy + dz * dz < BEND_LEAST * BEND_LEAST) {
+                continue;
+            }
+            int base = v * STRIDE;
+            normal.set(after[base + 3], after[base + 4], after[base + 5]);
+            tangent.set(after[base + 6], after[base + 7], after[base + 8]);
+            bitangent.set(after[base + 9], after[base + 10], after[base + 11]);
+            // Which way the bitangent runs from normal x tangent: a mirrored UV keeps its flip
+            float handed = Math.signum(normal.cross(tangent, cross).dot(bitangent));
+            normal.add(dx, dy, dz);
+            if (normal.lengthSquared() < 1e-12f) {
+                continue;
+            }
+            normal.normalize();
+            tangent.fma(-normal.dot(tangent), normal);
+            if (tangent.lengthSquared() < 1e-12f) {
+                continue;
+            }
+            tangent.normalize();
+            normal.cross(tangent, bitangent).mul(handed == 0 ? 1 : handed);
+            put(normal, after, base + 3);
+            put(tangent, after, base + 6);
+            put(bitangent, after, base + 9);
+        }
+    }
+
+    /**
+     * Each vertex's normal from its faces, weighted by their areas.
+     *
+     * @param vertices The vertices.
+     * @param indices The triangles.
+     * @return Three floats per vertex, each normal of length 1, or 0 for a vertex on no face.
+     */
+    private static float[] faceNormals(float[] vertices, int[] indices) {
+        float[] normals = new float[vertices.length / STRIDE * 3];
+        Vector3f a = new Vector3f();
+        Vector3f ab = new Vector3f();
+        Vector3f ac = new Vector3f();
+        for (int i = 0; i + 2 < indices.length; i += 3) {
+            int ia = indices[i];
+            int ib = indices[i + 1];
+            int ic = indices[i + 2];
+            a.set(vertices[ia * STRIDE], vertices[ia * STRIDE + 1], vertices[ia * STRIDE + 2]);
+            ab.set(vertices[ib * STRIDE], vertices[ib * STRIDE + 1], vertices[ib * STRIDE + 2])
+                    .sub(a);
+            ac.set(vertices[ic * STRIDE], vertices[ic * STRIDE + 1], vertices[ic * STRIDE + 2])
+                    .sub(a);
+            // The cross product's length is twice the face's area, which weights it
+            ab.cross(ac);
+            add(ab, normals, ia);
+            add(ab, normals, ib);
+            add(ab, normals, ic);
+        }
+        for (int v = 0; v < normals.length; v += 3) {
+            float length =
+                    (float)
+                            Math.sqrt(
+                                    normals[v] * normals[v]
+                                            + normals[v + 1] * normals[v + 1]
+                                            + normals[v + 2] * normals[v + 2]);
+            if (length > 0) {
+                normals[v] /= length;
+                normals[v + 1] /= length;
+                normals[v + 2] /= length;
+            }
+        }
+        return normals;
+    }
+
+    /**
+     * Add a vector to one vertex's normal.
+     *
+     * @param v The vector.
+     * @param normals Three floats per vertex.
+     * @param vertex The vertex.
+     */
+    private static void add(Vector3f v, float[] normals, int vertex) {
+        normals[vertex * 3] += v.x;
+        normals[vertex * 3 + 1] += v.y;
+        normals[vertex * 3 + 2] += v.z;
+    }
+
+    /**
+     * Put a vector's three floats into an array.
+     *
+     * @param v The vector.
+     * @param out The array.
+     * @param at Where the first goes.
+     */
+    private static void put(Vector3f v, float[] out, int at) {
+        out[at] = v.x;
+        out[at + 1] = v.y;
+        out[at + 2] = v.z;
     }
 
     /** Static methods only. */

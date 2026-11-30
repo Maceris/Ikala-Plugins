@@ -453,7 +453,8 @@ def main():
         keep_behind(high, scaled, LOOKS[rule.get("view", "front")], rule["behind"])
     if rule.get("clear"):
         keep_clear(high, mannequin, rule["clear"])
-    low = fit_accessory.low_poly(high, args.name, rule["triangles"])
+    low = fit_accessory.low_poly(high, args.name, rule["triangles"],
+                                 fit_accessory.body_tree(mannequin))
     base, covered = fit_accessory.bake(high, low, args.name, rule.get("texture", TEXTURE),
                                        mannequin)
     out = pathlib.Path(args.out)

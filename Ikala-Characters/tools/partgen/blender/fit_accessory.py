@@ -141,6 +141,10 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 # Voxels across the part's largest side when remeshing it closed before decimating
 REMESH_VOXELS = 160
 DECIMATE_PASSES = 10
+# A rigid part's faces this far inside the body, in meters, are cut off before it is decimated:
+# hidden there, they would spend its triangles and texels (up to a third of a hat's surface sat
+# inside the head). Deep enough that resting it out on hair or clothing doesn't show the hole
+CUT_DEPTH = 0.03
 
 
 def vertices(obj):
@@ -766,10 +770,32 @@ def apply_modifier(obj, kind, **settings):
     bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
-def low_poly(high, name, triangles):
+def cut_inside(obj, tree, depth):
+    """Delete an object's faces whose corners are all more than depth inside the body (a BVH tree
+    of its skin), and the vertices left on no face. Gives how many faces went."""
+    points = vertices(obj)
+    inside = np.zeros(len(points), dtype=bool)
+    for i, point in enumerate(points):
+        location, normal, _, distance = tree.find_nearest(Vector(point.tolist()))
+        if location is not None and distance > depth:
+            inside[i] = (Vector(point.tolist()) - location).dot(normal) < 0
+    if not inside.any():
+        return 0
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    doomed = [f for f in mesh.faces if all(inside[v.index] for v in f.verts)]
+    bmesh.ops.delete(mesh, geom=doomed, context="FACES_ONLY")
+    bmesh.ops.delete(mesh, geom=[v for v in mesh.verts if not v.link_faces], context="VERTS")
+    mesh.to_mesh(obj.data)
+    mesh.free()
+    return len(doomed)
+
+
+def low_poly(high, name, triangles, body=None):
     """A closed, decimated, triangulated, unwrapped copy. Generated meshes have open edges and
     overlapping layers that stall decimation and fold it into spikes, so the copy is remeshed
-    into one closed surface first."""
+    into one closed surface first. Given the body (a BVH tree of its skin), what lies deep inside
+    it is cut off before decimating (see CUT_DEPTH)."""
     low = high.copy()
     low.data = high.data.copy()
     low.name = name
@@ -780,6 +806,10 @@ def low_poly(high, name, triangles):
     # then collapses, so they are thickened to a couple of voxels first
     apply_modifier(low, "SOLIDIFY", thickness=voxel * 2, offset=0.0)
     apply_modifier(low, "REMESH", mode="VOXEL", voxel_size=voxel, adaptivity=0.0)
+    if body is not None:
+        faces = len(low.data.polygons)
+        cut = cut_inside(low, body, CUT_DEPTH)
+        print("[fit] cut %d of %d faces inside the body" % (cut, faces))
     # Collapsing stops short of a low target, so it goes again until close
     for _ in range(DECIMATE_PASSES):
         faces = len(low.data.polygons)
@@ -853,7 +883,10 @@ def skin_low(high, mannequin, slots, rule, name):
     start = float(np.percentile(along, SHELL_END_PERCENTILE))
     mesh = bmesh.new()
     mesh.from_mesh(low.data)
-    for at, facing in ((end, axis), (start, -axis)):
+    # A glove or a boot runs to the fingertips or toes: cutting there, across the limb, would clip
+    # the tips that lie past the cut, like a toe below an ankle's long axis
+    cuts = [(end, axis)] if shell_rule.get("toTip") else [(end, axis), (start, -axis)]
+    for at, facing in cuts:
         bmesh.ops.bisect_plane(mesh, geom=mesh.verts[:] + mesh.edges[:] + mesh.faces[:],
                                plane_co=Vector((middle + axis * at).tolist()),
                                plane_no=Vector(facing.tolist()), clear_outer=True)
@@ -1385,7 +1418,10 @@ def main():
         # Weighted from all the skin it was made of
         slots = shell_slots(slots, rule["shell"], mannequin)
     else:
-        low = low_poly(high, args.name, rule["triangles"])
+        # Armor that covers the skin is pushed out over it instead; cutting would leave holes
+        covers = rule["fit"] == "enclose"
+        low = low_poly(high, args.name, rule["triangles"],
+                       None if covers else body_tree(mannequin))
         if slots:
             push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     # A skin shell lies under the piece, which stands off it by up to its reach: its rays start
@@ -1402,6 +1438,10 @@ def main():
         mirrored = [s[:-2] + (".R" if s.endswith(".L") else ".L") for s in slots
                     if s.endswith((".L", ".R"))]
         slots = slots + [s for s in mirrored if s not in slots]
+        if rule.get("shell"):
+            # The mirrored side was pushed out of the other side's skin, which is the mirror of
+            # this one only to a millimeter or so: fingertips and toes can end up under the skin
+            push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     if rule["fit"] == "limb":
         rig_skin(low, armature, mannequin, slots)
     else:

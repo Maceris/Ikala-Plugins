@@ -7,8 +7,7 @@ Run by partgen.py in Blender:
 Each of the part's vertices counts for the slot whose mannequin mesh is nearest it, and how far it
 stands out is its signed distance from that mesh (inside is below 0). A slot's standoff is the
 STANDOFF_SHARE percentile of its vertices', as a share of the slot's radius on the mannequin, at
-least 0: clothing over the part is pushed out by it, so a few lumps a sleeve would drape over don't
-make the whole sleeve as big as the lumps.
+least 0: clothing over the part is pushed out by it.
 """
 
 import argparse
@@ -23,8 +22,10 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fit_body import slot_radii  # noqa: E402
 
-# The share of a slot's vertices its standoff covers
-STANDOFF_SHARE = 0.95
+# The share of a slot's vertices its standoff covers: nearly all, so the part's lumps don't poke
+# through the clothing pushed out by it. Parts over clothed slots are reined in to the bulkiest form
+# first, so a lump can't make a sleeve bigger than that
+STANDOFF_SHARE = 0.99
 
 
 def slot_trees(mannequin, slots):
