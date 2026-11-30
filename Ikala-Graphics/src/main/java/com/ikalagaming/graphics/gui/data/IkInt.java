@@ -46,6 +46,17 @@ public class IkInt implements Comparable<IkInt> {
         return Integer.hashCode(this.data[0]);
     }
 
+    /**
+     * Set the value and hand this back, to reuse one as scratch: {@code FLAG.with(false)}.
+     *
+     * @param value The value.
+     * @return This.
+     */
+    public IkInt with(int value) {
+        set(value);
+        return this;
+    }
+
     public IkInt copy() {
         return new IkInt(this);
     }

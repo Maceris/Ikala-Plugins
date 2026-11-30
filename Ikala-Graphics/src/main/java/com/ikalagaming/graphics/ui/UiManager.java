@@ -129,6 +129,57 @@ public class UiManager {
     /** Lays out the surfaces. */
     private final LayoutEngine engine = new LayoutEngine();
 
+    /**
+     * Draws one surface, given what to draw with before each run, so drawing every surface each
+     * frame makes no lambda. Render thread.
+     */
+    private static final class SurfaceDraw implements Runnable {
+        /** The surface. */
+        private Surface surface;
+
+        /** The usable area of the screen. */
+        private RectFloat area;
+
+        /** Details about the frame. */
+        private UiFrame frame;
+
+        /** The layout engine. */
+        private LayoutEngine engine;
+
+        /**
+         * Set what to draw, to run next.
+         *
+         * @param surface The surface.
+         * @param area The usable area of the screen.
+         * @param frame Details about the frame.
+         * @param engine The layout engine.
+         * @return This, to run.
+         */
+        SurfaceDraw of(Surface surface, RectFloat area, UiFrame frame, LayoutEngine engine) {
+            this.surface = surface;
+            this.area = area;
+            this.frame = frame;
+            this.engine = engine;
+            return this;
+        }
+
+        @Override
+        public void run() {
+            try {
+                surface.draw(area, frame, engine);
+            } finally {
+                // Held only while drawing, so an unloaded plugin's surface isn't kept
+                surface = null;
+                area = null;
+                frame = null;
+                engine = null;
+            }
+        }
+    }
+
+    /** Draws the surfaces, one at a time. */
+    private final SurfaceDraw surfaceDraw = new SurfaceDraw();
+
     /** Drives the UI for tests and scripted checks. */
     private final UiAutomation automation = new UiAutomation(this);
 
@@ -645,7 +696,7 @@ public class UiManager {
                             entry.owner().getOwner(),
                             "Surface",
                             surface.getId(),
-                            () -> surface.draw(area, frame, engine))) {
+                            surfaceDraw.of(surface, area, frame, engine))) {
                 // A plugin's drawing threw: hidden until it shows the surface again, so the error
                 // isn't logged every frame
                 surface.setVisible(false);

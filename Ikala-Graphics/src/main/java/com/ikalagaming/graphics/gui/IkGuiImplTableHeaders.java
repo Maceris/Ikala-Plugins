@@ -35,7 +35,7 @@ class IkGuiImplTableHeaders {
     static float tableGetHeaderRowHeight() {
         final Table table = context.currentTable;
         float rowHeight = IkGuiInternal.getFontSize();
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         for (int columnIndex = 0; columnIndex < table.columnsCount; ++columnIndex) {
             if (table.enabledMaskByIndex.get(columnIndex)
                     && (table.columns[columnIndex].flags & TableColumnFlags.NO_HEADER_LABEL) == 0) {
@@ -55,7 +55,7 @@ class IkGuiImplTableHeaders {
     static float tableGetHeaderAngledMaxLabelWidth() {
         final Table table = context.currentTable;
         float width = 0.0f;
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         for (int columnIndex = 0; columnIndex < table.columnsCount; ++columnIndex) {
             if (table.enabledMaskByIndex.get(columnIndex)
                     && (table.columns[columnIndex].flags & TableColumnFlags.ANGLED_HEADER) != 0) {
@@ -158,7 +158,7 @@ class IkGuiImplTableHeaders {
             label = "";
         }
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
         final float labelPosX = window.cursorPosition.x;
         final float labelPosY = window.cursorPosition.y;
@@ -166,7 +166,7 @@ class IkGuiImplTableHeaders {
         // If we already got a row height, use that
         final RectFloat cellRect =
                 IkGuiImplTables.tableGetCellBackgroundRect(
-                        table, columnIndex, new RectFloat(0, 0, 0, 0));
+                        table, columnIndex, context.scratch.rect(0, 0, 0, 0));
         final float labelHeight =
                 Math.max(labelSize.y, table.rowMinHeight - table.rowCellPaddingY * 2.0f);
 
@@ -185,7 +185,7 @@ class IkGuiImplTableHeaders {
             }
             if (column.sortOrder > 0) {
                 sortOrderSuffix = Integer.toString(column.sortOrder + 1);
-                final Vector2f suffixSize = new Vector2f();
+                final Vector2f suffixSize = context.scratch.vector();
                 IkGuiImplUtils.calcTextSize(suffixSize, sortOrderSuffix, false, -1.0f);
                 widthSortText = style.itemInnerSpacing.x + suffixSize.x;
             }
@@ -202,7 +202,7 @@ class IkGuiImplTableHeaders {
         // Keep the header highlighted when the context menu is open
         final int id = window.getID(label);
         final RectFloat bb =
-                new RectFloat(
+                context.scratch.rect(
                         cellRect.getLeft(),
                         cellRect.getTop(),
                         cellRect.getRight(),
@@ -451,7 +451,7 @@ class IkGuiImplTableHeaders {
         IkGuiImplTables.tableNextRow(TableRowFlags.HEADERS, rowHeight);
         IkGuiImplTables.tableNextColumn();
         final RectFloat rowRect =
-                new RectFloat(
+                context.scratch.rect(
                         table.workRect.getLeft(),
                         table.backgroundClipRect.getTop(),
                         table.workRect.getRight(),
@@ -502,7 +502,7 @@ class IkGuiImplTableHeaders {
         float maxX = -Float.MAX_VALUE;
         final float[] shapeX = new float[4];
         final float[] shapeY = new float[4];
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         for (int pass = 0; pass < 2; ++pass) {
             for (int order = 0; order < data.length; ++order) {
                 final TableHeaderData request = data[order];
@@ -720,7 +720,7 @@ class IkGuiImplTableHeaders {
             @NonNull String label, boolean selected, boolean enabled) {
         final Window window = context.windowCurrent;
 
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, label, true, -1.0f);
         final MenuColumns offsets = window.menuColumns;
         final float fontSize = IkGuiInternal.getFontSize();

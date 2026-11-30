@@ -382,7 +382,8 @@ class IkGuiColorTest {
                                         IkGuiImplMiscWidgets.plotEx(
                                                 IkGuiImplMiscWidgets.PlotType.LINES,
                                                 "Lines",
-                                                i -> values[i],
+                                                values,
+                                                null,
                                                 values.length,
                                                 0,
                                                 null,

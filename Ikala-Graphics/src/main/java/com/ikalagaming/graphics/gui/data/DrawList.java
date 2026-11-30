@@ -409,6 +409,41 @@ public class DrawList {
      * @param coordinates Pairs of x, y coordinates.
      * @return If we actually added the quad, false if it was entirely clipped.
      */
+    private boolean addBoundingQuad(float padding, float x1, float y1, float x2, float y2) {
+        // Fixed counts of points, so drawing a shape doesn't make an array for them
+        return addScreenQuad(
+                Math.min(x1, x2) - padding,
+                Math.min(y1, y2) - padding,
+                Math.max(x1, x2) + padding,
+                Math.max(y1, y2) + padding);
+    }
+
+    private boolean addBoundingQuad(
+            float padding, float x1, float y1, float x2, float y2, float x3, float y3) {
+        return addScreenQuad(
+                Math.min(x1, Math.min(x2, x3)) - padding,
+                Math.min(y1, Math.min(y2, y3)) - padding,
+                Math.max(x1, Math.max(x2, x3)) + padding,
+                Math.max(y1, Math.max(y2, y3)) + padding);
+    }
+
+    private boolean addBoundingQuad(
+            float padding,
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            float x3,
+            float y3,
+            float x4,
+            float y4) {
+        return addScreenQuad(
+                Math.min(Math.min(x1, x2), Math.min(x3, x4)) - padding,
+                Math.min(Math.min(y1, y2), Math.min(y3, y4)) - padding,
+                Math.max(Math.max(x1, x2), Math.max(x3, x4)) + padding,
+                Math.max(Math.max(y1, y2), Math.max(y3, y4)) + padding);
+    }
+
     private boolean addBoundingQuad(float padding, float... coordinates) {
         float minX = Float.MAX_VALUE;
         float minY = Float.MAX_VALUE;

@@ -137,14 +137,14 @@ class IkGuiImplDebugTools {
         }
 
         final int id = window.getID(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, label, true, -1.0f);
         final float posX = window.cursorPosition.x;
         final float posY = window.cursorPosition.y + window.baseOffsetCurrentLine;
         final float width = labelSize.x + context.style.variable.framePadding.x * 2.0f;
         final float height = labelSize.y;
 
-        final RectFloat bb = new RectFloat(posX, posY, posX + width, posY + height);
+        final RectFloat bb = context.scratch.rect(posX, posY, posX + width, posY + height);
         IkGuiInternal.itemSize(width, height, 0.0f);
         if (!IkGuiInternal.itemAdd(bb, id)) {
             return false;
@@ -507,7 +507,7 @@ class IkGuiImplDebugTools {
         final Window window = context.windowCurrent;
         final float x = window.cursorPreviousLinePosition.x + context.style.variable.itemSpacing.x;
         final float y = window.cursorPreviousLinePosition.y;
-        if (window.rectWork.contains(new RectFloat(x, y, x + width, y + height))) {
+        if (window.rectWork.contains(context.scratch.rect(x, y, x + width, y + height))) {
             IkGuiImplLayout.sameLine(0.0f, -1.0f);
         }
     }
@@ -519,7 +519,7 @@ class IkGuiImplDebugTools {
      * @param flags The flag for the event type.
      */
     private static void showDebugLogFlag(@NonNull String name, int flags) {
-        final Vector2f textSize = new Vector2f();
+        final Vector2f textSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(textSize, name, true, -1.0f);
         final float frameHeight = IkGuiImplLayout.getFrameHeight();
         sameLineOrWrap(
@@ -651,9 +651,9 @@ class IkGuiImplDebugTools {
                         | HoveredFlags.ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)) {
             return;
         }
-        final RectFloat textRect = new RectFloat(context.lastItemData.rect);
-        final Vector2f before = new Vector2f();
-        final Vector2f idSize = new Vector2f();
+        final RectFloat textRect = context.scratch.rect(context.lastItemData.rect);
+        final Vector2f before = context.scratch.vector();
+        final Vector2f idSize = context.scratch.vector();
         final Matcher matcher = ID_PATTERN.matcher(line);
         while (matcher.find()) {
             final int id = Integer.parseUnsignedInt(matcher.group(1), 16);
@@ -778,7 +778,7 @@ class IkGuiImplDebugTools {
         context.debugLocateID = 0;
         final DrawList drawList =
                 IkGuiImplUtils.getForegroundDrawList(context.windowCurrent.viewport);
-        final RectFloat rect = new RectFloat(context.lastItemData.rect);
+        final RectFloat rect = context.scratch.rect(context.lastItemData.rect);
         rect.expand(3.0f, 3.0f);
         final float p1X = context.io.mousePosition.x;
         final float p1Y = context.io.mousePosition.y;
@@ -1127,7 +1127,7 @@ class IkGuiImplDebugTools {
         // Display the decorated stack
         if (!query.results.isEmpty()
                 && IkGuiImplTables.beginTable("##table", 3, TableFlags.BORDERS, 0, 0, 0)) {
-            final Vector2f idSize = new Vector2f();
+            final Vector2f idSize = context.scratch.vector();
             IkGuiImplUtils.calcTextSize(idSize, "0xDDDDDDDD", false, -1.0f);
             IkGuiImplTables.tableSetupColumn("Seed", TableColumnFlags.WIDTH_FIXED, idSize.x, 0);
             IkGuiImplTables.tableSetupColumn("PushID", TableColumnFlags.WIDTH_STRETCH, 0.0f, 0);

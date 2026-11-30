@@ -255,7 +255,7 @@ class IkGuiImplMetrics {
                         window.rectInner.getTop() - window.scrollPosition.y + window.padding.y;
                 final Vector2f size =
                         rectType == WRT_CONTENT ? window.contentSize : window.contentSizeIdeal;
-                yield new RectFloat(minX, minY, minX + size.x, minY + size.y);
+                yield context.scratch.rect(minX, minY, minX + size.x, minY + size.y);
             }
             case WRT_CONTENT_REGION_RECT -> new RectFloat(window.rectContent);
             default -> window.getRect();
@@ -403,7 +403,7 @@ class IkGuiImplMetrics {
                 bb.getRight(),
                 bb.getBottom(),
                 IkGuiImplUtils.getColor(ColorType.BORDER, alphaMultiplier * 0.40f));
-        final RectFloat titleBar = new RectFloat();
+        final RectFloat titleBar = context.scratch.rect();
         for (Window thumbWindow : context.windowDisplayOrder) {
             if (!thumbWindow.wasActive
                     || (thumbWindow.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
@@ -414,14 +414,14 @@ class IkGuiImplMetrics {
             final RectFloat thumbRect = thumbWindow.getRect();
             thumbWindow.getTitleBarRect(titleBar);
             final RectFloat thumb =
-                    new RectFloat(
+                    context.scratch.rect(
                             IkGuiInternal.truncate(offsetX + thumbRect.getLeft() * scaleX),
                             IkGuiInternal.truncate(offsetY + thumbRect.getTop() * scaleY),
                             IkGuiInternal.truncate(offsetX + thumbRect.getRight() * scaleX),
                             IkGuiInternal.truncate(offsetY + thumbRect.getBottom() * scaleY));
             // Exaggerate the title bar height
             final RectFloat title =
-                    new RectFloat(
+                    context.scratch.rect(
                             IkGuiInternal.truncate(offsetX + titleBar.getLeft() * scaleX),
                             IkGuiInternal.truncate(offsetY + titleBar.getTop() * scaleY),
                             IkGuiInternal.truncate(offsetX + titleBar.getRight() * scaleX),
@@ -487,8 +487,9 @@ class IkGuiImplMetrics {
         // Draw the monitors and calculate their boundaries
         final float scale = 1.0f / 8.0f;
         final RectFloat bbFull =
-                new RectFloat(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
-        final RectFloat monitorRect = new RectFloat();
+                context.scratch.rect(
+                        Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
+        final RectFloat monitorRect = context.scratch.rect();
         final List<PlatformMonitor> monitors = context.platformIO.monitors;
         for (PlatformMonitor monitor : monitors) {
             bbFull.add(monitor.getMainRect(monitorRect));
@@ -523,7 +524,7 @@ class IkGuiImplMetrics {
         // Draw the viewports
         for (Viewport viewport : context.viewports) {
             final RectFloat viewportBB =
-                    new RectFloat(
+                    context.scratch.rect(
                             offsetX + viewport.position.x * scale,
                             offsetY + viewport.position.y * scale,
                             offsetX + (viewport.position.x + viewport.size.x) * scale,
@@ -835,7 +836,7 @@ class IkGuiImplMetrics {
                                 "Table 0x%08X (%d columns, in '%s')",
                                 table.id, table.columnsCount, table.outerWindow.name));
                 if (IkGui.isItemHovered()) {
-                    final RectFloat rect = new RectFloat(table.outerRect);
+                    final RectFloat rect = context.scratch.rect(table.outerRect);
                     rect.expand(1.0f, 1.0f);
                     highlight(table.outerWindow, rect);
                 }
@@ -2057,7 +2058,7 @@ class IkGuiImplMetrics {
         if (isActive && IkGui.isItemHovered()) {
             final Window window = node.hostWindow != null ? node.hostWindow : node.visibleWindow;
             if (window != null) {
-                highlight(window, new RectFloat(node.position, node.size));
+                highlight(window, context.scratch.rect(node.position, node.size));
             }
         }
         if (!open) {
@@ -2225,14 +2226,15 @@ class IkGuiImplMetrics {
         // Each command has a quad covering it in the vertex buffer
         final Vector2f[] quad = new Vector2f[6];
         final RectFloat bounds =
-                new RectFloat(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
+                context.scratch.rect(
+                        Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
         final int vertexStart = commandIndex * 6;
         final boolean hasQuad = vertexStart + 6 <= drawList.getVertexCount();
         if (hasQuad) {
             for (int v = 0; v < 6; ++v) {
                 final int vertexOffset = (vertexStart + v) * DrawData.SIZE_OF_VERTEX;
                 quad[v] =
-                        new Vector2f(
+                        context.scratch.vector(
                                 drawList.vertexBuffer.getFloat(vertexOffset),
                                 drawList.vertexBuffer.getFloat(vertexOffset + Float.BYTES));
                 bounds.add(quad[v].x, quad[v].y);
@@ -2886,7 +2888,7 @@ class IkGuiImplMetrics {
         if (IkGui.isItemVisible() && table.hoveredColumnBody != -1) {
             final Vector2f min = IkGui.getItemRectMin();
             final Vector2f max = IkGui.getItemRectMax();
-            highlight(table.outerWindow, new RectFloat(min.x, min.y, max.x, max.y));
+            highlight(table.outerWindow, context.scratch.rect(min.x, min.y, max.x, max.y));
         }
         if (!open) {
             return;
@@ -3011,7 +3013,7 @@ class IkGuiImplMetrics {
             if (IkGui.isItemHovered()) {
                 highlight(
                         table.outerWindow,
-                        new RectFloat(
+                        context.scratch.rect(
                                 column.minX,
                                 table.outerRect.getTop(),
                                 column.maxX,

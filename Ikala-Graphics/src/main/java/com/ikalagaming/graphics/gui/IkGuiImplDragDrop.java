@@ -403,7 +403,9 @@ class IkGuiImplDragDrop {
         }
 
         final RectFloat rect =
-                bb != null ? new RectFloat(bb) : viewport.getWorkRect(new RectFloat(0, 0, 0, 0));
+                bb != null
+                        ? context.scratch.rect(bb)
+                        : viewport.getWorkRect(context.scratch.rect(0, 0, 0, 0));
         final int id = viewport.id;
         if (context.mouseViewport != viewport
                 || !IkGuiInternal.isMouseHoveringRect(
@@ -574,7 +576,7 @@ class IkGuiImplDragDrop {
      */
     static void renderDragDropTargetRectForItem(@NonNull RectFloat bb) {
         final Window window = context.windowCurrent;
-        final RectFloat display = new RectFloat(bb);
+        final RectFloat display = context.scratch.rect(bb);
         display.clipWith(context.dragDropTargetClipRect);
         final float padding = context.style.variable.dragDropTargetPadding;
         display.expand(padding, padding);
@@ -602,7 +604,7 @@ class IkGuiImplDragDrop {
                     log, "Could not find drag and drop target viewport {}", viewportID);
             return;
         }
-        final RectFloat padded = new RectFloat(bb);
+        final RectFloat padded = context.scratch.rect(bb);
         final float padding = context.style.variable.dragDropTargetPadding;
         padded.expand(-padding, -padding);
         renderDragDropTargetRectEx(

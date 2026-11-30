@@ -929,7 +929,7 @@ class IkGuiImplWindows {
                     ((windowFlags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
                                     && (windowFlags & WindowFlags.INTERNAL_POPUP) == 0
                                     && !windowIsChildTooltip)
-                            ? new RectFloat(
+                            ? context.scratch.rect(
                                     parentWindow.rectCurrentClip.getLeft(),
                                     parentWindow.rectCurrentClip.getTop(),
                                     parentWindow.rectCurrentClip.getRight(),
@@ -1205,7 +1205,7 @@ class IkGuiImplWindows {
             if ((windowFlags & WindowFlags.NO_TITLE_BAR) == 0 && !window.dockIsActive) {
                 renderWindowTitleBarContents(
                         window,
-                        new RectFloat(
+                        context.scratch.rect(
                                 titleBarRect.getLeft() + window.borderSize,
                                 titleBarRect.getTop(),
                                 titleBarRect.getRight() - window.borderSize,
@@ -1485,9 +1485,9 @@ class IkGuiImplWindows {
 
         // Forward size. begin() has special processing to switch the condition to first use ever
         // for a given axis when ChildFlags.RESIZE_* is set.
-        final Vector2f available = new Vector2f();
+        final Vector2f available = context.scratch.vector();
         IkGuiImplUtils.getContentRegionAvailable(available);
-        final Vector2f size = new Vector2f(width, height);
+        final Vector2f size = context.scratch.vector(width, height);
         IkGuiInternal.calcItemSize(
                 size,
                 (childFlags & ChildFlags.AUTO_RESIZE_X) != 0 ? 0.0f : available.x,
@@ -1710,12 +1710,12 @@ class IkGuiImplWindows {
 
         final int backupWithinEndChildID = context.withinEndChildID;
         context.withinEndChildID = childWindow.id;
-        final Vector2f childSize = new Vector2f(childWindow.size);
+        final Vector2f childSize = context.scratch.vector(childWindow.size);
         end();
         if (childWindow.beginCount == 1) {
             final Window parentWindow = context.windowCurrent;
             final RectFloat bb =
-                    new RectFloat(
+                    context.scratch.rect(
                             parentWindow.cursorPosition.x,
                             parentWindow.cursorPosition.y,
                             parentWindow.cursorPosition.x + childSize.x,
@@ -1734,7 +1734,7 @@ class IkGuiImplWindows {
                 if (childWindow.navLayersActiveMask == 0
                         && childWindow == context.navFocusedWindow) {
                     IkGuiImplNav.renderNavCursor(
-                            new RectFloat(
+                            context.scratch.rect(
                                     bb.getLeft() - 2,
                                     bb.getTop() - 2,
                                     bb.getRight() + 2,
@@ -2123,7 +2123,7 @@ class IkGuiImplWindows {
         }
 
         // Minimum size
-        final Vector2f sizeMin = calcWindowMinSize(window, new Vector2f());
+        final Vector2f sizeMin = calcWindowMinSize(window, context.scratch.vector());
         return output.set(Math.max(newX, sizeMin.x), Math.max(newY, sizeMin.y));
     }
 
@@ -2181,9 +2181,9 @@ class IkGuiImplWindows {
             return output.set(Math.min(desiredX, maxX), Math.min(desiredY, maxY));
         }
 
-        final Vector2f sizeMin = calcWindowMinSize(window, new Vector2f());
+        final Vector2f sizeMin = calcWindowMinSize(window, context.scratch.vector());
         final Vector2f sizeAutoFit =
-                new Vector2f(
+                context.scratch.vector(
                         MathUtil.clamp(
                                 desiredX,
                                 Math.min(sizeMin.x, maxX),
@@ -2197,7 +2197,7 @@ class IkGuiImplWindows {
         // screen is too small), we grow the size on the other axis to compensate for the expected
         // scrollbar
         final Vector2f sizeAutoFitAfterConstraint =
-                calcWindowSizeAfterConstraint(window, sizeAutoFit, new Vector2f());
+                calcWindowSizeAfterConstraint(window, sizeAutoFit, context.scratch.vector());
         final float sizeContentsForScrollbarX =
                 (axisMask & 1) != 0 ? sizeContents.x : window.contentSize.x;
         final float sizeContentsForScrollbarY =
@@ -2397,7 +2397,7 @@ class IkGuiImplWindows {
      */
     private static RectFloat getResizeBorderRect(
             @NonNull Window window, int borderIndex, float perpendicularPadding, float thickness) {
-        RectFloat rect = new RectFloat();
+        RectFloat rect = context.scratch.rect();
         rect.set(window.updateRectOuter());
         if (thickness == 0.0f) {
             rect.setRight(rect.getRight() - 1);
@@ -2405,25 +2405,25 @@ class IkGuiImplWindows {
         }
         return switch (borderIndex) {
             case 0 ->
-                    new RectFloat(
+                    context.scratch.rect(
                             rect.getLeft() - thickness,
                             rect.getTop() + perpendicularPadding,
                             rect.getLeft() + thickness,
                             rect.getBottom() - perpendicularPadding);
             case 1 ->
-                    new RectFloat(
+                    context.scratch.rect(
                             rect.getRight() - thickness,
                             rect.getTop() + perpendicularPadding,
                             rect.getRight() + thickness,
                             rect.getBottom() - perpendicularPadding);
             case 2 ->
-                    new RectFloat(
+                    context.scratch.rect(
                             rect.getLeft() + perpendicularPadding,
                             rect.getTop() - thickness,
                             rect.getRight() - perpendicularPadding,
                             rect.getTop() + thickness);
             default ->
-                    new RectFloat(
+                    context.scratch.rect(
                             rect.getLeft() + perpendicularPadding,
                             rect.getBottom() - thickness,
                             rect.getRight() - perpendicularPadding,
@@ -2454,7 +2454,7 @@ class IkGuiImplWindows {
             // Clamp resizing of children within the parent
             final Window parentWindow = window.parentWindow;
             final int parentFlags = parentWindow.flags;
-            final RectFloat limitRect = new RectFloat();
+            final RectFloat limitRect = context.scratch.rect();
             limitRect.set(parentWindow.rectInner);
             limitRect.expand(
                     -Math.max(parentWindow.padding.x, parentWindow.borderSize),
@@ -2484,9 +2484,9 @@ class IkGuiImplWindows {
         // Expected window lower-right
         final float posMaxX = lerp(window.position.x + window.size.x, cornerTargetX, cornerNormX);
         final float posMaxY = lerp(window.position.y + window.size.y, cornerTargetY, cornerNormY);
-        final Vector2f sizeExpected = new Vector2f(posMaxX - posMinX, posMaxY - posMinY);
+        final Vector2f sizeExpected = context.scratch.vector(posMaxX - posMinX, posMaxY - posMinY);
         final Vector2f sizeConstrained =
-                calcWindowSizeAfterConstraint(window, sizeExpected, new Vector2f());
+                calcWindowSizeAfterConstraint(window, sizeExpected, context.scratch.vector());
         outPosition.set(posMinX, posMinY);
         if (cornerNormX == 0.0f) {
             outPosition.x -= sizeConstrained.x - sizeExpected.x;
@@ -2547,7 +2547,7 @@ class IkGuiImplWindows {
                 resizeGripCount > 0 ? IkGuiInternal.truncate(gripDrawSize * 0.75f) : 0.0f;
         final float gripHoverOuterSize = context.windowBorderHoverPadding;
 
-        final RectFloat clampRect = new RectFloat();
+        final RectFloat clampRect = context.scratch.rect();
         clampRect.set(visibilityRect);
         final boolean windowMoveFromTitleBar =
                 context.io.configWindowsMoveFromTitleBarOnly
@@ -2556,8 +2556,8 @@ class IkGuiImplWindows {
             clampRect.setTop(clampRect.getTop() - window.titleBarHeight);
         }
 
-        final Vector2f positionTarget = new Vector2f(Float.MAX_VALUE, Float.MAX_VALUE);
-        final Vector2f sizeTarget = new Vector2f(Float.MAX_VALUE, Float.MAX_VALUE);
+        final Vector2f positionTarget = context.scratch.vector(Float.MAX_VALUE, Float.MAX_VALUE);
+        final Vector2f sizeTarget = context.scratch.vector(Float.MAX_VALUE, Float.MAX_VALUE);
 
         // Clip mouse interaction rectangles within the viewport rectangle. We only clip
         // interaction so we overwrite the clip rect, the draw list is not set up yet. When the
@@ -2572,8 +2572,8 @@ class IkGuiImplWindows {
             window.viewport.getMainRect(window.rectCurrentClip);
         }
 
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        final IkBoolean hovered = RESIZE_HOVERED.with(false);
+        final IkBoolean held = RESIZE_HELD.with(false);
 
         // Manual resize grips
         for (int gripIndex = 0; gripIndex < resizeGripCount; ++gripIndex) {
@@ -2590,7 +2590,7 @@ class IkGuiImplWindows {
             final float x2 = cornerX + def[2] * gripHoverInnerSize;
             final float y2 = cornerY + def[3] * gripHoverInnerSize;
             final RectFloat resizeRect =
-                    new RectFloat(
+                    context.scratch.rect(
                             Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
             final int resizeGripID = getWindowResizeID(window, gripIndex);
             IkGuiInternal.itemAdd(resizeRect, resizeGripID, null, ItemFlags.NO_NAV);
@@ -2608,7 +2608,8 @@ class IkGuiImplWindows {
             if (held.get() && context.io.getMouseDoubleClicked(MouseButton.LEFT)) {
                 // Auto-fit when double-clicking
                 final Vector2f sizeAutoFit =
-                        calcWindowAutoFitSize(window, window.contentSizeIdeal, ~0, new Vector2f());
+                        calcWindowAutoFitSize(
+                                window, window.contentSizeIdeal, ~0, context.scratch.vector());
                 calcWindowSizeAfterConstraint(window, sizeAutoFit, sizeTarget);
                 returnAutoFitMask = 0x03;
                 IkGuiInternal.clearActiveID();
@@ -2708,9 +2709,13 @@ class IkGuiImplWindows {
                 if (borderIndex == 1 || borderIndex == 3) {
                     final Vector2f sizeAutoFit =
                             calcWindowAutoFitSize(
-                                    window, window.contentSizeIdeal, axisX ? 1 : 2, new Vector2f());
+                                    window,
+                                    window.contentSizeIdeal,
+                                    axisX ? 1 : 2,
+                                    context.scratch.vector());
                     final Vector2f constrained =
-                            calcWindowSizeAfterConstraint(window, sizeAutoFit, new Vector2f());
+                            calcWindowSizeAfterConstraint(
+                                    window, sizeAutoFit, context.scratch.vector());
                     if (axisX) {
                         sizeTarget.x = constrained.x;
                     } else {
@@ -2846,7 +2851,7 @@ class IkGuiImplWindows {
                 final float flooredY = IkGuiInternal.truncate(accum.y);
                 if (flooredX != 0.0f || flooredY != 0.0f) {
                     final Vector2f newSize =
-                            new Vector2f(
+                            context.scratch.vector(
                                     window.sizeFull.x + flooredX, window.sizeFull.y + flooredY);
                     calcWindowSizeAfterConstraint(window, newSize, newSize);
                     sizeTarget.set(newSize);
@@ -3144,7 +3149,7 @@ class IkGuiImplWindows {
                 }
                 if ((backgroundColor & 0xFF) != 0) {
                     final RectFloat backgroundRect =
-                            new RectFloat(
+                            context.scratch.rect(
                                     window.position.x,
                                     window.position.y + window.titleBarHeight,
                                     window.position.x + window.size.x,
@@ -3157,7 +3162,9 @@ class IkGuiImplWindows {
                     if (window.dockIsActive) {
                         roundingFlags =
                                 IkGuiInternal.calcRoundingFlagsForRectInRect(
-                                        backgroundRect, window.dockNode.hostWindow.getRect(), 0.0f);
+                                        backgroundRect,
+                                        window.dockNode.hostWindow.getRect(context.scratch.rect()),
+                                        0.0f);
                         backgroundDrawList = window.dockNode.hostWindow.drawList;
                         backgroundDrawList.channelsSetCurrent(
                                 IkGuiImplDocking.DOCKING_HOST_DRAW_CHANNEL_BG);
@@ -3209,7 +3216,7 @@ class IkGuiImplWindows {
 
             // Menu bar
             if ((flags & WindowFlags.MENU_BAR) != 0) {
-                final RectFloat menuBarRect = window.getMenuBarRect(new RectFloat());
+                final RectFloat menuBarRect = window.getMenuBarRect(context.scratch.rect());
                 // Soft clipping, in particular child windows don't have a minimum size covering
                 // the menu bar so this is useful for them
                 menuBarRect.clipWith(window.rectOuter);
@@ -3246,11 +3253,12 @@ class IkGuiImplWindows {
                 final float unhideSizeHit = IkGuiInternal.truncate(fontSize * 0.55f);
                 final float px = node.position.x;
                 final float py = node.position.y;
-                final RectFloat r = new RectFloat(px, py, px + unhideSizeHit, py + unhideSizeHit);
+                final RectFloat r =
+                        context.scratch.rect(px, py, px + unhideSizeHit, py + unhideSizeHit);
                 final int unhideID = window.getID("#UNHIDE");
                 IkGuiInternal.keepAliveID(unhideID);
-                final IkBoolean hovered = new IkBoolean();
-                final IkBoolean held = new IkBoolean();
+                final IkBoolean hovered = DECORATION_HOVERED.with(false);
+                final IkBoolean held = DECORATION_HELD.with(false);
                 if (IkGuiInternal.buttonBehavior(
                         r, unhideID, hovered, held, ButtonFlags.INTERNAL_FLATTEN_CHILDREN)) {
                     node.wantHiddenTabBarToggle = true;
@@ -3386,7 +3394,7 @@ class IkGuiImplWindows {
         // optional "unsaved document" marker)
         final float markerSizeX =
                 (flags & WindowFlags.UNSAVED_DOCUMENT) != 0 ? buttonSize * 0.80f : 0.0f;
-        final Vector2f textSize = new Vector2f();
+        final Vector2f textSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(textSize, name, true, -1.0f);
         textSize.x += markerSizeX;
 
@@ -3413,13 +3421,13 @@ class IkGuiImplWindows {
         }
 
         final RectFloat layoutRect =
-                new RectFloat(
+                context.scratch.rect(
                         titleBarRect.getLeft() + padLeft,
                         titleBarRect.getTop(),
                         titleBarRect.getRight() - padRight,
                         titleBarRect.getBottom());
         final RectFloat clipRect =
-                new RectFloat(
+                context.scratch.rect(
                         layoutRect.getLeft(),
                         layoutRect.getTop(),
                         Math.min(
@@ -3473,10 +3481,34 @@ class IkGuiImplWindows {
     /** The collapse button's held state, kept between calls. */
     private static final IkBoolean COLLAPSE_HELD = new IkBoolean();
 
+    /** Scratch flags for the resize grips, kept as windows are resized every frame. */
+    private static final IkBoolean RESIZE_HOVERED = new IkBoolean();
+
+    /** Scratch flag for the resize grips. */
+    private static final IkBoolean RESIZE_HELD = new IkBoolean();
+
+    /** Scratch flags for the decorations' buttons. */
+    private static final IkBoolean DECORATION_HOVERED = new IkBoolean();
+
+    /** Scratch flag for the decorations' buttons. */
+    private static final IkBoolean DECORATION_HELD = new IkBoolean();
+
+    /** Scratch flags for the close button. */
+    private static final IkBoolean CLOSE_HOVERED = new IkBoolean();
+
+    /** Scratch flag for the close button. */
+    private static final IkBoolean CLOSE_HELD = new IkBoolean();
+
+    /** Scratch flags for scrollbars. */
+    private static final IkBoolean SCROLLBAR_HOVERED = new IkBoolean();
+
+    /** Scratch flag for scrollbars. */
+    private static final IkBoolean SCROLLBAR_HELD = new IkBoolean();
+
     static boolean collapseButton(int id, float posX, float posY, DockNode dockNode) {
         final Window window = context.windowCurrent;
         final float size = IkGuiInternal.getFontSize();
-        final RectFloat bb = new RectFloat(posX, posY, posX + size, posY + size);
+        final RectFloat bb = context.scratch.rect(posX, posY, posX + size, posY + size);
         final boolean isClipped = !IkGuiInternal.itemAdd(bb, id);
         // Kept between calls, as every window with a title bar has one each frame
         final IkBoolean hovered = COLLAPSE_HOVERED;
@@ -3538,8 +3570,8 @@ class IkGuiImplWindows {
 
         // Shrink hit-testing area if the button covers an abnormally large proportion of the
         // visible region, to make it easier to move the window away
-        final RectFloat bb = new RectFloat(posX, posY, posX + size, posY + size);
-        final RectFloat bbInteract = new RectFloat(posX, posY, posX + size, posY + size);
+        final RectFloat bb = context.scratch.rect(posX, posY, posX + size, posY + size);
+        final RectFloat bbInteract = context.scratch.rect(posX, posY, posX + size, posY + size);
         final float areaToVisibleRatio = window.rectOuterClipped.getArea() / bb.getArea();
         if (areaToVisibleRatio < 1.5f) {
             final float shrink = IkGuiInternal.truncate(size * -0.25f);
@@ -3550,8 +3582,8 @@ class IkGuiImplWindows {
         // Activate sequence can always close a window
         final boolean isClipped = !IkGuiInternal.itemAdd(bbInteract, id);
 
-        final IkBoolean hovered = new IkBoolean();
-        final IkBoolean held = new IkBoolean();
+        final IkBoolean hovered = CLOSE_HOVERED.with(false);
+        final IkBoolean held = CLOSE_HELD.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bbInteract, id, hovered, held, ButtonFlags.NONE);
         if (isClipped) {
@@ -3608,7 +3640,7 @@ class IkGuiImplWindows {
                         ? Math.round(context.style.variable.frameBorderSize * 0.5f)
                         : (window.flags & WindowFlags.NO_TITLE_BAR) != 0 ? borderSize : 0;
         if (axis == Axis.X) {
-            return new RectFloat(
+            return context.scratch.rect(
                     inner.getLeft() + borderSize,
                     Math.max(
                             outer.getTop() + borderSize,
@@ -3616,7 +3648,7 @@ class IkGuiImplWindows {
                     inner.getRight() - borderSize,
                     outer.getBottom() - borderSize);
         }
-        return new RectFloat(
+        return context.scratch.rect(
                 Math.max(outer.getLeft(), outer.getRight() - borderSize - scrollbarSize),
                 inner.getTop() + borderTop,
                 outer.getRight() - borderSize,
@@ -3635,7 +3667,8 @@ class IkGuiImplWindows {
         // Calculate the scrollbar bounding box
         final RectFloat bb = getWindowScrollbarRect(window, axis);
         final RectFloat hostRect =
-                (window.dockIsActive ? window.dockNode.hostWindow : window).getRect();
+                (window.dockIsActive ? window.dockNode.hostWindow : window)
+                        .getRect(context.scratch.rect());
         final int roundingCorners =
                 IkGuiInternal.calcRoundingFlagsForRectInRect(
                         bb, hostRect, context.style.variable.windowBorderSize);
@@ -3699,7 +3732,7 @@ class IkGuiImplWindows {
         final StyleVariables style = context.style.variable;
         final boolean allowInteraction = alpha >= 1.0f;
 
-        final RectFloat bb = new RectFloat();
+        final RectFloat bb = context.scratch.rect();
         bb.set(bbFrame);
         final float padding =
                 IkGuiInternal.truncate(
@@ -3730,8 +3763,8 @@ class IkGuiImplWindows {
 
         // Handle input right away. None of the code of begin() is relying on scrolling position
         // before calling scrollbar().
-        final IkBoolean held = new IkBoolean();
-        final IkBoolean hovered = new IkBoolean();
+        final IkBoolean held = SCROLLBAR_HELD.with(false);
+        final IkBoolean hovered = SCROLLBAR_HOVERED.with(false);
         IkGuiInternal.itemAdd(bbFrame, id, null, ItemFlags.NO_NAV);
         IkGuiInternal.buttonBehavior(bbFrame, id, hovered, held, ButtonFlags.INTERNAL_NO_NAV_FOCUS);
 

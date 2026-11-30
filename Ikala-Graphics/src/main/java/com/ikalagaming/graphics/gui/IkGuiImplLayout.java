@@ -85,7 +85,7 @@ class IkGuiImplLayout {
         // Include the last item rect max as a workaround for things undershooting the cursor max
         // position report
         final RectFloat groupBB =
-                new RectFloat(
+                context.scratch.rect(
                         groupData.backupCursorPos.x,
                         groupData.backupCursorPos.y,
                         Math.max(
@@ -183,7 +183,7 @@ class IkGuiImplLayout {
         }
 
         final RectFloat bb =
-                new RectFloat(
+                context.scratch.rect(
                         window.cursorPosition.x,
                         window.cursorPosition.y,
                         window.cursorPosition.x + width,
@@ -318,7 +318,7 @@ class IkGuiImplLayout {
             float minX, float minY, float maxX, float maxY, boolean intersectWithCurrentClipRect) {
         IkGuiImplWindows.pushWindowClipRect(
                 IkGuiInternal.getCurrentWindow(),
-                new RectFloat(minX, minY, maxX, maxY),
+                context.scratch.rect(minX, minY, maxX, maxY),
                 intersectWithCurrentClipRect);
     }
 
@@ -428,7 +428,7 @@ class IkGuiImplLayout {
             final float x = window.cursorPosition.x;
             final float y1 = window.cursorPosition.y;
             final float y2 = window.cursorPosition.y + window.lineSizeCurrent.y;
-            final RectFloat bb = new RectFloat(x, y1, x + thickness, y2);
+            final RectFloat bb = context.scratch.rect(x, y1, x + thickness, y2);
             IkGuiInternal.itemSize(thickness, 0.0f);
             if (IkGuiInternal.itemAdd(bb, 0)) {
                 window.drawList.addRectFilled(
@@ -444,7 +444,8 @@ class IkGuiImplLayout {
         final float x1 = window.cursorPosition.x;
         final float x2 = window.rectWork.getRight();
         final RectFloat bb =
-                new RectFloat(x1, window.cursorPosition.y, x2, window.cursorPosition.y + thickness);
+                context.scratch.rect(
+                        x1, window.cursorPosition.y, x2, window.cursorPosition.y + thickness);
         IkGuiInternal.itemSize(0.0f, thickness);
         if (IkGuiInternal.itemAdd(bb, 0)) {
             window.drawList.addRectFilled(
@@ -604,7 +605,7 @@ class IkGuiImplLayout {
         final int buttonFlags = ButtonFlags.INTERNAL_FLATTEN_CHILDREN;
         final IkBoolean hovered = new IkBoolean();
         final IkBoolean held = new IkBoolean();
-        final RectFloat bbInteract = new RectFloat(bb);
+        final RectFloat bbInteract = context.scratch.rect(bb);
         if (axis == Axis.Y) {
             bbInteract.expand(0.0f, hoverExtend);
         } else {
@@ -624,7 +625,7 @@ class IkGuiImplLayout {
                     axis == Axis.Y ? MouseCursor.RESIZE_NS : MouseCursor.RESIZE_EW);
         }
 
-        final RectFloat bbRender = new RectFloat(bb);
+        final RectFloat bbRender = context.scratch.rect(bb);
         if (held.get()) {
             float mouseDelta =
                     axis == Axis.X

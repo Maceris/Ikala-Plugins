@@ -66,7 +66,7 @@ class IkGuiImplText {
                         fontSize);
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(x, y, x + fontSize, y + lineHeight);
+        final RectFloat bb = context.scratch.rect(x, y, x + fontSize, y + lineHeight);
         IkGuiInternal.itemSize(bb.getWidth(), bb.getHeight(), -1.0f);
         if (!IkGuiInternal.itemAdd(bb, 0)) {
             IkGuiImplLayout.sameLine(0, framePaddingX * 2);
@@ -95,7 +95,7 @@ class IkGuiImplText {
 
         final float fontSize = IkGuiInternal.getFontSize();
         final float framePaddingX = context.style.variable.framePadding.x;
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, text, false, -1.0f);
         // Empty text doesn't add padding
         final float totalWidth =
@@ -104,7 +104,7 @@ class IkGuiImplText {
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y + window.baseOffsetCurrentLine;
         IkGuiInternal.itemSize(totalWidth, totalHeight, 0.0f);
-        final RectFloat bb = new RectFloat(x, y, x + totalWidth, y + totalHeight);
+        final RectFloat bb = context.scratch.rect(x, y, x + totalWidth, y + totalHeight);
         if (!IkGuiInternal.itemAdd(bb, 0)) {
             return;
         }
@@ -289,7 +289,8 @@ class IkGuiImplText {
         final Vector2f textSize = TEXT_SIZE;
         IkGuiImplUtils.calcTextSize(textSize, text, false, wrapWidth);
         final RectFloat bb =
-                new RectFloat(textPosX, textPosY, textPosX + textSize.x, textPosY + textSize.y);
+                context.scratch.rect(
+                        textPosX, textPosY, textPosX + textSize.x, textPosY + textSize.y);
         IkGuiInternal.itemSize(textSize.x, textSize.y, 0.0f);
         if (!IkGuiInternal.itemAdd(bb, 0)) {
             return;
@@ -315,9 +316,9 @@ class IkGuiImplText {
         final int id = window.getID(label);
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y + window.baseOffsetCurrentLine;
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(size, label, true, -1.0f);
-        final RectFloat bb = new RectFloat(x, y, x + size.x, y + size.y);
+        final RectFloat bb = context.scratch.rect(x, y, x + size.x, y + size.y);
         IkGuiInternal.itemSize(size.x, size.y, 0.0f);
         if (!IkGuiInternal.itemAdd(bb, id)) {
             return false;

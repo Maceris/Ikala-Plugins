@@ -27,6 +27,55 @@ import java.util.function.IntFunction;
 
 @Slf4j
 class IkGuiImplMiscWidgets {
+    /** Scratch for a selectable's selected state, as rows are submitted many times a frame. */
+    private static final IkBoolean SELECTABLE_SELECTED = new IkBoolean();
+
+    /** Scratch for a selectable's button flags while multi-selecting. */
+    private static final IkInt SELECTABLE_BUTTON_FLAGS = new IkInt();
+
+    /** Scratch for whether a plot is hovered. */
+    private static final IkBoolean PLOT_HOVERED = new IkBoolean();
+
+    /** Scratch for a selectable's pressed state while multi-selecting. */
+    private static final IkBoolean SELECTABLE_PRESSED = new IkBoolean();
+
+    /** Scratch for a checkbox's pressed state while multi-selecting. */
+    private static final IkBoolean CHECKBOX_PRESSED = new IkBoolean();
+
+    /** Scratch for the value of a checkbox drawn from a plain boolean. */
+    private static final IkBoolean CHECKBOX_VALUE = new IkBoolean();
+
+    /** Scratch for a checkbox's checked state. */
+    private static final IkBoolean CHECKBOX_CHECKED = new IkBoolean();
+
+    /** Scratch for a flags checkbox's checked state, which then draws a checkbox. */
+    private static final IkBoolean CHECKBOX_FLAGS_CHECKED = new IkBoolean();
+
+    /** Progress bar percentages as shown, made once each. */
+    private static final String[] PERCENTS = new String[101];
+
+    /**
+     * A progress bar's percentage, as "%.0f%%" shows it, made once for each whole percent.
+     *
+     * @param progress The progress, 0 to 1.
+     * @return The text.
+     */
+    private static String percentText(float progress) {
+        final float value = progress * 100 + 0.01f;
+        // "%.0f" rounds half up
+        final double rounded = Math.floor(value + 0.5);
+        if (!(rounded >= 0 && rounded < PERCENTS.length)) {
+            return String.format(Locale.ROOT, "%.0f%%", value);
+        }
+        final int percent = (int) rounded;
+        String text = PERCENTS[percent];
+        if (text == null) {
+            text = String.format(Locale.ROOT, "%.0f%%", value);
+            PERCENTS[percent] = text;
+        }
+        return text;
+    }
+
     /** Scratch for a selectable's label size, as rows are submitted many times a frame. */
     private static final Vector2f SELECTABLE_LABEL_SIZE = new Vector2f();
 
@@ -66,12 +115,12 @@ class IkGuiImplMiscWidgets {
         final StyleVariables style = context.style.variable;
         final int id = window.getID(label);
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         // The size defaults to hold about 7.25 items. The fractional number of items helps show
         // that we can scroll down/up without looking at the scrollbar.
-        final Vector2f size = new Vector2f(width, height);
+        final Vector2f size = context.scratch.vector(width, height);
         IkGuiInternal.calcItemSize(
                 size,
                 IkGuiImplUtils.calculateItemWidth(),
@@ -82,9 +131,9 @@ class IkGuiImplMiscWidgets {
         final float frameHeight = Math.max(size.y, labelSize.y);
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat frameBB = new RectFloat(x, y, x + frameWidth, y + frameHeight);
+        final RectFloat frameBB = context.scratch.rect(x, y, x + frameWidth, y + frameHeight);
         final RectFloat bb =
-                new RectFloat(
+                context.scratch.rect(
                         x,
                         y,
                         frameBB.getRight()
@@ -132,7 +181,7 @@ class IkGuiImplMiscWidgets {
      * @return True if the checkbox was clicked, so the caller should toggle their state.
      */
     public static boolean checkbox(@NonNull String label, boolean checked) {
-        return checkbox(label, new IkBoolean(checked));
+        return checkbox(label, CHECKBOX_VALUE.with(checked));
     }
 
     /**
@@ -151,14 +200,14 @@ class IkGuiImplMiscWidgets {
         final StyleVariables style = context.style.variable;
         final int id = window.getID(label);
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         final float squareSize = IkGuiImplLayout.getFrameHeight();
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat totalBB =
-                new RectFloat(
+                context.scratch.rect(
                         x,
                         y,
                         x
@@ -183,7 +232,7 @@ class IkGuiImplMiscWidgets {
         }
 
         // Range-selection/multi-selection support (header)
-        final IkBoolean checked = new IkBoolean(active.get());
+        final IkBoolean checked = CHECKBOX_CHECKED.with(active.get());
         if (isMultiSelect) {
             IkGuiImplMultiSelect.multiSelectItemHeader(id, checked, null);
         }
@@ -195,7 +244,7 @@ class IkGuiImplMiscWidgets {
 
         // Range-selection/multi-selection support (footer)
         if (isMultiSelect) {
-            final IkBoolean pressedState = new IkBoolean(pressed);
+            final IkBoolean pressedState = CHECKBOX_PRESSED.with(pressed);
             IkGuiImplMultiSelect.multiSelectItemFooter(
                     id, checked, pressedState, MultiSelectFlags.INTERNAL_CHECKBOX_MODE);
             pressed = pressedState.get();
@@ -222,7 +271,7 @@ class IkGuiImplMiscWidgets {
         IkGuiImplNav.renderNavCursor(totalBB, id, NavRenderCursorFlags.NONE, -1.0f);
         // Render
         final boolean mixedValue = (context.lastItemData.itemFlags & ItemFlags.MIXED_VALUE) != 0;
-        final RectFloat checkBB = new RectFloat(x, y, x + squareSize, y + squareSize);
+        final RectFloat checkBB = context.scratch.rect(x, y, x + squareSize, y + squareSize);
         IkGuiInternal.renderFrame(
                 checkBB.getLeft(),
                 checkBB.getTop(),
@@ -290,7 +339,7 @@ class IkGuiImplMiscWidgets {
             @NonNull String label, @NonNull IkInt flags, int flagsValue) {
         final boolean allOn = (flags.get() & flagsValue) == flagsValue;
         final boolean anyOn = (flags.get() & flagsValue) != 0;
-        final IkBoolean checked = new IkBoolean(allOn);
+        final IkBoolean checked = CHECKBOX_FLAGS_CHECKED.with(allOn);
         final boolean pressed;
         if (!allOn && anyOn) {
             IkGuiImplUtils.pushItemFlag(ItemFlags.MIXED_VALUE, true);
@@ -429,7 +478,7 @@ class IkGuiImplMiscWidgets {
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat bb =
-                new RectFloat(x, y, x + width + padding.x * 2, y + height + padding.y * 2);
+                context.scratch.rect(x, y, x + width + padding.x * 2, y + height + padding.y * 2);
         IkGuiInternal.itemSize(bb, -1.0f);
         if (!IkGuiInternal.itemAdd(bb, id)) {
             return false;
@@ -513,7 +562,8 @@ class IkGuiImplMiscWidgets {
         final float padding = style.imageBorderSize;
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(x, y, x + width + padding * 2, y + height + padding * 2);
+        final RectFloat bb =
+                context.scratch.rect(x, y, x + width + padding * 2, y + height + padding * 2);
         IkGuiInternal.itemSize(bb, -1.0f);
         if (!IkGuiInternal.itemAdd(bb, 0)) {
             return;
@@ -575,18 +625,18 @@ class IkGuiImplMiscWidgets {
         final StyleVariables style = context.style.variable;
         final float width = IkGuiImplUtils.calculateItemWidth();
 
-        final Vector2f valueSize = new Vector2f();
+        final Vector2f valueSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(valueSize, text, false, -1.0f);
         final String displayedLabel = label == null ? "" : Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat valueBB =
-                new RectFloat(x, y, x + width, y + valueSize.y + style.framePadding.y * 2);
+                context.scratch.rect(x, y, x + width, y + valueSize.y + style.framePadding.y * 2);
         final RectFloat totalBB =
-                new RectFloat(
+                context.scratch.rect(
                         x,
                         y,
                         x
@@ -706,6 +756,7 @@ class IkGuiImplMiscWidgets {
         plotEx(
                 PlotType.HISTOGRAM,
                 label,
+                null,
                 valuesGetter,
                 count,
                 offset,
@@ -747,7 +798,8 @@ class IkGuiImplMiscWidgets {
         plotEx(
                 PlotType.HISTOGRAM,
                 label,
-                i -> values[i],
+                values,
+                null,
                 count,
                 offset,
                 overlay,
@@ -783,6 +835,7 @@ class IkGuiImplMiscWidgets {
         plotEx(
                 PlotType.LINES,
                 label,
+                null,
                 valuesGetter,
                 count,
                 offset,
@@ -824,7 +877,8 @@ class IkGuiImplMiscWidgets {
         plotEx(
                 PlotType.LINES,
                 label,
-                i -> values[i],
+                values,
+                null,
                 count,
                 offset,
                 overlay,
@@ -832,6 +886,18 @@ class IkGuiImplMiscWidgets {
                 scaleMax,
                 width,
                 height);
+    }
+
+    /**
+     * A plotted value, from the array if there is one, else the getter.
+     *
+     * @param array The values, or null.
+     * @param getter Fetches a value, used without an array.
+     * @param index The index.
+     * @return The value.
+     */
+    private static float plotValue(float[] array, IntFunction<Float> getter, int index) {
+        return array != null ? array[index] : getter.apply(index);
     }
 
     /** The types of plot that plotEx() can draw. */
@@ -845,7 +911,8 @@ class IkGuiImplMiscWidgets {
      *
      * @param plotType The type of plot.
      * @param label The label, which is also used for the ID.
-     * @param valuesGetter Fetches the value at an index.
+     * @param array The values, read directly so nothing is boxed, or null to use the getter.
+     * @param valuesGetter Fetches the value at an index, when there is no array.
      * @param count The number of values.
      * @param offset The index of the first value to display, wrapping around.
      * @param overlay Text to display over the top of the plot, may be null.
@@ -858,7 +925,8 @@ class IkGuiImplMiscWidgets {
     static int plotEx(
             @NonNull PlotType plotType,
             @NonNull String label,
-            @NonNull IntFunction<Float> valuesGetter,
+            float[] array,
+            IntFunction<Float> valuesGetter,
             int count,
             int offset,
             String overlay,
@@ -875,25 +943,25 @@ class IkGuiImplMiscWidgets {
         final int id = window.getID(label);
 
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
         final Vector2f frameSize =
                 IkGuiInternal.calcItemSize(
-                        new Vector2f(width, height),
+                        context.scratch.vector(width, height),
                         IkGuiImplUtils.calculateItemWidth(),
                         labelSize.y + style.framePadding.y * 2.0f);
 
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat frameBB = new RectFloat(x, y, x + frameSize.x, y + frameSize.y);
+        final RectFloat frameBB = context.scratch.rect(x, y, x + frameSize.x, y + frameSize.y);
         final RectFloat innerBB =
-                new RectFloat(
+                context.scratch.rect(
                         frameBB.getLeft() + style.framePadding.x,
                         frameBB.getTop() + style.framePadding.y,
                         frameBB.getRight() - style.framePadding.x,
                         frameBB.getBottom() - style.framePadding.y);
         final RectFloat totalBB =
-                new RectFloat(
+                context.scratch.rect(
                         frameBB.getLeft(),
                         frameBB.getTop(),
                         frameBB.getRight()
@@ -905,7 +973,7 @@ class IkGuiImplMiscWidgets {
         if (!IkGuiInternal.itemAdd(totalBB, id, frameBB, ItemFlags.NO_NAV)) {
             return -1;
         }
-        final IkBoolean hovered = new IkBoolean(false);
+        final IkBoolean hovered = PLOT_HOVERED.with(false);
         IkGuiInternal.buttonBehavior(frameBB, id, hovered, null, ButtonFlags.NONE);
 
         // Determine the scale from the values if not specified
@@ -915,7 +983,7 @@ class IkGuiImplMiscWidgets {
             float valueMin = Float.MAX_VALUE;
             float valueMax = -Float.MAX_VALUE;
             for (int i = 0; i < count; ++i) {
-                final float value = valuesGetter.apply(i);
+                final float value = plotValue(array, valuesGetter, i);
                 if (Float.isNaN(value)) {
                     continue;
                 }
@@ -954,8 +1022,8 @@ class IkGuiImplMiscWidgets {
                                 (mouse.x - innerBB.getLeft()) / innerBB.getWidth(), 0.0f, 0.999f);
                 final int valueIndex = (int) (t * itemCount);
 
-                final float v0 = valuesGetter.apply((valueIndex + offset) % count);
-                final float v1 = valuesGetter.apply((valueIndex + 1 + offset) % count);
+                final float v0 = plotValue(array, valuesGetter, (valueIndex + offset) % count);
+                final float v1 = plotValue(array, valuesGetter, (valueIndex + 1 + offset) % count);
                 if (lines) {
                     IkGuiImplPopups.setTooltip(
                             String.format(
@@ -975,7 +1043,7 @@ class IkGuiImplMiscWidgets {
             final float tStep = 1.0f / resolutionWidth;
             final float inverseScale = min == max ? 0.0f : 1.0f / (max - min);
 
-            final float firstValue = valuesGetter.apply(offset % count);
+            final float firstValue = plotValue(array, valuesGetter, offset % count);
             float t0 = 0.0f;
             // Point in the normalized space of our target rectangle
             float tp0X = t0;
@@ -1003,7 +1071,7 @@ class IkGuiImplMiscWidgets {
             for (int n = 0; n < resolutionWidth; ++n) {
                 final float t1 = t0 + tStep;
                 final int v1Index = (int) (t0 * itemCount + 0.5f);
-                final float v1 = valuesGetter.apply((v1Index + offset + 1) % count);
+                final float v1 = plotValue(array, valuesGetter, (v1Index + offset + 1) % count);
                 final float tp1X = t1;
                 final float tp1Y = 1.0f - saturate((v1 - min) * inverseScale);
 
@@ -1076,12 +1144,12 @@ class IkGuiImplMiscWidgets {
         final StyleVariables style = context.style.variable;
         final Vector2f size =
                 IkGuiInternal.calcItemSize(
-                        new Vector2f(width, height),
+                        context.scratch.vector(width, height),
                         IkGuiImplUtils.calculateItemWidth(),
                         IkGuiInternal.getFontSize() + style.framePadding.y * 2.0f);
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(x, y, x + size.x, y + size.y);
+        final RectFloat bb = context.scratch.rect(x, y, x + size.x, y + size.y);
         IkGuiInternal.itemSize(size.x, size.y, style.framePadding.y);
         if (!IkGuiInternal.itemAdd(bb, 0)) {
             return;
@@ -1135,12 +1203,9 @@ class IkGuiImplMiscWidgets {
         // Default to displaying the fraction as a percentage, but the user can override it.
         // Don't display text for indeterminate bars by default.
         if (!isIndeterminate || overlayText != null) {
-            final String overlay =
-                    overlayText != null
-                            ? overlayText
-                            : String.format(Locale.ROOT, "%.0f%%", progress * 100 + 0.01f);
+            final String overlay = overlayText != null ? overlayText : percentText(progress);
 
-            final Vector2f overlaySize = new Vector2f();
+            final Vector2f overlaySize = context.scratch.vector();
             IkGuiImplUtils.calcTextSize(overlaySize, overlay, false, -1.0f);
             if (overlaySize.x > 0.0f) {
                 final float textX =
@@ -1186,14 +1251,14 @@ class IkGuiImplMiscWidgets {
         final StyleVariables style = context.style.variable;
         final int id = window.getID(label);
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         final float squareSize = IkGuiImplLayout.getFrameHeight();
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat totalBB =
-                new RectFloat(
+                context.scratch.rect(
                         x,
                         y,
                         x
@@ -1331,7 +1396,7 @@ class IkGuiImplMiscWidgets {
 
         // Selectables are meant to be tightly packed together with no click-gap, so we extend
         // their box to cover the spacing between selectables
-        final RectFloat bb = new RectFloat(minX, posY, minX + sizeX, posY + sizeY);
+        final RectFloat bb = context.scratch.rect(minX, posY, minX + sizeX, posY + sizeY);
         if ((selectableFlags & SelectableFlags.INTERNAL_NO_PAD_WITH_HALF_SPACING) == 0) {
             final float spacingX = spanAllColumns ? 0.0f : style.itemSpacing.x;
             final float spacingY = style.itemSpacing.y;
@@ -1407,10 +1472,10 @@ class IkGuiImplMiscWidgets {
 
         // Multi-selection support (header)
         final boolean wasSelected = selected;
-        final IkBoolean selectedState = new IkBoolean(selected);
+        final IkBoolean selectedState = SELECTABLE_SELECTED.with(selected);
         if (isMultiSelect) {
             // Handle multi-select and alter the button flags for it
-            final IkInt multiSelectButtonFlags = new IkInt(buttonFlags);
+            final IkInt multiSelectButtonFlags = SELECTABLE_BUTTON_FLAGS.with(buttonFlags);
             IkGuiImplMultiSelect.multiSelectItemHeader(id, selectedState, multiSelectButtonFlags);
             buttonFlags = multiSelectButtonFlags.get();
             selected = selectedState.get();
@@ -1423,7 +1488,7 @@ class IkGuiImplMiscWidgets {
 
         // Multi-selection support (footer)
         if (isMultiSelect) {
-            final IkBoolean pressedState = new IkBoolean(pressed);
+            final IkBoolean pressedState = SELECTABLE_PRESSED.with(pressed);
             IkGuiImplMultiSelect.multiSelectItemFooter(
                     id, selectedState, pressedState, MultiSelectFlags.NONE);
             selected = selectedState.get();
@@ -1451,7 +1516,7 @@ class IkGuiImplMiscWidgets {
                     id,
                     window.navLayerCurrent,
                     context.currentFocusScopeID,
-                    IkGuiImplNav.windowRectAbsToRel(window, bb, new RectFloat(0, 0, 0, 0)));
+                    IkGuiImplNav.windowRectAbsToRel(window, bb, context.scratch.rect(0, 0, 0, 0)));
             if (context.io.configNavCursorVisibleAuto) {
                 context.navCursorVisible = false;
             }

@@ -89,6 +89,29 @@ class IkGuiImplPopups {
      * @param extraWindowFlags Additional window flags.
      * @return True, currently always.
      */
+    /** Popup window names by ID, a slot each, made again only when another ID takes it. */
+    private static final String[] POPUP_NAMES = new String[256];
+
+    /** The ID each slot of {@link #POPUP_NAMES} was made for. */
+    private static final int[] POPUP_NAME_IDS = new int[256];
+
+    /**
+     * A popup window's name from its ID, formatted once rather than every frame it is open.
+     *
+     * @param id The popup's ID.
+     * @return The name.
+     */
+    private static String popupName(int id) {
+        final int slot = (id * 0x9E3779B9) >>> 24;
+        if (POPUP_NAME_IDS[slot] == id && POPUP_NAMES[slot] != null) {
+            return POPUP_NAMES[slot];
+        }
+        final String name = String.format("##Popup_%08x", id);
+        POPUP_NAMES[slot] = name;
+        POPUP_NAME_IDS[slot] = id;
+        return name;
+    }
+
     /** Tooltip window names made so far, by drag and drop or not, then count. */
     private static final String[][] TOOLTIP_NAMES = new String[2][100];
 
@@ -587,7 +610,7 @@ class IkGuiImplPopups {
         }
 
         // No recycling, so we can close/open during the same frame
-        final String name = String.format("##Popup_%08x", id);
+        final String name = popupName(id);
         final boolean isOpen =
                 IkGuiImplWindows.begin(
                         name,
@@ -972,7 +995,7 @@ class IkGuiImplPopups {
                         y = avoid.getBottom();
                     }
                 }
-                if (!outer.contains(new RectFloat(x, y, x + size.x, y + size.y))) {
+                if (!outer.contains(context.scratch.rect(x, y, x + size.x, y + size.y))) {
                     continue;
                 }
                 window.autoPosLastDirection = direction;
@@ -1086,7 +1109,7 @@ class IkGuiImplPopups {
      * @return The output vector, for convenience.
      */
     static Vector2f findBestWindowPosForPopup(@NonNull Window window, @NonNull Vector2f output) {
-        final RectFloat outer = getPopupAllowedExtentRect(window, new RectFloat());
+        final RectFloat outer = getPopupAllowedExtentRect(window, context.scratch.rect());
         if ((window.flags & WindowFlags.INTERNAL_CHILD_MENU) != 0) {
             // Child menus typically request any position within the parent menu item, and then we
             // move the new menu outside the parent bounds. This is how we end up with child menus
@@ -1098,14 +1121,14 @@ class IkGuiImplPopups {
             if (parentWindow.menuBarAppending) {
                 // Avoid the parent menu bar
                 avoid =
-                        new RectFloat(
+                        context.scratch.rect(
                                 -Float.MAX_VALUE,
                                 parentWindow.rectCurrentClip.getTop(),
                                 Float.MAX_VALUE,
                                 parentWindow.rectCurrentClip.getBottom());
             } else {
                 avoid =
-                        new RectFloat(
+                        context.scratch.rect(
                                 parentWindow.position.x + horizontalOverlap,
                                 -Float.MAX_VALUE,
                                 parentWindow.position.x
@@ -1131,7 +1154,7 @@ class IkGuiImplPopups {
                     window.size,
                     window,
                     outer,
-                    new RectFloat(
+                    context.scratch.rect(
                             window.position.x,
                             window.position.y,
                             window.position.x,
@@ -1142,7 +1165,7 @@ class IkGuiImplPopups {
         if ((window.flags & WindowFlags.INTERNAL_TOOLTIP) != 0) {
             // Position the tooltip (always follows the mouse and clamps within outer boundaries)
             final float scale = context.style.variable.mouseCursorScale;
-            final Vector2f reference = navCalcPreferredRefPos(false, new Vector2f());
+            final Vector2f reference = navCalcPreferredRefPos(false, context.scratch.vector());
 
             if (context.io.mouseSource == MouseSource.TOUCH_SCREEN) {
                 final float x =
@@ -1153,7 +1176,8 @@ class IkGuiImplPopups {
                         reference.y
                                 + TOOLTIP_DEFAULT_OFFSET_TOUCH_Y * scale
                                 - TOOLTIP_DEFAULT_PIVOT_TOUCH_Y * window.size.y;
-                if (outer.contains(new RectFloat(x, y, x + window.size.x, y + window.size.y))) {
+                if (outer.contains(
+                        context.scratch.rect(x, y, x + window.size.x, y + window.size.y))) {
                     return output.set(x, y);
                 }
             }
@@ -1161,7 +1185,7 @@ class IkGuiImplPopups {
             // The exact dimensions are not very important, this is based on the expected shape of
             // the mouse cursor
             final RectFloat avoid =
-                    new RectFloat(
+                    context.scratch.rect(
                             reference.x - 16,
                             reference.y - 8,
                             reference.x + 24 * scale,

@@ -40,11 +40,20 @@ class IkGuiImplTabs {
     static Context context;
 
     /** Layout data for one section of a tab bar (leading, central, trailing). */
+    /** Where a tab item backs up the next item data while its bar lays out. */
+    private static final NextItemData BACKUP_NEXT_ITEM_DATA = new NextItemData();
+
+    /** Whether a tab's close button closed it and whether its label was clipped, as scratch. */
+    private static final boolean[] CLOSED_AND_CLIPPED = new boolean[2];
+
     /** A tab's hover state, kept between calls of {@link #tabItemEx}, which doesn't nest. */
     private static final IkBoolean TAB_HOVERED = new IkBoolean();
 
     /** A tab's held state, kept between calls of {@link #tabItemEx}. */
     private static final IkBoolean TAB_HELD = new IkBoolean();
+
+    /** Where each section's tabs start in the shrink buffer, as {@link #tabBarLayout} counts. */
+    private static final int[] SHRINK_BUFFER_INDEXES = new int[3];
 
     /** The sections {@link #tabBarLayout} works in, cleared each call. */
     private static final TabBarSection[] SECTIONS = {
@@ -88,7 +97,7 @@ class IkGuiImplTabs {
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat barBB =
-                new RectFloat(
+                context.scratch.rect(
                         x,
                         y,
                         window.rectWork.getRight(),
@@ -380,11 +389,11 @@ class IkGuiImplTabs {
         // Leading/trailing tabs will be shrunk only if central ones aren't visible anymore, so lay
         // out the shrink data as: leading, trailing, central (whereas our tabs are stored as:
         // leading, central, trailing)
-        final int[] shrinkBufferIndexes = {
-            0,
-            sections[SECTION_LEADING].tabCount + sections[SECTION_TRAILING].tabCount,
-            sections[SECTION_LEADING].tabCount
-        };
+        final int[] shrinkBufferIndexes = SHRINK_BUFFER_INDEXES;
+        shrinkBufferIndexes[0] = 0;
+        shrinkBufferIndexes[1] =
+                sections[SECTION_LEADING].tabCount + sections[SECTION_TRAILING].tabCount;
+        shrinkBufferIndexes[2] = sections[SECTION_LEADING].tabCount;
         final List<ShrinkWidthItem> shrinkBuffer = context.shrinkWidthBuffer;
         while (shrinkBuffer.size() < tabs.size()) {
             shrinkBuffer.add(new ShrinkWidthItem());
@@ -420,7 +429,9 @@ class IkGuiImplTabs {
                     tab.requestedWidth >= 0.0f
                             ? tab.requestedWidth
                             : tabItemCalcSize(
-                                            tabName, hasCloseButtonOrUnsavedMarker, new Vector2f())
+                                            tabName,
+                                            hasCloseButtonOrUnsavedMarker,
+                                            context.scratch.vector())
                                     .x;
             if ((tab.flags & TabItemFlags.INTERNAL_BUTTON) == 0) {
                 tab.contentWidth = Math.max(tab.contentWidth, style.tabMinWidthBase);
@@ -1049,7 +1060,7 @@ class IkGuiImplTabs {
         final float arrowButtonHeight = fontSize + context.style.variable.framePadding.y * 2.0f;
         final float scrollingButtonsWidth = arrowButtonWidth * 2.0f;
 
-        final Vector2f backupCursorPosition = new Vector2f(window.cursorPosition);
+        final Vector2f backupCursorPosition = context.scratch.vector(window.cursorPosition);
 
         int selectDirection = 0;
         final int pushedColors = pushTabBarButtonColors();
@@ -1136,7 +1147,7 @@ class IkGuiImplTabs {
 
         // We use frame padding y to match the square arrow button size
         final float buttonWidth = IkGuiInternal.getFontSize() + style.framePadding.y;
-        final Vector2f backupCursorPosition = new Vector2f(window.cursorPosition);
+        final Vector2f backupCursorPosition = context.scratch.vector(window.cursorPosition);
         window.cursorPosition.set(
                 tabBar.barRect.getLeft() - style.framePadding.y, tabBar.barRect.getTop());
         tabBar.barRect.set(
@@ -1316,7 +1327,8 @@ class IkGuiImplTabs {
             Window dockedWindow) {
         // Lay out the whole tab bar if not already done
         if (tabBar.wantLayout) {
-            final NextItemData backupNextItemData = new NextItemData();
+            // Kept: tab items don't nest, and the bar lays out every frame it changes
+            final NextItemData backupNextItemData = BACKUP_NEXT_ITEM_DATA;
             copyNextItemData(context.nextItemData, backupNextItemData);
             tabBarLayout(tabBar);
             copyNextItemData(backupNextItemData, context.nextItemData);
@@ -1334,7 +1346,7 @@ class IkGuiImplTabs {
         // to itemAdd() so that attempts to use a contextual popup menu with an implicit ID won't
         // use an older ID.
         if (open != null && !open.get()) {
-            IkGuiInternal.itemAdd(new RectFloat(0, 0, 0, 0), id, null, ItemFlags.NO_NAV);
+            IkGuiInternal.itemAdd(context.scratch.rect(0, 0, 0, 0), id, null, ItemFlags.NO_NAV);
             return false;
         }
 
@@ -1372,7 +1384,7 @@ class IkGuiImplTabs {
                 tabItemCalcSize(
                         label,
                         open != null || (tabItemFlags & TabItemFlags.UNSAVED_DOCUMENT) != 0,
-                        new Vector2f());
+                        context.scratch.vector());
         tab.requestedWidth = -1.0f;
         if ((context.nextItemData.fieldFlags & NextItemFlags.HAS_WIDTH) != 0) {
             size.x = context.nextItemData.width;
@@ -1442,7 +1454,7 @@ class IkGuiImplTabs {
         // Note that a new tab is not necessarily the same as an appearing tab! When a tab bar stops
         // being submitted and then gets submitted again, the tabs will be appearing but not new.
         if (tabAppearing && (!tabBarAppearing || tabIsNew)) {
-            IkGuiInternal.itemAdd(new RectFloat(0, 0, 0, 0), id, null, ItemFlags.NO_NAV);
+            IkGuiInternal.itemAdd(context.scratch.rect(0, 0, 0, 0), id, null, ItemFlags.NO_NAV);
             if (isTabButton) {
                 return false;
             }
@@ -1454,7 +1466,7 @@ class IkGuiImplTabs {
         }
 
         // Back up the current layout position
-        final Vector2f backupMainCursorPosition = new Vector2f(window.cursorPosition);
+        final Vector2f backupMainCursorPosition = context.scratch.vector(window.cursorPosition);
 
         // Layout
         final boolean isCentralSection = (tab.flags & TabItemFlags.INTERNAL_SECTION_MASK) == 0;
@@ -1462,7 +1474,7 @@ class IkGuiImplTabs {
         tabBarGetTabPos(tabBar, tab, window.cursorPosition);
         final float posX = window.cursorPosition.x;
         final float posY = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(posX, posY, posX + size.x, posY + size.y);
+        final RectFloat bb = context.scratch.rect(posX, posY, posX + size.x, posY + size.y);
 
         // Clip tabs that scroll out of the central section
         final boolean wantClipRect =
@@ -1479,7 +1491,7 @@ class IkGuiImplTabs {
                     true);
         }
 
-        final Vector2f backupCursorMaxPosition = new Vector2f(window.cursorMaxPosition);
+        final Vector2f backupCursorMaxPosition = context.scratch.vector(window.cursorMaxPosition);
         IkGuiInternal.itemSize(bb.getWidth(), bb.getHeight(), style.framePadding.y);
         window.cursorMaxPosition.set(backupCursorMaxPosition);
 
@@ -1657,7 +1669,9 @@ class IkGuiImplTabs {
                     open != null
                             ? Hash.getID("#CLOSE", dockedWindow != null ? dockedWindow.id : id)
                             : 0;
-            final boolean[] closedAndClipped = new boolean[2];
+            final boolean[] closedAndClipped = CLOSED_AND_CLIPPED;
+            closedAndClipped[0] = false;
+            closedAndClipped[1] = false;
             tabItemLabelAndCloseButton(
                     bb,
                     tabJustUnsaved ? (tabItemFlags & ~TabItemFlags.UNSAVED_DOCUMENT) : tabItemFlags,
@@ -1799,7 +1813,7 @@ class IkGuiImplTabs {
             boolean hasCloseButtonOrUnsavedMarker,
             @NonNull Vector2f output) {
         final StyleVariables style = context.style.variable;
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, label, true, -1.0f);
         float width = labelSize.x + style.framePadding.x;
         final float height = labelSize.y + style.framePadding.y * 2.0f;
@@ -1901,7 +1915,7 @@ class IkGuiImplTabs {
             boolean @NonNull [] outClosedAndClipped) {
         final StyleVariables style = context.style.variable;
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         outClosedAndClipped[0] = false;

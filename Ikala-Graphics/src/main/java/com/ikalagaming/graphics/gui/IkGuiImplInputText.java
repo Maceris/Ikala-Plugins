@@ -1588,7 +1588,9 @@ class IkGuiImplInputText {
                             drawPos.x - drawScrollX,
                             drawPos.y + line * fontSize,
                             textColor,
-                            bufDisplay.substring(lineStart, lineEnd));
+                            bufDisplay,
+                            lineStart,
+                            lineEnd);
                 }
             }
             drawList.popClipRect();
@@ -1724,7 +1726,7 @@ class IkGuiImplInputText {
             IkGuiInternal.clearActiveID();
         }
 
-        final Vector2f backupPos = new Vector2f(window.cursorPosition);
+        final Vector2f backupPos = context.scratch.vector(window.cursorPosition);
         window.cursorPosition.set(bb.getLeft(), bb.getTop());
         // Using INTERNAL_TEMP_INPUT will skip itemAdd() so we poke here
         context.lastItemData.itemFlags |= ItemFlags.ALLOW_DUPLICATE_ID;

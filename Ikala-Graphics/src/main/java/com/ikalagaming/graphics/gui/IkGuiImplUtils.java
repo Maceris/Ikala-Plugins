@@ -12,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -240,8 +239,11 @@ class IkGuiImplUtils {
 
         // Sort the window list so that all child windows are after their parent. We cannot do that
         // in focusWindow() because children may not exist yet.
-        List<Window> sorted = new ArrayList<>(context.windowDisplayOrder.size());
-        for (Window window : context.windowDisplayOrder) {
+        // Kept on the context, as this runs every frame
+        final List<Window> sorted = context.windowSortBuffer;
+        sorted.clear();
+        for (int windowIndex = 0; windowIndex < context.windowDisplayOrder.size(); ++windowIndex) {
+            final Window window = context.windowDisplayOrder.get(windowIndex);
             // If a child is active, its parent will add it
             if (window.active && (window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0) {
                 continue;
@@ -256,7 +258,10 @@ class IkGuiImplUtils {
                     context.windowDisplayOrder.size());
         } else {
             context.windowDisplayOrder.clear();
-            context.windowDisplayOrder.addAll(sorted);
+            // One at a time: addAll would copy the list to an array first
+            for (int i = 0; i < sorted.size(); ++i) {
+                context.windowDisplayOrder.add(sorted.get(i));
+            }
         }
         context.io.metricsActiveWindows = context.windowActiveCount;
 
@@ -279,13 +284,22 @@ class IkGuiImplUtils {
         sorted.add(window);
         if (window.active) {
             window.childWindows.sort(CHILD_WINDOW_COMPARATOR);
-            for (Window child : window.childWindows) {
+            for (int childIndex = 0; childIndex < window.childWindows.size(); ++childIndex) {
+                final Window child = window.childWindows.get(childIndex);
                 if (child.active) {
                     addWindowToSortBuffer(sorted, child);
                 }
             }
         }
     }
+
+    /** The groups of color edit flags, each of which must have exactly one option set. */
+    private static final int[] COLOR_EDIT_MASKS = {
+        ColorEditFlags.DISPLAY_MASK,
+        ColorEditFlags.DATA_TYPE_MASK,
+        ColorEditFlags.PICKER_MASK,
+        ColorEditFlags.INPUT_MASK
+    };
 
     /** Recover from invalid configuration at the start of the frame, logging errors. */
     private static void errorCheckNewFrameSanityChecks() {
@@ -307,13 +321,7 @@ class IkGuiImplUtils {
         }
 
         // Exactly one option of each of these groups must be selected
-        final int[] colorEditMasks = {
-            ColorEditFlags.DISPLAY_MASK,
-            ColorEditFlags.DATA_TYPE_MASK,
-            ColorEditFlags.PICKER_MASK,
-            ColorEditFlags.INPUT_MASK
-        };
-        for (int mask : colorEditMasks) {
+        for (int mask : COLOR_EDIT_MASKS) {
             final int selected = context.io.configColorEditFlags & mask;
             if (Integer.bitCount(selected) != 1) {
                 IkGuiImplDebugTools.reportError(
@@ -373,6 +381,8 @@ class IkGuiImplUtils {
                     log, "Calling newFrame() without ending the previous frame, ending it now");
             endFrame();
         }
+        // The last frame's temporaries are handed out again
+        context.scratch.reset();
 
         // Check for common IO and configuration mistakes
         context.configFlagsLastFrame = context.configFlagsCurrentFrame;
@@ -426,7 +436,8 @@ class IkGuiImplUtils {
 
         // Mark rendering data as invalid to prevent users who may have a handle on it from using
         // it, and reset the textures for the frame
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             viewport.drawData.valid = false;
             viewport.drawData.drawLists.clear();
         }
@@ -579,7 +590,8 @@ class IkGuiImplUtils {
         IkGuiImplDocking.dockContextNewFrameUpdateUndocking();
 
         // Mark all windows as not visible
-        for (Window window : context.windowDisplayOrder) {
+        for (int windowIndex = 0; windowIndex < context.windowDisplayOrder.size(); ++windowIndex) {
+            final Window window = context.windowDisplayOrder.get(windowIndex);
             window.wasActive = window.active;
             window.active = false;
             window.writeAccessed = false;
@@ -674,7 +686,8 @@ class IkGuiImplUtils {
         context.io.metricsRenderWindows = 0;
 
         // Add the background draw list (for each active viewport)
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             IkGuiImplViewports.initViewportDrawData(viewport);
             if (viewport.backgroundDrawList != null
                     && viewport.backgroundDrawListLastFrameActive == context.frameCount) {
@@ -694,7 +707,8 @@ class IkGuiImplUtils {
         final DrawList dimDrawList = context.dimBackgroundDrawList;
         dimDrawList.clear();
         if (dimBehindWindow != null && context.dimBackgroundRatio > 0.0f) {
-            final RectFloat viewportRect = dimBehindWindow.viewport.getMainRect(new RectFloat());
+            final RectFloat viewportRect =
+                    dimBehindWindow.viewport.getMainRect(context.scratch.rect());
             dimDrawList.addRectFilled(
                     viewportRect.getLeft(),
                     viewportRect.getTop(),
@@ -735,7 +749,7 @@ class IkGuiImplUtils {
             final Viewport viewport = windowingTarget.viewport;
             final float distance = IkGuiInternal.getFontSize();
             final RectFloat bb =
-                    new RectFloat(
+                    context.scratch.rect(
                             windowingTarget.position.x,
                             windowingTarget.position.y,
                             windowingTarget.position.x + windowingTarget.size.x,
@@ -791,7 +805,8 @@ class IkGuiImplUtils {
         }
 
         // Add draw lists to render. Tooltips are drawn on a layer above other windows.
-        for (Window window : context.windowDisplayOrder) {
+        for (int windowIndex = 0; windowIndex < context.windowDisplayOrder.size(); ++windowIndex) {
+            final Window window = context.windowDisplayOrder.get(windowIndex);
             if (IkGuiInternal.isWindowActiveAndVisible(window)
                     && (window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) == 0) {
                 if (window == dimBehindWindow && context.dimBackgroundRatio > 0.0f) {
@@ -813,10 +828,14 @@ class IkGuiImplUtils {
                     IkGuiImplMouseCursor.SHADOW_COLOR);
         }
 
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             // Flatten the layers
             final DrawData drawData = viewport.drawData;
-            drawData.drawLists.addAll(viewport.drawDataBuilderTopLayer);
+            // One at a time: addAll would copy the list to an array first
+            for (int i = 0; i < viewport.drawDataBuilderTopLayer.size(); ++i) {
+                drawData.drawLists.add(viewport.drawDataBuilderTopLayer.get(i));
+            }
             viewport.drawDataBuilderTopLayer.clear();
 
             // Add the foreground draw list (for each active viewport)
@@ -826,7 +845,10 @@ class IkGuiImplUtils {
             }
 
             // Finalize all the buffers for rendering
-            for (DrawList drawList : drawData.drawLists) {
+            for (int drawListIndex = 0;
+                    drawListIndex < drawData.drawLists.size();
+                    ++drawListIndex) {
+                final DrawList drawList = drawData.drawLists.get(drawListIndex);
                 drawList.prepareForRender();
             }
         }
@@ -871,7 +893,8 @@ class IkGuiImplUtils {
         } else {
             viewport.drawData.drawLists.add(window.drawList);
         }
-        for (Window child : window.childWindows) {
+        for (int childIndex = 0; childIndex < window.childWindows.size(); ++childIndex) {
+            final Window child = window.childWindows.get(childIndex);
             if (IkGuiInternal.isWindowActiveAndVisible(child)) {
                 addWindowToDrawData(child, topLayer);
             }
@@ -1098,13 +1121,10 @@ class IkGuiImplUtils {
 
     public static int getColor(@NonNull ColorType type) {
         int result = context.style.color.get(type);
-
-        for (var iterator = context.colorStack.iterator(); iterator.hasNext(); ) {
-            ColorMod mod = iterator.next();
-            if (mod.type() == type) {
-                result = mod.color();
-                break;
-            }
+        // The newest pushed color of this type, kept by type so nothing walks the stack
+        final int pushed = context.pushedColorCounts[type.ordinal()];
+        if (pushed > 0) {
+            result = context.pushedColors[type.ordinal()][pushed - 1];
         }
 
         // A flashing style color from the debug tools ignores pushed colors
@@ -1284,13 +1304,13 @@ class IkGuiImplUtils {
     }
 
     public static float getMouseDragDeltaX(@NonNull MouseButton button, float lockThreshold) {
-        Vector2f result = new Vector2f();
+        Vector2f result = context.scratch.vector();
         getMouseDragDelta(result, button, lockThreshold);
         return result.x;
     }
 
     public static float getMouseDragDeltaY(@NonNull MouseButton button, float lockThreshold) {
-        Vector2f result = new Vector2f();
+        Vector2f result = context.scratch.vector();
         getMouseDragDelta(result, button, lockThreshold);
         return result.y;
     }
@@ -1308,13 +1328,13 @@ class IkGuiImplUtils {
     }
 
     public static float getMousePosOnOpeningCurrentPopupX() {
-        Vector2f result = new Vector2f();
+        Vector2f result = context.scratch.vector();
         getMousePosOnOpeningCurrentPopup(result);
         return result.x;
     }
 
     public static float getMousePosOnOpeningCurrentPopupY() {
-        Vector2f result = new Vector2f();
+        Vector2f result = context.scratch.vector();
         getMousePosOnOpeningCurrentPopup(result);
         return result.y;
     }
@@ -2010,12 +2030,12 @@ class IkGuiImplUtils {
         final Window window = context.windowCurrent;
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        return window.rectCurrentClip.overlaps(new RectFloat(x, y, x + width, y + height));
+        return window.rectCurrentClip.overlaps(context.scratch.rect(x, y, x + width, y + height));
     }
 
     public static boolean isRectVisible(float minX, float minY, float maxX, float maxY) {
         return context.windowCurrent.rectCurrentClip.overlaps(
-                new RectFloat(minX, minY, maxX, maxY));
+                context.scratch.rect(minX, minY, maxX, maxY));
     }
 
     public static boolean isWindowAppearing() {
@@ -2135,7 +2155,7 @@ class IkGuiImplUtils {
 
     public static void popStyleColor() {
         try {
-            context.colorStack.pop();
+            forgetPushedColor(context.colorStack.pop());
         } catch (NoSuchElementException ignored) {
             IkGuiImplDebugTools.reportError(
                     log, "Trying to pop more style colors than we have pushed");
@@ -2145,7 +2165,7 @@ class IkGuiImplUtils {
     public static void popStyleColor(int count) {
         try {
             for (int i = 0; i < count; ++i) {
-                context.colorStack.pop();
+                forgetPushedColor(context.colorStack.pop());
             }
         } catch (NoSuchElementException ignored) {
             IkGuiImplDebugTools.reportError(
@@ -2207,6 +2227,26 @@ class IkGuiImplUtils {
 
     public static void pushStyleColor(@NonNull ColorType type, int rgba) {
         context.colorStack.push(colorModOf(type, rgba));
+        final int index = type.ordinal();
+        int[] colors = context.pushedColors[index];
+        final int count = context.pushedColorCounts[index];
+        if (colors == null || colors.length == count) {
+            colors =
+                    java.util.Arrays.copyOf(
+                            colors == null ? new int[4] : colors, Math.max(4, count * 2));
+            context.pushedColors[index] = colors;
+        }
+        colors[count] = rgba;
+        context.pushedColorCounts[index] = count + 1;
+    }
+
+    /**
+     * Take a popped color off the colors kept by type.
+     *
+     * @param popped The color popped from the stack.
+     */
+    private static void forgetPushedColor(@NonNull ColorMod popped) {
+        --context.pushedColorCounts[popped.type().ordinal()];
     }
 
     /** How many stack entries of each kind are kept for reuse, a power of 2. */

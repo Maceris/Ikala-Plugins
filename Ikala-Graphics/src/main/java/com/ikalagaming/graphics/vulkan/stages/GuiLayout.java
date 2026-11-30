@@ -25,7 +25,95 @@ final class GuiLayout {
      * @param points The index of its first point.
      * @param details The index of its first point detail.
      */
-    record DrawListOffsets(long vertexBytes, int commands, int points, int details) {}
+    static final class DrawListOffsets {
+        /** Where its vertices start, in bytes. */
+        private long vertexBytes;
+
+        /** Where its commands start, counted in commands. */
+        private int commands;
+
+        /** Where its points start, counted in points. */
+        private int points;
+
+        /** Where its point details start, counted in details. */
+        private int details;
+
+        /**
+         * Offsets of a draw list.
+         *
+         * @param vertexBytes Where its vertices start, in bytes.
+         * @param commands Where its commands start.
+         * @param points Where its points start.
+         * @param details Where its point details start.
+         */
+        DrawListOffsets(long vertexBytes, int commands, int points, int details) {
+            set(vertexBytes, commands, points, details);
+        }
+
+        /**
+         * Change the offsets, as a layout reuses them each frame.
+         *
+         * @param vertexBytes Where its vertices start, in bytes.
+         * @param commands Where its commands start.
+         * @param points Where its points start.
+         * @param details Where its point details start.
+         */
+        void set(long vertexBytes, int commands, int points, int details) {
+            this.vertexBytes = vertexBytes;
+            this.commands = commands;
+            this.points = points;
+            this.details = details;
+        }
+
+        long vertexBytes() {
+            return vertexBytes;
+        }
+
+        int commands() {
+            return commands;
+        }
+
+        int points() {
+            return points;
+        }
+
+        int details() {
+            return details;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof DrawListOffsets that
+                    && vertexBytes == that.vertexBytes
+                    && commands == that.commands
+                    && points == that.points
+                    && details == that.details;
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(vertexBytes, commands, points, details);
+        }
+
+        @Override
+        public String toString() {
+            return "DrawListOffsets[vertexBytes="
+                    + vertexBytes
+                    + ", commands="
+                    + commands
+                    + ", points="
+                    + points
+                    + ", details="
+                    + details
+                    + "]";
+        }
+    }
+
+    /**
+     * The offsets arrays, by place in the layout's order, reused while a draw data at that place
+     * has as many draw lists, as the layout is made again every frame.
+     */
+    private final List<DrawListOffsets[]> kept = new ArrayList<>();
 
     /** An empty layout, for frames with no GUI. */
     static final GuiLayout EMPTY = new GuiLayout();
@@ -79,14 +167,25 @@ final class GuiLayout {
                 continue;
             }
             final int count = data.getDrawListCount();
-            DrawListOffsets[] lists = new DrawListOffsets[count];
+            final int place = layout.order.size();
+            DrawListOffsets[] lists = place < kept.size() ? kept.get(place) : null;
+            if (lists == null || lists.length != count) {
+                lists = new DrawListOffsets[count];
+                for (int i = 0; i < count; ++i) {
+                    lists[i] = new DrawListOffsets(0, 0, 0, 0);
+                }
+                if (place < kept.size()) {
+                    kept.set(place, lists);
+                } else {
+                    kept.add(lists);
+                }
+            }
             for (int i = 0; i < count; ++i) {
-                lists[i] =
-                        new DrawListOffsets(
-                                layout.vertexBytes,
-                                (int) (layout.commandBytes / DrawData.SIZE_OF_DRAW_COMMAND),
-                                (int) (layout.pointBytes / DrawData.SIZE_OF_POINT),
-                                (int) (layout.detailBytes / DrawData.SIZE_OF_POINT_DETAIL));
+                lists[i].set(
+                        layout.vertexBytes,
+                        (int) (layout.commandBytes / DrawData.SIZE_OF_DRAW_COMMAND),
+                        (int) (layout.pointBytes / DrawData.SIZE_OF_POINT),
+                        (int) (layout.detailBytes / DrawData.SIZE_OF_POINT_DETAIL));
                 layout.vertexBytes += remaining(data.getDrawListVertexBuffer(i));
                 layout.commandBytes += remaining(data.getDrawListCommandBuffer(i));
                 layout.pointBytes += remaining(data.getDrawListPointBuffer(i));

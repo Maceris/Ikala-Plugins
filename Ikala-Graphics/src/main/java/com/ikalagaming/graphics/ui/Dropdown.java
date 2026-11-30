@@ -39,8 +39,12 @@ public class Dropdown extends Node<Dropdown> {
      */
     public Dropdown(@NonNull String id) {
         super(id);
+        hiddenLabel = "##" + id;
         width(Sizing.grow());
     }
+
+    /** The combo's label, hidden, made once from the ID. */
+    private final String hiddenLabel;
 
     /**
      * Change the options. The chosen index is kept if it is still in range, and cleared otherwise.
@@ -119,7 +123,7 @@ public class Dropdown extends Node<Dropdown> {
         IkGui.setCursorScreenPos(rect.getLeft(), rect.getTop());
         IkGui.setNextItemWidth(rect.getWidth());
         // ## keeps the label hidden, and lets automation find it by ID
-        boolean open = IkGui.beginCombo("##" + getId(), getText());
+        boolean open = IkGui.beginCombo(hiddenLabel, getText());
         recordItem(IkGui.getItemID());
         if (open) {
             for (int i = 0; i < options.size(); ++i) {

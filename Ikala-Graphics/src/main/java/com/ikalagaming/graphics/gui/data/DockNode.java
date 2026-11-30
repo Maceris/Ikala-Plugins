@@ -136,6 +136,9 @@ public class DockNode {
     /** Note, unordered list. Iterate tabBar.tabs for user-order. */
     public List<Window> windows;
 
+    /** Whether the dock context holds this node, kept by the context as nodes come and go. */
+    public boolean inContext;
+
     /** A copy of {@link #windows} the tab bar walks each frame, kept to be reused. */
     public final List<Window> tabWindowsScratch = new java.util.ArrayList<>();
 

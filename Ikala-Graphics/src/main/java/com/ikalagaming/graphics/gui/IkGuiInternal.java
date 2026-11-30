@@ -196,11 +196,17 @@ public class IkGuiInternal {
             backupMovingWindowViewport = null;
         }
 
-        Vector2f paddingRegular = IkGui.getStyleVarFloat2(StyleVariable.TOUCH_EXTRA_PADDING);
+        final Vector2f paddingRegular = context.scratch.vector();
+        IkGuiImplUtils.getStyleVarFloat2(StyleVariable.TOUCH_EXTRA_PADDING, paddingRegular);
         Vector2f paddingForResize =
-                new Vector2f(context.windowBorderHoverPadding, context.windowBorderHoverPadding);
+                context.scratch.vector(
+                        context.windowBorderHoverPadding, context.windowBorderHoverPadding);
 
-        for (Window window : context.windowDisplayOrder.reversed()) {
+        // Front to back, by index, as this runs every frame
+        for (int windowIndex = context.windowDisplayOrder.size() - 1;
+                windowIndex >= 0;
+                --windowIndex) {
+            final Window window = context.windowDisplayOrder.get(windowIndex);
             if (!window.wasActive
                     || window.hidden
                     || (window.flags & WindowFlags.NO_MOUSE_INPUTS) != 0) {
@@ -219,10 +225,10 @@ public class IkGuiInternal {
             }
 
             if (window.hitTestHoleSize.x != 0) {
-                Vector2f holePosition = new Vector2f(window.hitTestHolePosition);
+                Vector2f holePosition = context.scratch.vector(window.hitTestHolePosition);
                 holePosition.add(window.position);
 
-                if (new RectFloat(holePosition, window.hitTestHoleSize).contains(position)) {
+                if (context.scratch.rect(holePosition, window.hitTestHoleSize).contains(position)) {
                     continue;
                 }
             }
@@ -1125,7 +1131,7 @@ public class IkGuiInternal {
             @NonNull String text,
             Vector2f textSize) {
         final String displayed = Hash.getDisplayedText(text);
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         if (textSize != null) {
             size.set(textSize);
         } else {
@@ -1144,7 +1150,7 @@ public class IkGuiInternal {
         // |       |   |
         // min   max   ellipsis max
         final String ellipsis = "...";
-        final Vector2f measure = new Vector2f();
+        final Vector2f measure = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(measure, ellipsis, false, -1.0f);
         final float ellipsisWidth = measure.x;
         final float availableWidth =
@@ -1179,7 +1185,7 @@ public class IkGuiInternal {
                 null,
                 0.0f,
                 0.0f,
-                new RectFloat(minX, minY, clipMaxX, maxY));
+                context.scratch.rect(minX, minY, clipMaxX, maxY));
         if (context.logEnabled) {
             IkGuiImplLogging.logRenderedText(minY, displayed);
         }
@@ -1340,7 +1346,7 @@ public class IkGuiInternal {
                 if (context.io.configWindowsMoveFromTitleBarOnly
                         && ((hoveredRoot.flags & WindowFlags.NO_TITLE_BAR) == 0
                                 || hoveredRoot.dockIsActive)) {
-                    RectFloat titleBar = hoveredRoot.getTitleBarRect(new RectFloat());
+                    RectFloat titleBar = hoveredRoot.getTitleBarRect(context.scratch.rect());
                     if (!isMouseHoveringRect(
                             titleBar.getLeft(),
                             titleBar.getTop(),
@@ -1397,7 +1403,9 @@ public class IkGuiInternal {
                     && IkGui.isMousePosValid(context.io.mousePosition)
                     && !windowDisappeared) {
                 Vector2f pos =
-                        new Vector2f(context.io.mousePosition).sub(context.activeIDClickOffset);
+                        context.scratch
+                                .vector(context.io.mousePosition)
+                                .sub(context.activeIDClickOffset);
                 if (movingWindow.position.x != pos.x || movingWindow.position.y != pos.y) {
                     IkGui.setWindowPos(movingWindow, pos, Condition.ALWAYS);
                     // Synchronize the viewport immediately, because some overlays may rely on the
@@ -2394,6 +2402,11 @@ public class IkGuiInternal {
         return context.io.mouseDragMaxDistanceSquare[button.index] >= lockThreshold * lockThreshold;
     }
 
+    /** The mouse buttons a button can be pressed with. */
+    private static final MouseButton[] BEHAVIOR_BUTTONS = {
+        MouseButton.LEFT, MouseButton.RIGHT, MouseButton.MIDDLE
+    };
+
     /**
      * Process button behavior for a widget. This handles hovering, clicking and holding the mouse.
      *
@@ -2495,19 +2508,18 @@ public class IkGuiInternal {
             // activeIDMouseButton when setting the active ID.
             MouseButton mouseButtonClicked = MouseButton.NONE;
             MouseButton mouseButtonReleased = MouseButton.NONE;
-            final MouseButton[] buttons = {MouseButton.LEFT, MouseButton.RIGHT, MouseButton.MIDDLE};
-            for (int i = 0; i < buttons.length; ++i) {
+            for (int i = 0; i < BEHAVIOR_BUTTONS.length; ++i) {
                 if ((buttonFlags & (ButtonFlags.MOUSE_BUTTON_LEFT << i)) == 0) {
                     continue;
                 }
                 if (mouseButtonClicked == MouseButton.NONE
                         && IkGuiImplUtils.isMouseClicked(
-                                buttons[i], InputFlags.NONE, testOwnerID)) {
-                    mouseButtonClicked = buttons[i];
+                                BEHAVIOR_BUTTONS[i], InputFlags.NONE, testOwnerID)) {
+                    mouseButtonClicked = BEHAVIOR_BUTTONS[i];
                 }
                 if (mouseButtonReleased == MouseButton.NONE
-                        && IkGuiImplUtils.isMouseReleased(buttons[i], testOwnerID)) {
-                    mouseButtonReleased = buttons[i];
+                        && IkGuiImplUtils.isMouseReleased(BEHAVIOR_BUTTONS[i], testOwnerID)) {
+                    mouseButtonReleased = BEHAVIOR_BUTTONS[i];
                 }
             }
 
@@ -3067,7 +3079,7 @@ public class IkGuiInternal {
         }
         Vector2f size = textSize;
         if (size == null) {
-            size = new Vector2f();
+            size = context.scratch.vector();
             IkGuiImplUtils.calcTextSize(size, displayed, false, -1.0f);
         }
 

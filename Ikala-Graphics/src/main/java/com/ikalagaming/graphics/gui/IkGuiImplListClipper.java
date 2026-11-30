@@ -102,8 +102,18 @@ class IkGuiImplListClipper {
         }
     }
 
+    /**
+     * Whether the clipper's events are logged, checked before logging so no arguments are made for
+     * a log that is off.
+     *
+     * @return True if they are.
+     */
+    private static boolean logging() {
+        return (context.debugLogFlags & DebugLogFlags.EVENT_CLIPPER) != 0;
+    }
+
     static void begin(@NonNull ListClipper clipper, int itemsCount, float itemsHeight) {
-        if (context.windowCurrent != null) {
+        if (context.windowCurrent != null && logging()) {
             IkGuiImplDebugTools.debugLog(
                     DebugLogFlags.EVENT_CLIPPER,
                     "Clipper: Begin(%d,%.2f) in '%s'",
@@ -137,7 +147,8 @@ class IkGuiImplListClipper {
     }
 
     static void end(@NonNull ListClipper clipper) {
-        if (context.windowCurrent != null && clipper.tempData != null) {
+        // The flag checked first, so no arguments are made for a log that is off
+        if (context.windowCurrent != null && clipper.tempData != null && logging()) {
             IkGuiImplDebugTools.debugLog(
                     DebugLogFlags.EVENT_CLIPPER,
                     "Clipper: End() in '%s'",
@@ -339,7 +350,9 @@ class IkGuiImplListClipper {
                 if (context.navID != 0 && window.navLastIDs[0] == context.navID) {
                     final RectFloat navRectAbsolute =
                             IkGuiImplNav.windowRectRelToAbs(
-                                    window, window.navRectRelative[0], new RectFloat(0, 0, 0, 0));
+                                    window,
+                                    window.navRectRelative[0],
+                                    context.scratch.rect(0, 0, 0, 0));
                     data.ranges.add(
                             ListClipperRange.fromPositions(
                                     navRectAbsolute.getTop(), navRectAbsolute.getBottom(), 0, 0));
@@ -442,7 +455,9 @@ class IkGuiImplListClipper {
         if (result && clipper.displayStart >= clipper.displayEnd) {
             result = false;
         }
-        if (result) {
+        if (!logging()) {
+            // Nothing to log
+        } else if (result) {
             IkGuiImplDebugTools.debugLog(
                     DebugLogFlags.EVENT_CLIPPER,
                     "Clipper: Step(): display %d to %d.",

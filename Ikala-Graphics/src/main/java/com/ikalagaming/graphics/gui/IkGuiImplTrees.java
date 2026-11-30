@@ -22,6 +22,8 @@ import org.joml.Vector2f;
 
 @Slf4j
 class IkGuiImplTrees {
+    /** Scratch for a tree node's selected state, as tree nodes are drawn every frame. */
+    private static final IkBoolean TREE_SELECTED = new IkBoolean();
 
     /**
      * Reused for whether an item is hovered, as button behavior always sets it. IkGui runs on one
@@ -692,7 +694,7 @@ class IkGuiImplTrees {
 
         boolean selected = (treeNodeFlags & TreeNodeFlags.SELECTED) != 0;
         final boolean wasSelected = selected;
-        final IkBoolean selectedState = new IkBoolean(selected);
+        final IkBoolean selectedState = TREE_SELECTED.with(selected);
 
         // Multi-selection support (header)
         if (isMultiSelect) {
@@ -766,7 +768,7 @@ class IkGuiImplTrees {
                         window.navLayerCurrent,
                         context.currentFocusScopeID,
                         IkGuiImplNav.windowRectAbsToRel(
-                                window, interactBB, new RectFloat(0, 0, 0, 0)));
+                                window, interactBB, context.scratch.rect(0, 0, 0, 0)));
             }
         }
 
@@ -835,7 +837,7 @@ class IkGuiImplTrees {
                     labelSize,
                     0.0f,
                     0.0f,
-                    new RectFloat(labelX, frameBB.getTop(), clipMaxX, frameBB.getBottom()));
+                    context.scratch.rect(labelX, frameBB.getTop(), clipMaxX, frameBB.getBottom()));
         } else {
             // Unframed typed for tree nodes
             if (hovered.get() || selected) {

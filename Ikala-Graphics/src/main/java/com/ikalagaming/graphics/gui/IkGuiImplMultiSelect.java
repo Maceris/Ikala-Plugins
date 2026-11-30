@@ -322,7 +322,7 @@ class IkGuiImplMultiSelect {
                 }
             }
 
-            final RectFloat intersection = new RectFloat(prev);
+            final RectFloat intersection = context.scratch.rect(prev);
             intersection.add(curr);
             if ((multiSelectFlags & MultiSelectFlags.BOX_SELECT_2D) != 0
                     && (prev.getLeft() != curr.getLeft() || prev.getRight() != curr.getRight())) {
@@ -374,7 +374,7 @@ class IkGuiImplMultiSelect {
                 bs.endPositionRelative);
 
         // Render the selection rectangle
-        final RectFloat boxSelectRect = new RectFloat(bs.boxSelectRectCurrent);
+        final RectFloat boxSelectRect = context.scratch.rect(bs.boxSelectRectCurrent);
         boxSelectRect.clipWith(scopeRect);
         final Window drawWindow = IkGuiImplUtils.findFrontMostVisibleChildWindow(window);
         drawWindow.drawList.addRectFilled(
@@ -395,7 +395,7 @@ class IkGuiImplMultiSelect {
                 (multiSelectFlags & MultiSelectFlags.SCOPE_WINDOW) != 0
                         && (multiSelectFlags & MultiSelectFlags.BOX_SELECT_NO_SCROLL) == 0;
         if (enableScroll) {
-            final RectFloat scrollRect = new RectFloat(scopeRect);
+            final RectFloat scrollRect = context.scratch.rect(scopeRect);
             scrollRect.expand(-IkGuiInternal.getFontSize(), -IkGuiInternal.getFontSize());
             if (!scrollRect.contains(context.io.mousePosition)) {
                 boxSelectScrollWithMouseDrag(bs, window, scrollRect);
@@ -450,14 +450,14 @@ class IkGuiImplMultiSelect {
         if ((ms.flags & MultiSelectFlags.SCOPE_RECT) != 0) {
             // This depends on the cursor max position, so it's meant to be called by
             // endMultiSelect() only
-            return new RectFloat(
+            return context.scratch.rect(
                     ms.scopeRectMin.x,
                     ms.scopeRectMin.y,
                     Math.max(window.cursorMaxPosition.x, ms.scopeRectMin.x),
                     Math.max(window.cursorMaxPosition.y, ms.scopeRectMin.y));
         }
         // Add the inner table decoration
-        final RectFloat scopeRect = new RectFloat(window.rectInnerClip);
+        final RectFloat scopeRect = context.scratch.rect(window.rectInnerClip);
         scopeRect.set(
                 Math.min(scopeRect.getLeft() + window.decoInnerSizeX1, scopeRect.getRight()),
                 Math.min(scopeRect.getTop() + window.decoInnerSizeY1, scopeRect.getBottom()),
@@ -701,8 +701,8 @@ class IkGuiImplMultiSelect {
                             ms.focusScopeID,
                             IkGuiImplNav.windowRectAbsToRel(
                                     window,
-                                    new RectFloat(mouseX, mouseY, mouseX, mouseY),
-                                    new RectFloat(0, 0, 0, 0)));
+                                    context.scratch.rect(mouseX, mouseY, mouseX, mouseY),
+                                    context.scratch.rect(0, 0, 0, 0)));
                 }
             }
 
@@ -954,7 +954,7 @@ class IkGuiImplMultiSelect {
         // Box-select toggle handling
         final BoxSelectState bs = ms.boxSelectID != 0 ? getBoxSelectState(ms.boxSelectID) : null;
         if (bs != null) {
-            final RectFloat itemRect = new RectFloat(context.lastItemData.rect);
+            final RectFloat itemRect = context.scratch.rect(context.lastItemData.rect);
             final Table table = context.currentTable;
             if (!window.navIsScrollPushableX && table != null && table.currentColumn != -1) {
                 // We can't solely use the current clip rect as it includes the host clip rect.

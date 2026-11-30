@@ -106,6 +106,9 @@ public class WindowClass {
      * @return This class, for chaining.
      */
     public WindowClass reset() {
-        return set(new WindowClass());
+        return set(DEFAULTS);
     }
+
+    /** A class with every setting at its default, to reset to without making one. */
+    private static final WindowClass DEFAULTS = new WindowClass();
 }

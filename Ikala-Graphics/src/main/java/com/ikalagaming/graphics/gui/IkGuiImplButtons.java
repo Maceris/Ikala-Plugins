@@ -226,7 +226,7 @@ class IkGuiImplButtons {
 
         // Ensure zero-size fits to contents
         final Vector2f size =
-                new Vector2f(
+                context.scratch.vector(
                         width != 0.0f ? width : -Float.MIN_VALUE,
                         height != 0.0f ? height : -Float.MIN_VALUE);
         IkGuiInternal.calcItemSize(size, 0.0f, 0.0f);
@@ -234,7 +234,7 @@ class IkGuiImplButtons {
         final int id = window.getID(stringID);
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(x, y, x + size.x, y + size.y);
+        final RectFloat bb = context.scratch.rect(x, y, x + size.x, y + size.y);
         IkGuiInternal.itemSize(size.x, size.y);
         if (!IkGuiInternal.itemAdd(
                 bb,

@@ -67,7 +67,8 @@ class IkGuiImplViewports {
      * @return The viewport, or null if not found.
      */
     static Viewport findViewportByID(int id) {
-        for (Viewport viewport : context.viewports) {
+        for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+            final Viewport viewport = context.viewports.get(viewportIndex);
             if (viewport.id == id) {
                 return viewport;
             }
@@ -211,8 +212,8 @@ class IkGuiImplViewports {
         if ((destination.flags & ViewportFlags.IS_MINIMIZED) != 0) {
             return false;
         }
-        final RectFloat windowRect = window.getRect();
-        final RectFloat viewportRect = new RectFloat();
+        final RectFloat windowRect = window.getRect(context.scratch.rect());
+        final RectFloat viewportRect = context.scratch.rect();
         if (!destination.getMainRect(viewportRect).contains(windowRect)) {
             return false;
         }
@@ -313,14 +314,15 @@ class IkGuiImplViewports {
         final boolean translateAllWindows =
                 (context.configFlagsCurrentFrame & ConfigFlags.VIEWPORTS_ENABLE)
                         != (context.configFlagsLastFrame & ConfigFlags.VIEWPORTS_ENABLE);
-        final RectFloat testStillFitRect = new RectFloat(oldPosition, oldSize);
+        final RectFloat testStillFitRect = context.scratch.rect(oldPosition, oldSize);
         final float deltaX = newPosition.x - oldPosition.x;
         final float deltaY = newPosition.y - oldPosition.y;
         for (Window window : context.windowDisplayOrder) {
             if (translateAllWindows
                     || (window.viewport == viewport
                             && (oldSize.equals(newSize)
-                                    || testStillFitRect.contains(window.getRect())))) {
+                                    || testStillFitRect.contains(
+                                            window.getRect(context.scratch.rect()))))) {
                 translateWindow(window, deltaX, deltaY);
             }
         }
@@ -379,7 +381,7 @@ class IkGuiImplViewports {
      */
     static Viewport findHoveredViewportFromPlatformWindowStack(float mouseX, float mouseY) {
         Viewport bestCandidate = null;
-        final RectFloat rect = new RectFloat();
+        final RectFloat rect = context.scratch.rect();
         for (Viewport viewport : context.viewports) {
             if ((viewport.flags & (ViewportFlags.NO_INPUTS | ViewportFlags.IS_MINIMIZED)) == 0
                     && viewport.getMainRect(rect).contains(mouseX, mouseY)
@@ -417,8 +419,8 @@ class IkGuiImplViewports {
         if (mainViewport.id != Viewport.DEFAULT_ID || mainViewport.window != null) {
             IkGuiImplDebugTools.reportError(log, "Main viewport is not set up correctly");
         }
-        final Vector2f mainViewportPosition = new Vector2f(0.0f, 0.0f);
-        final Vector2f mainViewportSize = new Vector2f(context.io.displaySize);
+        final Vector2f mainViewportPosition = context.scratch.vector(0.0f, 0.0f);
+        final Vector2f mainViewportSize = context.scratch.vector(context.io.displaySize);
         if (viewportsEnabled) {
             if ((mainViewport.flags & ViewportFlags.IS_MINIMIZED) != 0) {
                 // Preserve the last position/size when minimized
@@ -534,12 +536,13 @@ class IkGuiImplViewports {
             fallbackMonitor.workSize.set(mainViewport.workSize);
             fallbackMonitor.dpiScale = mainViewport.dpiScale;
             fallbackMonitor.platformHandle = null;
-            fullWorkRect.add(fallbackMonitor.getWorkRect(new RectFloat()));
+            fullWorkRect.add(fallbackMonitor.getWorkRect(context.scratch.rect()));
         } else {
             fallbackMonitor.set(platformIO.monitors.getFirst());
         }
-        final RectFloat monitorRect = new RectFloat();
-        for (PlatformMonitor monitor : platformIO.monitors) {
+        final RectFloat monitorRect = context.scratch.rect();
+        for (int monitorIndex = 0; monitorIndex < platformIO.monitors.size(); ++monitorIndex) {
+            final PlatformMonitor monitor = platformIO.monitors.get(monitorIndex);
             fullWorkRect.add(monitor.getWorkRect(monitorRect));
         }
 
@@ -1030,7 +1033,7 @@ class IkGuiImplViewports {
                                                         | WindowFlags.INTERNAL_CHILD_MENU))
                                         != 0)
                         && (!useMouseReference || mouseValid)) {
-                    final Vector2f referencePosition = new Vector2f();
+                    final Vector2f referencePosition = context.scratch.vector();
                     if (useMouseReference && mouseValid) {
                         referencePosition.set(mouseReference);
                     } else {
@@ -1387,7 +1390,7 @@ class IkGuiImplViewports {
      * @return The monitor index, or -1 if none contain the position.
      */
     static int findPlatformMonitorForPos(float x, float y) {
-        final RectFloat rect = new RectFloat();
+        final RectFloat rect = context.scratch.rect();
         for (int n = 0; n < context.platformIO.monitors.size(); ++n) {
             if (context.platformIO.monitors.get(n).getMainRect(rect).contains(x, y)) {
                 return n;
@@ -1416,8 +1419,8 @@ class IkGuiImplViewports {
         int bestMonitor = 0;
         float bestMonitorSurface = 0.001f;
 
-        final RectFloat monitorRect = new RectFloat();
-        final RectFloat overlapping = new RectFloat();
+        final RectFloat monitorRect = context.scratch.rect();
+        final RectFloat overlapping = context.scratch.rect();
         for (int n = 0; n < monitorCount && bestMonitorSurface < surfaceThreshold; ++n) {
             context.platformIO.monitors.get(n).getMainRect(monitorRect);
             if (monitorRect.contains(rect)) {
@@ -1708,8 +1711,8 @@ class IkGuiImplViewports {
         }
 
         // Perform simple checks on platform monitor data
-        final RectFloat mainRect = new RectFloat();
-        final RectFloat workRect = new RectFloat();
+        final RectFloat mainRect = context.scratch.rect();
+        final RectFloat workRect = context.scratch.rect();
         for (PlatformMonitor monitor : platformIO.monitors) {
             if (monitor.mainSize.x <= 0.0f || monitor.mainSize.y <= 0.0f) {
                 IkGuiImplDebugTools.reportError(log, "Monitor main bounds are not set up properly");

@@ -46,6 +46,17 @@ public class IkBoolean implements Comparable<IkBoolean> {
         return Boolean.hashCode(this.data[0]);
     }
 
+    /**
+     * Set the value and hand this back, to reuse one as scratch: {@code FLAG.with(false)}.
+     *
+     * @param value The value.
+     * @return This.
+     */
+    public IkBoolean with(boolean value) {
+        set(value);
+        return this;
+    }
+
     public IkBoolean copy() {
         return new IkBoolean(this);
     }

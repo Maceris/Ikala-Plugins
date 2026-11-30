@@ -77,7 +77,7 @@ class IkGuiImplLogging {
         final boolean logToClipboard = IkGuiImplButtons.button("Log To Clipboard", 0, 0);
         IkGuiImplLayout.sameLine(0, -1);
         IkGuiImplUtils.pushItemFlag(ItemFlags.NO_TAB_STOP, true);
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(size, "999", false, -1.0f);
         IkGuiImplUtils.setNextItemWidth(size.x);
         final int[] depth = {context.logDepthToExpandDefault};

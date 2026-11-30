@@ -783,7 +783,7 @@ public class Context {
     public final List<Table> tables;
 
     /** Tables by ID. */
-    public final Map<Integer, Table> tablesByID;
+    public final com.ikalagaming.graphics.gui.util.IdMap<Table> tablesByID;
 
     /** Settings for tables. */
     public final List<TableSettings> settingsTables;
@@ -888,6 +888,23 @@ public class Context {
      */
     public final List<Window> windowDisplayOrder;
 
+    /** Rectangles and vectors for IkGui's temporaries, handed out again each frame. */
+    public final FrameScratch scratch = new FrameScratch();
+
+    /** Where endFrame() sorts the windows, kept to be reused. */
+    public final List<Window> windowSortBuffer = new ArrayList<>();
+
+    /**
+     * The colors pushed of each type, by the type's ordinal, newest last: what the color stack
+     * holds, kept by type so a color lookup needs no walk of it. Grown as needed.
+     */
+    public final int[][] pushedColors =
+            new int[com.ikalagaming.graphics.gui.enums.ColorType.values().length][];
+
+    /** How many colors of each type are pushed, by the type's ordinal. */
+    public final int[] pushedColorCounts =
+            new int[com.ikalagaming.graphics.gui.enums.ColorType.values().length];
+
     /** Root windows, sorted in focus order, back to front. */
     public final List<Window> windowFocusOrder;
 
@@ -905,6 +922,12 @@ public class Context {
      * since windows are begun many times a frame and the stack only grows and shrinks at its end.
      */
     public final List<WindowStackData> windowStackEntries = new ArrayList<>();
+
+    /** The nav focus route's entries, one per place in it, reused as the route is made again. */
+    public final List<FocusScopeData> navFocusRouteEntries = new ArrayList<>();
+
+    /** The focus scope stack's entries, one per depth, reused as scopes are pushed. */
+    public final List<FocusScopeData> focusScopeEntries = new ArrayList<>();
 
     /**
      * Entries for {@link #groupStack}, one per depth, reused by every group begun at that depth:
@@ -1236,7 +1259,7 @@ public class Context {
         styleVariableStack = new ArrayDeque<>();
         tabBars = new HashMap<>();
         tables = new ArrayList<>();
-        tablesByID = new HashMap<>();
+        tablesByID = new com.ikalagaming.graphics.gui.util.IdMap<>();
         settingsTables = new ArrayList<>();
         tablesTempDataStacked = 0;
         tablesLastTimeActive = new FloatArrayList();

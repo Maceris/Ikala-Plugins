@@ -291,7 +291,10 @@ class IkGuiImplDockBuilder {
         }
 
         if (rootID == 0) {
+            dc.nodes.values().forEach(node -> node.inContext = false);
             dc.nodes.clear();
+            dc.nodesByID.clear();
+            dc.nodesChanged();
             dc.requests.clear();
         } else if (hasCentralNode) {
             rootNode.centralNode = rootNode;

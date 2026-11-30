@@ -183,7 +183,7 @@ class IkGuiImplTables {
         final Vector2f available = IkGuiImplUtils.getContentRegionAvailable();
         final Vector2f actualOuterSize =
                 IkGuiInternal.calcItemSize(
-                        new Vector2f(outerWidth, outerHeight),
+                        context.scratch.vector(outerWidth, outerHeight),
                         Math.max(available.x, IkGuiImplWindows.WINDOW_HARD_MIN_SIZE),
                         useChildWindow
                                 ? Math.max(available.y, IkGuiImplWindows.WINDOW_HARD_MIN_SIZE)
@@ -192,7 +192,7 @@ class IkGuiImplTables {
                 IkGuiInternal.truncate(actualOuterSize.x),
                 IkGuiInternal.truncate(actualOuterSize.y));
         final RectFloat outerRect =
-                new RectFloat(
+                context.scratch.rect(
                         outerWindow.cursorPosition.x,
                         outerWindow.cursorPosition.y,
                         outerWindow.cursorPosition.x + actualOuterSize.x,
@@ -1077,7 +1077,7 @@ class IkGuiImplTables {
         table.columnsStretchSumWeights = stretchSumWeights;
 
         // [Part 4] Apply final widths based on requested widths
-        final RectFloat workRect = new RectFloat(table.workRect);
+        final RectFloat workRect = context.scratch.rect(table.workRect);
         final float widthSpacings =
                 table.outerPaddingX * 2.0f
                         + (table.cellSpacingX1 + table.cellSpacingX2)
@@ -1165,7 +1165,7 @@ class IkGuiImplTables {
         table.hoveredColumnBody = -1;
         table.hoveredColumnBorder = -1;
         final RectFloat mouseHitRect =
-                new RectFloat(
+                context.scratch.rect(
                         table.outerRect.getLeft(),
                         table.outerRect.getTop(),
                         table.outerRect.getRight(),
@@ -1200,7 +1200,7 @@ class IkGuiImplTables {
                 (table.freezeColumnsCount > 0 ? table.outerRect.getLeft() : workRect.getLeft())
                         + table.outerPaddingX
                         - table.cellSpacingX1;
-        final RectFloat hostClipRect = new RectFloat(table.innerClipRect);
+        final RectFloat hostClipRect = context.scratch.rect(table.innerClipRect);
         table.visibleMaskByIndex.clear();
         for (int order = 0; order < columnsCount; ++order) {
             final int columnIndex = table.displayOrderToIndex[order];
@@ -1491,7 +1491,7 @@ class IkGuiImplTables {
             final TableColumn column = table.columns[columnIndex];
             if (!column.isRequestOutput
                     && rect.overlaps(
-                            new RectFloat(
+                            context.scratch.rect(
                                     column.minX,
                                     table.workRect.getTop(),
                                     column.maxX,
@@ -1553,7 +1553,7 @@ class IkGuiImplTables {
 
             final int columnID = tableGetColumnResizeID(table, columnIndex, table.instanceCurrent);
             final RectFloat hitRect =
-                    new RectFloat(
+                    context.scratch.rect(
                             column.maxX - hitHalfWidth,
                             hitY1,
                             column.maxX + hitHalfWidth,
@@ -1779,7 +1779,7 @@ class IkGuiImplTables {
         IkGuiImplUtils.popID();
 
         // Restore window data that we modified
-        final Vector2f backupOuterMaxPos = new Vector2f(outerWindow.cursorMaxPosition);
+        final Vector2f backupOuterMaxPos = context.scratch.vector(outerWindow.cursorMaxPosition);
         innerWindow.rectWork.set(tempData.hostBackupWorkRect);
         innerWindow.rectParentWork.set(tempData.hostBackupParentWorkRect);
         innerWindow.skipItems = table.hostSkipItems;
@@ -2632,7 +2632,7 @@ class IkGuiImplTables {
             // share the same clipping rectangle.
             if (backgroundColor0 != 0 || backgroundColor1 != 0) {
                 final RectFloat rowRect =
-                        new RectFloat(
+                        context.scratch.rect(
                                 table.workRect.getLeft(),
                                 backgroundY1,
                                 table.workRect.getRight(),
@@ -2658,7 +2658,7 @@ class IkGuiImplTables {
 
             // Draw cell background colors
             if (drawCellBackgroundColor) {
-                final RectFloat cellBackgroundRect = new RectFloat(0, 0, 0, 0);
+                final RectFloat cellBackgroundRect = context.scratch.rect(0, 0, 0, 0);
                 for (int n = 0; n <= table.rowCellDataCurrent; ++n) {
                     // As we render the background here we need to clip things (for layout we
                     // would not)
@@ -3711,7 +3711,8 @@ class IkGuiImplTables {
 
     /** Clear per-frame transient table data, called at the start of each frame. */
     static void tablesNewFrame() {
-        for (TableTempData tempData : context.tablesTempData) {
+        for (int tempIndex = 0; tempIndex < context.tablesTempData.size(); ++tempIndex) {
+            final TableTempData tempData = context.tablesTempData.get(tempIndex);
             // Unusual: cleared every frame because this is rarely used
             tempData.reconcileColumnsRequests.clear();
         }

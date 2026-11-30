@@ -320,6 +320,9 @@ public class IkIO {
     /** Whether each key is currently down. Indexes correspond to {@link Key#ordinal()}. */
     public final boolean[] keysDown;
 
+    /** Which keys changed while processing input events, kept to be reused each frame. */
+    private final boolean[] keysChangedScratch;
+
     /**
      * The analog value of each key, 0 to 1, for gamepad keys. Indexes correspond to {@link
      * Key#ordinal()}.
@@ -619,6 +622,7 @@ public class IkIO {
         keyRepeatDelay = 275;
         keyRepeatRate = 50;
         keysDown = new boolean[Key.values().length];
+        keysChangedScratch = new boolean[keysDown.length];
         keysAnalogValue = new float[Key.values().length];
         modKeyEventsDown = new boolean[4];
         keysDownDuration = new long[Key.values().length];
@@ -1032,7 +1036,8 @@ public class IkIO {
 
     /** Clear the current keyboard and gamepad state, as if all keys were released. */
     public void clearInputKeys() {
-        for (Key key : Key.values()) {
+        for (int ordinal = 0; ordinal < keysDown.length; ++ordinal) {
+            final Key key = Key.byOrdinal(ordinal);
             // The mouse keys are cleared by clearInputMouse()
             if (key.isMouseKey()) {
                 continue;
@@ -1050,7 +1055,8 @@ public class IkIO {
 
     /** Clear the current mouse state, as if all buttons were released. */
     public void clearInputMouse() {
-        for (Key key : Key.values()) {
+        for (int ordinal = 0; ordinal < keysDown.length; ++ordinal) {
+            final Key key = Key.byOrdinal(ordinal);
             if (key.isMouseKey()) {
                 clearKey(key);
             }
@@ -1238,7 +1244,9 @@ public class IkIO {
         boolean keyChangedNonChar = false;
         boolean textInputted = false;
         int mouseButtonChanged = 0;
-        final boolean[] keysChanged = new boolean[keysDown.length];
+        // Kept, as input is processed every frame
+        final boolean[] keysChanged = keysChangedScratch;
+        java.util.Arrays.fill(keysChanged, false);
         final boolean noKeyboard = (configFlags & ConfigFlags.NO_KEYBOARD) != 0;
 
         eventQueueLock.lock();

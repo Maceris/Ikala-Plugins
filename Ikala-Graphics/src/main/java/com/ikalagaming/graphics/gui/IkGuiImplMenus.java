@@ -14,6 +14,21 @@ import org.joml.Vector2f;
 /** Menu bars, menus and menu items. */
 @Slf4j
 class IkGuiImplMenus {
+    /**
+     * Whether a menu with an ID was submitted this frame, looked for without boxing the ID.
+     *
+     * @param id The menu's ID.
+     * @return True if it was.
+     */
+    private static boolean submittedThisFrame(int id) {
+        final var ids = context.menuIDsSubmittedThisFrame;
+        for (int i = 0; i < ids.size(); ++i) {
+            if (ids.getInt(i) == id) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** The navigation layer for regular window contents. */
     static final int NAV_LAYER_MAIN = IkGuiImplNav.NAV_LAYER_MAIN;
@@ -60,9 +75,9 @@ class IkGuiImplMenus {
         final float borderTop =
                 Math.max(round(window.borderSize * 0.5f - window.titleBarHeight), 0.0f);
         final float borderHalf = round(window.borderSize * 0.5f);
-        final RectFloat barRect = window.getMenuBarRect(new RectFloat());
+        final RectFloat barRect = window.getMenuBarRect(context.scratch.rect());
         final RectFloat clipRect =
-                new RectFloat(
+                context.scratch.rect(
                         (float) Math.floor(barRect.getLeft() + borderHalf),
                         (float) Math.floor(barRect.getTop() + borderTop),
                         (float)
@@ -151,7 +166,8 @@ class IkGuiImplMenus {
 
         final GroupData groupData = context.groupStack.peek();
         groupData.emitItem = false;
-        final Vector2f restoreCursorMaxPosition = new Vector2f(groupData.backupCursorMaxPos);
+        final Vector2f restoreCursorMaxPosition =
+                context.scratch.vector(groupData.backupCursorMaxPos);
         // Convert ideal extents for the scrolling layer equivalent
         window.cursorIdealMaxPosition.x =
                 Math.max(
@@ -191,7 +207,7 @@ class IkGuiImplMenus {
         final Window barWindow = IkGuiInternal.findWindowByName(name);
         if (barWindow == null || barWindow.beginCount == 0) {
             // Calculate and set window size/position
-            final RectFloat available = viewport.getBuildWorkRect(new RectFloat());
+            final RectFloat available = viewport.getBuildWorkRect(context.scratch.rect());
             final boolean vertical = direction == Direction.UP || direction == Direction.DOWN;
             float x = available.getLeft();
             float y = available.getTop();
@@ -373,7 +389,7 @@ class IkGuiImplMenus {
 
         // If a menu with the same ID was already submitted, we will append to it, matching the
         // behavior of begin()
-        if (context.menuIDsSubmittedThisFrame.contains(id)) {
+        if (submittedThisFrame(id)) {
             if (menuIsOpen) {
                 menuIsOpen = IkGuiImplPopups.beginPopupMenuEx(id, label, windowFlags);
             } else {
@@ -388,7 +404,7 @@ class IkGuiImplMenus {
         context.menuIDsSubmittedThisFrame.addInt(id);
 
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         // Odd hack to allow hovering across menus of the same menu set (otherwise we wouldn't be
@@ -755,7 +771,7 @@ class IkGuiImplMenus {
         final float posX = window.cursorPosition.x;
         final float posY = window.cursorPosition.y;
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
         // See beginMenuEx() for comments about this
@@ -800,7 +816,7 @@ class IkGuiImplMenus {
             final float iconWidth = calcIconWidth(icon);
             float shortcutWidth = 0.0f;
             if (shortcut != null && !shortcut.isEmpty()) {
-                final Vector2f shortcutSize = new Vector2f();
+                final Vector2f shortcutSize = context.scratch.vector();
                 IkGuiImplUtils.calcTextSize(shortcutSize, shortcut, false, -1.0f);
                 shortcutWidth = shortcutSize.x;
             }
@@ -892,7 +908,7 @@ class IkGuiImplMenus {
         if (icon == null || icon.isEmpty()) {
             return 0.0f;
         }
-        final Vector2f size = new Vector2f();
+        final Vector2f size = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(size, icon, false, -1.0f);
         return size.x;
     }

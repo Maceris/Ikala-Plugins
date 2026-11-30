@@ -32,6 +32,40 @@ import java.util.Locale;
 /** Color edits, color pickers, color buttons, and their helpers. */
 @Slf4j
 class IkGuiImplColor {
+    /** The hex field's text, set each frame it is drawn. */
+    private static final IkString HEX_BUFFER = new IkString(64);
+
+    /** Hex texts by color, a slot each, made again only when another color takes the slot. */
+    private static final String[] HEX_TEXTS = new String[64];
+
+    /** The color and alpha flag each slot of {@link #HEX_TEXTS} was made for. */
+    private static final long[] HEX_KEYS = new long[64];
+
+    /**
+     * A color as hex text, #RRGGBB or #RRGGBBAA, formatted once per color rather than every frame.
+     *
+     * @param r Red, 0 to 255.
+     * @param g Green, 0 to 255.
+     * @param b Blue, 0 to 255.
+     * @param a Alpha, 0 to 255.
+     * @param alpha Whether to show alpha.
+     * @return The text.
+     */
+    private static String hexText(int r, int g, int b, int a, boolean alpha) {
+        // One more than the packed color, so an empty slot (0) never matches
+        final long key = ((long) r << 24 | g << 16 | b << 8 | a | (alpha ? 1L << 32 : 0)) + 1;
+        final int slot = (int) ((key * 0x9E3779B97F4A7C15L) >>> 58);
+        if (HEX_KEYS[slot] == key) {
+            return HEX_TEXTS[slot];
+        }
+        final String text =
+                alpha
+                        ? String.format(Locale.ROOT, "#%02X%02X%02X%02X", r, g, b, a)
+                        : String.format(Locale.ROOT, "#%02X%02X%02X", r, g, b);
+        HEX_KEYS[slot] = key;
+        HEX_TEXTS[slot] = text;
+        return text;
+    }
 
     /** Drag and drop payload type for colors without alpha, as a float[3]. */
     static final String PAYLOAD_TYPE_COLOR_3F = "_COL3F";
@@ -138,7 +172,8 @@ class IkGuiImplColor {
         widthFull = widthInputs + widthButton;
 
         // Convert to the formats we need
-        final float[] f = {color[0], color[1], color[2], alpha ? color[3] : 1.0f};
+        final float[] f =
+                context.scratch.floats(color[0], color[1], color[2], alpha ? color[3] : 1.0f);
         if ((flags & ColorEditFlags.INPUT_HSV) != 0 && (flags & ColorEditFlags.DISPLAY_RGB) != 0) {
             hsvToRgbInPlace(f);
         } else if ((flags & ColorEditFlags.INPUT_RGB) != 0
@@ -147,12 +182,13 @@ class IkGuiImplColor {
             rgbToHsvInPlace(f);
             colorEditRestoreHS(color, f);
         }
-        final int[] i = {
-            floatToInt8Unbound(f[0]),
-            floatToInt8Unbound(f[1]),
-            floatToInt8Unbound(f[2]),
-            floatToInt8Unbound(f[3])
-        };
+        // From the frame scratch: color edits can nest, through the picker's popup
+        final int[] i =
+                context.scratch.ints(
+                        floatToInt8Unbound(f[0]),
+                        floatToInt8Unbound(f[1]),
+                        floatToInt8Unbound(f[2]),
+                        floatToInt8Unbound(f[3]));
 
         boolean valueChanged = false;
         boolean valueChangedAsFloat = false;
@@ -171,7 +207,7 @@ class IkGuiImplColor {
             final boolean drawColorMarker =
                     (flags & (ColorEditFlags.DISPLAY_HSV | ColorEditFlags.NO_COLOR_MARKERS)) == 0;
 
-            final Vector2f prefixSize = new Vector2f();
+            final Vector2f prefixSize = context.scratch.vector();
             IkGuiImplUtils.calcTextSize(
                     prefixSize,
                     (flags & ColorEditFlags.FLOAT) != 0 ? "M:0.000" : "M:000",
@@ -233,26 +269,16 @@ class IkGuiImplColor {
         } else if ((flags & ColorEditFlags.DISPLAY_HEX) != 0
                 && (flags & ColorEditFlags.NO_INPUTS) == 0) {
             // RGB Hexadecimal Input
-            final String hex;
-            if (alpha) {
-                hex =
-                        String.format(
-                                Locale.ROOT,
-                                "#%02X%02X%02X%02X",
-                                MathUtil.clamp(i[0], 0, 255),
-                                MathUtil.clamp(i[1], 0, 255),
-                                MathUtil.clamp(i[2], 0, 255),
-                                MathUtil.clamp(i[3], 0, 255));
-            } else {
-                hex =
-                        String.format(
-                                Locale.ROOT,
-                                "#%02X%02X%02X",
-                                MathUtil.clamp(i[0], 0, 255),
-                                MathUtil.clamp(i[1], 0, 255),
-                                MathUtil.clamp(i[2], 0, 255));
-            }
-            final IkString buffer = new IkString(hex, 64);
+            final String hex =
+                    hexText(
+                            MathUtil.clamp(i[0], 0, 255),
+                            MathUtil.clamp(i[1], 0, 255),
+                            MathUtil.clamp(i[2], 0, 255),
+                            MathUtil.clamp(i[3], 0, 255),
+                            alpha);
+            // Kept, as the color edit draws it every frame; its text is set again each time
+            final IkString buffer = HEX_BUFFER;
+            buffer.set(hex);
             IkGuiImplUtils.setNextItemWidth(widthInputs);
             if (IkGuiImplInputText.inputText(
                     "##Text", buffer, InputTextFlags.CHARS_UPPERCASE, null)) {
@@ -555,21 +581,21 @@ class IkGuiImplColor {
         // Hue point
         final Vector2f triangleA =
                 triangleRotate
-                        ? new Vector2f(triangleR, 0.0f)
-                        : new Vector2f(triangleR * 0.866f, triangleR * 0.5f);
+                        ? context.scratch.vector(triangleR, 0.0f)
+                        : context.scratch.vector(triangleR * 0.866f, triangleR * 0.5f);
         // Black point
         final Vector2f triangleB =
                 triangleRotate
-                        ? new Vector2f(triangleR * -0.5f, triangleR * -0.866f)
-                        : new Vector2f(0.0f, -triangleR);
+                        ? context.scratch.vector(triangleR * -0.5f, triangleR * -0.866f)
+                        : context.scratch.vector(0.0f, -triangleR);
         // White point
         final Vector2f triangleC =
                 triangleRotate
-                        ? new Vector2f(triangleR * -0.5f, triangleR * 0.866f)
-                        : new Vector2f(triangleR * -0.866f, triangleR * 0.5f);
+                        ? context.scratch.vector(triangleR * -0.5f, triangleR * 0.866f)
+                        : context.scratch.vector(triangleR * -0.866f, triangleR * 0.5f);
 
-        final float[] hsv = {color[0], color[1], color[2]};
-        final float[] rgb = {color[0], color[1], color[2]};
+        final float[] hsv = context.scratch.floats(color[0], color[1], color[2]);
+        final float[] rgb = context.scratch.floats(color[0], color[1], color[2]);
         if ((flags & ColorEditFlags.INPUT_RGB) != 0) {
             // Hue is lost when converting from grayscale rgb (saturation=0). Restore it.
             Color.rgbTohsv(rgb, hsv);
@@ -592,9 +618,11 @@ class IkGuiImplColor {
                     ButtonFlags.NONE);
             if (IkGuiImplUtils.isItemActive() && !isReadOnly) {
                 final Vector2f initialOffset =
-                        new Vector2f(io.mouseClickedPosition[0]).sub(wheelCenterX, wheelCenterY);
+                        context.scratch
+                                .vector(io.mouseClickedPosition[0])
+                                .sub(wheelCenterX, wheelCenterY);
                 final Vector2f currentOffset =
-                        new Vector2f(io.mousePosition).sub(wheelCenterX, wheelCenterY);
+                        context.scratch.vector(io.mousePosition).sub(wheelCenterX, wheelCenterY);
                 final float initialDistanceSquared = initialOffset.lengthSquared();
                 if (initialDistanceSquared >= (wheelRadiusInner - 1) * (wheelRadiusInner - 1)
                         && initialDistanceSquared
@@ -693,7 +721,8 @@ class IkGuiImplColor {
             IkGuiImplUtils.pushItemFlag(ItemFlags.NO_NAV_DEFAULT_FOCUS, true);
             IkGuiImplUtils.pushItemFlag(ItemFlags.MIXED_VALUE, false);
             final boolean noAlpha = (flags & ColorEditFlags.NO_ALPHA) != 0;
-            final float[] currentColor = {color[0], color[1], color[2], noAlpha ? 1.0f : color[3]};
+            final float[] currentColor =
+                    context.scratch.floats(color[0], color[1], color[2], noAlpha ? 1.0f : color[3]);
             if ((flags & ColorEditFlags.NO_LABEL) != 0) {
                 IkGuiImplText.text("Current");
             }
@@ -830,8 +859,8 @@ class IkGuiImplColor {
             Color.rgba(255, 0, 0, styleAlpha8)
         };
 
-        final float[] hueRGB = new float[3];
-        Color.hsvToColor(new float[] {hsv[0], 1, 1}, hueRGB);
+        final float[] hueRGB = context.scratch.floats(0, 0, 0);
+        Color.hsvToColor(context.scratch.floats(hsv[0], 1, 1), hueRGB);
         final int hueColor = float4ToRGBA(hueRGB[0], hueRGB[1], hueRGB[2], style.alpha);
         // Important: this is still including the main rendering/style alpha!
         final int userColorStrippedOfAlpha = float4ToRGBA(rgb[0], rgb[1], rgb[2], style.alpha);
@@ -882,7 +911,7 @@ class IkGuiImplColor {
                     tra.x, tra.y, trb.x, trb.y, trc.x, trc.y, hueColor, colorBlack, colorWhite);
             drawList.addTriangle(tra.x, tra.y, trb.x, trb.y, trc.x, trc.y, colorMidGrey, 1.5f);
             // Lerp from white to the hue by saturation, then towards black by (1 - value)
-            final Vector2f svCursor = new Vector2f(trc).lerp(tra, saturate(hsv[1]));
+            final Vector2f svCursor = context.scratch.vector(trc).lerp(tra, saturate(hsv[1]));
             svCursor.lerp(trb, saturate(1 - hsv[2]));
             svCursorX = svCursor.x;
             svCursorY = svCursor.y;
@@ -1055,7 +1084,7 @@ class IkGuiImplColor {
         final float sizeY = height == 0.0f ? defaultSize : height;
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
-        final RectFloat bb = new RectFloat(x, y, x + sizeX, y + sizeY);
+        final RectFloat bb = context.scratch.rect(x, y, x + sizeX, y + sizeY);
         IkGuiInternal.itemSize(bb, sizeY >= defaultSize ? style.framePadding.y : 0.0f);
         if (!IkGuiInternal.itemAdd(bb, id)) {
             return false;
@@ -1069,10 +1098,12 @@ class IkGuiImplColor {
             flags &= ~(ColorEditFlags.ALPHA_NO_BACKGROUND | ColorEditFlags.ALPHA_PREVIEW_HALF);
         }
 
-        final float[] colorSource = {
-            color[0], color[1], color[2], color.length >= 4 ? color[3] : 1.0f
-        };
-        final float[] colorRGB = colorSource.clone();
+        final float[] colorSource =
+                context.scratch.floats(
+                        color[0], color[1], color[2], color.length >= 4 ? color[3] : 1.0f);
+        final float[] colorRGB =
+                context.scratch.floats(
+                        colorSource[0], colorSource[1], colorSource[2], colorSource[3]);
         if ((flags & ColorEditFlags.INPUT_HSV) != 0) {
             hsvToRgbInPlace(colorRGB);
         }
@@ -1698,6 +1729,14 @@ class IkGuiImplColor {
         }
     }
 
+    /** The groups of color edit flags stored options are kept by. */
+    private static final int[] STORED_OPTION_MASKS = {
+        ColorEditFlags.DISPLAY_MASK,
+        ColorEditFlags.DATA_TYPE_MASK,
+        ColorEditFlags.PICKER_MASK,
+        ColorEditFlags.INPUT_MASK
+    };
+
     /**
      * Fill in any missing display, data type, picker, or input options from the stored options in
      * IkIO.configColorEditFlags.
@@ -1708,14 +1747,8 @@ class IkGuiImplColor {
     private static int applyStoredOptions(int colorEditFlags) {
         int flags = colorEditFlags;
         final int config = context.io.configColorEditFlags;
-        final int[] masks = {
-            ColorEditFlags.DISPLAY_MASK,
-            ColorEditFlags.DATA_TYPE_MASK,
-            ColorEditFlags.PICKER_MASK,
-            ColorEditFlags.INPUT_MASK
-        };
         int allMasks = 0;
-        for (int mask : masks) {
+        for (int mask : STORED_OPTION_MASKS) {
             if ((flags & mask) == 0) {
                 flags |= config & mask;
             }
@@ -1915,7 +1948,7 @@ class IkGuiImplColor {
 
     /** Convert the first 3 elements of an array from RGB to HSV, in place. */
     private static void rgbToHsvInPlace(float[] values) {
-        Color.rgbTohsv(new float[] {values[0], values[1], values[2]}, values);
+        Color.rgbTohsv(context.scratch.floats(values[0], values[1], values[2]), values);
     }
 
     /**
@@ -1924,7 +1957,7 @@ class IkGuiImplColor {
      * @return A new rotated vector.
      */
     private static Vector2f rotate(Vector2f v, float cos, float sin) {
-        return new Vector2f(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        return context.scratch.vector(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
     }
 
     /** Check if a point is inside a triangle. */
@@ -1980,13 +2013,14 @@ class IkGuiImplColor {
         final float abY = b.y - a.y;
         final float dot = apX * abX + apY * abY;
         if (dot < 0.0f) {
-            return new Vector2f(a);
+            return context.scratch.vector(a);
         }
         final float abLengthSquared = abX * abX + abY * abY;
         if (dot > abLengthSquared) {
-            return new Vector2f(b);
+            return context.scratch.vector(b);
         }
-        return new Vector2f(a.x + abX * dot / abLengthSquared, a.y + abY * dot / abLengthSquared);
+        return context.scratch.vector(
+                a.x + abX * dot / abLengthSquared, a.y + abY * dot / abLengthSquared);
     }
 
     /** Private constructor so this is not instantiated. */

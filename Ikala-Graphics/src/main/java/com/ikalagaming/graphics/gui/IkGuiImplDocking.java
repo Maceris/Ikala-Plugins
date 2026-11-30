@@ -172,7 +172,8 @@ class IkGuiImplDocking {
 
         // Process undocking requests (we need to process them before
         // updateMouseMovingWindowNewFrame() in newFrame())
-        for (DockNodeRequest request : new ArrayList<>(dc.requests)) {
+        // Copied only when there are any, as most frames have none
+        for (DockNodeRequest request : dc.requests.toArray(NO_REQUESTS)) {
             if (request.type == DockRequestType.UNDOCK && request.undockTargetWindow != null) {
                 dockContextProcessUndockWindow(request.undockTargetWindow, true);
             } else if (request.type == DockRequestType.UNDOCK && request.undockTargetNode != null) {
@@ -203,7 +204,7 @@ class IkGuiImplDocking {
         }
 
         // Process docking requests
-        for (DockNodeRequest request : new ArrayList<>(dc.requests)) {
+        for (DockNodeRequest request : dc.requests.toArray(NO_REQUESTS)) {
             if (request.type == DockRequestType.DOCK) {
                 dockContextProcessDock(request);
             }
@@ -211,7 +212,10 @@ class IkGuiImplDocking {
         dc.requests.clear();
 
         // Create windows for each automatic docking node
-        for (DockNode node : new ArrayList<>(dc.nodes.values())) {
+        // A snapshot, as updating a node can add or remove others
+        final List<DockNode> nodes = dc.nodeList();
+        for (int nodeIndex = 0; nodeIndex < nodes.size(); ++nodeIndex) {
+            final DockNode node = nodes.get(nodeIndex);
             if (isNodeAlive(node) && node.isFloatingNode()) {
                 dockNodeUpdate(node);
             }
@@ -220,14 +224,16 @@ class IkGuiImplDocking {
 
     /** Draw the backgrounds of nodes that are missing their window, called by endFrame(). */
     static void dockContextEndFrame() {
-        for (DockNode node : context.dockContext.nodes.values()) {
+        final List<DockNode> nodes = context.dockContext.nodeList();
+        for (int nodeIndex = 0; nodeIndex < nodes.size(); ++nodeIndex) {
+            final DockNode node = nodes.get(nodeIndex);
             if (node.lastFrameActive == context.frameCount
                     && node.isVisible
                     && node.hostWindow != null
                     && node.isLeafNode()
                     && !node.isBackgroundDrawnThisFrame) {
                 final RectFloat backgroundRect =
-                        new RectFloat(
+                        context.scratch.rect(
                                 node.position.x,
                                 node.position.y + IkGuiImplLayout.getFrameHeight(),
                                 node.position.x + node.size.x,
@@ -235,7 +241,7 @@ class IkGuiImplDocking {
                 final int roundingFlags =
                         IkGuiInternal.calcRoundingFlagsForRectInRect(
                                 backgroundRect,
-                                node.hostWindow.getRect(),
+                                node.hostWindow.getRect(context.scratch.rect()),
                                 context.style.variable.dockingSeparatorSize);
                 final DrawList drawList = node.hostWindow.drawList;
                 drawList.channelsSetCurrent(DOCKING_HOST_DRAW_CHANNEL_BG);
@@ -258,7 +264,8 @@ class IkGuiImplDocking {
      * @return The node, or null if not found.
      */
     static DockNode dockContextFindNodeByID(int id) {
-        return context.dockContext.nodes.get(id);
+        // The ID map, as the sorted map would box the ID every call
+        return context.dockContext.nodesByID.get(id);
     }
 
     /**
@@ -269,7 +276,8 @@ class IkGuiImplDocking {
      * @return True if the node is still in the context.
      */
     private static boolean isNodeAlive(@NonNull DockNode node) {
-        return context.dockContext.nodes.get(node.id) == node;
+        // A flag the context keeps, as looking the node up would box its ID every call
+        return node.inContext;
     }
 
     /**
@@ -304,7 +312,13 @@ class IkGuiImplDocking {
         }
         log.trace("dockContextAddNode 0x{}", Integer.toHexString(id));
         final DockNode node = new DockNode(id);
-        context.dockContext.nodes.put(node.id, node);
+        final DockNode replaced = context.dockContext.nodes.put(node.id, node);
+        if (replaced != null && replaced != node) {
+            replaced.inContext = false;
+        }
+        node.inContext = true;
+        context.dockContext.nodesByID.put(node.id, node);
+        context.dockContext.nodesChanged();
         return node;
     }
 
@@ -369,6 +383,9 @@ class IkGuiImplDocking {
         node.tabBar = null;
         if (context.dockContext.nodes.get(node.id) == node) {
             context.dockContext.nodes.remove(node.id);
+            context.dockContext.nodesByID.remove(node.id);
+            node.inContext = false;
+            context.dockContext.nodesChanged();
         }
     }
 
@@ -847,7 +864,7 @@ class IkGuiImplDocking {
         if (referenceViewport == null) {
             return;
         }
-        final Vector2f maxSize = new Vector2f(referenceViewport.workSize).mul(0.90f);
+        final Vector2f maxSize = context.scratch.vector(referenceViewport.workSize).mul(0.90f);
         if (IkGuiImplViewports.viewportsEnabled()) {
             final PlatformMonitor monitor =
                     IkGuiImplViewports.getViewportPlatformMonitor(referenceViewport);
@@ -1762,7 +1779,8 @@ class IkGuiImplDocking {
                 !node.windows.isEmpty()
                         && (nodeFlags & DockNodeFlags.INTERNAL_NO_WINDOW_MENU_BUTTON) == 0;
         node.hasCloseButton = false;
-        for (Window window : node.windows) {
+        for (int windowIndex = 0; windowIndex < node.windows.size(); ++windowIndex) {
+            final Window window = node.windows.get(windowIndex);
             // Setting dockIsActive here means that for a single active window in a leaf node,
             // dockIsActive will be cleared until the next begin() call
             node.hasCloseButton |= window.hasCloseButton;
@@ -2306,17 +2324,18 @@ class IkGuiImplDocking {
         }
 
         // Layout
-        final RectFloat titleBarRect = new RectFloat();
-        final RectFloat tabBarRect = new RectFloat();
-        final Vector2f windowMenuButtonPosition = new Vector2f();
-        final Vector2f closeButtonPosition = new Vector2f();
+        final RectFloat titleBarRect = context.scratch.rect();
+        final RectFloat tabBarRect = context.scratch.rect();
+        final Vector2f windowMenuButtonPosition = context.scratch.vector();
+        final Vector2f closeButtonPosition = context.scratch.vector();
         dockNodeCalcTabBarLayout(
                 node, titleBarRect, tabBarRect, windowMenuButtonPosition, closeButtonPosition);
 
         // Submit new tabs, they will be added as unsorted and sorted below based on the relative
         // dock order value
         final int tabsCountOld = tabBar.tabs.size();
-        for (Window window : node.windows) {
+        for (int windowIndex = 0; windowIndex < node.windows.size(); ++windowIndex) {
+            final Window window = node.windows.get(windowIndex);
             if (IkGuiInternal.tabBarFindTabByID(tabBar, window.idTab) == null) {
                 IkGuiInternal.tabBarAddTab(tabBar, TabItemFlags.INTERNAL_UNSORTED, window);
             }
@@ -2335,7 +2354,9 @@ class IkGuiImplDocking {
                                         : ColorType.TITLE_BACKGROUND);
         final int roundingFlags =
                 IkGuiInternal.calcRoundingFlagsForRectInRect(
-                        titleBarRect, hostWindow.getRect(), style.dockingSeparatorSize);
+                        titleBarRect,
+                        hostWindow.getRect(context.scratch.rect()),
+                        style.dockingSeparatorSize);
         hostWindow.drawList.addRectFilled(
                 titleBarRect.getLeft(),
                 titleBarRect.getTop(),
@@ -2426,7 +2447,8 @@ class IkGuiImplDocking {
         final List<Window> windows = node.tabWindowsScratch;
         windows.clear();
         windows.addAll(node.windows);
-        for (Window window : windows) {
+        for (int windowIndex = 0; windowIndex < windows.size(); ++windowIndex) {
+            final Window window = windows.get(windowIndex);
             if (window.lastFrameActive + 1 < context.frameCount && nodeWasActive) {
                 // Windows are normally removed in dockNodeUpdateFlagsAndCollapse()
                 continue;
@@ -2445,7 +2467,7 @@ class IkGuiImplDocking {
 
             // Note that tabItemEx() calculates the tab ID from the window, so our tab item ID will
             // ignore the current ID stack (rightly so)
-            final IkBoolean tabOpen = new IkBoolean(true);
+            final IkBoolean tabOpen = TAB_OPEN.with(true);
             IkGuiImplTabs.tabItemEx(
                     tabBar,
                     window.name,
@@ -2575,7 +2597,8 @@ class IkGuiImplDocking {
      * @param window The window.
      */
     private static void pushDockStyleColors(@NonNull Window window) {
-        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.ALL) {
+        for (int colorIndex = 0; colorIndex < WindowDockStyleColor.COUNT; ++colorIndex) {
+            final WindowDockStyleColor dockStyleColor = WindowDockStyleColor.byOrdinal(colorIndex);
             IkGuiImplUtils.pushStyleColor(
                     WindowDockStyleColor.mapToColor(dockStyleColor),
                     window.dockStyle.colors[dockStyleColor.ordinal()]);
@@ -2700,7 +2723,7 @@ class IkGuiImplDocking {
         final float fontSize = IkGuiInternal.getFontSize();
 
         final RectFloat r =
-                new RectFloat(
+                context.scratch.rect(
                         node.position.x,
                         node.position.y,
                         node.position.x + node.size.x,
@@ -2859,7 +2882,7 @@ class IkGuiImplDocking {
             return false;
         }
 
-        final RectFloat hitRect = new RectFloat(outRect);
+        final RectFloat hitRect = context.scratch.rect(outRect);
         if (!outerDocking) {
             // Custom hit testing for the 5-way selection, designed to reduce flickering when
             // moving diagonally between sides
@@ -3016,10 +3039,10 @@ class IkGuiImplDocking {
             final Direction splitDirection = data.splitDirection;
             final int splitAxis =
                     (splitDirection == Direction.LEFT || splitDirection == Direction.RIGHT) ? 0 : 1;
-            final Vector2f positionNew = new Vector2f();
-            final Vector2f positionOld = new Vector2f(data.futureNode.position);
-            final Vector2f sizeNew = new Vector2f();
-            final Vector2f sizeOld = new Vector2f(data.futureNode.size);
+            final Vector2f positionNew = context.scratch.vector();
+            final Vector2f positionOld = context.scratch.vector(data.futureNode.position);
+            final Vector2f sizeNew = context.scratch.vector();
+            final Vector2f sizeOld = context.scratch.vector(data.futureNode.size);
             dockNodeCalcSplitRects(
                     positionOld, sizeOld, positionNew, sizeNew, splitDirection, payloadWindow.size);
 
@@ -3129,7 +3152,9 @@ class IkGuiImplDocking {
                         overlayColorMain,
                         hostWindow.rounding,
                         IkGuiInternal.calcRoundingFlagsForRectInRect(
-                                overlayRect, hostWindow.getRect(), style.dockingSeparatorSize));
+                                overlayRect,
+                                hostWindow.getRect(context.scratch.rect()),
+                                style.dockingSeparatorSize));
             }
         }
 
@@ -3140,11 +3165,11 @@ class IkGuiImplDocking {
                 && data.splitDirection == Direction.NONE
                 && data.isCenterAvailable) {
             // Compute the target tab bar geometry so we can locate our preview tabs
-            final RectFloat tabBarRect = new RectFloat();
+            final RectFloat tabBarRect = context.scratch.rect();
             dockNodeCalcTabBarLayout(data.futureNode, null, tabBarRect, null, null);
             float tabX = tabBarRect.getLeft();
             final float tabY = tabBarRect.getTop();
-            final Vector2f tabSize = new Vector2f();
+            final Vector2f tabSize = context.scratch.vector();
             if (hostNode != null && hostNode.tabBar != null) {
                 if (!hostNode.isHiddenTabBar() && !hostNode.isNoTabBar()) {
                     // We don't use the new tab offset because when using a non-persistent-order
@@ -3187,7 +3212,7 @@ class IkGuiImplDocking {
                 // Calculate the tab bounding box for each payload window
                 IkGuiImplTabs.tabItemCalcSize(payloadWindow, tabSize);
                 final RectFloat tabBB =
-                        new RectFloat(tabX, tabY, tabX + tabSize.x, tabY + tabSize.y);
+                        context.scratch.rect(tabX, tabY, tabX + tabSize.x, tabY + tabSize.y);
                 tabX += tabSize.x + style.itemInnerSpacing.x;
                 final int overlayColorText =
                         payloadWindow.dockStyle.colors[WindowDockStyleColor.TEXT.ordinal()];
@@ -3230,7 +3255,7 @@ class IkGuiImplDocking {
         for (Direction direction : DIRECTIONS_WITH_NONE) {
             final RectFloat drawRect = data.dropRectsDraw[directionIndex(direction) + 1];
             if (!drawRect.isInverted()) {
-                final RectFloat drawRectInner = new RectFloat(drawRect);
+                final RectFloat drawRectInner = context.scratch.rect(drawRect);
                 drawRectInner.expand(-2.0f, -2.0f);
                 final int overlayColor =
                         (data.splitDirection == direction && data.isSplitDirectionExplicit)
@@ -3465,7 +3490,7 @@ class IkGuiImplDocking {
                 Integer.toHexString(child1 != null ? child1.id : 0),
                 Integer.toHexString(parentNode.id));
 
-        final Vector2f backupLastExplicitSize = new Vector2f(parentNode.sizeRef);
+        final Vector2f backupLastExplicitSize = context.scratch.vector(parentNode.sizeRef);
         if (mergeLeadChild != null) {
             dockNodeMoveChildNodes(parentNode, mergeLeadChild);
         }
@@ -3534,10 +3559,10 @@ class IkGuiImplDocking {
 
         final DockNode child0 = node.childNodes[0];
         final DockNode child1 = node.childNodes[1];
-        final Vector2f child0Position = new Vector2f(position);
-        final Vector2f child1Position = new Vector2f(position);
-        final Vector2f child0Size = new Vector2f(size);
-        final Vector2f child1Size = new Vector2f(size);
+        final Vector2f child0Position = context.scratch.vector(position);
+        final Vector2f child1Position = context.scratch.vector(position);
+        final Vector2f child0Size = context.scratch.vector(size);
+        final Vector2f child1Size = context.scratch.vector(size);
 
         final boolean child0IsTowardSingleNode =
                 onlyWriteToSingleNode != null
@@ -3681,11 +3706,11 @@ class IkGuiImplDocking {
                 return;
             }
             final int axis = axisEnum.intValue;
-            final Vector2f bbMin = new Vector2f(child0.position);
-            final Vector2f bbMax = new Vector2f(child1.position);
+            final Vector2f bbMin = context.scratch.vector(child0.position);
+            final Vector2f bbMax = context.scratch.vector(child1.position);
             bbMin.setComponent(axis, bbMin.get(axis) + child0.size.get(axis));
             bbMax.setComponent(axis ^ 1, bbMax.get(axis ^ 1) + child1.size.get(axis ^ 1));
-            final RectFloat bb = new RectFloat(bbMin.x, bbMin.y, bbMax.x, bbMax.y);
+            final RectFloat bb = context.scratch.rect(bbMin.x, bbMin.y, bbMax.x, bbMax.y);
 
             // Merged flags for both children
             final int mergedFlags = child0.mergedFlags | child1.mergedFlags;
@@ -3738,8 +3763,9 @@ class IkGuiImplDocking {
 
                 // Use a short delay before highlighting the splitter (and changing the mouse
                 // cursor) in order for regular mouse movement to not highlight many splitters
-                final float[] currentSize0 = {child0.size.get(axis)};
-                final float[] currentSize1 = {child1.size.get(axis)};
+                // From the frame scratch: the splitter writes the sizes into the first entry
+                final float[] currentSize0 = context.scratch.floats(child0.size.get(axis), 0, 0);
+                final float[] currentSize1 = context.scratch.floats(child1.size.get(axis), 0, 0);
                 final float minSize0 = resizeLimits[0] - child0.position.get(axis);
                 final float minSize1 =
                         child1.position.get(axis) + child1.size.get(axis) - resizeLimits[1];
@@ -3789,13 +3815,13 @@ class IkGuiImplDocking {
 
                         dockNodeTreeUpdatePosSize(
                                 child0,
-                                new Vector2f(child0.position),
-                                new Vector2f(child0.size),
+                                context.scratch.vector(child0.position),
+                                context.scratch.vector(child0.size),
                                 null);
                         dockNodeTreeUpdatePosSize(
                                 child1,
-                                new Vector2f(child1.position),
-                                new Vector2f(child1.size),
+                                context.scratch.vector(child1.position),
+                                context.scratch.vector(child1.size),
                                 null);
                         IkGuiInternal.markIniSettingsDirty();
                     }
@@ -3934,6 +3960,15 @@ class IkGuiImplDocking {
      * @see DockNodeFlags
      */
     /**
+     * No requests: what the requests are copied into, and handed back as they are when there are
+     * none, so a frame without requests copies nothing.
+     */
+    private static final DockNodeRequest[] NO_REQUESTS = new DockNodeRequest[0];
+
+    /** Scratch for whether a docked window's tab is open, as tab bars update every frame. */
+    private static final IkBoolean TAB_OPEN = new IkBoolean();
+
+    /**
      * A dock space's window title, as last made for its ID.
      *
      * @param id The dock space's ID.
@@ -4046,7 +4081,7 @@ class IkGuiImplDocking {
             return dockspaceID;
         }
 
-        final Vector2f contentAvailable = new Vector2f();
+        final Vector2f contentAvailable = context.scratch.vector();
         IkGuiImplUtils.getContentRegionAvailable(contentAvailable);
         float sizeX = IkGuiInternal.truncate(width);
         float sizeY = IkGuiInternal.truncate(height);
@@ -4113,7 +4148,7 @@ class IkGuiImplDocking {
         IkGuiImplWindows.end();
 
         final RectFloat bb =
-                new RectFloat(
+                context.scratch.rect(
                         node.position.x,
                         node.position.y,
                         node.position.x + sizeX,
@@ -4264,8 +4299,8 @@ class IkGuiImplDocking {
             dockNodeUpdateHasCentralNodeChild(dockNodeGetRootNode(ancestorNode));
             dockNodeTreeUpdatePosSize(
                     ancestorNode,
-                    new Vector2f(ancestorNode.position),
-                    new Vector2f(ancestorNode.size),
+                    context.scratch.vector(ancestorNode.position),
+                    context.scratch.vector(ancestorNode.size),
                     node);
         }
 
@@ -4287,7 +4322,8 @@ class IkGuiImplDocking {
      * @param window The window.
      */
     static void storeDockStyleForWindow(@NonNull Window window) {
-        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.ALL) {
+        for (int colorIndex = 0; colorIndex < WindowDockStyleColor.COUNT; ++colorIndex) {
+            final WindowDockStyleColor dockStyleColor = WindowDockStyleColor.byOrdinal(colorIndex);
             window.dockStyle.colors[dockStyleColor.ordinal()] =
                     IkGuiImplUtils.getColor(WindowDockStyleColor.mapToColor(dockStyleColor));
         }
@@ -4477,7 +4513,8 @@ class IkGuiImplDocking {
         }
         final boolean isDragDocking =
                 context.io.configDockingWithShift
-                        || new RectFloat(0, 0, window.sizeFull.x, IkGuiImplLayout.getFrameHeight())
+                        || context.scratch
+                                .rect(0, 0, window.sizeFull.x, IkGuiImplLayout.getFrameHeight())
                                 .contains(context.activeIDClickOffset);
         final int dragDropFlags =
                 DragDropFlags.SOURCE_NO_PREVIEW_TOOLTIP
@@ -4565,8 +4602,8 @@ class IkGuiImplDocking {
                                     && node.tabBar != null
                                     && !node.isHiddenTabBar()
                                     && !node.isNoTabBar())
-                            ? new RectFloat(node.tabBar.barRect)
-                            : new RectFloat(
+                            ? context.scratch.rect(node.tabBar.barRect)
+                            : context.scratch.rect(
                                     window.position.x,
                                     window.position.y,
                                     window.position.x + window.size.x,

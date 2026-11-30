@@ -170,7 +170,7 @@ class IkGuiImplMouseCursor {
             int borderColor,
             int shadowColor) {
         final CursorShape shape = getShape(cursor);
-        final RectFloat viewportRect = new RectFloat();
+        final RectFloat viewportRect = context.scratch.rect();
         for (Viewport viewport : context.viewports) {
             // We scale the cursor with the current viewport/monitor
             final float scale = baseScale * (viewport.dpiScale > 0.0f ? viewport.dpiScale : 1.0f);
@@ -178,7 +178,7 @@ class IkGuiImplMouseCursor {
             final float posY = y - shape.offsetY();
             viewport.getMainRect(viewportRect);
             if (!viewportRect.overlaps(
-                    new RectFloat(
+                    context.scratch.rect(
                             posX,
                             posY,
                             posX + (shape.width() + 2) * scale,

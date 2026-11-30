@@ -63,6 +63,10 @@ public class Hash {
         if (hidden < 0) {
             return label;
         }
+        if (hidden == 0) {
+            // Hidden entirely, as "##" + an ID is
+            return "";
+        }
         // Labels are mostly the same every frame, if not the same strings, so their displayed
         // parts are kept
         final int hash = label.hashCode();
@@ -85,7 +89,7 @@ public class Hash {
     private record Displayed(String label, String text) {}
 
     /** How many displayed parts are kept, a power of 2. */
-    private static final int DISPLAYED_KEPT = 256;
+    private static final int DISPLAYED_KEPT = 1024;
 
     /**
      * Displayed parts of labels, by the label's hash. Each slot is replaced whole, so threads see a

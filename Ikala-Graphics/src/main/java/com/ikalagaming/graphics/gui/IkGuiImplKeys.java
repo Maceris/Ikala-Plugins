@@ -509,7 +509,8 @@ class IkGuiImplKeys {
             return null;
         }
         final List<KeyRoutingData> entries = context.keysRoutingTable[key.ordinal()];
-        for (KeyRoutingData entry : entries) {
+        for (int entryIndex = 0; entryIndex < entries.size(); ++entryIndex) {
+            final KeyRoutingData entry = entries.get(entryIndex);
             if (entry.mods == mods) {
                 return entry;
             }

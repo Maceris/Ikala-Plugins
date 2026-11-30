@@ -18,10 +18,20 @@ public enum WindowDockStyleColor {
     UNSAVED_MARKER;
 
     /** Every element, in order, kept rather than copied by {@code values()} each frame. */
-    public static final java.util.List<WindowDockStyleColor> ALL = java.util.List.of(values());
+    private static final WindowDockStyleColor[] ALL = values();
 
     /** The number of elements. */
-    public static final int COUNT = ALL.size();
+    public static final int COUNT = ALL.length;
+
+    /**
+     * An element by its ordinal, without copying {@code values()}.
+     *
+     * @param ordinal The ordinal.
+     * @return The element.
+     */
+    public static WindowDockStyleColor byOrdinal(int ordinal) {
+        return ALL[ordinal];
+    }
 
     public static ColorType mapToColor(@NonNull WindowDockStyleColor color) {
         return switch (color) {

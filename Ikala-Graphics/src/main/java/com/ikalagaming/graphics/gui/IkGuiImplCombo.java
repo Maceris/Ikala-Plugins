@@ -73,11 +73,11 @@ class IkGuiImplCombo {
                         ? 0.0f
                         : IkGuiImplLayout.getFrameHeight();
         final String displayedLabel = Hash.getDisplayedText(label);
-        final Vector2f labelSize = new Vector2f();
+        final Vector2f labelSize = context.scratch.vector();
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
         float previewWidth = 0.0f;
         if ((comboFlags & ComboFlags.WIDTH_FIT_PREVIEW) != 0 && previewValue != null) {
-            final Vector2f previewSize = new Vector2f();
+            final Vector2f previewSize = context.scratch.vector();
             IkGuiImplUtils.calcTextSize(previewSize, previewValue, false, -1.0f);
             previewWidth = previewSize.x;
         }
@@ -92,9 +92,10 @@ class IkGuiImplCombo {
         final float x = window.cursorPosition.x;
         final float y = window.cursorPosition.y;
         final RectFloat bb =
-                new RectFloat(x, y, x + width, y + labelSize.y + style.framePadding.y * 2.0f);
+                context.scratch.rect(
+                        x, y, x + width, y + labelSize.y + style.framePadding.y * 2.0f);
         final RectFloat totalBB =
-                new RectFloat(
+                context.scratch.rect(
                         bb.getLeft(),
                         bb.getTop(),
                         bb.getRight()
@@ -274,13 +275,13 @@ class IkGuiImplCombo {
             // Always override the last direction to not leave a chance for a past value to affect
             // us. Left = "below, toward left", down = "below, toward right (default)".
             final Vector2f sizeExpected =
-                    IkGuiInternal.calcWindowNextAutoFitSize(popupWindow, new Vector2f());
+                    IkGuiInternal.calcWindowNextAutoFitSize(popupWindow, context.scratch.vector());
             popupWindow.autoPosLastDirection =
                     (comboFlags & ComboFlags.POPUP_ALIGN_LEFT) != 0
                             ? Direction.LEFT
                             : Direction.DOWN;
             final RectFloat outer =
-                    IkGuiImplPopups.getPopupAllowedExtentRect(popupWindow, new RectFloat());
+                    IkGuiImplPopups.getPopupAllowedExtentRect(popupWindow, context.scratch.rect());
             final Vector2f position =
                     IkGuiImplPopups.findBestWindowPosForPopupEx(
                             bb.getLeft(),
@@ -290,7 +291,7 @@ class IkGuiImplCombo {
                             outer,
                             bb,
                             IkGuiImplPopups.PopupPositionPolicy.COMBO_BOX,
-                            new Vector2f());
+                            context.scratch.vector());
             IkGuiImplWindows.setNextWindowPos(position.x, position.y, Condition.ALWAYS, 0.0f, 0.0f);
         }
 

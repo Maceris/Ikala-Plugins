@@ -303,8 +303,35 @@ class IkGuiImplNav {
      * @param id The ID of the focus scope.
      */
     static void pushFocusScope(int id) {
-        context.focusScopeStack.add(new FocusScopeData(id, context.windowCurrent.id));
+        // One entry kept per depth, as focus scopes are pushed many times a frame
+        final int depth = context.focusScopeStack.size();
+        while (context.focusScopeEntries.size() <= depth) {
+            context.focusScopeEntries.add(new FocusScopeData(0, 0));
+        }
+        final FocusScopeData entry = context.focusScopeEntries.get(depth);
+        entry.id = id;
+        entry.windowID = context.windowCurrent.id;
+        context.focusScopeStack.add(entry);
         context.currentFocusScopeID = id;
+    }
+
+    /**
+     * The next entry of the nav focus route, one kept per place in the route, as the route is made
+     * again whenever the focus scope is set.
+     *
+     * @param id The focus scope's ID.
+     * @param windowID Its window's ID.
+     * @return The entry.
+     */
+    private static FocusScopeData routeEntry(int id, int windowID) {
+        final int index = context.navFocusRoute.size();
+        while (context.navFocusRouteEntries.size() <= index) {
+            context.navFocusRouteEntries.add(new FocusScopeData(0, 0));
+        }
+        final FocusScopeData entry = context.navFocusRouteEntries.get(index);
+        entry.id = id;
+        entry.windowID = windowID;
+        return entry;
     }
 
     /** Pop a focus scope. */
@@ -342,10 +369,11 @@ class IkGuiImplNav {
                 if (scope.windowID != context.windowCurrent.id) {
                     break;
                 }
-                context.navFocusRoute.add(scope);
+                // A copy: the stack's entries are reused once popped
+                context.navFocusRoute.add(routeEntry(scope.id, scope.windowID));
             }
         } else if (focusScopeID == navWindow.navRootFocusScopeID) {
-            context.navFocusRoute.add(new FocusScopeData(focusScopeID, navWindow.id));
+            context.navFocusRoute.add(routeEntry(focusScopeID, navWindow.id));
         } else {
             return;
         }
@@ -354,7 +382,7 @@ class IkGuiImplNav {
         for (Window window = navWindow.parentWindowForFocusRoute;
                 window != null;
                 window = window.parentWindowForFocusRoute) {
-            context.navFocusRoute.add(new FocusScopeData(window.navRootFocusScopeID, window.id));
+            context.navFocusRoute.add(routeEntry(window.navRootFocusScopeID, window.id));
         }
     }
 
@@ -422,7 +450,7 @@ class IkGuiImplNav {
         }
 
         // Current item nav rectangle, and current modified source rect
-        final RectFloat candidate = new RectFloat(0, 0, 0, 0);
+        final RectFloat candidate = context.scratch.rect(0, 0, 0, 0);
         candidate.set(navBB);
         final RectFloat current = context.navScoringRect;
         context.navScoringDebugCount++;
@@ -563,7 +591,7 @@ class IkGuiImplNav {
         final int itemFlags = context.lastItemData.itemFlags;
 
         // When inside a container that isn't scrollable with left/right, clip the nav rect
-        final RectFloat navBB = new RectFloat(0, 0, 0, 0);
+        final RectFloat navBB = context.scratch.rect(0, 0, 0, 0);
         navBB.set(context.lastItemData.navRect);
         if (!window.navIsScrollPushableX) {
             final RectFloat clip = window.rectCurrentClip;
@@ -951,7 +979,11 @@ class IkGuiImplNav {
                         || window.navLastIDs[0] == 0
                         || forceReinit;
         if (initForNav) {
-            setNavID(0, context.navLayer, window.navRootFocusScopeID, new RectFloat(0, 0, 0, 0));
+            setNavID(
+                    0,
+                    context.navLayer,
+                    window.navRootFocusScopeID,
+                    context.scratch.rect(0, 0, 0, 0));
             context.navInitRequest = true;
             context.navInitRequestFromMove = false;
             context.navInitResult.id = 0;
@@ -1013,7 +1045,7 @@ class IkGuiImplNav {
                 context.activeID != 0
                         && context.activeIDFromShortcut
                         && context.activeID == context.lastItemData.id;
-        final RectFloat refRect = new RectFloat(0, 0, 0, 0);
+        final RectFloat refRect = context.scratch.rect(0, 0, 0, 0);
         if (activatedShortcut && popupWindow) {
             refRect.set(context.lastItemData.navRect);
         } else if (window != null) {
@@ -1025,7 +1057,7 @@ class IkGuiImplNav {
                 && window.lastFrameActive != context.frameCount
                 && (window.scrollTarget.x != Float.MAX_VALUE
                         || window.scrollTarget.y != Float.MAX_VALUE)) {
-            final Vector2f nextScroll = new Vector2f();
+            final Vector2f nextScroll = context.scratch.vector();
             IkGuiImplWindows.calcNextScrollFromScrollTargetAndClamp(window, nextScroll);
             refRect.translate(
                     window.scrollPosition.x - nextScroll.x, window.scrollPosition.y - nextScroll.y);
@@ -1075,6 +1107,29 @@ class IkGuiImplNav {
     // Frame update
     // ---------------------------------------------------------------------------------------
 
+    /** Gamepad keys that make the gamepad the nav input source. */
+    private static final Key[] NAV_GAMEPAD_KEYS = {
+        Key.GAMEPAD_FACE_RIGHT,
+        Key.GAMEPAD_FACE_LEFT,
+        Key.GAMEPAD_FACE_UP,
+        Key.GAMEPAD_FACE_DOWN,
+        Key.GAMEPAD_DPAD_RIGHT,
+        Key.GAMEPAD_DPAD_LEFT,
+        Key.GAMEPAD_DPAD_UP,
+        Key.GAMEPAD_DPAD_DOWN
+    };
+
+    /** Keys that make the keyboard the nav input source. */
+    private static final Key[] NAV_KEYBOARD_KEYS = {
+        Key.SPACE,
+        Key.ENTER,
+        Key.ESCAPE,
+        Key.ARROW_RIGHT,
+        Key.ARROW_LEFT,
+        Key.ARROW_UP,
+        Key.ARROW_DOWN
+    };
+
     /** Update navigation at the start of the frame. */
     static void navUpdate() {
         final IkIO io = context.io;
@@ -1082,35 +1137,16 @@ class IkGuiImplNav {
 
         // Set the input source based on which keys were last pressed
         final boolean navGamepadActive = isNavGamepadActive();
-        final Key[] navGamepadKeysToChangeSource = {
-            Key.GAMEPAD_FACE_RIGHT,
-            Key.GAMEPAD_FACE_LEFT,
-            Key.GAMEPAD_FACE_UP,
-            Key.GAMEPAD_FACE_DOWN,
-            Key.GAMEPAD_DPAD_RIGHT,
-            Key.GAMEPAD_DPAD_LEFT,
-            Key.GAMEPAD_DPAD_UP,
-            Key.GAMEPAD_DPAD_DOWN
-        };
         if (navGamepadActive && context.navInputSource != GuiInputSource.GAMEPAD) {
-            for (Key key : navGamepadKeysToChangeSource) {
+            for (Key key : NAV_GAMEPAD_KEYS) {
                 if (io.getKeyDown(key)) {
                     context.navInputSource = GuiInputSource.GAMEPAD;
                 }
             }
         }
         final boolean navKeyboardActive = isNavKeyboardActive();
-        final Key[] navKeyboardKeysToChangeSource = {
-            Key.SPACE,
-            Key.ENTER,
-            Key.ESCAPE,
-            Key.ARROW_RIGHT,
-            Key.ARROW_LEFT,
-            Key.ARROW_UP,
-            Key.ARROW_DOWN
-        };
         if (navKeyboardActive && context.navInputSource != GuiInputSource.KEYBOARD) {
-            for (Key key : navKeyboardKeysToChangeSource) {
+            for (Key key : NAV_KEYBOARD_KEYS) {
                 if (io.getKeyDown(key)) {
                     context.navInputSource = GuiInputSource.KEYBOARD;
                 }
@@ -1294,7 +1330,7 @@ class IkGuiImplNav {
         if (setMousePos
                 && io.configNavMoveSetMousePosition
                 && (io.backendFlags & BackendFlags.HAS_SET_MOUSE_POS) != 0) {
-            final Vector2f position = new Vector2f();
+            final Vector2f position = context.scratch.vector();
             navCalcPreferredRefPos(true, position);
             teleportMousePos(position.x, position.y);
         }
@@ -1499,16 +1535,16 @@ class IkGuiImplNav {
             final RectFloat innerRectRel =
                     windowRectAbsToRel(
                             window,
-                            new RectFloat(
+                            context.scratch.rect(
                                     window.rectInner.getLeft() - 1,
                                     window.rectInner.getTop() - 1,
                                     window.rectInner.getRight() + 1,
                                     window.rectInner.getBottom() + 1),
-                            new RectFloat());
+                            context.scratch.rect());
 
             // Take account of a changing scroll, to handle triggering a new move request on a
             // scrolling frame. Otherwise the inner rect would be off on the move result frame.
-            final Vector2f nextScroll = new Vector2f();
+            final Vector2f nextScroll = context.scratch.vector();
             IkGuiImplWindows.calcNextScrollFromScrollTargetAndClamp(window, nextScroll);
             innerRectRel.translate(
                     nextScroll.x - window.scrollPosition.x, nextScroll.y - window.scrollPosition.y);
@@ -1541,7 +1577,7 @@ class IkGuiImplNav {
                     navRectRel.getLeft() > navRectRel.getRight()
                             || navRectRel.getTop() > navRectRel.getBottom();
             windowRectRelToAbs(
-                    window, inverted ? new RectFloat(0, 0, 0, 0) : navRectRel, scoringRect);
+                    window, inverted ? context.scratch.rect(0, 0, 0, 0) : navRectRel, scoringRect);
 
             if ((context.navMoveFlags & NavMoveFlags.IS_PAGE_MOVE) != 0) {
                 // When we start from a visible location, score visible items and prioritize the
@@ -1710,8 +1746,9 @@ class IkGuiImplNav {
         if (context.navLayer == NAV_LAYER_MAIN) {
             final RectFloat rectAbs =
                     windowRectRelToAbs(
-                            result.window, result.rectRelative, new RectFloat(0, 0, 0, 0));
-            scrollToRectEx(result.window, rectAbs, context.navMoveScrollFlags, new Vector2f());
+                            result.window, result.rectRelative, context.scratch.rect(0, 0, 0, 0));
+            scrollToRectEx(
+                    result.window, rectAbs, context.navMoveScrollFlags, context.scratch.vector());
 
             if ((context.navMoveFlags & NavMoveFlags.SCROLL_TO_EDGE_Y) != 0) {
                 final float scrollTarget =
@@ -1747,7 +1784,7 @@ class IkGuiImplNav {
 
         // Apply the new nav ID/focus
         final Vector2f preferredScoringPosRel =
-                new Vector2f(
+                context.scratch.vector(
                         context.navFocusedWindow
                                 .rootWindowForNavigation
                                 .navPreferredScoringPositionRelative[context.navLayer]);
@@ -1823,7 +1860,7 @@ class IkGuiImplNav {
             final Window parentWindow = childWindow.parentWindow;
             IkGuiInternal.focusWindow(parentWindow, WindowFocusRequestFlags.NONE);
             final RectFloat childRect =
-                    new RectFloat(
+                    context.scratch.rect(
                             childWindow.position.x,
                             childWindow.position.y,
                             childWindow.position.x + childWindow.size.x,
@@ -1832,7 +1869,7 @@ class IkGuiImplNav {
                     childWindow.childID,
                     NAV_LAYER_MAIN,
                     0,
-                    windowRectAbsToRel(parentWindow, childRect, new RectFloat(0, 0, 0, 0)));
+                    windowRectAbsToRel(parentWindow, childRect, context.scratch.rect(0, 0, 0, 0)));
             setNavCursorVisibleAfterMove();
         } else if (!context.openPopupStack.isEmpty()
                 && context.openPopupStack.getLast().window != null
@@ -1998,7 +2035,7 @@ class IkGuiImplNav {
         final Window window = context.navFocusedWindow;
 
         boolean doForward = false;
-        final RectFloat bbRel = new RectFloat(0, 0, 0, 0);
+        final RectFloat bbRel = context.scratch.rect(0, 0, 0, 0);
         bbRel.set(window.navRectRelative[context.navLayer]);
         Direction clipDirection = context.navMoveDirection;
 
@@ -2633,7 +2670,8 @@ class IkGuiImplNav {
         // Scroll could be done in navInitRequestApplyResult() via an opt-in flag (we however
         // don't want regular init requests to scroll)
         if (!window.rectCurrentClip.contains(context.lastItemData.rect)) {
-            scrollToRectEx(window, context.lastItemData.rect, ScrollFlags.NONE, new Vector2f());
+            scrollToRectEx(
+                    window, context.lastItemData.rect, ScrollFlags.NONE, context.scratch.vector());
         }
     }
 
@@ -2670,7 +2708,7 @@ class IkGuiImplNav {
             rounding = context.style.variable.frameRounding;
         }
 
-        final RectFloat displayRect = new RectFloat(0, 0, 0, 0);
+        final RectFloat displayRect = context.scratch.rect(0, 0, 0, 0);
         displayRect.set(bb);
         displayRect.clipWith(window.rectCurrentClip);
         final float thickness = 2.0f;
@@ -2718,7 +2756,10 @@ class IkGuiImplNav {
      */
     static void scrollToItem(int scrollFlags) {
         scrollToRectEx(
-                context.windowCurrent, context.lastItemData.navRect, scrollFlags, new Vector2f());
+                context.windowCurrent,
+                context.lastItemData.navRect,
+                scrollFlags,
+                context.scratch.vector());
     }
 
     /**
@@ -2737,7 +2778,7 @@ class IkGuiImplNav {
             @NonNull Vector2f output) {
         final StyleVariables style = context.style.variable;
         final RectFloat scrollRect =
-                new RectFloat(
+                context.scratch.rect(
                         window.rectInner.getLeft() - 1,
                         window.rectInner.getTop() - 1,
                         window.rectInner.getRight() + 1,
@@ -2823,7 +2864,7 @@ class IkGuiImplNav {
             }
         }
 
-        final Vector2f nextScroll = new Vector2f();
+        final Vector2f nextScroll = context.scratch.vector();
         IkGuiImplWindows.calcNextScrollFromScrollTargetAndClamp(window, nextScroll);
         output.set(nextScroll).sub(window.scrollPosition);
 
@@ -2840,12 +2881,12 @@ class IkGuiImplNav {
                 inFlags = (inFlags & ~ScrollFlags.MASK_Y) | ScrollFlags.KEEP_VISIBLE_EDGE_Y;
             }
             final RectFloat parentRect =
-                    new RectFloat(
+                    context.scratch.rect(
                             itemRect.getLeft() - output.x,
                             itemRect.getTop() - output.y,
                             itemRect.getRight() - output.x,
                             itemRect.getBottom() - output.y);
-            final Vector2f parentDelta = new Vector2f();
+            final Vector2f parentDelta = context.scratch.vector();
             scrollToRectEx(window.parentWindow, parentRect, inFlags, parentDelta);
             output.add(parentDelta);
         }

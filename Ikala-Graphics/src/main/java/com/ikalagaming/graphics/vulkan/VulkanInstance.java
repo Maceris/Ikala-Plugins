@@ -64,6 +64,9 @@ public class VulkanInstance {
     /** The debug fragment shader, which several stages use. */
     private static final String DEBUG_FRAGMENT = "shaders/debug.frag";
 
+    /** The windows that acquired an image this frame, kept to be reused. Render thread. */
+    private final List<Presentation> acquiredScratch = new ArrayList<>();
+
     /** The lights vertex shader, which several stages use. */
     private static final String LIGHTS_VERTEX = "shaders/lights.vert";
 
@@ -2055,7 +2058,9 @@ public class VulkanInstance {
         wantedTargetHeight = 0;
 
         // Resizing or minimized windows wait until they have a swapchain that fits
-        List<Presentation> acquired = new ArrayList<>(state.presentations.size());
+        // Kept, as frames are drawn many times a second
+        final List<Presentation> acquired = acquiredScratch;
+        acquired.clear();
         for (Presentation presentation : state.presentations.values()) {
             if (!presentation.updateSwapchain && presentation.acquire(state)) {
                 acquired.add(presentation);
@@ -2107,7 +2112,8 @@ public class VulkanInstance {
                 drawScene && PipelineManagerVulkan.drawsFinalImage(renderConfig);
         final GuiRender guiRender = pipelineManager.getGuiRender();
         guiRender.prepare(commandBuffer, state, gui.values());
-        for (Presentation presentation : acquired) {
+        for (int presentationIndex = 0; presentationIndex < acquired.size(); ++presentationIndex) {
+            final Presentation presentation = acquired.get(presentationIndex);
             // Readies every image to present, even in windows with nothing drawn yet; the main
             // window's goes by way of a copy when a window capture waits
             final boolean capture =
@@ -2146,7 +2152,8 @@ public class VulkanInstance {
         state.frameIndex = (state.frameIndex + 1) % GraphicsManager.MAX_FRAMES_IN_FLIGHT;
         ++state.frameNumber;
         state.recordingFrame = false;
-        for (Presentation presentation : acquired) {
+        for (int presentationIndex = 0; presentationIndex < acquired.size(); ++presentationIndex) {
+            final Presentation presentation = acquired.get(presentationIndex);
             presentation.currentSwapchainIndex = Presentation.INVALID_SWAPCHAIN_INDEX;
         }
     }

@@ -324,8 +324,12 @@ public class Surface {
                 height,
                 fontPixels,
                 context);
-        return new RectFloat(placed[0], placed[1], placed[0] + placed[2], placed[1] + placed[3]);
+        placedRect.set(placed[0], placed[1], placed[0] + placed[2], placed[1] + placed[3]);
+        return placedRect;
     }
+
+    /** Where {@link #place} put the window, kept: valid until it places it again. */
+    private final RectFloat placedRect = new RectFloat();
 
     /** Scratch for the content's fitted size. Render thread. */
     private final float[] contentFit = new float[2];
