@@ -12,7 +12,6 @@ import com.ikalagaming.graphics.gui.util.Hash;
 
 import lombok.NonNull;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -125,12 +124,7 @@ public class DockSpace extends Node<DockSpace> {
      * @return The groups of panel IDs.
      */
     private List<List<String>> groups() {
-        final List<List<String>> groups = new ArrayList<>();
-        for (DockLayout.Split split : layout.getSplits()) {
-            groups.add(split.panels());
-        }
-        groups.add(layout.getCenter());
-        return groups;
+        return layout.groups();
     }
 
     /**

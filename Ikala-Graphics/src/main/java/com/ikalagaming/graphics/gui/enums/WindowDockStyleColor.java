@@ -17,8 +17,11 @@ public enum WindowDockStyleColor {
     TAB_DIMMED_SELECTED_OVERLINE,
     UNSAVED_MARKER;
 
+    /** Every element, in order, kept rather than copied by {@code values()} each frame. */
+    public static final java.util.List<WindowDockStyleColor> ALL = java.util.List.of(values());
+
     /** The number of elements. */
-    public static final int COUNT = WindowDockStyleColor.values().length;
+    public static final int COUNT = ALL.size();
 
     public static ColorType mapToColor(@NonNull WindowDockStyleColor color) {
         return switch (color) {

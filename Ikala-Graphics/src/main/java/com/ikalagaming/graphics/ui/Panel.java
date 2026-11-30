@@ -12,6 +12,8 @@ import com.ikalagaming.graphics.gui.util.RectFloat;
 import lombok.Getter;
 import lombok.NonNull;
 
+import javax.annotation.Nullable;
+
 /**
  * A titled window of retained UI that the user can move, resize, dock into a {@link DockSpace} and
  * drag out of the main window. IkGui saves where the user put it, so its anchors and sizing only
@@ -105,8 +107,26 @@ public class Panel extends Surface {
 
     @Override
     String windowName() {
-        return title + windowID(getId());
+        final String now = title;
+        if (!now.equals(namedFor)) {
+            // Made again only when the title changes, as it is asked for every frame
+            namedFor = now;
+            name = now + windowID(getId());
+        }
+        return name;
     }
+
+    /** The title {@link #name} was made from, or null. Render thread. */
+    private @Nullable String namedFor;
+
+    /** The window name, as last made. Render thread. */
+    private String name = "";
+
+    /**
+     * The window's IkGui ID, made from the ID part of its name alone, so the title doesn't change
+     * it; 0 until worked out. Render thread.
+     */
+    private int hashedID;
 
     /**
      * The part of a panel's window name that IkGui makes its ID from, which is also the name the
@@ -123,7 +143,10 @@ public class Panel extends Surface {
     void placeWindow(@NonNull RectFloat window) {
         // Only for a window IkGui has never seen: placing it later would undock it, and a window a
         // layout docks already has settings by now
-        final int windowID = Hash.getID(windowName());
+        if (hashedID == 0) {
+            hashedID = Hash.getID(windowName());
+        }
+        final int windowID = hashedID;
         if (IkGuiInternal.findWindowByID(windowID) == null
                 && IkGuiInternal.findWindowSettingsByID(windowID) == null) {
             IkGui.setNextWindowPos(window.getLeft(), window.getTop(), Condition.FIRST_USE_EVER);

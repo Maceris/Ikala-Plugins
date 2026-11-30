@@ -620,7 +620,15 @@ public class IkGuiInternal {
         if (tabID == 0) {
             return null;
         }
-        return tabBar.tabs.stream().filter(item -> item.id == tabID).findAny().orElse(null);
+        // A loop, not a stream: docked windows look their tabs up several times a frame
+        final List<TabItem> tabs = tabBar.tabs;
+        for (int i = 0; i < tabs.size(); ++i) {
+            final TabItem item = tabs.get(i);
+            if (item.id == tabID) {
+                return item;
+            }
+        }
+        return null;
     }
 
     public static void tabBarRemoveTab(@NonNull TabBar tabBar, int tabID) {

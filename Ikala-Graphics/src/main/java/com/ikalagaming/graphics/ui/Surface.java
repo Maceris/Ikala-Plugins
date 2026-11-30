@@ -44,6 +44,9 @@ public class Surface {
      */
     @Getter private final String id;
 
+    /** The IkGui window name, made once, as it is asked for every frame. */
+    private final String windowName;
+
     /**
      * The root of the content. -- GETTER -- The root of the content.
      *
@@ -95,6 +98,7 @@ public class Surface {
      */
     public Surface(@NonNull String id) {
         this.id = id;
+        windowName = "###ui/" + id;
         content = new Column("content");
     }
 
@@ -260,7 +264,7 @@ public class Surface {
      * @return The window name.
      */
     String windowName() {
-        return "###ui/" + id;
+        return windowName;
     }
 
     /**

@@ -68,7 +68,7 @@ public final class LayoutEngine {
             return false;
         }
         resolveStyles(root, inherited, context);
-        for (Axis axis : Axis.values()) {
+        for (Axis axis : Axis.BOTH) {
             fit(root, axis, context);
             root.size[axis.index()] = axis == Axis.X ? width : height;
             sizeChildren(root, axis, context);
@@ -102,7 +102,7 @@ public final class LayoutEngine {
             return false;
         }
         resolveStyles(root, inheritedFont, context);
-        for (Axis axis : Axis.values()) {
+        for (Axis axis : Axis.BOTH) {
             fit(root, axis, context);
             root.size[axis.index()] = preferred(root, axis, context);
             sizeChildren(root, axis, context);
@@ -123,7 +123,7 @@ public final class LayoutEngine {
      */
     public static void fitSize(@NonNull Node<?> root, @NonNull LayoutContext context, float[] out) {
         resolveStyles(root, context.fontSize() * context.scale(), context);
-        for (Axis axis : Axis.values()) {
+        for (Axis axis : Axis.BOTH) {
             fit(root, axis, context);
             // The root's own sizing counts too, so a fixed size root makes the surface that size
             out[axis.index()] = preferred(root, axis, context);
@@ -451,7 +451,7 @@ public final class LayoutEngine {
                 continue;
             }
             float[] childStart = new float[2];
-            for (Axis axis : Axis.values()) {
+            for (Axis axis : Axis.BOTH) {
                 int i = axis.index();
                 if (child.anchors.stretches(axis)) {
                     childStart[i] =

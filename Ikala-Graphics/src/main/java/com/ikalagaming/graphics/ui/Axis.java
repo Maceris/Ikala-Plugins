@@ -7,6 +7,9 @@ enum Axis {
     /** Vertical. */
     Y;
 
+    /** Both axes, X then Y, kept rather than copied by {@code values()} each time. */
+    static final java.util.List<Axis> BOTH = java.util.List.of(values());
+
     /**
      * The index of this axis in size and position arrays.
      *

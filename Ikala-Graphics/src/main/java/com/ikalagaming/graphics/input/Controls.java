@@ -15,8 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +46,15 @@ public final class Controls {
 
     /** Guards everything here. */
     private final ReentrantLock lock = new ReentrantLock();
+
+    /** The bindings held, by action, as {@link #update} finds them. Guarded by {@link #lock}. */
+    private final Map<String, KeyBinding> heldScratch = new HashMap<>();
+
+    /**
+     * The most modifiers among held bindings, by key ordinal, -1 for none, as {@link #update} finds
+     * them. Guarded by {@link #lock}.
+     */
+    private final int[] mostScratch = new int[Key.values().length];
 
     /** Registered actions by ID, in registration order. */
     private final Map<String, Registered> actions = new LinkedHashMap<>();
@@ -281,20 +290,24 @@ public final class Controls {
         lock.lock();
         try {
             final KeyState state = suspended ? KeyState.NONE : keys;
-            // The most modifiers among held bindings on each key wins
-            final Map<String, KeyBinding> held = new HashMap<>();
-            final Map<Key, Integer> most = new EnumMap<>(Key.class);
+            // The most modifiers among held bindings on each key wins. Kept between updates, as
+            // the main loop runs this many times a frame
+            final Map<String, KeyBinding> held = heldScratch;
+            final int[] most = mostScratch;
+            held.clear();
+            Arrays.fill(most, -1);
             for (String id : actions.keySet()) {
                 final KeyBinding binding = binding(id);
                 if (binding.isHeld(state)) {
                     held.put(id, binding);
-                    most.merge(binding.key(), binding.modifierCount(), Math::max);
+                    final int key = binding.key().ordinal();
+                    most[key] = Math.max(most[key], binding.modifierCount());
                 }
             }
             for (String id : actions.keySet()) {
                 final KeyBinding binding = held.get(id);
                 final boolean now =
-                        binding != null && binding.modifierCount() == most.get(binding.key());
+                        binding != null && binding.modifierCount() == most[binding.key().ordinal()];
                 final boolean before = Boolean.TRUE.equals(down.put(id, now));
                 pressed.put(id, now && !before && !wasBlocked);
                 released.put(id, !now && before);

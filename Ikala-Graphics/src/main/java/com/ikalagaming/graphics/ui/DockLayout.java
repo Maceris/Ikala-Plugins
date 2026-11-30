@@ -4,6 +4,7 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.Nullable;
 
 /**
  * The layout a {@link DockSpace} starts with, before the user changes it, and goes back to when it
@@ -68,6 +69,7 @@ public final class DockLayout {
      */
     public DockLayout split(@NonNull Side side, float fraction, @NonNull String... panelIDs) {
         splits.add(new Split(side, fraction, List.of(panelIDs), false));
+        groups = null;
         return this;
     }
 
@@ -87,6 +89,7 @@ public final class DockLayout {
             throw new IllegalStateException("There is no split to divide");
         }
         splits.add(new Split(side, fraction, List.of(panelIDs), true));
+        groups = null;
         return this;
     }
 
@@ -98,7 +101,31 @@ public final class DockLayout {
      */
     public DockLayout center(@NonNull String... panelIDs) {
         center = List.of(panelIDs);
+        groups = null;
         return this;
+    }
+
+    /** The panels by group, as {@link #groups()} last made them, or null to make them again. */
+    private @Nullable List<List<String>> groups;
+
+    /**
+     * The layout's panels, a list for each split and then the middle, made once while the layout
+     * stays the same, as a dock space asks for them every frame.
+     *
+     * @return The groups of panel IDs.
+     */
+    public List<List<String>> groups() {
+        List<List<String>> made = groups;
+        if (made == null) {
+            final List<List<String>> all = new ArrayList<>();
+            for (Split split : splits) {
+                all.add(split.panels());
+            }
+            all.add(center);
+            made = List.copyOf(all);
+            groups = made;
+        }
+        return made;
     }
 
     /**

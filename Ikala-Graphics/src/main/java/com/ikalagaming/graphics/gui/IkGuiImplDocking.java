@@ -2571,7 +2571,7 @@ class IkGuiImplDocking {
      * @param window The window.
      */
     private static void pushDockStyleColors(@NonNull Window window) {
-        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.values()) {
+        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.ALL) {
             IkGuiImplUtils.pushStyleColor(
                     WindowDockStyleColor.mapToColor(dockStyleColor),
                     window.dockStyle.colors[dockStyleColor.ordinal()]);
@@ -4245,7 +4245,7 @@ class IkGuiImplDocking {
      * @param window The window.
      */
     static void storeDockStyleForWindow(@NonNull Window window) {
-        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.values()) {
+        for (WindowDockStyleColor dockStyleColor : WindowDockStyleColor.ALL) {
             window.dockStyle.colors[dockStyleColor.ordinal()] =
                     IkGuiImplUtils.getColor(WindowDockStyleColor.mapToColor(dockStyleColor));
         }
