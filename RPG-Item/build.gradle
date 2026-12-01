@@ -50,14 +50,12 @@ idea {
 
 dependencies {
 	compileOnly project(':Ikala-Core')
-	compileOnly project(':Ikala-Attributes')
 	compileOnly project(':Random')
 
 	// Testing
 	testImplementation project(':Ikala-Core')
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-	testImplementation project(':Ikala-Attributes')
 	testImplementation project(':Random')
 
 	// lombok

@@ -52,7 +52,6 @@ dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Ikala-Graphics')
 	compileOnly project(':RPG-Item')
-	compileOnly project(':Ikala-Attributes')
 	compileOnly project(':Random')
 	compileOnly project(':RPG-Inventory')
 	compileOnly project(':EntityComponentSystem')

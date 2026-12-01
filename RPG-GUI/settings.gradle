@@ -7,8 +7,6 @@ include ':RPG-Item'
 project(':RPG-Item').projectDir = new File('../RPG-Item')
 include ':EntityComponentSystem'
 project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')
-include ':Ikala-Attributes'
-project(':Ikala-Attributes').projectDir = new File('../Ikala-Attributes')
 include ':Random'
 project(':Random').projectDir = new File('../Random')
 include ':RPG-Inventory'
