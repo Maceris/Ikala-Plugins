@@ -247,6 +247,77 @@ public final class LodCullMath {
     }
 
     /**
+     * Write the part of a cluster's table entry that doesn't change once it is built: everything
+     * but its mesh and the slots of where it sits, which {@link #putClusterSlots} writes. Together
+     * they write what {@link #putCluster(ByteBuffer, ClusterInfo, double, double[], int, int,
+     * Place, int)} does, so the fixed part can be written ahead, while a batch waits to be applied.
+     *
+     * @param out Where it goes; written with absolute puts.
+     * @param base Where the entry starts.
+     * @param cluster What the cluster is.
+     * @param parentError Its parent group's error, infinity for a root.
+     * @param parentBound Its parent group's sphere.
+     * @param world Its world's slot.
+     * @param level Its level counted from the finest, as in {@link Place#level()}.
+     * @param flags Its flags, such as {@link #FLAG_CUT_OUT}.
+     */
+    @SuppressWarnings("java:S107") // The entry's fixed fields, written without a record for them
+    public static void putClusterShape(
+            @NonNull ByteBuffer out,
+            int base,
+            @NonNull ClusterInfo cluster,
+            double parentError,
+            double @NonNull [] parentBound,
+            int world,
+            int level,
+            int flags) {
+        putSphere(out, base + CLUSTER_TIGHT_OFFSET, cluster.tight());
+        putSphere(out, base + CLUSTER_BOUND_OFFSET, cluster.bound());
+        putSphere(out, base + CLUSTER_PARENT_BOUND_OFFSET, parentBound);
+        // As in putCluster: a leaf's error counts only in the groups above it
+        out.putFloat(
+                base + CLUSTER_INFO_OFFSET, cluster.level() == 0 ? 0 : (float) cluster.error());
+        out.putFloat(base + CLUSTER_INFO_OFFSET + Integer.BYTES, (float) parentError);
+        out.putInt(base + CLUSTER_PLACE_OFFSET, world + 1);
+        out.putInt(base + CLUSTER_UNIT_OFFSET + 2 * Integer.BYTES, level);
+        out.putInt(base + CLUSTER_UNIT_OFFSET + 3 * Integer.BYTES, flags);
+    }
+
+    /**
+     * Write the part of a cluster's table entry {@link #putClusterShape} leaves out: its mesh and
+     * the slots of where it sits, which are only known once its batch is applied.
+     *
+     * @param out Where it goes; written with absolute puts.
+     * @param base Where the entry starts.
+     * @param meshSlot Its mesh's slot, or {@link #NO_MESH}.
+     * @param generation The slot's generation.
+     * @param cell Its cell's slot, or {@link #NONE}.
+     * @param parentCell Its parent group's cell's slot, or {@link #NONE}.
+     * @param section Its section's slot, or {@link #NONE}.
+     * @param unit Its streaming unit's slot, or {@link #NONE}.
+     * @param childUnit The slot of the unit its producer group consumed, or {@link #NONE}.
+     */
+    @SuppressWarnings("java:S107") // The entry's slots, written without a record for them
+    public static void putClusterSlots(
+            @NonNull ByteBuffer out,
+            int base,
+            int meshSlot,
+            int generation,
+            int cell,
+            int parentCell,
+            int section,
+            int unit,
+            int childUnit) {
+        out.putInt(base + CLUSTER_INFO_OFFSET + 2 * Integer.BYTES, meshSlot);
+        out.putInt(base + CLUSTER_INFO_OFFSET + 3 * Integer.BYTES, generation);
+        out.putInt(base + CLUSTER_PLACE_OFFSET + Integer.BYTES, cell);
+        out.putInt(base + CLUSTER_PLACE_OFFSET + 2 * Integer.BYTES, parentCell);
+        out.putInt(base + CLUSTER_PLACE_OFFSET + 3 * Integer.BYTES, section);
+        out.putInt(base + CLUSTER_UNIT_OFFSET, unit);
+        out.putInt(base + CLUSTER_UNIT_OFFSET + Integer.BYTES, childUnit);
+    }
+
+    /**
      * Write the table entry of a cluster of a lone DAG.
      *
      * @param out Where it goes; written with absolute puts from its position.

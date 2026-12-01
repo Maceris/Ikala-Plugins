@@ -566,8 +566,11 @@ public class LodRenderer {
         /** How many of its cell's first clusters aren't its own. */
         final int inputs;
 
-        /** Where its clusters start in the tables. */
-        final int first;
+        /**
+         * Where its clusters start in the tables, or -1 until it is placed: a piece is made ahead,
+         * while its batch uploads.
+         */
+        int first = -1;
 
         /** Its clusters, with what each gives way to; tops are updated as parents are rebuilt. */
         final LodStore.PieceCluster[] clusters;
@@ -592,16 +595,14 @@ public class LodRenderer {
         final LodStore.SectionPos[] sections;
 
         /**
-         * Keep a piece.
+         * Keep a piece, not yet placed.
          *
          * @param added The piece as built.
-         * @param first Its first entry.
-         * @param meshes Its meshes on the GPU so far.
+         * @param meshes Its meshes on the GPU so far, filled in as they are registered.
          */
-        Piece(LiveLod.@NonNull Piece added, int first, @NonNull MeshHandle[] meshes) {
+        Piece(LiveLod.@NonNull Piece added, @NonNull MeshHandle[] meshes) {
             this.key = added.key();
             this.inputs = added.inputs();
-            this.first = first;
             this.clusters = added.clusters().toArray(new LodStore.PieceCluster[0]);
             this.meshTriangles = new int[clusters.length];
             this.meshVertices = new int[clusters.length];
@@ -612,6 +613,9 @@ public class LodRenderer {
             this.shells = added.shells();
             this.meshes = meshes;
             this.sections = new LodStore.SectionPos[clusters.length];
+            for (int i = 0; i < clusters.length; ++i) {
+                sections[i] = clusters[i].section();
+            }
         }
     }
 
@@ -714,6 +718,21 @@ public class LodRenderer {
         int residentCluster;
 
         /**
+         * Each added piece, made while the batch uploads so the frame that applies it needn't, or
+         * null until it is. See {@link #prepare}.
+         */
+        final Piece[] prepared;
+
+        /**
+         * Each added piece's table entries but for their meshes and slots, written while the batch
+         * uploads, see {@link LodCullMath#putClusterShape}; null until they are.
+         */
+        final ByteBuffer[] staged;
+
+        /** The piece prepared next. */
+        int preparing;
+
+        /**
          * Start uploading a batch.
          *
          * @param batch The batch.
@@ -724,6 +743,8 @@ public class LodRenderer {
             for (int p = 0; p < meshes.length; ++p) {
                 meshes[p] = new MeshHandle[batch.added().get(p).meshes().size()];
             }
+            prepared = new Piece[meshes.length];
+            staged = new ByteBuffer[meshes.length];
         }
 
         /**
@@ -749,6 +770,13 @@ public class LodRenderer {
      * registers at least one mesh a frame.
      */
     private static final long REGISTER_NANOS_PER_FRAME = 2_000_000L;
+
+    /**
+     * How long each frame a world prepares the batch it uploads, see {@link #prepare}: a batch
+     * applied in one frame touches thousands of clusters, and most of the work for each needs
+     * nothing the frame changes.
+     */
+    private static final long PREPARE_NANOS_PER_FRAME = 1_000_000L;
 
     /**
      * The most time spent releasing evicted clusters' meshes in a frame, in each world. The units
@@ -2256,15 +2284,20 @@ public class LodRenderer {
             final Uploading uploading = world.uploading;
             if (uploading != null && !uploading.registered()) {
                 registerSome(state, world, uploading);
+                prepare(world, uploading, System.nanoTime() + PREPARE_NANOS_PER_FRAME);
             } else if (uploading != null && isResident(uploading)) {
                 // One batch a frame, and no streaming that frame, so no entry is written twice
                 world.uploading = null;
                 world.busy = false;
-                apply(world, uploading.batch, uploading.meshes);
+                // Whatever the frames it waited didn't get to
+                prepare(world, uploading, Long.MAX_VALUE);
+                apply(world, uploading);
                 if (world.unitsChanged) {
                     rebuildUnits(world);
                 }
                 continue;
+            } else if (uploading != null) {
+                prepare(world, uploading, System.nanoTime() + PREPARE_NANOS_PER_FRAME);
             }
             stream(state, world);
         }
@@ -3060,11 +3093,10 @@ public class LodRenderer {
      * Apply one batch. Render thread.
      *
      * @param world The world.
-     * @param batch The batch.
-     * @param meshes Its meshes, resident.
+     * @param uploading The batch, its meshes resident and its pieces prepared.
      */
-    private void apply(
-            @NonNull World world, LiveLod.@NonNull Batch batch, @NonNull MeshHandle[][] meshes) {
+    private void apply(@NonNull World world, @NonNull Uploading uploading) {
+        final LiveLod.Batch batch = uploading.batch;
         // Out with what is replaced or removed
         final Set<LodStore.CellKey> going = new HashSet<>(batch.removed());
         for (LiveLod.Piece piece : batch.added()) {
@@ -3095,7 +3127,7 @@ public class LodRenderer {
             }
         }
         for (int p = 0; p < batch.added().size(); ++p) {
-            place(world, batch.added().get(p), meshes[p]);
+            place(world, uploading, p);
             invalidate(world, world.pieces.get(batch.added().get(p).key()));
         }
         for (LiveLod.Piece tops : batch.tops()) {
@@ -3150,23 +3182,51 @@ public class LodRenderer {
     }
 
     /**
-     * Put a piece in the tables. Render thread.
+     * Make the next pieces of a batch being uploaded, and write what their entries hold that needs
+     * nothing the frame they are applied changes, until a time. Render thread.
      *
      * @param world The world.
-     * @param added The piece.
-     * @param meshes Its meshes, resident.
+     * @param uploading The batch.
+     * @param until When to stop, by {@link System#nanoTime()}; at least one piece is prepared.
      */
-    private void place(
-            @NonNull World world, LiveLod.@NonNull Piece added, @NonNull MeshHandle[] meshes) {
-        final int count = added.clusters().size();
+    private void prepare(@NonNull World world, @NonNull Uploading uploading, long until) {
+        final int pieces = uploading.prepared.length;
+        while (uploading.preparing < pieces) {
+            final int p = uploading.preparing++;
+            final Piece piece = new Piece(uploading.batch.added().get(p), uploading.meshes[p]);
+            final ByteBuffer staged =
+                    ByteBuffer.allocate(piece.clusters.length * LodCullMath.CLUSTER_ENTRY_SIZE)
+                            .order(ByteOrder.nativeOrder());
+            for (int i = 0; i < piece.clusters.length; ++i) {
+                putShape(world, piece, i, staged, i * LodCullMath.CLUSTER_ENTRY_SIZE);
+            }
+            uploading.prepared[p] = piece;
+            uploading.staged[p] = staged;
+            if (System.nanoTime() >= until) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Put a prepared piece in the tables. Render thread.
+     *
+     * @param world The world.
+     * @param uploading Its batch, prepared.
+     * @param p Which of the batch's added pieces.
+     */
+    private void place(@NonNull World world, @NonNull Uploading uploading, int p) {
+        final LiveLod.Piece added = uploading.batch.added().get(p);
+        final Piece piece = uploading.prepared[p];
+        final ByteBuffer staged = uploading.staged[p];
+        final int count = piece.clusters.length;
         final int first = ranges.allocate(count);
         if (first < 0) {
             throw new IllegalStateException("No room for " + count + " more LOD clusters");
         }
-        final Piece piece = new Piece(added, first, meshes);
+        piece.first = first;
         for (int i = 0; i < count; ++i) {
-            final LodStore.SectionPos section = added.clusters().get(i).section();
-            piece.sections[i] = section;
+            final LodStore.SectionPos section = piece.sections[i];
             if (section != null) {
                 final int[] slot = world.sections.get(section);
                 if (slot == null) {
@@ -3176,7 +3236,15 @@ public class LodRenderer {
                     slot[1] += 1;
                 }
             }
-            writeEntry(world, piece, i);
+            // The prepared part, then what only now is known
+            final ByteBuffer out = clusterEntries.next(first + i);
+            final int base = out.position();
+            out.put(
+                    base,
+                    staged,
+                    i * LodCullMath.CLUSTER_ENTRY_SIZE,
+                    LodCullMath.CLUSTER_ENTRY_SIZE);
+            putSlots(world, piece, i, out, base);
             historyEntries.next(first + i);
         }
         world.pieces.put(added.key(), piece);
@@ -3206,6 +3274,57 @@ public class LodRenderer {
      */
     private void putEntry(
             @NonNull World world, @NonNull Piece piece, int index, @NonNull ByteBuffer out) {
+        final int base = out.position();
+        putShape(world, piece, index, out, base);
+        putSlots(world, piece, index, out, base);
+    }
+
+    /**
+     * Write the part of a cluster's entry that needs nothing a frame changes, see {@link
+     * LodCullMath#putClusterShape}. Render thread.
+     *
+     * @param world The world.
+     * @param piece The cluster's piece.
+     * @param index The cluster's index in the piece.
+     * @param out Where it goes.
+     * @param base Where the entry starts in it.
+     */
+    private void putShape(
+            @NonNull World world,
+            @NonNull Piece piece,
+            int index,
+            @NonNull ByteBuffer out,
+            int base) {
+        final LodStore.PieceCluster cluster = piece.clusters[index];
+        LodCullMath.putClusterShape(
+                out,
+                base,
+                cluster.info(),
+                cluster.parentError(),
+                cluster.parentBound(),
+                world.slot,
+                // Counted from the finest: the cell's own level plus the level within it
+                piece.key.level() + cluster.info().level(),
+                (cutOut(cluster.info()) ? LodCullMath.FLAG_CUT_OUT : 0)
+                        | (cluster.volume() != null ? volumeFlags(cluster.volume()) : 0));
+    }
+
+    /**
+     * Write a cluster entry's mesh and slots, see {@link LodCullMath#putClusterSlots}. Render
+     * thread.
+     *
+     * @param world The world.
+     * @param piece The cluster's piece.
+     * @param index The cluster's index in the piece.
+     * @param out Where it goes.
+     * @param base Where the entry starts in it.
+     */
+    private void putSlots(
+            @NonNull World world,
+            @NonNull Piece piece,
+            int index,
+            @NonNull ByteBuffer out,
+            int base) {
         final LodStore.PieceCluster cluster = piece.clusters[index];
         final MeshHandle mesh = piece.meshes[index];
         final Integer cell = world.cells.get(piece.key);
@@ -3214,26 +3333,18 @@ public class LodRenderer {
                 cluster.parentCell() == null ? null : world.cells.get(cluster.parentCell());
         final int[] section =
                 cluster.section() == null ? null : world.sections.get(cluster.section());
-        LodCullMath.putCluster(
+        LodCullMath.putClusterSlots(
                 out,
-                cluster.info(),
-                cluster.parentError(),
-                cluster.parentBound(),
+                base,
                 mesh == null ? LodCullMath.NO_MESH : mesh.slot(),
                 mesh == null ? 0 : mesh.generation(),
-                new LodCullMath.Place(
-                        world.slot,
-                        cell == null ? LodCullMath.NONE : cell,
-                        parentCell == null ? LodCullMath.NONE : parentCell,
-                        section == null ? LodCullMath.NONE : section[0],
-                        unitSlot(world, ownUnitKey(cluster)),
-                        producer < 0
-                                ? LodCullMath.NONE
-                                : unitSlot(world, new UnitKey(piece.key, producer)),
-                        // Counted from the finest: the cell's own level plus the level within it
-                        piece.key.level() + cluster.info().level()),
-                (cutOut(cluster.info()) ? LodCullMath.FLAG_CUT_OUT : 0)
-                        | (cluster.volume() != null ? volumeFlags(cluster.volume()) : 0));
+                cell == null ? LodCullMath.NONE : cell,
+                parentCell == null ? LodCullMath.NONE : parentCell,
+                section == null ? LodCullMath.NONE : section[0],
+                unitSlot(world, ownUnitKey(cluster)),
+                producer < 0
+                        ? LodCullMath.NONE
+                        : unitSlot(world, new UnitKey(piece.key, producer)));
     }
 
     /**
