@@ -1,0 +1,613 @@
+package com.ikalagaming.characters.view;
+
+import com.ikalagaming.characters.data.Color;
+import com.ikalagaming.characters.data.ColorCode;
+import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
+import com.ikalagaming.characters.definition.Decal;
+import com.ikalagaming.characters.definition.DecalUse;
+import com.ikalagaming.characters.definition.Design;
+import com.ikalagaming.characters.definition.FxUse;
+import com.ikalagaming.characters.definition.Palette;
+import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Slider;
+import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.design.LookStack;
+import com.ikalagaming.characters.design.WearRules;
+import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.characters.pose.Proportions;
+import com.ikalagaming.characters.pose.Skeleton;
+import com.ikalagaming.characters.pose.SpringChains;
+import com.ikalagaming.characters.pose.WingMotion;
+import com.ikalagaming.characters.registry.CharacterRegistry;
+import com.ikalagaming.graphics.SkinnedPart;
+import com.ikalagaming.graphics.Skins;
+
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+
+/**
+ * Builds characters as a game shows them: a design with its equipment in, the worn parts' meshes
+ * out, with layers in the forms they are worn in and pushed out by the slots' standoffs,
+ * accessories rested, the body's covered regions hidden, proportions from the sliders, tints, the
+ * decal and the held items on their sockets. Only the worn parts are read. The character editor
+ * builds every part instead so choosing one loads nothing, but works out each of these with the
+ * same rules, many of them the static helpers here.
+ *
+ * <p>{@link #build} is slow and runs off the render thread; {@link #show} and {@link #dress} put
+ * the result on a {@link ShownCharacter}.
+ *
+ * @author Ches Burks
+ */
+@Slf4j
+public final class CharacterBuilds {
+    /** The most a color's channel holds, see {@link Color}. */
+    private static final float COLOR_MAX = 255;
+
+    /**
+     * A decal ready to show.
+     *
+     * @param art Its art.
+     * @param restToBox From the rest pose into the decal's box; see {@link
+     *     CharacterDecals#restToBox}.
+     * @param slotA The tint slot its first color takes, or -1.
+     * @param slotB The tint slot its second color takes, or -1.
+     * @param fallbackA Its first color while that slot is unset, packed.
+     * @param fallbackB Its second color while that slot is unset, packed.
+     * @param showing Whether each of the character's parts shows it.
+     */
+    public record ShownDecal(
+            ImportedCharacter.@NonNull ImageData art,
+            @NonNull Matrix4f restToBox,
+            int slotA,
+            int slotB,
+            int fallbackA,
+            int fallbackB,
+            boolean @NonNull [] showing) {}
+
+    /**
+     * A character built from a design and its equipment.
+     *
+     * @param design The design.
+     * @param plan Its plan.
+     * @param look What it shows: the design with its equipment on top.
+     * @param character The worn parts' meshes, merged, with base parts split along the regions'
+     *     borders.
+     * @param partDefinitions The part definition each of the character's parts comes from.
+     * @param regions Each part's mask region per vertex; see {@link PartRegions}.
+     * @param channels For each part, the palette channel each tint mask channel takes.
+     * @param fallbacks For each part, each tint mask channel's color while its channel is unset.
+     * @param hiddenRegions The body's regions the worn parts cover, one bit each.
+     * @param slotStandoffs How far the body part in each slot stands out, which the layers were
+     *     pushed out by; see {@link WearRules#slotStandoffs}.
+     * @param proportions The proportions its sliders give.
+     * @param tints The tint slots' colors; see {@link #tints}.
+     * @param colors The palette channels' colors, the design's over the worn parts' own, for
+     *     effects.
+     * @param fx The effects it wears: the parts', the design's and the items'.
+     * @param decal Its decal, or null for none.
+     * @param held Its held items' meshes on their sockets.
+     */
+    public record Built(
+            @NonNull Design design,
+            @NonNull BodyPlan plan,
+            LookStack.@NonNull Shown look,
+            @NonNull ImportedCharacter character,
+            @NonNull List<Part> partDefinitions,
+            @NonNull List<int[]> regions,
+            @NonNull List<int[]> channels,
+            @NonNull List<int[]> fallbacks,
+            long hiddenRegions,
+            @NonNull Map<String, Float> slotStandoffs,
+            @NonNull Proportions proportions,
+            float @NonNull [] tints,
+            @NonNull Map<String, Color> colors,
+            @NonNull List<FxUse> fx,
+            ShownDecal decal,
+            @NonNull List<ShownCharacter.HeldMesh> held) {
+        /**
+         * The parts to show: all of them, since only worn parts are built.
+         *
+         * @return The indices of the character's parts.
+         */
+        public List<Integer> shown() {
+            List<Integer> all = new ArrayList<>(character.parts().size());
+            for (int p = 0; p < character.parts().size(); ++p) {
+                all.add(p);
+            }
+            return all;
+        }
+
+        /**
+         * The part definitions worn.
+         *
+         * @return Each worn part once, in the order their meshes come.
+         */
+        public Set<Part> worn() {
+            return new LinkedHashSet<>(partDefinitions);
+        }
+
+        /**
+         * The extension chains the worn parts are on, like a cape or a tail.
+         *
+         * @return The chains' names.
+         */
+        public Set<String> chains() {
+            return chainsOf(partDefinitions);
+        }
+    }
+
+    /**
+     * Build a character from a design and what it has equipped. Safe to run off the render thread
+     * if the registry isn't reloaded meanwhile.
+     *
+     * @param design The design.
+     * @param equipment What it has equipped.
+     * @param registry The loaded definitions.
+     * @param reference The rig's reference file.
+     * @param files Files read before, added to; it must be safe to use from the calling thread.
+     * @param heldItems Reads held items' files.
+     * @return The built character.
+     * @throws IllegalArgumentException If its plan isn't loaded or none of its parts load.
+     */
+    public static Built build(
+            @NonNull Design design,
+            @NonNull Equipment equipment,
+            @NonNull CharacterRegistry registry,
+            @NonNull Path reference,
+            @NonNull Map<Path, ImportedCharacter> files,
+            @NonNull HeldItems heldItems) {
+        LookStack.Shown look = LookStack.resolve(design, equipment, registry);
+        BodyPlan plan = registry.get(BodyPlan.class, design.plan());
+        List<Part> worn = new ArrayList<>();
+        Map<Id, String> forms = new HashMap<>();
+        look.worn()
+                .forEach(
+                        (place, partId) -> {
+                            Part part = registry.get(Part.class, partId);
+                            if (part != null
+                                    && PartAssembler.meshFor(part, design.variant()) != null) {
+                                worn.add(part);
+                                String form = look.forms().get(place);
+                                if (form != null) {
+                                    forms.put(partId, form);
+                                }
+                            }
+                        });
+        Map<String, Float> standoffs = WearRules.slotStandoffs(plan, worn);
+        PartAssembler.Assembled assembled =
+                PartAssembler.assembleWorn(
+                        worn, plan, design.variant(), registry, reference, files, forms, standoffs);
+        if (assembled == null) {
+            throw new IllegalArgumentException("None of " + design.id() + "'s parts loaded");
+        }
+        PartRegions regions = regionsOf(assembled, registry, plan);
+        ImportedCharacter character = regions.character();
+        List<Part> definitions =
+                assembled.partIds().stream().map(id -> registry.get(Part.class, id)).toList();
+        List<Integer> all = new ArrayList<>();
+        for (int p = 0; p < character.parts().size(); ++p) {
+            all.add(p);
+        }
+
+        Skeleton skeleton = character.skeleton();
+        List<Slider> sliders = sliders(plan, registry);
+        Proportions proportions;
+        try {
+            proportions =
+                    proportions(
+                            skeleton,
+                            plan,
+                            sliders,
+                            sliderValues(plan, design, sliders),
+                            new LinkedHashSet<>(definitions));
+        } catch (IllegalArgumentException e) {
+            log.warn("The sliders don't fit {}: {}", design.id(), e.getMessage());
+            proportions =
+                    Proportions.neutral(skeleton)
+                            .withChains(plan, Proportions.chainLengths(plan, definitions));
+        }
+
+        Map<String, Integer> codes = colorCodes(design, registry);
+        Map<String, Integer> withParts = new HashMap<>(partColors(definitions));
+        withParts.putAll(codes);
+        Map<String, Color> colors = new LinkedHashMap<>();
+        for (String channel : plan.allChannels()) {
+            Integer code = withParts.get(channel);
+            if (code != null) {
+                colors.put(channel, ColorCode.toColor(code));
+            }
+        }
+        List<FxUse> fx = new ArrayList<>();
+        new LinkedHashSet<>(definitions).forEach(part -> fx.addAll(part.fx()));
+        fx.addAll(look.fx());
+
+        List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(definitions));
+        return new Built(
+                design,
+                plan,
+                look,
+                character,
+                definitions,
+                regions.regions(),
+                assembled.channels(),
+                assembled.fallbacks(),
+                regions.hidden(all),
+                standoffs,
+                proportions,
+                tints(plan.allChannels(), codes::get),
+                colors,
+                fx,
+                decal(plan, look.decal(), registry, skeleton, definitions),
+                heldItems.meshes(look.held(), wornNow, plan, skeleton, registry));
+    }
+
+    /**
+     * Put a built character in the world, dressed (see {@link #dress}).
+     *
+     * @param built The built character.
+     * @param plugin The plugin whose graphics context owns it.
+     * @param position Where its root stands.
+     * @param facing Which way it faces; characters face +Z.
+     * @return The shown character, which the caller closes.
+     */
+    public static ShownCharacter show(
+            @NonNull Built built,
+            @NonNull String plugin,
+            @NonNull Vector3d position,
+            @NonNull Quaternionf facing) {
+        ShownCharacter shown =
+                new ShownCharacter(
+                        plugin,
+                        built.character(),
+                        built.regions(),
+                        built.channels(),
+                        built.fallbacks(),
+                        position,
+                        facing,
+                        built.shown());
+        dress(shown, built);
+        return shown;
+    }
+
+    /**
+     * Give a shown character a built character's hidden regions, proportions, tints, decal, held
+     * items, and springs and wings for its chains. Effects need the particle system and are put on
+     * by whoever has it, from {@link Built#fx} and {@link Built#colors}.
+     *
+     * @param shown The shown character, made from the built character's meshes.
+     * @param built The built character.
+     */
+    public static void dress(@NonNull ShownCharacter shown, @NonNull Built built) {
+        shown.setHiddenRegions(built.hiddenRegions());
+        shown.setProportions(built.proportions());
+        shown.setTints(built.tints());
+        applyDecal(shown, built.decal());
+        shown.setHeld(built.held());
+        Set<String> chains = built.chains();
+        SpringChains springs = new SpringChains(shown.getSkeleton(), built.plan(), chains);
+        shown.setSprings(springs.isEmpty() ? null : springs);
+        shown.setWings(wings(shown.getSkeleton(), built.plan(), chains, null, built.worn()));
+    }
+
+    /**
+     * Work out the mask regions of an assembled character: body parts are the base, layers not on
+     * chains are worn over it, stacking by the highest layer each fills.
+     *
+     * @param assembled The assembled character.
+     * @param registry The loaded definitions.
+     * @param plan Its plan.
+     * @return The regions.
+     */
+    public static PartRegions regionsOf(
+            PartAssembler.@NonNull Assembled assembled,
+            @NonNull CharacterRegistry registry,
+            @NonNull BodyPlan plan) {
+        ImportedCharacter character = assembled.character();
+        boolean[] base = new boolean[character.parts().size()];
+        boolean[] wearable = new boolean[character.parts().size()];
+        // Where each layer part stacks: the highest of the layers it fills, so an outfit
+        // filling a shirt and pants layer goes under a jacket
+        int[] order = new int[character.parts().size()];
+        for (int p = 0; p < base.length; ++p) {
+            Part part = registry.get(Part.class, assembled.partIds().get(p));
+            base[p] = part.kind() == Part.PartKind.BODY;
+            // A layer on a chain, like a cape, swings away from the body, so it hides none
+            wearable[p] = part.kind() == Part.PartKind.LAYER && part.extension() == null;
+            order[p] = Integer.MIN_VALUE;
+            for (String fill : part.fills()) {
+                BodyPlan.Layer layer = plan.layer(fill);
+                if (layer != null) {
+                    order[p] = Math.max(order[p], layer.order());
+                }
+            }
+        }
+        return PartRegions.of(character, base, wearable, order);
+    }
+
+    /**
+     * A plan's sliders.
+     *
+     * @param plan The plan.
+     * @param registry The loaded definitions.
+     * @return The sliders it matches, none if it lists none.
+     */
+    public static List<Slider> sliders(
+            @NonNull BodyPlan plan, @NonNull CharacterRegistry registry) {
+        return plan.sliders() == null
+                ? List.of()
+                : plan.matchingSliders(registry.all(Slider.class));
+    }
+
+    /**
+     * A design's slider values over where its variant starts them, or 0.
+     *
+     * @param plan The plan.
+     * @param design The design.
+     * @param sliders The plan's sliders.
+     * @return The values by slider ID, one or three each.
+     */
+    public static Map<Id, float[]> sliderValues(
+            @NonNull BodyPlan plan, @NonNull Design design, @NonNull List<Slider> sliders) {
+        BodyPlan.Variant variant = plan.variant(design.variant());
+        Map<Id, float[]> values = new LinkedHashMap<>();
+        for (Slider slider : sliders) {
+            float[] value = new float[slider.vector() ? 3 : 1];
+            BodyPlan.SliderSetting setting =
+                    variant == null || variant.sliders() == null
+                            ? null
+                            : variant.sliders().get(slider.id().toString());
+            Arrays.fill(value, setting == null ? 0 : setting.initial());
+            List<Float> own = design.sliders().get(slider.id().toString());
+            if (own != null && own.size() == value.length) {
+                for (int i = 0; i < value.length; ++i) {
+                    value[i] = own.get(i);
+                }
+            }
+            values.put(slider.id(), value);
+        }
+        return values;
+    }
+
+    /**
+     * The proportions sliders give, with extension chains as long as the parts worn on them.
+     *
+     * @param skeleton The skeleton.
+     * @param plan The plan.
+     * @param sliders The sliders.
+     * @param values Their values by ID.
+     * @param worn The parts worn.
+     * @return The proportions.
+     * @throws IllegalArgumentException If the sliders don't fit the skeleton.
+     */
+    public static Proportions proportions(
+            @NonNull Skeleton skeleton,
+            @NonNull BodyPlan plan,
+            @NonNull List<Slider> sliders,
+            @NonNull Map<Id, float[]> values,
+            @NonNull Collection<Part> worn) {
+        return Proportions.fromSliders(skeleton, plan, sliders, values, 1)
+                .withChains(plan, Proportions.chainLengths(plan, worn));
+    }
+
+    /**
+     * A design's colors as codes: its palette's, with its own over them.
+     *
+     * @param design The design.
+     * @param registry The loaded definitions, which find its palette.
+     * @return The color codes, by palette channel.
+     */
+    public static Map<String, Integer> colorCodes(
+            @NonNull Design design, @NonNull CharacterRegistry registry) {
+        Map<String, Integer> codes = new HashMap<>();
+        Palette palette =
+                design.palette() == null ? null : registry.get(Palette.class, design.palette());
+        if (palette != null) {
+            palette.colors()
+                    .forEach((channel, color) -> codes.put(channel, ColorCode.encode(color)));
+        }
+        design.colors().forEach((channel, color) -> codes.put(channel, ColorCode.encode(color)));
+        return codes;
+    }
+
+    /**
+     * The colors worn parts give palette channels a design may leave uncolored: for each channel,
+     * the first default of a material slot whose tint mask channel takes it.
+     *
+     * @param worn The parts worn.
+     * @return The color codes, by palette channel.
+     */
+    public static Map<String, Integer> partColors(@NonNull Collection<Part> worn) {
+        Map<String, Integer> found = new HashMap<>();
+        for (Part part : worn) {
+            if (part == null) {
+                continue;
+            }
+            for (Part.MaterialSlot slot : part.materialSlots()) {
+                slot.channels()
+                        .forEach(
+                                (mask, channel) -> {
+                                    Color color = slot.defaults().get(mask);
+                                    if (color != null) {
+                                        found.putIfAbsent(channel, ColorCode.encode(color));
+                                    }
+                                });
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The tint slots' colors: one per palette channel, up to {@link Skins#TINT_SLOTS}, unset where
+     * there is no color so each part shows its own default.
+     *
+     * @param channels The plan's palette channels, in order.
+     * @param code Each channel's color code, or null for none.
+     * @return Three floats per slot.
+     */
+    public static float[] tints(
+            @NonNull List<String> channels, @NonNull Function<String, Integer> code) {
+        float[] tints = new float[3 * Math.min(channels.size(), Skins.TINT_SLOTS)];
+        Arrays.fill(tints, 1);
+        float[] rgb = new float[3];
+        for (int c = 0; c < tints.length / 3; ++c) {
+            Integer color = code.apply(channels.get(c));
+            if (color != null) {
+                ColorCode.decode(color, rgb);
+                System.arraycopy(rgb, 0, tints, 3 * c, 3);
+            } else {
+                tints[3 * c] = Skins.UNSET;
+            }
+        }
+        return tints;
+    }
+
+    /**
+     * Get a decal ready to show: its art, its box on the plan's place, the tint slots its colors
+     * take and its defaults, and the parts that show it.
+     *
+     * @param plan The plan.
+     * @param use The decal worn, or null.
+     * @param registry The loaded definitions, which find its art.
+     * @param skeleton The character's skeleton.
+     * @param parts The part definition each of the character's parts comes from.
+     * @return The decal, or null for none or for art that can't be found.
+     */
+    public static ShownDecal decal(
+            @NonNull BodyPlan plan,
+            DecalUse use,
+            @NonNull CharacterRegistry registry,
+            @NonNull Skeleton skeleton,
+            @NonNull List<Part> parts) {
+        if (use == null) {
+            return null;
+        }
+        Decal art = registry.get(Decal.class, use.decal());
+        BodyPlan.DecalPlace place = plan.decalPlace(use.place());
+        byte[] bytes = null;
+        if (art != null) {
+            try {
+                bytes = registry.readAsset(art.id().namespace(), art.image());
+            } catch (IOException e) {
+                log.warn("Couldn't read the decal {}: {}", art.image(), e.getMessage());
+            }
+        }
+        Matrix4f box = place == null ? null : CharacterDecals.restToBox(skeleton, place);
+        if (bytes == null || box == null) {
+            log.debug("No decal art for {} on {}", use.decal(), use.place());
+            return null;
+        }
+        List<String> all = plan.allChannels();
+        int[] slots = new int[2];
+        int[] fallbacks = new int[2];
+        List<String> masks = List.of(Decal.FIRST, Decal.SECOND);
+        for (int c = 0; c < masks.size(); ++c) {
+            String channel = use.channels().get(masks.get(c));
+            int slot = channel == null ? -1 : all.indexOf(channel);
+            slots[c] = slot < Skins.TINT_SLOTS ? slot : -1;
+            Color color = art.defaults().get(masks.get(c));
+            fallbacks[c] =
+                    color == null
+                            ? SkinnedPart.WHITE
+                            : SkinnedPart.pack(
+                                    color.red() / COLOR_MAX,
+                                    color.green() / COLOR_MAX,
+                                    color.blue() / COLOR_MAX);
+        }
+        return new ShownDecal(
+                new ImportedCharacter.ImageData(art.image(), "image/png", bytes),
+                box,
+                slots[0],
+                slots[1],
+                fallbacks[0],
+                fallbacks[1],
+                CharacterDecals.partsShowing(plan, place, parts));
+    }
+
+    /**
+     * Show a decal on a character, or none.
+     *
+     * @param shown The shown character.
+     * @param decal The decal, or null for none.
+     */
+    public static void applyDecal(@NonNull ShownCharacter shown, ShownDecal decal) {
+        if (decal == null) {
+            shown.setDecal(null, null, -1, -1, SkinnedPart.WHITE, SkinnedPart.WHITE);
+            return;
+        }
+        shown.setDecal(
+                decal.art(),
+                decal.restToBox(),
+                decal.slotA(),
+                decal.slotB(),
+                decal.fallbackA(),
+                decal.fallbackB());
+        shown.setDecalParts(decal.showing());
+    }
+
+    /**
+     * The extension chains some parts are on.
+     *
+     * @param worn The parts.
+     * @return The chains' names, sorted.
+     */
+    public static Set<String> chainsOf(@NonNull Collection<Part> worn) {
+        Set<String> chains = new TreeSet<>();
+        worn.stream()
+                .filter(Objects::nonNull)
+                .map(Part::extension)
+                .filter(Objects::nonNull)
+                .forEach(chains::add);
+        return chains;
+    }
+
+    /**
+     * The worn wings' motion, each wing part folding or sitting its own way where it says.
+     *
+     * @param skeleton The skeleton.
+     * @param plan The plan.
+     * @param chains The chains worn.
+     * @param state What the wings do, or null to follow the character's motion.
+     * @param worn The parts worn.
+     * @return The motion, or null if no wings are worn.
+     */
+    public static WingMotion wings(
+            @NonNull Skeleton skeleton,
+            @NonNull BodyPlan plan,
+            @NonNull Collection<String> chains,
+            WingMotion.State state,
+            @NonNull Collection<Part> worn) {
+        Map<String, BodyPlan.WingPoses> own = new HashMap<>();
+        worn.stream()
+                .filter(part -> part != null && part.extension() != null && part.wing() != null)
+                .forEach(part -> own.put(part.extension(), part.wing()));
+        WingMotion wings =
+                new WingMotion(
+                        skeleton, plan, chains, state == null ? WingMotion.State.FOLD : state, own);
+        if (state == null) {
+            wings.setAutomatic();
+        }
+        return wings.isEmpty() ? null : wings;
+    }
+
+    /** Static methods only. */
+    private CharacterBuilds() {}
+}

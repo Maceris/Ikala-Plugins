@@ -39,3 +39,12 @@ The look stack, wear rules and parts stay in Ikala-Characters.
 Hands are mittens, as in City of Heroes: a thumb chain and one combined finger chain. That keeps the bone count down
 and makes gloves and hand parts cheap to make and fit. Rings, if drawn at all, are small rigid meshes or decals, and
 may clip into the hand.
+
+## Games build only what is worn
+
+The editor builds every part a design could wear, so choosing one loads nothing, and moves the worn ones as choices
+change. A game builds a character from its design and equipment once (`CharacterBuilds`), reading only the worn parts:
+a crowd of characters each holding every part's meshes wouldn't fit in memory. The two builds share their rules, as
+static helpers both call, rather than share a code path; a test checks a layer the game pushed out over a bulky arm
+lands vertex for vertex where the editor puts it. A layer worn in a form it has no mesh of its own for shows the
+thickest thinner form's mesh, or its plain one, in both.

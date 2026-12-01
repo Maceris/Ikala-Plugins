@@ -150,6 +150,29 @@ public final class PartAssembler {
     }
 
     /**
+     * The clothing form whose own mesh a layer shows when worn in a form: the form, else the
+     * thickest thinner one it has a mesh for, as {@link #meshFor(Part, String, String, BodyPlan)}
+     * picks it.
+     *
+     * @param part The part.
+     * @param variant The variant.
+     * @param form The form it is worn in, or null for the bare body's.
+     * @param plan The plan, whose forms go thinnest first.
+     * @return The form of the mesh shown, or null for the plain mesh.
+     */
+    public static String formShown(
+            @NonNull Part part, @NonNull String variant, String form, @NonNull BodyPlan plan) {
+        List<String> own = formsOf(part, variant, plan);
+        for (int index = form == null ? -1 : plan.formIndex(form); index > 0; --index) {
+            String id = plan.forms().get(index).id();
+            if (own.contains(id)) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    /**
      * The clothing forms a part has meshes of its own for, for a variant.
      *
      * @param part The part.
@@ -285,13 +308,45 @@ public final class PartAssembler {
             @NonNull Path reference,
             @NonNull Map<Path, ImportedCharacter> files,
             boolean allForms) {
-        return assemble(parts, plan, variant, registry, reference, files, allForms, Map.of());
+        return assemble(
+                parts, plan, variant, registry, reference, files, allForms, Map.of(), Map.of());
     }
 
     /**
-     * Build a character out of parts as {@link #assemble(Collection, BodyPlan, String,
-     * CharacterRegistry, Path, Map, boolean)} does, with layers whose meshes have form targets
-     * pushed out over the slots of bulky body parts (see {@link PartForms}).
+     * Build a character out of parts all worn together, as a game shows it: each layer in the
+     * clothing form it is worn in, layers whose meshes have form targets pushed out over the slots
+     * of bulky body parts (see {@link PartForms}), and accessories moved out to rest on what is
+     * worn under them (see {@link AccessoryRests}). The editor builds every part's meshes and moves
+     * the worn ones by the same rules as they change.
+     *
+     * @param parts The parts worn, all for the plan.
+     * @param plan The plan.
+     * @param variant The variant, which picks each part's mesh.
+     * @param registry The loaded definitions, which find the parts' files.
+     * @param reference The rig's reference file, for moving characters from other rigs onto it.
+     * @param files Files read before, on the plan's rig, added to.
+     * @param forms The clothing form each layer is worn in, by part; layers left out show their
+     *     plain mesh. See {@link com.ikalagaming.characters.design.WearRules#formFor}.
+     * @param slotStandoffs How far the body part in each slot stands out, as a share of the slot's
+     *     radius, and on each side where it gives sides; see {@link
+     *     com.ikalagaming.characters.design.WearRules#slotStandoffs}.
+     * @return The character, or null if no part could be loaded.
+     */
+    public static Assembled assembleWorn(
+            @NonNull Collection<Part> parts,
+            @NonNull BodyPlan plan,
+            @NonNull String variant,
+            @NonNull CharacterRegistry registry,
+            @NonNull Path reference,
+            @NonNull Map<Path, ImportedCharacter> files,
+            @NonNull Map<Id, String> forms,
+            @NonNull Map<String, Float> slotStandoffs) {
+        return assemble(
+                parts, plan, variant, registry, reference, files, false, forms, slotStandoffs);
+    }
+
+    /**
+     * Build a character out of parts.
      *
      * @param parts The parts, all for the plan.
      * @param plan The plan.
@@ -299,25 +354,26 @@ public final class PartAssembler {
      * @param registry The loaded definitions, which find the parts' files.
      * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @param files Files read before, on the plan's rig, added to.
-     * @param allForms Whether to add each layer's meshes for every clothing form it has.
-     * @param slotForms The clothing form of the body part in each body slot; see {@link
-     *     com.ikalagaming.characters.design.WearRules#slotForms}.
-     * @return The character, or null if no part could be loaded. Unless every form is added, the
-     *     parts are all worn together, so accessories move out to rest on them (see {@link
-     *     AccessoryRests}).
+     * @param allForms Whether to add each layer's meshes for every clothing form it has; if not,
+     *     the parts are all worn together, so accessories move out to rest on them.
+     * @param forms The clothing form each layer is worn in, by part, when not adding every form.
+     * @param slotStandoffs How far the body part in each slot stands out, which layers with form
+     *     targets are pushed out by.
+     * @return The character, or null if no part could be loaded.
      */
-    public static Assembled assemble(
-            @NonNull Collection<Part> parts,
-            @NonNull BodyPlan plan,
-            @NonNull String variant,
-            @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
-            @NonNull Map<Path, ImportedCharacter> files,
+    private static Assembled assemble(
+            Collection<Part> parts,
+            BodyPlan plan,
+            String variant,
+            CharacterRegistry registry,
+            Path reference,
+            Map<Path, ImportedCharacter> files,
             boolean allForms,
-            @NonNull Map<String, String> slotForms) {
+            Map<Id, String> forms,
+            Map<String, Float> slotStandoffs) {
         List<String> channels = plan.allChannels();
         Map<Part, List<String>> caps = cappedSeams(parts, plan);
-        Merger merger = new Merger(PartForms.amounts(plan, slotForms), plan);
+        Merger merger = new Merger(PartForms.shares(plan, slotStandoffs), plan);
         // Placements turn about the sockets of the rig's reference body, read when first needed
         Skeleton[] referenceSkeleton = {null};
         for (Part part : parts) {
@@ -326,10 +382,11 @@ public final class PartAssembler {
                             ? null
                             : AccessoryRests.push(
                                     plan, AccessoryRests.socketOf(plan, part), parts, variant);
+            String worn = allForms ? null : formShown(part, variant, forms.get(part.id()), plan);
             addMesh(
                     part,
-                    meshFor(part, variant),
-                    null,
+                    meshFor(part, variant, worn, plan),
+                    worn,
                     push,
                     caps,
                     plan,
@@ -469,7 +526,7 @@ public final class PartAssembler {
 
     /** Merges the chosen meshes of several characters on the same rig into one. */
     private static final class Merger {
-        /** How far layers push out over each body slot; see {@link PartForms#amounts}. */
+        /** How far layers push out over each body slot; see {@link PartForms#shares}. */
         private final Map<String, Float> amounts;
 
         /** The plan, whose chains parts on them are made for. */

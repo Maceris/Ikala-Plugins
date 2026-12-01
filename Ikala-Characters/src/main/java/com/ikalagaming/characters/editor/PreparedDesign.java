@@ -6,6 +6,7 @@ import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.CharacterRegistry;
+import com.ikalagaming.characters.view.CharacterBuilds;
 import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.PartRegions;
 import com.ikalagaming.characters.view.PartSlots;
@@ -157,26 +158,7 @@ record PreparedDesign(
             fills.add(optionFills);
         }
 
-        ImportedCharacter character = assembled.character();
-        boolean[] base = new boolean[character.parts().size()];
-        boolean[] wearable = new boolean[character.parts().size()];
-        // Where each layer part stacks: the highest of the layers it fills, so an outfit
-        // filling a shirt and pants layer goes under a jacket
-        int[] order = new int[character.parts().size()];
-        for (int p = 0; p < base.length; ++p) {
-            Part part = registry.get(Part.class, assembled.partIds().get(p));
-            base[p] = part.kind() == Part.PartKind.BODY;
-            // A layer on a chain, like a cape, swings away from the body, so it hides none
-            wearable[p] = part.kind() == Part.PartKind.LAYER && part.extension() == null;
-            order[p] = Integer.MIN_VALUE;
-            for (String fill : part.fills()) {
-                BodyPlan.Layer layer = plan.layer(fill);
-                if (layer != null) {
-                    order[p] = Math.max(order[p], layer.order());
-                }
-            }
-        }
-        PartRegions regions = PartRegions.of(character, base, wearable, order);
+        PartRegions regions = CharacterBuilds.regionsOf(assembled, registry, plan);
 
         List<String> all = plan.allChannels();
         Set<Integer> used = new TreeSet<>();

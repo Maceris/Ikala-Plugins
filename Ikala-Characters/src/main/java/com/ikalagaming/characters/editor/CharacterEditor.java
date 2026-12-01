@@ -15,6 +15,7 @@ import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
+import com.ikalagaming.characters.view.CharacterBuilds;
 import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.PartCategories;
@@ -572,7 +573,7 @@ public final class CharacterEditor {
         session.look.start(
                 session.plan.variants().indexOf(session.plan.variant(design.variant())),
                 DesignSnapshot.sliderValues(design),
-                DesignSnapshot.colorCodes(design),
+                CharacterBuilds.colorCodes(design, registry.get()),
                 design.fx(),
                 design.style(),
                 design.decal());

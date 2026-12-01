@@ -42,18 +42,6 @@ final class DesignSnapshot {
     }
 
     /**
-     * A design's colors as the look keeps them.
-     *
-     * @param design The design.
-     * @return The color codes, by palette channel.
-     */
-    static Map<String, Integer> colorCodes(@NonNull Design design) {
-        Map<String, Integer> codes = new HashMap<>();
-        design.colors().forEach((channel, color) -> codes.put(channel, ColorCode.encode(color)));
-        return codes;
-    }
-
-    /**
      * The design the editor shows, as it is now.
      *
      * @param look The look shown.

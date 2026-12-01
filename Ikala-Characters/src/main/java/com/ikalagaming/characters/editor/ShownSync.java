@@ -3,7 +3,6 @@ package com.ikalagaming.characters.editor;
 import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.ColorCode;
 import com.ikalagaming.characters.definition.BodyPlan;
-import com.ikalagaming.characters.definition.Decal;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
@@ -16,23 +15,19 @@ import com.ikalagaming.characters.pose.SpringChains;
 import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.view.AccessoryRests;
-import com.ikalagaming.characters.view.CharacterDecals;
+import com.ikalagaming.characters.view.CharacterBuilds;
 import com.ikalagaming.characters.view.CharacterFx;
 import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartForms;
 import com.ikalagaming.characters.view.PartSlots;
 import com.ikalagaming.characters.view.ShownCharacter;
-import com.ikalagaming.graphics.SkinnedPart;
-import com.ikalagaming.graphics.Skins;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -290,13 +285,12 @@ final class ShownSync {
             }
             // Parts on extension chains make their chains as long as their meshes
             Proportions proportions =
-                    Proportions.fromSliders(
-                                    session.shown.getSkeleton(),
-                                    session.plan,
-                                    session.look.sliders(),
-                                    session.look.values(),
-                                    1)
-                            .withChains(session.plan, Proportions.chainLengths(session.plan, worn));
+                    CharacterBuilds.proportions(
+                            session.shown.getSkeleton(),
+                            session.plan,
+                            session.look.sliders(),
+                            session.look.values(),
+                            worn);
             session.shown.setProportions(proportions);
             characterHeight = heightWith(session, proportions);
             swingChains(session, worn);
@@ -334,8 +328,7 @@ final class ShownSync {
             }
         }
         wornWings = List.copyOf(wingsWorn);
-        Set<String> chains = new TreeSet<>();
-        worn.stream().map(Part::extension).filter(Objects::nonNull).forEach(chains::add);
+        Set<String> chains = CharacterBuilds.chainsOf(worn);
         Set<String> keyed = new TreeSet<>(chains);
         // Turning the springs off or on sets them up again, and so does another wing part, whose
         // poses may be its own
@@ -366,21 +359,9 @@ final class ShownSync {
             }
         }
         // A worn wing part can fold or sit its own way
-        Map<String, BodyPlan.WingPoses> own = new HashMap<>();
-        worn.stream()
-                .filter(part -> part.extension() != null && part.wing() != null)
-                .forEach(part -> own.put(part.extension(), part.wing()));
-        WingMotion wings =
-                new WingMotion(
-                        session.shown.getSkeleton(),
-                        session.plan,
-                        chains,
-                        wingState == null ? WingMotion.State.FOLD : wingState,
-                        own);
-        if (wingState == null) {
-            wings.setAutomatic();
-        }
-        wingMotion = wings.isEmpty() ? null : wings;
+        wingMotion =
+                CharacterBuilds.wings(
+                        session.shown.getSkeleton(), session.plan, chains, wingState, worn);
         session.shown.setWings(wingMotion);
     }
 
@@ -568,20 +549,7 @@ final class ShownSync {
      * @return The color codes, by palette channel.
      */
     private Map<String, Integer> findPartColors(EditorSession session) {
-        Map<String, Integer> found = new HashMap<>();
-        for (Part part : wornParts(session)) {
-            for (Part.MaterialSlot slot : part.materialSlots()) {
-                slot.channels()
-                        .forEach(
-                                (mask, channel) -> {
-                                    Color color = slot.defaults().get(mask);
-                                    if (color != null) {
-                                        found.putIfAbsent(channel, ColorCode.encode(color));
-                                    }
-                                });
-            }
-        }
-        return found;
+        return CharacterBuilds.partColors(wornParts(session));
     }
 
     /**
@@ -618,24 +586,13 @@ final class ShownSync {
         session.shownPreviewChannel = previewChannel;
         session.shownPreviewCode = previewCode;
         // One tint per standard channel; channels the design leaves uncolored are unset
-        List<String> channels = session.plan.allChannels();
-        float[] tints = new float[3 * Math.min(channels.size(), Skins.TINT_SLOTS)];
-        Arrays.fill(tints, 1);
-        float[] rgb = new float[3];
-        for (int c = 0; c < tints.length / 3; ++c) {
-            String channel = channels.get(c);
-            Integer code =
-                    channel.equals(previewChannel)
-                            ? Integer.valueOf(previewCode)
-                            : session.look.color(channel);
-            if (code != null) {
-                ColorCode.decode(code, rgb);
-                System.arraycopy(rgb, 0, tints, 3 * c, 3);
-            } else {
-                // Each part shows its own default for a channel the design leaves uncolored
-                tints[3 * c] = Skins.UNSET;
-            }
-        }
+        float[] tints =
+                CharacterBuilds.tints(
+                        session.plan.allChannels(),
+                        channel ->
+                                channel.equals(previewChannel)
+                                        ? Integer.valueOf(previewCode)
+                                        : session.look.color(channel));
         session.shown.setTints(tints);
         showDecal(session);
     }
@@ -653,57 +610,24 @@ final class ShownSync {
         }
         session.decalSynced = true;
         session.shownDecal = use;
-        Decal art = use == null ? null : registry.get().get(Decal.class, use.decal());
-        BodyPlan.DecalPlace place = use == null ? null : session.plan.decalPlace(use.place());
-        byte[] bytes = null;
-        if (art != null) {
-            try {
-                bytes = registry.get().readAsset(art.id().namespace(), art.image());
-            } catch (IOException e) {
-                log.warn("Couldn't read the decal {}: {}", art.image(), e.getMessage());
-            }
-        }
-        if (bytes == null || place == null) {
-            if (use != null) {
-                log.debug("No decal art for {} on {}", use.decal(), use.place());
-            }
-            session.shown.setDecal(null, null, -1, -1, SkinnedPart.WHITE, SkinnedPart.WHITE);
-            return;
-        }
-        List<String> all = session.plan.allChannels();
-        int[] slots = new int[2];
-        int[] fallbacks = new int[2];
-        List<String> masks = List.of(Decal.FIRST, Decal.SECOND);
-        for (int c = 0; c < masks.size(); ++c) {
-            String channel = use.channels().get(masks.get(c));
-            int slot = channel == null ? -1 : all.indexOf(channel);
-            slots[c] = slot < Skins.TINT_SLOTS ? slot : -1;
-            Color color = art.defaults().get(masks.get(c));
-            fallbacks[c] =
-                    color == null
-                            ? SkinnedPart.WHITE
-                            : SkinnedPart.pack(
-                                    color.red() / COLOR_MAX,
-                                    color.green() / COLOR_MAX,
-                                    color.blue() / COLOR_MAX);
-        }
-        session.shown.setDecal(
-                new ImportedCharacter.ImageData(art.image(), "image/png", bytes),
-                CharacterDecals.restToBox(session.shown.getSkeleton(), place),
-                slots[0],
-                slots[1],
-                fallbacks[0],
-                fallbacks[1]);
-        boolean[] showing =
-                CharacterDecals.partsShowing(
-                        session.plan, place, session.prepared.partDefinitions());
-        session.shown.setDecalParts(showing);
-        if (log.isDebugEnabled()) {
+        CharacterBuilds.ShownDecal decal =
+                CharacterBuilds.decal(
+                        session.plan,
+                        use,
+                        registry.get(),
+                        session.shown.getSkeleton(),
+                        session.prepared.partDefinitions());
+        CharacterBuilds.applyDecal(session.shown, decal);
+        if (decal != null && log.isDebugEnabled()) {
             int count = 0;
-            for (boolean shows : showing) {
+            for (boolean shows : decal.showing()) {
                 count += shows ? 1 : 0;
             }
-            log.debug("Showing the decal {} on {} of {} parts", art.id(), count, showing.length);
+            log.debug(
+                    "Showing the decal {} on {} of {} parts",
+                    use.decal(),
+                    count,
+                    decal.showing().length);
         }
     }
 }
