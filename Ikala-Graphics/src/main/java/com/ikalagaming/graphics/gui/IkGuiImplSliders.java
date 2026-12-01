@@ -743,14 +743,21 @@ class IkGuiImplSliders {
         // widened to doubles differ mostly in their exponents, and a mask of the low bits put 0.1
         // and 0.2 in the same slot, so a widget showing both formatted them every frame
         final long key = bits ^ ((long) System.identityHashCode(format) << 32 | dataType.ordinal());
-        final int slot = (int) ((key * FORMATTED_HASH) >>> (Long.SIZE - FORMATTED_BITS));
-        final Formatted kept = formatted[slot];
-        if (kept != null
-                && kept.format() == format
-                && kept.dataType() == dataType
-                && kept.floating() == floating
-                && kept.bits() == bits) {
+        // Two ways a set, the latest used first: the format's identity hash differs from run to
+        // run, and two values a widget shows every frame that shared one slot each pushed the
+        // other out, so both were formatted every frame
+        final int first =
+                (int) ((key * FORMATTED_HASH) >>> (Long.SIZE - FORMATTED_SET_BITS))
+                        * FORMATTED_WAYS;
+        final Formatted kept = formatted[first];
+        if (isFormatted(kept, dataType, floating, bits, format)) {
             return kept.text();
+        }
+        final Formatted older = formatted[first + 1];
+        if (isFormatted(older, dataType, floating, bits, format)) {
+            formatted[first + 1] = kept;
+            formatted[first] = older;
+            return older.text();
         }
         // Formatting boxes the value anyway, so only a miss boxes it
         final Number value;
@@ -760,8 +767,32 @@ class IkGuiImplSliders {
             value = bits;
         }
         final String text = formatScalarUncached(dataType, value, format);
-        formatted[slot] = new Formatted(format, dataType, floating, bits, text);
+        formatted[first + 1] = kept;
+        formatted[first] = new Formatted(format, dataType, floating, bits, text);
         return text;
+    }
+
+    /**
+     * Whether a kept value is a value's text.
+     *
+     * @param kept The kept value, or null.
+     * @param dataType The value's data type.
+     * @param floating Whether it is floating point.
+     * @param bits Its bits.
+     * @param format Its format string.
+     * @return True if the kept text is for that value.
+     */
+    private static boolean isFormatted(
+            Formatted kept,
+            @NonNull SliderDataType dataType,
+            boolean floating,
+            long bits,
+            @NonNull String format) {
+        return kept != null
+                && kept.format() == format
+                && kept.dataType() == dataType
+                && kept.floating() == floating
+                && kept.bits() == bits;
     }
 
     /**
@@ -776,11 +807,14 @@ class IkGuiImplSliders {
     private record Formatted(
             String format, SliderDataType dataType, boolean floating, long bits, String text) {}
 
-    /** The log 2 of how many formatted values are kept. */
-    private static final int FORMATTED_BITS = 8;
+    /** How many formatted values a set keeps. */
+    private static final int FORMATTED_WAYS = 2;
+
+    /** The log 2 of how many sets of formatted values there are. */
+    private static final int FORMATTED_SET_BITS = 7;
 
     /** How many formatted values are kept. */
-    private static final int FORMATTED_KEPT = 1 << FORMATTED_BITS;
+    private static final int FORMATTED_KEPT = FORMATTED_WAYS << FORMATTED_SET_BITS;
 
     /** The multiplier of the slot hash, 2^64 over the golden ratio. */
     private static final long FORMATTED_HASH = 0x9E37_79B9_7F4A_7C15L;
