@@ -210,7 +210,9 @@ final class ShownSync {
      *
      * @param session The design shown.
      * @param worn The shown parts.
-     * @param slotStandoffs How far the body part in each slot stands out, in meters.
+     * @param slotStandoffs How far the body part in each slot stands out, as a share of the slot's
+     *     radius, and on each side where it gives sides (see {@link
+     *     com.ikalagaming.characters.design.WearRules#slotStandoffs}).
      */
     void pushForms(EditorSession session, List<Integer> worn, Map<String, Float> slotStandoffs) {
         Map<String, Float> amounts = PartForms.shares(session.plan, slotStandoffs);
@@ -220,13 +222,7 @@ final class ShownSync {
             if (part.formTargets().isEmpty()) {
                 continue;
             }
-            Map<String, Float> own = new HashMap<>();
-            amounts.forEach(
-                    (slot, amount) -> {
-                        if (part.formTargets().containsKey(slot)) {
-                            own.put(slot, amount);
-                        }
-                    });
+            Map<String, Float> own = PartForms.forPart(part, amounts);
             if (!own.equals(session.pushed.getOrDefault(index, Map.of()))) {
                 session.pushed.put(index, own);
                 session.shown.replaceVertices(index, PartForms.displace(part, own));

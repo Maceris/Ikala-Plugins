@@ -281,6 +281,16 @@
           },
           "description": "How far it stands out over each body slot, as a share of the slot's radius, with \"*\" for any other slot: a body part from the bare body, which clothing over it is pushed out by, a layer from the body part under it. Accessories resting on the slot sit on both. Slots left out take a body part's form's share or a layer's layer's standoff."
         },
+        "standoffSides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "description": "For body parts: how far it stands out on each side round a body slot, as a share of the slot's radius, by slot and then side: ventral (front; a foot's sole), dorsal (back; a foot's top), and lateral and medial (away from and toward the body's middle) for a paired slot like an arm, or left and right for one on the middle line like the torso. Clothing over it is pushed out that far on that side, so a lump on one side of an arm doesn't widen a sleeve all the way round. Sides and slots left out take its standoff. A slot it doesn't fill may be given too, where it overhangs it, like an arm's shoulder plate over the torso."
+        },
         "covers": {
           "type": "array",
           "items": {

@@ -83,6 +83,58 @@ class TestPartForms {
     }
 
     /**
+     * Targets split by side round a forearm: the first vertex on its lateral side, pushed 0.06 up;
+     * the second between the lateral and medial sides, pushed 0.06 forward, half by each.
+     *
+     * @return The targets.
+     */
+    private static Map<String, float[]> sideTargets() {
+        Map<String, float[]> targets = new LinkedHashMap<>();
+        targets.put("lowerArm.L:lateral", new float[] {0, 0.06f, 0, 0, 0, 0.03f});
+        targets.put("lowerArm.L:medial", new float[] {0, 0, 0, 0, 0, 0.03f});
+        return targets;
+    }
+
+    /**
+     * A slot's sides are scaled by their own amounts and add up to the slot's move; a side without
+     * an amount takes its slot's.
+     */
+    @Test
+    void sides() {
+        // A lump on the lateral side only: the vertex between the sides moves half way
+        ImportedCharacter.Part moved =
+                PartForms.displace(
+                        part(sideTargets()),
+                        Map.of("lowerArm.L:lateral", 1f, "lowerArm.L:medial", 0f));
+        Assertions.assertEquals(0.06f, moved.vertices()[1], EPSILON);
+        Assertions.assertEquals(0.03f, moved.vertices()[STRIDE + 2], EPSILON);
+        // Bulky all round, given by the slot: the whole move
+        moved = PartForms.displace(part(sideTargets()), Map.of("lowerArm.L", 1f));
+        Assertions.assertEquals(0.06f, moved.vertices()[1], EPSILON);
+        Assertions.assertEquals(0.06f, moved.vertices()[STRIDE + 2], EPSILON);
+        // A side given as 0 doesn't take the slot's
+        moved =
+                PartForms.displace(
+                        part(sideTargets()), Map.of("lowerArm.L", 1f, "lowerArm.L:medial", 0f));
+        Assertions.assertEquals(0.03f, moved.vertices()[STRIDE + 2], EPSILON);
+    }
+
+    /** A part's amounts are those for its targets' sides and slots. */
+    @Test
+    void forPart() {
+        Map<String, Float> amounts =
+                Map.of(
+                        "lowerArm.L", 0.5f,
+                        "lowerArm.L:lateral", 1f,
+                        "lowerArm.L:ventral", 0f,
+                        "upperArm.L", 1f);
+        Assertions.assertEquals(
+                Map.of("lowerArm.L", 0.5f, "lowerArm.L:lateral", 1f),
+                PartForms.forPart(part(sideTargets()), amounts));
+        Assertions.assertTrue(PartForms.forPart(part(Map.of()), amounts).isEmpty());
+    }
+
+    /**
      * A flat square, two triangles facing +z, with normals up and tangents along x, and a target
      * moving its corners.
      *
@@ -166,5 +218,10 @@ class TestPartForms {
                 PartForms.amounts(plan, Map.of("lowerLeg.L", "padded", "hand.L", "tight"));
         Assertions.assertEquals(1, amounts.size());
         Assertions.assertEquals(1f / 3, amounts.get("lowerLeg.L"), EPSILON);
+        // Paired slots' sides are lateral and medial, the middle line's left and right
+        Assertions.assertEquals(
+                List.of("ventral", "dorsal", "lateral", "medial"), plan.slot("lowerArm.L").sides());
+        Assertions.assertEquals(
+                List.of("ventral", "dorsal", "left", "right"), plan.slot("torso").sides());
     }
 }

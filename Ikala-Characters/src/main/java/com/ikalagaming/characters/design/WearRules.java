@@ -218,28 +218,90 @@ public final class WearRules {
     /**
      * How far the body parts worn stand out from the bare body over each body slot, which clothing
      * over them is pushed out by (see {@link com.ikalagaming.characters.view.PartForms}): a part's
-     * own measure for the slot, else its form's share, the furthest where parts share a slot.
+     * own measure for the slot, else its form's share, the furthest where parts share a slot. A
+     * part also counts over a slot it doesn't fill but gives a standoff for, like an arm whose
+     * shoulder plate overhangs the torso, by that standoff alone.
+     *
+     * <p>Where a worn part gives standoffs by side for a slot (see {@link Part#standoffSides()}),
+     * each of the slot's sides is given too, keyed by {@link Part#sideKey}: the furthest of the
+     * parts' standoffs on that side, a part giving none for the side counting with its standoff
+     * over the slot.
      *
      * @param plan The body plan, with its forms.
      * @param worn The parts worn.
-     * @return The distance as a share of each slot's radius; slots the bare body's are left out.
+     * @return The distance as a share of each slot's radius, and of each side's where some part
+     *     gives sides, even 0; slots the bare body's are left out.
      */
     public static Map<String, Float> slotStandoffs(
             @NonNull BodyPlan plan, @NonNull Collection<Part> worn) {
         Map<String, Float> standoffs = new LinkedHashMap<>();
+        Set<String> bySide = new LinkedHashSet<>();
         for (Part part : worn) {
             if (part.kind() != Part.PartKind.BODY) {
                 continue;
             }
-            for (String slot : part.fills()) {
-                Float own = part.standoffOver(slot);
-                float standoff = own != null ? own : plan.formShare(part.form());
+            for (String slot : standsOver(part)) {
+                float standoff = standoffOn(plan, part, slot, null);
                 if (standoff > standoffs.getOrDefault(slot, 0f)) {
                     standoffs.put(slot, standoff);
                 }
+                if (part.standoffSides().containsKey(slot) && plan.slot(slot) != null) {
+                    bySide.add(slot);
+                }
+            }
+        }
+        for (String slot : bySide) {
+            for (String side : plan.slot(slot).sides()) {
+                float furthest = 0;
+                for (Part part : worn) {
+                    if (part.kind() == Part.PartKind.BODY && standsOver(part).contains(slot)) {
+                        furthest = Math.max(furthest, standoffOn(plan, part, slot, side));
+                    }
+                }
+                // Kept at 0 too, so the side isn't taken for the slot's standoff
+                standoffs.put(Part.sideKey(slot, side), furthest);
             }
         }
         return standoffs;
+    }
+
+    /**
+     * The body slots a body part stands out over: those it fills and those it gives a standoff for.
+     *
+     * @param part The body part.
+     * @return The slots.
+     */
+    private static Set<String> standsOver(Part part) {
+        Set<String> slots = new LinkedHashSet<>(part.fills());
+        for (String slot : part.standoff().keySet()) {
+            if (!Part.ANY_SLOT.equals(slot)) {
+                slots.add(slot);
+            }
+        }
+        slots.addAll(part.standoffSides().keySet());
+        return slots;
+    }
+
+    /**
+     * How far a body part stands out over a slot or one of its sides: its own measure for the side,
+     * else for the slot, else, over a slot it fills, its form's share.
+     *
+     * @param plan The body plan.
+     * @param part The body part.
+     * @param slot The slot.
+     * @param side The side, or null for the whole slot.
+     * @return The distance as a share of the slot's radius.
+     */
+    private static float standoffOn(BodyPlan plan, Part part, String slot, String side) {
+        Float own = side == null ? null : part.standoffOver(slot, side);
+        boolean fills = part.fills().contains(slot);
+        if (own == null) {
+            own = fills ? part.standoffOver(slot) : part.standoff().get(slot);
+        }
+        if (own == null) {
+            own = fills ? plan.formShare(part.form()) : 0f;
+        }
+        return own;
     }
 
     /**

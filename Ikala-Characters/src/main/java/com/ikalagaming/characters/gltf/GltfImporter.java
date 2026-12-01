@@ -424,7 +424,8 @@ public final class GltfImporter {
             throw new IllegalArgumentException(THE_MESH + name + " has mismatched attributes");
         }
 
-        // Form targets, by slot: moves in the file's bind space, turned as normals are below
+        // Form targets, by slot or slot and side: moves in the file's bind space, turned as
+        // normals are below
         Map<String, float[]> formDeltas = new LinkedHashMap<>();
         Map<String, float[]> formTargets = new LinkedHashMap<>();
         // Morph targets are optional: none reads as an empty list

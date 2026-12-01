@@ -1632,7 +1632,8 @@ def write_body_part(config, batch, brief, part, rule):
 def measure_standoffs(config, batch, brief):
     """Measure how far each side of a body part stands out over each slot it fills
     (blender/measure_standoff.py, on its guide mesh) and write it into its part definition as
-    "standoff", which clothing over it is pushed out by. Gives whether every side worked."""
+    "standoff", and over each of those slots' four sides as "standoffSides", which clothing over
+    it is pushed out by. Gives whether every side worked."""
     folder = batch.brief_folder(brief["id"])
     content = pathlib.Path(config["content"])
     worked = True
@@ -1655,9 +1656,14 @@ def measure_standoffs(config, batch, brief):
             print("Measuring %s's standoff failed; see %s" % (name, log))
             worked = False
             continue
-        definition["standoff"] = json.loads(out.read_text(encoding="utf8"))
+        measured = json.loads(out.read_text(encoding="utf8"))
+        definition["standoff"] = measured["standoff"]
+        if measured.get("standoffSides"):
+            definition["standoffSides"] = measured["standoffSides"]
+        else:
+            definition.pop("standoffSides", None)
         path.write_text(header + json.dumps(definitions, indent=2) + "\n", encoding="utf8")
-        print("standoff", name, json.dumps(definition["standoff"]))
+        print("standoff", name, json.dumps(measured))
     return worked
 
 

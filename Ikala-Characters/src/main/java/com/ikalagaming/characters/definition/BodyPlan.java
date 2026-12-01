@@ -295,6 +295,42 @@ public record BodyPlan(
 
         /** The field for the mirrored slot. */
         public static final String FIELD_MIRROR_OF = "mirrorOf";
+
+        /** The side facing the body's front; for a foot, its sole. */
+        public static final String VENTRAL = "ventral";
+
+        /** The side facing the body's back; for a foot, its top. */
+        public static final String DORSAL = "dorsal";
+
+        /** For a slot with a mirrored twin, the side away from the body's middle plane. */
+        public static final String LATERAL = "lateral";
+
+        /** For a slot with a mirrored twin, the side toward the body's middle plane. */
+        public static final String MEDIAL = "medial";
+
+        /** For a slot on the body's middle line, the character's left. */
+        public static final String LEFT = "left";
+
+        /** For a slot on the body's middle line, the character's right. */
+        public static final String RIGHT = "right";
+
+        /** The sides round a slot with a mirrored twin, like an arm. */
+        public static final List<String> PAIRED_SIDES = List.of(VENTRAL, DORSAL, LATERAL, MEDIAL);
+
+        /** The sides round a slot on the body's middle line, like the torso. */
+        public static final List<String> MIDDLE_SIDES = List.of(VENTRAL, DORSAL, LEFT, RIGHT);
+
+        /**
+         * The four sides round this slot's long axis that body parts' standoffs and layers' form
+         * targets are split into, so a lump on one side of a limb pushes clothing out on that side
+         * only.
+         *
+         * @return Ventral and dorsal, then lateral and medial for a slot with a mirrored twin, else
+         *     left and right.
+         */
+        public List<String> sides() {
+            return mirrorOf != null ? PAIRED_SIDES : MIDDLE_SIDES;
+        }
     }
 
     /**

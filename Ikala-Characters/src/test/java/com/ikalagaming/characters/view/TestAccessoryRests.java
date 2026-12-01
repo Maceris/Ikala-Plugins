@@ -184,6 +184,72 @@ class TestAccessoryRests {
         Assertions.assertTrue(WearRules.slotStandoffs(plan, List.of(TORSO)).isEmpty());
     }
 
+    /**
+     * A body part's standoffs by side give each of the slot's sides, the furthest of the worn
+     * parts' on that side, a part without sides counting with its standoff over the slot; slots
+     * without sides are given whole only.
+     */
+    @Test
+    void clothingSides() {
+        BodyPlan plan = read(PLAN, BodyPlan.class);
+        Part lumpy =
+                part(
+                        "lumpy",
+                        "\"kind\": \"body\", \"fills\": [\"torso\", \"head\"], \"form\":"
+                                + " \"bulky\", \"standoff\": { \"torso\": 0.3 },"
+                                + " \"standoffSides\": { \"torso\": { \"left\": 0.3,"
+                                + " \"ventral\": 0.1 } }");
+        Map<String, Float> standoffs = WearRules.slotStandoffs(plan, List.of(lumpy, JACKET));
+        Assertions.assertEquals(
+                Map.of(
+                        "torso", 0.3f,
+                        "torso:ventral", 0.1f,
+                        "torso:dorsal", 0.3f,
+                        "torso:left", 0.3f,
+                        "torso:right", 0.3f,
+                        "head", 0.45f),
+                standoffs);
+        // A side measured as 0 stays, so clothing there isn't pushed by the slot's standoff
+        Part flat =
+                part(
+                        "flat",
+                        "\"kind\": \"body\", \"fills\": [\"torso\"], \"standoff\": { \"torso\":"
+                                + " 0.2 }, \"standoffSides\": { \"torso\": { \"right\": 0 } }");
+        Map<String, Float> shares =
+                PartForms.shares(plan, WearRules.slotStandoffs(plan, List.of(flat)));
+        Assertions.assertEquals(0f, shares.get("torso:right"), EPSILON);
+        Assertions.assertEquals(0.2f / 0.45f, shares.get("torso:left"), EPSILON);
+    }
+
+    /**
+     * A body part overhanging a slot it doesn't fill pushes clothing there by its own standoff for
+     * that slot only, not its standoff for any slot.
+     */
+    @Test
+    void overhang() {
+        BodyPlan plan = read(PLAN, BodyPlan.class);
+        Part arm =
+                part(
+                        "arm",
+                        "\"kind\": \"body\", \"fills\": [\"upperArm.L\"], \"standoff\": {"
+                                + " \"*\": 0.3, \"torso\": 0.07 }, \"standoffSides\": {"
+                                + " \"torso\": { \"left\": 0.07, \"right\": 0, \"ventral\": 0,"
+                                + " \"dorsal\": 0 } }");
+        Map<String, Float> standoffs = WearRules.slotStandoffs(plan, List.of(TORSO, arm));
+        Assertions.assertEquals(0.07f, standoffs.get("torso"), EPSILON);
+        Assertions.assertEquals(0.07f, standoffs.get("torso:left"), EPSILON);
+        Assertions.assertEquals(0f, standoffs.get("torso:right"), EPSILON);
+        Assertions.assertEquals(0.3f, standoffs.get("upperArm.L"), EPSILON);
+        // Without a standoff of its own for the torso, "*" doesn't reach it
+        Part plain =
+                part(
+                        "plain",
+                        "\"kind\": \"body\", \"fills\": [\"upperArm.L\"], \"standoff\": {"
+                                + " \"*\": 0.3 }");
+        Assertions.assertFalse(
+                WearRules.slotStandoffs(plan, List.of(TORSO, plain)).containsKey("torso"));
+    }
+
     /** Clothing sits over the body part, so the two add, the thickest layer winning. */
     @Test
     void clothingOverForm() {

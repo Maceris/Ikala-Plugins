@@ -50,6 +50,9 @@ import java.util.Set;
  * @param standoff How far it stands out over each body slot, as a share of the slot's radius, with
  *     "*" for any other slot: a body part from the bare body, a layer from the body part under it.
  *     Slots left out take a body part's form's share or a layer's layer's standoff.
+ * @param standoffSides For body parts, how far it stands out on each side round a body slot (see
+ *     {@link BodyPlan.Slot#sides()}), as a share of the slot's radius. Sides and slots left out
+ *     take its standoff over the slot.
  * @param covers For layers, the body slots it really covers, or empty for all its layers cover.
  * @param bare For body parts, whether it is worn bare: clothing covering its slots can't go over
  *     it.
@@ -146,6 +149,20 @@ public record Part(
                 @Optional
                 Map<String, Float> standoff,
         @Doc(
+                        "For body parts: how far it stands out on each side round a body slot, as"
+                                + " a share of the slot's radius, by slot and then side: ventral"
+                                + " (front; a foot's sole), dorsal (back; a foot's top), and"
+                                + " lateral and medial (away from and toward the body's middle)"
+                                + " for a paired slot like an arm, or left and right for one on"
+                                + " the middle line like the torso. Clothing over it is pushed out"
+                                + " that far on that side, so a lump on one side of an arm"
+                                + " doesn't widen a sleeve all the way round. Sides and slots left"
+                                + " out take its standoff. A slot it doesn't fill may be given"
+                                + " too, where it overhangs it, like an arm's shoulder plate over"
+                                + " the torso.")
+                @Optional
+                Map<String, Map<String, Float>> standoffSides,
+        @Doc(
                         "For layers: the body slots it really covers, like a t-shirt leaving the"
                                 + " arms bare. Left out, all its layers cover.")
                 @Optional
@@ -232,6 +249,12 @@ public record Part(
 
     /** The field for the standoff. */
     public static final String FIELD_STANDOFF = "standoff";
+
+    /** The field for the standoff on each side of a slot. */
+    public static final String FIELD_STANDOFF_SIDES = "standoffSides";
+
+    /** Joins a body slot and one of its sides in a key, like "lowerArm.L:lateral". */
+    public static final String SIDE_SEPARATOR = ":";
 
     /** The field for the covered slots. */
     public static final String FIELD_COVERS = "covers";
@@ -497,6 +520,40 @@ public record Part(
     }
 
     /**
+     * How far this part stands out on one side of a body slot, as it gives it.
+     *
+     * @param slot The body slot.
+     * @param side The side, one of {@link BodyPlan.Slot#sides()}.
+     * @return The distance as a share of the slot's radius, or null if it gives none for the side.
+     */
+    public Float standoffOver(@NonNull String slot, @NonNull String side) {
+        Map<String, Float> sides = standoffSides.get(slot);
+        return sides == null ? null : sides.get(side);
+    }
+
+    /**
+     * The key for one side of a body slot, as form targets and side standoffs are named.
+     *
+     * @param slot The body slot.
+     * @param side The side.
+     * @return The slot and side joined by {@link #SIDE_SEPARATOR}.
+     */
+    public static String sideKey(@NonNull String slot, @NonNull String side) {
+        return slot + SIDE_SEPARATOR + side;
+    }
+
+    /**
+     * The body slot of a key that may name one of its sides.
+     *
+     * @param key A slot, or a slot and side (see {@link #sideKey}).
+     * @return The slot.
+     */
+    public static String slotOfKey(@NonNull String key) {
+        int at = key.indexOf(SIDE_SEPARATOR);
+        return at < 0 ? key : key.substring(0, at);
+    }
+
+    /**
      * The body slots this layer covers.
      *
      * @param plan The body plan.
@@ -620,6 +677,7 @@ public record Part(
         if (!standoff.isEmpty() && kind == PartKind.ACCESSORY) {
             checks.error(JsonPath.at(FIELD_STANDOFF), "Only body parts and layers have a standoff");
         }
+        checkStandoffSides(checks, body);
         if (!covers.isEmpty() && kind != PartKind.LAYER) {
             checks.error(JsonPath.at(FIELD_COVERS), "Only layers cover slots of their own");
         }
@@ -789,6 +847,45 @@ public record Part(
                 checks.error(JsonPath.at(FIELD_CHAIN_LENGTH, i), "A chain length is above 0");
             }
         }
+    }
+
+    /**
+     * Check the standoffs by side: only for body parts, on the plan's slots and their sides, none
+     * below 0.
+     *
+     * @param checks Where problems go.
+     * @param body The plan, or null if it is missing.
+     */
+    private void checkStandoffSides(Checks checks, BodyPlan body) {
+        if (standoffSides.isEmpty()) {
+            return;
+        }
+        if (kind != PartKind.BODY) {
+            checks.error(
+                    JsonPath.at(FIELD_STANDOFF_SIDES), "Only body parts have standoffs by side");
+            return;
+        }
+        standoffSides.forEach(
+                (slotName, sides) -> {
+                    String path = JsonPath.field(JsonPath.at(FIELD_STANDOFF_SIDES), slotName);
+                    BodyPlan.Slot slot = body == null ? null : body.slot(slotName);
+                    if (body != null && slot == null) {
+                        checks.error(path, "The plan has no body slot '" + slotName + "'");
+                        return;
+                    }
+                    sides.forEach(
+                            (side, share) -> {
+                                String at = JsonPath.field(path, side);
+                                if (slot != null && !slot.sides().contains(side)) {
+                                    checks.error(
+                                            at,
+                                            "The slot's sides are "
+                                                    + String.join(", ", slot.sides()));
+                                } else if (share == null || share < 0) {
+                                    checks.error(at, "A standoff can't be below 0");
+                                }
+                            });
+                });
     }
 
     /**

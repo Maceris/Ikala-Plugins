@@ -1,13 +1,17 @@
 package com.ikalagaming.characters.view;
 
 import com.ikalagaming.characters.definition.BodyPlan;
+import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 
 import lombok.NonNull;
 import org.joml.Vector3f;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Clothing pushed out over bulky body parts slot by slot. A layer's mesh can carry a form target
@@ -18,6 +22,12 @@ import java.util.Map;
  * vertex takes the largest of its slots' scaled moves, not their sum, so it doesn't stand out twice
  * as far where two bulky slots meet. Normals turn with the surface (see {@link #bend}), so the
  * pushed-out cloth is shaded by its new shape.
+ *
+ * <p>A layer's targets may be split further by the sides round each slot (see {@link
+ * BodyPlan.Slot#sides()}), named by {@link Part#sideKey}: a slot's sides' moves add up to its whole
+ * move, and each is scaled by how far the body part stands out on that side, so a sleeve over a
+ * lump on one side of an arm stands out on that side only. A side without an amount of its own
+ * takes its slot's.
  *
  * @author Ches Burks
  */
@@ -50,7 +60,8 @@ public final class PartForms {
      * @param standoffs How far the body part in each slot stands out from the bare body, as a share
      *     of the slot's radius (see {@link
      *     com.ikalagaming.characters.design.WearRules#slotStandoffs}).
-     * @return The share for each slot that stands out, at most 1.
+     * @return The share for each slot that stands out, at most 1, and for each side given (see
+     *     {@link Part#sideKey}), even 0.
      */
     public static Map<String, Float> shares(
             @NonNull BodyPlan plan, @NonNull Map<String, Float> standoffs) {
@@ -61,67 +72,134 @@ public final class PartForms {
         }
         standoffs.forEach(
                 (slot, standoff) -> {
-                    if (standoff > 0) {
-                        amounts.put(slot, Math.min(standoff / bulkiest, 1f));
+                    boolean side = slot.contains(Part.SIDE_SEPARATOR);
+                    if (standoff > 0 || side) {
+                        amounts.put(slot, Math.max(Math.min(standoff / bulkiest, 1f), 0f));
                     }
                 });
         return amounts;
     }
 
     /**
+     * The amount a form target is scaled by: its own, else its slot's for a side's target.
+     *
+     * @param key The target's slot, or slot and side.
+     * @param amounts The amounts by slot and by side.
+     * @return The amount, 0 if there is none.
+     */
+    static float amountFor(String key, Map<String, Float> amounts) {
+        Float own = amounts.get(key);
+        if (own == null && key.contains(Part.SIDE_SEPARATOR)) {
+            own = amounts.get(Part.slotOfKey(key));
+        }
+        return own == null ? 0 : own;
+    }
+
+    /**
+     * The amounts that move a layer's mesh: those for its targets' slots and sides.
+     *
+     * @param part The mesh.
+     * @param amounts The amounts by slot and by side; see {@link #shares}.
+     * @return Those naming one of its targets or one of its targets' slots.
+     */
+    public static Map<String, Float> forPart(
+            @NonNull ImportedCharacter.Part part, @NonNull Map<String, Float> amounts) {
+        Map<String, Float> own = new HashMap<>();
+        Map<String, float[]> targets = part.formTargets();
+        if (targets.isEmpty()) {
+            return own;
+        }
+        Set<String> slots = new HashSet<>();
+        targets.keySet().forEach(key -> slots.add(Part.slotOfKey(key)));
+        amounts.forEach(
+                (key, amount) -> {
+                    if (targets.containsKey(key) || slots.contains(key)) {
+                        own.put(key, amount);
+                    }
+                });
+        return own;
+    }
+
+    /**
      * Push a layer's mesh out over its slots by their amounts.
      *
      * @param part The mesh.
-     * @param amounts Each slot's share of the bulkiest form's offset; see {@link #amounts}.
-     * @return The mesh moved, or the same mesh if it has no form targets for those slots.
+     * @param amounts Each slot's share of the bulkiest form's offset, and each side's where given;
+     *     see {@link #shares}.
+     * @return The mesh moved, or the same mesh if none of its form targets has an amount.
      */
     public static ImportedCharacter.Part displace(
             @NonNull ImportedCharacter.Part part, @NonNull Map<String, Float> amounts) {
         Map<String, float[]> targets = part.formTargets();
-        if (targets.isEmpty()
-                || amounts.entrySet().stream()
-                        .noneMatch(e -> e.getValue() > 0 && targets.containsKey(e.getKey()))) {
-            return part;
+        float[][] deltas = new float[targets.size()][];
+        float[] shares = new float[targets.size()];
+        int[] slotOf = new int[targets.size()];
+        Map<String, Integer> slots = new HashMap<>();
+        boolean any = false;
+        int t = 0;
+        for (Map.Entry<String, float[]> entry : targets.entrySet()) {
+            deltas[t] = entry.getValue();
+            shares[t] = amountFor(entry.getKey(), amounts);
+            any |= shares[t] > 0;
+            String slot = Part.slotOfKey(entry.getKey());
+            Integer index = slots.get(slot);
+            if (index == null) {
+                index = slots.size();
+                slots.put(slot, index);
+            }
+            slotOf[t] = index;
+            ++t;
         }
-        float[][] deltas = targets.values().toArray(new float[0][]);
-        float[] shares = new float[deltas.length];
-        int s = 0;
-        for (String slot : targets.keySet()) {
-            shares[s++] = amounts.getOrDefault(slot, 0f);
+        if (!any) {
+            return part;
         }
         float[] vertices = part.vertices().clone();
         Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
         Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
         Vector3f position = new Vector3f();
-        float[] lengths = new float[deltas.length];
+        // Per slot: the length of its whole move (its sides' moves are parallel, so their lengths
+        // add) and that length's sum over its sides weighted by their shares
+        float[] lengths = new float[slots.size()];
+        float[] weighted = new float[slots.size()];
         int count = vertices.length / STRIDE;
         for (int v = 0; v < count; ++v) {
-            // The whole move is the slot owning the vertex outright: the longest of its targets
-            int owner = -1;
-            float longest = 0;
-            for (int t = 0; t < deltas.length; ++t) {
+            Arrays.fill(lengths, 0);
+            Arrays.fill(weighted, 0);
+            for (t = 0; t < deltas.length; ++t) {
                 float[] d = deltas[t];
-                lengths[t] =
+                float length =
                         (float)
                                 Math.sqrt(
                                         d[v * 3] * d[v * 3]
                                                 + d[v * 3 + 1] * d[v * 3 + 1]
                                                 + d[v * 3 + 2] * d[v * 3 + 2]);
-                if (lengths[t] > longest) {
-                    longest = lengths[t];
-                    owner = t;
+                lengths[slotOf[t]] += length;
+                weighted[slotOf[t]] += length * shares[t];
+            }
+            // The whole move is the slot owning the vertex outright: the longest
+            int owner = -1;
+            float longest = 0;
+            for (int s = 0; s < lengths.length; ++s) {
+                if (lengths[s] > longest) {
+                    longest = lengths[s];
+                    owner = s;
                 }
             }
             int base = v * STRIDE;
             position.set(vertices[base], vertices[base + 1], vertices[base + 2]);
             if (owner >= 0) {
+                // A slot's share at the vertex is its sides' shares weighted by their moves; times
+                // the slot's length over the owner's, that is its weighted sum over the longest
                 float scale = 0;
-                for (int t = 0; t < deltas.length; ++t) {
-                    scale = Math.max(scale, lengths[t] / longest * shares[t]);
+                for (int s = 0; s < weighted.length; ++s) {
+                    scale = Math.max(scale, weighted[s] / longest);
                 }
-                float[] whole = deltas[owner];
-                position.add(
-                        whole[v * 3] * scale, whole[v * 3 + 1] * scale, whole[v * 3 + 2] * scale);
+                for (t = 0; t < deltas.length; ++t) {
+                    if (slotOf[t] == owner) {
+                        float[] d = deltas[t];
+                        position.add(d[v * 3] * scale, d[v * 3 + 1] * scale, d[v * 3 + 2] * scale);
+                    }
+                }
                 vertices[base] = position.x;
                 vertices[base + 1] = position.y;
                 vertices[base + 2] = position.z;

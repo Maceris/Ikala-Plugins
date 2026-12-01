@@ -1,9 +1,12 @@
 """Give a garment fitted to a body (see bake_layer.py and variant_layer.py) its clothing form
-targets: for each body slot it lies over, a morph target named "form:<slot>" moving each vertex
-out far enough to clear the body plan's bulkiest form (a share of that slot's radius), times how
-much that slot owns the vertex (1 over the slot, easing to 0 within TAPER of it). The character
-code scales each slot's target by how far the body part worn there stands out (see
-PartForms.java), so jeans over a robot leg stand out around the leg and stay snug at the waist.
+targets: for each body slot it lies over and each of the slot's four sides (see sectors.py), a
+morph target named "form:<slot>:<side>" moving each vertex out far enough to clear the body
+plan's bulkiest form (a share of that slot's radius), times how much that slot owns the vertex (1
+over the slot, easing to 0 within TAPER of it), times how much the side does (easing from one
+side to the next round the slot, the four adding up to 1). The character code scales each
+target by how far the body part worn there stands out on that side (see PartForms.java), so
+jeans over a robot leg stand out around the leg and stay snug at the waist, and a sleeve over a
+lump on one side of an arm stands out on that side.
 Its weights, texture layout, textures and tint mask stay as they are; a layer others go over is
 first pulled in to its reach, a share of each slot's radius, if it stands out further.
 
@@ -35,7 +38,9 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
+import sectors  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
+from fit_body import plan_slots  # noqa: E402
 from fit_layer import render  # noqa: E402
 from shape_layer import shape  # noqa: E402
 
@@ -141,6 +146,17 @@ def slot_shares(points, bodies):
     return shares
 
 
+def slot_frames(bodies):
+    """Each body slot's frame for its sides (see sectors.py), from its mannequin mesh."""
+    paired = {s: bool(slot.get("mirrorOf")) for s, slot in plan_slots().items()}
+    frames = {}
+    for obj in bodies:
+        if obj.name.startswith(SLOT_PREFIX):
+            slot = obj.name[len(SLOT_PREFIX):]
+            frames[slot] = sectors.frame(world_vertices(obj)[0], paired.get(slot, False))
+    return frames
+
+
 def vertex_radii(shares, radii):
     """Each vertex's slot radius, its slots' radii weighted by how much each owns it."""
     total = np.zeros(len(next(iter(shares.values()))))
@@ -237,12 +253,21 @@ def main():
     garment.data.vertices.foreach_set("co", rest.astype(np.float32).ravel())
     garment.data.update()
 
-    # Each slot's share of the move, as a shape key
+    # Each slot's side's share of the move, as a shape key
     garment.shape_key_add(name="Basis", from_mix=False)
+    frames = slot_frames(bodies)
+    targets = 0
     for slot, share in shares.items():
-        key = garment.shape_key_add(name=TARGET_PREFIX + slot, from_mix=False)
-        key.data.foreach_set("co", (rest + move * share[:, None]).astype(np.float32).ravel())
-        key.value = 0
+        sides = sectors.weights(rest, frames[slot])
+        for i, side in enumerate(sectors.side_names(frames[slot]["paired"])):
+            owned = share * sides[:, i]
+            if owned.max() < LEAST_SHARE:
+                continue
+            key = garment.shape_key_add(name=TARGET_PREFIX + sectors.key(slot, side),
+                                        from_mix=False)
+            key.data.foreach_set("co", (rest + move * owned[:, None]).astype(np.float32).ravel())
+            key.value = 0
+            targets += 1
     garment.parent = armature
     skin = garment.modifiers.new("Armature", "ARMATURE")
     skin.object = armature
@@ -261,6 +286,7 @@ def main():
         "share": args.share,
         "reach": args.reach,
         "pulled_in": pulled,
+        "targets": targets,
         # How much of each slot's skin it is over, and which it covers
         "covered": covered,
         "covers": [s for s in wanted if covered.get(s, 0) >= COVERED_SHARE],
