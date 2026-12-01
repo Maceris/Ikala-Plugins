@@ -28,7 +28,9 @@
     { "id": "back", "bone": "socket.back", "type": "back.large", "rests": { "slot": "torso", "out": [0, 0, -1] } },
     { "id": "grip.R", "bone": "hand.R", "type": "grip.1h" },
     { "id": "grip.L", "bone": "hand.L", "type": "grip.1h" },
-    { "id": "face", "bone": "head", "type": "face" }
+    { "id": "face", "bone": "head", "type": "face" },
+    { "id": "head_top", "bone": "head", "type": "head_top" },
+    { "id": "horns", "bone": "head", "type": "horns" }
   ],
   "equipment": [
     { "id": "mainHand", "sockets": ["grip.R", "back"] },

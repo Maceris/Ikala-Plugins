@@ -62,10 +62,12 @@
   // Accessories on a socket that "rests" on a slot move "out" (x across, y up, z forward) as
   // far as the body part there stands out plus the clothing over it, as shares of the slot's
   // radius; a layer's "standoff" is how far its clothing usually stands out from the part under it,
-  // and its "reach" the furthest, for layers that others go over
+  // and its "reach" the furthest, for layers that others go over. Horns are an accessory on the
+  // head's "horns" socket, which hats and helmets hide, as a helmet hides hair
   "sockets": [
     {"id": "head_top", "bone": "socket.head_top", "type": "head_top", "rests": {"slot": "head", "out": [0, 1, 0]}},
     {"id": "face", "bone": "socket.face", "type": "face", "rests": {"slot": "head", "out": [0, 0, 1]}},
+    {"id": "horns", "bone": "head", "type": "horns", "rests": {"slot": "head", "out": [0, 1, 0]}},
     {"id": "back", "bone": "socket.back", "type": "back.large", "rests": {"slot": "torso", "out": [0, 0, -1]}},
     {"id": "hip_back", "bone": "socket.hip_back", "type": "hip", "rests": {"slot": "pelvis", "out": [0, 0, -1]}},
     {"id": "belt_front", "bone": "socket.belt_front", "type": "hip", "rests": {"slot": "pelvis", "out": [0, 0, 1]}},

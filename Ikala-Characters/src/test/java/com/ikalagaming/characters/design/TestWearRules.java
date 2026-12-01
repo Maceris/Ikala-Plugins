@@ -179,6 +179,45 @@ class TestWearRules {
         Assertions.assertTrue(shown.fx().isEmpty(), "The face socket's effect is covered");
     }
 
+    /** A hat hides horns, as a helmet hides hair; without the hat they show. */
+    @Test
+    void hatHidesHorns() {
+        Id hat = Id.parse("ikala:part/biped/top_hat");
+        Id horns = Id.parse("ikala:part/biped/ram_horns");
+        Assertions.assertTrue(
+                WearRules.hides(plan.socket("horns"), WearRules.hiddenSockets(List.of(part(hat)))));
+        Map<String, Id> both = new LinkedHashMap<>(Map.of("horns", horns, "head_top", hat));
+        LookStack.Shown shown = LookStack.resolve(design(both), new Equipment(Map.of()), registry);
+        Assertions.assertFalse(shown.worn().containsValue(horns), "The hat covers the horns");
+        Assertions.assertTrue(shown.worn().containsValue(hat));
+        shown =
+                LookStack.resolve(
+                        design(new LinkedHashMap<>(Map.of("horns", horns))),
+                        new Equipment(Map.of()),
+                        registry);
+        Assertions.assertTrue(shown.worn().containsValue(horns));
+    }
+
+    /**
+     * A design wearing some parts, with nothing else set.
+     *
+     * @param worn The parts by place.
+     * @return The design.
+     */
+    private static Design design(Map<String, Id> worn) {
+        return new Design(
+                Id.parse("ikala:design/test"),
+                Id.parse("ikala:biped"),
+                "male",
+                null,
+                Map.of(),
+                Map.of(),
+                worn,
+                null,
+                Map.of(),
+                List.of());
+    }
+
     /** Designs wearing two cloth pieces are reported. */
     @Test
     void designChecks() {

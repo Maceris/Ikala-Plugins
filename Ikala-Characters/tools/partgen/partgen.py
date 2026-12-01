@@ -100,7 +100,9 @@ a limb's slots like an isolated body part, on a socket's body surface, or round 
 pushed out of the skin, weighted, baked and given form targets (see fit_armor). A layer covering
 both hands or feet gets one part of the piece and its mirror; one on one side, like
 shoulderPads.L, is briefed on the left and gets a part per side, paired. A helmet brief may say
-what it hides, as {"hides": {"layers": ["hair"], "regions": ["scalp", "ears"]}}.
+what it hides, as {"hides": {"layers": ["hair"], "regions": ["scalp", "ears"], "sockets":
+["horns"]}}; an accessory brief may say which sockets it hides the same way, and headwear hides
+the horns socket by default (sockets.json).
 
 Accessories are fitted on the face, head_top, back, hip, shoulder and forearm sockets. Clothing
 is lined up on the mannequin, cut
@@ -2000,6 +2002,9 @@ def fit_accessory(config, batch, brief):
             "materialSlots": [material_slot(name, tints)],
             "tags": brief.get("tags", []),
         }
+        hides = brief.get("hides", rule.get("hides", {}))
+        if hides.get("sockets"):
+            part["hidesSockets"] = hides["sockets"]
         ids.append(part_id)
         parts.append((name, part))
     for name, part in parts:
@@ -2123,6 +2128,8 @@ def fit_armor(config, batch, brief):
             definition["hidesLayers"] = hides["layers"]
         if hides.get("regions"):
             definition["hidesRegions"] = hides["regions"]
+        if hides.get("sockets"):
+            definition["hidesSockets"] = hides["sockets"]
         formed = renders.with_name(name) / "form" / "form.json"
         if formed.exists():
             report = json.loads(formed.read_text(encoding="utf8"))

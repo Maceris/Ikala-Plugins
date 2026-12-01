@@ -1,4 +1,4 @@
-// Parts for the wear rules: exclusive tags, requirements, pairs and what a full helm covers
+// Parts for the wear rules: exclusive tags, requirements, pairs, and what a full helm and a hat cover
 [
   {
     "id": "ikala:part/biped/coat_long",
@@ -36,6 +36,19 @@
     "hidesLayers": ["hair"],
     "hidesSockets": ["face"],
     "locksSliders": ["face"]
+  },
+  {
+    "id": "ikala:part/biped/top_hat",
+    "plan": "ikala:biped",
+    "kind": "accessory",
+    "fits": ["head_top"],
+    "hidesSockets": ["horns"]
+  },
+  {
+    "id": "ikala:part/biped/ram_horns",
+    "plan": "ikala:biped",
+    "kind": "accessory",
+    "fits": ["horns"]
   },
   {
     "id": "ikala:part/biped/visor",

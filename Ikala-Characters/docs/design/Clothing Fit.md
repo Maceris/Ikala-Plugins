@@ -31,8 +31,30 @@ whole share. Using the form's share pushed a sleeve out for a few lumps; the per
 go over have a reach (shirts 0.25, jackets 0.6), and partgen pulls a garment in to it, so stacked layers each move out
 by the ones under them and don't run into each other.
 
-The standoff is one number per slot, so a lump on one side of a limb still widens a sleeve all the way round;
-directional standoffs are the planned fix.
+## Standoffs by side
+
+One number per slot widened a sleeve all the way round for a lump on one side of a limb. So each slot is split into
+four sides round its long axis, a body part records its standoff on each, and a layer carries one target per slot and
+side (`form:<slot>:<side>`). Four sides, not eight: four fixed the cases seen, and each side multiplies the targets
+a garment carries (a shirt went from about 9 to 34).
+
+- **Anatomical names.** Ventral and dorsal everywhere (a foot's sole and top, since its long axis runs forward), then
+  lateral and medial on paired slots, left and right on slots on the middle line. Lateral means away from the
+  body's middle, so a left and a right arm share names and a mirrored part's standoffs need no swapping. On an arm in
+  the rest pose lateral is its top, which "left" or "up" would only describe by accident of the pose. Dorsal and
+  ventral also stay the back and the belly on a body plan that stands horizontally, where anterior would not.
+- **Smooth sides.** A garment vertex belongs to each side by the squared share of its offset across the axis lying
+  that way, so the four add up to 1 and ease from one side to the next with no step at their edges. A slot's sides'
+  targets then add up to its whole move, and old garments with one target per slot still read as a slot with one
+  side.
+- **A side at 0 stays 0.** A side with no standoff of its own takes its slot's, so a side measured as 0 is kept as 0
+  rather than dropped, or it would take the slot's standoff and push out anyway.
+- **Measured against the nearest skin.** Each vertex counts for the slot whose skin is nearest of the whole mannequin,
+  not of the slots the part fills. A leg's top reaching past the hip seam was measured from the thigh mesh's edge and
+  read as a 5 cm lump on the inner thigh; by side it pushed jeans out at the crotch.
+- **Overhangs.** Vertices nearest a neighboring slot (one sharing a seam) give that slot a standoff, like an arm's
+  shoulder plate over the torso, but only past a small threshold, and with sides too sparse to measure at 0: an
+  overhang is on one side, so the slot's whole standoff would push the rest of it out for nothing.
 
 ## Accessories rest on what is worn
 
@@ -40,3 +62,8 @@ Accessories are fitted to each body variant on the bare mannequin, and moved out
 resting direction by the standoffs of the body part and layers under them: a hat rises for hair or a helmet, a
 backpack sits on a jacket. Fitting each accessory over every combination of what could be worn under it would be the
 same n x m problem as clothing. Hats keep their crown width; they don't widen for a bigger head yet.
+
+Horns are an accessory on the head's `horns` socket, and hats and helmets hide that socket, as a helmet hides hair.
+Fitting a hat round horns would be the same n x m problem again, with shapes far more varied than heads; a look
+that wants both, like a horned helm, is one accessory with its horns built in. The socket sits on the head bone and
+rests on the head slot, so horns already move out for a bigger head the way hats do.

@@ -223,8 +223,8 @@ class TestDesign {
                 problems(wearing(sparks("tail.01", null, null, 1, 1)))
                         .contains("no bone named 'tail.01'"));
         Assertions.assertTrue(
-                problems(wearing(sparks(null, "head_top", null, 1, 1)))
-                        .contains("no socket 'head_top'"));
+                problems(wearing(sparks(null, "tail_tip", null, 1, 1)))
+                        .contains("no socket 'tail_tip'"));
         Assertions.assertTrue(
                 problems(wearing(sparks("hand.L", null, "fur", 1, 1)))
                         .contains("no palette channel 'fur'"));
