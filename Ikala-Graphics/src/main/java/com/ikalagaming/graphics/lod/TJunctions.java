@@ -216,34 +216,60 @@ public final class TJunctions {
     private int segments;
 
     /** Where each segment starts along its line. */
-    private double[] from = new double[FIRST_ROOM];
+    private double[] from;
 
     /** Where each ends, past the start. */
-    private double[] to = new double[FIRST_ROOM];
+    private double[] to;
 
     /** Whether each runs along its line's direction. */
-    private boolean[] forward = new boolean[FIRST_ROOM];
+    private boolean[] forward;
 
     /** Who each belongs to. */
-    private int[] tag = new int[FIRST_ROOM];
+    private int[] tag;
 
     /** The vertex at each one's low end, or -1. */
-    private int[] first = new int[FIRST_ROOM];
+    private int[] first;
 
     /** The vertex at each one's high end, or -1. */
-    private int[] last = new int[FIRST_ROOM];
+    private int[] last;
 
     /** Which line each lies on. */
-    private int[] lineOf = new int[FIRST_ROOM];
+    private int[] lineOf;
 
     /** How many lines there are. */
     private int lines;
 
     /** Each line's key, {@link #KEY_LONGS} longs each, as in {@link Line}. */
-    private long[] keys = new long[FIRST_ROOM * KEY_LONGS];
+    private long[] keys;
 
     /** Open addressing table of lines by hash, each a line plus one, 0 where empty. */
-    private int[] table = new int[FIRST_ROOM * 2];
+    private int[] table;
+
+    /** An empty index. */
+    public TJunctions() {
+        this(FIRST_ROOM);
+    }
+
+    /**
+     * An empty index with room for some edges, so a large one isn't grown, and copied, as it is
+     * filed.
+     *
+     * @param expected About how many edges will be filed.
+     */
+    public TJunctions(int expected) {
+        final int room = Math.max(FIRST_ROOM, expected);
+        from = new double[room];
+        to = new double[room];
+        forward = new boolean[room];
+        tag = new int[room];
+        first = new int[room];
+        last = new int[room];
+        lineOf = new int[room];
+        // Lines grow as found: edges share them, and room for one an edge is many times too large,
+        // which the garbage collector copies whole
+        keys = new long[FIRST_ROOM * KEY_LONGS];
+        table = new int[FIRST_ROOM * 2];
+    }
 
     /*
      * Made when first asked about since the last segment was filed: each line's segments, in the

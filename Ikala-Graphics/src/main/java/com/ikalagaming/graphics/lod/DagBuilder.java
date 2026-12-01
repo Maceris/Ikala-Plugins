@@ -1400,7 +1400,7 @@ public final class DagBuilder {
         final int[] groupOf = grouped.groupOf();
         final IntArrayList tags = grouped.tags();
         final List<float[]> edges = grouped.edges();
-        final TJunctions index = new TJunctions();
+        final TJunctions index = new TJunctions(edges.size());
         // Each edge placed once, for filing and for the search, a run of them on each worker
         final TJunctions.Placed[] placed = new TJunctions.Placed[edges.size()];
         final int runs = Math.max(1, Math.min(edges.size(), options.threads() * RUNS_PER_THREAD));
@@ -1758,7 +1758,7 @@ public final class DagBuilder {
         final List<Boolean> open = new ArrayList<>();
         final List<float[]> edges = edges(active, new IntArrayList(), open, new IntArrayList());
         // Only a seamless rim needs to know which open edges others cover
-        final TJunctions index = seamless ? new TJunctions() : null;
+        final TJunctions index = seamless ? new TJunctions(edges.size()) : null;
         if (seamless) {
             for (float[] edge : edges) {
                 index.add(edge, 0, -1, -1);

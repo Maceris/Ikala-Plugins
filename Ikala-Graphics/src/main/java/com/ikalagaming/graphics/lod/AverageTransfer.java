@@ -44,17 +44,44 @@ final class AverageTransfer {
     /** The smallest total weight a blend is trusted with. */
     private static final double MIN_WEIGHT = 1e-12;
 
-    /** The input triangles' corners. */
-    private final List<double[][]> corners = new ArrayList<>();
+    /** Input triangles room is first made for. */
+    private static final int FIRST_ROOM = 64;
 
-    /** Each input triangle's unit normal. */
-    private final List<double[]> normals = new ArrayList<>();
+    /*
+     * The input, flat and kept between groups, rather than arrays and a boxed weight for each
+     * triangle: every averaged group adds all its input, and those many small objects lived through
+     * young collections while the group built.
+     */
+
+    /** How many input triangles there are. */
+    private int count;
+
+    /** The input triangles' corners, {@link #TRIANGLE_VALUES} each. */
+    private double[] corners = new double[FIRST_ROOM * TRIANGLE_VALUES];
+
+    /** Each input triangle's unit normal, {@link #AXES} each. */
+    private double[] normals = new double[FIRST_ROOM * AXES];
 
     /** Each input triangle's weight before facing and distance: area times visibility. */
-    private final List<Double> weights = new ArrayList<>();
+    private double[] weights = new double[FIRST_ROOM];
 
-    /** Each input triangle's values. */
-    private final List<float[]> values = new ArrayList<>();
+    /** Each input triangle's values, {@link MaterialAverages#VALUES} each. */
+    private float[] values = new float[FIRST_ROOM * MaterialAverages.VALUES];
+
+    /** An added triangle's corners as given. Scratch. */
+    private final float[] added = new float[TRIANGLE_VALUES];
+
+    /** An added triangle's normal. Scratch. */
+    private final double[] addedNormal = new double[AXES];
+
+    /** A source triangle's first corner while blending. Scratch. */
+    private final double[] sourceA = new double[AXES];
+
+    /** Its second corner. Scratch. */
+    private final double[] sourceB = new double[AXES];
+
+    /** Its third corner. Scratch. */
+    private final double[] sourceC = new double[AXES];
 
     /** Each input triangle's material, which named corners tally. */
     private final IntArrayList materials = new IntArrayList();
@@ -85,10 +112,7 @@ final class AverageTransfer {
      */
     AverageTransfer reset(MaterialAverages named) {
         this.named = named;
-        corners.clear();
-        normals.clear();
-        weights.clear();
-        values.clear();
+        count = 0;
         materials.clear();
         return this;
     }
@@ -123,24 +147,27 @@ final class AverageTransfer {
             float visibility,
             int material,
             float @NonNull [] average) {
-        final float[] copy = new float[TRIANGLE_VALUES];
-        System.arraycopy(triangle, at, copy, 0, TRIANGLE_VALUES);
-        final double[] normal = new double[AXES];
-        final double area = normalOf(copy, normal);
+        System.arraycopy(triangle, at, added, 0, TRIANGLE_VALUES);
+        final double area = normalOf(added, addedNormal);
         if (area <= 0) {
             return;
         }
-        final double[][] points = new double[CORNERS][AXES];
-        for (int c = 0; c < CORNERS; ++c) {
-            for (int axis = 0; axis < AXES; ++axis) {
-                points[c][axis] = copy[c * AXES + axis];
-            }
+        if (count == weights.length) {
+            final int room = count * 2;
+            corners = Arrays.copyOf(corners, room * TRIANGLE_VALUES);
+            normals = Arrays.copyOf(normals, room * AXES);
+            weights = Arrays.copyOf(weights, room);
+            values = Arrays.copyOf(values, room * MaterialAverages.VALUES);
         }
-        corners.add(points);
-        normals.add(normal);
-        weights.add(area * (MIN_VISIBILITY_WEIGHT + (1 - MIN_VISIBILITY_WEIGHT) * visibility));
-        values.add(average.clone());
+        for (int k = 0; k < TRIANGLE_VALUES; ++k) {
+            corners[count * TRIANGLE_VALUES + k] = added[k];
+        }
+        System.arraycopy(addedNormal, 0, normals, count * AXES, AXES);
+        weights[count] = area * (MIN_VISIBILITY_WEIGHT + (1 - MIN_VISIBILITY_WEIGHT) * visibility);
+        System.arraycopy(
+                average, 0, values, count * MaterialAverages.VALUES, MaterialAverages.VALUES);
         materials.addInt(material);
+        ++count;
     }
 
     /**
@@ -155,14 +182,14 @@ final class AverageTransfer {
         cellCount = 0;
         final int[] lo = new int[AXES];
         final int[] hi = new int[AXES];
-        for (int index = 0; index < corners.size(); ++index) {
-            final double[][] points = corners.get(index);
+        for (int index = 0; index < count; ++index) {
             for (int axis = 0; axis < AXES; ++axis) {
                 double min = Double.MAX_VALUE;
                 double max = -Double.MAX_VALUE;
-                for (double[] point : points) {
-                    min = Math.min(min, point[axis]);
-                    max = Math.max(max, point[axis]);
+                for (int c = 0; c < CORNERS; ++c) {
+                    final double coordinate = corners[index * TRIANGLE_VALUES + c * AXES + axis];
+                    min = Math.min(min, coordinate);
+                    max = Math.max(max, coordinate);
                 }
                 lo[axis] = cellOf(min - radius);
                 hi[axis] = cellOf(max + radius);
@@ -200,7 +227,7 @@ final class AverageTransfer {
      * @return True if there is no input.
      */
     boolean isEmpty() {
-        return corners.isEmpty();
+        return count == 0;
     }
 
     /**
@@ -382,8 +409,11 @@ final class AverageTransfer {
             final double[] closest = new double[AXES];
             for (int i = 0; i < near.size(); ++i) {
                 final int s = near.getInt(i);
-                final double[][] source = corners.get(s);
-                Geometry.closestOnTriangle(point, source[0], source[1], source[2], closest);
+                final int corner = s * TRIANGLE_VALUES;
+                System.arraycopy(corners, corner, sourceA, 0, AXES);
+                System.arraycopy(corners, corner + AXES, sourceB, 0, AXES);
+                System.arraycopy(corners, corner + 2 * AXES, sourceC, 0, AXES);
+                Geometry.closestOnTriangle(point, sourceA, sourceB, sourceC, closest);
                 final double distance = Math.sqrt(Geometry.distanceSquared(point, closest));
                 if (distance < nearestDistance) {
                     nearestDistance = distance;
@@ -392,19 +422,22 @@ final class AverageTransfer {
                 if (distance >= radius) {
                     continue;
                 }
-                final double[] n = normals.get(s);
-                final double facing = n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2];
+                final int n = s * AXES;
+                final double facing =
+                        normals[n] * normal[0]
+                                + normals[n + 1] * normal[1]
+                                + normals[n + 2] * normal[2];
                 if (facing <= 0) {
                     continue;
                 }
                 final double fall = 1 - (distance / radius) * (distance / radius);
-                final double weight = weights.get(s) * facing * fall * fall;
-                final float[] value = values.get(s);
+                final double weight = weights[s] * facing * fall * fall;
+                final int value = s * MaterialAverages.VALUES;
                 for (int k = 0; k < sum.length; ++k) {
-                    sum[k] += weight * value[k];
+                    sum[k] += weight * values[value + k];
                 }
                 for (int axis = 0; axis < AXES; ++axis) {
-                    normalSum[axis] += weight * n[axis];
+                    normalSum[axis] += weight * normals[n + axis];
                 }
                 total += weight;
                 weigh(materials.getInt(s), weight);
@@ -435,7 +468,7 @@ final class AverageTransfer {
         }
         // Nothing near faces this way: take the nearest, or failing that, anything
         final int source = nearest >= 0 ? nearest : 0;
-        System.arraycopy(values.get(source), 0, out, 0, out.length);
+        System.arraycopy(values, source * MaterialAverages.VALUES, out, 0, out.length);
         return new Blend(materials.getInt(source), 1);
     }
 
