@@ -48,3 +48,7 @@ a crowd of characters each holding every part's meshes wouldn't fit in memory. T
 static helpers both call, rather than share a code path; a test checks a layer the game pushed out over a bulky arm
 lands vertex for vertex where the editor puts it. A layer worn in a form it has no mesh of its own for shows the
 thickest thinner form's mesh, or its plain one, in both.
+
+Animators are built the same way for both (`CharacterAnimations`): a plan's clips are read once, off the calling
+thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
+clip files per character.

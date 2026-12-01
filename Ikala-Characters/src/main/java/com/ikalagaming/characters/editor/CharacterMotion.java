@@ -3,7 +3,7 @@ package com.ikalagaming.characters.editor;
 import com.ikalagaming.characters.anim.ActionClip;
 import com.ikalagaming.characters.anim.ActionLookup;
 import com.ikalagaming.characters.anim.Animator;
-import com.ikalagaming.characters.anim.ClipLibrary;
+import com.ikalagaming.characters.anim.CharacterAnimations;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.AnimationSet;
 import com.ikalagaming.characters.definition.BodyPlan;
@@ -20,16 +20,11 @@ import lombok.NonNull;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
-import java.util.SplittableRandom;
 import java.util.TreeSet;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 /**
@@ -63,11 +58,8 @@ final class CharacterMotion {
     /** The color of an event's tick on a timeline. */
     static final int EVENT_COLOR = Color.rgba(1.0f, 0.75f, 0.2f, 0.95f);
 
-    /** Readers of the plans' clips, by plan, for the registry they were made for. */
-    private final Map<Id, ClipLibrary> libraries = new HashMap<>();
-
-    /** The registry the libraries read for. */
-    private CharacterRegistry librariesFor;
+    /** Builds animators, sharing each plan's clips. */
+    private final CharacterAnimations animations = new CharacterAnimations();
 
     /** Counts builds, so a slow one doesn't replace a newer one. */
     private int builds;
@@ -135,50 +127,31 @@ final class CharacterMotion {
             @NonNull Consumer<Runnable> post) {
         detach();
         shown = character;
-        if (librariesFor != registry) {
-            libraries.clear();
-            librariesFor = registry;
-        }
-        ActionLookup lookup = new ActionLookup(registry, plan.id(), variant, styles);
-        hasActions = !lookup.isEmpty();
+        hasActions = !new ActionLookup(registry, plan.id(), variant, styles).isEmpty();
         if (!hasActions) {
             return;
         }
-        ClipLibrary library =
-                libraries.computeIfAbsent(
-                        plan.id(),
-                        id -> new ClipLibrary(registry, reference, character.getSkeleton()));
         final int build = ++builds;
-        final CompletableFuture<Void> reading;
-        try {
-            reading =
-                    CompletableFuture.runAsync(
-                            () -> lookup.actions().forEach(a -> library.clips(lookup.resolve(a))),
-                            readOn);
-        } catch (RejectedExecutionException e) {
-            // The plugin is being disabled; the character keeps its file's clip until it closes
-            return;
-        }
-        reading.whenComplete(
-                (done, failure) ->
-                        post.accept(
-                                () -> {
-                                    if (build != builds || shown != character) {
-                                        return;
-                                    }
-                                    animator =
-                                            new Animator(
-                                                    lookup,
-                                                    library::clips,
-                                                    character.getSkeleton(),
-                                                    plan,
-                                                    new SplittableRandom());
-                                    animator.setMovement(movementAction(), speed[0]);
-                                    if (action != null) {
-                                        animator.play(action, false);
-                                    }
-                                    attach();
-                                }));
+        // Until it is ready, or if the plugin is being disabled, the file's clip plays
+        animations
+                .animator(
+                        registry, plan, variant, styles, reference, character.getSkeleton(), readOn)
+                .thenAccept(
+                        built ->
+                                post.accept(
+                                        () -> {
+                                            if (built == null
+                                                    || build != builds
+                                                    || shown != character) {
+                                                return;
+                                            }
+                                            animator = built;
+                                            animator.setMovement(movementAction(), speed[0]);
+                                            if (action != null) {
+                                                animator.play(action, false);
+                                            }
+                                            attach();
+                                        }));
     }
 
     /**

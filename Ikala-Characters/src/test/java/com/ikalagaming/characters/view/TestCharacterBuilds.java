@@ -1,5 +1,7 @@
 package com.ikalagaming.characters.view;
 
+import com.ikalagaming.characters.anim.Animator;
+import com.ikalagaming.characters.anim.CharacterAnimations;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.BodyPlan;
@@ -7,6 +9,7 @@ import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.registry.BuiltInContent;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
@@ -217,5 +220,44 @@ class TestCharacterBuilds {
         }
         Assertions.assertTrue(checked >= expected.size(), checked + " < " + expected.size());
         Assertions.assertTrue(moved, "The golem arm pushes the shirt's sleeve out");
+    }
+
+    /**
+     * A built character animates as the editor's does: its plan's actions play on its skeleton, and
+     * characters of one plan share its clips.
+     */
+    @Test
+    void testBuiltCharacterAnimates() throws IOException {
+        CharacterRegistry registry = load();
+        Design design = golemInShirt(registry);
+        CharacterBuilds.Built built =
+                CharacterBuilds.build(
+                        design,
+                        Equipment.NONE,
+                        registry,
+                        REFERENCE,
+                        new HashMap<>(),
+                        new HeldItems());
+        CharacterAnimations animations = new CharacterAnimations();
+        Animator animator =
+                animations
+                        .animator(
+                                registry,
+                                built.plan(),
+                                design.variant(),
+                                built.look().styles(),
+                                REFERENCE,
+                                built.character().skeleton(),
+                                Runnable::run)
+                        .join();
+        Assertions.assertNotNull(animator, "The mannequin's plan has actions");
+        animator.update(0.1f, new Pose(built.character().skeleton()));
+        Animator.Playing movement = animator.movement();
+        Assertions.assertNotNull(movement);
+        Assertions.assertNotNull(movement.clip(), "Idle has a clip");
+        Assertions.assertSame(
+                animations.library(registry, built.plan(), REFERENCE, built.character().skeleton()),
+                animations.library(
+                        registry, built.plan(), REFERENCE, built.character().skeleton()));
     }
 }
