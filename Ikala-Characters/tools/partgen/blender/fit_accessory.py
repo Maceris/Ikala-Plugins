@@ -662,11 +662,151 @@ def pull_in_brim(obj, center, crown, top, limit):
     print("[fit] pulled the brim in from %.3f m to %.3f m across" % (widest * 2, limit * 2))
 
 
+# A helmet's cavity is found with rays cast out from its vertical axis, in this many directions
+CAVITY_DIRECTIONS = 16
+# How far apart, in meters on the head, the heights its cavity is checked at are, and how far
+# below the top of the head the first is (the very top is a point on both)
+CAVITY_STEP = 0.005
+CAVITY_START = 0.01
+# Rays cast up into the helmet from below must first meet its inside this far up its height, as a
+# share, or they met the bottom of a solid mesh rather than the inside of a hollow one
+CAVITY_LEAST_TOP = 0.5
+# The cavity's top is the median of rays cast up from this many points on a ring round the axis,
+# this share of the helmet's half width out: one up the axis itself went into a hollow knob on top
+# of a kettle helm, and the head was made to fit inside the knob
+CAVITY_TOP_RAYS = 8
+CAVITY_TOP_RING = 0.35
+
+
+def cavity_profile(high):
+    """A helmet's inside: rays cast up from below, round its vertical axis, meet the top of its
+    cavity, and rays cast out from the axis in CAVITY_DIRECTIONS directions at each height meet its inner
+    wall. Gives the axis (x, y), the cavity top's height, and a function giving the wall's
+    distance from the axis in each direction at a depth below that top (infinite where a ray
+    leaves through an opening, like a visor or the neck), or None for a solid mesh."""
+    points = vertices(high)
+    low, top = points[:, 2].min(), points[:, 2].max()
+    lowest, highest = np.percentile(points, SPAN_PERCENTILES, axis=0)
+    axis = (lowest[:2] + highest[:2]) / 2
+    faces = [tuple(p.vertices) for p in high.data.polygons]
+    tree = BVHTree.FromPolygons([tuple(p) for p in points], faces)
+    ring = CAVITY_TOP_RING * float(np.min(highest[:2] - lowest[:2])) / 2
+    tops = []
+    for k in range(CAVITY_TOP_RAYS):
+        angle = 2 * math.pi * k / CAVITY_TOP_RAYS
+        start = Vector((float(axis[0]) + ring * math.cos(angle),
+                        float(axis[1]) + ring * math.sin(angle), float(low) - 0.01))
+        hit = tree.ray_cast(start, Vector((0, 0, 1)), float(top - low) + 0.02)
+        tops.append(hit[0].z if hit[0] is not None else -np.inf)
+    inner_top = float(np.median(tops))
+    if inner_top < low + CAVITY_LEAST_TOP * (top - low):
+        return None
+    angles = np.linspace(0, 2 * math.pi, CAVITY_DIRECTIONS, endpoint=False)
+    directions = np.stack([np.cos(angles), np.sin(angles), np.zeros_like(angles)], axis=1)
+
+    def walls(depth):
+        z = inner_top - depth
+        origin = Vector((float(axis[0]), float(axis[1]), float(z)))
+        found = np.full(CAVITY_DIRECTIONS, np.inf)
+        if z <= low:
+            return found
+        for i, d in enumerate(directions):
+            wall = tree.ray_cast(origin, Vector(d.tolist()), float(top - low) * 4)
+            if wall[0] is not None:
+                found[i] = wall[3]
+        return found
+
+    return axis, inner_top, directions, walls
+
+
+def skull_reach(head, z, center, directions):
+    """How far the head reaches from a center point in each direction at a height, or None if
+    the head doesn't reach that height."""
+    ring = section(head, z)
+    if len(ring) < 3:
+        return None
+    offsets = ring[:, :2] - center
+    return np.max(offsets @ directions[:, :2].T, axis=0)
+
+
+def place_enclose_cavity(high, mannequin, armature, rule):
+    """Size and place a helmet by its inside, as a head goes into it: the smallest size at which
+    its cavity holds the skull, from the top of the head down to the "bottomAbove" bone, each way
+    round with "cavityClearance" to spare, its cavity's top "topClearance" over the head's. Brims,
+    crests, knobs and the shell's thickness don't count, and a helmet reaches as far down as its
+    own shape goes: a kettle helm to about the brow, a great helm to the neck. Gives a report, or
+    None if the mesh has no cavity to fit (a solid mesh), for the fit by its outside instead."""
+    profile = cavity_profile(high)
+    if profile is None:
+        return None
+    axis, inner_top, directions, walls = profile
+    head = next((obj for obj in mannequin if "head" in obj.name.lower()), None)
+    if head is None:
+        raise SystemExit("The mannequin has no head mesh among %s" % [o.name for o in mannequin])
+    skull = vertices(head)
+    head_top = float(skull[:, 2].max())
+    bones = armature.data.bones
+    brow = (armature.matrix_world @ bones[rule["bottomAbove"]].head_local).z
+    above = skull[skull[:, 2] >= brow]
+    center = (above[:, :2].min(0) + above[:, :2].max(0)) / 2
+    depths = np.arange(CAVITY_START, head_top - brow, CAVITY_STEP)
+    reaches = [(d, skull_reach(head, head_top - d, center, directions)) for d in depths]
+    reaches = [(d, r) for d, r in reaches if r is not None]
+    clearance = rule.get("cavityClearance", 1.05)
+    top_gap = rule["topClearance"]
+
+    def holds(scale):
+        # The head's depth d below its top is d + top_gap below the cavity's top
+        for d, reach in reaches:
+            wall = walls((d + top_gap) / scale) * scale
+            if np.any(wall < reach * clearance):
+                return False
+        return True
+
+    small, large = 0.05, 1.0
+    while not holds(large):
+        large *= 2
+        if large > 64:
+            raise SystemExit("No size of the helmet holds the head")
+    for _ in range(30):
+        middle = (small + large) / 2
+        small, large = (small, middle) if holds(middle) else (middle, large)
+    scale = large * rule.get("scale", 1.0)
+    # What held it back: each checked depth's tightest direction, wall over reach
+    binding = []
+    for d, reach in reaches[::4]:
+        wall = walls((d + top_gap) / large) * large
+        i = int(np.argmin(wall / (reach * clearance)))
+        binding.append([round(float(d), 3), round(float(np.degrees(np.arctan2(*directions[i][1::-1]))), 0),
+                        round(float(wall[i]), 3), round(float(reach[i] * clearance), 3)])
+    print("[fit] cavity depth, direction, wall, needed:", json.dumps(binding))
+    high.scale = (scale, scale, scale)
+    high.location = (float(center[0] - axis[0] * scale), float(center[1] - axis[1] * scale),
+                     float(head_top + top_gap - inner_top * scale))
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    placed = vertices(high)
+    bottom = float(placed[:, 2].min())
+    report = {"fit": "cavity", "scale": round(scale, 4),
+              "width": round(float(np.ptp(placed[:, 0])), 4),
+              "height": round(float(np.ptp(placed[:, 2])), 4),
+              "below_brow": round(brow - bottom, 4)}
+    if bottom > brow:
+        print("[fit] warning: the helmet ends %.3f m above the brow" % (bottom - brow))
+    print("[fit] round the head by its inside:", json.dumps(report))
+    return report
+
+
 def place_enclose(high, mannequin, armature, rule):
     """Size and place a helmet round the head: centered on the head across and front to back,
     as wide and deep as the head (from the rule's bottom up) times "clearance", its top
     "topClearance" over the head's, and reaching down at least to "bottomOffset" from the
-    "bottomAbove" bone. Gives a report of what was done."""
+    "bottomAbove" bone. Gives a report of what was done. A hollow helmet is fitted by its inside
+    instead (see place_enclose_cavity); this is for a solid mesh with no cavity to fit."""
+    cavity = place_enclose_cavity(high, mannequin, armature, rule)
+    if cavity is not None:
+        return cavity
+    print("[fit] no cavity found; fitting the helmet by its outside")
     head = next((obj for obj in mannequin if "head" in obj.name.lower()), None)
     if head is None:
         raise SystemExit("The mannequin has no head mesh among %s" % [o.name for o in mannequin])

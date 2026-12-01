@@ -63,9 +63,10 @@
   // far as the body part there stands out plus the clothing over it, as shares of the slot's
   // radius; a layer's "standoff" is how far its clothing usually stands out from the part under it,
   // and its "reach" the furthest, for layers that others go over. Horns are an accessory on the
-  // head's "horns" socket, which hats and helmets hide, as a helmet hides hair
+  // head's "horns" socket, which hats and helmets hide, as a helmet hides hair. Hats on head_top
+  // follow the cranium's shape scale, so they grow and rise with the head size slider
   "sockets": [
-    {"id": "head_top", "bone": "socket.head_top", "type": "head_top", "rests": {"slot": "head", "out": [0, 1, 0]}},
+    {"id": "head_top", "bone": "socket.head_top", "type": "head_top", "rests": {"slot": "head", "out": [0, 1, 0]}, "follows": "face.cranium"},
     {"id": "face", "bone": "socket.face", "type": "face", "rests": {"slot": "head", "out": [0, 0, 1]}},
     {"id": "horns", "bone": "head", "type": "horns", "rests": {"slot": "head", "out": [0, 1, 0]}},
     {"id": "back", "bone": "socket.back", "type": "back.large", "rests": {"slot": "torso", "out": [0, 0, -1]}},

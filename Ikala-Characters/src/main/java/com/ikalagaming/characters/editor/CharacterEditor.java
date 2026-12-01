@@ -50,6 +50,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1009,6 +1010,28 @@ public final class CharacterEditor {
      */
     boolean wearDecal(String decalId, String place, String first, String second) {
         return lookTabs.wearDecal(session, decalId, place, first, second);
+    }
+
+    /**
+     * For scripts: set a slider, as dragging it would. Call on the render thread.
+     *
+     * @param sliderId The slider's ID.
+     * @param value Its value, on every axis of a vector slider.
+     * @return False if nothing is shown or the design has no such slider.
+     */
+    boolean setSlider(@NonNull String sliderId, float value) {
+        if (session == null) {
+            return false;
+        }
+        float[] values = session.look.values().get(Id.parse(sliderId));
+        if (values == null) {
+            return false;
+        }
+        startEdit();
+        Arrays.fill(values, value);
+        session.look.touch();
+        sync.applySliders(session);
+        return true;
     }
 
     /**

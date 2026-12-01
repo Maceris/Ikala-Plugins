@@ -61,7 +61,15 @@ a garment carries (a shirt went from about 9 to 34).
 Accessories are fitted to each body variant on the bare mannequin, and moved out at runtime along their socket's
 resting direction by the standoffs of the body part and layers under them: a hat rises for hair or a helmet, a
 backpack sits on a jacket. Fitting each accessory over every combination of what could be worn under it would be the
-same n x m problem as clothing. Hats keep their crown width; they don't widen for a bigger head yet.
+same n x m problem as clothing.
+
+Hats and helmets follow the head size slider. The slider scales the cranium's shape bone, and shape scales pass to
+no other bone, so a hat on its socket under the head bone stayed put while the skull grew through it. A socket may
+instead name a shape bone it follows, and its bone then takes that bone's scale about the shape bone's own frame:
+the hat grows and rises exactly as the skull under it does, in the skinning palette, with no work per mesh. Only a
+socket on a bone of its own may follow, or everything else on its bone would be scaled too; that is also why
+helmets are weighted to the head_top socket's bone rather than the head's. A bigger head from a head body part,
+none of which exist yet, would still need the hat widened by the part's standoffs.
 
 Horns are an accessory on the head's `horns` socket, and hats and helmets hide that socket, as a helmet hides hair.
 Fitting a hat round horns would be the same n x m problem again, with shapes far more varied than heads; a look

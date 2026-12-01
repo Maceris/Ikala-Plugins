@@ -560,6 +560,10 @@
             }
           ],
           "description": "The body slot accessories on it rest on, and which way they move out as the part and clothing there stand further out than the bare body they were fitted on. Left out, they stay put."
+        },
+        "follows": {
+          "type": "string",
+          "description": "A shape bone of the rig whose scale accessories on it follow, like \"face.cranium\" for a hat, so a hat grows and rises with the head size slider as the skull under it does. Shape scales otherwise pass to no other bone. The socket must be on a socket bone of its own, or everything on its bone would follow."
         }
       },
       "required": [

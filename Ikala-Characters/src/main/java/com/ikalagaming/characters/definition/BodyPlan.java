@@ -396,7 +396,16 @@ public record BodyPlan(
                                     + " as the part and clothing there stand further out than the"
                                     + " bare body they were fitted on. Left out, they stay put.")
                     @Optional
-                    Rest rests) {
+                    Rest rests,
+            @Doc(
+                            "A shape bone of the rig whose scale accessories on it follow, like"
+                                    + " \"face.cranium\" for a hat, so a hat grows and rises with"
+                                    + " the head size slider as the skull under it does. Shape"
+                                    + " scales otherwise pass to no other bone. The socket must be on"
+                                    + " a socket bone of its own, or everything on its bone would"
+                                    + " follow.")
+                    @Optional
+                    String follows) {
         /** The field for the bone. */
         public static final String FIELD_BONE = "bone";
 
@@ -405,6 +414,9 @@ public record BodyPlan(
 
         /** The field for the resting place. */
         public static final String FIELD_RESTS = "rests";
+
+        /** The field for the followed shape bone. */
+        public static final String FIELD_FOLLOWS = "follows";
     }
 
     /**
@@ -987,7 +999,7 @@ public record BodyPlan(
         checkVariants(checks);
         Set<String> slotNames = checkSlots(checks, bones);
         checkLayers(checks, slotNames);
-        checkSockets(checks, bones, slotNames);
+        checkSockets(checks, rigDefinition, bones, slotNames);
         checkEquipment(checks);
         checkExtensions(checks, rigDefinition, bones);
         checkForms(checks);
@@ -1252,12 +1264,43 @@ public record BodyPlan(
     }
 
     /**
+     * Check a socket's followed bone: a shape bone of the rig, and the socket on a socket bone of
+     * its own, so following moves only what is on the socket.
+     *
+     * @param checks Where problems go.
+     * @param rigDefinition The rig, or null if it is missing.
+     * @param socket The socket.
+     * @param path The socket's path.
+     */
+    private void checkFollows(Checks checks, Rig rigDefinition, Socket socket, String path) {
+        if (rigDefinition == null) {
+            return;
+        }
+        String followsPath = JsonPath.field(path, Socket.FIELD_FOLLOWS);
+        Rig.Bone followed = rigDefinition.bone(socket.follows());
+        if (followed == null) {
+            checks.error(followsPath, "The rig has no bone named '" + socket.follows() + "'");
+        } else if (followed.kind() != Rig.BoneKind.SHAPE) {
+            checks.error(followsPath, "A socket can only follow a shape bone");
+        }
+        Rig.Bone own = rigDefinition.bone(socket.bone());
+        if (own != null && own.kind() != Rig.BoneKind.SOCKET) {
+            checks.error(
+                    JsonPath.field(path, Socket.FIELD_BONE),
+                    "A socket that follows a shape bone must be on a socket bone of its own");
+        }
+    }
+
+    /**
      * Check the sockets.
      *
      * @param checks Where problems go.
+     * @param rigDefinition The rig, or null if it is missing.
      * @param bones Checks that bones exist.
+     * @param slotNames The plan's body slots.
      */
-    private void checkSockets(Checks checks, BoneCheck bones, Set<String> slotNames) {
+    private void checkSockets(
+            Checks checks, Rig rigDefinition, BoneCheck bones, Set<String> slotNames) {
         Set<String> names = new HashSet<>();
         for (int i = 0; i < sockets.size(); ++i) {
             Socket socket = sockets.get(i);
@@ -1268,6 +1311,9 @@ public record BodyPlan(
                 checks.error(
                         JsonPath.field(path, Socket.FIELD_MAX),
                         "A socket must hold at least 1 item");
+            }
+            if (socket.follows() != null) {
+                checkFollows(checks, rigDefinition, socket, path);
             }
             Rest rest = socket.rests();
             if (rest != null) {

@@ -82,6 +82,7 @@ class TestPose {
                                 new Rig.Bone("arm", "hips", Rig.BoneKind.DEFORM),
                                 new Rig.Bone("forearm", "arm", Rig.BoneKind.DEFORM),
                                 new Rig.Bone("girth.forearm", "forearm", Rig.BoneKind.SHAPE),
+                                new Rig.Bone("socket.wrist", "forearm", Rig.BoneKind.SOCKET),
                                 new Rig.Bone("hand", "forearm", Rig.BoneKind.DEFORM)));
         Map<String, Skeleton.Rest> rest = new HashMap<>();
         rest.put("root", rest(0, 0, 0));
@@ -92,6 +93,7 @@ class TestPose {
         rest.put("arm", rest(0.2f, 0.4f, 0));
         rest.put("forearm", rest(0.3f, 0, 0));
         rest.put("girth.forearm", rest(0, 0, 0));
+        rest.put("socket.wrist", rest(0.1f, 0, 0));
         rest.put("hand", rest(0.25f, 0, 0));
         skeleton = new Skeleton(rig, rest);
         plan =
@@ -215,6 +217,52 @@ class TestPose {
         assertVector(
                 new Vector3f(1.1f, 1.45f, 0),
                 skinned(palette, "hand", new Vector3f(0.85f, 1.45f, 0)));
+    }
+
+    /**
+     * A socket following a shape bone takes its scale about the shape bone's frame, as the skin
+     * under it does; one that doesn't stays put.
+     */
+    @Test
+    void testSocketFollowsShape() {
+        Slider girth =
+                read(
+                        """
+                        { "id": "test:slider/girth", "ops": [
+                          { "bones": ["girth.forearm"], "type": "shape", "min": 0.5, "max": 2,
+                            "axes": "yz" } ] }
+                        """,
+                        Slider.class);
+        BodyPlan following =
+                read(
+                        """
+                        { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
+                          "sockets": [ { "id": "wrist", "bone": "socket.wrist",
+                                         "follows": "girth.forearm" } ] }
+                        """,
+                        BodyPlan.class);
+        Vector3f bind = new Vector3f(0.6f, 1.45f, 0.05f);
+        for (BodyPlan withPlan : List.of(following, plan)) {
+            Proportions proportions =
+                    Proportions.fromSliders(
+                            skeleton,
+                            withPlan,
+                            List.of(girth),
+                            Map.of(girth.id(), new float[] {1}),
+                            1);
+            PoseSolver solver = new PoseSolver(skeleton);
+            solver.solve(new Pose(skeleton), proportions);
+            float[] palette = new float[skeleton.size() * Skeleton.MATRIX_FLOATS];
+            solver.writePalette(proportions, palette, 0);
+            Vector3f moved = skinned(palette, "socket.wrist", bind);
+            if (withPlan == following) {
+                // Twice as far from the forearm across it, as the girth's own vertices move
+                assertVector(skinned(palette, "girth.forearm", bind), moved);
+                assertVector(new Vector3f(0.6f, 1.5f, 0.1f), moved);
+            } else {
+                assertVector(bind, moved);
+            }
+        }
     }
 
     /** The overall scale scales everything from the root. */

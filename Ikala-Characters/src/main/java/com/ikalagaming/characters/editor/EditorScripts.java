@@ -258,6 +258,19 @@ public final class EditorScripts {
     }
 
     /**
+     * Set a slider, as dragging it would.
+     *
+     * @param sliderId The slider's ID, like "ikala:slider/biped/head_size".
+     * @param value Its value, on every axis of a vector slider; the slider's range isn't enforced.
+     * @throws IllegalStateException If nothing is shown or the design has no such slider.
+     */
+    public static void slider(@NonNull String sliderId, double value) {
+        if (!call(editor -> editor.setSlider(sliderId, (float) value))) {
+            throw new IllegalStateException("The shown design has no slider " + sliderId);
+        }
+    }
+
+    /**
      * Wear a decal, like an emblem on the chest, or none.
      *
      * @param decalId The decal's ID, like "ikala:decal/star", or an empty string for none.

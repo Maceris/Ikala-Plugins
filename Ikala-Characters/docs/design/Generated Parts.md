@@ -39,6 +39,16 @@ placement left over from another mesh.
 A hat's crown is measured at the innermost ring that goes all the way round, not the narrowest slice: a turned-up
 brim or a crown's points made a narrow slice that scaled a sun hat three times too big.
 
+## Helmets fit by their inside
+
+A helmet is sized by its cavity, found with rays cast out from its axis: the smallest size whose inside holds the
+skull from the top of the head down to the brow, a little to spare each way round. Sizing its outside to the head
+and stretching it down to the chin made every helmet as tall as a great helm: a kettle helm came out 53 cm wide on a
+19 cm head. Measured from inside, brims, knobs, crests and the shell's thickness don't count, and a helmet reaches as
+far down as its own shape goes. The cavity's top is the median of rays cast up from a ring round the axis, not one up
+the axis itself, which went into a kettle helm's hollow knob and made the head fit inside the knob. A solid mesh with
+no cavity still falls back to the outside fit.
+
 ## Tints match across bodies
 
 Tint groups are found per mesh by color, so the same hat on two bodies could put its band on different palette

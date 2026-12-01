@@ -134,6 +134,8 @@ public final class PoseSolver {
     /**
      * Write the skinning matrices from the last solve: each bone's model transform, with its shape
      * scale, times its inverse bind matrix. At rest with neutral proportions they are all identity.
+     * A bone following a shape bone (see {@link Proportions#follows}) also takes that bone's shape
+     * scale about the shape bone's own frame, so a hat grows and rises with the skull it sits on.
      *
      * @param proportions The proportions the solve used, for the shape scales.
      * @param out Where to write, 16 floats per bone, column major.
@@ -141,12 +143,25 @@ public final class PoseSolver {
      */
     public void writePalette(@NonNull Proportions proportions, @NonNull float[] out, int offset) {
         for (int bone = 0; bone < model.length; ++bone) {
-            model[bone]
-                    .scale(
+            int followed = proportions.follows(bone);
+            if (followed >= 0) {
+                // Into the shape bone's frame, scaled there, and back out
+                model[followed].invert(local);
+                model[followed]
+                        .scale(
+                                proportions.shape(followed, 0),
+                                proportions.shape(followed, 1),
+                                proportions.shape(followed, 2),
+                                skin)
+                        .mul(local)
+                        .mul(model[bone]);
+            } else {
+                skin.set(model[bone]);
+            }
+            skin.scale(
                             proportions.shape(bone, 0),
                             proportions.shape(bone, 1),
-                            proportions.shape(bone, 2),
-                            skin)
+                            proportions.shape(bone, 2))
                     .mul(skeleton.inverseBind(bone, inverseBind))
                     .get(out, offset + bone * Skeleton.MATRIX_FLOATS);
         }

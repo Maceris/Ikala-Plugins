@@ -36,6 +36,12 @@ public final class Proportions {
     /** Shape scales, 3 per bone, on the bone's local x, y and z. */
     private final float[] shape;
 
+    /**
+     * For each bone, the shape bone whose scale it follows (see {@link BodyPlan.Socket#follows()}),
+     * or -1.
+     */
+    private final int[] follows;
+
     /** A uniform scale for the whole character. */
     @Getter private final float overallScale;
 
@@ -48,14 +54,21 @@ public final class Proportions {
      * @param skeleton The skeleton.
      * @param length Length scales, 1 per bone, which are kept.
      * @param shape Shape scales, 3 per bone, which are kept.
+     * @param follows The shape bone each bone follows, or -1, which is kept.
      * @param overallScale A uniform scale for the whole character.
      * @param legScale How much to scale the root's and its children's translations.
      */
     private Proportions(
-            Skeleton skeleton, float[] length, float[] shape, float overallScale, float legScale) {
+            Skeleton skeleton,
+            float[] length,
+            float[] shape,
+            int[] follows,
+            float overallScale,
+            float legScale) {
         this.skeleton = skeleton;
         this.length = length;
         this.shape = shape;
+        this.follows = follows;
         this.overallScale = overallScale;
         this.legScale = legScale;
     }
@@ -69,14 +82,17 @@ public final class Proportions {
     public static Proportions neutral(@NonNull Skeleton skeleton) {
         float[] length = new float[skeleton.size()];
         float[] shape = new float[skeleton.size() * 3];
+        int[] follows = new int[skeleton.size()];
         Arrays.fill(length, 1);
         Arrays.fill(shape, 1);
-        return new Proportions(skeleton, length, shape, 1, 1);
+        Arrays.fill(follows, -1);
+        return new Proportions(skeleton, length, shape, follows, 1, 1);
     }
 
     /**
      * Work out proportions from slider values. Sliders without a value are at 0. Several ops on a
-     * bone multiply.
+     * bone multiply. Sockets of the plan that follow a shape bone take its scale (see {@link
+     * BodyPlan.Socket#follows()}).
      *
      * @param skeleton The skeleton.
      * @param plan The plan, whose first IK leg gives the leg scale.
@@ -126,8 +142,17 @@ public final class Proportions {
                 }
             }
         }
+        int[] follows = neutral.follows;
+        for (BodyPlan.Socket socket : plan.sockets()) {
+            if (socket.follows() != null) {
+                int bone = skeleton.index(socket.bone());
+                if (bone >= 0) {
+                    follows[bone] = skeleton.index(socket.follows());
+                }
+            }
+        }
         return new Proportions(
-                skeleton, length, shape, overallScale, legScale(skeleton, plan, length));
+                skeleton, length, shape, follows, overallScale, legScale(skeleton, plan, length));
     }
 
     /**
@@ -169,7 +194,7 @@ public final class Proportions {
                         }
                     }
                 });
-        return new Proportions(skeleton, newLength, newShape, overallScale, legScale);
+        return new Proportions(skeleton, newLength, newShape, follows, overallScale, legScale);
     }
 
     /**
@@ -253,5 +278,15 @@ public final class Proportions {
      */
     public float shape(int bone, int axis) {
         return shape[bone * 3 + axis];
+    }
+
+    /**
+     * The shape bone whose scale a bone follows, like a hat's socket following the cranium.
+     *
+     * @param bone The bone.
+     * @return The shape bone's index, or -1 if it follows none.
+     */
+    public int follows(int bone) {
+        return follows[bone];
     }
 }
