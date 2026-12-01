@@ -601,15 +601,20 @@ public class VolumeBricks {
                             longOutput));
             setLayout = longOutput.get(0);
             VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(3, stack);
-            poolSizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1);
-            poolSizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1);
-            poolSizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2);
+            poolSizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(MAX_SETS);
+            poolSizes
+                    .get(1)
+                    .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                    .descriptorCount(MAX_SETS);
+            poolSizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * MAX_SETS);
+            // Room for a set each time the atlas grows, the old one freed once no frame uses it
             checkError(
                     vkCreateDescriptorPool(
                             state.device.logical,
                             VkDescriptorPoolCreateInfo.calloc(stack)
                                     .sType$Default()
-                                    .maxSets(1)
+                                    .flags(VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT)
+                                    .maxSets(MAX_SETS)
                                     .pPoolSizes(poolSizes),
                             null,
                             longOutput));
@@ -803,29 +808,26 @@ public class VolumeBricks {
 
     /**
      * Add layers to the atlas, twice as many up to {@link VolumeMath#SLOTS_Z}, if a section waits
-     * for a slot. Slots go in layer by layer, so every brick keeps its place: the device goes idle,
-     * the bricks and their materials are copied into the larger atlas and buffer, and the set is
-     * pointed at them. That happens only a few times as a world fills in. Render thread, at the
-     * start of a frame before anything is recorded, since changing the set spoils a command buffer
-     * that used it; {@link #rebalance} then hands out the new slots.
+     * for a slot. Slots go in layer by layer, so every brick keeps its place: a larger atlas and
+     * material buffer are made with a new set pointing at them, and {@link #recordGrowth} copies
+     * the bricks across at the start of the frame's scene, before anything uses them. Frames still
+     * in flight keep the old set, atlas and buffer, which are freed once they are done, so nothing
+     * waits for the device. Render thread, at the start of a frame before anything is recorded;
+     * {@link #rebalance} then hands out the new slots.
      *
      * @param state The Vulkan state.
      */
     public void grow(@NonNull VulkanState state) {
-        if (!growWanted) {
+        if (!growWanted || grownFrom != null) {
+            // The last growth's copy isn't recorded yet; this one waits a frame
             return;
         }
         growWanted = false;
         if (layers >= VolumeMath.SLOTS_Z) {
             return;
         }
-        final int oldLayers = layers;
         final int newLayers = Math.min(VolumeMath.SLOTS_Z, 2 * layers);
-        checkError(vkDeviceWaitIdle(state.device.logical));
-        final long oldImage = image;
-        final long oldAllocation = imageAllocation;
-        final long oldView = view;
-        final SharedBuffer oldMaterials = materials;
+        grownFrom = new OldAtlas(image, imageAllocation, view, materials, set, layers);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             createAtlas(state, newLayers, stack);
             materials =
@@ -833,70 +835,25 @@ public class VolumeBricks {
                             (long) newLayers * VolumeMath.SLOTS_PER_LAYER * MATERIALS_SIZE,
                             state,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            state.immediateCommands.submit(
-                    state,
-                    commandBuffer -> {
-                        try (MemoryStack inner = MemoryStack.stackPush()) {
-                            clear(commandBuffer, inner);
-                            // What the frames wrote to the old atlas and materials, and the
-                            // clear, come before the copies
-                            memoryBarrier(
-                                    commandBuffer,
-                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                    VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                    inner);
-                            VkImageCopy.Buffer region = VkImageCopy.calloc(1, inner);
-                            region.get(0)
-                                    .srcSubresource(
-                                            sub ->
-                                                    sub.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                            .layerCount(1))
-                                    .dstSubresource(
-                                            sub ->
-                                                    sub.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                            .layerCount(1))
-                                    .extent(
-                                            e ->
-                                                    e.set(
-                                                            VolumeMath.SLOTS_X * VolumeMath.BRICK,
-                                                            VolumeMath.SLOTS_Y * VolumeMath.BRICK,
-                                                            oldLayers * VolumeMath.BRICK));
-                            vkCmdCopyImage(
-                                    commandBuffer,
-                                    oldImage,
-                                    VK_IMAGE_LAYOUT_GENERAL,
-                                    image,
-                                    VK_IMAGE_LAYOUT_GENERAL,
-                                    region);
-                            VkBufferCopy.Buffer bytes = VkBufferCopy.calloc(1, inner);
-                            bytes.get(0)
-                                    .size(
-                                            (long) oldLayers
-                                                    * VolumeMath.SLOTS_PER_LAYER
-                                                    * MATERIALS_SIZE);
-                            vkCmdCopyBuffer(
-                                    commandBuffer, oldMaterials.buffer, materials.buffer, bytes);
-                            memoryBarrier(
-                                    commandBuffer,
-                                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                                            | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                                    inner);
-                        }
-                    });
+            LongBuffer sets = stack.mallocLong(1);
+            checkError(
+                    vkAllocateDescriptorSets(
+                            state.device.logical,
+                            VkDescriptorSetAllocateInfo.calloc(stack)
+                                    .sType$Default()
+                                    .descriptorPool(descriptorPool)
+                                    .pSetLayouts(stack.longs(setLayout)),
+                            sets));
+            set = sets.get(0);
             VkDescriptorImageInfo.Buffer storage = VkDescriptorImageInfo.calloc(1, stack);
             storage.get(0).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
             VkDescriptorImageInfo.Buffer sampled = VkDescriptorImageInfo.calloc(1, stack);
             sampled.get(0).sampler(sampler).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+            VkDescriptorBufferInfo.Buffer maskInfo = VkDescriptorBufferInfo.calloc(1, stack);
+            maskInfo.get(0).buffer(masks.buffer).offset(0).range(VK_WHOLE_SIZE);
             VkDescriptorBufferInfo.Buffer materialInfo = VkDescriptorBufferInfo.calloc(1, stack);
             materialInfo.get(0).buffer(materials.buffer).offset(0).range(VK_WHOLE_SIZE);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
             writes.get(0)
                     .sType$Default()
                     .dstSet(set)
@@ -914,16 +871,20 @@ public class VolumeBricks {
             writes.get(2)
                     .sType$Default()
                     .dstSet(set)
+                    .dstBinding(MASKS_BINDING)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1)
+                    .pBufferInfo(maskInfo);
+            writes.get(3)
+                    .sType$Default()
+                    .dstSet(set)
                     .dstBinding(MATERIALS_BINDING)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .descriptorCount(1)
                     .pBufferInfo(materialInfo);
             vkUpdateDescriptorSets(state.device.logical, writes, null);
         }
-        vkDestroyImageView(state.device.logical, oldView, null);
-        vmaDestroyImage(state.vmaAllocator, oldImage, oldAllocation);
-        SharedBuffer.free(oldMaterials, state);
-        for (int slot = oldLayers * VolumeMath.SLOTS_PER_LAYER;
+        for (int slot = layers * VolumeMath.SLOTS_PER_LAYER;
                 slot < newLayers * VolumeMath.SLOTS_PER_LAYER;
                 ++slot) {
             free.add(slot);
@@ -934,6 +895,86 @@ public class VolumeBricks {
                 layers,
                 layers * VolumeMath.SLOTS_PER_LAYER,
                 layers * VolumeMath.LAYER_BYTES / BYTES_PER_MIB);
+    }
+
+    /**
+     * After {@link #grow}, clear the new atlas and copy the bricks and their materials into it,
+     * then free the old ones once this frame is done with them. Render thread, at the start of the
+     * frame's scene, before anything there uses the bricks.
+     *
+     * @param state The Vulkan state.
+     * @param commandBuffer The frame's command buffer.
+     */
+    public void recordGrowth(@NonNull VulkanState state, @NonNull VkCommandBuffer commandBuffer) {
+        final OldAtlas old = grownFrom;
+        if (old == null) {
+            return;
+        }
+        grownFrom = null;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            clear(commandBuffer, stack);
+            // What earlier frames wrote to the old atlas and materials, and the clear, come
+            // before the copies: the queue runs those frames first
+            memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    VK_ACCESS_2_MEMORY_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    stack);
+            VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+            region.get(0)
+                    .srcSubresource(sub -> sub.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1))
+                    .dstSubresource(sub -> sub.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1))
+                    .extent(
+                            e ->
+                                    e.set(
+                                            VolumeMath.SLOTS_X * VolumeMath.BRICK,
+                                            VolumeMath.SLOTS_Y * VolumeMath.BRICK,
+                                            old.layers() * VolumeMath.BRICK));
+            vkCmdCopyImage(
+                    commandBuffer,
+                    old.image(),
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    image,
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    region);
+            VkBufferCopy.Buffer bytes = VkBufferCopy.calloc(1, stack);
+            bytes.get(0).size((long) old.layers() * VolumeMath.SLOTS_PER_LAYER * MATERIALS_SIZE);
+            vkCmdCopyBuffer(commandBuffer, old.materials().buffer, materials.buffer, bytes);
+            // Uploads copy into them too, as well as the shaders
+            memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                            | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                            | VK_ACCESS_2_TRANSFER_READ_BIT
+                            | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    stack);
+        }
+        state.deferFree(() -> free(state, old));
+    }
+
+    /**
+     * Free an atlas, its materials and its set, replaced when the atlas grew.
+     *
+     * @param state The Vulkan state.
+     * @param old The old atlas.
+     */
+    private void free(@NonNull VulkanState state, @NonNull OldAtlas old) {
+        vkDestroyImageView(state.device.logical, old.view(), null);
+        vmaDestroyImage(state.vmaAllocator, old.image(), old.allocation());
+        SharedBuffer.free(old.materials(), state);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            checkError(
+                    vkFreeDescriptorSets(
+                            state.device.logical, descriptorPool, stack.longs(old.set())));
+        }
     }
 
     /**
@@ -2253,6 +2294,10 @@ public class VolumeBricks {
         materials = null;
         SharedBuffer.free(surfaces, state);
         surfaces = null;
+        if (grownFrom != null) {
+            free(state, grownFrom);
+            grownFrom = null;
+        }
         vkDestroyDescriptorPool(state.device.logical, descriptorPool, null);
         vkDestroyDescriptorSetLayout(state.device.logical, setLayout, null);
         vkDestroySampler(state.device.logical, sampler, null);
@@ -2262,4 +2307,35 @@ public class VolumeBricks {
 
     /** The rings' distances this frame, kept; see {@link #ringDistances} for those in use. */
     private final double[] ringScratch = new double[CoarseBricks.MAX_LEVEL + 1];
+
+    /**
+     * The most descriptor sets alive at once: the first, and one for each time the atlas can grow,
+     * as each grown-out set waits for the frames using it.
+     */
+    private static final int MAX_SETS =
+            1
+                    + Integer.SIZE
+                    - Integer.numberOfLeadingZeros(
+                            (VolumeMath.SLOTS_Z - 1) / VolumeMath.FIRST_LAYERS);
+
+    /**
+     * An atlas replaced when it grew, kept until its bricks are copied across and no frame uses it.
+     *
+     * @param image The atlas image.
+     * @param allocation Its allocation.
+     * @param view Its view.
+     * @param materials Its bricks' materials.
+     * @param set The set pointing at them.
+     * @param layers How many layers it has.
+     */
+    private record OldAtlas(
+            long image,
+            long allocation,
+            long view,
+            @NonNull SharedBuffer materials,
+            long set,
+            int layers) {}
+
+    /** The atlas {@link #grow} replaced, until {@link #recordGrowth} copies it across, or null. */
+    private OldAtlas grownFrom;
 }

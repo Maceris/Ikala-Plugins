@@ -2036,8 +2036,8 @@ public class VulkanInstance {
         previews.collect(state.frameIndex);
         // What only some scenes need, once a frame needed it
         pipelineManager.createWhenNeeded(state);
-        // More room for volume bricks, before this frame records anything with their set: changing
-        // it would spoil a command buffer that already used it
+        // More room for volume bricks, before this frame records anything with their set: it is
+        // replaced, and frames in flight keep the old one
         if (state.volumeBricks != null) {
             state.volumeBricks.grow(state);
         }
@@ -2257,6 +2257,10 @@ public class VulkanInstance {
             @NonNull PipelineVulkan toRun,
             boolean preview) {
         state.frameTimings.begin(commandBuffer, state.frameIndex, state);
+        // Bricks copied into a grown atlas before anything this frame uses them
+        if (state.volumeBricks != null) {
+            state.volumeBricks.recordGrowth(state, commandBuffer);
+        }
 
         // Before anything that could sample the textures or draw the meshes
         state.textureUploads.record(state, commandBuffer, textureLoader);
