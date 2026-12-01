@@ -8,9 +8,7 @@ import lombok.NonNull;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Finds where open edges meet along a line without sharing corners: T-junctions, as two meshes
@@ -92,15 +90,10 @@ public final class TJunctions {
      * @param py Its y.
      * @param pz Its z.
      */
-    record Line(long dx, long dy, long dz, long px, long py, long pz) {
-        @Override
-        public int hashCode() {
-            return hash(dx, dy, dz, px, py, pz);
-        }
-    }
+    record Line(long dx, long dy, long dz, long px, long py, long pz) {}
 
     /**
-     * A line's hash, the same for a {@link Line} and a {@link Probe} on it.
+     * A line's hash, for the table of lines.
      *
      * @param dx The direction's x, in steps.
      * @param dy Its y.
@@ -122,11 +115,10 @@ public final class TJunctions {
     }
 
     /**
-     * Where an edge lies, worked out into a reused object to look its line up with: equal to the
-     * {@link Line} it lies on, with the same hash, so the map of filed lines finds it. Simplifiers
-     * ask whether edges are covered for every collapse they consider, and a {@link Placed} and
-     * {@link Line} for each were a large share of what building level of detail allocated. One per
-     * thread, since cells are built on many at once.
+     * Where an edge lies, worked out into a reused object: simplifiers ask whether edges are
+     * covered for every collapse they consider, and a {@link Placed} and {@link Line} for each were
+     * a large share of what building level of detail allocated. One per thread, since cells are
+     * built on many at once.
      */
     private static final class Probe {
         /** The line's direction and nearest point, in steps, as in {@link Line}. */
@@ -156,22 +148,6 @@ public final class TJunctions {
         /** Whether it runs along the line's direction. */
         boolean forward;
 
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Line line
-                    && line.dx() == dx
-                    && line.dy() == dy
-                    && line.dz() == dz
-                    && line.px() == px
-                    && line.py() == py
-                    && line.pz() == pz;
-        }
-
-        @Override
-        public int hashCode() {
-            return hash(dx, dy, dz, px, py, pz);
-        }
-
         /**
          * The line as a key to keep.
          *
@@ -179,6 +155,26 @@ public final class TJunctions {
          */
         Line line() {
             return new Line(dx, dy, dz, px, py, pz);
+        }
+
+        /**
+         * Copy an edge already placed into this.
+         *
+         * @param placed Where it lies.
+         * @return This.
+         */
+        Probe set(@NonNull Placed placed) {
+            final Line line = placed.line();
+            dx = line.dx();
+            dy = line.dy();
+            dz = line.dz();
+            px = line.px();
+            py = line.py();
+            pz = line.pz();
+            from = placed.from();
+            to = placed.to();
+            forward = placed.forward();
+            return this;
         }
     }
 
@@ -192,18 +188,6 @@ public final class TJunctions {
     private static final ThreadLocal<Probe> PLACE_PROBES = ThreadLocal.withInitial(Probe::new);
 
     /**
-     * An edge on a line.
-     *
-     * @param from Where it starts along the line.
-     * @param to Where it ends, past the start.
-     * @param forward Whether it runs along the line's direction.
-     * @param tag Who it belongs to.
-     * @param first The vertex at its start.
-     * @param last The vertex at its end.
-     */
-    private record Segment(double from, double to, boolean forward, int tag, int first, int last) {}
-
-    /**
      * Where an edge lies.
      *
      * @param line Its line.
@@ -213,27 +197,74 @@ public final class TJunctions {
      */
     record Placed(Line line, double from, double to, boolean forward) {}
 
-    /** The edges on one line, and once asked for, them sorted. */
-    private static final class Filed {
-        /** The segments, in the order filed. */
-        final List<Segment> segments = new ArrayList<>();
+    /** Segments and lines room is first made for. */
+    private static final int FIRST_ROOM = 16;
 
-        /** The segments sorted by start, or null until asked for since the last was filed. */
-        Sorted sorted;
-    }
+    /** Longs in a line's key: its direction and nearest point. */
+    private static final int KEY_LONGS = 6;
 
-    /** The edges filed by line. */
-    private final Map<Line, Filed> lines = new HashMap<>();
+    /** Below this many, a run of segments is sorted by insertion. */
+    private static final int INSERTION_SORT = 16;
 
-    /**
-     * A line's segments sorted by where they start, with the longest one's length, for finding
-     * overlaps without walking every segment on a long line. Made when first asked for.
-     *
-     * @param from Each segment's start, in order.
-     * @param segments The segments in the same order.
-     * @param longest The longest segment's length.
+    /*
+     * The segments, each an index into parallel arrays, rather than an object each: a level's index
+     * holds every edge of the level and lives while its groups build, so young collections copied
+     * its many small objects again and again. In the order filed.
      */
-    private record Sorted(double @NonNull [] from, @NonNull Segment[] segments, double longest) {}
+
+    /** How many segments are filed. */
+    private int segments;
+
+    /** Where each segment starts along its line. */
+    private double[] from = new double[FIRST_ROOM];
+
+    /** Where each ends, past the start. */
+    private double[] to = new double[FIRST_ROOM];
+
+    /** Whether each runs along its line's direction. */
+    private boolean[] forward = new boolean[FIRST_ROOM];
+
+    /** Who each belongs to. */
+    private int[] tag = new int[FIRST_ROOM];
+
+    /** The vertex at each one's low end, or -1. */
+    private int[] first = new int[FIRST_ROOM];
+
+    /** The vertex at each one's high end, or -1. */
+    private int[] last = new int[FIRST_ROOM];
+
+    /** Which line each lies on. */
+    private int[] lineOf = new int[FIRST_ROOM];
+
+    /** How many lines there are. */
+    private int lines;
+
+    /** Each line's key, {@link #KEY_LONGS} longs each, as in {@link Line}. */
+    private long[] keys = new long[FIRST_ROOM * KEY_LONGS];
+
+    /** Open addressing table of lines by hash, each a line plus one, 0 where empty. */
+    private int[] table = new int[FIRST_ROOM * 2];
+
+    /*
+     * Made when first asked about since the last segment was filed: each line's segments, in the
+     * order filed and sorted by start, for finding overlaps without walking every segment on a long
+     * line.
+     */
+
+    /** Whether the arrays below are made for every segment filed. */
+    private boolean ready;
+
+    /** Where each line's segments start in {@link #filed} and {@link #byStart}, and one past. */
+    private int[] lineStart;
+
+    /** The segments grouped by line, in the order filed. */
+    private int[] filed;
+
+    /** The segments grouped by line, each line's sorted by start. */
+    private int[] byStart;
+
+    /** Each line's longest segment's length. */
+    private double[] longest;
 
     /**
      * Where an edge between two points lies.
@@ -244,7 +275,7 @@ public final class TJunctions {
      */
     static Placed place(double @NonNull [] a, double @NonNull [] b) {
         final Probe probe = PLACE_PROBES.get();
-        if (!place(a[0], a[1], a[2], b[0], b[1], b[2], probe)) {
+        if (!place(a, b, probe)) {
             return null;
         }
         return new Placed(probe.line(), probe.from, probe.to, probe.forward);
@@ -258,7 +289,7 @@ public final class TJunctions {
      */
     static Placed place(float @NonNull [] edge) {
         final Probe probe = PLACE_PROBES.get();
-        if (!place(edge[0], edge[1], edge[2], edge[3], edge[4], edge[5], probe)) {
+        if (!place(edge, probe)) {
             return null;
         }
         return new Placed(probe.line(), probe.from, probe.to, probe.forward);
@@ -274,6 +305,17 @@ public final class TJunctions {
      */
     private static boolean place(double @NonNull [] a, double @NonNull [] b, @NonNull Probe out) {
         return place(a[0], a[1], a[2], b[0], b[1], b[2], out);
+    }
+
+    /**
+     * Where an edge lies, from its ends as floats, into a probe.
+     *
+     * @param edge The edge, start x, y, z then end x, y, z.
+     * @param out Receives the line and where the edge lies on it.
+     * @return False if it has no length, and nothing was written.
+     */
+    private static boolean place(float @NonNull [] edge, @NonNull Probe out) {
+        return place(edge[0], edge[1], edge[2], edge[3], edge[4], edge[5], out);
     }
 
     /**
@@ -332,7 +374,10 @@ public final class TJunctions {
      * @param last The vertex at b, or -1.
      */
     public void add(double @NonNull [] a, double @NonNull [] b, int tag, int first, int last) {
-        add(place(a, b), tag, first, last);
+        final Probe probe = PROBES.get();
+        if (place(a, b, probe)) {
+            add(probe, tag, first, last);
+        }
     }
 
     /**
@@ -344,7 +389,10 @@ public final class TJunctions {
      * @param last The vertex at its end, or -1.
      */
     void add(float @NonNull [] edge, int tag, int first, int last) {
-        add(place(edge), tag, first, last);
+        final Probe probe = PROBES.get();
+        if (place(edge, probe)) {
+            add(probe, tag, first, last);
+        }
     }
 
     /**
@@ -356,16 +404,197 @@ public final class TJunctions {
      * @param last The vertex at its end.
      */
     void add(Placed placed, int tag, int first, int last) {
-        if (placed == null) {
+        if (placed != null) {
+            add(PROBES.get().set(placed), tag, first, last);
+        }
+    }
+
+    /**
+     * File an open edge placed into a probe.
+     *
+     * @param placed Where it lies.
+     * @param tag Who it belongs to.
+     * @param first The vertex at its start, or -1.
+     * @param last The vertex at its end.
+     */
+    private void add(@NonNull Probe placed, int tag, int first, int last) {
+        if (segments == from.length) {
+            final int room = segments * 2;
+            from = Arrays.copyOf(from, room);
+            to = Arrays.copyOf(to, room);
+            forward = Arrays.copyOf(forward, room);
+            this.tag = Arrays.copyOf(this.tag, room);
+            this.first = Arrays.copyOf(this.first, room);
+            this.last = Arrays.copyOf(this.last, room);
+            lineOf = Arrays.copyOf(lineOf, room);
+        }
+        final int s = segments++;
+        from[s] = placed.from;
+        to[s] = placed.to;
+        forward[s] = placed.forward;
+        this.tag[s] = tag;
+        // The segment's first vertex is the one at its low end
+        this.first[s] = placed.forward ? first : last;
+        this.last[s] = placed.forward ? last : first;
+        lineOf[s] = lineFor(placed);
+        ready = false;
+    }
+
+    /**
+     * The line an edge lies on, filed if it is new.
+     *
+     * @param placed Where the edge lies.
+     * @return The line.
+     */
+    private int lineFor(@NonNull Probe placed) {
+        final int found = find(placed);
+        if (found >= 0) {
+            return found;
+        }
+        if (lines == keys.length / KEY_LONGS) {
+            keys = Arrays.copyOf(keys, keys.length * 2);
+        }
+        final int line = lines++;
+        final int at = line * KEY_LONGS;
+        keys[at] = placed.dx;
+        keys[at + 1] = placed.dy;
+        keys[at + 2] = placed.dz;
+        keys[at + 3] = placed.px;
+        keys[at + 4] = placed.py;
+        keys[at + 5] = placed.pz;
+        if (lines * 2 > table.length) {
+            table = new int[table.length * 2];
+            for (int l = 0; l < lines; ++l) {
+                enter(l);
+            }
+        } else {
+            enter(line);
+        }
+        return line;
+    }
+
+    /**
+     * Put a line in the table.
+     *
+     * @param line The line, its key already kept.
+     */
+    private void enter(int line) {
+        final int at = line * KEY_LONGS;
+        final int mask = table.length - 1;
+        int slot =
+                hash(keys[at], keys[at + 1], keys[at + 2], keys[at + 3], keys[at + 4], keys[at + 5])
+                        & mask;
+        while (table[slot] != 0) {
+            slot = (slot + 1) & mask;
+        }
+        table[slot] = line + 1;
+    }
+
+    /**
+     * The line an edge lies on.
+     *
+     * @param placed Where the edge lies.
+     * @return The line, or -1 if none is filed.
+     */
+    private int find(@NonNull Probe placed) {
+        final int mask = table.length - 1;
+        int slot = hash(placed.dx, placed.dy, placed.dz, placed.px, placed.py, placed.pz) & mask;
+        while (true) {
+            final int line = table[slot] - 1;
+            if (line < 0) {
+                return -1;
+            }
+            final int at = line * KEY_LONGS;
+            if (keys[at] == placed.dx
+                    && keys[at + 1] == placed.dy
+                    && keys[at + 2] == placed.dz
+                    && keys[at + 3] == placed.px
+                    && keys[at + 4] == placed.py
+                    && keys[at + 5] == placed.pz) {
+                return line;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    /**
+     * Group the segments by line and sort each line's by start, if a segment was filed since this
+     * was last done. Asking anything does this, so an index filed on one thread and read from many
+     * must be made ready first.
+     *
+     * @return This.
+     */
+    TJunctions ready() {
+        if (ready) {
+            return this;
+        }
+        final int[] start = new int[lines + 1];
+        for (int s = 0; s < segments; ++s) {
+            ++start[lineOf[s] + 1];
+        }
+        for (int l = 0; l < lines; ++l) {
+            start[l + 1] += start[l];
+        }
+        final int[] next = Arrays.copyOf(start, lines);
+        final int[] grouped = new int[segments];
+        for (int s = 0; s < segments; ++s) {
+            grouped[next[lineOf[s]]++] = s;
+        }
+        final int[] sorted = grouped.clone();
+        final int[] spare = new int[segments];
+        final double[] longestOn = new double[lines];
+        for (int l = 0; l < lines; ++l) {
+            sortByStart(sorted, spare, start[l], start[l + 1]);
+            double most = 0;
+            for (int k = start[l]; k < start[l + 1]; ++k) {
+                final int s = sorted[k];
+                most = Math.max(most, to[s] - from[s]);
+            }
+            longestOn[l] = most;
+        }
+        lineStart = start;
+        filed = grouped;
+        byStart = sorted;
+        longest = longestOn;
+        ready = true;
+        return this;
+    }
+
+    /**
+     * Sort a run of segments by where they start, keeping the order of those starting at the same
+     * place.
+     *
+     * @param order The segments.
+     * @param spare Room as long as the order.
+     * @param low The run's first.
+     * @param high One past its last.
+     */
+    private void sortByStart(int @NonNull [] order, int @NonNull [] spare, int low, int high) {
+        if (high - low < INSERTION_SORT) {
+            for (int i = low + 1; i < high; ++i) {
+                final int s = order[i];
+                int j = i - 1;
+                while (j >= low && Double.compare(from[order[j]], from[s]) > 0) {
+                    order[j + 1] = order[j];
+                    --j;
+                }
+                order[j + 1] = s;
+            }
             return;
         }
-        // The segment's first vertex is the one at its low end
-        final int low = placed.forward() ? first : last;
-        final int high = placed.forward() ? last : first;
-        final Filed filed = lines.computeIfAbsent(placed.line(), k -> new Filed());
-        filed.sorted = null;
-        filed.segments.add(
-                new Segment(placed.from(), placed.to(), placed.forward(), tag, low, high));
+        final int middle = (low + high) >>> 1;
+        sortByStart(order, spare, low, middle);
+        sortByStart(order, spare, middle, high);
+        System.arraycopy(order, low, spare, low, high - low);
+        int i = low;
+        int j = middle;
+        for (int k = low; k < high; ++k) {
+            if (j >= high || (i < middle && Double.compare(from[spare[i]], from[spare[j]]) <= 0)) {
+                order[k] = spare[i++];
+            } else {
+                order[k] = spare[j++];
+            }
+        }
     }
 
     /**
@@ -377,7 +606,8 @@ public final class TJunctions {
      * @return True if it is covered.
      */
     public boolean covered(double @NonNull [] a, double @NonNull [] b) {
-        return covered(place(a, b));
+        final Probe probe = PROBES.get();
+        return !place(a, b, probe) || covered(probe);
     }
 
     /**
@@ -388,37 +618,33 @@ public final class TJunctions {
      * @return True if it is covered.
      */
     boolean covered(float @NonNull [] edge) {
-        return covered(place(edge));
+        final Probe probe = PROBES.get();
+        return !place(edge, probe) || covered(probe);
     }
 
     /**
      * Whether open edges running the other way cover a placed edge from end to end.
      *
-     * @param placed Where it lies, or null if it has no length.
+     * @param placed Where it lies.
      * @return True if it is covered.
      */
-    private boolean covered(Placed placed) {
-        if (placed == null) {
-            return true;
-        }
-        final List<Segment> on = segmentsOn(placed.line());
-        if (on == null) {
+    private boolean covered(@NonNull Probe placed) {
+        ready();
+        final int line = find(placed);
+        if (line < 0) {
             return false;
         }
-        final List<Segment> others = new ArrayList<>();
-        for (Segment segment : on) {
-            if (segment.forward() != placed.forward()) {
-                others.add(segment);
+        double reached = placed.from;
+        for (int k = lineStart[line]; k < lineStart[line + 1]; ++k) {
+            final int s = byStart[k];
+            if (forward[s] == placed.forward) {
+                continue;
             }
-        }
-        others.sort((p, q) -> Double.compare(p.from(), q.from()));
-        double reached = placed.from();
-        for (Segment segment : others) {
-            if (segment.from() > reached + ALONG_SLACK) {
+            if (from[s] > reached + ALONG_SLACK) {
                 break;
             }
-            reached = Math.max(reached, segment.to());
-            if (reached >= placed.to() - ALONG_SLACK) {
+            reached = Math.max(reached, to[s]);
+            if (reached >= placed.to - ALONG_SLACK) {
                 return true;
             }
         }
@@ -438,20 +664,22 @@ public final class TJunctions {
         if (!place(a, b, placed)) {
             return false;
         }
-        final Sorted on = sortedOn(placed);
-        if (on == null) {
+        ready();
+        final int line = find(placed);
+        if (line < 0) {
             return false;
         }
         final double end = placed.to;
         double reached = placed.from;
-        for (Segment segment : on.segments()) {
-            if (segment.tag() == tag || segment.to() <= reached + ALONG_SLACK) {
+        for (int k = lineStart[line]; k < lineStart[line + 1]; ++k) {
+            final int s = byStart[k];
+            if (this.tag[s] == tag || to[s] <= reached + ALONG_SLACK) {
                 continue;
             }
-            if (segment.from() > reached + ALONG_SLACK) {
+            if (from[s] > reached + ALONG_SLACK) {
                 break;
             }
-            reached = segment.to();
+            reached = to[s];
             if (reached >= end - ALONG_SLACK) {
                 return true;
             }
@@ -469,85 +697,57 @@ public final class TJunctions {
      * @return True if another's edge overlaps it.
      */
     public boolean overlapsOther(double @NonNull [] a, double @NonNull [] b, int tag) {
-        return overlapsOther(place(a, b), tag);
+        final Probe probe = PROBES.get();
+        return place(a, b, probe) && overlapsOther(probe, tag);
     }
 
     /**
      * Whether an edge already placed shares a stretch of its line with an edge with another tag.
-     * Only segments starting from the longest one's length before it can reach it, so the search
-     * starts there in the line's sorted segments.
      *
      * @param placed Where it lies, from {@link #place}, or null if it has no length.
      * @param tag The tag to look past.
      * @return True if another's edge overlaps it.
      */
     boolean overlapsOther(Placed placed, int tag) {
-        if (placed == null) {
+        return placed != null && overlapsOther(PROBES.get().set(placed), tag);
+    }
+
+    /**
+     * Whether an edge placed into a probe shares a stretch of its line with an edge with another
+     * tag. Only segments starting from the longest one's length before it can reach it, so the
+     * search starts there in the line's sorted segments.
+     *
+     * @param placed Where it lies.
+     * @param tag The tag to look past.
+     * @return True if another's edge overlaps it.
+     */
+    private boolean overlapsOther(@NonNull Probe placed, int tag) {
+        ready();
+        final int line = find(placed);
+        if (line < 0) {
             return false;
         }
-        final Sorted on = sortedOn(placed.line());
-        if (on == null) {
-            return false;
-        }
-        final double end = placed.to() - ALONG_SLACK;
-        final double start = placed.from() + ALONG_SLACK;
+        final double end = placed.to - ALONG_SLACK;
+        final double start = placed.from + ALONG_SLACK;
         // The first segment that could reach past the start
-        int low = 0;
-        int high = on.from().length;
-        final double earliest = start - on.longest();
+        int low = lineStart[line];
+        int high = lineStart[line + 1];
+        final double earliest = start - longest[line];
         while (low < high) {
             final int middle = (low + high) >>> 1;
-            if (on.from()[middle] < earliest) {
+            if (from[byStart[middle]] < earliest) {
                 low = middle + 1;
             } else {
                 high = middle;
             }
         }
-        for (int i = low; i < on.from().length && on.from()[i] < end; ++i) {
-            final Segment segment = on.segments()[i];
-            if (segment.tag() != tag && segment.to() > start) {
+        for (int k = low; k < lineStart[line + 1] && from[byStart[k]] < end; ++k) {
+            final int s = byStart[k];
+            if (this.tag[s] != tag && to[s] > start) {
                 return true;
             }
         }
         return false;
-    }
-
-    /**
-     * A line's segments sorted by start, made the first time they are asked for.
-     *
-     * @param line The line, a {@link Line} or a {@link Probe} on one.
-     * @return The segments, or null if the line has none.
-     */
-    private Sorted sortedOn(@NonNull Object line) {
-        final Filed filed = lines.get(line);
-        if (filed == null) {
-            return null;
-        }
-        if (filed.sorted != null) {
-            return filed.sorted;
-        }
-        final Segment[] segments = filed.segments.toArray(new Segment[0]);
-        Arrays.sort(segments, (p, q) -> Double.compare(p.from(), q.from()));
-        final double[] from = new double[segments.length];
-        double longest = 0;
-        for (int i = 0; i < segments.length; ++i) {
-            from[i] = segments[i].from();
-            longest = Math.max(longest, segments[i].to() - segments[i].from());
-        }
-        final Sorted made = new Sorted(from, segments, longest);
-        filed.sorted = made;
-        return made;
-    }
-
-    /**
-     * The segments filed on a line.
-     *
-     * @param line The line.
-     * @return Them in the order filed, or null if there are none.
-     */
-    private List<Segment> segmentsOn(@NonNull Line line) {
-        final Filed filed = lines.get(line);
-        return filed == null ? null : filed.segments;
     }
 
     /**
@@ -559,29 +759,31 @@ public final class TJunctions {
      * @return The vertices, each once.
      */
     public int[] inside(double @NonNull [] a, double @NonNull [] b) {
-        final Placed placed = place(a, b);
-        if (placed == null) {
+        final Probe placed = PROBES.get();
+        if (!place(a, b, placed)) {
             return new int[0];
         }
-        final List<Segment> on = segmentsOn(placed.line());
-        if (on == null) {
+        ready();
+        final int line = find(placed);
+        if (line < 0) {
             return new int[0];
         }
         // Each vertex once, at where it was last found, in two small arrays rather than a map of
         // boxed vertices: this runs for every open edge of a weld
-        final int[] vertices = new int[2 * on.size()];
+        final int[] vertices = new int[2 * (lineStart[line + 1] - lineStart[line])];
         final double[] along = new double[vertices.length];
         int count = 0;
-        for (Segment segment : on) {
-            if (segment.first() >= 0
-                    && segment.from() > placed.from() + ALONG_SLACK
-                    && segment.from() < placed.to() - ALONG_SLACK) {
-                count = note(vertices, along, count, segment.first(), segment.from());
+        for (int k = lineStart[line]; k < lineStart[line + 1]; ++k) {
+            final int s = filed[k];
+            if (first[s] >= 0
+                    && from[s] > placed.from + ALONG_SLACK
+                    && from[s] < placed.to - ALONG_SLACK) {
+                count = note(vertices, along, count, first[s], from[s]);
             }
-            if (segment.last() >= 0
-                    && segment.to() > placed.from() + ALONG_SLACK
-                    && segment.to() < placed.to() - ALONG_SLACK) {
-                count = note(vertices, along, count, segment.last(), segment.to());
+            if (last[s] >= 0
+                    && to[s] > placed.from + ALONG_SLACK
+                    && to[s] < placed.to - ALONG_SLACK) {
+                count = note(vertices, along, count, last[s], to[s]);
             }
         }
         // Insertion sort by where along, then by vertex for a fixed order where two meet; there
@@ -600,7 +802,7 @@ public final class TJunctions {
         }
         final int[] out = new int[count];
         for (int i = 0; i < count; ++i) {
-            out[i] = vertices[placed.forward() ? i : count - 1 - i];
+            out[i] = vertices[placed.forward ? i : count - 1 - i];
         }
         return out;
     }

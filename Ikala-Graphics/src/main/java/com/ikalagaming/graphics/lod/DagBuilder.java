@@ -1442,7 +1442,8 @@ public final class DagBuilder {
                 meetings.add(Grouping.Edge.of(a, b));
             }
         }
-        return new Meetings(meetings, index);
+        // Sorted here, as the groups read it from many threads at once
+        return new Meetings(meetings, index.ready());
     }
 
     /**
