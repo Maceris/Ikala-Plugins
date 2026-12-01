@@ -180,11 +180,16 @@ public final class ShownCharacter implements AutoCloseable {
     /** Whether this was closed. */
     private boolean closed;
 
-    /** Where its root stands. */
-    private final Vector3d position;
+    /**
+     * Where its root stands and which way it faces, replaced whole when it moves.
+     *
+     * @param position Where its root stands.
+     * @param facing Which way it faces.
+     */
+    private record Placement(Vector3dc position, Quaternionfc facing) {}
 
-    /** Which way it faces. */
-    private final Quaternionf facing;
+    /** Where it stands, read by the updater thread. */
+    private volatile Placement placement;
 
     /** Its effects, moved with it each pose, or null for none. */
     private volatile CharacterFx fx;
@@ -255,8 +260,7 @@ public final class ShownCharacter implements AutoCloseable {
         this.plugin = plugin;
         this.character = character;
         partRegions = regions;
-        this.position = new Vector3d(position);
-        this.facing = new Quaternionf(facing);
+        placement = new Placement(new Vector3d(position), new Quaternionf(facing));
         skeleton = character.skeleton();
         bones = new float[skeleton.size() * BONE_FLOATS];
         proportions = Proportions.neutral(skeleton);
@@ -743,19 +747,34 @@ public final class ShownCharacter implements AutoCloseable {
     /**
      * Where its root stands.
      *
-     * @return The position, which doesn't change.
+     * @return The position, which isn't changed in place: moving replaces it.
      */
     public Vector3dc position() {
-        return position;
+        return placement.position();
     }
 
     /**
      * Which way it faces; characters face +Z.
      *
-     * @return The turn, which doesn't change.
+     * @return The turn, which isn't changed in place: moving replaces it.
      */
     public Quaternionfc facing() {
-        return facing;
+        return placement.facing();
+    }
+
+    /**
+     * Move the character, as a game does each frame for the entity it draws. Its effects follow
+     * from the next pose.
+     *
+     * @param newPosition Where its root stands now.
+     * @param newFacing Which way it faces now; characters face +Z.
+     */
+    public void moveTo(@NonNull Vector3dc newPosition, @NonNull Quaternionfc newFacing) {
+        Placement moved = new Placement(new Vector3d(newPosition), new Quaternionf(newFacing));
+        placement = moved;
+        GraphicsManager.forPlugin(plugin)
+                .skins()
+                .transform(instance, moved.position(), moved.facing(), Float.NaN);
     }
 
     /**
@@ -910,7 +929,8 @@ public final class ShownCharacter implements AutoCloseable {
                         effects.setState(FxUse.MOVING, actions.speed() > MOVING_SPEED);
                         effects.setState(FxUse.ACTING, actions.action() != null);
                     }
-                    effects.update(solver, position, facing);
+                    final Placement at = placement;
+                    effects.update(solver, at.position(), at.facing());
                 }
             } catch (RuntimeException e) {
                 log.warn("The shown character {} stopped updating", character.name(), e);

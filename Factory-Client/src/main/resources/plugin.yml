@@ -8,6 +8,7 @@ dependencies:
   - Factory-Core
   - EntityComponentSystem
   - Ikala-Graphics
+  - Ikala-Characters
   - Random
 # Only single player needs the server, so the client also runs without it, as in the asset editor
 soft-dependencies:

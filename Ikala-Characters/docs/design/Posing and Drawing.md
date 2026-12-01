@@ -52,3 +52,6 @@ thickest thinner form's mesh, or its plain one, in both.
 Animators are built the same way for both (`CharacterAnimations`): a plan's clips are read once, off the calling
 thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
 clip files per character.
+
+A game moves its characters each frame (`ShownCharacter.moveTo`). The position and facing are replaced together,
+never changed in place, since the updater thread reads them to place effects.

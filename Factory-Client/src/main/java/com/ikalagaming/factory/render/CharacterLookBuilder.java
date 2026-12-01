@@ -1,0 +1,221 @@
+package com.ikalagaming.factory.render;
+
+import com.ikalagaming.characters.anim.ActionLookup;
+import com.ikalagaming.characters.anim.Animator;
+import com.ikalagaming.characters.anim.CharacterAnimations;
+import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.Design;
+import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.characters.registry.CharacterRegistry;
+import com.ikalagaming.characters.view.CharacterBuilds;
+import com.ikalagaming.characters.view.HeldItems;
+import com.ikalagaming.characters.view.ShownCharacter;
+import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.Frames;
+import com.ikalagaming.factory.sim.Movement;
+
+import lombok.NonNull;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Supplier;
+
+/**
+ * Builds characters' looks with Ikala-Characters, the way its editor builds them: only the worn
+ * parts, pushed out and dressed as the editor shows them, with an animator for the design's plan
+ * and styles. Files read are kept for later builds. Safe from any thread.
+ *
+ * @author Ches Burks
+ */
+public final class CharacterLookBuilder implements CharacterLooks.Builder {
+
+    /** The movement action that blends walking and running by speed. */
+    static final String MOVE = "move";
+
+    /** Below this speed, in meters per second, a character idles rather than moves. */
+    static final float MOVING_SPEED = 0.1f;
+
+    /** Milliseconds in a second. */
+    private static final double MILLIS_PER_SECOND = 1000;
+
+    /** The plugin whose graphics context owns the shown characters. */
+    private final String plugin;
+
+    /** The loaded definitions, read when each build starts. */
+    private final Supplier<CharacterRegistry> registry;
+
+    /** The rig's reference file. */
+    private final Path reference;
+
+    /** Where looks are built. */
+    private final Executor buildOn;
+
+    /** Files read before, shared by builds. */
+    private final Map<Path, ImportedCharacter> files = Collections.synchronizedMap(new HashMap<>());
+
+    /** Reads held items' meshes. */
+    private final HeldItems heldItems = new HeldItems();
+
+    /** Builds animators, sharing each plan's clips. */
+    private final CharacterAnimations animations = new CharacterAnimations();
+
+    /**
+     * Build looks on an executor.
+     *
+     * @param plugin The plugin whose graphics context owns the shown characters.
+     * @param registry The loaded definitions, read when each build starts.
+     * @param reference The rig's reference file.
+     * @param buildOn Where looks are built, a pool the plugin owns.
+     */
+    public CharacterLookBuilder(
+            @NonNull String plugin,
+            @NonNull Supplier<CharacterRegistry> registry,
+            @NonNull Path reference,
+            @NonNull Executor buildOn) {
+        this.plugin = plugin;
+        this.registry = registry;
+        this.reference = reference;
+        this.buildOn = buildOn;
+    }
+
+    /**
+     * The equipment an appearance names, each item in its first state.
+     *
+     * @param appearance The appearance.
+     * @return The equipment.
+     * @throws IllegalArgumentException If an item's id isn't valid.
+     */
+    static Equipment equipment(@NonNull Appearance appearance) {
+        Map<String, Equipment.Equipped> slots = new LinkedHashMap<>();
+        appearance.equipment().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(
+                        slot ->
+                                slots.put(
+                                        slot.getKey(),
+                                        new Equipment.Equipped(
+                                                Id.parse(slot.getValue()),
+                                                null,
+                                                null,
+                                                false,
+                                                null)));
+        return new Equipment(slots);
+    }
+
+    /**
+     * Which way a character faces for a yaw: forward at yaw 0 is -Z, and characters face +Z at
+     * rest, so they turn half a turn less the yaw.
+     *
+     * @param yaw The yaw, a 16-bit angle.
+     * @param into Where to write the turn.
+     * @return The turn, into.
+     */
+    static Quaternionf facing(int yaw, @NonNull Quaternionf into) {
+        return into.rotationY((float) (Math.PI - yaw * 2 * Math.PI / Angle.TURN));
+    }
+
+    /**
+     * How fast something moves along the ground.
+     *
+     * @param movement Its movement.
+     * @return The speed, in meters per second.
+     */
+    static float groundSpeed(@NonNull Movement movement) {
+        double perFrame = Math.hypot(movement.vx(), movement.vz()) / Fixed.ONE;
+        return (float) (perFrame * MILLIS_PER_SECOND / Frames.FRAME_MILLIS);
+    }
+
+    @Override
+    public CompletableFuture<Supplier<CharacterLooks.Look>> build(@NonNull Appearance appearance) {
+        final CharacterRegistry definitions = registry.get();
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    Design design = definitions.get(Design.class, Id.parse(appearance.design()));
+                    if (design == null) {
+                        throw new IllegalArgumentException("No design " + appearance.design());
+                    }
+                    CharacterBuilds.Built built =
+                            CharacterBuilds.build(
+                                    design,
+                                    equipment(appearance),
+                                    definitions,
+                                    reference,
+                                    files,
+                                    heldItems);
+                    // Read on this thread, which is already off the render thread
+                    Animator animator =
+                            animations
+                                    .animator(
+                                            definitions,
+                                            built.plan(),
+                                            design.variant(),
+                                            built.look().styles(),
+                                            reference,
+                                            built.character().skeleton(),
+                                            Runnable::run)
+                                    .join();
+                    return () -> {
+                        ShownCharacter shown =
+                                CharacterBuilds.show(
+                                        built, plugin, new Vector3d(), new Quaternionf());
+                        shown.setAnimator(animator);
+                        return new ShownLook(shown, animator);
+                    };
+                },
+                buildOn);
+    }
+
+    /** A built character in the world. */
+    private static final class ShownLook implements CharacterLooks.Look {
+        /** The character. */
+        private final ShownCharacter shown;
+
+        /** Its animator, or null if its plan has no actions. */
+        private final Animator animator;
+
+        /** Scratch for its position. */
+        private final Vector3d position = new Vector3d();
+
+        /** Scratch for its turn. */
+        private final Quaternionf turn = new Quaternionf();
+
+        /**
+         * Wrap a shown character.
+         *
+         * @param shown The character.
+         * @param animator Its animator, or null.
+         */
+        ShownLook(ShownCharacter shown, Animator animator) {
+            this.shown = shown;
+            this.animator = animator;
+        }
+
+        @Override
+        public void place(@NonNull Movement movement) {
+            position.set(
+                    (double) movement.x() / Fixed.ONE,
+                    (double) movement.y() / Fixed.ONE,
+                    (double) movement.z() / Fixed.ONE);
+            shown.moveTo(position, facing(movement.yaw(), turn));
+            if (animator != null) {
+                float speed = groundSpeed(movement);
+                animator.setMovement(speed > MOVING_SPEED ? MOVE : ActionLookup.IDLE, speed);
+            }
+        }
+
+        @Override
+        public void close() {
+            shown.close();
+        }
+    }
+}

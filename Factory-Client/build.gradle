@@ -59,6 +59,7 @@ dependencies {
 	compileOnly project(':Factory-Core')
 	compileOnly project(':Factory-Server')
 	compileOnly project(':Ikala-Graphics')
+	compileOnly project(':Ikala-Characters')
 	compileOnly project(':Random')
 	compileOnly project(':EntityComponentSystem')
 
@@ -72,6 +73,7 @@ dependencies {
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	testImplementation project(':Ikala-Graphics')
+	testImplementation project(':Ikala-Characters')
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Factory-Core')
 	testImplementation project(':Random')
