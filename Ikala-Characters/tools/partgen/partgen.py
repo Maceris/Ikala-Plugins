@@ -270,6 +270,13 @@ NEUTRAL_CHROMA = 7
 GARMENT_SURE = 60
 # Gaps up to this wide in the painted area are closed for the garment's back, in pixels (odd)
 BACK_CLOSE = 61
+# A garment's painted area may leave at most this share of itself, closed over gaps up to
+# PAINT_HOLES_CLOSE pixels wide (odd), unpainted: garments that came out whole left 5-11%, while
+# gray armor on the gray mannequin, which no color rule tells apart, left 53-66% and was built
+# from the skin in scattered, folded pieces. Measured at 1/PAINT_HOLES_SCALE size, for speed
+PAINT_HOLES_MOST = 0.25
+PAINT_HOLES_CLOSE = 61
+PAINT_HOLES_SCALE = 4
 
 
 def load_config():
@@ -1158,14 +1165,39 @@ def material_slot(name, tints):
     return slot
 
 
+def painted_holes(painted):
+    """How much of a painted area, closed over gaps up to PAINT_HOLES_CLOSE pixels wide, is left
+    unpainted, as a share."""
+    from PIL import Image, ImageFilter
+    import numpy as np
+    small = Image.fromarray(painted.astype(np.uint8) * 255)
+    small = small.resize((small.width // PAINT_HOLES_SCALE, small.height // PAINT_HOLES_SCALE))
+    width = PAINT_HOLES_CLOSE // PAINT_HOLES_SCALE | 1
+    closed = small.filter(ImageFilter.MaxFilter(width)).filter(ImageFilter.MinFilter(width))
+    inside = np.asarray(closed) > 127
+    return float((inside & ~(np.asarray(small) > 127)).sum() / max(inside.sum(), 1))
+
+
 def painted_area(config, brief, out):
     """Where the brief's picked image was painted, as a mask the guide's size: the pixels that
     differ from the mannequin's render, inside the layer's mask, with gaps closed, holes filled
-    (a garment shaded like the bare body leaves some) and crumbs dropped. Gives its path."""
+    (a garment shaded like the bare body leaves some) and crumbs dropped. A rule or brief fit
+    with "wholeMask" takes the layer's whole mask instead, for skin-tight garments shaded like
+    the bare body, like gray chainmail. Gives its path, or None for clothing whose painted area
+    is more than PAINT_HOLES_MOST holes, which can't be built from it."""
     from PIL import Image, ImageDraw, ImageFilter
     import numpy as np
     layer, rule = rule_of(brief)
     allowed = pathlib.Path(config["comfy"]) / "input" / guide_inputs(config, layer, rule)["mask"]
+    if rule.get("wholeMask"):
+        whole = np.asarray(Image.open(allowed).convert("L")) > 127
+        if rule.get("legGap"):
+            guide = json.loads((guides(config, layer) / "guide.json").read_text(encoding="utf8"))
+            whole &= ~leg_gap(guides(config, layer), guide)
+        path = out / "painted.png"
+        Image.fromarray(whole.astype(np.uint8) * 255).save(path)
+        Image.fromarray(whole.astype(np.uint8) * 255).save(out / "painted_back.png")
+        return path
     gray = np.asarray(Image.open(guides(config, layer) / "gray.png").convert("RGB"),
                       dtype=float)
     folder = out.parent
@@ -1220,12 +1252,25 @@ def painted_area(config, brief, out):
     # shirt's open collar, which a garment built from the skin then kept, ragged. The mannequin
     # is neutral gray, and even an off-white garment has some color, so neutral regions wider
     # than BARE_OPEN pixels come out again
-    neutral = Image.fromarray((chroma < NEUTRAL_CHROMA).astype(np.uint8) * 255)
+    # A gray, white or black garment is neutral too, so for one only what is also about as light
+    # as the render there counts: re-opening every neutral region cut a gray chainmail shirt's
+    # torso full of holes, and the shirt built from the skin came out in scattered pieces
+    neutral = chroma < NEUTRAL_CHROMA
+    if not colored:
+        neutral &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
+    neutral = Image.fromarray(neutral.astype(np.uint8) * 255)
     neutral = neutral.filter(ImageFilter.MinFilter(BARE_OPEN))
     neutral = neutral.filter(ImageFilter.MaxFilter(BARE_OPEN))
     painted &= ~(np.asarray(neutral) > 127)
     path = out / "painted.png"
     Image.fromarray(painted.astype(np.uint8) * 255).save(path)
+    holes = painted_holes(painted)
+    if brief["kind"] == "layer" and holes > PAINT_HOLES_MOST:
+        print("%s's painted area is %d%% holes, too many to build it from: its picture may be"
+              " shaded like the bare mannequin. Pick another image, or for a skin-tight garment"
+              " give the brief \"fit\": {\"wholeMask\": true}; see %s"
+              % (brief["id"], round(holes * 100), path))
+        return None
     # A garment's back is whole where its front is open, like a jacket's neckline: gaps are
     # closed further for what faces away from the camera
     back = Image.open(path).filter(ImageFilter.MaxFilter(BACK_CLOSE))
@@ -1293,6 +1338,8 @@ def fit_layer(config, batch, brief):
     out.mkdir(exist_ok=True)
     body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
     painted = painted_area(config, brief, out)
+    if painted is None:
+        return
     with open(folder / "fit.log", "w", encoding="utf8") as stream:
         result = subprocess.run(
             [config["blender"], *BLENDER_FLAGS, "--python",
@@ -1758,9 +1805,13 @@ def thickest_form(names):
 
 def command_fit(config, batch, args):
     if args.forms:
-        # Only the clothing forms' meshes, for layers fitted before forms
+        # Only the clothing form targets, for layers and armor fitted before they changed
         for brief in ready(batch.load(), args, lambda b: b["kind"] == "layer"
-                           and b["part"] is not None and not is_armor(b)):
+                           and b["part"] is not None):
+            if is_armor(brief):
+                worked = armor_forms(config, batch, brief)
+                print("forms", brief["part"] if worked else "failed for " + brief["id"])
+                continue
             out = batch.brief_folder(brief["id"]) / "fit"
             part_id = write_layer_part(config, batch, brief, out, layer_of(brief)[1],
                                        only_forms=True)
@@ -2026,6 +2077,34 @@ def fit_accessory(config, batch, brief):
 def armor_part_path(layer_id):
     """The folder name a layer's armor parts' IDs go under: part paths are lowercase."""
     return layer_id.split(".")[0].lower()
+
+
+def armor_forms(config, batch, brief):
+    """Give an armor brief's fitted pieces their clothing form targets again, in place, as fit_armor
+    does after fitting them (see add_form_targets), for pieces fitted before the targets changed.
+    Gives whether every piece worked."""
+    folder = batch.brief_folder(brief["id"])
+    part, rule = armor_of(brief)
+    out = folder / "fit"
+    content = pathlib.Path(config["content"])
+    layer_id = part["layer"]["id"]
+    one_sided = layer_id.endswith(BODY_SIDE) and not rule.get("bothSides")
+    sides = [layer_id] + ([other_side(layer_id)] if one_sided else [])
+    worked = True
+    for layer in sides:
+        name = brief["id"] if len(sides) == 1 else "%s_%s" % (brief["id"], layer[-1].lower())
+        side_brief = dict(brief, layer=layer)
+        side_brief.pop("layers", None)
+        for variant in (GUIDE_VARIANT, "female"):
+            suffix = "" if variant == GUIDE_VARIANT else "_" + variant
+            target = content / ("%s/%s%s.glb" % (ARMOR_FOLDER, name, suffix))
+            if not target.exists():
+                continue
+            renders = out / (name + suffix)
+            renders.mkdir(parents=True, exist_ok=True)
+            worked &= add_form_targets(config, folder, side_brief, renders, rule, variant,
+                                       target, log_name="form_" + name)
+    return worked
 
 
 def fit_armor(config, batch, brief):
@@ -2539,7 +2618,8 @@ def main():
     fit = stage("fit", "Fit kept meshes onto the biped.")
     fit.add_argument("--redo", action="store_true", help="Fit again briefs that have a part.")
     fit.add_argument("--forms", action="store_true",
-                     help="Only make the clothing forms' meshes of layers that have a part.")
+                     help="Only give layers and armor that have a part their clothing form"
+                          " targets again.")
     fit.add_argument("--standoff", action="store_true",
                      help="Only measure how far body parts that have a part stand out over each"
                           " slot.")

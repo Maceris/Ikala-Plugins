@@ -46,8 +46,42 @@ skull from the top of the head down to the brow, a little to spare each way roun
 and stretching it down to the chin made every helmet as tall as a great helm: a kettle helm came out 53 cm wide on a
 19 cm head. Measured from inside, brims, knobs, crests and the shell's thickness don't count, and a helmet reaches as
 far down as its own shape goes. The cavity's top is the median of rays cast up from a ring round the axis, not one up
-the axis itself, which went into a kettle helm's hollow knob and made the head fit inside the knob. A solid mesh with
-no cavity still falls back to the outside fit.
+the axis itself, which went into a kettle helm's hollow knob and made the head fit inside the knob. The cavity must
+hold the whole head wherever the helmet covers it, not only the skull above the brow: checked only that far, a kettle
+helm's dome ended over the ears, which poked through it. A solid mesh with no cavity still falls back to the outside
+fit.
+
+## Bake before pushing out of the skin
+
+A piece fitted without a skin shell, like a helmet, is baked from the generated mesh first and pushed out of the skin
+after. Pushed first, the moved vertices' bake rays started off the generated surface and picked up whatever lay
+there: a kettle helm's brim and a made-up emblem smeared along the bottom of its dome near the ears. The push only
+moves vertices, so the texture follows by the UVs.
+
+## Gray garments and the painted area
+
+Where a picture painted a garment is told by color against the gray render of the mannequin it was painted over, and a
+garment built from the skin is cut there. Gray metal on the gray mannequin, at about its lightness, can't be told
+apart that way: a chainmail shirt, a breastplate and leggings came out 53-66% holes and were built in scattered pieces
+that folded over each other and into the body. So:
+
+- Neutral regions are opened up again (for the bare neck in a shirt's collar) only where they are also about as light
+  as the render, for a garment that isn't colored; opening every neutral region cut a gray garment full of holes.
+- A painted area more than a quarter holes, once closed over its gaps, stops the fit with a message, rather than build
+  a garment from it. Garments that came out whole leave 5-11%.
+- A skin-tight garment shaded like the bare body can take its layer's whole mask instead (`"fit": {"wholeMask":
+  true}` on its brief).
+
+Painting over a mannequin of a loud color, like magenta, would make the painted area easy to find, but the picture is
+inpainted over that render: the bare body left inside the mask, and the reflections on metal and satin, would take
+the color into the garment's texture. It needs a test batch before it replaces the gray.
+
+## Unreached garment texels take their neighbors' colors
+
+A garment's sides and back are colored from the front picture projected through it, and texels whose projection
+falls too far outside the garment's outline take the colors of the nearest texels it does reach, on the garment in
+3D. One typical color for all of them made a flat, lighter patch with speckled edges on the back of a blazer's
+shoulder, which projects onto the neck in the picture.
 
 ## Tints match across bodies
 

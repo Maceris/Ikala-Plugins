@@ -13,8 +13,8 @@ came out tan behind). So the picked image colors the whole garment: what the fro
 exactly as it was generated, and the sides and back with the image's color at the same place,
 blurred over the garment alone so buttons and pockets don't print through to the back and the
 background and bare body don't bleed in. Wrinkles still come from the baked normals. Texels the
-image doesn't reach take the garment's typical color, as TRELLIS's is often dark there. The base
-color is then split into tint groups.
+image doesn't reach take the colors of the nearest texels it does, on the garment, as TRELLIS's
+are often dark there. The base color is then split into tint groups.
 
     blender -b --python bake_layer.py -- --weighted <weighted.blend> --figure <garment.glb>
         --image <picked.png> --painted <painted.png> --guide <guide.json> --out <folder>
@@ -35,6 +35,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
@@ -52,6 +53,10 @@ BAKE_REACH = 0.01
 # How far outside the painted area a texel may land and still take the image's color, in image
 # pixels: shaping and TRELLIS's small errors move the garment's outline a little
 REACH = 20
+# Texels the image doesn't reach take the mean of this many of the nearest that it does, nearest
+# on the garment in 3D, from every this many'th of those (enough, and much quicker)
+FILL_NEIGHBORS = 8
+FILL_STRIDE = 4
 # How far a baked normal may lean from the garment's own, in degrees. Folds in the cloth lean
 # less; more comes from pushed.glb's crumpled patches, where TRELLIS's sleeves lay inside the
 # arm, and from rays at UV island edges finding the next surface over: dark, jagged marks
@@ -166,10 +171,24 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
     # The body faces -Y, toward the front camera
     facing = np.clip((-normal[:, 1] - FRONT_START) / (FRONT_FULL - FRONT_START), 0, 1)
     facing[~inside] = 0
-    # Texels too far outside the outline for the image to reach take the garment's typical
-    # color rather than the bake's, which is TRELLIS's and often dark there, or missing
-    typical = np.median(picked[painted], axis=0) if painted.any() else pixels[covered, :3].mean(0)
-    rest = np.where(on_image[:, None], soft, typical)
+    # Texels too far outside the outline for the image to reach take the colors of the nearest
+    # texels it does reach rather than the bake's, which is TRELLIS's and often dark there, or
+    # missing. One typical color for them all left a flat, lighter patch with speckled edges
+    # where the back of a blazer's shoulder projected onto the neck in the image
+    rest = soft.copy()
+    on_mesh = np.linalg.norm(normal, axis=1) > 0.5
+    unreached = np.flatnonzero(on_mesh & ~on_image)
+    reached = np.flatnonzero(on_image & on_mesh)[::FILL_STRIDE]
+    if len(unreached) and len(reached):
+        tree = KDTree(len(reached))
+        for i, texel in enumerate(reached):
+            tree.insert(position[texel].tolist(), i)
+        tree.balance()
+        for texel in unreached:
+            near = tree.find_n(position[texel].tolist(), FILL_NEIGHBORS)
+            rest[texel] = soft[reached[[i for _, i, _ in near]]].mean(0)
+    elif len(unreached):
+        rest[unreached] = np.median(picked[painted], axis=0) if painted.any()             else pixels[covered, :3].mean(0)
     pixels[:, :3] = exact * facing[:, None] + rest * (1 - facing[:, None])
     base_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     return int((facing > 0).sum()), int(on_image.sum())

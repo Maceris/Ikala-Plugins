@@ -680,8 +680,8 @@ CAVITY_TOP_RING = 0.35
 
 def cavity_profile(high):
     """A helmet's inside: rays cast up from below, round its vertical axis, meet the top of its
-    cavity, and rays cast out from the axis in CAVITY_DIRECTIONS directions at each height meet its inner
-    wall. Gives the axis (x, y), the cavity top's height, and a function giving the wall's
+    cavity, and rays cast out from the axis in CAVITY_DIRECTIONS directions at each height meet
+    its inner wall. Gives the axis (x, y), the cavity top's height, and a function giving the wall's
     distance from the axis in each direction at a depth below that top (infinite where a ray
     leaves through an opening, like a visor or the neck), or None for a solid mesh."""
     points = vertices(high)
@@ -731,8 +731,10 @@ def skull_reach(head, z, center, directions):
 
 def place_enclose_cavity(high, mannequin, armature, rule):
     """Size and place a helmet by its inside, as a head goes into it: the smallest size at which
-    its cavity holds the skull, from the top of the head down to the "bottomAbove" bone, each way
-    round with "cavityClearance" to spare, its cavity's top "topClearance" over the head's. Brims,
+    its cavity holds the head at every height it covers, each way round with "cavityClearance" to
+    spare, its cavity's top "topClearance" over the head's. Heights below its opening don't count,
+    so it ends where its shape does; checking only down to the brow left a kettle helm's dome over
+    the ears, which poked through it. Brims,
     crests, knobs and the shell's thickness don't count, and a helmet reaches as far down as its
     own shape goes: a kettle helm to about the brow, a great helm to the neck. Gives a report, or
     None if the mesh has no cavity to fit (a solid mesh), for the fit by its outside instead."""
@@ -749,7 +751,7 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     brow = (armature.matrix_world @ bones[rule["bottomAbove"]].head_local).z
     above = skull[skull[:, 2] >= brow]
     center = (above[:, :2].min(0) + above[:, :2].max(0)) / 2
-    depths = np.arange(CAVITY_START, head_top - brow, CAVITY_STEP)
+    depths = np.arange(CAVITY_START, head_top - float(skull[:, 2].min()), CAVITY_STEP)
     reaches = [(d, skull_reach(head, head_top - d, center, directions)) for d in depths]
     reaches = [(d, r) for d, r in reaches if r is not None]
     clearance = rule.get("cavityClearance", 1.05)
@@ -777,8 +779,9 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     for d, reach in reaches[::4]:
         wall = walls((d + top_gap) / large) * large
         i = int(np.argmin(wall / (reach * clearance)))
-        binding.append([round(float(d), 3), round(float(np.degrees(np.arctan2(*directions[i][1::-1]))), 0),
-                        round(float(wall[i]), 3), round(float(reach[i] * clearance), 3)])
+        angle = float(np.degrees(np.arctan2(directions[i][1], directions[i][0])))
+        binding.append([round(float(d), 3), round(angle), round(float(wall[i]), 3),
+                        round(float(reach[i] * clearance), 3)])
     print("[fit] cavity depth, direction, wall, needed:", json.dumps(binding))
     high.scale = (scale, scale, scale)
     high.location = (float(center[0] - axis[0] * scale), float(center[1] - axis[1] * scale),
@@ -1647,12 +1650,15 @@ def main():
         covers = rule["fit"] == "enclose"
         low = low_poly(high, args.name, rule["triangles"],
                        None if covers else body_tree(mannequin))
-        if slots:
-            push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     # A skin shell lies under the piece, which stands off it by up to its reach: its rays start
     # outside all of it, so they meet its outside rather than its inside
     cage = rule["shell"].get("reach", 0.0) + SHELL_BAKE_MARGIN if rule.get("shell") else None
     base, covered = bake(high, low, args.name, rule["texture"], mannequin, cage)
+    if not rule.get("shell") and slots:
+        # Pushed out of the skin only after baking: pushed first, the moved vertices' bake rays
+        # started off the generated surface and smeared a kettle helm's brim and emblem along
+        # the bottom of its dome where it came near the ears. The texture follows the UVs
+        push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     if rule.get("shell"):
         fill_unbaked(base, covered)
     out = pathlib.Path(args.out)
