@@ -64,11 +64,11 @@
     "fills": ["hair"]
   },
   {
-    "id": "ikala:part/biped/gauntlets",
+    "id": "ikala:part/biped/hand_wraps",
     "plan": "ikala:biped",
     "kind": "layer",
-    "fills": ["gloves"],
-    "meshes": { "*": "gauntlets.glb#plain", "*@padded": "gauntlets.glb#padded" }
+    "fills": ["wraps"],
+    "meshes": { "*": "wraps.glb#plain", "*@padded": "wraps.glb#padded" }
   },
   {
     "id": "ikala:part/biped/claw_l",

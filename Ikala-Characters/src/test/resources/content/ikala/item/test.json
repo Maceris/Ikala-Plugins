@@ -1,4 +1,5 @@
-// Test item looks: a helmet worn as a layer, and swords held in a hand or on the back
+// Test item looks: a helmet worn as a layer, gloves in place of hands, and swords held in a
+// hand or on the back
 [
   {
     "id": "ikala:item/iron_helm",
@@ -6,6 +7,12 @@
     "category": "helmet.heavy",
     "looks": { "ikala:biped": { "part": "ikala:part/biped/helmet_iron", "hidesLayers": ["hair"] } },
     "dyeChannels": ["primary"]
+  },
+  {
+    "id": "ikala:item/gloves",
+    "slots": ["hands"],
+    "category": "gloves.light",
+    "looks": { "ikala:biped": { "part": "ikala:part/biped/glove_l" } }
   },
   {
     "id": "ikala:item/sword",

@@ -87,6 +87,87 @@ class TestLookStack {
         Assertions.assertEquals(1, shown(slots).held().size());
     }
 
+    /** The gloves item. */
+    private static final Id GLOVES = Id.parse("ikala:item/gloves");
+
+    /** The left glove, which fills a hand and covers the forearm. */
+    private static final Id GLOVE_L = Id.parse("ikala:part/biped/glove_l");
+
+    /** The right glove. */
+    private static final Id GLOVE_R = Id.parse("ikala:part/biped/glove_r");
+
+    /**
+     * A male design wearing some body parts, with nothing else set.
+     *
+     * @param parts The body parts by slot.
+     * @return The design.
+     */
+    private static Design bodyDesign(Map<String, Id> parts) {
+        return new Design(
+                Id.parse("ikala:design/hands"),
+                Id.parse("ikala:biped"),
+                "male",
+                null,
+                Map.of(),
+                parts,
+                Map.of(),
+                null,
+                Map.of(),
+                List.of());
+    }
+
+    /** Gloves wearing the gloves item, worn over a design. */
+    private static LookStack.Shown gloved(Design design) {
+        return LookStack.resolve(
+                design,
+                new Equipment(
+                        Map.of(
+                                "hands",
+                                new Equipment.Equipped(GLOVES, null, null, false, Map.of()))),
+                registry);
+    }
+
+    /**
+     * Gloves replace both human hands from one item, a pair, and taking them off brings the hands
+     * back, as the highest source filling a slot wins.
+     */
+    @Test
+    void testGlovesReplaceHands() {
+        Id handL = Id.parse("ikala:part/biped/hand_human_l");
+        Id handR = Id.parse("ikala:part/biped/hand_human_r");
+        Design human = bodyDesign(Map.of("hand.L", handL, "hand.R", handR));
+        LookStack.Shown bare = LookStack.resolve(human, new Equipment(Map.of()), registry);
+        Assertions.assertEquals(handL, bare.worn().get("hand.L"));
+        Assertions.assertEquals(handR, bare.worn().get("hand.R"));
+
+        LookStack.Shown shown = gloved(human);
+        Assertions.assertTrue(shown.worn().containsValue(GLOVE_L), shown.worn().toString());
+        Assertions.assertTrue(shown.worn().containsValue(GLOVE_R), shown.worn().toString());
+        Assertions.assertFalse(shown.worn().containsValue(handL));
+        Assertions.assertFalse(shown.worn().containsValue(handR));
+    }
+
+    /**
+     * A glove goes only over a body part it can replace: not over a claw, nor the knight's stump,
+     * which fill those hands; a hand with nothing in it takes it.
+     */
+    @Test
+    void testGlovesOnlyReplaceWhatTheyName() {
+        Id claw = Id.parse("ikala:part/biped/claw_l");
+        Id handR = Id.parse("ikala:part/biped/hand_human_r");
+        LookStack.Shown clawed = gloved(bodyDesign(Map.of("hand.L", claw, "hand.R", handR)));
+        Assertions.assertEquals(claw, clawed.worn().get("hand.L"));
+        Assertions.assertFalse(clawed.worn().containsValue(GLOVE_L));
+        Assertions.assertTrue(clawed.worn().containsValue(GLOVE_R), clawed.worn().toString());
+
+        // The knight's right arm is a stump filling the hand too; his left hand is empty
+        LookStack.Shown knightGloved = gloved(knight);
+        Assertions.assertTrue(knightGloved.worn().containsValue(GLOVE_L));
+        Assertions.assertFalse(knightGloved.worn().containsValue(GLOVE_R));
+        Assertions.assertEquals(
+                Id.parse("ikala:part/biped/forearm_stump"), knightGloved.worn().get("lowerArm.R"));
+    }
+
     /** Worn items replace the design's layer, and hidden ones show what is under them. */
     @Test
     void testWorn() {

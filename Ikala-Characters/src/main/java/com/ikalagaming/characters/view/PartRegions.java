@@ -141,7 +141,14 @@ public record PartRegions(
             }
             TriangleGrid grid = new TriangleGrid(parts.get(w));
             for (int p = 0; p < parts.size(); ++p) {
-                boolean under = base[p] || order != null && wearable[p] && order[w] > order[p];
+                if (p == w) {
+                    // A body part that is also worn, like a knee boot, doesn't cover itself
+                    continue;
+                }
+                // A body part that is also worn, like a knee boot, is under only what stacks
+                // above it, so pants it tucks in don't hide its shaft
+                boolean worn = order != null && wearable[p];
+                boolean under = worn ? order[w] > order[p] : base[p];
                 if (under && coverings.get(p) != null) {
                     cover(parts.get(p), coverings.get(p), w, grid);
                 }

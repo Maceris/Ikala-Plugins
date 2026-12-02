@@ -411,15 +411,10 @@ public final class CharacterBuilds {
         for (int p = 0; p < base.length; ++p) {
             Part part = registry.get(Part.class, assembled.partIds().get(p));
             base[p] = part.kind() == Part.PartKind.BODY;
-            // A layer on a chain, like a cape, swings away from the body, so it hides none
-            wearable[p] = part.kind() == Part.PartKind.LAYER && part.extension() == null;
-            order[p] = Integer.MIN_VALUE;
-            for (String fill : part.fills()) {
-                BodyPlan.Layer layer = plan.layer(fill);
-                if (layer != null) {
-                    order[p] = Math.max(order[p], layer.order());
-                }
-            }
+            // A layer on a chain, like a cape, swings away from the body, so it hides none; a body
+            // part covering slots, like a knee boot, is worn over the ones it covers
+            wearable[p] = part.covering() && part.extension() == null;
+            order[p] = part.coveringOrder(plan);
         }
         return PartRegions.of(character, base, wearable, order);
     }

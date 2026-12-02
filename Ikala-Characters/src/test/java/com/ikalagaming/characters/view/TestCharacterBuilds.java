@@ -165,6 +165,55 @@ class TestCharacterBuilds {
         Assertions.assertTrue(Float.isNaN(CharacterBuilds.restHeight(skeleton, "no such bone")));
     }
 
+    /**
+     * A gauntlet in a design's hand slot replaces the mannequin's hand, and its cuff, covering the
+     * forearm, hides the forearm's skin inside it.
+     */
+    @Test
+    void testGauntletReplacesTheHand() throws IOException {
+        CharacterRegistry registry = load();
+        Design mannequin = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
+        Id gauntlet = Id.parse("gen:part/hand/steel_gauntlet_l");
+        Assumptions.assumeTrue(registry.get(Part.class, gauntlet) != null, "No gauntlet part");
+        Map<String, Id> parts = new LinkedHashMap<>(mannequin.parts());
+        parts.put("hand.L", gauntlet);
+        Design gloved =
+                new Design(
+                        Id.parse("test:design/gloved"),
+                        mannequin.plan(),
+                        mannequin.variant(),
+                        null,
+                        Map.of(),
+                        parts,
+                        Map.of(),
+                        null,
+                        Map.of(),
+                        List.of(),
+                        null,
+                        Map.of());
+        CharacterBuilds.Built built =
+                CharacterBuilds.build(
+                        gloved,
+                        Equipment.NONE,
+                        registry,
+                        REFERENCE,
+                        new HashMap<>(),
+                        new HeldItems());
+        Assertions.assertFalse(meshesOf(built, gauntlet).isEmpty());
+        Assertions.assertTrue(meshesOf(built, Id.parse("test:part/mannequin/hand.l")).isEmpty());
+        // Some of the left forearm's triangles are in a region the cuff hides
+        long hidden = built.hiddenRegions();
+        boolean forearmHidden = false;
+        for (int p : meshesOf(built, Id.parse("test:part/mannequin/lowerarm.l"))) {
+            for (int region : built.regions().get(p)) {
+                if (region >= 0 && region < 64 && ((hidden >>> region) & 1) != 0) {
+                    forearmHidden = true;
+                }
+            }
+        }
+        Assertions.assertTrue(forearmHidden, "The cuff hides the forearm under it");
+    }
+
     /** Only the worn parts are built, all shown, with the covered body hidden. */
     @Test
     void testOnlyWornParts() throws IOException {

@@ -96,7 +96,7 @@ class TestCharacterLoader {
         CharacterRegistry registry = result.registry();
         Assertions.assertEquals(1, registry.all(Rig.class).size());
         Assertions.assertEquals(2, registry.all(Slider.class).size());
-        Assertions.assertEquals(17, registry.all(Part.class).size());
+        Assertions.assertEquals(22, registry.all(Part.class).size());
         BodyPlan biped = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
         Assertions.assertNotNull(biped);
         Assertions.assertEquals(2, biped.matchingSliders(registry.all(Slider.class)).size());
@@ -408,7 +408,9 @@ class TestCharacterLoader {
                 """);
         String problems = text(CharacterLoader.load(List.of(new ContentSource("ikala", root))));
         Assertions.assertTrue(problems.contains("no equipment slot 'feet'"), problems);
-        Assertions.assertTrue(problems.contains("isn't a layer part"), problems);
+        Assertions.assertTrue(
+                problems.contains("fills body slots none of its slots takes the place of"),
+                problems);
         Assertions.assertTrue(problems.contains("A mesh is its file"), problems);
         Assertions.assertTrue(problems.contains("holds items in 'head_top'"), problems);
         Assertions.assertTrue(problems.contains("socket type 'belt'"), problems);

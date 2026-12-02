@@ -361,14 +361,57 @@ def layer_of(brief):
     return outfit, dict(rule, **brief.get("fit", {}))
 
 
-def armor_of(brief):
-    """Where a layer brief's armor goes and its rule from armor.json, or None if its layer has
-    no armor rule (it is clothing, see layer_of). A rule fitting on a socket's surface starts from
-    sockets.json's rule for the socket's type. Its "slots", named without the side, are the left
-    side's: armor on one side is briefed on the left, and the right is its mirror."""
-    ids = layers_of(brief)
+def armor_rules():
+    """armor.json's rules by name."""
     rules = json.loads((TOOLS / "armor.json").read_text(encoding="utf8"))
     rules.pop("_comment", None)
+    return rules
+
+
+def replacing_armor_of(brief, rules):
+    """Where a body brief's armor goes, for a piece that replaces a body part (gloves, boots):
+    its rule names the slots it \"fills\" and \"covers\", without the side, the \"order\" it stacks
+    at among the layers over the covered slots, and the seams it leaves \"open\", hidden under it.
+    It is briefed on the left; the right is its mirror. Gives the part's place and its rule."""
+    name = brief["armor"]
+    if name not in rules or "fills" not in rules[name]:
+        raise SystemExit("%s names the armor rule %s, which armor.json has no body rule for"
+                         % (brief["id"], name))
+    rule = dict(rules[name])
+    rule.update(brief.get("fit", {}))
+    plan = load_json_with_comments(PLAN)
+    known = {s["id"] for s in plan["slots"]}
+    covers = [s if s in known else s + BODY_SIDE for s in rule["slots"]]
+    fills = [s if s in known else s + BODY_SIDE for s in rule["fills"]]
+    covered = [s if s in known else s + BODY_SIDE for s in rule.get("covers", [])]
+    # The place the parts are written under: the first slot they fill, with its side
+    layer = {"id": fills[0], "covers": covered, "order": rule.get("order", 0)}
+    part = {"id": "armor_" + brief["id"], "layer": layer, "group": "armor_" + name,
+            "covers": covers, "keepsOut": [s for s in known if s not in covers],
+            "isolated": rule["fit"] == "limb", "roll": rule.get("roll", 0),
+            "body": {"fills": fills, "covers": covered,
+                     "open": [s + BODY_SIDE for s in rule.get("open", [])]}}
+    return part, rule
+
+
+def side_of(name, side):
+    """A slot or seam name moved to the side a sided place is on, like hand.L to hand.R."""
+    return other_side(name) if side != BODY_SIDE and name.endswith(BODY_SIDE) else name
+
+
+def armor_of(brief):
+    """Where an armor brief's piece goes and its rule from armor.json, or None if it isn't armor:
+    a body brief naming an \"armor\" rule replaces a body part (see replacing_armor_of); a layer
+    brief is armor when its layer has a rule, else it is clothing (see layer_of). A rule fitting
+    on a socket's surface starts from sockets.json's rule for the socket's type. Its "slots",
+    named without the side, are the left side's: armor on one side is briefed on the left, and the
+    right is its mirror."""
+    rules = armor_rules()
+    if brief.get("armor"):
+        return replacing_armor_of(brief, rules)
+    if brief["kind"] != "layer":
+        return None
+    ids = layers_of(brief)
     if len(ids) != 1 or (ids[0] not in rules and other_side(ids[0]) not in rules):
         return None
     layer_id = ids[0]
@@ -491,6 +534,8 @@ def extension_of(brief):
 
 def rule_of(brief):
     """Where the brief's part goes, and its rule, by its kind."""
+    if brief.get("armor"):
+        return armor_of(brief)
     if brief["kind"] == "accessory":
         return socket_of(brief)
     if brief["kind"] == "layer":
@@ -963,7 +1008,7 @@ def isolated(brief):
 
 def is_armor(brief):
     """Whether a brief is armor worn as clothing (see armor_of)."""
-    return brief["kind"] == "layer" and armor_of(brief) is not None
+    return bool(brief.get("armor")) or brief["kind"] == "layer" and armor_of(brief) is not None
 
 
 def prompt_for(brief):
@@ -1448,7 +1493,12 @@ def plan_radii(variant):
 
 def layer_limits(brief):
     """The slots a layer brief's layers cover, and the most it may stand out over them, as a
-    share of each slot's radius: the least reach of its layers that give one, or None."""
+    share of each slot's radius: the least reach of its layers that give one, or None. For armor
+    replacing a body part, the slots it covers on its side, with no reach."""
+    if brief.get("armor"):
+        place, _ = armor_of(brief)
+        side = (brief.get("layer") or place["layer"]["id"])[-len(BODY_SIDE):]
+        return [side_of(s, side) for s in place["body"]["covers"]], None
     plan = load_json_with_comments(PLAN)
     found = [layer for layer in plan["layers"] if layer["id"] in layers_of(brief)]
     slots = []
@@ -1806,7 +1856,7 @@ def thickest_form(names):
 def command_fit(config, batch, args):
     if args.forms:
         # Only the clothing form targets, for layers and armor fitted before they changed
-        for brief in ready(batch.load(), args, lambda b: b["kind"] == "layer"
+        for brief in ready(batch.load(), args, lambda b: (b["kind"] == "layer" or is_armor(b))
                            and b["part"] is not None):
             if is_armor(brief):
                 worked = armor_forms(config, batch, brief)
@@ -1820,7 +1870,8 @@ def command_fit(config, batch, args):
     if args.standoff:
         # Only how far body parts stand out over their slots, for parts fitted before it was kept
         for brief in ready(batch.load(), args,
-                           lambda b: b["kind"] == "body" and b["part"] is not None):
+                           lambda b: b["kind"] == "body" and not is_armor(b)
+                           and b["part"] is not None):
             measure_standoffs(config, batch, brief)
         return
     briefs = ready(batch.load(), args, lambda b: (b["review"]["pick"] is not None
@@ -2202,6 +2253,18 @@ def fit_armor(config, batch, brief):
             "materialSlots": [slot],
             "tags": brief.get("tags", []),
         }
+        body = part.get("body")
+        if body:
+            # It replaces the body part in the slots it fills, and is clothing over those it
+            # covers, stacking at its order; its seams there are open, hidden under it
+            side = layer[-len(BODY_SIDE):]
+            definition["kind"] = "body"
+            definition["fills"] = [side_of(s, side) for s in body["fills"]]
+            if body["covers"]:
+                definition["covers"] = [side_of(s, side) for s in body["covers"]]
+                definition["order"] = part["layer"]["order"]
+            if body["open"]:
+                definition["seams"] = {side_of(s, side): "open" for s in body["open"]}
         hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
         if hides.get("layers"):
             definition["hidesLayers"] = hides["layers"]
@@ -2212,7 +2275,7 @@ def fit_armor(config, batch, brief):
         formed = renders.with_name(name) / "form" / "form.json"
         if formed.exists():
             report = json.loads(formed.read_text(encoding="utf8"))
-            if set(report.get("covers", [])) != set(layer_limits(side_brief)[0]):
+            if not body and set(report.get("covers", [])) != set(layer_limits(side_brief)[0]):
                 definition["covers"] = report.get("covers", [])
             if report.get("standoff"):
                 definition["standoff"] = report["standoff"]
@@ -2384,7 +2447,7 @@ def capture_script(config, batch, briefs):
                 names.append(name)
             # Then dressed: clothing over a body part shows in its form for the part, and an
             # accessory moves out onto a thick body part and clothing under it
-            if brief["kind"] == "body":
+            if brief["kind"] == "body" and not is_armor(brief):
                 # Under its batch's armor too, which moves out over it
                 dressed = dressed_layers(config, brief) + batch_armor(batch, brief)
             elif is_armor(brief):

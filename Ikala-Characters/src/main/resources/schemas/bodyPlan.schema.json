@@ -278,6 +278,13 @@
             "type": "string"
           },
           "description": "The sockets, or socket types, items in it can be held in, like \"grip.R\" or \"back.large\"."
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The body slots items in it can take the place of, like \"foot.L\" and \"foot.R\" for boots, or \"head\" for a closed helmet."
         }
       },
       "required": [

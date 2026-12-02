@@ -1097,7 +1097,7 @@ final class CharacterLook {
         List<Part> wornParts = wornParts(NO_PREVIEW, 0);
         String form = shownForm(slot, choices[slot], wornParts);
         Part part = part(slot, choices[slot]);
-        return form != null || part == null || part.kind() != Part.PartKind.LAYER || plan == null
+        return form != null || part == null || !part.covering() || plan == null
                 ? form
                 : WearRules.formFor(plan, part, wornParts);
     }
@@ -1159,7 +1159,7 @@ final class CharacterLook {
      */
     private String shownForm(int slot, int choice, List<Part> wornParts) {
         Part part = part(slot, choice);
-        if (part == null || part.kind() != Part.PartKind.LAYER || formMeshes == null) {
+        if (part == null || !part.covering() || formMeshes == null) {
             return null;
         }
         Map<String, List<Integer>> meshes = formMeshes.get(slot).get(choice);

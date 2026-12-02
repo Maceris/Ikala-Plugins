@@ -15,7 +15,7 @@
     { "id": "hand.R", "bones": ["hand.R"], "seams": ["wrist.R"], "mirrorOf": "hand.L" }
   ],
   "layers": [
-    { "id": "gloves", "covers": ["hand.L", "hand.R"], "order": 20 },
+    { "id": "wraps", "covers": ["hand.L", "hand.R"], "order": 20 },
     { "id": "hair", "covers": ["head"] },
     { "id": "helmet", "covers": ["head"], "order": 30 },
     { "id": "jacket", "covers": ["torso"], "order": 20, "standoff": 0.15, "reach": 0.6 },
@@ -35,7 +35,8 @@
   "equipment": [
     { "id": "mainHand", "sockets": ["grip.R", "back"] },
     { "id": "offHand", "sockets": ["grip.L", "back"] },
-    { "id": "head", "layer": "helmet" }
+    { "id": "head", "layer": "helmet" },
+    { "id": "hands", "slots": ["hand.L", "hand.R"] }
   ],
   "extensions": [ { "id": "cape", "root": "chest", "bones": ["cape.01", "cape.02"] } ],
   "sliders": ["ikala:slider/biped/*"],

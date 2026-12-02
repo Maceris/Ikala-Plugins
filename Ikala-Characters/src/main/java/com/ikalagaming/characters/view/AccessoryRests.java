@@ -45,6 +45,10 @@ public final class AccessoryRests {
             if (part.kind() == Part.PartKind.BODY && part.fills().contains(slot)) {
                 Float own = part.standoffOver(slot);
                 body = Math.max(body, own != null ? own : plan.formShare(part.form()));
+            } else if (part.kind() == Part.PartKind.BODY && part.covers().contains(slot)) {
+                // A knee boot's shaft is clothing over the lower leg
+                Float own = part.standoff().get(slot);
+                clothing = Math.max(clothing, own != null ? own : 0);
             } else if (part.kind() == Part.PartKind.LAYER) {
                 for (String fill : part.fills()) {
                     BodyPlan.Layer layer = plan.layer(fill);

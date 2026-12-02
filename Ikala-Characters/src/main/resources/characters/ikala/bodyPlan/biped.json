@@ -32,14 +32,13 @@
     {"id": "facialHair", "covers": ["head"], "order": 10, "standoff": 0.15},
     {"id": "shirt", "covers": ["torso", "upperArm.L", "upperArm.R", "lowerArm.L", "lowerArm.R"], "order": 10, "standoff": 0.12, "reach": 0.25},
     {"id": "pants", "covers": ["pelvis", "upperLeg.L", "upperLeg.R", "lowerLeg.L", "lowerLeg.R"], "order": 15, "standoff": 0.12, "reach": 0.25},
-    {"id": "gloves", "covers": ["hand.L", "hand.R"], "order": 20, "standoff": 0.1},
-    {"id": "boots", "covers": ["foot.L", "foot.R", "lowerLeg.L", "lowerLeg.R"], "order": 20, "standoff": 0.15},
     {"id": "jacket", "covers": ["torso", "upperArm.L", "upperArm.R", "lowerArm.L", "lowerArm.R"], "order": 20, "standoff": 0.35, "reach": 0.6},
     {"id": "belt", "covers": ["pelvis"], "order": 25, "standoff": 0.15, "reach": 0.25},
     {"id": "shoulderPads.L", "covers": ["upperArm.L"], "order": 30, "standoff": 0.5},
     {"id": "shoulderPads.R", "covers": ["upperArm.R"], "order": 30, "standoff": 0.5},
     {"id": "helmet", "covers": ["head"], "order": 30, "standoff": 0.25},
-    // Added later, so they come last and designs keep their layer positions
+    // New layers go last, so the design codec's layer positions hold. Gloves and boots aren't
+    // layers: they are body parts in the hand and foot slots (see the equipment below)
     {"id": "cape", "covers": ["torso"], "order": 40, "standoff": 0.1},
     {"id": "skirt", "covers": ["pelvis", "upperLeg.L", "upperLeg.R"], "order": 18, "standoff": 0.2, "reach": 0.4}
   ],
@@ -84,11 +83,12 @@
   "equipment": [
     {"id": "mainHand", "sockets": ["grip.R", "back", "hip_back"]},
     {"id": "offHand", "sockets": ["grip.L", "back", "hip_back"]},
-    {"id": "head", "layer": "helmet"},
+    // A closed helmet replaces the head; an open one is worn on the helmet layer
+    {"id": "head", "layer": "helmet", "slots": ["head"]},
     {"id": "chest", "layer": "jacket"},
     {"id": "legs", "layer": "pants"},
-    {"id": "hands", "layer": "gloves"},
-    {"id": "feet", "layer": "boots"},
+    {"id": "hands", "slots": ["hand.L", "hand.R"]},
+    {"id": "feet", "slots": ["foot.L", "foot.R"]},
     {"id": "back", "sockets": ["back"]}
   ],
   // Chains swing on springs where clips leave them out (see BodyPlan.Spring): a cape hangs loose

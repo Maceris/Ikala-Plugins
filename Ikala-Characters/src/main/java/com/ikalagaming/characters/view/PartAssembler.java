@@ -397,7 +397,7 @@ public final class PartAssembler {
                     merger,
                     channels,
                     referenceSkeleton);
-            if (allForms && part.kind() == Part.PartKind.LAYER) {
+            if (allForms && part.covering()) {
                 for (String form : formsOf(part, variant, plan)) {
                     addMesh(
                             part,
@@ -622,7 +622,7 @@ public final class PartAssembler {
                                     plan,
                                     Map.of(part.extension(), chainLengths));
                 }
-                if (part.kind() == Part.PartKind.LAYER && !amounts.isEmpty()) {
+                if (part.covering() && !amounts.isEmpty()) {
                     piece = PartForms.displace(piece, amounts);
                 }
                 int material = piece.material() < 0 ? -1 : piece.material() + materialStart;

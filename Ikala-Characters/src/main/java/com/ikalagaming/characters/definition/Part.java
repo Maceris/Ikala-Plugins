@@ -53,12 +53,17 @@ import java.util.Set;
  * @param standoffSides For body parts, how far it stands out on each side round a body slot (see
  *     {@link BodyPlan.Slot#sides()}), as a share of the slot's radius. Sides and slots left out
  *     take its standoff over the slot.
- * @param covers For layers, the body slots it really covers, or empty for all its layers cover.
+ * @param covers For layers, the body slots it really covers, or empty for all its layers cover; for
+ *     body parts, slots it covers beyond those it fills, like a knee boot over the lower leg.
  * @param bare For body parts, whether it is worn bare: clothing covering its slots can't go over
  *     it.
  * @param chainLength For parts on an extension chain, how much longer its bones are than the rig's:
  *     one scale for every bone, or one per bone from the root out; empty for the rig's lengths.
  * @param wing For a wing, its own poses in place of the plan's for its chain, or null.
+ * @param order For body parts that cover slots, where they stack among the layers over those slots,
+ *     as a layer's order does.
+ * @param replaces For body parts worn over the body design's, from an outfit or equipment, the body
+ *     parts it can take the place of; null for any.
  * @author Ches Burks
  */
 @Doc(
@@ -164,7 +169,9 @@ public record Part(
                 Map<String, Map<String, Float>> standoffSides,
         @Doc(
                         "For layers: the body slots it really covers, like a t-shirt leaving the"
-                                + " arms bare. Left out, all its layers cover.")
+                                + " arms bare; left out, all its layers cover. For body parts:"
+                                + " slots it covers beyond those it fills, like a knee boot filling"
+                                + " the foot and covering the lower leg.")
                 @Optional
                 List<String> covers,
         @Doc(
@@ -184,7 +191,20 @@ public record Part(
                                 + " poses and root offset, in place of the plan's for its chain,"
                                 + " for a wing that folds or sits differently.")
                 @Optional
-                BodyPlan.WingPoses wing)
+                BodyPlan.WingPoses wing,
+        @Doc(
+                        "For body parts that cover slots: where they stack among the layers over"
+                                + " those slots, as a layer's order does. A knee boot above the"
+                                + " pants' order tucks them in; below it, they hang over it.")
+                @Default("0")
+                int order,
+        @Doc(
+                        "For body parts worn over the body design's, from an outfit or equipment:"
+                                + " the body parts it can take the place of. A glove made for human"
+                                + " hands doesn't go over claws. Left out, it takes the place of"
+                                + " any.")
+                @Optional
+                Replaces replaces)
         implements Definition {
 
     /** The field for the plan. */
@@ -262,6 +282,12 @@ public record Part(
     /** The field for being worn bare. */
     public static final String FIELD_BARE = "bare";
 
+    /** The field for the stacking order of a body part that covers slots. */
+    public static final String FIELD_ORDER = "order";
+
+    /** The field for what a body part replaces. */
+    public static final String FIELD_REPLACES = "replaces";
+
     /** The field for the chain length. */
     public static final String FIELD_CHAIN_LENGTH = "chainLength";
 
@@ -276,6 +302,19 @@ public record Part(
 
     /** The mesh key used for any variant without its own mesh. */
     public static final String ANY_VARIANT = "*";
+
+    /**
+     * The body parts a body part worn over the body design's can take the place of.
+     *
+     * @param tags Tags, any of which the part beneath has.
+     */
+    @Doc("The body parts it can take the place of.")
+    public record Replaces(
+            @Doc("Tags, any of which the body part beneath has, like \"human\".") @Optional
+                    List<String> tags) {
+        /** The field for the tags. */
+        public static final String FIELD_TAGS = "tags";
+    }
 
     /** What sort of part this is. */
     public enum PartKind {
@@ -554,13 +593,62 @@ public record Part(
     }
 
     /**
-     * The body slots this layer covers.
+     * Whether this part covers body slots as clothing does: a layer, or a body part that covers
+     * slots beyond those it fills, which counts as a layer on those slots.
+     *
+     * @return True if so.
+     */
+    public boolean covering() {
+        return kind == PartKind.LAYER || kind == PartKind.BODY && !covers.isEmpty();
+    }
+
+    /**
+     * Whether this body part can take the place of another, as an outfit or equipment wears it over
+     * the body design's.
+     *
+     * @param beneath The body part beneath it.
+     * @return True if it names none, or the part beneath has one of its tags.
+     */
+    public boolean canReplace(@NonNull Part beneath) {
+        return replaces == null
+                || replaces.tags().isEmpty()
+                || replaces.tags().stream().anyMatch(beneath.tags()::contains);
+    }
+
+    /**
+     * Where this covering part stacks among the layers over the slots it covers: a body part's own
+     * order, or the highest of the layers a layer fills.
      *
      * @param plan The body plan.
-     * @return Its own covered slots if it gives them, else those of the layers it fills; empty for
-     *     parts that aren't layers.
+     * @return The order, or {@link Integer#MIN_VALUE} for a part that covers nothing.
+     */
+    public int coveringOrder(@NonNull BodyPlan plan) {
+        if (kind == PartKind.BODY) {
+            return covers.isEmpty() ? Integer.MIN_VALUE : order;
+        }
+        int highest = Integer.MIN_VALUE;
+        if (kind == PartKind.LAYER) {
+            for (String fill : fills) {
+                BodyPlan.Layer layer = plan.layer(fill);
+                if (layer != null) {
+                    highest = Math.max(highest, layer.order());
+                }
+            }
+        }
+        return highest;
+    }
+
+    /**
+     * The body slots this part covers as clothing does.
+     *
+     * @param plan The body plan.
+     * @return For a layer, its own covered slots if it gives them, else those of the layers it
+     *     fills; for a body part, the slots it covers beyond those it fills; empty for accessories.
      */
     public Set<String> coveredSlots(@NonNull BodyPlan plan) {
+        if (kind == PartKind.BODY) {
+            return new LinkedHashSet<>(covers);
+        }
         if (kind != PartKind.LAYER) {
             return Set.of();
         }
@@ -678,15 +766,30 @@ public record Part(
             checks.error(JsonPath.at(FIELD_STANDOFF), "Only body parts and layers have a standoff");
         }
         checkStandoffSides(checks, body);
-        if (!covers.isEmpty() && kind != PartKind.LAYER) {
-            checks.error(JsonPath.at(FIELD_COVERS), "Only layers cover slots of their own");
+        if (!covers.isEmpty() && kind == PartKind.ACCESSORY) {
+            checks.error(
+                    JsonPath.at(FIELD_COVERS),
+                    "Only layers and body parts cover slots of their own");
         }
         for (int i = 0; i < covers.size(); ++i) {
             if (body.slot(covers.get(i)) == null) {
                 checks.error(
                         JsonPath.at(FIELD_COVERS, i),
                         "The plan has no body slot '" + covers.get(i) + "'");
+            } else if (kind == PartKind.BODY && fills.contains(covers.get(i))) {
+                checks.error(
+                        JsonPath.at(FIELD_COVERS, i),
+                        "It fills '" + covers.get(i) + "', so it can't cover it too");
             }
+        }
+        if (order != 0 && (kind != PartKind.BODY || covers.isEmpty())) {
+            checks.error(
+                    JsonPath.at(FIELD_ORDER),
+                    "Only body parts that cover slots stack among layers; a layer's order is its"
+                            + " layer's");
+        }
+        if (replaces != null && kind != PartKind.BODY) {
+            checks.error(JsonPath.at(FIELD_REPLACES), "Only body parts take another's place");
         }
         if (bare && kind != PartKind.BODY) {
             checks.error(JsonPath.at(FIELD_BARE), "Only body parts are worn bare");

@@ -219,20 +219,20 @@ class TestLookRules {
         Assertions.assertEquals(CharacterLook.EMPTY, look.choice(HAND_R));
     }
 
-    /** Gloves swap to their padded mesh when a bulky claw is under them, and back without. */
+    /** Hand wraps swap to their padded mesh when a bulky claw is under them, and back without. */
     @Test
     void layerFormFollowsBodyParts() {
         Part claw = registry.get(Part.class, Id.parse("ikala:part/biped/claw_l"));
-        Part gauntlets = registry.get(Part.class, Id.parse("ikala:part/biped/gauntlets"));
+        Part wraps = registry.get(Part.class, Id.parse("ikala:part/biped/hand_wraps"));
         PartSlots slots =
                 new PartSlots(
                         List.of(
                                 new PartSlots.Slot(
                                         "hand.L", List.of(List.of(0)), List.of("claw"), true, -1),
                                 new PartSlots.Slot(
-                                        "gloves",
+                                        "wraps",
                                         List.of(List.of(1)),
-                                        List.of("gauntlets"),
+                                        List.of("hand_wraps"),
                                         true,
                                         -1)));
         CharacterLook look =
@@ -241,8 +241,8 @@ class TestLookRules {
                         List.of(),
                         List.of(),
                         List.of(),
-                        List.of(List.of(Set.of("hand.L")), List.of(Set.of("gloves"))),
-                        List.of(List.of(claw), List.of(gauntlets)),
+                        List.of(List.of(Set.of("hand.L")), List.of(Set.of("wraps"))),
+                        List.of(List.of(claw), List.of(wraps)),
                         plan,
                         List.of(List.of(Map.of()), List.of(Map.of("padded", List.of(2)))));
         look.setBothSides(false);
@@ -250,7 +250,7 @@ class TestLookRules {
         Assertions.assertEquals(List.of(1), look.worn(CharacterLook.NO_PREVIEW, 0));
         Assertions.assertNull(look.formOf(1));
         look.choose(0, 0);
-        // Bulky claw, but the gauntlets only have a padded mesh, the next thinner
+        // Bulky claw, but the wraps only have a padded mesh, the next thinner
         Assertions.assertEquals(List.of(0, 2), look.worn(CharacterLook.NO_PREVIEW, 0));
         Assertions.assertEquals("padded", look.formOf(1));
         look.choose(0, CharacterLook.EMPTY);

@@ -75,9 +75,7 @@ public final class WearRules {
      */
     public static boolean blocksClothing(
             @NonNull BodyPlan plan, @NonNull Part body, @NonNull Part layer) {
-        if (body.kind() != Part.PartKind.BODY
-                || !body.bare()
-                || layer.kind() != Part.PartKind.LAYER) {
+        if (body.kind() != Part.PartKind.BODY || !body.bare() || !layer.covering()) {
             return false;
         }
         Set<String> covered = layer.coveredSlots(plan);
@@ -168,6 +166,9 @@ public final class WearRules {
     public static String formFor(
             @NonNull BodyPlan plan, @NonNull Part layer, @NonNull Collection<Part> worn) {
         Set<String> covered = new HashSet<>();
+        if (layer.kind() == Part.PartKind.BODY) {
+            covered.addAll(layer.covers());
+        }
         for (String fill : layer.fills()) {
             BodyPlan.Layer place = plan.layer(fill);
             if (place != null) {
@@ -279,6 +280,8 @@ public final class WearRules {
             }
         }
         slots.addAll(part.standoffSides().keySet());
+        // On the slots it covers it is clothing over the body part there, not body
+        part.covers().forEach(slots::remove);
         return slots;
     }
 

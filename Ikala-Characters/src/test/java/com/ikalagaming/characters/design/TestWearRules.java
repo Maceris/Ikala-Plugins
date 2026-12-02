@@ -245,30 +245,29 @@ class TestWearRules {
      */
     @Test
     void forms() {
-        Part gauntlets = part(Id.parse("ikala:part/biped/gauntlets"));
+        Part wraps = part(Id.parse("ikala:part/biped/hand_wraps"));
         Part claw = part(Id.parse("ikala:part/biped/claw_l"));
         Part stump = part(Id.parse("ikala:part/biped/forearm_stump"));
-        Assertions.assertEquals("bulky", WearRules.formFor(plan, gauntlets, List.of(stump, claw)));
-        Assertions.assertNull(WearRules.formFor(plan, gauntlets, List.of(stump)));
+        Assertions.assertEquals("bulky", WearRules.formFor(plan, wraps, List.of(stump, claw)));
+        Assertions.assertNull(WearRules.formFor(plan, wraps, List.of(stump)));
         // A coat covers the torso, not the hands, so the claws don't change it
         Assertions.assertNull(WearRules.formFor(plan, part(COAT), List.of(claw)));
 
         // No bulky mesh, so the padded one; no form, or the bare body's, the plain one
         Assertions.assertEquals(
-                "gauntlets.glb#padded",
+                "wraps.glb#padded",
                 com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        gauntlets, "male", "bulky", plan));
+                        wraps, "male", "bulky", plan));
         Assertions.assertEquals(
-                "gauntlets.glb#plain",
-                com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        gauntlets, "male", null, plan));
+                "wraps.glb#plain",
+                com.ikalagaming.characters.view.PartAssembler.meshFor(wraps, "male", null, plan));
         Assertions.assertEquals(
-                "gauntlets.glb#plain",
+                "wraps.glb#plain",
                 com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        gauntlets, "male", "tight", plan));
+                        wraps, "male", "tight", plan));
         Assertions.assertEquals(
                 List.of("padded"),
-                com.ikalagaming.characters.view.PartAssembler.formsOf(gauntlets, "male", plan));
+                com.ikalagaming.characters.view.PartAssembler.formsOf(wraps, "male", plan));
 
         Design design =
                 new Design(
@@ -278,13 +277,44 @@ class TestWearRules {
                         null,
                         Map.of(),
                         Map.of("hand.L", Id.parse("ikala:part/biped/claw_l")),
-                        Map.of("gloves", gauntlets.id()),
+                        Map.of("wraps", wraps.id()),
                         null,
                         Map.of(),
                         List.of());
         LookStack.Shown shown = LookStack.resolve(design, new Equipment(Map.of()), registry);
-        Assertions.assertEquals(Map.of("gloves", "bulky"), shown.forms());
+        Assertions.assertEquals(Map.of("wraps", "bulky"), shown.forms());
         Assertions.assertEquals(Map.of("hand.L", "bulky"), shown.slotForms());
+    }
+
+    /**
+     * A body part that also covers slots is clothing on them: it covers them, stacks at its own
+     * order among layers, takes the form of the bulky part under it there, and stands out over the
+     * slots it fills only, as body.
+     */
+    @Test
+    void coveringBodyParts() {
+        Part glove = part(Id.parse("ikala:part/biped/glove_l"));
+        Part human = part(Id.parse("ikala:part/biped/hand_human_l"));
+        Part bulky = part(Id.parse("ikala:part/biped/forearm_bulky_l"));
+        Assertions.assertTrue(glove.covering());
+        Assertions.assertFalse(human.covering());
+        Assertions.assertEquals(java.util.Set.of("lowerArm.L"), glove.coveredSlots(plan));
+        Assertions.assertEquals(25, glove.coveringOrder(plan));
+        Assertions.assertEquals(Integer.MIN_VALUE, human.coveringOrder(plan));
+        Assertions.assertTrue(glove.canReplace(human));
+        Assertions.assertFalse(glove.canReplace(part(Id.parse("ikala:part/biped/claw_l"))));
+        // No replaces: it takes the place of anything
+        Assertions.assertTrue(human.canReplace(glove));
+
+        // Over a bulky forearm the glove's cuff takes the bulky form, as a layer would
+        Assertions.assertEquals("bulky", WearRules.formFor(plan, glove, List.of(bulky)));
+        Assertions.assertEquals(
+                "gloves.glb#glove_l_bulky",
+                com.ikalagaming.characters.view.PartAssembler.meshFor(
+                        glove, "male", "bulky", plan));
+        // Its standoff over the covered forearm is clothing's, not body that layers push out over
+        Assertions.assertFalse(
+                WearRules.slotStandoffs(plan, List.of(glove)).containsKey("lowerArm.L"));
     }
 
     /** Each slot takes its body part's form; layers and thin body parts add none. */
@@ -292,11 +322,10 @@ class TestWearRules {
     void slotForms() {
         Part claw = part(Id.parse("ikala:part/biped/claw_l"));
         Part stump = part(Id.parse("ikala:part/biped/forearm_stump"));
-        Part gauntlets = part(Id.parse("ikala:part/biped/gauntlets"));
+        Part wraps = part(Id.parse("ikala:part/biped/hand_wraps"));
         Assertions.assertEquals(
-                Map.of("hand.L", "bulky"),
-                WearRules.slotForms(plan, List.of(stump, claw, gauntlets)));
-        Assertions.assertEquals(Map.of(), WearRules.slotForms(plan, List.of(stump, gauntlets)));
+                Map.of("hand.L", "bulky"), WearRules.slotForms(plan, List.of(stump, claw, wraps)));
+        Assertions.assertEquals(Map.of(), WearRules.slotForms(plan, List.of(stump, wraps)));
     }
 
     /** A place's mirror is the slot's, else .L and .R swapped, else itself. */

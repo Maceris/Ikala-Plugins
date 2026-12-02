@@ -296,7 +296,7 @@
           "items": {
             "type": "string"
           },
-          "description": "For layers: the body slots it really covers, like a t-shirt leaving the arms bare. Left out, all its layers cover."
+          "description": "For layers: the body slots it really covers, like a t-shirt leaving the arms bare; left out, all its layers cover. For body parts: slots it covers beyond those it fills, like a knee boot filling the foot and covering the lower leg."
         },
         "bare": {
           "type": "boolean",
@@ -317,6 +317,19 @@
             }
           ],
           "description": "For a wing on an extension chain: its own folded, gliding and flapping poses and root offset, in place of the plan's for its chain, for a wing that folds or sits differently."
+        },
+        "order": {
+          "type": "integer",
+          "description": "For body parts that cover slots: where they stack among the layers over those slots, as a layer's order does. A knee boot above the pants' order tucks them in; below it, they hang over it.",
+          "default": 0
+        },
+        "replaces": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            }
+          ],
+          "description": "For body parts worn over the body design's, from an outfit or equipment: the body parts it can take the place of. A glove made for human hands doesn't go over claws. Left out, it takes the place of any."
         },
         "extends": {
           "type": "string",
@@ -377,6 +390,20 @@
           ],
           "description": "How much it grows about its socket: one number to grow evenly, or [x, y, z] along its own turned axes.",
           "default": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "Replaces": {
+      "type": "object",
+      "description": "The body parts it can take the place of.",
+      "properties": {
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tags, any of which the body part beneath has, like \"human\"."
         }
       },
       "additionalProperties": false

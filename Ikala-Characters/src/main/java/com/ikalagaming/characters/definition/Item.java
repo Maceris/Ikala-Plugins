@@ -278,8 +278,9 @@ public record Item(
         if (part == null) {
             return;
         }
-        if (part.kind() != Part.PartKind.LAYER || !part.plan().equals(body.id())) {
-            checks.error(partPath, look.part() + " isn't a layer part for " + body.id());
+        boolean layer = part.kind() == Part.PartKind.LAYER;
+        if (!layer && part.kind() != Part.PartKind.BODY || !part.plan().equals(body.id())) {
+            checks.error(partPath, look.part() + " isn't a layer or body part for " + body.id());
             return;
         }
         boolean fits =
@@ -288,10 +289,18 @@ public record Item(
                         .anyMatch(
                                 slot ->
                                         slot != null
-                                                && slot.layer() != null
-                                                && part.fills().contains(slot.layer()));
+                                                && (layer
+                                                        ? slot.layer() != null
+                                                                && part.fills()
+                                                                        .contains(slot.layer())
+                                                        : slot.slots().containsAll(part.fills())));
         if (!fits) {
-            checks.error(partPath, look.part() + " fills none of its slots' layers");
+            checks.error(
+                    partPath,
+                    look.part()
+                            + (layer
+                                    ? " fills none of its slots' layers"
+                                    : " fills body slots none of its slots takes the place of"));
         }
         if (!look.states().isEmpty() || !look.attach().isEmpty()) {
             checks.error(path, "Only held looks have states and attach offsets");

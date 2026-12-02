@@ -1,0 +1,51 @@
+// Test parts for replacing: human hands, a bulky forearm, and gloves that fill a hand, cover
+// the forearm as clothing does at order 25, and take the place of human hands only
+[
+  {
+    "id": "ikala:part/biped/hand_human_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["hand.L"],
+    "tags": ["human"],
+    "pair": "ikala:part/biped/hand_human_r"
+  },
+  {
+    "id": "ikala:part/biped/hand_human_r",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["hand.R"],
+    "tags": ["human"],
+    "pair": "ikala:part/biped/hand_human_l"
+  },
+  {
+    "id": "ikala:part/biped/forearm_bulky_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["lowerArm.L"],
+    "form": "bulky"
+  },
+  {
+    "id": "ikala:part/biped/glove_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["hand.L"],
+    "covers": ["lowerArm.L"],
+    "order": 25,
+    "standoff": { "lowerArm.L": 0.1 },
+    "replaces": { "tags": ["human"] },
+    "seams": { "wrist.L": "open" },
+    "meshes": { "*": "gloves.glb#glove_l", "*@bulky": "gloves.glb#glove_l_bulky" },
+    "pair": "ikala:part/biped/glove_r"
+  },
+  {
+    "id": "ikala:part/biped/glove_r",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["hand.R"],
+    "covers": ["lowerArm.R"],
+    "order": 25,
+    "replaces": { "tags": ["human"] },
+    "seams": { "wrist.R": "open" },
+    "pair": "ikala:part/biped/glove_l"
+  }
+]

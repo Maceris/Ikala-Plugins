@@ -25,7 +25,8 @@ The engine's glTF importer reads no sparse accessors, so morph targets are expor
 
 Gloves, boots and pauldrons kept as generated meshes didn't sit right on the hand, foot or shoulder. They are made
 from the mannequin's own skin instead, pushed out onto the generated piece and cut at its ends, with the piece baked
-onto it for color and detail. A pair is one shell and its mirror; the mannequins are symmetric to under a millimeter.
+onto it for color and detail. Gloves and boots are body parts, a part per side, the right mirrored from the left;
+the mannequins are symmetric to under a millimeter.
 
 ## Each body variant gets its own fit
 

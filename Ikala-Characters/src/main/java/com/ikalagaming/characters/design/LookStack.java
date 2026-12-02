@@ -139,9 +139,19 @@ public final class LookStack {
                 fx.addAll(look.fx());
                 Part part = registry.get(Part.class, look.part());
                 if (part != null) {
-                    putWorn(worn, part, registry);
-                    if (!equipped.dye().isEmpty()) {
-                        dyes.put(part.id(), equipped.dye());
+                    // Both sides of a pair, like boots, each only over a part it can replace
+                    List<Part> sides = new ArrayList<>(List.of(part));
+                    Part pair = part.pair() == null ? null : registry.get(Part.class, part.pair());
+                    if (pair != null && part.kind() == Part.PartKind.BODY) {
+                        sides.add(pair);
+                    }
+                    for (Part side : sides) {
+                        if (canReplace(worn, side, registry)) {
+                            putWorn(worn, side, registry);
+                            if (!equipped.dye().isEmpty()) {
+                                dyes.put(side.id(), equipped.dye());
+                            }
+                        }
                     }
                 }
             } else {
@@ -181,6 +191,9 @@ public final class LookStack {
                             if (part.kind() == Part.PartKind.LAYER) {
                                 return part.fills().stream().anyMatch(hiddenLayers::contains);
                             }
+                            if (part.kind() == Part.PartKind.BODY) {
+                                return false;
+                            }
                             BodyPlan.Socket socket = plan.socket(entry.getKey());
                             return part.kind() == Part.PartKind.ACCESSORY
                                     && socket != null
@@ -199,7 +212,7 @@ public final class LookStack {
         settled.forEach(
                 (place, partId) -> {
                     Part part = registry.get(Part.class, partId);
-                    if (part != null && part.kind() == Part.PartKind.LAYER) {
+                    if (part != null && part.covering()) {
                         String form = WearRules.formFor(plan, part, wornParts);
                         if (form != null) {
                             forms.put(place, form);
@@ -256,6 +269,31 @@ public final class LookStack {
     private static Vec3 moved(Matrix4f matrix, Vec3 point) {
         Vector3f at = matrix.transformPosition(new Vector3f(point.x(), point.y(), point.z()));
         return new Vec3(at.x, at.y, at.z);
+    }
+
+    /**
+     * Whether a body part can be worn over what fills its slots now: each body part there is one it
+     * can take the place of. Layers and accessories always can.
+     *
+     * @param worn The parts worn.
+     * @param part The part.
+     * @param registry The loaded definitions.
+     * @return True if so.
+     */
+    private static boolean canReplace(Map<String, Id> worn, Part part, CharacterRegistry registry) {
+        if (part.kind() != Part.PartKind.BODY) {
+            return true;
+        }
+        for (Id wornId : worn.values()) {
+            Part beneath = registry.get(Part.class, wornId);
+            if (beneath != null
+                    && beneath.kind() == Part.PartKind.BODY
+                    && beneath.fills().stream().anyMatch(part.fills()::contains)
+                    && !part.canReplace(beneath)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

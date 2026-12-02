@@ -446,6 +446,8 @@ public record BodyPlan(
      * @param id The slot's name.
      * @param layer The layer items in it are drawn in, or null for held items.
      * @param sockets The sockets or socket types items in it can be held in.
+     * @param slots The body slots items in it can take the place of, like the foot slots for boots
+     *     or the head slot for a closed helmet.
      */
     @Doc("An equipment slot, like \"head\" or \"mainHand\", and where its items are drawn.")
     public record EquipmentSlot(
@@ -455,9 +457,17 @@ public record BodyPlan(
                             "The sockets, or socket types, items in it can be held in, like"
                                     + " \"grip.R\" or \"back.large\".")
                     @Optional
-                    List<String> sockets) {
+                    List<String> sockets,
+            @Doc(
+                            "The body slots items in it can take the place of, like \"foot.L\" and"
+                                    + " \"foot.R\" for boots, or \"head\" for a closed helmet.")
+                    @Optional
+                    List<String> slots) {
         /** The field for the layer. */
         public static final String FIELD_LAYER = "layer";
+
+        /** The field for the body slots. */
+        public static final String FIELD_SLOTS = "slots";
 
         /** The field for the sockets. */
         public static final String FIELD_SOCKETS = "sockets";
@@ -1357,8 +1367,15 @@ public record BodyPlan(
                             "The plan has no socket or socket type '" + socket + "'");
                 }
             }
-            if (slot.layer() == null && slot.sockets().isEmpty()) {
-                checks.error(path, "An equipment slot needs a layer or sockets");
+            for (int s = 0; s < slot.slots().size(); ++s) {
+                if (slot(slot.slots().get(s)) == null) {
+                    checks.error(
+                            JsonPath.index(JsonPath.field(path, EquipmentSlot.FIELD_SLOTS), s),
+                            "The plan has no body slot '" + slot.slots().get(s) + "'");
+                }
+            }
+            if (slot.layer() == null && slot.sockets().isEmpty() && slot.slots().isEmpty()) {
+                checks.error(path, "An equipment slot needs a layer, body slots or sockets");
             }
         }
     }
