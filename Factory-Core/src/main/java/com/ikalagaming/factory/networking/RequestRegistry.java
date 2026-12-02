@@ -9,6 +9,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
+import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
@@ -133,6 +134,7 @@ public class RequestRegistry {
         registerClientBound(Disconnect.class);
         registerClientBound(ChatMessage.class);
         registerClientBound(BlockChanges.class);
+        registerClientBound(PlayerLook.class);
         registerServerBound(Hello.class);
         registerServerBound(SignIn.class);
         registerServerBound(ChatSend.class);

@@ -10,6 +10,7 @@ import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
+import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.registry.BuiltInContent;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
@@ -139,6 +140,29 @@ class TestCharacterBuilds {
             }
         }
         return found;
+    }
+
+    /** The head's parts are the head's meshes, and no other body part's. */
+    @Test
+    void testPartsOnSlot() throws IOException {
+        CharacterRegistry registry = load();
+        Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
+        CharacterBuilds.Built built =
+                CharacterBuilds.build(
+                        design,
+                        Equipment.NONE,
+                        registry,
+                        REFERENCE,
+                        new HashMap<>(),
+                        new HeldItems());
+        List<Integer> head = CharacterBuilds.partsOnSlot(built, "head");
+        Assertions.assertFalse(head.isEmpty());
+        Assertions.assertEquals(meshesOf(built, Id.parse("test:part/mannequin/head")), head);
+        Assertions.assertEquals(List.of(), CharacterBuilds.partsOnSlot(built, "no such slot"));
+        // The reference body's eyes are near the top of its 2 m
+        Skeleton skeleton = new Skeleton(built.character().rig(), built.character().rest());
+        Assertions.assertEquals(1.87, CharacterBuilds.restHeight(skeleton, "eye.L", "eye.R"), 0.05);
+        Assertions.assertTrue(Float.isNaN(CharacterBuilds.restHeight(skeleton, "no such bone")));
     }
 
     /** Only the worn parts are built, all shown, with the covered body hidden. */

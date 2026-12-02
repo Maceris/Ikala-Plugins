@@ -1,0 +1,436 @@
+package com.ikalagaming.factory;
+
+import com.ikalagaming.factory.client.ClientSession;
+import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.save.NewGame;
+import com.ikalagaming.factory.save.SaveSummary;
+import com.ikalagaming.factory.save.Saves;
+import com.ikalagaming.factory.saves.SaveUtil;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.world.gen.data.Kind;
+import com.ikalagaming.factory.world.gen.data.WorldgenData;
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.ui.script.StartupScripts;
+import com.ikalagaming.plugins.PluginInfo;
+import com.ikalagaming.plugins.PluginManager;
+
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * What the game's scripts can call, through the global {@code game}, like {@code game.command("/bot
+ * add Alpha")}. Static methods only, so the global is the class and scripts hold no game objects.
+ * For checks run at startup with {@code -Dikala.test.script}.
+ *
+ * <p>Scripts run on their own thread. What reads or changes the game is done on the main thread,
+ * and the waits here sleep the script's thread while the game goes on.
+ *
+ * @author Ches Burks
+ */
+@Slf4j
+public final class GameScripts {
+    /** The name scripts use. */
+    public static final String GLOBAL = "game";
+
+    /** How long a read of the game waits for the main thread. */
+    private static final long READ_SECONDS = 5;
+
+    /** How often waits look again. */
+    private static final long POLL_MILLIS = 50;
+
+    /** Milliseconds in a second. */
+    private static final long MILLIS_PER_SECOND = 1000;
+
+    /** Chat lines heard since the last command, as plain text. */
+    private static final List<String> HEARD = new CopyOnWriteArrayList<>();
+
+    /** Not made. */
+    private GameScripts() {}
+
+    /**
+     * Note a line of chat the player was shown.
+     *
+     * @param line The line, as plain text.
+     */
+    static void heard(@NonNull String line) {
+        HEARD.add(line);
+    }
+
+    /**
+     * Write a line to the log, for checks to report what they found.
+     *
+     * @param message The line, in plain ASCII.
+     */
+    public static void log(String message) {
+        log.info("Script: {}", message);
+    }
+
+    /**
+     * Report a check. A failed check makes the run exit with 1 when it ends with its script.
+     *
+     * @param passed Whether it passed.
+     * @param what What was checked, in plain ASCII.
+     * @return Whether it passed.
+     */
+    public static boolean check(boolean passed, String what) {
+        if (passed) {
+            log.info("Check passed: {}", what);
+        } else {
+            log.warn("Check failed: {}", what);
+            StartupScripts.failed(FactoryClientPlugin.PLUGIN_NAME);
+        }
+        return passed;
+    }
+
+    /**
+     * Wait on the script's thread while the game goes on.
+     *
+     * @param milliseconds How long.
+     */
+    public static void sleep(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Make a new single player world and start playing it, as the New Game screen does, with the
+     * first world type the content has.
+     *
+     * @param name The save's name.
+     * @param seed The seed, as the New Game screen takes it; blank for a random one.
+     * @return Whether it was made; why not is logged.
+     */
+    public static boolean newWorld(String name, String seed) {
+        final List<String> types =
+                WorldgenData.load(ContentFolders.installed()).all(Kind.WORLD_TYPE).stream()
+                        .map(file -> file.id())
+                        .toList();
+        if (types.isEmpty()) {
+            log.warn("Script: there are no world types");
+            return false;
+        }
+        final String version =
+                PluginManager.getInstance()
+                        .getInfo(FactoryPlugin.PLUGIN_NAME)
+                        .map(PluginInfo::getVersion)
+                        .orElse("0.0.0");
+        final SaveSummary save;
+        try {
+            save =
+                    Saves.create(
+                            SaveUtil.savesFolder(),
+                            new NewGame(name, types.getFirst(), seed),
+                            version,
+                            new SecureRandom(),
+                            Clock.systemUTC());
+        } catch (IOException | RuntimeException e) {
+            log.warn("Script: couldn't make the save {}", name, e);
+            return false;
+        }
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    SinglePlayerGame.hideMenus();
+                    SinglePlayerGame.start(save);
+                });
+        return true;
+    }
+
+    /**
+     * Point the player's view, as moving the mouse would.
+     *
+     * @param yawDegrees Which way they face, in degrees: 0 looks along -z, 90 along +x.
+     * @param pitchDegrees How far they look up, in degrees: positive up, negative down.
+     */
+    public static void look(double yawDegrees, double pitchDegrees) {
+        GraphicsManager.runOnMainThread(
+                () ->
+                        GraphicsManager.getScene()
+                                .getCamera()
+                                .setRotation(
+                                        // The camera's pitch turns down for positive angles
+                                        (float) Math.toRadians(-pitchDegrees),
+                                        (float) Math.toRadians(yawDegrees)));
+    }
+
+    /**
+     * Whether the player has joined a game.
+     *
+     * @return True once joined.
+     */
+    public static boolean joined() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session != null && session.isJoined();
+                },
+                false);
+    }
+
+    /**
+     * Wait until the player has joined a game.
+     *
+     * @param seconds The most to wait.
+     * @return Whether they joined in time.
+     */
+    public static boolean waitForJoin(int seconds) {
+        return waitFor(GameScripts::joined, seconds);
+    }
+
+    /**
+     * Say something in chat, or run a command if it starts with {@code /}, as the player. Forgets
+     * the chat heard before, so {@link #waitForChat} looks at what follows it.
+     *
+     * @param text The line.
+     */
+    public static void command(String text) {
+        HEARD.clear();
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    if (session != null) {
+                        session.sendChat(text);
+                    }
+                });
+    }
+
+    /**
+     * Wait for a chat line since the last command.
+     *
+     * @param text The line, whole, as plain text.
+     * @param seconds The most to wait.
+     * @return Whether it came in time.
+     */
+    public static boolean waitForChat(String text, int seconds) {
+        return waitFor(() -> HEARD.contains(text), seconds);
+    }
+
+    /**
+     * Wait for a chat line since the last command that starts a certain way.
+     *
+     * @param start How it starts.
+     * @param seconds The most to wait.
+     * @return Whether it came in time.
+     */
+    public static boolean waitForChatStart(String start, int seconds) {
+        return waitFor(() -> HEARD.stream().anyMatch(line -> line.startsWith(start)), seconds);
+    }
+
+    /**
+     * How many other players the client has near.
+     *
+     * @return The count.
+     */
+    public static int others() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null ? 0 : session.getOthers().count();
+                },
+                0);
+    }
+
+    /**
+     * Wait until the client has a number of other players near.
+     *
+     * @param count How many.
+     * @param seconds The most to wait.
+     * @return Whether it did in time.
+     */
+    public static boolean waitForOthers(int count, int seconds) {
+        return waitFor(() -> others() == count, seconds);
+    }
+
+    /**
+     * How many other players are drawn as characters.
+     *
+     * @return The count.
+     */
+    public static int shown() {
+        return read(SinglePlayerGame::shownCharacters, 0);
+    }
+
+    /**
+     * Whether the player's own character is drawn.
+     *
+     * @return True once it is.
+     */
+    public static boolean selfShown() {
+        return read(SinglePlayerGame::ownCharacterShown, false);
+    }
+
+    /**
+     * Wait until the player's own character is drawn.
+     *
+     * @param seconds The most to wait.
+     * @return Whether it was in time.
+     */
+    public static boolean waitForSelfShown(int seconds) {
+        return waitFor(GameScripts::selfShown, seconds);
+    }
+
+    /**
+     * Wait until a number of other players are drawn as characters.
+     *
+     * @param count How many.
+     * @param seconds The most to wait.
+     * @return Whether they were in time.
+     */
+    public static boolean waitForShown(int count, int seconds) {
+        return waitFor(() -> shown() == count, seconds);
+    }
+
+    /**
+     * The player's x, in meters.
+     *
+     * @return It, or NaN outside a game.
+     */
+    public static double playerX() {
+        return meters(read(GameScripts::own, null), true);
+    }
+
+    /**
+     * The player's z, in meters.
+     *
+     * @return It, or NaN outside a game.
+     */
+    public static double playerZ() {
+        return meters(read(GameScripts::own, null), false);
+    }
+
+    /**
+     * Where another player is drawn, along x, in meters.
+     *
+     * @param index Which, in the order they joined.
+     * @return It, or NaN if there's no such player.
+     */
+    public static double otherX(int index) {
+        return meters(read(() -> other(index), null), true);
+    }
+
+    /**
+     * Where another player is drawn, along z, in meters.
+     *
+     * @param index Which, in the order they joined.
+     * @return It, or NaN if there's no such player.
+     */
+    public static double otherZ(int index) {
+        return meters(read(() -> other(index), null), false);
+    }
+
+    /**
+     * How far another player is drawn from the player, along the ground, in meters.
+     *
+     * @param index Which, in the order they joined.
+     * @return The distance, or NaN if there's no such player.
+     */
+    public static double otherDistance(int index) {
+        final double dx = otherX(index) - playerX();
+        final double dz = otherZ(index) - playerZ();
+        return Math.hypot(dx, dz);
+    }
+
+    /**
+     * The player's predicted movement. Main thread only.
+     *
+     * @return It, or null outside a game.
+     */
+    private static Movement own() {
+        final ClientSession session = SinglePlayerGame.getSession();
+        if (session == null || session.getPrediction() == null) {
+            return null;
+        }
+        return session.getPrediction().movement(session.getPrediction().getFrame());
+    }
+
+    /**
+     * Another player's drawn movement. Main thread only.
+     *
+     * @param index Which, in the order they joined.
+     * @return It, or null if there's no such player.
+     */
+    private static Movement other(int index) {
+        final ClientSession session = SinglePlayerGame.getSession();
+        if (session == null) {
+            return null;
+        }
+        final List<Movement> drawn = session.getOthers().drawn();
+        return index >= 0 && index < drawn.size() ? drawn.get(index) : null;
+    }
+
+    /**
+     * A movement's x or z in meters.
+     *
+     * @param movement The movement, or null.
+     * @param x Whether to take x rather than z.
+     * @return The coordinate, or NaN without a movement.
+     */
+    private static double meters(Movement movement, boolean x) {
+        if (movement == null) {
+            return Double.NaN;
+        }
+        return (double) (x ? movement.x() : movement.z()) / Fixed.ONE;
+    }
+
+    /**
+     * Wait until something is true.
+     *
+     * @param condition What to wait for.
+     * @param seconds The most to wait.
+     * @return Whether it came true in time.
+     */
+    private static boolean waitFor(@NonNull BooleanSupplier condition, int seconds) {
+        final long end = System.currentTimeMillis() + seconds * MILLIS_PER_SECOND;
+        while (!condition.getAsBoolean()) {
+            if (System.currentTimeMillis() >= end || Thread.currentThread().isInterrupted()) {
+                return false;
+            }
+            sleep(POLL_MILLIS);
+        }
+        return true;
+    }
+
+    /**
+     * Read something on the main thread.
+     *
+     * @param <T> What is read.
+     * @param reader Reads it.
+     * @param otherwise What to return if it can't be read in time.
+     * @return What was read.
+     */
+    private static <T> T read(@NonNull Supplier<T> reader, T otherwise) {
+        final CompletableFuture<T> result = new CompletableFuture<>();
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    try {
+                        result.complete(reader.get());
+                    } catch (RuntimeException e) {
+                        result.completeExceptionally(e);
+                    }
+                });
+        try {
+            return result.get(READ_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return otherwise;
+        } catch (ExecutionException | TimeoutException e) {
+            log.warn("Script: couldn't read the game", e);
+            return otherwise;
+        }
+    }
+}

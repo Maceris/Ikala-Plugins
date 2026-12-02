@@ -10,6 +10,7 @@ import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Palette;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.definition.Slider;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.design.LookStack;
@@ -306,6 +307,86 @@ public final class CharacterBuilds {
         SpringChains springs = new SpringChains(shown.getSkeleton(), built.plan(), chains);
         shown.setSprings(springs.isEmpty() ? null : springs);
         shown.setWings(wings(shown.getSkeleton(), built.plan(), chains, null, built.worn()));
+    }
+
+    /**
+     * The parts that mostly follow a slot's bones or the bones below them: for the head, the head
+     * itself and what is worn on it, like hair, a hat or a helmet, whether skinned or on a socket.
+     * For a first-person player, whose camera is inside their head.
+     *
+     * @param built The character.
+     * @param slot The slot, like "head".
+     * @return The parts' indices, in order; none if the plan has no such slot.
+     */
+    public static List<Integer> partsOnSlot(@NonNull Built built, @NonNull String slot) {
+        BodyPlan.Slot found = built.plan().slot(slot);
+        if (found == null) {
+            return List.of();
+        }
+        List<Rig.Bone> bones = built.character().rig().bones();
+        Set<String> names = new LinkedHashSet<>(found.bones());
+        boolean[] onSlot = new boolean[bones.size()];
+        // Each bone is listed after its parent, so one pass takes in every bone below the slot's
+        for (int b = 0; b < bones.size(); ++b) {
+            Rig.Bone bone = bones.get(b);
+            if (names.contains(bone.name())
+                    || (bone.parent() != null && names.contains(bone.parent()))) {
+                names.add(bone.name());
+                onSlot[b] = true;
+            }
+        }
+        List<Integer> parts = new ArrayList<>();
+        List<ImportedCharacter.Part> meshes = built.character().parts();
+        for (int p = 0; p < meshes.size(); ++p) {
+            if (mostlyOn(meshes.get(p), onSlot)) {
+                parts.add(p);
+            }
+        }
+        return parts;
+    }
+
+    /**
+     * How high some bones stand at rest, on average, above the character's root, like its eyes.
+     *
+     * @param skeleton The skeleton.
+     * @param bones The bones' names; those the skeleton lacks are skipped.
+     * @return The height, or NaN if it has none of them.
+     */
+    public static float restHeight(@NonNull Skeleton skeleton, @NonNull String... bones) {
+        Matrix4f bind = new Matrix4f();
+        float sum = 0;
+        int found = 0;
+        for (String name : bones) {
+            int bone = skeleton.index(name);
+            if (bone >= 0) {
+                // The inverse bind matrix takes the root's space to the bone's; inverted, its
+                // translation is where the bone is
+                sum += skeleton.inverseBind(bone, bind).invert().m31();
+                ++found;
+            }
+        }
+        return found == 0 ? Float.NaN : sum / found;
+    }
+
+    /**
+     * Whether more than half of a mesh's skin weight is on some bones.
+     *
+     * @param mesh The mesh.
+     * @param bones Which bones, by index.
+     * @return True if so.
+     */
+    private static boolean mostlyOn(ImportedCharacter.Part mesh, boolean[] bones) {
+        double on = 0;
+        double all = 0;
+        int[] joints = mesh.joints();
+        float[] weights = mesh.weights();
+        for (int i = 0; i < weights.length; ++i) {
+            all += weights[i];
+            if (joints[i] >= 0 && joints[i] < bones.length && bones[joints[i]]) {
+                on += weights[i];
+            }
+        }
+        return all > 0 && on > all / 2;
     }
 
     /**

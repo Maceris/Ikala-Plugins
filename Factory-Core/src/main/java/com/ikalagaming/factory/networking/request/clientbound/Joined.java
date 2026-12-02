@@ -49,6 +49,9 @@ public class Joined implements Request {
     /** The player's game mode, as a {@code GameMode} ordinal. */
     private int gameMode;
 
+    /** The player's entity on the server, which other players' states and looks name. */
+    private long entity;
+
     @Override
     public void handleUsing(@NonNull ClientBoundRequestHandler handler) {
         handler.handle(this);

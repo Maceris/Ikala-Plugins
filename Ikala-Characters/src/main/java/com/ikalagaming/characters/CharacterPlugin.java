@@ -91,6 +91,21 @@ public class CharacterPlugin extends Plugin {
     /** The problems the last reload found. */
     private volatile List<Problem> problems = List.of();
 
+    /** Content folders a running game supplies, loaded before the config's. */
+    private volatile List<ContentSource> gameFolders = List.of();
+
+    /**
+     * Set the content folders a game supplies, like its content plugins' character folders, and
+     * load everything again. They load before the config's folders and are never written to the
+     * config.
+     *
+     * @param folders The folders, in order, or none when the game ends.
+     */
+    public void setGameFolders(@NonNull List<ContentSource> folders) {
+        gameFolders = List.copyOf(folders);
+        reload();
+    }
+
     /**
      * The definitions currently loaded. Registries are immutable, so hold on to the one returned
      * for the length of a task rather than calling this repeatedly.
@@ -99,6 +114,19 @@ public class CharacterPlugin extends Plugin {
      */
     public CharacterRegistry getRegistry() {
         return registry;
+    }
+
+    /**
+     * The file whose rest skeleton parts and clips from other rigs are moved onto, and socket
+     * accessories are placed about: the editor's setting, which games use too until rest skeletons
+     * live in rig data.
+     *
+     * @return The file.
+     */
+    public Path rigReference() {
+        return Path.of(
+                ConfigManager.loadConfig(getName())
+                        .getOrDefault(EDITOR_REFERENCE, DEFAULT_REFERENCE));
     }
 
     @Override
@@ -204,7 +232,8 @@ public class CharacterPlugin extends Plugin {
 
     /** Load the content folders listed in the config, replacing the current registry. */
     public void reload() {
-        List<ContentSource> sources = contentFolders();
+        List<ContentSource> sources = new ArrayList<>(gameFolders);
+        sources.addAll(contentFolders());
         CharacterLoader.Result result = loadWithBuiltIn(sources);
         logProblems(result.problems());
         problems = List.copyOf(result.problems());

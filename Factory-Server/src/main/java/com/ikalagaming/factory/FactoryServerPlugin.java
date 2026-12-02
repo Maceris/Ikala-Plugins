@@ -69,7 +69,7 @@ public class FactoryServerPlugin extends Plugin {
 
     /** The commands the console can run, besides the plugin manager's own. */
     private static final List<String> CONSOLE_COMMANDS =
-            List.of("gamemode", "op", "deop", "accept", "say");
+            List.of("gamemode", "op", "deop", "accept", "say", "time", "bot");
 
     @Override
     public boolean onEnable() {

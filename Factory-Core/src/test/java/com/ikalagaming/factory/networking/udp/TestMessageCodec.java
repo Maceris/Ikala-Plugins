@@ -59,7 +59,7 @@ class TestMessageCodec {
     void testGeneral() {
         final Hello join = new Hello("Somebody");
         assertEquals(join, roundTrip(join, RequestDirection.SERVER_BOUND));
-        final Joined joined = new Joined("id", 1.5, 2.5, -3.5, 0.25f, -0.5f, 8, 4, 1234, 0);
+        final Joined joined = new Joined("id", 1.5, 2.5, -3.5, 0.25f, -0.5f, 8, 4, 1234, 0, 7);
         assertEquals(joined, roundTrip(joined, RequestDirection.CLIENT_BOUND));
     }
 

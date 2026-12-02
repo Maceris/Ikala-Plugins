@@ -41,6 +41,9 @@ class TestCharacterLooks {
         /** Whether it was closed. */
         boolean closed;
 
+        /** Whether it was last told it is viewed in first person. */
+        boolean firstPerson;
+
         /**
          * A look.
          *
@@ -58,6 +61,11 @@ class TestCharacterLooks {
         @Override
         public void close() {
             closed = true;
+        }
+
+        @Override
+        public void setFirstPerson(boolean firstPerson) {
+            this.firstPerson = firstPerson;
         }
     }
 
@@ -137,6 +145,26 @@ class TestCharacterLooks {
         assertEquals(Fixed.ONE, made.get(0).placed.x());
         looks.update(world);
         assertEquals(1, builds.size(), "Nothing changed, so nothing is rebuilt");
+    }
+
+    /** Only the entity viewed from inside is told so, and is told again when that changes. */
+    @Test
+    void testFirstPerson() {
+        long self = character(MINER);
+        character(HELMETED);
+        looks.setFirstPerson(self);
+        looks.update(world);
+        builds.forEach(this::finish);
+        looks.update(world);
+        assertTrue(looks.isShown(self));
+        FakeLook selfLook = made.stream().filter(l -> l.appearance == MINER).findFirst().get();
+        FakeLook otherLook = made.stream().filter(l -> l.appearance == HELMETED).findFirst().get();
+        assertTrue(selfLook.firstPerson);
+        assertFalse(otherLook.firstPerson);
+        looks.setFirstPerson(-1);
+        looks.update(world);
+        assertFalse(selfLook.firstPerson);
+        assertFalse(looks.isShown(world.create()));
     }
 
     /** Equipping something keeps the old look until the new one is ready, then closes it. */

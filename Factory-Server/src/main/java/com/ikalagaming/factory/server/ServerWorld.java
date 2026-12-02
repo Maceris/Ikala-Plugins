@@ -8,17 +8,20 @@ import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.networking.base.Connection;
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
+import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.save.Registration;
 import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -88,6 +91,12 @@ public final class ServerWorld implements AutoCloseable {
 
     /** How many chunks out from a player's chunk are sent, sideways. */
     public static final int VIEW_RADIUS = 8;
+
+    /** How far in front of a player a bot they add stands, in meters. */
+    private static final double BOT_DISTANCE = 2;
+
+    /** The design a new player looks like, until there is a character creator. */
+    public static final String DEFAULT_DESIGN = "lotomation:design/default";
 
     /** How many chunks up and down from a player's chunk are sent. */
     public static final int VERTICAL_RADIUS = 4;
@@ -221,6 +230,38 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Players in the world, by id. Tick thread only. */
     private final Map<String, ServerPlayer> players = new LinkedHashMap<>();
+
+    /** Inputs recorded with {@code /bot record}, by name, one a frame. Tick thread only. */
+    private final Map<String, List<PlayerInput>> recordings = new HashMap<>();
+
+    /** Where a bot's messages go: nowhere, since it has no client. */
+    private static final Connection NOWHERE =
+            new Connection() {
+                @Override
+                public void connect() {
+                    // Nothing to connect to
+                }
+
+                @Override
+                public void disconnect() {
+                    // Nothing to disconnect from
+                }
+
+                @Override
+                public boolean isLocal() {
+                    return true;
+                }
+
+                @Override
+                public void receive(@NonNull Request request) {
+                    // A bot sends nothing
+                }
+
+                @Override
+                public void send(@NonNull Request request) {
+                    // A bot has no client to tell
+                }
+            };
 
     /**
      * Who can sign in to the world: the save's host identity, its accounts and its registration
@@ -803,6 +844,20 @@ public final class ServerWorld implements AutoCloseable {
      * @return The player.
      */
     ServerPlayer join(@NonNull Accounts.Account account, @NonNull Connection connection) {
+        return join(account, connection, null);
+    }
+
+    /**
+     * Add a player where they left off, or at the spawn the first time, and tell their client it
+     * joined. Tick thread only.
+     *
+     * @param account The player's account.
+     * @param connection Sends requests to the player's client.
+     * @param bot What a fake player does, or null for a real one.
+     * @return The player.
+     */
+    private ServerPlayer join(
+            @NonNull Accounts.Account account, @NonNull Connection connection, BotBehavior bot) {
         final long entity = sim.create();
         double startX = spawn.x() + HALF_BLOCK;
         double startY = spawn.y();
@@ -810,6 +865,7 @@ public final class ServerWorld implements AutoCloseable {
         float yaw = 0;
         float pitch = 0;
         GameMode gameMode = defaultGameMode;
+        Appearance appearance = Appearance.of(DEFAULT_DESIGN);
         final Optional<PlayerFiles.PlayerData> saved =
                 access.savesPlayers()
                         ? PlayerFiles.read(saveFolder, account.id())
@@ -822,9 +878,13 @@ public final class ServerWorld implements AutoCloseable {
             yaw = saved.get().yaw();
             pitch = saved.get().pitch();
             gameMode = GameMode.named(saved.get().gameMode()).orElse(defaultGameMode);
+            if (saved.get().appearance() != null) {
+                appearance = saved.get().appearance();
+            }
         }
         final ServerPlayer player =
                 new ServerPlayer(account, connection, entity, startX, startY, startZ);
+        player.bot = bot;
         sim.set(
                 PlayerSimulation.MOVEMENT,
                 entity,
@@ -835,12 +895,13 @@ public final class ServerWorld implements AutoCloseable {
                         Math.round(startZ * Fixed.ONE)));
         sim.set(PlayerSimulation.INPUT, entity, PlayerInput.NONE);
         sim.set(PlayerSimulation.GAME_MODE, entity, gameMode);
+        sim.set(Appearance.COMPONENT, entity, appearance);
         sim.set(
                 PlayerSimulation.BLOCKS,
                 entity,
                 new ChunkBlockView(pos -> sentChunk(player, pos), solidByName));
         players.put(player.getId(), player);
-        playerCount.set(players.size());
+        playerCount.set(countPeople());
         connection.send(
                 new Joined(
                         player.getId(),
@@ -852,7 +913,8 @@ public final class ServerWorld implements AutoCloseable {
                         VIEW_RADIUS,
                         VERTICAL_RADIUS,
                         frames.get(),
-                        gameMode.ordinal()));
+                        gameMode.ordinal(),
+                        entity));
         connection.send(timeUpdate());
         broadcast(ChatText.of(account.username() + " joined the game", ChatText.YELLOW));
         log.info(
@@ -892,7 +954,7 @@ public final class ServerWorld implements AutoCloseable {
             return;
         }
         savePlayer(player);
-        playerCount.set(players.size());
+        playerCount.set(countPeople());
         sim.destroy(player.getEntity());
         log.info("{} left", player.getName());
         broadcast(ChatText.of(player.getName() + " left the game", ChatText.YELLOW));
@@ -905,7 +967,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param player The player.
      */
     private void savePlayer(@NonNull ServerPlayer player) {
-        if (!access.savesPlayers()) {
+        if (!access.savesPlayers() || player.isBot()) {
             return;
         }
         final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
@@ -922,7 +984,8 @@ public final class ServerWorld implements AutoCloseable {
                             player.getZ(),
                             yaw,
                             pitch,
-                            gameMode(player).id()));
+                            gameMode(player).id(),
+                            sim.get(Appearance.COMPONENT, player.getEntity())));
         } catch (IOException e) {
             log.warn("Could not save {}'s player file", player.getName(), e);
         }
@@ -949,6 +1012,184 @@ public final class ServerWorld implements AutoCloseable {
     public void setGameMode(@NonNull ServerPlayer player, @NonNull GameMode mode) {
         sim.set(PlayerSimulation.GAME_MODE, player.getEntity(), mode);
         log.info("{} is now in {} mode", player.getName(), mode.id());
+    }
+
+    /**
+     * How many real players are in the world, leaving out bots. Tick thread only.
+     *
+     * @return The count.
+     */
+    private int countPeople() {
+        int count = 0;
+        for (ServerPlayer player : players.values()) {
+            if (!player.isBot()) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * A player's movement, by name. Tick thread only.
+     *
+     * @param name Their name.
+     * @return Their movement, or null if no player has that name.
+     */
+    private Movement movementOf(@NonNull String name) {
+        final ServerPlayer player = playerNamed(name);
+        return player == null ? null : sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
+    }
+
+    /**
+     * A player in the world by name, ignoring case; real players before bots. Tick thread only.
+     *
+     * @param name Their name.
+     * @return The player, or null if there is none.
+     */
+    ServerPlayer playerNamed(@NonNull String name) {
+        ServerPlayer found = null;
+        for (ServerPlayer player : players.values()) {
+            if (player.getName().equalsIgnoreCase(name)) {
+                if (!player.isBot()) {
+                    return player;
+                }
+                found = player;
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Add a fake player in front of another, facing them, or at the spawn, standing still. It runs
+     * like any player, with its inputs from its behavior instead of a client, and is never saved.
+     * Tick thread only.
+     *
+     * @param name Its name.
+     * @param appearance How it looks.
+     * @param near A player to put it beside, or null for the spawn.
+     * @return The bot.
+     * @throws IllegalArgumentException If a player already has the name.
+     */
+    ServerPlayer addBot(@NonNull String name, @NonNull Appearance appearance, ServerPlayer near) {
+        if (playerNamed(name) != null) {
+            throw new IllegalArgumentException("A player is already named " + name);
+        }
+        final ServerPlayer bot =
+                join(
+                        new Accounts.Account(
+                                UUID.randomUUID().toString(),
+                                name,
+                                new byte[0],
+                                Accounts.Role.PLAYER,
+                                false,
+                                false,
+                                0),
+                        NOWHERE,
+                        BotBehavior.idle());
+        setAppearance(bot, appearance);
+        if (near != null) {
+            // In front of the player, facing them
+            final Movement there = sim.get(PlayerSimulation.MOVEMENT, near.getEntity());
+            final double radians = there.yaw() * 2 * Math.PI / Angle.TURN;
+            teleport(
+                    bot,
+                    near.getX() + BOT_DISTANCE * Math.sin(radians),
+                    near.getY(),
+                    near.getZ() - BOT_DISTANCE * Math.cos(radians));
+            setGameMode(bot, gameMode(near));
+            final Movement placed = sim.get(PlayerSimulation.MOVEMENT, bot.getEntity());
+            sim.set(
+                    PlayerSimulation.MOVEMENT,
+                    bot.getEntity(),
+                    new Movement(
+                            placed.mode(),
+                            placed.x(),
+                            placed.y(),
+                            placed.z(),
+                            0,
+                            0,
+                            0,
+                            Angle.wrap((long) there.yaw() + Angle.HALF),
+                            0,
+                            placed.onGround()));
+        }
+        return bot;
+    }
+
+    /**
+     * The fake players. Tick thread only.
+     *
+     * @return The bots, in the order they joined.
+     */
+    List<ServerPlayer> bots() {
+        final List<ServerPlayer> bots = new ArrayList<>();
+        for (ServerPlayer player : players.values()) {
+            if (player.isBot()) {
+                bots.add(player);
+            }
+        }
+        return bots;
+    }
+
+    /**
+     * Start recording a player's inputs, replacing a recording of the same name when done. Tick
+     * thread only.
+     *
+     * @param player The player.
+     * @param name What to keep it under.
+     */
+    void startRecording(@NonNull ServerPlayer player, @NonNull String name) {
+        player.recording = new ArrayList<>();
+        player.recordingName = name;
+    }
+
+    /**
+     * Stop recording a player's inputs and keep what was recorded, if anything. Tick thread only.
+     *
+     * @param player The player.
+     * @return How many frames were kept, or -1 if they weren't recording.
+     */
+    int stopRecording(@NonNull ServerPlayer player) {
+        final List<PlayerInput> recorded = player.recording;
+        if (recorded == null) {
+            return -1;
+        }
+        player.recording = null;
+        if (!recorded.isEmpty()) {
+            recordings.put(player.recordingName, List.copyOf(recorded));
+        }
+        return recorded.size();
+    }
+
+    /**
+     * A recording of inputs. Tick thread only.
+     *
+     * @param name Its name.
+     * @return The inputs, one a frame, or null if there is none by that name.
+     */
+    List<PlayerInput> recording(@NonNull String name) {
+        return recordings.get(name);
+    }
+
+    /**
+     * How a player looks. Tick thread only.
+     *
+     * @param player The player.
+     * @return Their appearance.
+     */
+    public Appearance appearance(@NonNull ServerPlayer player) {
+        return sim.get(Appearance.COMPONENT, player.getEntity());
+    }
+
+    /**
+     * Change how a player looks, as when they equip something. The players near them, themselves
+     * included, are sent the new look after the next frame. Tick thread only.
+     *
+     * @param player The player.
+     * @param appearance How they look now.
+     */
+    public void setAppearance(@NonNull ServerPlayer player, @NonNull Appearance appearance) {
+        sim.set(Appearance.COMPONENT, player.getEntity(), appearance);
     }
 
     /**
@@ -1015,7 +1256,19 @@ public final class ServerWorld implements AutoCloseable {
         blockStamp = frame - 1;
         runTasks();
         for (ServerPlayer player : players.values()) {
-            sim.set(PlayerSimulation.INPUT, player.getEntity(), player.inputs.take(frame));
+            final PlayerInput input =
+                    player.isBot()
+                            ? player.bot
+                                    .input(
+                                            frame,
+                                            sim.get(PlayerSimulation.MOVEMENT, player.getEntity()),
+                                            this::movementOf)
+                                    .sanitized()
+                            : player.inputs.take(frame);
+            sim.set(PlayerSimulation.INPUT, player.getEntity(), input);
+            if (player.recording != null) {
+                player.recording.add(input);
+            }
         }
         schedule.run(sim);
         blockStamp = frame;
@@ -1041,9 +1294,70 @@ public final class ServerWorld implements AutoCloseable {
                 state.setEchoNanos(player.echoNanos);
                 state.setHeldNanos(System.nanoTime() - player.echoReceivedNanos);
             }
+            state.setOthers(othersNear(player));
+            sendLooks(player, state.getOthers());
             player.getConnection().send(state);
         }
         frames.incrementAndGet();
+    }
+
+    /**
+     * The other players near one, as they are after this frame: within the chunks they are sent,
+     * the nearest {@link PlayerState#MAX_OTHERS}, sorted by entity. Tick thread only.
+     *
+     * @param player The player.
+     * @return The others.
+     */
+    private List<PlayerState.Other> othersNear(@NonNull ServerPlayer player) {
+        final List<ServerPlayer> near = new ArrayList<>();
+        for (ServerPlayer other : players.values()) {
+            if (other != player && player.isNear(other.chunk(), VIEW_RADIUS, VERTICAL_RADIUS)) {
+                near.add(other);
+            }
+        }
+        if (near.isEmpty()) {
+            return List.of();
+        }
+        if (near.size() > PlayerState.MAX_OTHERS) {
+            near.sort(
+                    Comparator.comparingLong(
+                                    (ServerPlayer other) -> player.distanceSquared(other.chunk()))
+                            .thenComparingLong(ServerPlayer::getEntity));
+            near.subList(PlayerState.MAX_OTHERS, near.size()).clear();
+        }
+        near.sort(Comparator.comparingLong(ServerPlayer::getEntity));
+        final List<PlayerState.Other> others = new ArrayList<>(near.size());
+        for (ServerPlayer other : near) {
+            others.add(
+                    new PlayerState.Other(
+                            other.getEntity(),
+                            sim.get(PlayerSimulation.MOVEMENT, other.getEntity())));
+        }
+        return others;
+    }
+
+    /**
+     * Send a player the looks of themselves and the others near them that they don't have yet or
+     * that changed, and forget the looks of those who went out of range, so coming back sends them
+     * again. Tick thread only.
+     *
+     * @param player The player.
+     * @param others The others near them.
+     */
+    private void sendLooks(@NonNull ServerPlayer player, @NonNull List<PlayerState.Other> others) {
+        final Set<Long> near = new HashSet<>();
+        near.add(player.getEntity());
+        for (PlayerState.Other other : others) {
+            near.add(other.entity());
+        }
+        player.looksSent.keySet().retainAll(near);
+        for (long entity : near) {
+            final Appearance appearance = sim.get(Appearance.COMPONENT, entity);
+            if (appearance != null && !appearance.equals(player.looksSent.get(entity))) {
+                player.looksSent.put(entity, appearance);
+                player.getConnection().send(PlayerLook.of(entity, appearance));
+            }
+        }
     }
 
     /**
@@ -1148,8 +1462,11 @@ public final class ServerWorld implements AutoCloseable {
                 continue;
             }
             player.pending.add(pos);
+            // A bot only needs to know it has the chunk, for its collisions
+            final boolean encode = !player.isBot();
             chunk(pos)
-                    .thenApply(chunk -> new Encoded(chunk, ChunkCodec.encode(chunk)))
+                    .thenApply(
+                            chunk -> new Encoded(chunk, encode ? ChunkCodec.encode(chunk) : null))
                     .whenComplete(
                             (encoded, error) -> post(() -> deliver(player, pos, encoded, error)));
         }
@@ -1176,10 +1493,13 @@ public final class ServerWorld implements AutoCloseable {
         if (!players.containsKey(player.getId()) || !isNear(player.chunk(), pos, 0)) {
             return;
         }
+        player.sent.add(pos);
+        if (player.isBot()) {
+            return;
+        }
         // A block changed since it was encoded, so the encoding is out of date
         final Chunk current = loadedChunk(pos).orElse(encoded.chunk());
         final Node node = current == encoded.chunk() ? encoded.node() : ChunkCodec.encode(current);
-        player.sent.add(pos);
         player.getConnection().send(new ChunkData(pos.x(), pos.y(), pos.z(), node));
     }
 
@@ -1187,9 +1507,9 @@ public final class ServerWorld implements AutoCloseable {
      * A chunk and its encoding.
      *
      * @param chunk The chunk that was encoded.
-     * @param node Its encoding.
+     * @param node Its encoding, or null for a bot, which is never sent it.
      */
-    private record Encoded(@NonNull Chunk chunk, @NonNull Node node) {}
+    private record Encoded(@NonNull Chunk chunk, Node node) {}
 
     /**
      * Drop chunks no player has been near for {@value #IDLE_TICKS} ticks.

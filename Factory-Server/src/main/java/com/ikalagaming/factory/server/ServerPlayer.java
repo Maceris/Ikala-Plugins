@@ -2,13 +2,17 @@ package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.ChunkPos;
 
 import lombok.Getter;
 import lombok.NonNull;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -75,7 +79,6 @@ public final class ServerPlayer {
      */
     @Getter private double z;
 
-    /** Chunks the client has been sent and not told to drop. */
     /**
      * The player's simulated entity.
      *
@@ -92,7 +95,20 @@ public final class ServerPlayer {
     /** When that message was handled, by the server's clock. Tick thread only. */
     long echoReceivedNanos;
 
+    /** Chunks the client has been sent and not told to drop. */
     final Set<ChunkPos> sent = new HashSet<>();
+
+    /** What a fake player does each frame, or null for a real player. Tick thread only. */
+    BotBehavior bot;
+
+    /** The inputs being recorded for {@code /bot record}, or null. Tick thread only. */
+    List<PlayerInput> recording;
+
+    /** The name the recording is kept under. Tick thread only. */
+    String recordingName;
+
+    /** The look of each player last sent to the client, by entity, while they are near. */
+    final Map<Long, Appearance> looksSent = new HashMap<>();
 
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();
@@ -125,6 +141,15 @@ public final class ServerPlayer {
         this.connection = connection;
         this.entity = entity;
         moveTo(x, y, z);
+    }
+
+    /**
+     * Whether this is a fake player, with no client. Tick thread only.
+     *
+     * @return True for a bot.
+     */
+    public boolean isBot() {
+        return bot != null;
     }
 
     /**
@@ -162,5 +187,20 @@ public final class ServerPlayer {
         final long dy = pos.y() - here.y();
         final long dz = pos.z() - here.z();
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    /**
+     * Whether a chunk is within a box of chunks around the player's chunk.
+     *
+     * @param pos The chunk.
+     * @param radius How many chunks out sideways.
+     * @param verticalRadius How many chunks up and down.
+     * @return True if it is in the box.
+     */
+    boolean isNear(@NonNull ChunkPos pos, int radius, int verticalRadius) {
+        final ChunkPos here = chunk();
+        return Math.abs(pos.x() - here.x()) <= radius
+                && Math.abs(pos.z() - here.z()) <= radius
+                && Math.abs(pos.y() - here.y()) <= verticalRadius;
     }
 }

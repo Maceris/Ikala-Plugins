@@ -175,6 +175,113 @@ class TestFrameCodec {
         }
     }
 
+    /**
+     * Another player walking along z.
+     *
+     * @param entity Their entity.
+     * @param frame The frame.
+     * @return Them.
+     */
+    private static PlayerState.Other other(long entity, long frame) {
+        return new PlayerState.Other(
+                entity,
+                new Movement(
+                        MoveMode.WALKING,
+                        (1000 + entity) * METER,
+                        64 * METER,
+                        frame * METER / 14,
+                        0,
+                        0,
+                        METER / 14,
+                        Angle.HALF,
+                        50,
+                        true));
+    }
+
+    /**
+     * A walking state with other players.
+     *
+     * @param frame The frame.
+     * @param entities The other players' entities, ascending.
+     * @return The state.
+     */
+    private static PlayerState withOthers(long frame, long... entities) {
+        final PlayerState state = walking(frame);
+        final List<PlayerState.Other> others = new ArrayList<>();
+        for (long entity : entities) {
+            others.add(other(entity, frame));
+        }
+        state.setOthers(List.copyOf(others));
+        return state;
+    }
+
+    /**
+     * Other players come back the same, whole or as changes from the same player in the baseline,
+     * as they come and go, and a walking one costs a few bytes.
+     */
+    @Test
+    void testOthers() {
+        final PlayerState first = withOthers(200, 3, 9, 40);
+        assertEquals(first, send(server, client, first).orElseThrow());
+        // The same states without others, packed against the same baseline, to compare with
+        final FrameCodec plain = new FrameCodec();
+        final FrameCodec plainClient = new FrameCodec();
+        send(plain, plainClient, walking(200));
+        final PlayerInputs ack = PlayerInputs.of(201, List.of(PlayerInput.NONE));
+        ack.setSentNanos(NOW);
+        send(client, server, ack);
+        send(plainClient, plain, ack);
+        for (long frame = 201; frame < 210; ++frame) {
+            final PlayerState state =
+                    frame < 205 ? withOthers(frame, 3, 9, 40) : withOthers(frame, 9, 40, 41);
+            final byte[] packed = server.encode(state);
+            final int alone = plain.encode(walking(frame)).length;
+            if (frame < 205) {
+                assertTrue(
+                        packed.length - alone <= 3 * 5,
+                        () -> "three walking players took " + (packed.length - alone));
+            }
+            assertEquals(state, client.decode(packed, NOW).orElseThrow());
+        }
+        final PlayerState full = walking(300);
+        final List<PlayerState.Other> most = new ArrayList<>();
+        for (int i = 0; i < PlayerState.MAX_OTHERS; ++i) {
+            most.add(
+                    new PlayerState.Other(
+                            1_000_000 + i * 7919L,
+                            new Movement(
+                                    MoveMode.FLYING,
+                                    -123_456 * METER,
+                                    -300 * METER,
+                                    987_654 * METER,
+                                    -40 * METER,
+                                    -60 * METER,
+                                    40 * METER,
+                                    Angle.TURN - 1,
+                                    -Angle.QUARTER,
+                                    false)));
+        }
+        full.setOthers(List.copyOf(most));
+        final byte[] packed = new FrameCodec().encode(full);
+        assertTrue(packed.length <= 1100, () -> "the most players whole took " + packed.length);
+        assertEquals(full, new FrameCodec().decode(packed, NOW).orElseThrow());
+    }
+
+    /** Other players out of order, or too many, are refused. */
+    @Test
+    void testOthersRefused() {
+        final PlayerState unsorted = walking(5);
+        unsorted.setOthers(List.of(other(9, 5), other(3, 5)));
+        assertThrows(IllegalArgumentException.class, () -> server.encode(unsorted));
+        final PlayerState crowd = walking(5);
+        final List<PlayerState.Other> many = new ArrayList<>();
+        for (int i = 0; i <= PlayerState.MAX_OTHERS; ++i) {
+            many.add(other(i, 5));
+        }
+        crowd.setOthers(List.copyOf(many));
+        assertThrows(IllegalArgumentException.class, () -> server.encode(crowd));
+    }
+
     /** A state packed against one the client no longer holds is dropped, not misread. */
     @Test
     void testBaselineGone() {

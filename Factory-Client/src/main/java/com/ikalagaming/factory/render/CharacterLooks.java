@@ -41,6 +41,14 @@ public final class CharacterLooks {
          */
         void place(@NonNull Movement movement);
 
+        /**
+         * Whether the camera views from inside it, so its head and what is on the head only cast
+         * shadows.
+         *
+         * @param firstPerson Whether it is viewed in first person.
+         */
+        default void setFirstPerson(boolean firstPerson) {}
+
         /** Take it out of the world, freeing what it holds. */
         void close();
     }
@@ -94,6 +102,9 @@ public final class CharacterLooks {
     /** Builds started this update. */
     private int started;
 
+    /** The entity the camera views from inside, or -1 for none. */
+    private long firstPerson = -1;
+
     /**
      * Draw nothing yet.
      *
@@ -101,6 +112,15 @@ public final class CharacterLooks {
      */
     public CharacterLooks(@NonNull Builder builder) {
         this.builder = builder;
+    }
+
+    /**
+     * Name the entity the camera views from inside, whose head only casts shadows.
+     *
+     * @param entity The entity, or -1 for none.
+     */
+    public void setFirstPerson(long entity) {
+        firstPerson = entity;
     }
 
     /**
@@ -122,6 +142,7 @@ public final class CharacterLooks {
                     finish(entity, entry);
                     startIfChanged(entry);
                     if (entry.shown != null) {
+                        entry.shown.setFirstPerson(entity == firstPerson);
                         entry.shown.place(world.get(PlayerSimulation.MOVEMENT, entity));
                     }
                 });
@@ -134,6 +155,17 @@ public final class CharacterLooks {
                             closeLook(entry);
                             return true;
                         });
+    }
+
+    /**
+     * Whether an entity has a look shown.
+     *
+     * @param entity The entity.
+     * @return True if so.
+     */
+    public boolean isShown(long entity) {
+        final Entry entry = entries.get(entity);
+        return entry != null && entry.shown != null;
     }
 
     /**

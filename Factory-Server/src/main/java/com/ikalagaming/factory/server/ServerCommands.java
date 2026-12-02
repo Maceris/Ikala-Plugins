@@ -2,7 +2,9 @@ package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.GameMode;
+import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
 
@@ -39,6 +41,13 @@ public final class ServerCommands {
     public static final String TIME = "lotomation.command.time";
     public static final String TICK = "lotomation.command.tick";
     public static final String SETBLOCK = "lotomation.command.setblock";
+    public static final String BOT = "lotomation.command.bot";
+
+    /** The bot command's name and its words. */
+    private static final String BOT_COMMAND = "bot";
+
+    private static final String ALL = "all";
+    private static final String STOP = "stop";
 
     /** What relative coordinates start with. */
     private static final String RELATIVE = "~";
@@ -139,6 +148,16 @@ public final class ServerCommands {
                         "/setblock <x> <y> <z> <block>",
                         "Change one block; ~ is relative to you",
                         this::setBlock));
+        add(
+                new Command(
+                        BOT_COMMAND,
+                        BOT,
+                        "/bot <add <name> [design] | remove <name|all> | equip <name> <slot> [item]"
+                                + " | do <name> <idle | walk <forward|back|left|right> | circle"
+                                + " <radius> | follow [player] | replay <recording>> | record"
+                                + " <recording|stop> | list>",
+                        "Add and steer fake players, for testing",
+                        this::bot));
     }
 
     /**
@@ -630,6 +649,285 @@ public final class ServerCommands {
             }
         }
         return null;
+    }
+
+    /**
+     * Add, change, steer or remove fake players, or record inputs for them to replay.
+     *
+     * @param sender Who asked.
+     * @param args What to do, then its words.
+     */
+    private void bot(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.isEmpty()) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        final List<String> rest = args.subList(1, args.size());
+        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+            case "add" -> addBot(sender, rest);
+            case "remove" -> removeBot(sender, rest);
+            case "equip" -> equipBot(sender, rest);
+            case "do" -> steerBot(sender, rest);
+            case "record" -> record(sender, rest);
+            case "list" -> listBots(sender);
+            default -> usage(sender, BOT_COMMAND);
+        }
+    }
+
+    /**
+     * Add a bot in front of the sender, or from the console in front of the first person who
+     * joined, so headless checks can put bots where a client looks.
+     *
+     * @param sender Who asked.
+     * @param args Its name, and optionally its design.
+     */
+    private void addBot(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.isEmpty() || args.size() > 2) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        final String design = args.size() == 2 ? args.get(1) : ServerWorld.DEFAULT_DESIGN;
+        try {
+            ServerPlayer near = sender.player();
+            if (near == null) {
+                near =
+                        world.players().stream()
+                                .filter(player -> !player.isBot())
+                                .findFirst()
+                                .orElse(null);
+            }
+            final ServerPlayer bot = world.addBot(args.get(0), Appearance.of(design), near);
+            sender.reply(ChatText.of("Added " + bot.getName() + ".", ChatText.GREY));
+        } catch (IllegalArgumentException e) {
+            sender.reply(ChatText.of(e.getMessage() + ".", ChatText.RED));
+        }
+    }
+
+    /**
+     * Remove a bot, or all of them.
+     *
+     * @param sender Who asked.
+     * @param args Its name, or {@code all}.
+     */
+    private void removeBot(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() != 1) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        final List<ServerPlayer> gone;
+        if (ALL.equalsIgnoreCase(args.get(0))) {
+            gone = world.bots();
+        } else {
+            final ServerPlayer bot = bot(sender, args.get(0));
+            if (bot == null) {
+                return;
+            }
+            gone = List.of(bot);
+        }
+        gone.forEach(world::leave);
+        sender.reply(
+                ChatText.of(
+                        "Removed " + gone.size() + (gone.size() == 1 ? " bot." : " bots."),
+                        ChatText.GREY));
+    }
+
+    /**
+     * Put an item in a bot's slot, or empty it.
+     *
+     * @param sender Who asked.
+     * @param args Its name, the slot, and optionally the item.
+     */
+    private void equipBot(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() < 2 || args.size() > 3) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        final ServerPlayer bot = bot(sender, args.get(0));
+        if (bot == null) {
+            return;
+        }
+        final String item = args.size() == 3 ? args.get(2) : null;
+        world.setAppearance(bot, world.appearance(bot).withEquipped(args.get(1), item));
+        sender.reply(
+                ChatText.of(
+                        bot.getName()
+                                + (item == null
+                                        ? " emptied " + args.get(1)
+                                        : " equipped " + item + " in " + args.get(1))
+                                + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * Give a bot something to do.
+     *
+     * @param sender Who asked.
+     * @param args Its name, then the behavior and its words.
+     */
+    private void steerBot(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() < 2) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        final ServerPlayer bot = bot(sender, args.get(0));
+        if (bot == null) {
+            return;
+        }
+        final BotBehavior behavior = behavior(sender, args.subList(1, args.size()));
+        if (behavior == null) {
+            return;
+        }
+        bot.bot = behavior;
+        sender.reply(
+                ChatText.of(
+                        bot.getName()
+                                + " will "
+                                + String.join(" ", args.subList(1, args.size()))
+                                + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * A behavior from its words.
+     *
+     * @param sender Who asked, told what was wrong if anything.
+     * @param args The behavior and its words.
+     * @return The behavior, or null if the words aren't one.
+     */
+    private BotBehavior behavior(@NonNull CommandSender sender, @NonNull List<String> args) {
+        final String what = args.get(0).toLowerCase(Locale.ROOT);
+        switch (what) {
+            case "idle" -> {
+                return args.size() == 1 ? BotBehavior.idle() : badBot(sender);
+            }
+            case "walk" -> {
+                if (args.size() != 2) {
+                    return badBot(sender);
+                }
+                final int buttons =
+                        switch (args.get(1).toLowerCase(Locale.ROOT)) {
+                            case "forward" -> PlayerInput.FORWARD;
+                            case "back" -> PlayerInput.BACK;
+                            case "left" -> PlayerInput.LEFT;
+                            case "right" -> PlayerInput.RIGHT;
+                            default -> 0;
+                        };
+                return buttons == 0 ? badBot(sender) : BotBehavior.hold(buttons);
+            }
+            case "circle" -> {
+                try {
+                    return args.size() == 2
+                            ? BotBehavior.circle(Double.parseDouble(args.get(1)))
+                            : badBot(sender);
+                } catch (IllegalArgumentException e) {
+                    return badBot(sender);
+                }
+            }
+            case "follow" -> {
+                if (args.size() > 2) {
+                    return badBot(sender);
+                }
+                if (args.size() == 1 && sender.player() == null) {
+                    sender.reply(ChatText.of("Name a player to follow.", ChatText.RED));
+                    return null;
+                }
+                return BotBehavior.follow(
+                        args.size() == 2 ? args.get(1) : sender.player().getName());
+            }
+            case "replay" -> {
+                if (args.size() != 2) {
+                    return badBot(sender);
+                }
+                final List<PlayerInput> inputs = world.recording(args.get(1));
+                if (inputs == null) {
+                    sender.reply(
+                            ChatText.of(
+                                    "There's no recording named " + args.get(1) + ".",
+                                    ChatText.RED));
+                    return null;
+                }
+                return BotBehavior.replay(inputs);
+            }
+            default -> {
+                return badBot(sender);
+            }
+        }
+    }
+
+    /**
+     * Tell the sender how to type the bot command.
+     *
+     * @param sender Who asked.
+     * @return Null, for no behavior.
+     */
+    private BotBehavior badBot(@NonNull CommandSender sender) {
+        usage(sender, BOT_COMMAND);
+        return null;
+    }
+
+    /**
+     * Start or stop recording the sender's inputs.
+     *
+     * @param sender Who asked.
+     * @param args The recording's name, or {@code stop}.
+     */
+    private void record(@NonNull CommandSender sender, @NonNull List<String> args) {
+        final ServerPlayer player = sender.player();
+        if (player == null) {
+            sender.reply(ChatText.of("Only a player can record their inputs.", ChatText.RED));
+            return;
+        }
+        if (args.size() != 1) {
+            usage(sender, BOT_COMMAND);
+            return;
+        }
+        if (STOP.equalsIgnoreCase(args.get(0))) {
+            final int frames = world.stopRecording(player);
+            sender.reply(
+                    frames < 0
+                            ? ChatText.of("You aren't recording.", ChatText.RED)
+                            : ChatText.of("Recorded " + frames + " frames.", ChatText.GREY));
+            return;
+        }
+        world.startRecording(player, args.get(0));
+        sender.reply(
+                ChatText.of(
+                        "Recording your inputs as " + args.get(0) + "; /bot record stop to end.",
+                        ChatText.GREY));
+    }
+
+    /**
+     * List the bots.
+     *
+     * @param sender Who asked.
+     */
+    private void listBots(@NonNull CommandSender sender) {
+        final List<ServerPlayer> bots = world.bots();
+        sender.reply(
+                ChatText.of(
+                        bots.isEmpty()
+                                ? "There are no bots."
+                                : "Bots: "
+                                        + String.join(
+                                                ", ",
+                                                bots.stream().map(ServerPlayer::getName).toList()),
+                        ChatText.GREY));
+    }
+
+    /**
+     * A bot by name, telling the sender if there is none.
+     *
+     * @param sender Who asked.
+     * @param name Its name.
+     * @return The bot, or null.
+     */
+    private ServerPlayer bot(@NonNull CommandSender sender, @NonNull String name) {
+        final ServerPlayer player = world.playerNamed(name);
+        if (player == null || !player.isBot()) {
+            sender.reply(ChatText.of("There's no bot named " + name + ".", ChatText.RED));
+            return null;
+        }
+        return player;
     }
 
     /**

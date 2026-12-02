@@ -11,6 +11,7 @@ import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.view.CharacterBuilds;
 import com.ikalagaming.characters.view.HeldItems;
 import com.ikalagaming.characters.view.ShownCharacter;
+import com.ikalagaming.factory.SinglePlayerGame;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.Fixed;
@@ -25,6 +26,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -47,6 +49,21 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
 
     /** Milliseconds in a second. */
     private static final double MILLIS_PER_SECOND = 1000;
+
+    /**
+     * The body plan slot a first-person camera is inside: its parts, and what is worn on it, only
+     * cast shadows.
+     */
+    static final String FIRST_PERSON_SLOT = "head";
+
+    /**
+     * The bones a character sees from, which go at the player's eye height: characters are scaled
+     * to the size players have, which the camera and collisions use.
+     */
+    private static final String[] EYE_BONES = {"eye.L", "eye.R"};
+
+    /** The bone a character without eyes sees from. */
+    private static final String HEAD_BONE = "head";
 
     /** The plugin whose graphics context owns the shown characters. */
     private final String plugin;
@@ -152,6 +169,8 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
                                     reference,
                                     files,
                                     heldItems);
+                    final List<Integer> head =
+                            CharacterBuilds.partsOnSlot(built, FIRST_PERSON_SLOT);
                     // Read on this thread, which is already off the render thread
                     Animator animator =
                             animations
@@ -169,10 +188,25 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
                                 CharacterBuilds.show(
                                         built, plugin, new Vector3d(), new Quaternionf());
                         shown.setAnimator(animator);
-                        return new ShownLook(shown, animator);
+                        shown.setScale(scaleToEyes(shown));
+                        return new ShownLook(shown, animator, head);
                     };
                 },
                 buildOn);
+    }
+
+    /**
+     * The scale that puts a character's eyes at a player's eye height.
+     *
+     * @param shown The character.
+     * @return The scale, 1 if it has no eyes or head.
+     */
+    static float scaleToEyes(@NonNull ShownCharacter shown) {
+        float eyes = CharacterBuilds.restHeight(shown.getSkeleton(), EYE_BONES);
+        if (Float.isNaN(eyes)) {
+            eyes = CharacterBuilds.restHeight(shown.getSkeleton(), HEAD_BONE);
+        }
+        return eyes > 0 ? (float) (SinglePlayerGame.EYE_HEIGHT / eyes) : 1;
     }
 
     /** A built character in the world. */
@@ -182,6 +216,9 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
 
         /** Its animator, or null if its plan has no actions. */
         private final Animator animator;
+
+        /** Its head's parts and what is worn on the head, by index. */
+        private final List<Integer> head;
 
         /** Scratch for its position. */
         private final Vector3d position = new Vector3d();
@@ -195,9 +232,15 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
          * @param shown The character.
          * @param animator Its animator, or null.
          */
-        ShownLook(ShownCharacter shown, Animator animator) {
+        ShownLook(ShownCharacter shown, Animator animator, List<Integer> head) {
             this.shown = shown;
             this.animator = animator;
+            this.head = head;
+        }
+
+        @Override
+        public void setFirstPerson(boolean firstPerson) {
+            shown.setShadowOnly(firstPerson ? head : List.of());
         }
 
         @Override

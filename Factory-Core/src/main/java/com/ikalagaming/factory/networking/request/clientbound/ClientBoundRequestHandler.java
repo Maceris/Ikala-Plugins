@@ -73,4 +73,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull BlockChanges request);
+
+    /**
+     * How a player looks.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull PlayerLook request);
 }

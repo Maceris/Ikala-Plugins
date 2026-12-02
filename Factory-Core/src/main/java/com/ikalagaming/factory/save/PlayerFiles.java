@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.save;
 
 import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.factory.sim.Appearance;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -8,7 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * Players' own files, {@code players/<account-id>.kvt} in a save: where they are and their game
@@ -35,6 +38,9 @@ public final class PlayerFiles {
     private static final String KEY_YAW = "yaw";
     private static final String KEY_PITCH = "pitch";
     private static final String KEY_GAME_MODE = "gameMode";
+    private static final String KEY_APPEARANCE = "appearance";
+    private static final String KEY_DESIGN = "design";
+    private static final String KEY_EQUIPMENT = "equipment";
 
     /**
      * What a player's file holds.
@@ -47,6 +53,7 @@ public final class PlayerFiles {
      * @param yaw Which way they face, in degrees.
      * @param pitch How far up or down they look, in degrees.
      * @param gameMode Their game mode's name.
+     * @param appearance How they look, or null if their file has none yet.
      */
     public record PlayerData(
             @NonNull String accountId,
@@ -56,7 +63,8 @@ public final class PlayerFiles {
             double z,
             float yaw,
             float pitch,
-            @NonNull String gameMode) {}
+            @NonNull String gameMode,
+            Appearance appearance) {}
 
     /** Not made. */
     private PlayerFiles() {
@@ -101,7 +109,8 @@ public final class PlayerFiles {
                             ((Number) n.get(KEY_Z)).doubleValue(),
                             ((Number) n.get(KEY_YAW)).floatValue(),
                             ((Number) n.get(KEY_PITCH)).floatValue(),
-                            n.hasChild(KEY_GAME_MODE) ? n.get(KEY_GAME_MODE) : ""));
+                            n.hasChild(KEY_GAME_MODE) ? n.get(KEY_GAME_MODE) : "",
+                            n.hasChild(KEY_APPEARANCE) ? appearance(n.get(KEY_APPEARANCE)) : null));
         } catch (RuntimeException e) {
             log.warn("The player file for {} in {} is damaged", accountId, saveFolder, e);
             return Optional.empty();
@@ -129,6 +138,41 @@ public final class PlayerFiles {
         node.add(KEY_YAW, data.yaw());
         node.add(KEY_PITCH, data.pitch());
         node.add(KEY_GAME_MODE, data.gameMode());
+        if (data.appearance() != null) {
+            node.add(KEY_APPEARANCE, appearanceNode(data.appearance()));
+        }
         Saves.write(node, file);
+    }
+
+    /**
+     * Read an appearance.
+     *
+     * @param node Its design and equipment.
+     * @return The appearance.
+     */
+    private static Appearance appearance(Node node) {
+        final Map<String, String> equipment = new TreeMap<>();
+        if (node.hasChild(KEY_EQUIPMENT)) {
+            final Node slots = node.get(KEY_EQUIPMENT);
+            for (String slot : slots.getKeys()) {
+                equipment.put(slot, slots.get(slot));
+            }
+        }
+        return new Appearance(node.get(KEY_DESIGN), equipment);
+    }
+
+    /**
+     * Write an appearance.
+     *
+     * @param appearance The appearance.
+     * @return Its design and each slot's item.
+     */
+    private static Node appearanceNode(Appearance appearance) {
+        final Node node = new Node();
+        node.add(KEY_DESIGN, appearance.design());
+        final Node slots = new Node();
+        appearance.equipment().forEach(slots::add);
+        node.add(KEY_EQUIPMENT, slots);
+        return node;
     }
 }

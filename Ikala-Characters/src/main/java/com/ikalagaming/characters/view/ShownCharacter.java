@@ -114,6 +114,9 @@ public final class ShownCharacter implements AutoCloseable {
     /** The parts shown last, by index, which held items are drawn beside. */
     private List<Integer> shownParts = List.of();
 
+    /** The indices of the parts that only cast shadows, unseen by the camera. */
+    private Set<Integer> shadowOnlyParts = Set.of();
+
     /** The held items' parts, drawn after the shown parts. */
     private final List<SkinnedPart> heldParts = new ArrayList<>();
 
@@ -346,6 +349,20 @@ public final class ShownCharacter implements AutoCloseable {
         sendParts();
     }
 
+    /**
+     * Have some parts only cast shadows, left out of what the camera sees, like a first-person
+     * player's own head (see {@link CharacterBuilds#partsOnSlot}). The rest are seen again.
+     *
+     * @param parts The indices of the parts.
+     */
+    public void setShadowOnly(@NonNull Collection<Integer> parts) {
+        Set<Integer> chosen = Set.copyOf(parts);
+        if (!chosen.equals(shadowOnlyParts)) {
+            shadowOnlyParts = chosen;
+            sendParts();
+        }
+    }
+
     /** Give graphics the shown parts and the held items. */
     private void sendParts() {
         List<SkinnedPart> parts = new ArrayList<>();
@@ -357,7 +374,8 @@ public final class ShownCharacter implements AutoCloseable {
                             partMasks.get(index),
                             partSlots.get(index),
                             partFallbacks.get(index),
-                            index < partDecals.length && partDecals[index]));
+                            index < partDecals.length && partDecals[index],
+                            shadowOnlyParts.contains(index)));
         }
         parts.addAll(heldParts);
         GraphicsManager.forPlugin(plugin).skins().setParts(instance, parts);
@@ -775,6 +793,19 @@ public final class ShownCharacter implements AutoCloseable {
         GraphicsManager.forPlugin(plugin)
                 .skins()
                 .transform(instance, moved.position(), moved.facing(), Float.NaN);
+    }
+
+    /**
+     * Scale the character uniformly about its root, as a game does to fit a character to the size
+     * its entity has.
+     *
+     * @param scale The scale, 1 for as built.
+     */
+    public void setScale(float scale) {
+        Placement now = placement;
+        GraphicsManager.forPlugin(plugin)
+                .skins()
+                .transform(instance, now.position(), now.facing(), scale);
     }
 
     /**

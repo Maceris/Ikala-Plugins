@@ -3,6 +3,7 @@ package com.ikalagaming.factory;
 import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.GameControls;
+import com.ikalagaming.factory.client.OtherPlayers;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.gui.ChatBox;
 import com.ikalagaming.factory.gui.GameMenus;
@@ -12,6 +13,7 @@ import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpClient;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
+import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.render.PlayerSplashes;
 import com.ikalagaming.factory.render.SkyLight;
 import com.ikalagaming.factory.render.WaterRenderer;
@@ -63,7 +65,13 @@ public final class SinglePlayerGame {
     /** The system property naming a server to join at start, as host:port. */
     public static final String CONNECT_PROPERTY = "ikala.connect";
 
-    /** The name single player joins as, until accounts exist. */
+    /**
+     * The system property naming the username to join as, until the join screen asks for one. Two
+     * games on one computer need different names to join the same server.
+     */
+    public static final String USERNAME_PROPERTY = "ikala.username";
+
+    /** The name joined as without {@value #USERNAME_PROPERTY}. */
     private static final String PLAYER_NAME = "Player";
 
     /** How often the client's chunk count is logged when it changes, in milliseconds. */
@@ -116,6 +124,9 @@ public final class SinglePlayerGame {
     /** Draws the water the server sends, or null. */
     private static WaterRenderer water;
 
+    /** Draws the other players, or null when not playing or without Ikala-Characters. */
+    private static PlayerCharacters characters;
+
     /** Lights the world by its clock, or null. */
     private static SkyLight sky;
 
@@ -164,6 +175,45 @@ public final class SinglePlayerGame {
                                     spawn.z());
                             GraphicsManager.runOnMainThread(SinglePlayerGame::join);
                         });
+    }
+
+    /**
+     * The username to join as.
+     *
+     * @return The name from {@value #USERNAME_PROPERTY}, or the default.
+     */
+    private static String username() {
+        return System.getProperty(USERNAME_PROPERTY, PLAYER_NAME);
+    }
+
+    /** Hide the menus, as starting a game from them does. Main thread only. */
+    static void hideMenus() {
+        if (menus != null) {
+            menus.hideAll();
+        }
+    }
+
+    /**
+     * How many other players are drawn as characters. Main thread only.
+     *
+     * @return The count.
+     */
+    static int shownCharacters() {
+        if (characters == null) {
+            return 0;
+        }
+        return characters.shownCount() - (ownCharacterShown() ? 1 : 0);
+    }
+
+    /**
+     * Whether the player's own character is drawn. Main thread only.
+     *
+     * @return True once its look is shown.
+     */
+    static boolean ownCharacterShown() {
+        return characters != null
+                && session != null
+                && characters.isShown(session.getOthers().selfEntity());
     }
 
     /**
@@ -255,7 +305,12 @@ public final class SinglePlayerGame {
             cameras.setMoving(true);
             cameras.setMouseLook(false);
         }
+        if (characters != null) {
+            characters.close();
+            characters = null;
+        }
         if (session != null) {
+            session.getOthers().clear();
             session.close();
             session = null;
         }
@@ -322,7 +377,7 @@ public final class SinglePlayerGame {
         final ClientSession joining = begin();
         local = true;
         final Connection connection = LocalServer.connect(joining);
-        joining.join(connection, PLAYER_NAME);
+        joining.join(connection, username());
     }
 
     /**
@@ -352,7 +407,7 @@ public final class SinglePlayerGame {
                                             } else if (session != joining) {
                                                 connection.disconnect();
                                             } else {
-                                                joining.join(connection, PLAYER_NAME);
+                                                joining.join(connection, username());
                                             }
                                         }));
     }
@@ -383,7 +438,11 @@ public final class SinglePlayerGame {
                                 }
                             });
         }
-        joining.setOnChat(chat::add);
+        joining.setOnChat(
+                text -> {
+                    chat.add(text);
+                    GameScripts.heard(text.plain());
+                });
         renderer = new WorldRenderer(GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME));
         joining.getWorld().addListener(renderer);
         water =
@@ -392,6 +451,7 @@ public final class SinglePlayerGame {
                         renderer::isFluid,
                         new WaterLooks(BlockLooks.defaultRoots()));
         joining.getWorld().addListener(water);
+        characters = PlayerCharacters.open();
         session = joining;
         playStage = Launcher.addMainThreadStage(SinglePlayerGame::play);
         return joining;
@@ -480,6 +540,8 @@ public final class SinglePlayerGame {
         updateMouseLook(inMenu);
         if (paused) {
             placeCamera(prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
+            drawPlayers(
+                    playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
             return 0;
         }
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
@@ -491,8 +553,42 @@ public final class SinglePlayerGame {
             playing.sendInputs();
         }
         placeCamera(prediction, clock, now);
+        drawPlayers(playing, prediction, clock, now);
         report(playing);
         return 0;
+    }
+
+    /**
+     * Place the other players where they were a little before the drawn frame, and the player where
+     * the camera is, and draw them.
+     *
+     * @param playing The session.
+     * @param prediction The prediction.
+     * @param clock When frames run.
+     * @param now The time, from {@link System#nanoTime()}.
+     */
+    private static void drawPlayers(
+            @NonNull ClientSession playing,
+            @NonNull Prediction prediction,
+            @NonNull FrameClock clock,
+            long now) {
+        if (characters == null) {
+            return;
+        }
+        final double t =
+                Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
+        playing.getOthers().update(prediction.getFrame() - 1 + t);
+        // The player's own character goes where the camera is, its head seen only in shadows
+        final long frame = prediction.getFrame();
+        final long self =
+                playing.getOthers()
+                        .placeSelf(
+                                OtherPlayers.between(
+                                        prediction.movement(frame - 1),
+                                        prediction.movement(frame),
+                                        t));
+        characters.setFirstPerson(self);
+        characters.update(playing.getOthers().getWorld());
     }
 
     /**

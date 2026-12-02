@@ -10,6 +10,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 
+import java.util.List;
+
 /**
  * The server's answer for one command frame: the player's simulated state after it, and how the
  * player's inputs are arriving. The client checks its prediction for that frame against it.
@@ -25,6 +27,9 @@ public class PlayerState implements Request {
 
     /** Where the game mode sits in {@link #mode}, above the move mode. */
     public static final int GAME_MODE_SHIFT = 4;
+
+    /** The most other players one state carries, so it fits one packet. */
+    public static final int MAX_OTHERS = 24;
 
     /** The bits of {@link #mode} that hold the move mode. */
     public static final int MOVE_MODE_MASK = (1 << GAME_MODE_SHIFT) - 1;
@@ -74,6 +79,17 @@ public class PlayerState implements Request {
     /** How long the server had held that message when it sent this, in nanoseconds. */
     private long heldNanos;
 
+    /** The other players near this one, sorted by entity, at most {@link #MAX_OTHERS}. */
+    private List<Other> others = List.of();
+
+    /**
+     * Another player as the server last ran them.
+     *
+     * @param entity Their entity on the server.
+     * @param movement Their movement after the frame.
+     */
+    public record Other(long entity, @NonNull Movement movement) {}
+
     /**
      * A state.
      *
@@ -104,7 +120,8 @@ public class PlayerState implements Request {
                 buffered,
                 missed,
                 0,
-                0);
+                0,
+                List.of());
     }
 
     /**
@@ -114,12 +131,23 @@ public class PlayerState implements Request {
      * @throws IllegalArgumentException If the mode is not one this knows.
      */
     public Movement movement() {
+        return new Movement(
+                moveMode(mode & MOVE_MODE_MASK), x, y, z, vx, vy, vz, yaw, pitch, onGround);
+    }
+
+    /**
+     * A move mode by its ordinal.
+     *
+     * @param ordinal The ordinal.
+     * @return The mode.
+     * @throws IllegalArgumentException If there is no such mode.
+     */
+    public static MoveMode moveMode(int ordinal) {
         final MoveMode[] modes = MoveMode.values();
-        final int moveMode = mode & MOVE_MODE_MASK;
-        if (moveMode >= modes.length) {
-            throw new IllegalArgumentException("Unknown movement mode " + moveMode);
+        if (ordinal < 0 || ordinal >= modes.length) {
+            throw new IllegalArgumentException("Unknown movement mode " + ordinal);
         }
-        return new Movement(modes[moveMode], x, y, z, vx, vy, vz, yaw, pitch, onGround);
+        return modes[ordinal];
     }
 
     /**

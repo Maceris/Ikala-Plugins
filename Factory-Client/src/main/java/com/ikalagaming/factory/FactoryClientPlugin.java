@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.ui.script.StartupScripts;
 import com.ikalagaming.localization.Localization;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.plugins.config.ConfigManager;
+import com.ikalagaming.scripting.HostClass;
 import com.ikalagaming.scripting.ScriptLaunch;
 import com.ikalagaming.scripting.ScriptManager;
 
@@ -102,6 +103,10 @@ public class FactoryClientPlugin extends Plugin {
         menus.open();
         SinglePlayerGame.setMenus(menus);
         new GameOverlay(graphics).install();
+        // Checks drive the game through the game global
+        ScriptManager.unregisterGlobal(GameScripts.GLOBAL);
+        ScriptManager.registerGlobal(
+                GameScripts.GLOBAL, getName(), owner -> HostClass.of(GameScripts.class));
         startTestScript();
         joinServerAtStart();
 
@@ -168,6 +173,7 @@ public class FactoryClientPlugin extends Plugin {
             labTool.close();
             labTool = null;
         }
+        ScriptManager.unregisterGlobal(GameScripts.GLOBAL);
         // Their surfaces are removed with the plugin's graphics
         menus = null;
         SinglePlayerGame.stop();

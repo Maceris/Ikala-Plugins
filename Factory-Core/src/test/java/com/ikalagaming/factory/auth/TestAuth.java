@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
+import com.ikalagaming.factory.sim.Appearance;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -200,11 +201,19 @@ class TestAuth {
                         3,
                         90,
                         -10,
-                        "creative");
+                        "creative",
+                        Appearance.of("test:design/miner")
+                                .withEquipped("head", "test:item/helmet")
+                                .withEquipped("mainHand", "test:item/pick"));
         assertTrue(PlayerFiles.read(folder, data.accountId()).isEmpty());
         PlayerFiles.write(folder, data);
         assertEquals(data, PlayerFiles.read(folder, data.accountId()).orElseThrow());
         assertThrows(IllegalArgumentException.class, () -> PlayerFiles.fileFor(folder, "../x"));
         assertNotEquals(PlayerFiles.fileFor(folder, "a"), PlayerFiles.fileFor(folder, "b"));
+        final PlayerFiles.PlayerData unstyled =
+                new PlayerFiles.PlayerData(
+                        data.accountId(), "overworld", 0, 0, 0, 0, 0, "survival", null);
+        PlayerFiles.write(folder, unstyled);
+        assertEquals(unstyled, PlayerFiles.read(folder, data.accountId()).orElseThrow());
     }
 }

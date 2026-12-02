@@ -10,7 +10,10 @@ import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
+import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
+import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
+import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
@@ -174,6 +177,85 @@ class TestServerWorld {
             tickUntil(world, () -> client.count(ChunkUnload.class) >= dropped);
             world.frame();
             assertEquals(dropped, client.count(ChunkUnload.class));
+        }
+    }
+
+    /**
+     * The newest state a client was sent.
+     *
+     * @param client The client.
+     * @return The state.
+     */
+    private static PlayerState newestState(Recorder client) {
+        PlayerState newest = null;
+        for (Request request : client.sent) {
+            if (request instanceof PlayerState state) {
+                newest = state;
+            }
+        }
+        return newest;
+    }
+
+    /**
+     * The looks a client was sent, by entity, in order.
+     *
+     * @param client The client.
+     * @return The entities.
+     */
+    private static List<Long> looksSent(Recorder client) {
+        return client.sent.stream()
+                .filter(PlayerLook.class::isInstance)
+                .map(r -> ((PlayerLook) r).getEntity())
+                .toList();
+    }
+
+    /**
+     * Players near each other are in each other's states, and are sent each other's looks once,
+     * again when one changes, and again when they come back after leaving range.
+     */
+    @Test
+    void testOtherPlayersSent() throws Exception {
+        SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world =
+                new ServerWorld(Path.of("save"), "world", emptyWorld(), spawn, 2, 0)) {
+            Recorder first = new Recorder();
+            Recorder second = new Recorder();
+            final ServerPlayer[] players = new ServerPlayer[2];
+            world.post(
+                    () -> {
+                        players[0] = world.join("First", first);
+                        players[1] = world.join("Second", second);
+                        world.setGameMode(players[0], GameMode.SPECTATOR);
+                        world.setGameMode(players[1], GameMode.SPECTATOR);
+                    });
+            world.frame();
+            world.frame();
+            final long one = players[0].getEntity();
+            final long two = players[1].getEntity();
+            assertEquals(one, ((Joined) first.sent.getFirst()).getEntity());
+            PlayerState state = newestState(first);
+            assertEquals(1, state.getOthers().size());
+            assertEquals(two, state.getOthers().getFirst().entity());
+            assertEquals(List.of(one, two), looksSent(first).stream().sorted().toList());
+            PlayerLook look =
+                    (PlayerLook)
+                            first.sent.stream()
+                                    .filter(PlayerLook.class::isInstance)
+                                    .findFirst()
+                                    .orElseThrow();
+            assertEquals(ServerWorld.DEFAULT_DESIGN, look.appearance().design());
+
+            world.post(() -> world.setAppearance(players[1], Appearance.of("t:design/other")));
+            world.frame();
+            assertEquals(3, looksSent(first).size(), "a changed look is sent again");
+
+            world.post(() -> world.teleport(players[1], 16 * 20.5, 64, 0.5));
+            world.frame();
+            assertEquals(List.of(), newestState(first).getOthers());
+            world.post(() -> world.teleport(players[1], 1.5, 64, 0.5));
+            world.frame();
+            assertEquals(1, newestState(first).getOthers().size());
+            assertEquals(4, looksSent(first).size(), "coming back sends the look again");
         }
     }
 

@@ -3,12 +3,15 @@ package com.ikalagaming.factory.networking.udp;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
+import com.ikalagaming.factory.sim.Movement;
 
 import lombok.NonNull;
 
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -22,7 +25,9 @@ import java.util.Optional;
  *   <li><b>States</b> are written as changes from one the client said it holds (its baseline), or
  *       from nothing when the server has none of those left: a mask of which fields changed, then
  *       each change. The echo is the low 32 bits of the client's send time, and the hold time is in
- *       microseconds.
+ *       microseconds. The other players near the client follow, sorted by entity: their count, then
+ *       for each the change of entity id from the one before, and its movement written as changes
+ *       from the same player's in the baseline, or from nothing if the baseline doesn't have them.
  * </ul>
  *
  * <p>Whole numbers are variable length, 7 bits a byte, and signed ones are zigzag coded so small
@@ -40,6 +45,34 @@ final class FrameCodec {
     /** The state fields that are packed as changes, in order. */
     private static final int FIELDS = 12;
 
+    /** The movement fields of another player that are packed as changes. */
+    private static final int OTHER_FIELDS = 10;
+
+    /** The baseline of another player written whole. */
+    private static final long[] NO_OTHER = new long[OTHER_FIELDS];
+
+    /** No other players. */
+    private static final Others NO_OTHERS = new Others(new long[0], new long[0][]);
+
+    /**
+     * The other players of one state, as packed.
+     *
+     * @param entities Their entities, ascending.
+     * @param fields Each one's movement fields.
+     */
+    private record Others(long[] entities, long[][] fields) {
+        /**
+         * One player's fields.
+         *
+         * @param entity The player's entity.
+         * @return Their fields, or {@link #NO_OTHER} if they aren't here.
+         */
+        long[] of(long entity) {
+            final int index = Arrays.binarySearch(entities, entity);
+            return index < 0 ? NO_OTHER : fields[index];
+        }
+    }
+
     /** The baseline of a state written whole. */
     private static final long[] NOTHING = new long[FIELDS];
 
@@ -55,6 +88,9 @@ final class FrameCodec {
     /** Server: the fields of each state sent, by frame modulo {@link #HISTORY}. */
     private final long[][] sentFields = new long[HISTORY][];
 
+    /** Server: the other players of each state sent, by frame modulo {@link #HISTORY}. */
+    private final Others[] sentOthers = new Others[HISTORY];
+
     /** Server: the newest state the client said it holds; -1 for none. */
     private long peerHolds = -1;
 
@@ -66,6 +102,9 @@ final class FrameCodec {
 
     /** Client: the fields of each state received, by frame modulo {@link #HISTORY}. */
     private final long[][] receivedFields = new long[HISTORY][];
+
+    /** Client: the other players of each state received, by frame modulo {@link #HISTORY}. */
+    private final Others[] receivedOthers = new Others[HISTORY];
 
     /** Client: the newest state received; -1 for none. */
     private long newestReceived = -1;
@@ -231,16 +270,24 @@ final class FrameCodec {
     private byte[] encodeState(PlayerState state) {
         final long frame = state.getFrame();
         final long[] fields = fields(state);
+        final Others others = others(state.getOthers());
         long[] base = NOTHING;
+        Others baseOthers = NO_OTHERS;
         long offset = 0;
         if (peerHolds >= 0 && frame > peerHolds && frame - peerHolds < HISTORY) {
             final int slot = (int) (peerHolds % HISTORY);
             if (sentFrames[slot] == peerHolds) {
                 base = sentFields[slot];
+                baseOthers = sentOthers[slot];
                 offset = frame - peerHolds;
             }
         }
-        final ByteBuffer out = ByteBuffer.allocate(1 + (3 + FIELDS) * MAX_VARINT + Integer.BYTES);
+        final ByteBuffer out =
+                ByteBuffer.allocate(
+                        1
+                                + (4 + FIELDS) * MAX_VARINT
+                                + Integer.BYTES
+                                + others.entities().length * (2 + OTHER_FIELDS) * MAX_VARINT);
         out.put(MessageCodec.STATE);
         putVarLong(out, frame);
         putVarLong(out, offset);
@@ -258,10 +305,12 @@ final class FrameCodec {
         }
         out.putInt((int) state.getEchoNanos());
         putVarLong(out, Math.max(0, state.getHeldNanos()) / NANOS_PER_MICRO);
+        putOthers(out, others, baseOthers);
         if (frame >= 0) {
             final int slot = (int) (frame % HISTORY);
             sentFrames[slot] = frame;
             sentFields[slot] = fields;
+            sentOthers[slot] = others;
         }
         return Arrays.copyOf(out.array(), out.position());
     }
@@ -295,20 +344,30 @@ final class FrameCodec {
         if (heldMicros < 0 || heldMicros > Long.MAX_VALUE / NANOS_PER_MICRO) {
             throw new IllegalArgumentException("Hold time out of range");
         }
+        Others baseOthers = NO_OTHERS;
+        boolean baseGone = false;
         if (offset != 0) {
             final long baseFrame = frame - offset;
             final int slot = (int) (baseFrame % HISTORY);
-            if (receivedFrames[slot] != baseFrame) {
-                return Optional.empty();
+            if (receivedFrames[slot] == baseFrame) {
+                final long[] base = receivedFields[slot];
+                for (int i = 0; i < FIELDS; ++i) {
+                    fields[i] += base[i];
+                }
+                baseOthers = receivedOthers[slot];
+            } else {
+                baseGone = true;
             }
-            final long[] base = receivedFields[slot];
-            for (int i = 0; i < FIELDS; ++i) {
-                fields[i] += base[i];
-            }
+        }
+        // Read through even when the baseline is gone, so a malformed message is still refused
+        final Others others = getOthers(in, baseOthers);
+        if (baseGone) {
+            return Optional.empty();
         }
         final int slot = (int) (frame % HISTORY);
         receivedFrames[slot] = frame;
         receivedFields[slot] = fields;
+        receivedOthers[slot] = others;
         if (frame > newestReceived) {
             newestReceived = frame;
         }
@@ -329,8 +388,146 @@ final class FrameCodec {
                         (int) fields[10],
                         fields[11],
                         echo,
-                        heldMicros * NANOS_PER_MICRO);
+                        heldMicros * NANOS_PER_MICRO,
+                        otherPlayers(others));
         return Optional.of(state);
+    }
+
+    /**
+     * Write the other players as changes from a baseline's.
+     *
+     * @param out Where to write.
+     * @param others The players.
+     * @param base The baseline's players.
+     */
+    private static void putOthers(ByteBuffer out, Others others, Others base) {
+        final long[] entities = others.entities();
+        putVarLong(out, entities.length);
+        long previous = 0;
+        for (int n = 0; n < entities.length; ++n) {
+            putVarLong(out, zigzag(entities[n] - previous));
+            previous = entities[n];
+            final long[] fields = others.fields()[n];
+            final long[] was = base.of(entities[n]);
+            long mask = 0;
+            for (int i = 0; i < OTHER_FIELDS; ++i) {
+                if (fields[i] != was[i]) {
+                    mask |= 1L << i;
+                }
+            }
+            putVarLong(out, mask);
+            for (int i = 0; i < OTHER_FIELDS; ++i) {
+                if (fields[i] != was[i]) {
+                    putVarLong(out, zigzag(fields[i] - was[i]));
+                }
+            }
+        }
+    }
+
+    /**
+     * Read the other players, written as changes from a baseline's.
+     *
+     * @param in The bytes.
+     * @param base The baseline's players.
+     * @return The players.
+     */
+    private static Others getOthers(ByteBuffer in, Others base) {
+        final long count = getVarLong(in);
+        if (count < 0 || count > PlayerState.MAX_OTHERS) {
+            throw new IllegalArgumentException("Too many other players");
+        }
+        final long[] entities = new long[(int) count];
+        final long[][] all = new long[(int) count][];
+        long previous = 0;
+        for (int n = 0; n < count; ++n) {
+            final long entity = previous + unzigzag(getVarLong(in));
+            if (n > 0 && entity <= previous) {
+                throw new IllegalArgumentException("Other players out of order");
+            }
+            entities[n] = entity;
+            previous = entity;
+            final long mask = getVarLong(in);
+            if (mask >>> OTHER_FIELDS != 0) {
+                throw new IllegalArgumentException("Other player out of range");
+            }
+            final long[] fields = base.of(entity).clone();
+            for (int i = 0; i < OTHER_FIELDS; ++i) {
+                if ((mask & 1L << i) != 0) {
+                    fields[i] += unzigzag(getVarLong(in));
+                }
+            }
+            all[n] = fields;
+        }
+        return new Others(entities, all);
+    }
+
+    /**
+     * The other players of a state, as packed.
+     *
+     * @param list The players, sorted by entity.
+     * @return Their entities and fields.
+     * @throws IllegalArgumentException If there are too many or they aren't sorted.
+     */
+    private static Others others(List<PlayerState.Other> list) {
+        if (list == null || list.isEmpty()) {
+            return NO_OTHERS;
+        }
+        if (list.size() > PlayerState.MAX_OTHERS) {
+            throw new IllegalArgumentException("Too many other players: " + list.size());
+        }
+        final long[] entities = new long[list.size()];
+        final long[][] fields = new long[list.size()][];
+        for (int n = 0; n < entities.length; ++n) {
+            final PlayerState.Other other = list.get(n);
+            if (n > 0 && other.entity() <= entities[n - 1]) {
+                throw new IllegalArgumentException("Other players not sorted by entity");
+            }
+            entities[n] = other.entity();
+            final Movement m = other.movement();
+            fields[n] =
+                    new long[] {
+                        m.mode().ordinal(),
+                        m.x(),
+                        m.y(),
+                        m.z(),
+                        m.vx(),
+                        m.vy(),
+                        m.vz(),
+                        m.yaw(),
+                        m.pitch(),
+                        m.onGround() ? 1 : 0
+                    };
+        }
+        return new Others(entities, fields);
+    }
+
+    /**
+     * The other players unpacked.
+     *
+     * @param others Their entities and fields.
+     * @return The players.
+     * @throws IllegalArgumentException If a move mode is unknown.
+     */
+    private static List<PlayerState.Other> otherPlayers(Others others) {
+        final List<PlayerState.Other> list = new ArrayList<>(others.entities().length);
+        for (int n = 0; n < others.entities().length; ++n) {
+            final long[] f = others.fields()[n];
+            list.add(
+                    new PlayerState.Other(
+                            others.entities()[n],
+                            new Movement(
+                                    PlayerState.moveMode((int) f[0]),
+                                    f[1],
+                                    f[2],
+                                    f[3],
+                                    f[4],
+                                    f[5],
+                                    f[6],
+                                    (int) f[7],
+                                    (int) f[8],
+                                    f[9] != 0)));
+        }
+        return List.copyOf(list);
     }
 
     /**

@@ -14,6 +14,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.ClientBoundRequestHandler;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
+import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
@@ -75,6 +76,13 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The clock.
      */
     @Getter private final ClientClock clock = new ClientClock();
+
+    /**
+     * The other players near, for drawing.
+     *
+     * @return The players.
+     */
+    @Getter private final OtherPlayers others = new OtherPlayers();
 
     /** Runs work on the main thread. */
     private final Executor mainThread;
@@ -317,6 +325,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
     @Override
     public void handle(@NonNull Joined request) {
         playerId = request.getPlayerId();
+        others.setSelf(request.getEntity());
         prediction =
                 new Prediction(
                         request.getFrame(),
@@ -353,6 +362,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return;
         }
         final long clientFrame = prediction.getFrame();
+        others.onState(request.getFrame(), request.getOthers(), clientFrame);
         try {
             prediction.onServerState(
                     request.getFrame(),
@@ -380,6 +390,15 @@ public final class ClientSession implements ClientBoundRequestHandler {
                     resync,
                     request.getFrame());
             prediction.resync(resync);
+        }
+    }
+
+    @Override
+    public void handle(@NonNull PlayerLook request) {
+        try {
+            others.onLook(request.getEntity(), request.appearance());
+        } catch (IllegalArgumentException e) {
+            log.warn("The server sent a player look this can't read", e);
         }
     }
 
