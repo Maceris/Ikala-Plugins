@@ -5,6 +5,11 @@
 // its opaque blocks. See PointShadows.
 
 layout(location = 0) in ivec4 position; // xyz: steps from the section's origin, w: user data
+layout(location = 1) in uvec2 materialFlags; // x: material index, y: flags, see BakedVertex
+
+// A pressable surface's flat top casts no shadow, as in shadow_baked.vert, so the faces cached
+// stay valid as the camera moves
+const uint FLAG_SURFACE_TOP = 2u;
 
 layout(push_constant) uniform PointShadowConstants {
     mat4 projViewMatrix;
@@ -14,5 +19,7 @@ layout(push_constant) uniform PointShadowConstants {
 
 void main()
 {
-    gl_Position = projViewMatrix * vec4(origin.xyz + vec3(position.xyz) * origin.w, 1.0);
+    gl_Position = (materialFlags.y & FLAG_SURFACE_TOP) != 0u
+        ? vec4(2.0, 2.0, 2.0, 1.0)
+        : projViewMatrix * vec4(origin.xyz + vec3(position.xyz) * origin.w, 1.0);
 }

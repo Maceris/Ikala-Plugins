@@ -42,9 +42,36 @@ public final class SurfaceRegistry {
          * @param bottom Its bottom, in meters.
          * @param refill How fast it fills back in, in meters a second.
          * @param flags {@link #PRESENT}, and {@link #PRESSABLE} if stamps may press it.
+         * @param material Its material index.
          */
-        void surface(int x, int z, int slot, float top, float bottom, float refill, int flags);
+        @SuppressWarnings("java:S107") // One surface's fields, handed over without an object
+        void surface(
+                int x,
+                int z,
+                int slot,
+                float top,
+                float bottom,
+                float refill,
+                int flags,
+                int material);
     }
+
+    /**
+     * A column's surfaces as they are gathered, highest first: each one's top, bottom, refill rate,
+     * flags and material.
+     *
+     * @param tops The tops, in meters.
+     * @param bottoms The bottoms.
+     * @param rates The refill rates.
+     * @param flags The flags.
+     * @param materials The material indices.
+     */
+    private record Slots(
+            float @NonNull [] tops,
+            float @NonNull [] bottoms,
+            float @NonNull [] rates,
+            int @NonNull [] flags,
+            int @NonNull [] materials) {}
 
     /**
      * A section's layer.
@@ -192,6 +219,8 @@ public final class SurfaceRegistry {
         final float[] bottoms = new float[DeformMath.SLOTS];
         final float[] rates = new float[DeformMath.SLOTS];
         final int[] flags = new int[DeformMath.SLOTS];
+        final int[] materials = new int[DeformMath.SLOTS];
+        final Slots slots = new Slots(tops, bottoms, rates, flags, materials);
         lock.lock();
         try {
             for (int z = z0; z < z0 + depth; ++z) {
@@ -232,19 +261,24 @@ public final class SurfaceRegistry {
                                         || (columns.flags()[column] & LAYER_PRESSABLE) != 0;
                         count =
                                 insert(
-                                        tops,
-                                        bottoms,
-                                        rates,
-                                        flags,
+                                        slots,
                                         count,
                                         topMeters,
                                         bottomMeters,
                                         rate,
-                                        PRESENT | (pressable ? PRESSABLE : 0));
+                                        PRESENT | (pressable ? PRESSABLE : 0),
+                                        columns.materials()[column]);
                     }
                     for (int slot = 0; slot < count; ++slot) {
                         sink.surface(
-                                x, z, slot, tops[slot], bottoms[slot], rates[slot], flags[slot]);
+                                x,
+                                z,
+                                slot,
+                                tops[slot],
+                                bottoms[slot],
+                                rates[slot],
+                                flags[slot],
+                                materials[slot]);
                     }
                 }
             }
@@ -269,15 +303,18 @@ public final class SurfaceRegistry {
      * @return How many now.
      */
     private static int insert(
-            float[] tops,
-            float[] bottoms,
-            float[] rates,
-            int[] flags,
+            @NonNull Slots slots,
             int count,
             float top,
             float bottom,
             float rate,
-            int flag) {
+            int flag,
+            int material) {
+        final float[] tops = slots.tops();
+        final float[] bottoms = slots.bottoms();
+        final float[] rates = slots.rates();
+        final int[] flags = slots.flags();
+        final int[] materials = slots.materials();
         int at = 0;
         while (at < count && tops[at] >= top) {
             ++at;
@@ -291,11 +328,13 @@ public final class SurfaceRegistry {
             System.arraycopy(bottoms, at, bottoms, at + 1, moved);
             System.arraycopy(rates, at, rates, at + 1, moved);
             System.arraycopy(flags, at, flags, at + 1, moved);
+            System.arraycopy(materials, at, materials, at + 1, moved);
         }
         tops[at] = top;
         bottoms[at] = bottom;
         rates[at] = rate;
         flags[at] = flag;
+        materials[at] = material;
         return Math.min(count + 1, DeformMath.SLOTS);
     }
 

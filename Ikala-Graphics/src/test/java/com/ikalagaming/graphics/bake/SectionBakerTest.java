@@ -275,7 +275,8 @@ class SectionBakerTest {
     /**
      * A surface column bakes a flat top and side faces down to its bottom where its neighbors have
      * no surface, down to a lower neighbor's top, and none against a neighbor as high; all opaque,
-     * at the column's material, the top's height in the game's steps.
+     * at the column's material, the top's height in the game's steps. A pressable top is marked for
+     * patches, and its sides come again turned inward for shadow maps.
      */
     @Test
     void testSurfaces() {
@@ -306,15 +307,28 @@ class SectionBakerTest {
         final SectionBaker.Bucket bucket = result.get(Material.Transparency.OPAQUE);
         assertNotNull(bucket);
         // Three tops; (4, 4) has sides to -x, -z and a short one to +x; (5, 4) has four sides
-        // but none to -x, where (4, 4) stands higher; (4, 5) has sides but none to -z
-        assertEquals(3 * 2 + (3 + 3 + 3) * 2, bucket.triangleCount());
+        // but none to -x, where (4, 4) stands higher; (4, 5) has sides but none to -z. Every
+        // column is pressable, so each side comes again turned inward for shadow maps.
+        assertEquals(3 * 2 + (3 + 3 + 3) * 2 * 2, bucket.triangleCount());
         final short top = (short) Math.round(2.25f * BakedVertex.STEPS_PER_UNIT);
         boolean seen = false;
+        int topCorners = 0;
+        int shadowOnly = 0;
         for (int v = 0; v < bucket.vertexCount(); ++v) {
             final int at = v * BakedVertex.SIZE;
             seen |= bucket.vertices().getShort(at + BakedVertex.POSITION_OFFSET + 2) == top;
             assertEquals(9, bucket.vertices().getShort(at + BakedVertex.MATERIAL_OFFSET));
+            final int flags = bucket.vertices().getShort(at + BakedVertex.FLAGS_OFFSET);
+            topCorners += (flags & BakedVertex.FLAG_SURFACE_TOP) != 0 ? 1 : 0;
+            shadowOnly += (flags & BakedVertex.FLAG_SHADOW_ONLY) != 0 ? 1 : 0;
         }
         assertTrue(seen, "a top at 2.25 m");
+        assertEquals(3 * 4, topCorners);
+        assertEquals((3 + 3 + 3) * 4, shadowOnly);
+        // Level of detail leaves the inward copies out
+        assertEquals(
+                3 * 2 + (3 + 3 + 3) * 2,
+                com.ikalagaming.graphics.lod.LodMesh.fromBaked(bucket, new double[3])
+                        .getTriangleCount());
     }
 }

@@ -1,5 +1,6 @@
 package com.ikalagaming.graphics.bake;
 
+import com.ikalagaming.graphics.SurfaceLayer;
 import com.ikalagaming.graphics.graph.Material;
 
 import lombok.NonNull;
@@ -502,6 +503,25 @@ public final class SectionBaker {
     /** The four ways a side face can point, x then z. */
     private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
+    /** The flags of a side turned inward for shadow maps, on each of its corners. */
+    private static final int[] SHADOW_BACK = {
+        BakedVertex.FLAG_SHADOW_ONLY,
+        BakedVertex.FLAG_SHADOW_ONLY,
+        BakedVertex.FLAG_SHADOW_ONLY,
+        BakedVertex.FLAG_SHADOW_ONLY
+    };
+
+    /**
+     * A pressable top's corners' flags, in the order {@link #addSurfaces} lays them: which corner
+     * of the column each is, so a shader can find the column from any of them.
+     */
+    private static final int[] TOP_CORNERS = {
+        BakedVertex.FLAG_SURFACE_TOP,
+        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_Z,
+        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_X | BakedVertex.FLAG_CORNER_Z,
+        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_X
+    };
+
     /**
      * Add a surface layer's flat tops, and its side faces where a column's surface stands above its
      * neighbor's, or the neighbor has none, down to the neighbor's top or this one's bottom,
@@ -527,6 +547,10 @@ public final class SectionBaker {
                     continue;
                 }
                 final int material = surfaces.materials()[column];
+                // A pressable top is marked, corner by corner, so it can be swapped for a patch
+                final boolean pressable =
+                        surfaces.flags() == null
+                                || (surfaces.flags()[column] & SurfaceLayer.PRESSABLE) != 0;
                 final float top = topSteps / steps;
                 final float bottom = (topSteps - surfaces.depths()[column]) / steps;
                 // Counter-clockwise seen from above
@@ -542,7 +566,7 @@ public final class SectionBaker {
                 uvs[2][1] = 1;
                 uvs[3][0] = 1;
                 uvs[3][1] = 0;
-                quad(builder, corners, uvs, up, alongX, material);
+                quad(builder, corners, uvs, up, alongX, material, pressable ? TOP_CORNERS : null);
                 for (int[] side : SIDES) {
                     final short theirs =
                             surfaces.tops()[SurfaceColumns.index(x + side[0], z + side[1])];
@@ -556,7 +580,11 @@ public final class SectionBaker {
                     if (low >= top) {
                         continue;
                     }
-                    addSide(builder, x, z, side, low, top, material, corners, uvs);
+                    addSide(builder, x, z, side, low, top, material, corners, uvs, false);
+                    if (pressable) {
+                        // Turned inward for shadow maps, see BakedVertex.FLAG_SHADOW_ONLY
+                        addSide(builder, x, z, side, low, top, material, corners, uvs, true);
+                    }
                 }
             }
         }
@@ -574,7 +602,10 @@ public final class SectionBaker {
      * @param material Its material index.
      * @param corners Scratch, four corners.
      * @param uvs Scratch, four texture coordinates.
+     * @param inward Whether to turn it inward, for shadow maps only, see {@link
+     *     BakedVertex#FLAG_SHADOW_ONLY}.
      */
+    @SuppressWarnings("java:S107") // The face's place and look, without an object for them
     private static void addSide(
             @NonNull Builder builder,
             int x,
@@ -584,7 +615,8 @@ public final class SectionBaker {
             float high,
             int material,
             float[][] corners,
-            float[][] uvs) {
+            float[][] uvs,
+            boolean inward) {
         final float[] normal = {side[0], 0, side[1]};
         // Right, seen from outside: (-normal) x up
         final float[] right = {side[1], 0, -side[0]};
@@ -608,7 +640,16 @@ public final class SectionBaker {
         uvs[2][1] = cellTop - high;
         uvs[3][0] = 0;
         uvs[3][1] = cellTop - high;
-        quad(builder, corners, uvs, normal, right, material);
+        if (!inward) {
+            quad(builder, corners, uvs, normal, right, material, null);
+            return;
+        }
+        // The other way around: corners in the other order, normal and tangent turned
+        final float[][] reversed = {corners[3], corners[2], corners[1], corners[0]};
+        final float[][] reversedUvs = {uvs[3], uvs[2], uvs[1], uvs[0]};
+        final float[] inwardNormal = {-normal[0], 0, -normal[2]};
+        final float[] left = {-right[0], 0, -right[2]};
+        quad(builder, reversed, reversedUvs, inwardNormal, left, material, SHADOW_BACK);
     }
 
     /**
@@ -622,6 +663,7 @@ public final class SectionBaker {
      * @param normal The normal.
      * @param tangent The tangent, the way u grows.
      * @param material The material index.
+     * @param topCorners Each corner's flags past the flipped bitangent, or null for none.
      */
     private static void quad(
             @NonNull Builder builder,
@@ -629,7 +671,8 @@ public final class SectionBaker {
             float[][] uvs,
             float @NonNull [] normal,
             float @NonNull [] tangent,
-            int material) {
+            int material,
+            int[] topCorners) {
         final int first = builder.vertexCount;
         for (int i = 0; i < 4; ++i) {
             final int at = builder.nextVertex();
@@ -642,7 +685,7 @@ public final class SectionBaker {
                     normal,
                     tangent,
                     0,
-                    true,
+                    BakedVertex.FLAG_FLIPPED_BITANGENT | (topCorners == null ? 0 : topCorners[i]),
                     uvs[i],
                     0,
                     material);

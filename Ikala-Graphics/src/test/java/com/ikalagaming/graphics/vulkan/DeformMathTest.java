@@ -61,7 +61,8 @@ class DeformMathTest {
 
     /**
      * The registry hands over each column's surfaces highest first, in world meters, with their
-     * material's refill rate unless the column has its own, and forgets a removed section's.
+     * material's refill rate unless the column has its own and their material, and forgets a
+     * removed section's.
      */
     @Test
     void testRegistry() {
@@ -93,25 +94,32 @@ class DeformMathTest {
                 -16,
                 16,
                 16,
-                (x, z, slot, top, bottom, rate, flags) ->
+                (x, z, slot, top, bottom, rate, flags, material) ->
                         found.add(
-                                x + "," + z + "," + slot + "," + top + "," + bottom + "," + rate));
+                                x + "," + z + "," + slot + "," + top + "," + bottom + "," + rate
+                                        + "," + material));
         assertEquals(
                 List.of(
-                        "18,-13,0,33.25,33.0,0.01",
-                        "18,-13,1,17.25,17.0,0.01",
-                        "21,-13,0,33.125,33.0,0.5",
-                        "21,-13,1,17.125,17.0,0.0"),
+                        "18,-13,0,33.25,33.0,0.01,7",
+                        "18,-13,1,17.25,17.0,0.01,7",
+                        "21,-13,0,33.125,33.0,0.5,0",
+                        "21,-13,1,17.125,17.0,0.0,0"),
                 found);
         final long version = registry.version();
         registry.remove(1);
         assertTrue(registry.version() > version);
         found.clear();
-        registry.fill(18, -13, 1, 1, (x, z, slot, top, bottom, rate, flags) -> found.add("" + top));
+        registry.fill(
+                18,
+                -13,
+                1,
+                1,
+                (x, z, slot, top, bottom, rate, flags, material) -> found.add("" + top));
         assertEquals(List.of("17.25"), found);
         registry.removeOwner("a");
         found.clear();
-        registry.fill(16, -16, 16, 16, (x, z, slot, top, bottom, rate, flags) -> found.add(""));
+        registry.fill(
+                16, -16, 16, 16, (x, z, slot, top, bottom, rate, flags, material) -> found.add(""));
         assertTrue(found.isEmpty());
     }
 }

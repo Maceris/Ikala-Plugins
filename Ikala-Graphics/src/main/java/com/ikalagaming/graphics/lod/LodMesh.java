@@ -295,6 +295,7 @@ public final class LodMesh {
         ByteBuffer vertices = bucket.vertices().duplicate().order(ByteOrder.LITTLE_ENDIAN);
         int[] welded = new int[bucket.vertexCount()];
         int[] vertexMaterials = new int[bucket.vertexCount()];
+        final boolean[] shadowOnly = new boolean[bucket.vertexCount()];
         final float step = 1.0f / BakedVertex.STEPS_PER_UNIT;
         for (int v = 0; v < welded.length; ++v) {
             final int base = v * BakedVertex.SIZE + BakedVertex.POSITION_OFFSET;
@@ -306,10 +307,18 @@ public final class LodMesh {
             vertexMaterials[v] =
                     vertices.getShort(v * BakedVertex.SIZE + BakedVertex.MATERIAL_OFFSET)
                             & UNSIGNED_SHORT_MASK;
+            shadowOnly[v] =
+                    (vertices.getShort(v * BakedVertex.SIZE + BakedVertex.FLAGS_OFFSET)
+                                    & BakedVertex.FLAG_SHADOW_ONLY)
+                            != 0;
         }
         final int[] indices = bucket.indices();
         final int[] corners = new int[Attributes.PER_TRIANGLE];
         for (int i = 0; i + 2 < indices.length; i += CORNERS) {
+            // Faces only shadow maps draw stand for nothing far off
+            if (shadowOnly[indices[i]]) {
+                continue;
+            }
             final int material = vertexMaterials[indices[i]];
             if (textured.test(material)) {
                 for (int corner = 0; corner < CORNERS; ++corner) {

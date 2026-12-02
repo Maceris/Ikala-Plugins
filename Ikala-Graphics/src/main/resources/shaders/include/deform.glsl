@@ -26,15 +26,15 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer DeformField 
 };
 
 // One surface in a column: the column, so stale slots from another column aren't read; its top and
-// bottom in meters, how fast it fills back in, and its flags
+// bottom in meters, how fast it fills back in, its flags and its material
 struct DeformSurface {
     ivec2 column;
     float top;
     float bottom;
     float refill;
     uint flags;
-    uint pad0;
-    uint pad1;
+    uint material;
+    uint pad;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer DeformTable {

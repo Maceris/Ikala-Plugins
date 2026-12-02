@@ -1723,6 +1723,19 @@ public class VulkanInstance {
                         SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
         shaderMap.addShader(
                 RenderStage.Type.SCENE_SKINNED, new ShaderVulkan(skinnedModules, state));
+
+        // Displaced surface patches, made from the deformation field, shaded as meshes are
+        List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
+        patchModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        "shaders/surface_patch.vert",
+                        ShaderVulkan.Type.VERTEX,
+                        ShaderVulkan.Location.BUNDLED));
+        patchModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
+        shaderMap.addShader(
+                RenderStage.Type.SCENE_SURFACE_PATCH, new ShaderVulkan(patchModules, state));
     }
 
     /**
@@ -1909,6 +1922,15 @@ public class VulkanInstance {
                         ShaderVulkan.Location.BUNDLED));
         shaderMap.addShader(
                 RenderStage.Type.POINT_SHADOW_BAKED, new ShaderVulkan(pointBakedModules, state));
+
+        List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
+        patchModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        "shaders/shadow_surface_patch.vert",
+                        ShaderVulkan.Type.VERTEX,
+                        ShaderVulkan.Location.BUNDLED));
+        shaderMap.addShader(
+                RenderStage.Type.SHADOW_SURFACE_PATCH, new ShaderVulkan(patchModules, state));
     }
 
     /** Set up the skybox shader and uniforms. */

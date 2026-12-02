@@ -20,6 +20,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.imageio.ImageIO;
@@ -39,8 +40,14 @@ import javax.imageio.ImageIO;
 @Slf4j
 public final class DeformationField {
 
-    /** The size of a column table entry: its column, top, bottom, refill rate and flags, padded. */
+    /**
+     * The size of a column table entry: its column, top, bottom, refill rate, flags and material,
+     * padded.
+     */
     public static final int ENTRY_SIZE = 8 * Integer.BYTES;
+
+    /** Where a table entry's material index is. */
+    static final int MATERIAL_OFFSET = 6 * Integer.BYTES;
 
     /** The size of a stamp in the stamp buffer: four vec4s, see {@code deform.comp}. */
     public static final int STAMP_SIZE = 16 * Float.BYTES;
@@ -56,6 +63,34 @@ public final class DeformationField {
 
     /** The longest step of time refill takes at once, in seconds, so a stall doesn't fill all. */
     private static final double MAX_STEP = 0.1;
+
+    /**
+     * How many columns out from the camera's column pressable surfaces are drawn as displaced
+     * patches, along x or z, see {@code surface_patch.glsl}; past it they are flat tops.
+     */
+    public static final int PATCH_RADIUS = 32;
+
+    /** How many levels of detail patches come in. */
+    public static final int PATCH_LEVELS = 3;
+
+    /** Quads along a side of a patch at the finest level; each level after has half as many. */
+    public static final int PATCH_QUADS = 32;
+
+    /**
+     * The farthest a column may be from the camera's, along x or z, for each level of detail,
+     * finest first. Keep in step with {@code patchLevel} in {@code surface_patch.glsl}.
+     */
+    private static final int[] PATCH_REACH = {3, 10, PATCH_RADIUS};
+
+    /** The bytes before the patch instances: see {@code PatchFrame} in surface_patch.glsl. */
+    public static final int PATCH_HEADER_SIZE = 48;
+
+    /** A patch instance: its world column along x and z, its slot and its level, as an ivec4. */
+    public static final int PATCH_INSTANCE_SIZE = 4 * Integer.BYTES;
+
+    /** The most patches there can be: every slot of every column in reach. */
+    private static final int MAX_PATCHES =
+            (2 * PATCH_RADIUS + 1) * (2 * PATCH_RADIUS + 1) * DeformMath.SLOTS;
 
     /** A rectangle of world texels to clear: its first texel along x and z, and its size. */
     public record Clear(long x, long z, int width, int depth) {}
@@ -107,6 +142,25 @@ public final class DeformationField {
     private final ConcurrentLinkedQueue<SurfaceStamp> queued = new ConcurrentLinkedQueue<>();
 
     /**
+     * Each frame in flight's patches: the header the patch and baked shaders read, then the
+     * instances, finest level first.
+     */
+    private final SharedBuffer[] patchBuffers =
+            new SharedBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
+
+    /**
+     * What each frame's instances were written for: the camera's column along x and z and the
+     * table's version, so they are written again only when one changes.
+     */
+    private final long[][] patchKeys = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT][3];
+
+    /** How many patches each frame has at each level. */
+    private final int[][] patchCounts = new int[GraphicsManager.MAX_FRAMES_IN_FLIGHT][PATCH_LEVELS];
+
+    /** The indices of a patch at each level, one after another. */
+    @Getter private final SharedBuffer patchIndices;
+
+    /**
      * Make the field, cleared.
      *
      * @param state The Vulkan state.
@@ -135,6 +189,116 @@ public final class DeformationField {
         }
         state.immediateCommands.submit(
                 state, commandBuffer -> vkCmdFillBuffer(commandBuffer, field.buffer, 0, bytes, 0));
+        final long patchBytes = PATCH_HEADER_SIZE + (long) MAX_PATCHES * PATCH_INSTANCE_SIZE;
+        for (int i = 0; i < patchBuffers.length; ++i) {
+            patchBuffers[i] =
+                    SharedBuffer.allocate(patchBytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            // No patches until the first frame says otherwise
+            patchBuffers[i].mapped(PATCH_HEADER_SIZE).putInt(RADIUS_OFFSET, -1);
+            patchKeys[i][2] = -1;
+        }
+        patchIndices =
+                SharedBuffer.allocate(
+                        (long) patchFirstIndex(PATCH_LEVELS) * Integer.BYTES,
+                        state,
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        writePatchIndices(patchIndices.mapped(patchFirstIndex(PATCH_LEVELS) * Integer.BYTES));
+    }
+
+    /** Where the window radius is in the patch header, -1 while no patches are drawn. */
+    private static final int RADIUS_OFFSET = 36;
+
+    /**
+     * How many quads a patch has along a side at a level.
+     *
+     * @param level The level, 0 the finest.
+     * @return The quads.
+     */
+    public static int patchQuads(int level) {
+        return PATCH_QUADS >> level;
+    }
+
+    /**
+     * How many indices a patch at a level is drawn with.
+     *
+     * @param level The level.
+     * @return The index count.
+     */
+    public static int patchIndexCount(int level) {
+        final int quads = patchQuads(level);
+        return quads * quads * 6;
+    }
+
+    /**
+     * Where a level's indices start in {@link #getPatchIndices()}.
+     *
+     * @param level The level, or {@link #PATCH_LEVELS} for the total.
+     * @return The first index.
+     */
+    public static int patchFirstIndex(int level) {
+        int first = 0;
+        for (int l = 0; l < level; ++l) {
+            first += patchIndexCount(l);
+        }
+        return first;
+    }
+
+    /**
+     * The level of detail a column's patch is drawn at.
+     *
+     * @param dx How far the column is from the camera's along x.
+     * @param dz How far along z.
+     * @return The level, or -1 past {@link #PATCH_RADIUS}.
+     */
+    static int patchLevel(int dx, int dz) {
+        final int distance = Math.max(Math.abs(dx), Math.abs(dz));
+        for (int level = 0; level < PATCH_LEVELS; ++level) {
+            if (distance <= PATCH_REACH[level]) {
+                return level;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Write one triangle's indices.
+     *
+     * @param out Where they go.
+     * @param at The byte offset.
+     * @param a The first vertex.
+     * @param b The second.
+     * @param c The third.
+     * @return The byte offset after them.
+     */
+    private static int putTriangle(@NonNull ByteBuffer out, int at, int a, int b, int c) {
+        out.putInt(at, a);
+        out.putInt(at + Integer.BYTES, b);
+        out.putInt(at + 2 * Integer.BYTES, c);
+        return at + 3 * Integer.BYTES;
+    }
+
+    /**
+     * Write every level's grid: a patch's vertices are numbered row by row, (quads + 1) a row, and
+     * its quads split counter-clockwise seen from above, as baked tops are.
+     *
+     * @param out Where the indices go.
+     */
+    private static void writePatchIndices(@NonNull ByteBuffer out) {
+        int at = 0;
+        for (int level = 0; level < PATCH_LEVELS; ++level) {
+            final int quads = patchQuads(level);
+            final int row = quads + 1;
+            for (int j = 0; j < quads; ++j) {
+                for (int i = 0; i < quads; ++i) {
+                    final int v00 = j * row + i;
+                    final int v01 = v00 + row;
+                    final int v11 = v01 + 1;
+                    final int v10 = v00 + 1;
+                    at = putTriangle(out, at, v00, v01, v11);
+                    at = putTriangle(out, at, v00, v11, v10);
+                }
+            }
+        }
     }
 
     /**
@@ -206,6 +370,7 @@ public final class DeformationField {
         }
         final boolean wasPressed = pressed;
         pressed |= stamps > 0;
+        writePatches(frame, camera);
         return new Frame(
                 wasPressed ? clears : List.of(),
                 wasPressed,
@@ -214,6 +379,95 @@ public final class DeformationField {
                 groups,
                 tables[frame].deviceAddress,
                 stampBuffers[frame].deviceAddress);
+    }
+
+    /**
+     * Write a frame's patch header, and its instances if the camera's column or the table changed:
+     * one per pressable surface within {@link #PATCH_RADIUS} columns of the camera's, finest level
+     * first. Until something is pressed there are none, and the flat tops stay.
+     *
+     * @param frame The frame in flight.
+     * @param camera The camera's position.
+     */
+    private void writePatches(int frame, @NonNull Vector3dc camera) {
+        final SharedBuffer buffer = patchBuffers[frame];
+        final int bytes = (int) (PATCH_HEADER_SIZE + (long) MAX_PATCHES * PATCH_INSTANCE_SIZE);
+        final ByteBuffer out = buffer.mapped(bytes);
+        final int cameraX = (int) Math.floor(camera.x());
+        final int cameraZ = (int) Math.floor(camera.z());
+        out.putLong(0, field.deviceAddress);
+        out.putLong(Long.BYTES, tables[frame].deviceAddress);
+        out.putInt(2 * Long.BYTES, cameraX);
+        out.putInt(2 * Long.BYTES + Integer.BYTES, cameraZ);
+        out.putFloat(2 * Long.BYTES + 2 * Integer.BYTES, (float) (camera.x() - cameraX));
+        out.putFloat(2 * Long.BYTES + 3 * Integer.BYTES, (float) (camera.z() - cameraZ));
+        out.putFloat(2 * Long.BYTES + 4 * Integer.BYTES, (float) camera.y());
+        out.putInt(RADIUS_OFFSET, pressed ? PATCH_RADIUS : -1);
+        final int[] counts = patchCounts[frame];
+        if (!pressed) {
+            Arrays.fill(counts, 0);
+            return;
+        }
+        final long[] key = patchKeys[frame];
+        if (key[0] == cameraX && key[1] == cameraZ && key[2] == tableVersion) {
+            return;
+        }
+        key[0] = cameraX;
+        key[1] = cameraZ;
+        key[2] = tableVersion;
+        int at = PATCH_HEADER_SIZE;
+        for (int level = 0; level < PATCH_LEVELS; ++level) {
+            int count = 0;
+            for (int dz = -PATCH_RADIUS; dz <= PATCH_RADIUS; ++dz) {
+                for (int dx = -PATCH_RADIUS; dx <= PATCH_RADIUS; ++dx) {
+                    if (patchLevel(dx, dz) != level) {
+                        continue;
+                    }
+                    final int x = cameraX + dx;
+                    final int z = cameraZ + dz;
+                    for (int slot = 0; slot < DeformMath.SLOTS; ++slot) {
+                        final int entry = entry(x, z, slot);
+                        final int flags = table.getInt(entry + 5 * Integer.BYTES);
+                        if (table.getInt(entry) != x
+                                || table.getInt(entry + Integer.BYTES) != z
+                                || (flags & SurfaceRegistry.PRESENT) == 0) {
+                            break;
+                        }
+                        if ((flags & SurfaceRegistry.PRESSABLE) == 0) {
+                            continue;
+                        }
+                        out.putInt(at, x);
+                        out.putInt(at + Integer.BYTES, z);
+                        out.putInt(at + 2 * Integer.BYTES, slot);
+                        out.putInt(at + 3 * Integer.BYTES, level);
+                        at += PATCH_INSTANCE_SIZE;
+                        ++count;
+                    }
+                }
+            }
+            counts[level] = count;
+        }
+    }
+
+    /**
+     * The patch header and instances a frame in flight draws from, see {@code surface_patch.glsl}.
+     *
+     * @param frame The frame in flight.
+     * @return The buffer's device address.
+     */
+    public long patchAddress(int frame) {
+        return patchBuffers[frame].deviceAddress;
+    }
+
+    /**
+     * How many patches a frame draws at a level; they follow the levels before.
+     *
+     * @param frame The frame in flight.
+     * @param level The level.
+     * @return The count, 0 while nothing has been pressed.
+     */
+    public int patchCount(int frame, int level) {
+        return patchCounts[frame][level];
     }
 
     /**
@@ -315,12 +569,13 @@ public final class DeformationField {
                 z0,
                 width,
                 depth,
-                (x, z, slot, top, bottom, refill, flags) -> {
+                (x, z, slot, top, bottom, refill, flags, material) -> {
                     final int at = entry(x, z, slot);
                     table.putFloat(at + 2 * Integer.BYTES, top);
                     table.putFloat(at + 3 * Integer.BYTES, bottom);
                     table.putFloat(at + 4 * Integer.BYTES, refill);
                     table.putInt(at + 5 * Integer.BYTES, flags);
+                    table.putInt(at + MATERIAL_OFFSET, material);
                 });
     }
 
@@ -450,6 +705,10 @@ public final class DeformationField {
      */
     public void cleanup(@NonNull VulkanState state) {
         SharedBuffer.free(field, state);
+        SharedBuffer.free(patchIndices, state);
+        for (SharedBuffer buffer : patchBuffers) {
+            SharedBuffer.free(buffer, state);
+        }
         for (int i = 0; i < tables.length; ++i) {
             SharedBuffer.free(tables[i], state);
             SharedBuffer.free(stampBuffers[i], state);

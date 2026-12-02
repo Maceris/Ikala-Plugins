@@ -65,7 +65,9 @@ public class SceneRender implements RenderStage {
         /** Coverage volume bricks' boxes, LodVertex as CoverageBricks writes it. */
         VOLUME,
         /** Skinned meshes, SkinnedVertex. */
-        SKINNED
+        SKINNED,
+        /** Displaced surface patches, with no vertex buffer: see surface_patch.glsl. */
+        PATCH
     }
 
     /** The size of a material in the materials buffer, in bytes. */
@@ -257,6 +259,12 @@ public class SceneRender implements RenderStage {
     /** VkPipeline for skinned meshes, alpha tested like standard meshes. */
     private long skinnedPipeline;
 
+    /** The shader for displaced surface patches. */
+    @NonNull private final ShaderVulkan patchShader;
+
+    /** VkPipeline for displaced surface patches. */
+    private long patchPipeline;
+
     /**
      * The late half of the scene pass, which shares this stage's pipelines and descriptor sets, so
      * it is only initialized and cleaned up through this stage. -- GETTER -- The late half.
@@ -314,13 +322,17 @@ public class SceneRender implements RenderStage {
      * @param lodShader The shader for level of detail clusters.
      * @param volumeShader The shader for coverage volumes' bricks.
      * @param skinnedShader The shader for skinned meshes.
+     * @param patchShader The shader for displaced surface patches.
      */
     public SceneRender(
             final @NonNull ShaderVulkan shader,
             final @NonNull ShaderVulkan bakedShader,
             final @NonNull ShaderVulkan lodShader,
             final @NonNull ShaderVulkan volumeShader,
-            final @NonNull ShaderVulkan skinnedShader) {
+            final @NonNull ShaderVulkan skinnedShader,
+            final @NonNull ShaderVulkan patchShader) {
+        this.patchShader = patchShader;
+        this.patchPipeline = VK_NULL_HANDLE;
         this.skinnedShader = skinnedShader;
         this.skinnedPipeline = VK_NULL_HANDLE;
         this.shader = shader;
@@ -365,6 +377,8 @@ public class SceneRender implements RenderStage {
         this.lodWireframe = createPipeline(vulkanState, lodShader, VertexFormat.LOD, true, false);
         this.skinnedPipeline =
                 createPipeline(vulkanState, skinnedShader, VertexFormat.SKINNED, false, true);
+        this.patchPipeline =
+                createPipeline(vulkanState, patchShader, VertexFormat.PATCH, false, false);
     }
 
     @Override
@@ -391,6 +405,8 @@ public class SceneRender implements RenderStage {
         lodWireframe = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, skinnedPipeline, null);
         skinnedPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(vulkanState.device.logical, patchPipeline, null);
+        patchPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
@@ -652,6 +668,10 @@ public class SceneRender implements RenderStage {
             }
             vkCmdBindPipeline(
                     commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineFor(kind, wireframe));
+            if (kind.isBaked()) {
+                // Which flat tops the patches draw instead, where level of detail's tables went
+                pushPatches(commandBuffer, state, stack);
+            }
             // Every mesh's indices are in the shared index buffer, found by each command's first
             // index
             final GeometryArena arena = state.arenaFor(kind);
@@ -678,6 +698,10 @@ public class SceneRender implements RenderStage {
         if (listedModels) {
             drawListedModels(commandBuffer, state, frameData, vertexBuffers, vertexOffsets);
         }
+        // Displaced surface patches, once, in the early half
+        if (list == InstanceDrawUpdate.LIST_SCENE_EARLY && !wireframe) {
+            drawPatches(commandBuffer, state, stack);
+        }
 
         // Skinned instances, culled on the CPU, from their own geometry buffers; their buffers'
         // addresses go where level of detail's tables do. Never wireframe.
@@ -688,6 +712,71 @@ public class SceneRender implements RenderStage {
                     state.frameIndex,
                     pipelineLayout,
                     ShaderBindings.Scene.PUSH_CONSTANT_LOD_WORLDS_OFFSET);
+        }
+    }
+
+    /**
+     * Push the frame's patches for the baked shader, which hides the flat tops they draw instead.
+     *
+     * @param commandBuffer The command buffer to record into.
+     * @param state The Vulkan state.
+     * @param stack The stack to allocate on.
+     */
+    private void pushPatches(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            @NonNull MemoryStack stack) {
+        if (state.deformation == null) {
+            return;
+        }
+        final ByteBuffer patches = stack.malloc(Long.BYTES);
+        patches.putLong(0, state.deformation.patchAddress(state.frameIndex));
+        vkCmdPushConstants(
+                commandBuffer,
+                pipelineLayout,
+                VK_SHADER_STAGE_VERTEX_BIT,
+                ShaderBindings.Scene.PUSH_CONSTANT_LOD_WORLDS_OFFSET,
+                patches);
+    }
+
+    /**
+     * Draw the frame's displaced surface patches, a draw for each level of detail, if anything has
+     * been pressed.
+     *
+     * @param commandBuffer The command buffer to record into.
+     * @param state The Vulkan state.
+     * @param stack The stack to allocate on.
+     */
+    private void drawPatches(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            @NonNull MemoryStack stack) {
+        final DeformationField field = state.deformation;
+        if (field == null) {
+            return;
+        }
+        int first = 0;
+        boolean bound = false;
+        for (int level = 0; level < DeformationField.PATCH_LEVELS; ++level) {
+            final int count = field.patchCount(state.frameIndex, level);
+            if (count > 0) {
+                if (!bound) {
+                    vkCmdBindPipeline(
+                            commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, patchPipeline);
+                    pushPatches(commandBuffer, state, stack);
+                    vkCmdBindIndexBuffer(
+                            commandBuffer, field.getPatchIndices().buffer, 0, VK_INDEX_TYPE_UINT32);
+                    bound = true;
+                }
+                vkCmdDrawIndexed(
+                        commandBuffer,
+                        DeformationField.patchIndexCount(level),
+                        count,
+                        DeformationField.patchFirstIndex(level),
+                        0,
+                        first);
+            }
+            first += count;
         }
     }
 
@@ -1453,6 +1542,7 @@ public class SceneRender implements RenderStage {
                         case LOD -> lodVertexAttributes(stack);
                         case VOLUME -> volumeVertexAttributes(stack);
                         case SKINNED -> skinnedVertexAttributes(stack);
+                        case PATCH -> VkVertexInputAttributeDescription.calloc(0, stack);
                         default -> vertexAttributes(format == VertexFormat.BAKED, stack);
                     };
             VkVertexInputBindingDescription.Buffer vertexBindings =
@@ -1466,14 +1556,18 @@ public class SceneRender implements RenderStage {
                                 case BAKED -> BakedVertex.SIZE;
                                 case LOD, VOLUME -> LodVertex.SIZE;
                                 case SKINNED -> SkinnedVertex.SIZE;
+                                case PATCH -> 0;
                             })
                     .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
 
+            // A patch makes its vertices from its indices, and reads no buffer
             VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pVertexBindingDescriptions(vertexBindings)
-                            .pVertexAttributeDescriptions(vertexAttributes);
+                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
+            if (format != VertexFormat.PATCH) {
+                vertexInputStateCreateInfo
+                        .pVertexBindingDescriptions(vertexBindings)
+                        .pVertexAttributeDescriptions(vertexAttributes);
+            }
 
             VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
                     VkPipelineInputAssemblyStateCreateInfo.calloc(stack)

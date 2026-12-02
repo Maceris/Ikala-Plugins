@@ -269,7 +269,8 @@ public class PipelineManagerVulkan {
                         shaders.getShader(RenderStage.Type.SCENE_BAKED),
                         shaders.getShader(RenderStage.Type.SCENE_LOD),
                         shaders.getShader(RenderStage.Type.SCENE_VOLUME),
-                        shaders.getShader(RenderStage.Type.SCENE_SKINNED));
+                        shaders.getShader(RenderStage.Type.SCENE_SKINNED),
+                        shaders.getShader(RenderStage.Type.SCENE_SURFACE_PATCH));
         stageSceneRender.initialize(state);
         stageGuiRender = new GuiRender(shaders.getShader(RenderStage.Type.GUI), fontAtlas);
         stageGuiRender.initialize(state);
@@ -290,7 +291,8 @@ public class PipelineManagerVulkan {
                         shaders.getShader(RenderStage.Type.SHADOW_SKINNED),
                         shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW),
                         shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW_BAKED),
-                        shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW_BRICK));
+                        shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW_BRICK),
+                        shaders.getShader(RenderStage.Type.SHADOW_SURFACE_PATCH));
         stageShadowRender.initialize(state);
         stageLightCull = new LightCull(shaders.getShader(RenderStage.Type.LIGHT_CULL));
         stageLightCull.initialize(state);

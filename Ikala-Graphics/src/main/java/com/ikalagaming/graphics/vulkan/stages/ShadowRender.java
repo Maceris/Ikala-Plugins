@@ -26,6 +26,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -178,6 +179,12 @@ public class ShadowRender implements RenderStage {
     /** VkPipeline that shifts a cached cascade's map along. */
     private long scrollPipeline;
 
+    /** The shader for displaced surface patches in the near cascade. */
+    @NonNull private final ShaderVulkan patchShader;
+
+    /** VkPipeline for displaced surface patches in the near cascade. */
+    private long patchPipeline;
+
     /** Vertices of the triangle over a map that shifts it along. */
     private static final int SCROLL_VERTICES = 3;
 
@@ -225,7 +232,9 @@ public class ShadowRender implements RenderStage {
      * @param translucentShader The shader for standard see-through meshes' shadows.
      * @param translucentBakedShader The shader for baked see-through meshes' shadows.
      * @param translucentBrickShader The shader for volume bricks' see-through voxels' shadows.
+     * @param patchShader The shader for displaced surface patches in the near cascade.
      */
+    @SuppressWarnings("java:S107") // A shader for each kind of caster
     public ShadowRender(
             final @NonNull ShaderVulkan bakedShader,
             final @NonNull ShaderVulkan lodShader,
@@ -240,7 +249,10 @@ public class ShadowRender implements RenderStage {
             final @NonNull ShaderVulkan skinnedShader,
             final @NonNull ShaderVulkan translucentShader,
             final @NonNull ShaderVulkan translucentBakedShader,
-            final @NonNull ShaderVulkan translucentBrickShader) {
+            final @NonNull ShaderVulkan translucentBrickShader,
+            final @NonNull ShaderVulkan patchShader) {
+        this.patchShader = patchShader;
+        this.patchPipeline = VK_NULL_HANDLE;
         this.translucent =
                 new TranslucentShadowPass(
                         translucentShader, translucentBakedShader, translucentBrickShader);
@@ -278,7 +290,11 @@ public class ShadowRender implements RenderStage {
         lodCutoutPipeline = createPipeline(vulkanState, lodCutoutShader, false, true, true);
         volumePipeline = createVolumePipeline(vulkanState);
         brickPipeline =
-                createPipeline(vulkanState, brickShader, false, false, false, false, true, false);
+                createPipeline(
+                        vulkanState, brickShader, false, false, false, false, true, false, false);
+        patchPipeline =
+                createPipeline(
+                        vulkanState, patchShader, false, false, false, false, false, false, true);
         cutoutPipeline = createPipeline(vulkanState, cutoutShader, false, false, true);
         bakedCutoutPipeline = createPipeline(vulkanState, bakedCutoutShader, true, false, true);
         pointPipeline = createPipeline(vulkanState, pointShader, false, false, false);
@@ -314,6 +330,8 @@ public class ShadowRender implements RenderStage {
         pointBakedPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, scrollPipeline, null);
         scrollPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(vulkanState.device.logical, patchPipeline, null);
+        patchPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, skinnedPipeline, null);
         skinnedPipeline = VK_NULL_HANDLE;
         translucent.cleanup(vulkanState);
@@ -405,6 +423,9 @@ public class ShadowRender implements RenderStage {
                             true,
                             true,
                             true);
+                    // Prints near the camera cast shadows here, the one cascade drawn every frame
+                    drawPatches(
+                            commandBuffer, vulkanState, map, cascade.getMapSize(), pushConstants);
                     endWriting(commandBuffer, map, stack);
                     continue;
                 }
@@ -1088,6 +1109,82 @@ public class ShadowRender implements RenderStage {
     }
 
     /**
+     * Draw the frame's displaced surface patches into the near cascade's map, over what {@link
+     * #renderMap} drew, if anything has been pressed: prints near the camera cast and catch
+     * shadows.
+     *
+     * @param commandBuffer The command buffer to record into.
+     * @param state The Vulkan state.
+     * @param shadowMap The map.
+     * @param size Its size in texels.
+     * @param pushConstants The cascade's push constants, its matrix first.
+     */
+    private void drawPatches(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            @NonNull TextureInfoVulkan shadowMap,
+            int size,
+            @NonNull ByteBuffer pushConstants) {
+        final DeformationField field = state.deformation;
+        if (field == null) {
+            return;
+        }
+        int total = 0;
+        for (int level = 0; level < DeformationField.PATCH_LEVELS; ++level) {
+            total += field.patchCount(state.frameIndex, level);
+        }
+        if (total == 0) {
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkRenderingAttachmentInfo depthAttachment =
+                    VkRenderingAttachmentInfo.calloc(stack)
+                            .sType$Default()
+                            .imageView(shadowMap.view)
+                            .imageLayout(VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL)
+                            .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                            .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+            VkRenderingInfo renderingInfo =
+                    Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), size, size)
+                            .layerCount(1)
+                            .pDepthAttachment(depthAttachment);
+            vkCmdBeginRendering(commandBuffer, renderingInfo);
+            Commands.viewport(commandBuffer, 0, 0, size, size);
+            Commands.scissor(commandBuffer, 0, 0, size, size);
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, patchPipeline);
+            // The cascade's matrix, and the patches where the visible list goes
+            final ByteBuffer constants =
+                    stack.malloc(ShaderBindings.Shadow.PUSH_CONSTANT_VISIBLE_OFFSET + Long.BYTES);
+            MemoryUtil.memCopy(
+                    MemoryUtil.memAddress0(pushConstants),
+                    MemoryUtil.memAddress(constants),
+                    ShaderBindings.Shadow.PUSH_CONSTANT_VISIBLE_OFFSET);
+            constants.putLong(
+                    ShaderBindings.Shadow.PUSH_CONSTANT_VISIBLE_OFFSET,
+                    field.patchAddress(state.frameIndex));
+            vkCmdPushConstants(
+                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants);
+            vkCmdBindIndexBuffer(
+                    commandBuffer, field.getPatchIndices().buffer, 0, VK_INDEX_TYPE_UINT32);
+            int first = 0;
+            for (int level = 0; level < DeformationField.PATCH_LEVELS; ++level) {
+                final int count = field.patchCount(state.frameIndex, level);
+                if (count > 0) {
+                    vkCmdDrawIndexed(
+                            commandBuffer,
+                            DeformationField.patchIndexCount(level),
+                            count,
+                            DeformationField.patchFirstIndex(level),
+                            0,
+                            first);
+                }
+                first += count;
+            }
+            vkCmdEndRendering(commandBuffer);
+        }
+    }
+
+    /**
      * Record a barrier for all the shadow maps.
      *
      * @param commandBuffer The command buffer to record into.
@@ -1232,7 +1329,7 @@ public class ShadowRender implements RenderStage {
     }
 
     private long createVolumePipeline(@NonNull VulkanState state) {
-        return createPipeline(state, volumeShader, false, true, false, true, false, false);
+        return createPipeline(state, volumeShader, false, true, false, true, false, false, false);
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
@@ -1333,7 +1430,7 @@ public class ShadowRender implements RenderStage {
      * @return The VkPipeline.
      */
     private long createSkinnedPipeline(@NonNull VulkanState state) {
-        return createPipeline(state, skinnedShader, false, false, false, false, false, true);
+        return createPipeline(state, skinnedShader, false, false, false, false, false, true, false);
     }
 
     /**
@@ -1353,7 +1450,7 @@ public class ShadowRender implements RenderStage {
             boolean baked,
             boolean lod,
             boolean cutout) {
-        return createPipeline(state, shader, baked, lod, cutout, false, false, false);
+        return createPipeline(state, shader, baked, lod, cutout, false, false, false, false);
     }
 
     /**
@@ -1370,6 +1467,7 @@ public class ShadowRender implements RenderStage {
      *     walk writes the depth.
      * @param skinned Whether it reads skinned vertices: the position, then the bones, weights and
      *     region the shader skins with.
+     * @param patch Whether it draws displaced surface patches, which read no vertex buffer.
      * @return The VkPipeline.
      */
     private long createPipeline(
@@ -1380,7 +1478,8 @@ public class ShadowRender implements RenderStage {
             boolean cutout,
             boolean volume,
             boolean brick,
-            boolean skinned) {
+            boolean skinned,
+            boolean patch) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
 
@@ -1389,7 +1488,9 @@ public class ShadowRender implements RenderStage {
             // Level of detail's cut outs also take the texture coordinates' bits whole, where a
             // coverage volume shell's corner keeps its straight in coverage, and the normal's,
             // where it keeps its grazing coverage, see Attributes.shellNormal
-            final int attributeCount = cutout ? (lod ? 5 : baked ? 3 : 2) : skinned ? 4 : 1;
+            // A baked section's flags too, where a pressable surface's flat top is marked
+            final int attributeCount =
+                    cutout ? (lod ? 5 : baked ? 3 : 2) : skinned ? 4 : (baked ? 2 : 1);
             VkVertexInputAttributeDescription.Buffer vertexAttributes =
                     volume
                             ? SceneRender.volumeVertexAttributes(stack)
@@ -1408,6 +1509,14 @@ public class ShadowRender implements RenderStage {
                             lod
                                     ? LodVertex.POSITION_OFFSET
                                     : (baked ? BakedVertex.POSITION_OFFSET : 0));
+            if (baked && !cutout) {
+                vertexAttributes
+                        .get(1)
+                        .binding(0)
+                        .location(1)
+                        .format(VK_FORMAT_R16G16_UINT)
+                        .offset(BakedVertex.MATERIAL_OFFSET);
+            }
             if (cutout) {
                 vertexAttributes
                         .get(1)
@@ -1479,7 +1588,8 @@ public class ShadowRender implements RenderStage {
 
             VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
                     VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            if (!brick) {
+            // Bricks and patches make their vertices from their indices, and read no buffer
+            if (!brick && !patch) {
                 vertexInputStateCreateInfo
                         .pVertexBindingDescriptions(vertexBindings)
                         .pVertexAttributeDescriptions(vertexAttributes);

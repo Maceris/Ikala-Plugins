@@ -14,7 +14,7 @@ import java.nio.ByteBuffer;
  * snorm16 tangent[2]  // octahedral
  * half u, v
  * uint16 material     // index into the material table
- * uint16 flags        // FLAG_FLIPPED_BITANGENT
+ * uint16 flags        // FLAG_FLIPPED_BITANGENT, FLAG_SURFACE_TOP and its corner
  * </pre>
  *
  * <p>Positions are whole steps, so a point on the grid is exact in every section and neighbors line
@@ -55,6 +55,26 @@ public final class BakedVertex {
 
     /** Set in the flags when the bitangent is {@code -(normal × tangent)}. */
     public static final int FLAG_FLIPPED_BITANGENT = 1;
+
+    /**
+     * Set in the flags on the corners of a pressable surface layer's flat top: near the camera,
+     * displaced patches draw it instead, and shadows leave it out (see {@code surface_patch.glsl}).
+     */
+    public static final int FLAG_SURFACE_TOP = 2;
+
+    /** With {@link #FLAG_SURFACE_TOP}, set on the corners on the column's far side along x. */
+    public static final int FLAG_CORNER_X = 4;
+
+    /** With {@link #FLAG_SURFACE_TOP}, set on the corners on the column's far side along z. */
+    public static final int FLAG_CORNER_Z = 8;
+
+    /**
+     * Set on a pressable surface's side faces turned inward, drawn only into shadow maps, which
+     * cull faces turned from the light: with the flat top left out of them, these stop the rays
+     * that would leave through the far side, so a raised surface still casts its whole shadow. The
+     * scene pass and level of detail leave them out.
+     */
+    public static final int FLAG_SHADOW_ONLY = 16;
 
     /** The largest material index that fits. */
     public static final int MAX_MATERIAL = 0xFFFF;
@@ -182,6 +202,54 @@ public final class BakedVertex {
             float @NonNull [] uv,
             int uvOffset,
             int material) {
+        put(
+                out,
+                at,
+                position,
+                positionOffset,
+                user,
+                normal,
+                tangent,
+                directionOffset,
+                flippedBitangent ? FLAG_FLIPPED_BITANGENT : 0,
+                uv,
+                uvOffset,
+                material);
+    }
+
+    /**
+     * Write one vertex with its flags as they are.
+     *
+     * @param out Where to write, absolutely, in little endian order.
+     * @param at The byte offset of the vertex.
+     * @param position The position in units from the section's origin, 3 floats from {@code
+     *     positionOffset}.
+     * @param positionOffset Where the position starts.
+     * @param user The placement's user data.
+     * @param normal The unit normal, 3 floats from {@code directionOffset}.
+     * @param tangent The unit tangent, 3 floats from {@code directionOffset}.
+     * @param directionOffset Where the normal and tangent start.
+     * @param flags The flags, such as {@link #FLAG_FLIPPED_BITANGENT}.
+     * @param uv The texture coordinates, 2 floats from {@code uvOffset}.
+     * @param uvOffset Where the texture coordinates start.
+     * @param material The material index.
+     * @throws IllegalArgumentException If the position is out of reach or the material index too
+     *     big.
+     */
+    @SuppressWarnings("java:S107") // One vertex's fields, written without an object for them
+    public static void put(
+            @NonNull ByteBuffer out,
+            int at,
+            float @NonNull [] position,
+            int positionOffset,
+            short user,
+            float @NonNull [] normal,
+            float @NonNull [] tangent,
+            int directionOffset,
+            int flags,
+            float @NonNull [] uv,
+            int uvOffset,
+            int material) {
         if (material < 0 || material > MAX_MATERIAL) {
             throw new IllegalArgumentException("Material index " + material + " doesn't fit");
         }
@@ -207,7 +275,7 @@ public final class BakedVertex {
         out.putShort(at + UV_OFFSET, Float.floatToFloat16(uv[uvOffset]));
         out.putShort(at + UV_OFFSET + 2, Float.floatToFloat16(uv[uvOffset + 1]));
         out.putShort(at + MATERIAL_OFFSET, (short) material);
-        out.putShort(at + FLAGS_OFFSET, (short) (flippedBitangent ? FLAG_FLIPPED_BITANGENT : 0));
+        out.putShort(at + FLAGS_OFFSET, (short) flags);
     }
 
     /** Static helpers only. */
