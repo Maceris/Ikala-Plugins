@@ -49,6 +49,15 @@ public final class CharacterLooks {
          */
         default void setFirstPerson(boolean firstPerson) {}
 
+        /**
+         * What it draws, to compare with the character editor's build of the same design.
+         *
+         * @return The description, or an empty string if it can't say.
+         */
+        default String fingerprint() {
+            return "";
+        }
+
         /** Take it out of the world, freeing what it holds. */
         void close();
     }
@@ -155,6 +164,17 @@ public final class CharacterLooks {
                             closeLook(entry);
                             return true;
                         });
+    }
+
+    /**
+     * What an entity's shown look draws.
+     *
+     * @param entity The entity.
+     * @return The description, or an empty string if it has no look shown.
+     */
+    public String fingerprint(long entity) {
+        final Entry entry = entries.get(entity);
+        return entry == null || entry.shown == null ? "" : entry.shown.fingerprint();
     }
 
     /**

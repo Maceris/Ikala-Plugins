@@ -206,6 +206,23 @@ public final class SinglePlayerGame {
     }
 
     /**
+     * What a player's character draws. Main thread only.
+     *
+     * @param index Which other player, in the order they joined, or -1 for the player themself.
+     * @return The description, or an empty string if they aren't drawn.
+     */
+    static String characterFingerprint(int index) {
+        if (characters == null || session == null) {
+            return "";
+        }
+        final long entity =
+                index < 0
+                        ? session.getOthers().selfEntity()
+                        : session.getOthers().drawnEntity(index);
+        return entity < 0 ? "" : characters.fingerprint(entity);
+    }
+
+    /**
      * Whether the player's own character is drawn. Main thread only.
      *
      * @return True once its look is shown.

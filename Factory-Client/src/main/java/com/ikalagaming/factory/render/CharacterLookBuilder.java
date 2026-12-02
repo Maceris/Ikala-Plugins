@@ -9,6 +9,8 @@ import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.view.CharacterBuilds;
+import com.ikalagaming.characters.view.CharacterFx;
+import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.HeldItems;
 import com.ikalagaming.characters.view.ShownCharacter;
 import com.ikalagaming.factory.SinglePlayerGame;
@@ -39,7 +41,7 @@ import java.util.function.Supplier;
  *
  * @author Ches Burks
  */
-public final class CharacterLookBuilder implements CharacterLooks.Builder {
+public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoCloseable {
 
     /** The movement action that blends walking and running by speed. */
     static final String MOVE = "move";
@@ -86,6 +88,9 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
     /** Builds animators, sharing each plan's clips. */
     private final CharacterAnimations animations = new CharacterAnimations();
 
+    /** Loads the effects characters wear, shared by them. */
+    private final FxEffects effects;
+
     /**
      * Build looks on an executor.
      *
@@ -103,6 +108,7 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
         this.registry = registry;
         this.reference = reference;
         this.buildOn = buildOn;
+        effects = new FxEffects(plugin);
     }
 
     /**
@@ -189,10 +195,28 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
                                         built, plugin, new Vector3d(), new Quaternionf());
                         shown.setAnimator(animator);
                         shown.setScale(scaleToEyes(shown));
+                        if (!built.fx().isEmpty()) {
+                            // Effects on bones and sockets, as the editor places them
+                            shown.setFx(
+                                    new CharacterFx(
+                                            built.fx(),
+                                            built.worn(),
+                                            built.plan(),
+                                            shown.getSkeleton(),
+                                            built.colors(),
+                                            definitions,
+                                            effects));
+                        }
                         return new ShownLook(shown, animator, head);
                     };
                 },
                 buildOn);
+    }
+
+    /** Unload the effects characters wore. Close every look first. */
+    @Override
+    public void close() {
+        effects.close();
     }
 
     /**
@@ -236,6 +260,11 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder {
             this.shown = shown;
             this.animator = animator;
             this.head = head;
+        }
+
+        @Override
+        public String fingerprint() {
+            return shown.fingerprint();
         }
 
         @Override

@@ -9,6 +9,8 @@ import com.ikalagaming.characters.definition.Palette;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
 import com.ikalagaming.characters.design.WearRules;
+import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.PartSlots;
 import com.ikalagaming.random.SeededRandom;
 
@@ -145,6 +147,12 @@ final class CharacterLook {
 
     /** Counts changes, so callers can tell when the look changed. */
     private int version;
+
+    /**
+     * Which seam each mesh caps, by mesh index, null for meshes that aren't caps; null until set.
+     * Caps show only where the worn part across their seam is open.
+     */
+    private List<String> capSeams;
 
     /**
      * Start a look with the slots' initial parts and the sliders where the first variant starts
@@ -1006,6 +1014,11 @@ final class CharacterLook {
             }
         }
         List<Part> wornParts = wornParts(previewSlot, previewChoice);
+        // The same rule a game's build follows, among the worn parts rather than every option
+        Map<Part, List<String>> capped =
+                plan == null || capSeams == null
+                        ? null
+                        : PartAssembler.cappedSeams(wornParts, plan);
         List<Integer> worn = new ArrayList<>();
         for (int i = 0; i < choices.length; ++i) {
             int choice = i == previewSlot ? previewChoice : choices[i];
@@ -1020,12 +1033,56 @@ final class CharacterLook {
             }
             // A layer over bulky body parts shows its mesh for their form
             String form = shownForm(i, choice, wornParts);
-            worn.addAll(
+            List<Integer> meshes =
                     form == null
                             ? slots.slots().get(i).options().get(choice)
-                            : formMeshes.get(i).get(choice).get(form));
+                            : formMeshes.get(i).get(choice).get(form);
+            List<String> partCaps =
+                    capped == null ? List.of() : capped.getOrDefault(part(i, choice), List.of());
+            for (int mesh : meshes) {
+                String seam = capped == null || mesh >= capSeams.size() ? null : capSeams.get(mesh);
+                if (seam == null || partCaps.contains(seam)) {
+                    worn.add(mesh);
+                }
+            }
         }
         return worn;
+    }
+
+    /**
+     * Name the meshes that are seam caps, so they show only where the worn part across their seam
+     * is open.
+     *
+     * @param seams Which seam each mesh caps, by mesh index, null for meshes that aren't caps; see
+     *     {@link #capSeams(ImportedCharacter, BodyPlan)}.
+     */
+    void setCapSeams(@NonNull List<String> seams) {
+        capSeams = new ArrayList<>(seams);
+    }
+
+    /**
+     * Which seam each of a character's meshes caps, from their names (see {@link
+     * PartAssembler#capMesh}).
+     *
+     * @param character The character.
+     * @param plan Its plan, whose seams caps close.
+     * @return The seam by mesh index, null for meshes that aren't caps.
+     */
+    static List<String> capSeams(@NonNull ImportedCharacter character, @NonNull BodyPlan plan) {
+        Set<String> seams = new HashSet<>();
+        plan.slots().forEach(slot -> seams.addAll(slot.seams()));
+        List<String> found = new ArrayList<>();
+        for (ImportedCharacter.Part mesh : character.parts()) {
+            String best = null;
+            for (String seam : seams) {
+                if (mesh.name().contains(PartAssembler.CAP_INFIX + seam)
+                        && (best == null || seam.length() > best.length())) {
+                    best = seam;
+                }
+            }
+            found.add(best);
+        }
+        return found;
     }
 
     /**

@@ -114,6 +114,21 @@ public final class ShownCharacter implements AutoCloseable {
     /** The parts shown last, by index, which held items are drawn beside. */
     private List<Integer> shownParts = List.of();
 
+    /** Each part's mesh as drawn now, pushed out if it was, for {@link #fingerprint}. */
+    private final List<ImportedCharacter.Part> drawnParts;
+
+    /** The hidden regions as last set, for {@link #fingerprint}. */
+    private long hiddenRegions;
+
+    /** The tint colors as last set, or null, for {@link #fingerprint}. */
+    private float[] tintColors;
+
+    /** The decal as last set, described, for {@link #fingerprint}. */
+    private String decalDescription = "none";
+
+    /** The held items as last set, described, for {@link #fingerprint}. */
+    private List<String> heldDescriptions = List.of();
+
     /** The indices of the parts that only cast shadows, unseen by the camera. */
     private Set<Integer> shadowOnlyParts = Set.of();
 
@@ -189,7 +204,7 @@ public final class ShownCharacter implements AutoCloseable {
      * @param position Where its root stands.
      * @param facing Which way it faces.
      */
-    private record Placement(Vector3dc position, Quaternionfc facing) {}
+    private record Placement(Vector3dc position, Quaternionfc facing, float scale) {}
 
     /** Where it stands, read by the updater thread. */
     private volatile Placement placement;
@@ -262,8 +277,9 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Collection<Integer> shown) {
         this.plugin = plugin;
         this.character = character;
+        drawnParts = new ArrayList<>(character.parts());
         partRegions = regions;
-        placement = new Placement(new Vector3d(position), new Quaternionf(facing));
+        placement = new Placement(new Vector3d(position), new Quaternionf(facing), 1);
         skeleton = character.skeleton();
         bones = new float[skeleton.size() * BONE_FLOATS];
         proportions = Proportions.neutral(skeleton);
@@ -402,6 +418,7 @@ public final class ShownCharacter implements AutoCloseable {
                         moved.indices(),
                         moved.min(),
                         moved.max()));
+        drawnParts.set(index, moved);
         sendParts();
         skins.releaseMesh(old);
     }
@@ -427,6 +444,8 @@ public final class ShownCharacter implements AutoCloseable {
             int slotB,
             int fallbackA,
             int fallbackB) {
+        decalDescription =
+                CharacterFingerprint.decal(art, restToBox, slotA, slotB, fallbackA, fallbackB);
         var graphics = GraphicsManager.forPlugin(plugin);
         TextureHandle old = decalArt;
         decalArt =
@@ -474,6 +493,7 @@ public final class ShownCharacter implements AutoCloseable {
      * @param held The held meshes.
      */
     public void setHeld(@NonNull List<HeldMesh> held) {
+        heldDescriptions = held.stream().map(CharacterFingerprint::held).sorted().toList();
         var graphics = GraphicsManager.forPlugin(plugin);
         Skins skins = graphics.skins();
         List<SkinnedMeshHandle> old = new ArrayList<>(heldMeshes);
@@ -565,6 +585,7 @@ public final class ShownCharacter implements AutoCloseable {
      * @param hidden One bit per region, set to hide it.
      */
     public void setHiddenRegions(long hidden) {
+        hiddenRegions = hidden;
         GraphicsManager.forPlugin(plugin).skins().setHiddenRegions(instance, hidden);
     }
 
@@ -617,6 +638,7 @@ public final class ShownCharacter implements AutoCloseable {
      * @param colors sRGB colors, three floats from 0 to 1 per channel; white changes nothing.
      */
     public void setTints(float @NonNull [] colors) {
+        tintColors = colors.clone();
         GraphicsManager.forPlugin(plugin).skins().setTints(instance, colors);
     }
 
@@ -788,11 +810,38 @@ public final class ShownCharacter implements AutoCloseable {
      * @param newFacing Which way it faces now; characters face +Z.
      */
     public void moveTo(@NonNull Vector3dc newPosition, @NonNull Quaternionfc newFacing) {
-        Placement moved = new Placement(new Vector3d(newPosition), new Quaternionf(newFacing));
+        Placement moved =
+                new Placement(
+                        new Vector3d(newPosition), new Quaternionf(newFacing), placement.scale());
         placement = moved;
         GraphicsManager.forPlugin(plugin)
                 .skins()
                 .transform(instance, moved.position(), moved.facing(), Float.NaN);
+    }
+
+    /**
+     * What the character draws, at rest in its own space, to compare two ways of building the same
+     * design; see {@link CharacterFingerprint}. Shadow-only parts count as shown, and the scale and
+     * where it stands don't count.
+     *
+     * @return The description, one line.
+     */
+    public String fingerprint() {
+        return CharacterFingerprint.of(
+                character,
+                drawnParts,
+                shownParts,
+                partRegions,
+                hiddenRegions,
+                partSlots,
+                partFallbacks,
+                partDecals,
+                tintColors,
+                decalDescription,
+                skeleton,
+                proportions,
+                heldDescriptions,
+                fx == null ? List.of() : fx.describe());
     }
 
     /**
@@ -802,7 +851,8 @@ public final class ShownCharacter implements AutoCloseable {
      * @param scale The scale, 1 for as built.
      */
     public void setScale(float scale) {
-        Placement now = placement;
+        Placement now = new Placement(placement.position(), placement.facing(), scale);
+        placement = now;
         GraphicsManager.forPlugin(plugin)
                 .skins()
                 .transform(instance, now.position(), now.facing(), scale);
@@ -961,7 +1011,7 @@ public final class ShownCharacter implements AutoCloseable {
                         effects.setState(FxUse.ACTING, actions.action() != null);
                     }
                     final Placement at = placement;
-                    effects.update(solver, at.position(), at.facing());
+                    effects.update(solver, at.position(), at.facing(), at.scale());
                 }
             } catch (RuntimeException e) {
                 log.warn("The shown character {} stopped updating", character.name(), e);

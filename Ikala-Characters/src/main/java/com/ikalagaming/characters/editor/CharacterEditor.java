@@ -570,6 +570,7 @@ public final class CharacterEditor {
                         built.optionParts(),
                         session.plan,
                         built.formMeshes());
+        session.look.setCapSeams(CharacterLook.capSeams(character, session.plan));
         session.look.start(
                 session.plan.variants().indexOf(session.plan.variant(design.variant())),
                 DesignSnapshot.sliderValues(design),
@@ -616,6 +617,7 @@ public final class CharacterEditor {
                             built.optionParts(),
                             session.plan,
                             built.formMeshes());
+            session.look.setCapSeams(CharacterLook.capSeams(character, session.plan));
             slidersTitle.set("No sliders: the skeleton lacks their bones");
         }
         session.openCategory =
@@ -1106,6 +1108,16 @@ public final class CharacterEditor {
             }
         }
         return String.join("; ", heads);
+    }
+
+    /**
+     * For scripts: what the shown character draws, to compare with a game's build of the same
+     * design. Call on the render thread.
+     *
+     * @return The description, or an empty string if nothing is shown.
+     */
+    String fingerprint() {
+        return session == null ? "" : session.shown.fingerprint();
     }
 
     /**

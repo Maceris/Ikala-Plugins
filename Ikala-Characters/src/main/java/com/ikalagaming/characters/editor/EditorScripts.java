@@ -9,6 +9,9 @@ import com.ikalagaming.scripting.interpreter.ScriptRuntime;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -303,6 +306,32 @@ public final class EditorScripts {
                     found[0] = editor.posedHeads(prefix);
                     return true;
                 });
+        return found[0];
+    }
+
+    /**
+     * Write what the shown character draws to a file, for a game to compare its own build of the
+     * same design with; see {@link com.ikalagaming.characters.view.CharacterFingerprint}.
+     *
+     * @param file The file, replaced; its folders are made.
+     * @return The description written, or an empty string with no character shown.
+     */
+    public static String saveFingerprint(@NonNull String file) {
+        String[] found = {""};
+        call(
+                editor -> {
+                    found[0] = editor.fingerprint();
+                    return true;
+                });
+        try {
+            Path path = Path.of(file);
+            if (path.getParent() != null) {
+                Files.createDirectories(path.getParent());
+            }
+            Files.writeString(path, found[0] + System.lineSeparator());
+        } catch (IOException e) {
+            log.warn("Couldn't write the fingerprint to {}", file, e);
+        }
         return found[0];
     }
 

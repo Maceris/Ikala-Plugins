@@ -19,6 +19,8 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.List;
@@ -53,6 +55,9 @@ public final class GameScripts {
 
     /** Milliseconds in a second. */
     private static final long MILLIS_PER_SECOND = 1000;
+
+    /** Splits a character fingerprint into its sections. */
+    private static final String FINGERPRINT_SEPARATOR = " \\| ";
 
     /** Chat lines heard since the last command, as plain text. */
     private static final List<String> HEARD = new CopyOnWriteArrayList<>();
@@ -311,6 +316,50 @@ public final class GameScripts {
      */
     public static double playerZ() {
         return meters(read(GameScripts::own, null), false);
+    }
+
+    /**
+     * What another player's character draws, to compare with the character editor's build of the
+     * same design (see {@code characters.saveFingerprint} in the editor's scripts).
+     *
+     * @param index Which, in the order they joined.
+     * @return The description, or an empty string if they aren't drawn.
+     */
+    public static String otherFingerprint(int index) {
+        return read(() -> SinglePlayerGame.characterFingerprint(index), "");
+    }
+
+    /**
+     * Whether another player's character draws what a file says the editor drew, logging the
+     * sections that differ.
+     *
+     * @param index Which other player, in the order they joined.
+     * @param file The file the editor wrote.
+     * @return True if they match.
+     */
+    public static boolean fingerprintMatches(int index, String file) {
+        final String expected;
+        try {
+            expected = Files.readString(Path.of(file)).strip();
+        } catch (IOException e) {
+            log.warn("Script: couldn't read {}", file, e);
+            return false;
+        }
+        final String actual = otherFingerprint(index);
+        if (expected.equals(actual)) {
+            return true;
+        }
+        final String[] want = expected.split(FINGERPRINT_SEPARATOR);
+        final String[] got = actual.split(FINGERPRINT_SEPARATOR);
+        for (int i = 0; i < Math.max(want.length, got.length); ++i) {
+            final String a = i < want.length ? want[i] : "";
+            final String b = i < got.length ? got[i] : "";
+            if (!a.equals(b)) {
+                log.warn("Script: the editor drew   {}", a);
+                log.warn("Script: the game drew     {}", b);
+            }
+        }
+        return false;
     }
 
     /**

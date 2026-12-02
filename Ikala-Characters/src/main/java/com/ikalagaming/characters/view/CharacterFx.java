@@ -31,6 +31,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -213,6 +214,29 @@ public final class CharacterFx implements AutoCloseable {
     }
 
     /**
+     * The placed effects, described for {@link CharacterFingerprint}: each effect, its bone,
+     * offset, end and tint.
+     *
+     * @return The descriptions, sorted.
+     */
+    public List<String> describe() {
+        List<String> found = new ArrayList<>();
+        for (Placed one : placed) {
+            found.add(
+                    String.format(
+                            Locale.ROOT,
+                            "%s on %s at %s to %s tint %s",
+                            one.use.fx(),
+                            skeleton.name(one.bone),
+                            CharacterFingerprint.vector(one.offset),
+                            CharacterFingerprint.vector(one.to),
+                            CharacterFingerprint.vector(one.tint)));
+        }
+        found.sort(null);
+        return found;
+    }
+
+    /**
      * How many effects were placed.
      *
      * @return The count.
@@ -267,9 +291,13 @@ public final class CharacterFx implements AutoCloseable {
      * @param solver The solver, holding the character's latest pose.
      * @param position Where the character's root stands.
      * @param facing Which way the character faces.
+     * @param scale How much the character is scaled about its root.
      */
     public void update(
-            @NonNull PoseSolver solver, @NonNull Vector3dc position, @NonNull Quaternionfc facing) {
+            @NonNull PoseSolver solver,
+            @NonNull Vector3dc position,
+            @NonNull Quaternionfc facing,
+            float scale) {
         lock.lock();
         try {
             if (closed) {
@@ -292,7 +320,7 @@ public final class CharacterFx implements AutoCloseable {
                     continue;
                 }
                 Matrix4fc model = solver.model(effect.bone);
-                model.transformPosition(effect.offset, local);
+                model.transformPosition(effect.offset, local).mul(scale);
                 facing.transform(local);
                 world.set(position).add(local.x, local.y, local.z);
                 if (effect.emitter == null) {
@@ -308,7 +336,7 @@ public final class CharacterFx implements AutoCloseable {
                 if (effect.to == null) {
                     particles.move(effect.emitter, world);
                 } else {
-                    model.transformPosition(effect.to, local);
+                    model.transformPosition(effect.to, local).mul(scale);
                     facing.transform(local);
                     worldTo.set(position).add(local.x, local.y, local.z);
                     particles.moveLine(effect.emitter, world, worldTo);
@@ -319,7 +347,7 @@ public final class CharacterFx implements AutoCloseable {
                 }
             }
             for (AnimationSet.Event event : events) {
-                burst(event, solver, position, facing);
+                burst(event, solver, position, facing, scale);
             }
             events.clear();
         } finally {
@@ -334,9 +362,14 @@ public final class CharacterFx implements AutoCloseable {
      * @param solver The solver, holding the latest pose.
      * @param position Where the character's root stands.
      * @param facing Which way the character faces.
+     * @param scale How much the character is scaled about its root.
      */
     private void burst(
-            AnimationSet.Event event, PoseSolver solver, Vector3dc position, Quaternionfc facing) {
+            AnimationSet.Event event,
+            PoseSolver solver,
+            Vector3dc position,
+            Quaternionfc facing,
+            float scale) {
         Fx fx;
         try {
             fx = registry.get(Fx.class, event.effect());
@@ -349,7 +382,7 @@ public final class CharacterFx implements AutoCloseable {
             return;
         }
         int bone = event.bone() == null ? 0 : Math.max(0, skeleton.index(event.bone()));
-        solver.model(bone).getTranslation(local);
+        solver.model(bone).getTranslation(local).mul(scale);
         facing.transform(local);
         world.set(position).add(local.x, local.y, local.z);
         EmitterHandle emitter = bursters.get(effect);

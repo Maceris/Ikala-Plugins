@@ -42,6 +42,9 @@ public final class PlayerCharacters implements AutoCloseable {
     /** The shown looks. */
     private final CharacterLooks looks;
 
+    /** Builds the looks. */
+    private final CharacterLookBuilder builder;
+
     /** The plugin, which loads the game's character folders while this is open. */
     private final CharacterPlugin characters;
 
@@ -64,13 +67,13 @@ public final class PlayerCharacters implements AutoCloseable {
                     return thread;
                 };
         builders = Executors.newFixedThreadPool(THREADS, threads);
-        looks =
-                new CharacterLooks(
-                        new CharacterLookBuilder(
-                                FactoryClientPlugin.PLUGIN_NAME,
-                                characters::getRegistry,
-                                characters.rigReference(),
-                                builders));
+        builder =
+                new CharacterLookBuilder(
+                        FactoryClientPlugin.PLUGIN_NAME,
+                        characters::getRegistry,
+                        characters.rigReference(),
+                        builders);
+        looks = new CharacterLooks(builder);
     }
 
     /**
@@ -126,6 +129,16 @@ public final class PlayerCharacters implements AutoCloseable {
     }
 
     /**
+     * What a player's shown look draws, to compare with the character editor's.
+     *
+     * @param entity Their entity in the world given to {@link #update}.
+     * @return The description, or an empty string if they have no look shown.
+     */
+    public String fingerprint(long entity) {
+        return looks.fingerprint(entity);
+    }
+
+    /**
      * Whether a player has a look shown.
      *
      * @param entity Their entity in the world given to {@link #update}.
@@ -148,6 +161,7 @@ public final class PlayerCharacters implements AutoCloseable {
     public void close() {
         looks.close();
         builders.shutdownNow();
+        builder.close();
         characters.setGameFolders(List.of());
     }
 }

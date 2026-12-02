@@ -248,6 +248,17 @@ public final class OtherPlayers {
     }
 
     /**
+     * Another player's entity in {@link #getWorld()}.
+     *
+     * @param index Which, in the order they joined (by entity), as {@link #drawn} lists them.
+     * @return The entity, or -1 if there's no such player.
+     */
+    public long drawnEntity(int index) {
+        final List<Long> entities = remotes.keySet().stream().sorted().toList();
+        return index >= 0 && index < entities.size() ? remotes.get(entities.get(index)).local : -1;
+    }
+
+    /**
      * The player's own entity in {@link #getWorld()}.
      *
      * @return It, or -1 before it is placed.
