@@ -30,7 +30,10 @@ import lombok.NonNull;
  *     #NO_TINT}.
  * @param fallbacks The color each mask channel (r, g, b, a) takes where its slot's tint is unset,
  *     packed sRGB with red in the low byte (see {@link #pack}); white changes nothing.
+ *     <p>A shadow-only part is left out of what the camera sees but still casts shadows, like a
+ *     first-person player's own head, so their shadow is whole.
  * @param decals Whether it shows its instance's decal.
+ * @param shadowOnly Whether it only casts shadows, unseen by the camera.
  * @see Skins#setParts(SkinnedInstanceHandle, java.util.List)
  */
 public record SkinnedPart(
@@ -39,7 +42,8 @@ public record SkinnedPart(
         TextureHandle tintMask,
         int tintSlots,
         int @NonNull [] fallbacks,
-        boolean decals) {
+        boolean decals,
+        boolean shadowOnly) {
     /** Slots that take no tint for any channel. */
     public static final int NO_TINT = 0xFFFF_FFFF;
 
@@ -59,6 +63,40 @@ public record SkinnedPart(
             throw new IllegalArgumentException("A part has one fallback color per mask channel");
         }
         fallbacks = fallbacks.clone();
+    }
+
+    /**
+     * A part the camera sees.
+     *
+     * @param mesh The skinned mesh.
+     * @param material The material, which must be in the scene's material cache, or null for the
+     *     default material.
+     * @param tintMask The tint mask, linear rather than sRGB, or null for none.
+     * @param tintSlots Which tint color each mask channel takes, from {@link #slots}, or {@link
+     *     #NO_TINT}.
+     * @param fallbacks The color each mask channel takes where its slot's tint is unset.
+     * @param decals Whether it shows its instance's decal.
+     */
+    public SkinnedPart(
+            @NonNull SkinnedMeshHandle mesh,
+            Material material,
+            TextureHandle tintMask,
+            int tintSlots,
+            int @NonNull [] fallbacks,
+            boolean decals) {
+        this(mesh, material, tintMask, tintSlots, fallbacks, decals, false);
+    }
+
+    /**
+     * This part, shadow-only or seen.
+     *
+     * @param only Whether it only casts shadows.
+     * @return The part, this one if it already is.
+     */
+    public SkinnedPart withShadowOnly(boolean only) {
+        return only == shadowOnly
+                ? this
+                : new SkinnedPart(mesh, material, tintMask, tintSlots, fallbacks, decals, only);
     }
 
     /**

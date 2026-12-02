@@ -278,6 +278,43 @@ class SkinnedTest {
         Assertions.assertEquals(2, commands.getInt(shadowThird + 16));
     }
 
+    /** A shadow-only part casts shadows but isn't drawn for the camera, even in plain view. */
+    @Test
+    void testPackShadowOnly() {
+        SkinnedRegistry registry = new SkinnedRegistry();
+        SkinnedPart body = new SkinnedPart(mesh(1, 2, 30), null);
+        SkinnedPart head = new SkinnedPart(mesh(2, 2, 12), null).withShadowOnly(true);
+        Assertions.assertTrue(head.shadowOnly());
+        Assertions.assertSame(head, head.withShadowOnly(true));
+        posed(registry, -10, 2, List.of(body, head));
+
+        Map<Integer, MeshRegistry.Location> locations =
+                Map.of(
+                        1,
+                        new MeshRegistry.Location(100, 200),
+                        2,
+                        new MeshRegistry.Location(300, 400));
+        Heap heap = new Heap();
+        SkinnedPacker.Counts counts =
+                new SkinnedPacker()
+                        .pack(
+                                registry,
+                                part -> locations.get(part.mesh().mesh().slot()),
+                                material -> 0,
+                                texture -> 0,
+                                new Vector3d(0, 0, 0),
+                                planes(),
+                                heap);
+
+        Assertions.assertEquals(1, counts.sceneCommands(), "only the body is seen");
+        Assertions.assertEquals(2, counts.shadowCommands(), "both cast shadows");
+        ByteBuffer commands = heap.commands.order(ByteOrder.LITTLE_ENDIAN);
+        Assertions.assertEquals(30, commands.getInt(0));
+        int secondShadow = (counts.shadowFirst() + 1) * InstanceDrawUpdate.DRAW_COMMAND_SIZE;
+        Assertions.assertEquals(12, commands.getInt(secondShadow));
+        Assertions.assertEquals(1, commands.getInt(secondShadow + 16), "the head's draw record");
+    }
+
     /** Tint colors go in the instance and each part's slots and mask in its draw record. */
     @Test
     void testPackTints() {

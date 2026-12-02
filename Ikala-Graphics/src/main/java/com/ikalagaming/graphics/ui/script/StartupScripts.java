@@ -36,11 +36,12 @@ public final class StartupScripts {
     private StartupScripts() {}
 
     /**
-     * Note that a UI check failed in a script, so ending the run reports it.
+     * Note that a check failed in a script, a UI step or one of the app's own, so ending the run
+     * reports it.
      *
      * @param owner The script's owner.
      */
-    static void failed(@NonNull String owner) {
+    public static void failed(@NonNull String owner) {
         FAILURES.add(owner);
     }
 
@@ -107,7 +108,7 @@ public final class StartupScripts {
      * @param code The exit code.
      */
     private static void end(int code) {
-        log.info("Startup script ended{}; shutting down", code == 0 ? "" : ", a UI check failed");
+        log.info("Startup script ended{}; shutting down", code == 0 ? "" : ", a check failed");
         Thread main = null;
         for (Thread thread : Thread.getAllStackTraces().keySet()) {
             if ("main".equals(thread.getName())) {
