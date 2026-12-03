@@ -9,11 +9,9 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Which parts of an imported character's body the wearable parts cover, so the body under them can
@@ -21,14 +19,19 @@ import java.util.Set;
  *
  * <p>Parts in slots that are never empty, like the body, feet and hands, are the base. Wearable
  * parts are those in slots that can be empty. A base triangle is covered by a wearable part when
- * the part's surface lies just outside all of it, found by casting short rays out from its middle
- * and near its corners. Triangles covered by the same wearable parts share a mask region, and each
- * wearable part hides the regions it covers, so what a garment leaves open, like the chest in a
- * jacket's open front or the body under a hole, stays shown, while hiding whole regions of the body
- * by bone hid those too. There can be only {@link #MAX_REGIONS} regions: past that, the smallest
- * are merged into ones covered by fewer of the same parts, which hide less, never more, and
- * triangles nothing covers are never hidden. Regions are per triangle, so base vertices on the
- * border between regions are split.
+ * the part hides it from every side: its surface lies just outside all of the triangle, found by
+ * casting short rays out from its middle and near its corners, and no ray from any of its corners,
+ * over a cone of directions round its normal, gets out without hitting the part. So what shows
+ * through an opening, like a wrist inside a loose cuff seen at an angle, stays, while what is deep
+ * inside, like the upper arm in a sleeve, is hidden and can't poke through as the body moves. Only
+ * the one covering counts: a gap two coverings close between them, like a glove under a cuff, stays
+ * shown. Triangles covered by the same wearable parts share a mask region, and each wearable part
+ * hides the regions it covers, so what a garment leaves open, like the chest in a jacket's open
+ * front or the body under a hole, stays shown, while hiding whole regions of the body by bone hid
+ * those too. There can be only {@link #MAX_REGIONS} regions: past that, the smallest are merged
+ * into ones covered by fewer of the same parts, which hide less, never more, and triangles nothing
+ * covers are never hidden. Regions are per triangle, so base vertices on the border between regions
+ * are split.
  *
  * <p>Given the order wearable parts stack in, wearable parts are hidden the same way where ones
  * stacked over them cover them, like a shirt under a jacket, so nothing under a layer can poke
@@ -61,8 +64,37 @@ public record PartRegions(
     /** How far outside the body a covering surface may be, in meters. */
     static final float REACH = 0.12f;
 
+    /**
+     * How far inside the body a ray looking for an opening starts, in meters: just under the skin,
+     * so a ray at a shallow angle doesn't run under the skin out past a garment's edge.
+     */
+    static final float LOOK_INSIDE = 0.005f;
+
+    /**
+     * The widest angle from the skin's normal that rays look for an opening at, in degrees. Rays
+     * along the skin itself would slip out between any garment and the body.
+     */
+    static final float LOOK_ANGLE = 70;
+
+    /** How many directions rays look for an opening in, spread over the cone. */
+    static final int LOOK_RAYS = 32;
+
+    /**
+     * How many rays must get out for a point to count as seen: a real opening lets several out,
+     * while a crack or a small hole in a generated garment's mesh lets one through by chance.
+     */
+    static final int SEEN_RAYS = 3;
+
+    /**
+     * The rays looking for an opening, round +Z, spread evenly over {@link #LOOK_ANGLE}'s cone, the
+     * most slanted first since they get out most often. Each is as long as it takes to get further
+     * from the skin than a covering can be ({@link #REACH}), so one that hasn't hit the covering by
+     * its end has gone past the covering's edge.
+     */
+    private static final float[] LOOKS = looks();
+
     /** The size of the grid cells covering triangles are sorted into, in meters. */
-    static final float CELL = 0.1f;
+    static final float CELL = 0.03f;
 
     /** Floats per vertex. */
     private static final int STRIDE = 14;
@@ -372,7 +404,10 @@ public record PartRegions(
 
     /**
      * Mark the base triangles a wearable part covers: the part's surface lies just outside the
-     * triangle's middle and each of its corners, inset a little (see {@link #CORNER_INSET}).
+     * triangle's middle and each of its corners, inset a little (see {@link #CORNER_INSET}), and
+     * its middle can't be seen through an opening in it (see {@link #hidden}). The middle rather
+     * than the corners: a coarse mesh's long triangles, like a forearm's from elbow to wrist, have
+     * a corner by the cuff, though most of each is deep in the sleeve.
      *
      * @param part A base part.
      * @param coveredBy The wearable parts covering each of its triangles, added to.
@@ -412,6 +447,8 @@ public record PartRegions(
                 point.fma(REACH, normal, end);
                 covered = grid.hits(start, end);
             }
+            // Then its middle can't be seen through an opening
+            covered = covered && hidden(middle, normal, grid);
             if (covered) {
                 if (coveredBy[t] == null) {
                     coveredBy[t] = new BitSet();
@@ -419,6 +456,64 @@ public record PartRegions(
                 coveredBy[t].set(wearable);
             }
         }
+    }
+
+    /**
+     * Whether a wearable part hides a point on the skin from every side: fewer than {@link
+     * #SEEN_RAYS} rays from just under the skin there, over {@link #LOOK_ANGLE}'s cone round its
+     * normal, get out without hitting the part (see {@link #LOOKS}).
+     *
+     * @param point The point.
+     * @param normal The skin's normal there, of length 1.
+     * @param grid The wearable part's triangles.
+     * @return True if too few rays get out to see it.
+     */
+    private static boolean hidden(Vector3f point, Vector3f normal, TriangleGrid grid) {
+        // A basis round the normal, to turn the cone's directions with it
+        Vector3f side = Math.abs(normal.x) < 0.9f ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0);
+        Vector3f across = new Vector3f(normal).cross(side).normalize();
+        Vector3f up = new Vector3f(normal).cross(across);
+        Vector3f start = new Vector3f(point).fma(-LOOK_INSIDE, normal);
+        Vector3f end = new Vector3f();
+        int out = 0;
+        for (int r = 0; r < LOOK_RAYS; ++r) {
+            end.set(start)
+                    .fma(LOOKS[r * 3], across)
+                    .fma(LOOKS[r * 3 + 1], up)
+                    .fma(LOOKS[r * 3 + 2], normal);
+            if (!grid.hits(start, end) && ++out >= SEEN_RAYS) {
+                return false;
+            }
+            if (out + LOOK_RAYS - 1 - r < SEEN_RAYS) {
+                // Too few rays are left to get out
+                return true;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Rays spread evenly over a cone round +Z, {@link #LOOK_ANGLE} wide each way, on a spiral so no
+     * two bunch up, the most slanted first, each long enough to get {@link #REACH} out from the
+     * skin.
+     *
+     * @return Three floats per ray, {@link #LOOK_RAYS} of them.
+     */
+    private static float[] looks() {
+        float[] directions = new float[LOOK_RAYS * 3];
+        double lowest = Math.cos(Math.toRadians(LOOK_ANGLE));
+        double golden = Math.PI * (3 - Math.sqrt(5));
+        for (int r = 0; r < LOOK_RAYS; ++r) {
+            // Even steps in z over the cone's cap are even in area
+            double z = lowest + (r + 0.5) / LOOK_RAYS * (1 - lowest);
+            double ring = Math.sqrt(1 - z * z);
+            double angle = golden * r;
+            double length = (REACH + LOOK_INSIDE) / z;
+            directions[r * 3] = (float) (length * ring * Math.cos(angle));
+            directions[r * 3 + 1] = (float) (length * ring * Math.sin(angle));
+            directions[r * 3 + 2] = (float) (length * z);
+        }
+        return directions;
     }
 
     /**
@@ -441,8 +536,20 @@ public record PartRegions(
         /** The part's corners, three per triangle, nine floats each. */
         private final float[] corners;
 
-        /** The triangles touching each cell, by cell key. */
-        private final Map<Long, List<Integer>> cells = new HashMap<>();
+        /** The first cell along each axis, of the box the part's triangles fill. */
+        private final int[] first = new int[3];
+
+        /** How many cells the box has along each axis. */
+        private final int[] size = new int[3];
+
+        /** The triangles touching each cell of the box, x fastest, or null for none. */
+        private final int[][] cells;
+
+        /** The test each triangle was last tried in, so a test tries each once. */
+        private final int[] testedIn;
+
+        /** The number of the test going on. */
+        private int test;
 
         /**
          * Sort a part's triangles into cells.
@@ -452,7 +559,12 @@ public record PartRegions(
         TriangleGrid(ImportedCharacter.Part part) {
             int triangles = part.indices().length / 3;
             corners = new float[triangles * 9];
+            testedIn = new int[triangles];
             Vector3f corner = new Vector3f();
+            int[] lows = new int[triangles * 3];
+            int[] highs = new int[triangles * 3];
+            int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+            int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
             for (int t = 0; t < triangles; ++t) {
                 Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
                 Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
@@ -464,14 +576,67 @@ public record PartRegions(
                     min.min(corner);
                     max.max(corner);
                 }
-                for (int x = cell(min.x); x <= cell(max.x); ++x) {
-                    for (int y = cell(min.y); y <= cell(max.y); ++y) {
-                        for (int z = cell(min.z); z <= cell(max.z); ++z) {
-                            cells.computeIfAbsent(key(x, y, z), k -> new ArrayList<>()).add(t);
+                float[] mins = {min.x, min.y, min.z};
+                float[] maxes = {max.x, max.y, max.z};
+                for (int axis = 0; axis < 3; ++axis) {
+                    lows[t * 3 + axis] = cell(mins[axis]);
+                    highs[t * 3 + axis] = cell(maxes[axis]);
+                    low[axis] = Math.min(low[axis], lows[t * 3 + axis]);
+                    high[axis] = Math.max(high[axis], highs[t * 3 + axis]);
+                }
+            }
+            for (int axis = 0; axis < 3; ++axis) {
+                first[axis] = triangles == 0 ? 0 : low[axis];
+                size[axis] = triangles == 0 ? 0 : high[axis] - low[axis] + 1;
+            }
+            // Count each cell's triangles, then fill them in
+            int[] counts = new int[size[0] * size[1] * size[2]];
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int t = 0; t < triangles; ++t) {
+                    for (int x = lows[t * 3]; x <= highs[t * 3]; ++x) {
+                        for (int y = lows[t * 3 + 1]; y <= highs[t * 3 + 1]; ++y) {
+                            for (int z = lows[t * 3 + 2]; z <= highs[t * 3 + 2]; ++z) {
+                                int index = index(x, y, z);
+                                if (pass == 0) {
+                                    ++counts[index];
+                                } else {
+                                    cellsFilling[index][counts[index]++] = t;
+                                }
+                            }
                         }
                     }
                 }
+                if (pass == 0) {
+                    cellsFilling = new int[counts.length][];
+                    for (int c = 0; c < counts.length; ++c) {
+                        cellsFilling[c] = counts[c] == 0 ? null : new int[counts[c]];
+                        counts[c] = 0;
+                    }
+                }
             }
+            cells = cellsFilling;
+            cellsFilling = null;
+        }
+
+        /** The cells while they are filled in. */
+        private int[][] cellsFilling;
+
+        /**
+         * A cell's place in {@link #cells}.
+         *
+         * @param x The cell's x index.
+         * @param y The cell's y index.
+         * @param z The cell's z index.
+         * @return Its place, or -1 if it is outside the box.
+         */
+        private int index(int x, int y, int z) {
+            int cx = x - first[0];
+            int cy = y - first[1];
+            int cz = z - first[2];
+            if (cx < 0 || cy < 0 || cz < 0 || cx >= size[0] || cy >= size[1] || cz >= size[2]) {
+                return -1;
+            }
+            return (cz * size[1] + cy) * size[0] + cx;
         }
 
         /**
@@ -485,18 +650,6 @@ public record PartRegions(
         }
 
         /**
-         * A cell's key.
-         *
-         * @param x The cell's x index.
-         * @param y The cell's y index.
-         * @param z The cell's z index.
-         * @return The key.
-         */
-        private static long key(int x, int y, int z) {
-            return ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
-        }
-
-        /**
          * Whether a segment crosses any of the triangles.
          *
          * @param start One end.
@@ -504,21 +657,54 @@ public record PartRegions(
          * @return True if it does.
          */
         boolean hits(Vector3f start, Vector3f end) {
-            Set<Integer> tested = new HashSet<>();
-            Vector3f point = new Vector3f();
-            float length = start.distance(end);
-            int steps = Math.max(1, (int) Math.ceil(length / (CELL / 2)));
-            for (int s = 0; s <= steps; ++s) {
-                start.lerp(end, s / (float) steps, point);
-                List<Integer> inCell = cells.get(key(cell(point.x), cell(point.y), cell(point.z)));
-                if (inCell == null) {
-                    continue;
+            ++test;
+            // Every cell the segment passes through, in order, stepping across whichever cell
+            // wall it reaches first
+            float[] from = {start.x, start.y, start.z};
+            float[] along = {end.x - start.x, end.y - start.y, end.z - start.z};
+            int[] at = {cell(start.x), cell(start.y), cell(start.z)};
+            int[] last = {cell(end.x), cell(end.y), cell(end.z)};
+            int[] step = new int[3];
+            float[] next = new float[3];
+            float[] across = new float[3];
+            for (int axis = 0; axis < 3; ++axis) {
+                float d = along[axis];
+                step[axis] = d > 0 ? 1 : d < 0 ? -1 : 0;
+                if (step[axis] == 0) {
+                    next[axis] = Float.POSITIVE_INFINITY;
+                    across[axis] = Float.POSITIVE_INFINITY;
+                } else {
+                    float wall = (at[axis] + (step[axis] > 0 ? 1 : 0)) * CELL;
+                    next[axis] = (wall - from[axis]) / d;
+                    across[axis] = CELL / Math.abs(d);
                 }
-                for (int t : inCell) {
-                    if (tested.add(t) && crosses(t, start, end)) {
-                        return true;
+            }
+            int most =
+                    Math.abs(last[0] - at[0])
+                            + Math.abs(last[1] - at[1])
+                            + Math.abs(last[2] - at[2]);
+            for (int visited = 0; visited <= most; ++visited) {
+                int index = index(at[0], at[1], at[2]);
+                int[] inCell = index < 0 ? null : cells[index];
+                if (inCell != null) {
+                    for (int t : inCell) {
+                        if (testedIn[t] != test) {
+                            testedIn[t] = test;
+                            if (crosses(t, start, end)) {
+                                return true;
+                            }
+                        }
                     }
                 }
+                int axis =
+                        next[0] < next[1]
+                                ? (next[0] < next[2] ? 0 : 2)
+                                : (next[1] < next[2] ? 1 : 2);
+                if (next[axis] > 1) {
+                    break;
+                }
+                at[axis] += step[axis];
+                next[axis] += across[axis];
             }
             return false;
         }

@@ -34,8 +34,14 @@ class TestPartRegions {
         return squares(name, height, bone, minX, maxX);
     }
 
+    /** How far bodies' squares reach front and back. */
+    private static final float BODY_DEPTH = 1;
+
+    /** How far garments' squares reach front and back: past the body's, so they close it in. */
+    private static final float GARMENT_DEPTH = 1.5f;
+
     /**
-     * Squares facing up side by side, of two triangles each, moved entirely by one bone.
+     * Squares facing up side by side, as deep as a body's.
      *
      * @param name Its name.
      * @param height How high it is.
@@ -45,6 +51,33 @@ class TestPartRegions {
      */
     private static ImportedCharacter.Part squares(
             String name, float height, int bone, float... edges) {
+        return deepSquares(name, height, bone, BODY_DEPTH, edges);
+    }
+
+    /**
+     * Squares facing up side by side, as deep as a garment's.
+     *
+     * @param name Its name.
+     * @param height How high it is.
+     * @param edges Each square's left and right edges, in turn.
+     * @return The part.
+     */
+    private static ImportedCharacter.Part garment(String name, float height, float... edges) {
+        return deepSquares(name, height, 0, GARMENT_DEPTH, edges);
+    }
+
+    /**
+     * Squares facing up side by side, of two triangles each, moved entirely by one bone.
+     *
+     * @param name Its name.
+     * @param height How high it is.
+     * @param bone The bone moving it.
+     * @param depth How far it reaches front and back.
+     * @param edges Each square's left and right edges, in turn.
+     * @return The part.
+     */
+    private static ImportedCharacter.Part deepSquares(
+            String name, float height, int bone, float depth, float... edges) {
         int count = edges.length / 2;
         float[] vertices = new float[count * 4 * 14];
         int[] joints = new int[count * 4 * 4];
@@ -54,7 +87,7 @@ class TestPartRegions {
         for (int s = 0; s < count; ++s) {
             float minX = edges[s * 2];
             float maxX = edges[s * 2 + 1];
-            float[][] corners = {{minX, -1}, {minX, 1}, {maxX, 1}, {maxX, -1}};
+            float[][] corners = {{minX, -depth}, {minX, depth}, {maxX, depth}, {maxX, -depth}};
             for (int i = 0; i < 4; ++i) {
                 int v = s * 4 + i;
                 vertices[v * 14] = corners[i][0];
@@ -75,8 +108,8 @@ class TestPartRegions {
                 weights,
                 indices,
                 -1,
-                new Vector3f(edges[0], height, -1),
-                new Vector3f(edges[edges.length - 1], height, 1));
+                new Vector3f(edges[0], height, -depth),
+                new Vector3f(edges[edges.length - 1], height, depth));
     }
 
     /**
@@ -103,7 +136,7 @@ class TestPartRegions {
                 List.of(
                         square("left", 0, -2, 0, 0),
                         square("right", 0, 0, 2, 1),
-                        square("cover", 0.05f, -2.5f, 0.5f, 0),
+                        garment("cover", 0.05f, -2.5f, 0.5f),
                         square("far", 1, -2, 2, 0));
         Rig rig =
                 new Rig(
@@ -147,8 +180,8 @@ class TestPartRegions {
     void testOpening() {
         List<ImportedCharacter.Part> parts =
                 List.of(
-                        squares("body", 0, 0, -3, -1, -1, 1, 1, 3),
-                        squares("jacket", 0.05f, 0, -3.5f, -1, 1, 3.5f));
+                        squares("body", 0, 0, -3, -1.5f, -1.5f, 1.5f, 1.5f, 3),
+                        garment("jacket", 0.05f, -3.5f, -1, 1, 3.5f));
         PartRegions regions =
                 PartRegions.of(
                         character(parts), new boolean[] {true, false}, new boolean[] {false, true});
@@ -162,6 +195,30 @@ class TestPartRegions {
     }
 
     /**
+     * Body near an opening's edge, which can be seen through it at an angle, like a wrist inside a
+     * loose cuff, stays; body deep inside is hidden.
+     */
+    @Test
+    void testSeenThroughOpening() {
+        List<ImportedCharacter.Part> parts =
+                List.of(
+                        squares("deep", 0, 0, -3, -1.5f),
+                        squares("edge", 0, 1, -1.1f, -1.02f),
+                        garment("sleeve", 0.05f, -3.5f, -1));
+        PartRegions regions =
+                PartRegions.of(
+                        character(parts),
+                        new boolean[] {true, true, false},
+                        new boolean[] {false, false, true});
+        int never = PartRegions.NEVER_HIDDEN;
+        Assertions.assertNotEquals(never, regions.regions().get(0)[0]);
+        for (int region : regions.regions().get(1)) {
+            Assertions.assertEquals(never, region);
+        }
+        Assertions.assertEquals(1L << regions.regions().get(0)[0], regions.hidden(List.of(2)));
+    }
+
+    /**
      * A jacket worn over a shirt hides only what it covers itself, and the shirt everything it
      * covers, so the body under the jacket's opening hides only while the shirt is worn.
      */
@@ -169,9 +226,9 @@ class TestPartRegions {
     void testLayers() {
         List<ImportedCharacter.Part> parts =
                 List.of(
-                        squares("body", 0, 0, -3, -1, -1, 1, 1, 3),
-                        squares("shirt", 0.03f, 0, -3.5f, 3.5f),
-                        squares("jacket", 0.06f, 0, -3.5f, -1, 1, 3.5f));
+                        squares("body", 0, 0, -3, -1.5f, -1.5f, 1.5f, 1.5f, 3),
+                        garment("shirt", 0.03f, -3.5f, 3.5f),
+                        garment("jacket", 0.06f, -3.5f, -1, 1, 3.5f));
         PartRegions regions =
                 PartRegions.of(
                         character(parts),
@@ -196,9 +253,9 @@ class TestPartRegions {
     void testLayerUnderLayer() {
         List<ImportedCharacter.Part> parts =
                 List.of(
-                        squares("body", 0, 0, -3, -1, -1, 1, 1, 3),
-                        squares("shirt", 0.01f, 0, -3, -1, -1, 1, 1, 3),
-                        squares("jacket", 0.02f, 0, -3.5f, -1, 1, 3.5f));
+                        squares("body", 0, 0, -3, -1.5f, -1.5f, 1.5f, 1.5f, 3),
+                        squares("shirt", 0.01f, 0, -3, -1.5f, -1.5f, 1.5f, 1.5f, 3),
+                        garment("jacket", 0.02f, -3.5f, -1, 1, 3.5f));
         boolean[] base = {true, false, false};
         boolean[] wearable = {false, true, true};
         int shirtOrder = 10;

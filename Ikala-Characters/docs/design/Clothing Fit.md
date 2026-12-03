@@ -93,3 +93,17 @@ Horns are an accessory on the head's `horns` socket, and hats and helmets hide t
 Fitting a hat round horns would be the same n x m problem again, with shapes far more varied than heads; a look
 that wants both, like a horned helm, is one accessory with its horns built in. The socket sits on the head bone and
 rests on the head slot, so horns already move out for a bigger head the way hats do.
+
+## The covering decides what it hides
+
+A layer hides the skin and layers under it that it covers, so they don't poke through it and aren't drawn for
+nothing. What it covers is worked out from the covering's own mesh when a look is built (`PartRegions`), rather than
+from slots or a flag on the part: a short ray along each triangle's normal must hit the covering, and the triangle's
+middle must be hidden from every side, which means fewer than 3 of 32 rays over a 70 degree cone get out without
+crossing the covering. So a wrist inside a loose cuff seen at an angle, a neck in a collar, or a face behind a helm's
+eye slits stays drawn, while a forearm deep in a sleeve, however bulky the form, is hidden. Only the one covering
+counts for each test; a jacket over a shirt hides what the jacket closes in itself. The middle rather than the
+corners, because a coarse mesh's long triangles, like a forearm's from elbow to wrist, reach the cuff with a corner
+though most of each is deep in the sleeve. A few stray rays may get out through small holes in a generated mesh,
+which is why 3 are needed. It runs on the assembled rest mesh, after forms and standoffs but before proportions, and
+costs a few tens of milliseconds a look; replacements hide nothing, they are the body part.
