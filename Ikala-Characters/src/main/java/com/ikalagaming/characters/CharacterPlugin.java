@@ -2,6 +2,7 @@ package com.ikalagaming.characters;
 
 import com.ikalagaming.characters.bake.CharacterBake;
 import com.ikalagaming.characters.data.Problem;
+import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.demo.CharacterPreview;
 import com.ikalagaming.characters.demo.SkinnedDemo;
 import com.ikalagaming.characters.editor.CharacterEditor;
@@ -11,6 +12,7 @@ import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.registry.Schemas;
+import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.event.Listener;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
@@ -36,6 +38,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 /**
  * Character and animal design: body plans, parts, appearance and animation.
@@ -90,7 +93,7 @@ public class CharacterPlugin extends Plugin {
     private final CharacterPreview preview = new CharacterPreview(PLUGIN_NAME, this::getRegistry);
 
     /** The character editor, while enabled. */
-    private CharacterEditor editor;
+    private volatile CharacterEditor editor;
 
     /** The definitions currently loaded, replaced whole on each reload. */
     private volatile CharacterRegistry registry = CharacterRegistry.EMPTY;
@@ -149,6 +152,13 @@ public class CharacterPlugin extends Plugin {
 
     @Override
     public boolean onEnable() {
+        // Games and editors alike read baked character files, unless told to try raw ones
+        CharacterFiles.readBakedUnlessRaw();
+        if (!CharacterFiles.readsBaked()) {
+            log.info(
+                    "Reading character glTF files, not baked ones ({})",
+                    CharacterFiles.RAW_PROPERTY);
+        }
         reload();
         var graphics = GraphicsManager.forPlugin(getName());
         editor = new CharacterEditor(graphics, getName(), this::getRegistry, this::editorSettings);
@@ -311,7 +321,8 @@ public class CharacterPlugin extends Plugin {
                 this::reload,
                 contentFolders(),
                 this::setContentFolders,
-                () -> problems);
+                () -> problems,
+                () -> bake(false));
     }
 
     /** Open the character editor, or close it if it is open, on the render thread. */
@@ -445,6 +456,7 @@ public class CharacterPlugin extends Plugin {
                                     log.warn("Couldn't bake {}", failure);
                                 }
                                 log.info("Character bake: {}", result.summary());
+                                showBaked();
                             } finally {
                                 bakeLock.lock();
                                 try {
@@ -455,6 +467,37 @@ public class CharacterPlugin extends Plugin {
                             }
                         })
                 .start();
+    }
+
+    /**
+     * Open the character editor as a game's character creator, without its authoring tools. Render
+     * thread only.
+     *
+     * @param start The design to start from.
+     * @param save Takes the design saved, on the render thread.
+     * @param goBack What to run when it closes, like showing the main menu again.
+     * @return False if the editor isn't there, as while the plugin is disabled, or is already open.
+     */
+    public boolean openCreator(
+            @NonNull Design start, @NonNull Consumer<Design> save, @NonNull Runnable goBack) {
+        final CharacterEditor shownEditor = editor;
+        if (shownEditor == null || shownEditor.isOpen()) {
+            return false;
+        }
+        shownEditor.openCreator(start, save, goBack);
+        return true;
+    }
+
+    /** Have the editor, if it is open, show the files just baked. */
+    private void showBaked() {
+        final CharacterEditor shownEditor = editor;
+        if (shownEditor == null) {
+            return;
+        }
+        var graphics = GraphicsManager.forPlugin(getName());
+        if (!graphics.isClosed()) {
+            graphics.ui().post(shownEditor::filesBaked);
+        }
     }
 
     /**

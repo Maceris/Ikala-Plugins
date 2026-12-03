@@ -17,6 +17,7 @@ import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
+import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.util.SafeResourceLoader;
 
@@ -139,6 +140,7 @@ public class RequestRegistry {
         registerServerBound(SignIn.class);
         registerServerBound(ChatSend.class);
         registerServerBound(PlayerInputs.class);
+        registerServerBound(SetLook.class);
     }
 
     /**

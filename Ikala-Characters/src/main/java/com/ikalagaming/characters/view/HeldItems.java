@@ -46,6 +46,16 @@ public final class HeldItems {
     /** Guards the caches. */
     private final ReentrantLock lock = new ReentrantLock();
 
+    /** Forget the files read, so they are read again, as after they were baked. */
+    public void forget() {
+        lock.lock();
+        try {
+            files.clear();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /**
      * The meshes for a character's held items.
      *

@@ -336,6 +336,31 @@ public final class EditorScripts {
     }
 
     /**
+     * Press Save: in a game's character creator, hand the shown design to the game; otherwise write
+     * it into the save folder under the name typed.
+     *
+     * @return What the save did, as the panel says it.
+     */
+    public static String save() {
+        String[] status = {""};
+        call(
+                editor -> {
+                    status[0] = editor.pressSave();
+                    return true;
+                });
+        return status[0];
+    }
+
+    /** Close the editor, going back to what opened it, like the game's main menu. */
+    public static void close() {
+        call(
+                editor -> {
+                    editor.close();
+                    return true;
+                });
+    }
+
+    /**
      * The parts worn, as the game would show them, for checks.
      *
      * @return The part IDs in slot order, joined by commas, or an empty string.

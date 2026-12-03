@@ -101,6 +101,26 @@ final class MotionControls {
     /** Whether the chains' bones are named, while the bones are drawn. */
     private boolean boneNames;
 
+    /** Whether the bone view is offered, as it is while authoring but not in a game's creator. */
+    private boolean boneViewOffered = true;
+
+    /** Read held items' files again from now on, as after they were baked. */
+    void filesChanged() {
+        heldItems.forget();
+    }
+
+    /**
+     * Offer the bone view on the Motion tab, or hide it and stop drawing the bones.
+     *
+     * @param offered Whether to offer it.
+     */
+    void offerBoneView(boolean offered) {
+        boneViewOffered = offered;
+        if (!offered) {
+            showBones = false;
+        }
+    }
+
     /**
      * Set up the clips, motion and equipment; nothing plays until a session is passed in.
      *
@@ -277,9 +297,11 @@ final class MotionControls {
             sync.setSpringsOn(!sync.springsOn());
             sync.applySliders(session);
         }
-        IkGui.sameLine();
-        if (IkGui.checkbox("Bones##bones", showBones)) {
-            showBones = !showBones;
+        if (boneViewOffered) {
+            IkGui.sameLine();
+            if (IkGui.checkbox("Bones##bones", showBones)) {
+                showBones = !showBones;
+            }
         }
         if (showBones) {
             IkGui.sameLine();

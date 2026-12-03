@@ -235,8 +235,11 @@ current are skipped, and `--force` (or `force`) bakes them anyway.
   `bin/bakeCharacters [--force] namespace=folder...`, like
   `bin/bakeCharacters lotomation=../Lotomation/plugins/Lotomation/data/characters`.
 
-A game started with `-Dikala.characters.raw=true` reads glTF files instead, to try
-parts before they are baked.
+The editor reads baked files too, so it shows what a game shows. To try parts
+before they are baked, tick **Read glTF files, not baked ones** on its Content
+tab, or start any program with `-Dikala.characters.raw=true`; **Bake changed
+files** on the same tab bakes them, and the editor shows the baked files when it
+is done.
 
 ## Character editor
 
@@ -246,6 +249,13 @@ closes it from the console. It shows a character on its own floor, with an orbit
 camera (left drag turns, middle drag pans, the wheel zooms), a part panel, a
 slider panel and a clip bar. Its panels are UI specs in
 `src/main/resources/ui/character-editor`.
+
+A game opens the same editor as its character creator
+(`CharacterPlugin.openCreator`), without the authoring tools: no Content,
+Equipment or Align tab, no bone view, and Save hands the design to the game as
+text (`design/PlayerDesigns`) rather than writing it into a content folder.
+Scripts can press Save and close the editor with `characters.save()` and
+`characters.close()`.
 
 Choosing parts follows the wear rules (`design/WearRules`), which the shown look
 in game follows too, so a design made in the editor is always valid:

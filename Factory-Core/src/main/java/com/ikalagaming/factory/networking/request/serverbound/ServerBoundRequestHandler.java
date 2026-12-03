@@ -36,4 +36,11 @@ public interface ServerBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull PlayerInputs request);
+
+    /**
+     * Handle a player wearing their own design.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull SetLook request);
 }

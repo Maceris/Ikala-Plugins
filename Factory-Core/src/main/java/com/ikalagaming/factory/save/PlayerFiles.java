@@ -41,6 +41,7 @@ public final class PlayerFiles {
     private static final String KEY_APPEARANCE = "appearance";
     private static final String KEY_DESIGN = "design";
     private static final String KEY_EQUIPMENT = "equipment";
+    private static final String KEY_LOOK = "look";
 
     /**
      * What a player's file holds.
@@ -147,7 +148,7 @@ public final class PlayerFiles {
     /**
      * Read an appearance.
      *
-     * @param node Its design and equipment.
+     * @param node Its design, equipment and the player's own design.
      * @return The appearance.
      */
     private static Appearance appearance(Node node) {
@@ -158,7 +159,8 @@ public final class PlayerFiles {
                 equipment.put(slot, slots.get(slot));
             }
         }
-        return new Appearance(node.get(KEY_DESIGN), equipment);
+        final String look = node.hasChild(KEY_LOOK) ? node.get(KEY_LOOK) : "";
+        return new Appearance(node.get(KEY_DESIGN), equipment, look);
     }
 
     /**
@@ -173,6 +175,9 @@ public final class PlayerFiles {
         final Node slots = new Node();
         appearance.equipment().forEach(slots::add);
         node.add(KEY_EQUIPMENT, slots);
+        if (!appearance.look().isEmpty()) {
+            node.add(KEY_LOOK, appearance.look());
+        }
         return node;
     }
 }

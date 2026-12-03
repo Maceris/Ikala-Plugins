@@ -10,12 +10,14 @@ import com.ikalagaming.characters.definition.Slider;
 import com.ikalagaming.characters.demo.CharacterPreview;
 import com.ikalagaming.characters.design.DesignCodec;
 import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.design.PlayerDesigns;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.view.CharacterBuilds;
+import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.PartCategories;
@@ -266,6 +268,12 @@ public final class CharacterEditor {
     /** The name to save the design as. */
     private final IkString saveName = new IkString(SAVE_NAME_CAPACITY);
 
+    /**
+     * Takes the design saved while the editor is a game's character creator, or null while it is
+     * the authoring editor.
+     */
+    private Consumer<Design> creatorSave;
+
     /** What the last save did, shown under the name. */
     private String saveStatus = "";
 
@@ -322,6 +330,9 @@ public final class CharacterEditor {
      * @param reload Loads the definitions again, so saved designs show up.
      * @param folders The content folders loaded, in order.
      * @param setFolders Changes the content folders and where designs save, then loads them again.
+     * @param problems The problems the last load found.
+     * @param bake Bakes the changed files in the loaded content folders, then calls {@link
+     *     #filesBaked} if the editor is open.
      */
     public record EditorSettings(
             String saveNamespace,
@@ -329,7 +340,8 @@ public final class CharacterEditor {
             @NonNull Runnable reload,
             @NonNull List<ContentSource> folders,
             ContentPanel.@NonNull FolderSetter setFolders,
-            @NonNull Supplier<List<Problem>> problems) {}
+            @NonNull Supplier<List<Problem>> problems,
+            @NonNull Runnable bake) {}
 
     /**
      * Set up the editor; nothing is shown until it opens.
@@ -374,7 +386,8 @@ public final class CharacterEditor {
                         this::switchVariant,
                         saveName,
                         this::save,
-                        () -> saveStatus);
+                        () -> saveStatus,
+                        this::isCreator);
         boneView = new BoneView(graphics.debug());
         aligner =
                 new AccessoryAligner(
@@ -417,10 +430,50 @@ public final class CharacterEditor {
      * @param goBack What to run when it closes, like showing the menu that opened it again.
      */
     public void open(@NonNull Runnable goBack) {
+        open(goBack, null);
+    }
+
+    /**
+     * Open the editor as a game's character creator: the same editor without its authoring tools
+     * (the Content, Equipment and Align tabs, the bone view and the name to save as), showing a
+     * player's design, where Save hands the design to the game rather than writing it into a
+     * content folder. Nothing happens if it is open.
+     *
+     * @param start The design to start from, like the player's own or the game's default.
+     * @param save Takes the design saved, on the render thread, with the {@link PlayerDesigns#ID
+     *     player design ID}.
+     * @param goBack What to run when it closes, like showing the main menu again.
+     */
+    public void openCreator(
+            @NonNull Design start, @NonNull Consumer<Design> save, @NonNull Runnable goBack) {
+        if (back != null) {
+            return;
+        }
+        creatorSave = save;
+        open(goBack, start);
+    }
+
+    /**
+     * Whether the editor is a game's character creator, without its authoring tools.
+     *
+     * @return True in the creator.
+     */
+    boolean isCreator() {
+        return creatorSave != null;
+    }
+
+    /**
+     * Open the editor. Nothing happens if it is open.
+     *
+     * @param goBack What to run when it closes.
+     * @param start The design to show first, or null for the first loaded one.
+     */
+    private void open(Runnable goBack, Design start) {
         if (back != null) {
             return;
         }
         back = goBack;
+        controls.offerBoneView(!isCreator());
         current = settings.get();
         fxEffects = new FxEffects(plugin);
         // Effect files follow their edits while the editor is open
@@ -465,7 +518,11 @@ public final class CharacterEditor {
                     graphics.ui()
                             .open(SpecLoader.loadResource(CharacterEditor.class, spec), bindings));
         }
-        showDesign(0);
+        if (start == null) {
+            showDesign(0);
+        } else {
+            showDesign(start);
+        }
     }
 
     /**
@@ -648,6 +705,13 @@ public final class CharacterEditor {
      * the definitions again so it is among the designs.
      */
     private void save() {
+        if (session == null) {
+            return;
+        }
+        if (creatorSave != null) {
+            saveForPlayer();
+            return;
+        }
         if (current.saveFolder() == null || current.saveNamespace() == null) {
             saveStatus = "Saving is off; pick a folder to save to on the Content tab";
             return;
@@ -691,6 +755,35 @@ public final class CharacterEditor {
     }
 
     /**
+     * Press Save, for scripts.
+     *
+     * @return What the save did.
+     */
+    String pressSave() {
+        save();
+        return saveStatus;
+    }
+
+    /** Check the design shown as a player's and hand it to the game, in the creator. */
+    private void saveForPlayer() {
+        Design design =
+                DesignSnapshot.of(
+                        session.look,
+                        session.plan,
+                        session.prepared,
+                        PlayerDesigns.ID,
+                        session.plan.variants().get(Math.max(0, session.look.variant())).id(),
+                        true);
+        List<Problem> problems = design.validate(registry.get(), SLIDER_CONTEXT);
+        if (!problems.isEmpty()) {
+            saveStatus = "Not saved: " + problems.get(0).message();
+            return;
+        }
+        creatorSave.accept(design);
+        saveStatus = "Saved; you wear this look in games from now on";
+    }
+
+    /**
      * Change the look, then show the change.
      *
      * @param change What to do to the look.
@@ -704,10 +797,25 @@ public final class CharacterEditor {
         sync.showWorn(session, CharacterLook.NO_PREVIEW, 0);
     }
 
-    /** Read the settings again after the Content tab changed the folders, and show a design. */
+    /**
+     * Read the settings again after the Content tab changed the folders or which files are read,
+     * and show a design, reading its files again.
+     */
     private void contentChanged() {
+        readFiles.clear();
+        controls.filesChanged();
         current = settings.get();
         showDesign(designIndex);
+    }
+
+    /**
+     * Show the baked files after a bake: read the design's files again and show it, if the editor
+     * is open and reads baked files. Call on the render thread.
+     */
+    public void filesBaked() {
+        if (back != null && CharacterFiles.readsBaked()) {
+            contentChanged();
+        }
     }
 
     /**
@@ -768,7 +876,7 @@ public final class CharacterEditor {
                 lookTabs.drawEffects(session);
                 IkGui.endTabItem();
             }
-            if (IkGui.beginTabItem("Equipment")) {
+            if (!isCreator() && IkGui.beginTabItem("Equipment")) {
                 controls.drawEquipment(session);
                 IkGui.endTabItem();
             }
@@ -776,7 +884,7 @@ public final class CharacterEditor {
                 controls.drawMotion(session);
                 IkGui.endTabItem();
             }
-            if (IkGui.beginTabItem("Align")) {
+            if (!isCreator() && IkGui.beginTabItem("Align")) {
                 drawAlign();
                 IkGui.endTabItem();
             }
@@ -873,6 +981,7 @@ public final class CharacterEditor {
         }
         final Runnable goBack = back;
         back = null;
+        creatorSave = null;
         ++loads;
         panels.forEach(SpecInstance::close);
         panels.clear();
@@ -909,6 +1018,7 @@ public final class CharacterEditor {
             return;
         }
         back = null;
+        creatorSave = null;
         ++loads;
         panels.clear();
         if (session != null) {

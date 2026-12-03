@@ -1,10 +1,16 @@
 package com.ikalagaming.factory.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
+import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.design.PlayerDesigns;
+import com.ikalagaming.characters.registry.BuiltInContent;
+import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.Fixed;
@@ -15,6 +21,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.List;
 
 /** Tests for turning the game's appearances and movement into characters' terms. */
@@ -71,5 +78,37 @@ class TestCharacterLookBuilder {
                         CharacterLookBuilder.equipment(
                                 Appearance.of("test:design/miner")
                                         .withEquipped("head", "Not An Id!")));
+    }
+
+    /**
+     * A player's own design is worn when it reads against what is loaded, and the game's design
+     * otherwise.
+     *
+     * @throws IOException If the built-in definitions can't be read.
+     */
+    @Test
+    void testPlayerDesign() throws IOException {
+        CharacterRegistry registry = BuiltInContent.loadWith(List.of()).registry();
+        BodyPlan plan = registry.all(BodyPlan.class).get(0);
+        Design own =
+                new Design(
+                        Id.parse("test:design/own"),
+                        plan.id(),
+                        plan.variants().get(0).id(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+        Appearance plain = Appearance.of("test:design/miner");
+        assertNull(CharacterLookBuilder.playerDesign(plain, registry));
+        Design worn =
+                CharacterLookBuilder.playerDesign(
+                        plain.withLook(PlayerDesigns.write(own)), registry);
+        assertEquals(PlayerDesigns.ID, worn.id());
+        assertEquals(plan.id(), worn.plan());
+        assertNull(CharacterLookBuilder.playerDesign(plain.withLook("{broken"), registry));
     }
 }

@@ -56,20 +56,32 @@ clip files per character.
 A game moves its characters each frame (`ShownCharacter.moveTo`). The position and facing are replaced together,
 never changed in place, since the updater thread reads them to place effects.
 
-## Games read baked files
+## Games and the editor read baked files
 
 A game reads no glTF and moves nothing onto a rig at runtime: for each glTF file a build names, it reads the `.ika`
 file beside it (`x.glb` gives `x.ika`) that the bake wrote, already on its rig, with its tint masks (`CharacterBake`,
 `CharacterSections`). Keeping the baked file beside its source means definitions keep naming `file#mesh`, and the
-bake is one file in, one file out. The editor still reads glTF files, so parts can be tried before they are baked;
-`-Dikala.characters.raw=true` has a game do the same.
+bake is one file in, one file out. The editor reads the same baked files, so what it shows is what a game shows. To
+try parts before they are baked, the editor's Content tab switches to reading the glTF files, as
+`-Dikala.characters.raw=true` does for any program; the switch is for the whole program, and the game's own UI
+never offers it. The Content tab also bakes the changed files, and the editor shows them once they are baked.
 
 A baked file holds what reading the glTF file gives, not something new: images keep their encoded PNG or JPEG bytes,
 and materials their glTF factors and image indices. The graphics `TEXR` section stores uncompressed RGBA with every
 mip, which suits 16x16 block art but would make a 2K character texture about 20 MB, and the graphics `MATL` section
-has no tint mask. A test reads a baked file back field for field, and the editor-to-game check runs the game on baked
-files against the editor on glTF files.
+has no tint mask. A test reads a baked file back field for field, and the editor-to-game check passes with both sides
+on baked files and with the editor on glTF files.
 
 Bakes run by hand, like other exports. Each baked file records a hash of what it was made from (the glTF file, its
 tint masks, and the loaded rigs and rig maps) and the bake's version, and a bake skips files whose hash and version
 still match. Raise `CharacterBake.BAKE_VERSION` when what a build reads from a glTF file changes.
+
+## One editor, also the game's character creator
+
+The game's character creator is the character editor, opened without its authoring tools
+(`CharacterEditor.openCreator`): no Content tab, no Equipment or Align tab, no bone view and no name to save as. It
+builds the same way and shows what a game shows. Its Save checks the design as a player's and hands it to the game,
+which keeps it as text by name (`PlayerDesigns`), a design definition written out whole with the ID
+`player:design/look`, rather than as `DesignCodec`'s numbers: a server keeps it in the player's file, and numbers
+would point at other parts once content is added. Clients read it against what they have loaded, and a design that
+no longer reads, like one naming a part that is gone, shows the game's own design in its place.

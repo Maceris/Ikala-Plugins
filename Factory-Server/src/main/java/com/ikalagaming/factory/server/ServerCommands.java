@@ -46,6 +46,9 @@ public final class ServerCommands {
     /** The bot command's name and its words. */
     private static final String BOT_COMMAND = "bot";
 
+    /** The design a bot is added with to look like the player it is put in front of. */
+    private static final String COPY_LOOK = "me";
+
     private static final String ALL = "all";
     private static final String STOP = "stop";
 
@@ -152,7 +155,7 @@ public final class ServerCommands {
                 new Command(
                         BOT_COMMAND,
                         BOT,
-                        "/bot <add <name> [design] | remove <name|all> | equip <name> <slot> [item]"
+                        "/bot <add <name> [design|me] | remove <name|all> | equip <name> <slot> [item]"
                                 + " | do <name> <idle | walk <forward|back|left|right> | circle"
                                 + " <radius> | follow [player] | replay <recording>> | record"
                                 + " <recording|stop> | list>",
@@ -679,7 +682,8 @@ public final class ServerCommands {
      * joined, so headless checks can put bots where a client looks.
      *
      * @param sender Who asked.
-     * @param args Its name, and optionally its design.
+     * @param args Its name, and optionally its design, or {@value #COPY_LOOK} to look like the
+     *     player it is put in front of, with nothing equipped.
      */
     private void addBot(@NonNull CommandSender sender, @NonNull List<String> args) {
         if (args.isEmpty() || args.size() > 2) {
@@ -696,7 +700,16 @@ public final class ServerCommands {
                                 .findFirst()
                                 .orElse(null);
             }
-            final ServerPlayer bot = world.addBot(args.get(0), Appearance.of(design), near);
+            Appearance appearance = Appearance.of(design);
+            if (COPY_LOOK.equalsIgnoreCase(design)) {
+                if (near == null) {
+                    sender.reply(ChatText.of("No one to copy the look of.", ChatText.RED));
+                    return;
+                }
+                final Appearance copied = world.appearance(near);
+                appearance = Appearance.of(copied.design()).withLook(copied.look());
+            }
+            final ServerPlayer bot = world.addBot(args.get(0), appearance, near);
             sender.reply(ChatText.of("Added " + bot.getName() + ".", ChatText.GREY));
         } catch (IllegalArgumentException e) {
             sender.reply(ChatText.of(e.getMessage() + ".", ChatText.RED));

@@ -22,6 +22,7 @@ import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
+import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
@@ -236,6 +237,18 @@ public final class ClientSession implements ClientBoundRequestHandler {
      */
     public void setOnChat(@NonNull Consumer<ChatText> listener) {
         onChat = listener;
+    }
+
+    /**
+     * Wear the player's own design, as the character creator saved it; the server keeps it and
+     * shows it to everyone. Does nothing before joining.
+     *
+     * @param design The design as text, or empty to wear the game's design again.
+     */
+    public void setLook(@NonNull String design) {
+        if (toServer != null && playerId != null) {
+            toServer.send(new SetLook(design));
+        }
     }
 
     /**

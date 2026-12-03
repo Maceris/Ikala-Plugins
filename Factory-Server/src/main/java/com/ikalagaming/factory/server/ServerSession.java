@@ -11,9 +11,11 @@ import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.networking.request.serverbound.ServerBoundRequestHandler;
+import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.Registration;
+import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.PlayerInput;
 
 import lombok.NonNull;
@@ -267,6 +269,23 @@ final class ServerSession implements ServerBoundRequestHandler {
                 text.length() > ChatSend.MAX_LENGTH
                         ? text.substring(0, ChatSend.MAX_LENGTH)
                         : text);
+    }
+
+    @Override
+    public void handle(@NonNull SetLook request) {
+        if (player == null) {
+            return;
+        }
+        final String design = request.getDesign() == null ? "" : request.getDesign();
+        if (design.length() > Appearance.MAX_LOOK_CHARS) {
+            log.info(
+                    "{} sent a look of {} characters, over {}; ignored",
+                    player.getName(),
+                    design.length(),
+                    Appearance.MAX_LOOK_CHARS);
+            return;
+        }
+        world.setAppearance(player, world.appearance(player).withLook(design));
     }
 
     @Override

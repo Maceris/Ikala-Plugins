@@ -6,6 +6,7 @@ import com.ikalagaming.characters.anim.CharacterAnimations;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.design.PlayerDesigns;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.view.CharacterBuilds;
@@ -21,6 +22,7 @@ import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
 
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
@@ -41,6 +43,7 @@ import java.util.function.Supplier;
  *
  * @author Ches Burks
  */
+@Slf4j
 public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoCloseable {
 
     /** The movement action that blends walking and running by speed. */
@@ -152,12 +155,39 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
         return (float) (perFrame * MILLIS_PER_SECOND / Frames.FRAME_MILLIS);
     }
 
+    /**
+     * The player's own design an appearance carries, read against the loaded definitions.
+     *
+     * @param appearance The appearance.
+     * @param definitions The loaded definitions.
+     * @return The design, or null if it carries none, or one that can't be worn here, so the game's
+     *     design is worn instead.
+     */
+    static Design playerDesign(
+            @NonNull Appearance appearance, @NonNull CharacterRegistry definitions) {
+        if (appearance.look().isEmpty()) {
+            return null;
+        }
+        try {
+            return PlayerDesigns.read(appearance.look(), definitions);
+        } catch (IllegalArgumentException e) {
+            log.warn(
+                    "Showing {} in place of a player's design: {}",
+                    appearance.design(),
+                    e.getMessage());
+            return null;
+        }
+    }
+
     @Override
     public CompletableFuture<Supplier<CharacterLooks.Look>> build(@NonNull Appearance appearance) {
         final CharacterRegistry definitions = registry.get();
         return CompletableFuture.supplyAsync(
                 () -> {
-                    Design design = definitions.get(Design.class, Id.parse(appearance.design()));
+                    Design design = playerDesign(appearance, definitions);
+                    if (design == null) {
+                        design = definitions.get(Design.class, Id.parse(appearance.design()));
+                    }
                     if (design == null) {
                         throw new IllegalArgumentException("No design " + appearance.design());
                     }

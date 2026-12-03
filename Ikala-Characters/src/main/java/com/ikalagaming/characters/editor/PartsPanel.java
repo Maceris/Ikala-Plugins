@@ -26,6 +26,7 @@ import org.joml.Vector4f;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -123,6 +124,9 @@ final class PartsPanel {
     /** What the last save did, shown under the name. */
     private final Supplier<String> saveStatus;
 
+    /** Whether the editor is a game's character creator, without the authoring tools. */
+    private final BooleanSupplier creator;
+
     /** Whether the Content tab is showing. */
     private boolean contentTab;
 
@@ -143,6 +147,8 @@ final class PartsPanel {
      * @param saveName The name to save the design as.
      * @param save Saves the design under the name typed.
      * @param saveStatus What the last save did.
+     * @param creator Whether the editor is a game's character creator, without the Content tab and
+     *     the name to save as.
      */
     PartsPanel(
             ShownSync sync,
@@ -155,7 +161,8 @@ final class PartsPanel {
             IntConsumer switchVariant,
             IkString saveName,
             Runnable save,
-            Supplier<String> saveStatus) {
+            Supplier<String> saveStatus,
+            BooleanSupplier creator) {
         this.sync = sync;
         this.controls = controls;
         this.orbit = orbit;
@@ -167,6 +174,7 @@ final class PartsPanel {
         this.saveName = saveName;
         this.save = save;
         this.saveStatus = saveStatus;
+        this.creator = creator;
     }
 
     /**
@@ -216,7 +224,7 @@ final class PartsPanel {
                 }
                 IkGui.endTabItem();
             }
-            if (IkGui.beginTabItem("Content")) {
+            if (!creator.getAsBoolean() && IkGui.beginTabItem("Content")) {
                 onContent = true;
                 if (content.draw(settings.get())) {
                     frame.fire(contentChanged);
@@ -297,9 +305,11 @@ final class PartsPanel {
                         rest));
 
         IkGui.separatorText("Save");
-        IkGui.setNextItemWidth(IkGui.getContentRegionAvailableX() - SAVE_BUTTON_WIDTH);
-        IkGui.inputText("##save-name", saveName);
-        IkGui.sameLine();
+        if (!creator.getAsBoolean()) {
+            IkGui.setNextItemWidth(IkGui.getContentRegionAvailableX() - SAVE_BUTTON_WIDTH);
+            IkGui.inputText("##save-name", saveName);
+            IkGui.sameLine();
+        }
         if (IkGui.button("Save")) {
             save.run();
         }

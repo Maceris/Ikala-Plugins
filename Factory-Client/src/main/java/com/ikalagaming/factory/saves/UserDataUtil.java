@@ -6,12 +6,15 @@ import com.ikalagaming.factory.auth.KnownHosts;
 import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.util.SafeResourceLoader;
 
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -27,6 +30,12 @@ public class UserDataUtil {
 
     /** The file in the identity folder that holds the master secret. */
     public static final String KEYS_FILE_NAME = "identity.key";
+
+    /** The folder in the Home that holds the player's own character. */
+    public static final String CHARACTER_FOLDER = "character";
+
+    /** The file in {@link #CHARACTER_FOLDER} that holds the design the creator saved. */
+    public static final String LOOK_FILE_NAME = "look.json";
 
     /** Guards loading the identity. */
     private static final ReentrantLock LOCK = new ReentrantLock();
@@ -76,6 +85,46 @@ public class UserDataUtil {
         } finally {
             LOCK.unlock();
         }
+    }
+
+    /**
+     * The file the character creator saves the player's design to.
+     *
+     * @return The file, in the character folder in the application's Home.
+     */
+    public static Path lookFile() {
+        return AppPaths.home().resolve(CHARACTER_FOLDER).resolve(LOOK_FILE_NAME);
+    }
+
+    /**
+     * The design the player saved in the character creator, as its text.
+     *
+     * @return The text, or empty if they haven't saved one or it can't be read.
+     */
+    public static Optional<String> look() {
+        final Path file = lookFile();
+        if (!Files.isRegularFile(file)) {
+            return Optional.empty();
+        }
+        try {
+            final String text = Files.readString(file, StandardCharsets.UTF_8).strip();
+            return text.isEmpty() ? Optional.empty() : Optional.of(text);
+        } catch (IOException e) {
+            log.warn("Couldn't read the saved character from {}", file, e);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Keep the design the player saved in the character creator, replacing the last.
+     *
+     * @param text The design as text.
+     * @throws IOException If it can't be written.
+     */
+    public static void saveLook(@NonNull String text) throws IOException {
+        final Path file = lookFile();
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text + System.lineSeparator(), StandardCharsets.UTF_8);
     }
 
     /**

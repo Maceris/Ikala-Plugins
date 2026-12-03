@@ -37,6 +37,9 @@ public class PlayerLook implements Request {
     /** The item in each of {@link #slots}. */
     private List<String> items;
 
+    /** The player's own design as text, or empty for none. */
+    private String look;
+
     /**
      * The message for an appearance.
      *
@@ -47,7 +50,7 @@ public class PlayerLook implements Request {
     public static PlayerLook of(long entity, @NonNull Appearance appearance) {
         final List<String> slots = new ArrayList<>(appearance.equipment().keySet());
         final List<String> items = new ArrayList<>(appearance.equipment().values());
-        return new PlayerLook(entity, appearance.design(), slots, items);
+        return new PlayerLook(entity, appearance.design(), slots, items, appearance.look());
     }
 
     /**
@@ -69,7 +72,7 @@ public class PlayerLook implements Request {
         for (int i = 0; i < slots.size(); ++i) {
             equipment.put(slots.get(i), items.get(i));
         }
-        return new Appearance(design, equipment);
+        return new Appearance(design, equipment, look == null ? "" : look);
     }
 
     @Override

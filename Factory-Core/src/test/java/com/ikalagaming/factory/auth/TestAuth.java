@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.sim.Appearance;
@@ -215,5 +216,27 @@ class TestAuth {
                         data.accountId(), "overworld", 0, 0, 0, 0, 0, "survival", null);
         PlayerFiles.write(folder, unstyled);
         assertEquals(unstyled, PlayerFiles.read(folder, data.accountId()).orElseThrow());
+        // A player's own design is kept as its text, quotes and all
+        final PlayerFiles.PlayerData own =
+                new PlayerFiles.PlayerData(
+                        data.accountId(),
+                        "overworld",
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        "survival",
+                        data.appearance()
+                                .withLook("{\"id\":\"player:design/look\",\"x\":\"a\\b\"}"));
+        PlayerFiles.write(folder, own);
+        assertEquals(own, PlayerFiles.read(folder, data.accountId()).orElseThrow());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> data.appearance().withLook("x".repeat(Appearance.MAX_LOOK_CHARS + 1)));
+        final PlayerLook message = PlayerLook.of(7, own.appearance());
+        assertEquals(own.appearance(), message.appearance());
+        message.setLook(null);
+        assertEquals("", message.appearance().look(), "an older sender sends no look");
     }
 }

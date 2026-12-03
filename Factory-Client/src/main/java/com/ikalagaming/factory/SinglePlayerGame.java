@@ -528,6 +528,11 @@ public final class SinglePlayerGame {
         if (cameras != null) {
             cameras.setMoving(false);
         }
+        // The player wears the design they saved in the character creator, if any
+        final ClientSession joinedSession = session;
+        if (joinedSession != null) {
+            UserDataUtil.look().ifPresent(joinedSession::setLook);
+        }
     }
 
     /**

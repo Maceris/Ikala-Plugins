@@ -209,6 +209,7 @@ public class GameMenus {
                         .value("note", mainMenuNote)
                         .value("hasNote", hasMainMenuNote)
                         .handler("open-single-player", this::showSinglePlayer)
+                        .handler("open-character", this::openCreator)
                         // Not built yet: FACT-13 and FACT-14
                         .handler("open-multiplayer", () -> {})
                         .handler("open-options", () -> showOptions(MAIN_MENU))
@@ -248,6 +249,11 @@ public class GameMenus {
                                 .value("newGame.error", error)
                                 .value("newGame.hasError", hasError));
         show(MAIN_MENU);
+    }
+
+    /** Open the character creator in place of the main menu. */
+    public void openCreator() {
+        CharacterCreator.open(this);
     }
 
     /** Hide every menu, as when the game starts. */

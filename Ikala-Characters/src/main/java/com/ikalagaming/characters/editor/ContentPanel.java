@@ -4,6 +4,7 @@ import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.Kind;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
+import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.IkString;
@@ -102,7 +103,8 @@ class ContentPanel {
      * @return True if the folders changed, so the settings should be read again.
      */
     boolean draw(@NonNull CharacterEditor.EditorSettings settings) {
-        boolean changed = drawLoaded(settings);
+        boolean changed = drawFiles(settings);
+        changed |= drawLoaded(settings);
         IkGui.spacing();
         if (picked == null) {
             if (IkGui.button("Add folder...")) {
@@ -147,6 +149,34 @@ class ContentPanel {
         namespace.set(pickedUses != null ? pickedUses : suggestNamespace(folder), true);
         saveHere = false;
         status = "";
+    }
+
+    /**
+     * Draw which character files are read, baked ones as a game reads or the glTF files they are
+     * baked from, and a button that bakes the changed ones.
+     *
+     * @param settings The editor's settings.
+     * @return True if which files are read changed.
+     */
+    private boolean drawFiles(CharacterEditor.EditorSettings settings) {
+        IkGui.separatorText("Character files");
+        boolean raw = !CharacterFiles.readsBaked();
+        boolean toggled = IkGui.checkbox("Read glTF files, not baked ones", raw);
+        if (IkGui.button("Bake changed files")) {
+            settings.bake().run();
+            status = "Baking; the character shows the baked files when it is done";
+        }
+        if (raw) {
+            IkGui.textWrapped(
+                    "Parts are tried as they are, before they are baked. A game reads only baked"
+                            + " files, so bake before checking the look in one.");
+        }
+        if (toggled) {
+            CharacterFiles.setReadBaked(raw);
+            status = raw ? "Reading baked files, as a game does" : "Reading glTF files";
+            return true;
+        }
+        return false;
     }
 
     /**
