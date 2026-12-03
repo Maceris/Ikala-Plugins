@@ -7,7 +7,6 @@ import com.ikalagaming.characters.registry.CharacterRegistry;
 
 import lombok.NonNull;
 
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,14 +40,12 @@ public final class CharacterAnimations {
      *
      * @param registry The loaded definitions.
      * @param plan The plan.
-     * @param reference The rig's reference file.
      * @param skeleton A skeleton of the plan's rig.
      * @return The reader.
      */
     public ClipLibrary library(
             @NonNull CharacterRegistry registry,
             @NonNull BodyPlan plan,
-            @NonNull Path reference,
             @NonNull Skeleton skeleton) {
         lock.lock();
         try {
@@ -56,8 +53,7 @@ public final class CharacterAnimations {
                 libraries.clear();
                 librariesFor = registry;
             }
-            return libraries.computeIfAbsent(
-                    plan.id(), id -> new ClipLibrary(registry, reference, skeleton));
+            return libraries.computeIfAbsent(plan.id(), id -> new ClipLibrary(registry, skeleton));
         } finally {
             lock.unlock();
         }
@@ -71,7 +67,6 @@ public final class CharacterAnimations {
      * @param plan The character's plan.
      * @param variant Its variant.
      * @param styles Its styles, the first winning, like its items' and then its design's.
-     * @param reference The rig's reference file.
      * @param skeleton The character's skeleton, which the animator poses.
      * @param readOn Where the clips are read.
      * @return The animator once its clips are read, null if the plan has no actions or the executor
@@ -82,14 +77,13 @@ public final class CharacterAnimations {
             @NonNull BodyPlan plan,
             @NonNull String variant,
             @NonNull List<Id> styles,
-            @NonNull Path reference,
             @NonNull Skeleton skeleton,
             @NonNull Executor readOn) {
         ActionLookup lookup = new ActionLookup(registry, plan.id(), variant, styles);
         if (lookup.isEmpty()) {
             return CompletableFuture.completedFuture(null);
         }
-        ClipLibrary clips = library(registry, plan, reference, skeleton);
+        ClipLibrary clips = library(registry, plan, skeleton);
         CompletableFuture<Void> reading;
         try {
             reading =

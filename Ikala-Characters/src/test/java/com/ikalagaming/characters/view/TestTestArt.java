@@ -102,12 +102,7 @@ class TestTestArt {
         worn.values().forEach(id -> parts.add(registry.get(Part.class, id)));
 
         PartAssembler.Assembled assembled =
-                PartAssembler.assemble(
-                        parts,
-                        biped,
-                        man.variant(),
-                        registry,
-                        TEST_CONTENT.resolve("mannequin/male.glb"));
+                PartAssembler.assemble(parts, biped, man.variant(), registry);
         Assertions.assertNotNull(assembled);
         Assertions.assertEquals(biped.rig(), assembled.character().rig().id());
         for (Id id : worn.values()) {
@@ -148,12 +143,7 @@ class TestTestArt {
         Assertions.assertEquals(List.of(), problems);
         parts.replaceAll(part -> part.id().equals(armId) ? openArm : part);
         PartAssembler.Assembled capped =
-                PartAssembler.assemble(
-                        parts,
-                        biped,
-                        man.variant(),
-                        registry,
-                        TEST_CONTENT.resolve("mannequin/male.glb"));
+                PartAssembler.assemble(parts, biped, man.variant(), registry);
         List<String> caps =
                 capped.character().parts().stream()
                         .map(ImportedCharacter.Part::name)
@@ -273,12 +263,7 @@ class TestTestArt {
         Design man = registry.get(Design.class, Id.parse("test:design/fighter"));
         BodyPlan biped = registry.get(BodyPlan.class, man.plan());
         com.ikalagaming.characters.pose.Skeleton skeleton =
-                com.ikalagaming.characters.gltf.GltfImporter.read(
-                                TEST_CONTENT.resolve("mannequin/male.glb"))
-                        .onRig(
-                                registry.get(
-                                        com.ikalagaming.characters.definition.Rig.class,
-                                        biped.rig()))
+                registry.get(com.ikalagaming.characters.definition.Rig.class, biped.rig())
                         .skeleton();
         HeldItems held = new HeldItems();
         List<com.ikalagaming.characters.definition.Item> items =

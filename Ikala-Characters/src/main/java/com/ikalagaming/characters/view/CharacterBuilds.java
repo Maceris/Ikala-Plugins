@@ -163,7 +163,6 @@ public final class CharacterBuilds {
      * @param design The design.
      * @param equipment What it has equipped.
      * @param registry The loaded definitions.
-     * @param reference The rig's reference file.
      * @param files Files read before, added to; it must be safe to use from the calling thread.
      * @param heldItems Reads held items' files.
      * @return The built character.
@@ -173,7 +172,6 @@ public final class CharacterBuilds {
             @NonNull Design design,
             @NonNull Equipment equipment,
             @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
             @NonNull Map<Path, ImportedCharacter> files,
             @NonNull HeldItems heldItems) {
         LookStack.Shown look = LookStack.resolve(design, equipment, registry);
@@ -196,7 +194,7 @@ public final class CharacterBuilds {
         Map<String, Float> standoffs = WearRules.slotStandoffs(plan, worn);
         PartAssembler.Assembled assembled =
                 PartAssembler.assembleWorn(
-                        worn, plan, design.variant(), registry, reference, files, forms, standoffs);
+                        worn, plan, design.variant(), registry, files, forms, standoffs);
         if (assembled == null) {
             throw new IllegalArgumentException("None of " + design.id() + "'s parts loaded");
         }

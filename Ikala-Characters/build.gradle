@@ -137,6 +137,16 @@ tasks.register('writeSchemas', JavaExec) {
 	args = [file('src/main/resources/schemas').absolutePath]
 }
 
+// Writes the biped rig's rest skeleton from a body on it, like the male mannequin:
+// -Pbody=<file.glb>. Run by hand when the reference body's bones move
+tasks.register('writeRigRest', JavaExec) {
+	description = 'Writes the biped rig\'s rest skeleton from a body on it (-Pbody=<file.glb>)'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.ikalagaming.characters.registry.RigRests'
+	args = [file('src/main/resources/characters/ikala/rig/biped.json').absolutePath,
+		file(project.findProperty('body') ?: 'body.glb').absolutePath]
+}
+
 tasks.register('collectLibraries', Copy) {
 	from configurations.library
 	into layout.buildDirectory.dir('libraries')

@@ -77,17 +77,16 @@ public final class CharacterPreview {
      * Show a character moved onto a rig through the loaded rig map that covers its bones, replacing
      * whatever was shown.
      *
+     * <p>The map's rig's rest skeleton gives the bones and twists the character doesn't.
+     *
      * @param file The character's glTF file.
-     * @param referenceFile A glTF file of the rig at its reference rest, like the mannequin, for
-     *     the bones and twists the character doesn't give.
      * @param clipName The clip to play, or null for idle, or the first.
-     * @throws IOException If a file can't be read.
-     * @throws IllegalArgumentException If no rig map covers the character, or the reference isn't
-     *     on the map's rig.
+     * @throws IOException If the file can't be read.
+     * @throws IllegalArgumentException If no rig map covers the character, or the map's rig gives
+     *     no rest skeleton.
      */
-    public void showRetargeted(@NonNull Path file, @NonNull Path referenceFile, String clipName)
-            throws IOException {
-        show(CharacterFiles.readRetargeted(file, referenceFile, registry.get()), clipName);
+    public void showRetargeted(@NonNull Path file, String clipName) throws IOException {
+        show(CharacterFiles.readRetargeted(file, registry.get()), clipName);
     }
 
     /**

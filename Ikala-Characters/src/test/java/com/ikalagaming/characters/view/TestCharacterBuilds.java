@@ -7,6 +7,7 @@ import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
@@ -16,6 +17,7 @@ import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
 
+import org.joml.Quaternionf;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -51,9 +53,6 @@ class TestCharacterBuilds {
     /** Floats per vertex. */
     private static final int STRIDE = 14;
 
-    /** The rig's reference body. */
-    private static final Path REFERENCE = TEST_CONTENT.resolve("mannequin/male.glb");
-
     /** A bulky body part with standoffs. */
     private static final Id GOLEM_ARM = Id.parse("gen:part/body/golem_arm_l");
 
@@ -67,7 +66,7 @@ class TestCharacterBuilds {
      * @throws IOException If the built-in definitions can't be read.
      */
     private static CharacterRegistry load() throws IOException {
-        Assumptions.assumeTrue(Files.exists(REFERENCE), "No mannequin");
+        Assumptions.assumeTrue(Files.isDirectory(TEST_CONTENT), "No test art");
         Assumptions.assumeTrue(
                 Files.exists(GEN_CONTENT.resolve("part/golem_arm_l.json")), "No generated parts");
         CharacterLoader.Result result =
@@ -142,6 +141,34 @@ class TestCharacterBuilds {
         return found;
     }
 
+    /**
+     * The biped rig's rest skeleton is the male mannequin's, which parts and clips from other rigs
+     * are moved onto; after the mannequin is rebuilt, writeRigRest copies its rest again.
+     */
+    @Test
+    void testRigRestIsTheMannequins() throws IOException {
+        CharacterRegistry registry = load();
+        Rig rig = registry.get(Rig.class, Id.parse("ikala:rig/biped"));
+        Assertions.assertTrue(rig.hasRest());
+        Map<String, Skeleton.Rest> mannequin =
+                CharacterFiles.read(TEST_CONTENT.resolve("mannequin/male.glb"), registry).rest();
+        rig.rest()
+                .forEach(
+                        (bone, rest) -> {
+                            Skeleton.Rest file = mannequin.get(bone);
+                            Assertions.assertNotNull(file, bone);
+                            float moved = rest.translation().distance(file.translation());
+                            Assertions.assertTrue(
+                                    moved < 1e-5f, bone + " moved: rerun writeRigRest");
+                            float turn =
+                                    new Quaternionf(rest.rotation())
+                                            .dot(new Quaternionf(file.rotation()));
+                            Assertions.assertTrue(
+                                    Math.abs(Math.abs(turn) - 1) < 1e-5f,
+                                    bone + " turned: rerun writeRigRest");
+                        });
+    }
+
     /** The head's parts are the head's meshes, and no other body part's. */
     @Test
     void testPartsOnSlot() throws IOException {
@@ -149,12 +176,7 @@ class TestCharacterBuilds {
         Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
-                        design,
-                        Equipment.NONE,
-                        registry,
-                        REFERENCE,
-                        new HashMap<>(),
-                        new HeldItems());
+                        design, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         List<Integer> head = CharacterBuilds.partsOnSlot(built, "head");
         Assertions.assertFalse(head.isEmpty());
         Assertions.assertEquals(meshesOf(built, Id.parse("test:part/mannequin/head")), head);
@@ -193,12 +215,7 @@ class TestCharacterBuilds {
                         Map.of());
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
-                        gloved,
-                        Equipment.NONE,
-                        registry,
-                        REFERENCE,
-                        new HashMap<>(),
-                        new HeldItems());
+                        gloved, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         Assertions.assertFalse(meshesOf(built, gauntlet).isEmpty());
         Assertions.assertTrue(meshesOf(built, Id.parse("test:part/mannequin/hand.l")).isEmpty());
         // Some of the left forearm's triangles are in a region the cuff hides
@@ -221,12 +238,7 @@ class TestCharacterBuilds {
         Design design = golemInShirt(registry);
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
-                        design,
-                        Equipment.NONE,
-                        registry,
-                        REFERENCE,
-                        new HashMap<>(),
-                        new HeldItems());
+                        design, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         Assertions.assertEquals(
                 built.look().worn().values().stream().sorted().toList(),
                 built.worn().stream().map(Part::id).sorted().toList());
@@ -249,14 +261,12 @@ class TestCharacterBuilds {
         Design design = golemInShirt(registry);
         Map<Path, ImportedCharacter> files = new HashMap<>();
         CharacterBuilds.Built built =
-                CharacterBuilds.build(
-                        design, Equipment.NONE, registry, REFERENCE, files, new HeldItems());
+                CharacterBuilds.build(design, Equipment.NONE, registry, files, new HeldItems());
         BodyPlan plan = built.plan();
 
         List<Part> worn = new ArrayList<>(built.worn());
         PartAssembler.Assembled every =
-                PartAssembler.assemble(
-                        worn, plan, design.variant(), registry, REFERENCE, files, true);
+                PartAssembler.assemble(worn, plan, design.variant(), registry, files, true);
         Assertions.assertNotNull(every);
         String form =
                 PartAssembler.formShown(
@@ -305,12 +315,7 @@ class TestCharacterBuilds {
         Design design = golemInShirt(registry);
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
-                        design,
-                        Equipment.NONE,
-                        registry,
-                        REFERENCE,
-                        new HashMap<>(),
-                        new HeldItems());
+                        design, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         CharacterAnimations animations = new CharacterAnimations();
         Animator animator =
                 animations
@@ -319,7 +324,6 @@ class TestCharacterBuilds {
                                 built.plan(),
                                 design.variant(),
                                 built.look().styles(),
-                                REFERENCE,
                                 built.character().skeleton(),
                                 Runnable::run)
                         .join();
@@ -329,8 +333,7 @@ class TestCharacterBuilds {
         Assertions.assertNotNull(movement);
         Assertions.assertNotNull(movement.clip(), "Idle has a clip");
         Assertions.assertSame(
-                animations.library(registry, built.plan(), REFERENCE, built.character().skeleton()),
-                animations.library(
-                        registry, built.plan(), REFERENCE, built.character().skeleton()));
+                animations.library(registry, built.plan(), built.character().skeleton()),
+                animations.library(registry, built.plan(), built.character().skeleton()));
     }
 }

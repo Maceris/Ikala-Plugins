@@ -210,7 +210,7 @@ public final class CharacterEditor {
     /** The loaded definitions. */
     private final Supplier<CharacterRegistry> registry;
 
-    /** The characters to choose from, and the rig reference for moving them, from the config. */
+    /** Where designs save and which content folders load, from the config. */
     private final Supplier<EditorSettings> settings;
 
     /** The stage. */
@@ -317,7 +317,6 @@ public final class CharacterEditor {
     /**
      * What the editor reads from the config.
      *
-     * @param reference The rig reference file, for moving characters from other rigs onto it.
      * @param saveNamespace The namespace saved designs go in, or null if saving is off.
      * @param saveFolder The content folder saved designs go in, as design/name.json, or null.
      * @param reload Loads the definitions again, so saved designs show up.
@@ -325,7 +324,6 @@ public final class CharacterEditor {
      * @param setFolders Changes the content folders and where designs save, then loads them again.
      */
     public record EditorSettings(
-            @NonNull Path reference,
             String saveNamespace,
             Path saveFolder,
             @NonNull Runnable reload,
@@ -362,8 +360,7 @@ public final class CharacterEditor {
                         builds,
                         task -> graphics.ui().post(task),
                         this::standsStill,
-                        this::onBodyTab,
-                        () -> current.reference());
+                        this::onBodyTab);
         lookTabs = new LookTabs(registry, sync, this::changeLook, this::startEdit);
         parts =
                 new PartsPanel(
@@ -390,8 +387,7 @@ public final class CharacterEditor {
                                         point,
                                         pitch,
                                         yaw,
-                                        distance),
-                        () -> current.reference());
+                                        distance));
         wingPoser = new WingPoser(registry, () -> current.reload().run(), this::setWingState);
     }
 
@@ -502,14 +498,12 @@ public final class CharacterEditor {
      * @param design The design.
      */
     private void showDesign(Design design) {
-        final Path reference = current.reference();
         final CharacterRegistry definitions = registry.get();
         final int load = ++loads;
         characterName.set("Loading " + design.id() + "...");
         try {
             CompletableFuture.supplyAsync(
-                            () -> PreparedDesign.build(design, definitions, reference, readFiles),
-                            builds)
+                            () -> PreparedDesign.build(design, definitions, readFiles), builds)
                     .whenComplete(
                             (built, failure) ->
                                     graphics.ui().post(() -> loaded(load, design, built, failure)));

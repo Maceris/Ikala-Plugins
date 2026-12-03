@@ -33,8 +33,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Character and animal design: body plans, parts, appearance and animation.
@@ -57,18 +55,6 @@ public class CharacterPlugin extends Plugin {
 
     /** The config entry naming where the character editor saves designs, as namespace=folder. */
     static final String EDITOR_SAVE_TO = "editor.save-to";
-
-    /** The config entry naming the rig reference file, for moving characters onto a rig. */
-    static final String EDITOR_REFERENCE = "editor.reference";
-
-    /** The reference file used when the config doesn't name one. */
-    private static final String DEFAULT_REFERENCE = "test_content/characters/mannequin/male.glb";
-
-    /** Two glTF file paths, which may hold spaces, and an optional clip name after them. */
-    private static final Pattern TWO_FILES =
-            Pattern.compile(
-                    "(.+?\\.gl(?:b|tf))\\s+(.+?\\.gl(?:b|tf))(?:\\s+(\\S+))?",
-                    Pattern.CASE_INSENSITIVE);
 
     /** The most problems logged by a load, so a broken folder doesn't flood the console. */
     private static final int MAX_LOGGED_PROBLEMS = 50;
@@ -114,19 +100,6 @@ public class CharacterPlugin extends Plugin {
      */
     public CharacterRegistry getRegistry() {
         return registry;
-    }
-
-    /**
-     * The file whose rest skeleton parts and clips from other rigs are moved onto, and socket
-     * accessories are placed about: the editor's setting, which games use too until rest skeletons
-     * live in rig data.
-     *
-     * @return The file.
-     */
-    public Path rigReference() {
-        return Path.of(
-                ConfigManager.loadConfig(getName())
-                        .getOrDefault(EDITOR_REFERENCE, DEFAULT_REFERENCE));
     }
 
     @Override
@@ -308,10 +281,8 @@ public class CharacterPlugin extends Plugin {
      */
     private CharacterEditor.EditorSettings editorSettings() {
         PluginConfig config = ConfigManager.loadConfig(getName());
-        String reference = config.getOrDefault(EDITOR_REFERENCE, DEFAULT_REFERENCE);
         ContentSource saveTo = parseSource(config.getOrDefault(EDITOR_SAVE_TO, ""));
         return new CharacterEditor.EditorSettings(
-                Path.of(reference),
                 saveTo == null ? null : saveTo.namespace(),
                 saveTo == null ? null : saveTo.root(),
                 this::reload,
@@ -392,15 +363,16 @@ public class CharacterPlugin extends Plugin {
     }
 
     /**
-     * Show a character from a glTF file. The console splits on spaces, so the words are put back
-     * together into the file's path, except a last word that isn't a glTF file, which names the
-     * clip to play.
+     * Show a character from a glTF file, as it is or moved onto a rig. The console splits on
+     * spaces, so the words are put back together into the file's path, except a last word that
+     * isn't a glTF file, which names the clip to play.
      *
-     * @param words The words after {@code show}.
+     * @param words The words after the action.
+     * @param retargeted Whether to move the character onto a rig through a rig map.
      */
-    private void show(List<String> words) {
+    private void show(List<String> words, boolean retargeted) {
         if (words.isEmpty()) {
-            log.info("Usage: character show <file.glb> [clip]");
+            log.info("Usage: character {} <file.glb> [clip]", retargeted ? "retarget" : "show");
             return;
         }
         String last = words.get(words.size() - 1).toLowerCase(Locale.ROOT);
@@ -408,30 +380,13 @@ public class CharacterPlugin extends Plugin {
         String clip = clipGiven ? words.get(words.size() - 1) : null;
         String file = String.join(" ", clipGiven ? words.subList(0, words.size() - 1) : words);
         try {
-            preview.show(Path.of(file), clip);
+            if (retargeted) {
+                preview.showRetargeted(Path.of(file), clip);
+            } else {
+                preview.show(Path.of(file), clip);
+            }
         } catch (IOException | IllegalArgumentException e) {
             log.error("Couldn't show {}: {}", file, e.getMessage());
-        }
-    }
-
-    /**
-     * Show a character moved onto a rig, from its glTF file and a reference file of the rig. The
-     * console splits on spaces, so the words are put back together and split after each glTF file
-     * name; a word after the second names the clip to play.
-     *
-     * @param words The words after {@code retarget}.
-     */
-    private void retarget(List<String> words) {
-        Matcher matcher = TWO_FILES.matcher(String.join(" ", words));
-        if (!matcher.matches()) {
-            log.info("Usage: character retarget <file.glb> <reference.glb> [clip]");
-            return;
-        }
-        try {
-            preview.showRetargeted(
-                    Path.of(matcher.group(1)), Path.of(matcher.group(2)), matcher.group(3));
-        } catch (IOException | IllegalArgumentException e) {
-            log.error("Couldn't retarget {}: {}", matcher.group(1), e.getMessage());
         }
     }
 
@@ -446,8 +401,8 @@ public class CharacterPlugin extends Plugin {
         String rest = args.size() < 2 ? "" : String.join(" ", args.subList(1, args.size()));
         switch (action) {
             case "reload" -> reload();
-            case "show" -> show(args.subList(1, args.size()));
-            case "retarget" -> retarget(args.subList(1, args.size()));
+            case "show" -> show(args.subList(1, args.size()), false);
+            case "retarget" -> show(args.subList(1, args.size()), true);
             case "hide" -> preview.hide();
             case "editor" -> toggleEditor();
             case "demo" -> {
@@ -485,7 +440,7 @@ public class CharacterPlugin extends Plugin {
             default ->
                     log.info(
                             "Usage: character reload | demo | editor | show <file> [clip] | retarget <file>"
-                                    + " <reference file> [clip] | hide | validate namespace=folder |"
+                                    + " [clip] | hide | validate namespace=folder |"
                                     + " schemas <output folder>");
         }
     }

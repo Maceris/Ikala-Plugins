@@ -6,10 +6,10 @@ import com.ikalagaming.characters.data.JsonText;
 import com.ikalagaming.characters.data.Scale;
 import com.ikalagaming.characters.data.Vec3;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.ShownCharacter;
 import com.ikalagaming.graphics.DebugDraw;
@@ -196,17 +196,17 @@ final class AccessoryAligner {
     /** The socket bone's rest transform in model space, on the shown skeleton. */
     private final Matrix4f socketRest = new Matrix4f();
 
-    /** Where the socket is on the rig's reference body, which placements turn about. */
+    /** Where the socket is on the rig's rest skeleton, which placements turn about. */
     private final Vector3f pivot = new Vector3f();
 
-    /** Finds the rig's reference body. */
-    private final Supplier<Path> reference;
+    /** The definitions the rest skeleton was built from. */
+    private CharacterRegistry restFrom;
 
-    /** The reference body's file, as last read. */
-    private Path referenceFile;
+    /** The rig the rest skeleton is of. */
+    private Id restRig;
 
-    /** The reference body's skeleton, or null if it couldn't be read. */
-    private Skeleton referenceSkeleton;
+    /** The rig's rest skeleton, or null if it gives none. */
+    private Skeleton restSkeleton;
 
     /** The last measures, or null to measure again. */
     private AccessoryFit.Seat seat;
@@ -245,19 +245,16 @@ final class AccessoryAligner {
      * @param registry The loaded definitions.
      * @param reload Loads the definitions again.
      * @param views Points the camera.
-     * @param reference Finds the rig's reference body, which placements turn about.
      */
     AccessoryAligner(
             @NonNull DebugDraw debug,
             @NonNull Supplier<CharacterRegistry> registry,
             @NonNull Runnable reload,
-            @NonNull Views views,
-            @NonNull Supplier<Path> reference) {
+            @NonNull Views views) {
         this.debug = debug;
         this.registry = registry;
         this.reload = reload;
         this.views = views;
-        this.reference = reference;
         gizmo.setSnap(SNAP_MOVE, SNAP_TURN, SNAP_SCALE);
     }
 
@@ -271,23 +268,22 @@ final class AccessoryAligner {
     }
 
     /**
-     * The rig's reference body's skeleton, read again when the file changes.
+     * The rest skeleton of a character's rig, which placements turn about, built again when the
+     * definitions are reloaded.
      *
-     * @param fallback The skeleton to use if the reference can't be read.
-     * @return The skeleton.
+     * @param character The character.
+     * @return The skeleton, or the character's own if its rig gives no rest.
      */
-    private Skeleton referenceSkeleton(Skeleton fallback) {
-        Path file = reference.get();
-        if (!file.equals(referenceFile)) {
-            referenceFile = file;
-            try {
-                referenceSkeleton = CharacterFiles.read(file, registry.get()).skeleton();
-            } catch (IOException | IllegalArgumentException e) {
-                log.warn("Couldn't read the rig reference {}: {}", file, e.getMessage());
-                referenceSkeleton = null;
-            }
+    private Skeleton restSkeleton(ImportedCharacter character) {
+        CharacterRegistry definitions = registry.get();
+        Id rigId = character.rig().id();
+        if (definitions != restFrom || !rigId.equals(restRig)) {
+            restFrom = definitions;
+            restRig = rigId;
+            Rig rig = definitions.get(Rig.class, rigId);
+            restSkeleton = rig != null && rig.hasRest() ? rig.skeleton() : null;
         }
-        return referenceSkeleton == null ? fallback : referenceSkeleton;
+        return restSkeleton == null ? character.skeleton() : restSkeleton;
     }
 
     /**
@@ -610,7 +606,7 @@ final class AccessoryAligner {
         Skeleton skeleton = stage.character().skeleton();
         if (bone >= 0) {
             skeleton.inverseBind(bone, socketRest).invert();
-            PartAssembler.restPosition(referenceSkeleton(skeleton), bone, pivot);
+            PartAssembler.restPosition(restSkeleton(stage.character()), bone, pivot);
         }
         seat = null;
     }
@@ -750,7 +746,7 @@ final class AccessoryAligner {
      * @return The height, or NaN if the rig has no brow bone.
      */
     private float browHeight(Stage stage) {
-        Skeleton skeleton = referenceSkeleton(stage.character().skeleton());
+        Skeleton skeleton = restSkeleton(stage.character());
         int brow = skeleton.index(BROW_BONE);
         if (brow < 0) {
             return Float.NaN;

@@ -62,16 +62,12 @@ record PreparedDesign(
      *
      * @param design The design.
      * @param registry The loaded definitions.
-     * @param reference The rig's reference file.
      * @param files Files read before, added to.
      * @return The prepared design.
      * @throws IllegalArgumentException If its plan or parts can't be loaded.
      */
     static PreparedDesign build(
-            Design design,
-            CharacterRegistry registry,
-            Path reference,
-            Map<Path, ImportedCharacter> files) {
+            Design design, CharacterRegistry registry, Map<Path, ImportedCharacter> files) {
         BodyPlan plan = registry.get(BodyPlan.class, design.plan());
         if (plan == null) {
             throw new IllegalArgumentException("No loaded plan " + design.plan());
@@ -91,8 +87,7 @@ record PreparedDesign(
                         .toList();
         PartAssembler.Assembled assembled =
                 // Every clothing form's meshes too, which layers swap to over bulky parts
-                PartAssembler.assemble(
-                        candidates, plan, design.variant(), registry, reference, files, true);
+                PartAssembler.assemble(candidates, plan, design.variant(), registry, files, true);
         if (assembled == null) {
             throw new IllegalArgumentException("None of " + plan.id() + "'s parts loaded");
         }

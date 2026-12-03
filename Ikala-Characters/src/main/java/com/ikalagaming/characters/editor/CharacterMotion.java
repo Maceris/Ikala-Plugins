@@ -18,7 +18,6 @@ import com.ikalagaming.graphics.gui.util.Color;
 
 import lombok.NonNull;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -111,7 +110,6 @@ final class CharacterMotion {
      * @param plan The character's plan.
      * @param variant Its variant.
      * @param styles Its styles, the first winning, like its items' and then its design's.
-     * @param reference The rig's reference file.
      * @param character The shown character.
      * @param readOn Where the clips are read, a pool the plugin owns.
      * @param post Runs a task on the render thread.
@@ -121,7 +119,6 @@ final class CharacterMotion {
             @NonNull BodyPlan plan,
             @NonNull String variant,
             @NonNull List<Id> styles,
-            @NonNull Path reference,
             @NonNull ShownCharacter character,
             @NonNull Executor readOn,
             @NonNull Consumer<Runnable> post) {
@@ -134,8 +131,7 @@ final class CharacterMotion {
         final int build = ++builds;
         // Until it is ready, or if the plugin is being disabled, the file's clip plays
         animations
-                .animator(
-                        registry, plan, variant, styles, reference, character.getSkeleton(), readOn)
+                .animator(registry, plan, variant, styles, character.getSkeleton(), readOn)
                 .thenAccept(
                         built ->
                                 post.accept(

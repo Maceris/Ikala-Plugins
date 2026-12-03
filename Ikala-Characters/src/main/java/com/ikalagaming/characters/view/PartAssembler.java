@@ -4,6 +4,7 @@ import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.PoseSolver;
@@ -250,16 +251,14 @@ public final class PartAssembler {
      * @param plan The plan.
      * @param variant The variant, which picks each part's mesh.
      * @param registry The loaded definitions, which find the parts' files.
-     * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @return The character, or null if no part could be loaded.
      */
     public static Assembled assemble(
             @NonNull Collection<Part> parts,
             @NonNull BodyPlan plan,
             @NonNull String variant,
-            @NonNull CharacterRegistry registry,
-            @NonNull Path reference) {
-        return assemble(parts, plan, variant, registry, reference, new HashMap<>());
+            @NonNull CharacterRegistry registry) {
+        return assemble(parts, plan, variant, registry, new HashMap<>());
     }
 
     /**
@@ -270,7 +269,6 @@ public final class PartAssembler {
      * @param plan The plan.
      * @param variant The variant, which picks each part's mesh.
      * @param registry The loaded definitions, which find the parts' files.
-     * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @param files Files read before, on the plan's rig, added to; null for a file that couldn't be
      *     read. It must be safe to use from the calling thread.
      * @return The character, or null if no part could be loaded.
@@ -280,22 +278,20 @@ public final class PartAssembler {
             @NonNull BodyPlan plan,
             @NonNull String variant,
             @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
             @NonNull Map<Path, ImportedCharacter> files) {
-        return assemble(parts, plan, variant, registry, reference, files, false);
+        return assemble(parts, plan, variant, registry, files, false);
     }
 
     /**
      * Build a character out of parts as {@link #assemble(Collection, BodyPlan, String,
-     * CharacterRegistry, Path, Map)} does, and with every layer's meshes for each clothing form
-     * too, for an editor that switches between them as body parts change; see {@link
-     * Assembled#partsOf(Id, String)}.
+     * CharacterRegistry, Map)} does, and with every layer's meshes for each clothing form too, for
+     * an editor that switches between them as body parts change; see {@link Assembled#partsOf(Id,
+     * String)}.
      *
      * @param parts The parts, all for the plan.
      * @param plan The plan.
      * @param variant The variant, which picks each part's mesh.
      * @param registry The loaded definitions, which find the parts' files.
-     * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @param files Files read before, on the plan's rig, added to.
      * @param allForms Whether to add each layer's meshes for every clothing form it has.
      * @return The character, or null if no part could be loaded.
@@ -305,11 +301,9 @@ public final class PartAssembler {
             @NonNull BodyPlan plan,
             @NonNull String variant,
             @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
             @NonNull Map<Path, ImportedCharacter> files,
             boolean allForms) {
-        return assemble(
-                parts, plan, variant, registry, reference, files, allForms, Map.of(), Map.of());
+        return assemble(parts, plan, variant, registry, files, allForms, Map.of(), Map.of());
     }
 
     /**
@@ -323,7 +317,6 @@ public final class PartAssembler {
      * @param plan The plan.
      * @param variant The variant, which picks each part's mesh.
      * @param registry The loaded definitions, which find the parts' files.
-     * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @param files Files read before, on the plan's rig, added to.
      * @param forms The clothing form each layer is worn in, by part; layers left out show their
      *     plain mesh. See {@link com.ikalagaming.characters.design.WearRules#formFor}.
@@ -337,12 +330,10 @@ public final class PartAssembler {
             @NonNull BodyPlan plan,
             @NonNull String variant,
             @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
             @NonNull Map<Path, ImportedCharacter> files,
             @NonNull Map<Id, String> forms,
             @NonNull Map<String, Float> slotStandoffs) {
-        return assemble(
-                parts, plan, variant, registry, reference, files, false, forms, slotStandoffs);
+        return assemble(parts, plan, variant, registry, files, false, forms, slotStandoffs);
     }
 
     /**
@@ -352,7 +343,6 @@ public final class PartAssembler {
      * @param plan The plan.
      * @param variant The variant, which picks each part's mesh.
      * @param registry The loaded definitions, which find the parts' files.
-     * @param reference The rig's reference file, for moving characters from other rigs onto it.
      * @param files Files read before, on the plan's rig, added to.
      * @param allForms Whether to add each layer's meshes for every clothing form it has; if not,
      *     the parts are all worn together, so accessories move out to rest on them.
@@ -366,7 +356,6 @@ public final class PartAssembler {
             BodyPlan plan,
             String variant,
             CharacterRegistry registry,
-            Path reference,
             Map<Path, ImportedCharacter> files,
             boolean allForms,
             Map<Id, String> forms,
@@ -374,8 +363,8 @@ public final class PartAssembler {
         List<String> channels = plan.allChannels();
         Map<Part, List<String>> caps = cappedSeams(parts, plan);
         Merger merger = new Merger(PartForms.shares(plan, slotStandoffs), plan);
-        // Placements turn about the sockets of the rig's reference body, read when first needed
-        Skeleton[] referenceSkeleton = {null};
+        // Placements turn about the sockets of the rig's rest skeleton, built when first needed
+        Skeleton[] restSkeleton = {null};
         for (Part part : parts) {
             Vector3f push =
                     allForms || part.kind() != Part.PartKind.ACCESSORY
@@ -392,11 +381,10 @@ public final class PartAssembler {
                     plan,
                     variant,
                     registry,
-                    reference,
                     files,
                     merger,
                     channels,
-                    referenceSkeleton);
+                    restSkeleton);
             if (allForms && part.covering()) {
                 for (String form : formsOf(part, variant, plan)) {
                     addMesh(
@@ -408,11 +396,10 @@ public final class PartAssembler {
                             plan,
                             variant,
                             registry,
-                            reference,
                             files,
                             merger,
                             channels,
-                            referenceSkeleton);
+                            restSkeleton);
                 }
             }
         }
@@ -430,11 +417,10 @@ public final class PartAssembler {
      * @param plan The plan.
      * @param variant The variant.
      * @param registry The loaded definitions.
-     * @param reference The rig's reference file.
      * @param files Files read before, added to.
      * @param merger Where the meshes go.
      * @param channels The palette channels tints are numbered by.
-     * @param referenceSkeleton The reference body's skeleton, read when first needed, in [0].
+     * @param restSkeleton The rig's rest skeleton, built when first needed, in [0].
      */
     private static void addMesh(
             Part part,
@@ -445,11 +431,10 @@ public final class PartAssembler {
             BodyPlan plan,
             String variant,
             CharacterRegistry registry,
-            Path reference,
             Map<Path, ImportedCharacter> files,
             Merger merger,
             List<String> channels,
-            Skeleton[] referenceSkeleton) {
+            Skeleton[] restSkeleton) {
         if (mesh == null) {
             return;
         }
@@ -463,7 +448,7 @@ public final class PartAssembler {
         }
         ImportedCharacter source = files.get(file);
         if (source == null && !files.containsKey(file)) {
-            source = read(file, reference, registry, plan);
+            source = read(file, registry, plan);
             files.put(file, source);
         }
         if (source != null) {
@@ -474,15 +459,11 @@ public final class PartAssembler {
             if (push != null && push.lengthSquared() > 0) {
                 placement = placement.movedBy(push);
             }
-            if (placement != Part.Placement.NONE && referenceSkeleton[0] == null) {
-                ImportedCharacter body = files.get(reference);
-                if (body == null && !files.containsKey(reference)) {
-                    body = read(reference, reference, registry, plan);
-                    files.put(reference, body);
-                }
-                referenceSkeleton[0] = body == null ? source.skeleton() : body.skeleton();
+            if (placement != Part.Placement.NONE && restSkeleton[0] == null) {
+                Rig rig = registry.get(Rig.class, plan.rig());
+                restSkeleton[0] = rig != null && rig.hasRest() ? rig.skeleton() : source.skeleton();
             }
-            merger.add(source, part, meshName, channels, placement, referenceSkeleton[0], form);
+            merger.add(source, part, meshName, channels, placement, restSkeleton[0], form);
             for (String seam : caps.getOrDefault(part, List.of())) {
                 if (meshName == null) {
                     log.warn("{} has no mesh name to find its {} cap by", part.id(), seam);
@@ -504,15 +485,13 @@ public final class PartAssembler {
      * Read a file onto the plan's rig.
      *
      * @param file The file.
-     * @param reference The rig's reference file.
      * @param registry The loaded definitions.
      * @param plan The plan.
      * @return The character, or null if it can't be read or isn't on the plan's rig.
      */
-    private static ImportedCharacter read(
-            Path file, Path reference, CharacterRegistry registry, BodyPlan plan) {
+    private static ImportedCharacter read(Path file, CharacterRegistry registry, BodyPlan plan) {
         try {
-            ImportedCharacter character = CharacterFiles.readAny(file, reference, registry);
+            ImportedCharacter character = CharacterFiles.readAny(file, registry);
             if (!character.rig().id().equals(plan.rig())) {
                 log.warn("{} isn't on {} or a rig mapped to it", file, plan.rig());
                 return null;
@@ -581,7 +560,7 @@ public final class PartAssembler {
          * @param meshName The glTF mesh's name, or null for every mesh in the file.
          * @param channelNames The palette channels tints are numbered by.
          * @param placement Where an accessory's meshes move on their socket.
-         * @param reference The rig's reference body, whose sockets placements turn about; null when
+         * @param reference The rig's rest skeleton, whose sockets placements turn about; null when
          *     there is no placement.
          * @param form The clothing form the mesh is for, or null for the part's plain mesh.
          */
@@ -761,12 +740,12 @@ public final class PartAssembler {
     }
 
     /**
-     * Move an accessory's mesh by its placement, about its socket on the rig's reference body. A
+     * Move an accessory's mesh by its placement, about its socket on the rig's rest skeleton. A
      * rigid accessory is weighted to its socket bone alone, so its first vertex's bone is the
      * socket.
      *
      * @param piece The mesh.
-     * @param reference The rig's reference body.
+     * @param reference The rig's rest skeleton.
      * @param placement The placement.
      * @return The moved mesh.
      */

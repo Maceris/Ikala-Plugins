@@ -41,9 +41,6 @@ public final class ClipLibrary {
     /** The loaded definitions, which find files. */
     private final CharacterRegistry registry;
 
-    /** The rig's reference file, for moving clips from other rigs onto it. */
-    private final Path reference;
-
     /** A skeleton of the rig, which clips are bound to. */
     private final Skeleton skeleton;
 
@@ -63,15 +60,10 @@ public final class ClipLibrary {
      * Start with nothing read.
      *
      * @param registry The loaded definitions, which find files.
-     * @param reference The rig's reference file, for moving clips from other rigs onto it.
      * @param skeleton A skeleton of the rig; every skeleton of a rig has the same bones.
      */
-    public ClipLibrary(
-            @NonNull CharacterRegistry registry,
-            @NonNull Path reference,
-            @NonNull Skeleton skeleton) {
+    public ClipLibrary(@NonNull CharacterRegistry registry, @NonNull Skeleton skeleton) {
         this.registry = registry;
-        this.reference = reference;
         this.skeleton = skeleton;
     }
 
@@ -151,7 +143,7 @@ public final class ClipLibrary {
         }
         Map<String, ImportedCharacter.ClipData> named = null;
         try {
-            ImportedCharacter character = CharacterFiles.readAny(file, reference, registry);
+            ImportedCharacter character = CharacterFiles.readAny(file, registry);
             named = new HashMap<>();
             for (ImportedCharacter.ClipData data : character.clips()) {
                 named.putIfAbsent(data.name(), data);

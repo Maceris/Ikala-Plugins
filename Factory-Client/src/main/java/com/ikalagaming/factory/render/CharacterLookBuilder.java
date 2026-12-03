@@ -73,9 +73,6 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
     /** The loaded definitions, read when each build starts. */
     private final Supplier<CharacterRegistry> registry;
 
-    /** The rig's reference file. */
-    private final Path reference;
-
     /** Where looks are built. */
     private final Executor buildOn;
 
@@ -96,17 +93,14 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
      *
      * @param plugin The plugin whose graphics context owns the shown characters.
      * @param registry The loaded definitions, read when each build starts.
-     * @param reference The rig's reference file.
      * @param buildOn Where looks are built, a pool the plugin owns.
      */
     public CharacterLookBuilder(
             @NonNull String plugin,
             @NonNull Supplier<CharacterRegistry> registry,
-            @NonNull Path reference,
             @NonNull Executor buildOn) {
         this.plugin = plugin;
         this.registry = registry;
-        this.reference = reference;
         this.buildOn = buildOn;
         effects = new FxEffects(plugin);
     }
@@ -169,12 +163,7 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
                     }
                     CharacterBuilds.Built built =
                             CharacterBuilds.build(
-                                    design,
-                                    equipment(appearance),
-                                    definitions,
-                                    reference,
-                                    files,
-                                    heldItems);
+                                    design, equipment(appearance), definitions, files, heldItems);
                     final List<Integer> head =
                             CharacterBuilds.partsOnSlot(built, FIRST_PERSON_SLOT);
                     // Read on this thread, which is already off the render thread
@@ -185,7 +174,6 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
                                             built.plan(),
                                             design.variant(),
                                             built.look().styles(),
-                                            reference,
                                             built.character().skeleton(),
                                             Runnable::run)
                                     .join();

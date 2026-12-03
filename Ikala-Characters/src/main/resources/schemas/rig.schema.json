@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Ikala character rig",
-  "description": "A bone hierarchy with standard names. Rest transforms come from the rig's mesh asset; listing the bones lets plans, sliders and parts be checked without loading meshes.",
+  "description": "A bone hierarchy with standard names and its rest skeleton. Listing the bones lets plans, sliders and parts be checked without loading meshes; their rest is what parts and clips from other rigs are moved onto and socket accessories are placed about.",
   "oneOf": [
     {
       "$ref": "#/$defs/Rig"
@@ -34,6 +34,13 @@
           ],
           "description": "What the bone is for.",
           "default": "deform"
+        },
+        "rest": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Its rest relative to its parent: the translation x, y, z in meters, then the rotation as a quaternion x, y, z, w. Every bone gives one, or none do."
         }
       },
       "required": [
@@ -43,7 +50,7 @@
     },
     "Rig": {
       "type": "object",
-      "description": "A bone hierarchy with standard names. Rest transforms come from the rig's mesh asset; listing the bones lets plans, sliders and parts be checked without loading meshes.",
+      "description": "A bone hierarchy with standard names and its rest skeleton. Listing the bones lets plans, sliders and parts be checked without loading meshes; their rest is what parts and clips from other rigs are moved onto and socket accessories are placed about.",
       "properties": {
         "id": {
           "type": "string",

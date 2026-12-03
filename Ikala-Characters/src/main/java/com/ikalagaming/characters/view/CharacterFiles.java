@@ -45,28 +45,24 @@ public final class CharacterFiles {
     }
 
     /**
-     * Read a character moved onto a rig through the loaded rig map that covers its bones.
+     * Read a character moved onto a rig through the loaded rig map that covers its bones. The map's
+     * rig's rest skeleton gives the bones and twists the character doesn't.
      *
      * @param file The character's glTF file.
-     * @param referenceFile A glTF file of the rig at its reference rest, like the mannequin, for
-     *     the bones and twists the character doesn't give.
      * @param registry The loaded definitions.
      * @return The moved character.
-     * @throws IOException If a file can't be read.
-     * @throws IllegalArgumentException If no rig map covers the character, or the reference isn't
-     *     on the map's rig.
+     * @throws IOException If the file can't be read.
+     * @throws IllegalArgumentException If no rig map covers the character, or the map's rig gives
+     *     no rest skeleton.
      */
     public static ImportedCharacter readRetargeted(
-            @NonNull Path file, @NonNull Path referenceFile, @NonNull CharacterRegistry registry)
-            throws IOException {
+            @NonNull Path file, @NonNull CharacterRegistry registry) throws IOException {
         ImportedCharacter source = withTintMasks(file, GltfImporter.read(file));
         RigMap map = coveringMap(source.rig(), registry);
         if (map == null) {
             throw new IllegalArgumentException("No loaded rig map covers the skeleton's bones");
         }
-        Rig target = registry.get(Rig.class, map.rig());
-        ImportedCharacter reference = GltfImporter.read(referenceFile).onRig(target);
-        return Retargeter.retarget(source, map, target, reference.rest());
+        return retarget(source, map, registry);
     }
 
     /**
@@ -74,14 +70,13 @@ public final class CharacterFiles {
      * else moved through a rig map, else as it is in the file.
      *
      * @param file The character's glTF file.
-     * @param referenceFile A glTF file of the rig at its reference rest, used if it is moved.
      * @param registry The loaded definitions.
      * @return The character.
-     * @throws IOException If a file can't be read.
-     * @throws IllegalArgumentException If it holds no usable character.
+     * @throws IOException If the file can't be read.
+     * @throws IllegalArgumentException If it holds no usable character, or it is to be moved onto a
+     *     rig that gives no rest skeleton.
      */
-    public static ImportedCharacter readAny(
-            @NonNull Path file, @NonNull Path referenceFile, @NonNull CharacterRegistry registry)
+    public static ImportedCharacter readAny(@NonNull Path file, @NonNull CharacterRegistry registry)
             throws IOException {
         ImportedCharacter character = withTintMasks(file, GltfImporter.read(file));
         Rig definition = matchingRig(character.rig(), registry);
@@ -92,9 +87,26 @@ public final class CharacterFiles {
         if (map == null) {
             return character;
         }
+        return retarget(character, map, registry);
+    }
+
+    /**
+     * Move a character onto a rig map's rig, about the rig's rest skeleton.
+     *
+     * @param character The character, on the map's source bones.
+     * @param map The rig map.
+     * @param registry The loaded definitions.
+     * @return The moved character.
+     * @throws IllegalArgumentException If the map's rig isn't loaded or gives no rest skeleton.
+     */
+    private static ImportedCharacter retarget(
+            ImportedCharacter character, RigMap map, CharacterRegistry registry) {
         Rig target = registry.get(Rig.class, map.rig());
-        ImportedCharacter reference = GltfImporter.read(referenceFile).onRig(target);
-        return Retargeter.retarget(character, map, target, reference.rest());
+        if (target == null || !target.hasRest()) {
+            throw new IllegalArgumentException(
+                    "The rig " + map.rig() + " isn't loaded with a rest skeleton to move onto");
+        }
+        return Retargeter.retarget(character, map, target, target.rest());
     }
 
     /**

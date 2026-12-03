@@ -17,8 +17,12 @@ line.
 MakeHuman's CC0 game bodies, one mesh per body slot, with idle and walk clips,
 and exports them as glTF along with each seam's shared edge loop. Their
 armature comes from the built-in rig definition, so add bones there first. The
-male is the editor's rig reference, and the female's bones point the same ways
-at rest, so clips retargeted onto him fit her too. It needs Blender 5 or later
+male is the rig's reference body: the rig definition's rest skeleton, which parts
+and clips from other rigs are moved onto and socket accessories are placed about,
+is his. After rebuilding him, copy it again with `gradlew
+:Ikala-Characters:writeRigRest -Pbody=<path to male.glb>` (TestCharacterBuilds
+fails until then). The female's bones point the same ways at rest, so clips
+retargeted onto him fit her too. It needs Blender 5 or later
 with the MPFB extension (`blender --online-mode --command extension install -s
 -e mpfb`) and the MakeHuman system asset pack unpacked into MPFB's user data, and
 writes to the asset editor's `test_content` folder, which isn't in git:
@@ -214,7 +218,9 @@ plan's `cape` layer that moves with the cape chain, its collar weighted to the c
 In the editor, with a 3D scene open, `character show <file.glb> [clip]` reads a
 character from glTF and shows it where the camera looks at the ground, playing
 the clip (idle by default). A skeleton with the same bones as a loaded rig, like
-the mannequin's, takes that rig's definition. `character hide` removes it.
+the mannequin's, takes that rig's definition. `character retarget <file.glb>
+[clip]` shows one moved onto a rig through the rig map that covers its bones.
+`character hide` removes it.
 
 ## Character editor
 
@@ -245,6 +251,6 @@ in game follows too, so a design made in the editor is always valid:
 
 It switches between the glTF files listed under `editor.characters` in the config,
 putting each on a loaded rig: straight on if a rig has its bones, else moved
-through a rig map using `editor.reference` as the rig's reference. Until parts
+through a rig map onto the rig's rest skeleton. Until parts
 come from definitions, parts are sorted into slots by name, so a modular kit's
 heads, hair and armor are each one slot.

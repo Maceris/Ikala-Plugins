@@ -15,7 +15,6 @@ import com.ikalagaming.characters.view.HeldItems;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.ui.spec.Observable;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -78,9 +77,6 @@ final class MotionControls {
     /** Whether the Body tab is showing, read each time it is needed. */
     private final BooleanSupplier bodyTab;
 
-    /** The rig reference file, read each time the animation is built. */
-    private final Supplier<Path> reference;
-
     /** The clip's name. */
     private final Observable<String> clipName = Observable.of("");
 
@@ -116,7 +112,6 @@ final class MotionControls {
      * @param post Runs a task on the render thread.
      * @param standsStill Whether the character stands at rest, as on the Body tab.
      * @param bodyTab Whether the Body tab is showing.
-     * @param reference The rig reference file, read while the editor is open.
      */
     MotionControls(
             Supplier<CharacterRegistry> registry,
@@ -126,8 +121,7 @@ final class MotionControls {
             ExecutorService builds,
             Consumer<Runnable> post,
             BooleanSupplier standsStill,
-            BooleanSupplier bodyTab,
-            Supplier<Path> reference) {
+            BooleanSupplier bodyTab) {
         this.registry = registry;
         this.motion = motion;
         this.sync = sync;
@@ -136,7 +130,6 @@ final class MotionControls {
         this.post = post;
         this.standsStill = standsStill;
         this.bodyTab = bodyTab;
-        this.reference = reference;
     }
 
     /**
@@ -252,14 +245,7 @@ final class MotionControls {
         motionStyles = styles(session);
         motion.setStanding(standsStill.getAsBoolean());
         motion.build(
-                registry.get(),
-                session.plan,
-                variant,
-                motionStyles,
-                reference.get(),
-                session.shown,
-                builds,
-                post);
+                registry.get(), session.plan, variant, motionStyles, session.shown, builds, post);
     }
 
     /**

@@ -69,10 +69,7 @@ public final class PlayerCharacters implements AutoCloseable {
         builders = Executors.newFixedThreadPool(THREADS, threads);
         builder =
                 new CharacterLookBuilder(
-                        FactoryClientPlugin.PLUGIN_NAME,
-                        characters::getRegistry,
-                        characters.rigReference(),
-                        builders);
+                        FactoryClientPlugin.PLUGIN_NAME, characters::getRegistry, builders);
         looks = new CharacterLooks(builder);
     }
 

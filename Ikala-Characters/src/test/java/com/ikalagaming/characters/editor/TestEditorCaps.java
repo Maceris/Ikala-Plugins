@@ -38,9 +38,6 @@ class TestEditorCaps {
     private static final Path GEN_CONTENT =
             Path.of("../../Ikala-Asset-Editor/test_content/characters_gen");
 
-    /** The rig's reference body. */
-    private static final Path REFERENCE = TEST_CONTENT.resolve("mannequin/male.glb");
-
     /** A body part whose shoulder seam is open. */
     private static final Id GOLEM_ARM = Id.parse("gen:part/body/golem_arm_l");
 
@@ -51,7 +48,7 @@ class TestEditorCaps {
      * @throws IOException If the built-in definitions can't be read.
      */
     private static CharacterRegistry load() throws IOException {
-        Assumptions.assumeTrue(Files.exists(REFERENCE), "No mannequin");
+        Assumptions.assumeTrue(Files.isDirectory(TEST_CONTENT), "No test art");
         Assumptions.assumeTrue(
                 Files.exists(GEN_CONTENT.resolve("part/golem_arm_l.json")), "No generated parts");
         CharacterLoader.Result result =
@@ -90,7 +87,7 @@ class TestEditorCaps {
         CharacterRegistry registry = load();
         Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         Map<Path, ImportedCharacter> files = new HashMap<>();
-        PreparedDesign built = PreparedDesign.build(design, registry, REFERENCE, files);
+        PreparedDesign built = PreparedDesign.build(design, registry, files);
         CharacterLook look =
                 new CharacterLook(
                         built.slots(),
