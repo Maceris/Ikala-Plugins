@@ -43,6 +43,39 @@ measures how a test shirt carries over:
 blender -b --python tools/blender/body_cages.py -- --out ../../Ikala-Asset-Editor/test_content/characters/mannequin
 ```
 
+## Bare human parts
+
+Bare parts, human body parts with normal skin, are MakeHuman variants of the
+mannequins: `tools/blender/bare_variety.py` builds each variant in
+`tools/blender/bare_variants.json` (macros like age, muscle, weight and ethnic mix,
+and face, hand and foot targets) on the same proxy mesh, and moves each
+mannequin slot mesh by how far the variant's proxy is from the mannequin's. The
+move fades out toward the slot's seam rings, so every piece's rings are the
+mannequin's and any mix of variants welds; the weights stay the mannequin's, so
+the sliders work on all of them. Each piece's standoff and form are measured as
+for generated body parts. It needs the mannequins built (it reads their `.blend`
+and `_seams.json` files) and writes `<folder>/male.glb`, `female.glb` (with the
+mannequins' clips) and `part/<folder>.json` into a content folder; bake them
+afterwards:
+
+```
+blender -b --python tools/blender/bare_variety.py -- --mannequins ../../Ikala-Asset-Editor/test_content/characters/mannequin --plan src/main/resources/characters/ikala/bodyPlan/biped.json --out ../../Lotomation/plugins/Lotomation/data/characters
+```
+
+The pieces are textured from MakeHuman's CC0 skins (the Asian ones, which have the
+least hair painted on the scalp; the old skin for variants of age 0.7 and up),
+made neutral: each pixel is divided by the skin's typical color, so the design's
+skin color tints it to any tone and only the detail (lips, creases, stubble,
+lighter palms) is left. A textured part is only tinted through a mask, so each
+skin gets a mask that is red all over, and the eyes one whose red channel is the
+iris, for the eye color; the masks go in `<folder>/male_masks` and `female_masks`.
+Since the typical skin lands at 0.8 in linear light, a design's skin color is a
+little lighter than the skin it shows.
+
+A build that differs much from the mannequin's, like `heavy`, narrows back to the
+mannequin's rings near each seam, so its largest changes are best kept between
+seams, and girth is left to the sliders.
+
 ## Test clips from Blender
 
 The test animations are the modular RPG kit's clips (System G6, credit optional),

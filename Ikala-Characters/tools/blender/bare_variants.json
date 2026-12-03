@@ -1,0 +1,16 @@
+{
+  "note": "Bare human parts made by bare_variety.py: each variant is a MakeHuman body on the reference body's proxy mesh, its macros and targets on top of mannequin.py's MACRO, for the slots listed (all body slots if left out). Targets starting lr- are set on both sides (l- and r-). Eye position and size targets are left out: the eyes move only as a whole, and their bones stay the reference's.",
+  "variants": [
+    {"name": "average", "macro": {}, "targets": {}},
+    {"name": "slim", "macro": {"weight": 0.3, "muscle": 0.45}, "targets": {}},
+    {"name": "muscular", "macro": {"muscle": 0.85, "weight": 0.55}, "targets": {}},
+    {"name": "heavy", "macro": {"weight": 0.85, "muscle": 0.45}, "targets": {}},
+    {"name": "older", "macro": {"age": 0.8}, "targets": {}},
+    {"name": "face_a", "slots": ["head"], "macro": {"race": {"african": 0.95, "asian": 0.025, "caucasian": 0.025}}, "targets": {"nose-flaring-incr": 0.9, "nose-scale-horiz-incr": 0.5, "mouth-lowerlip-volume-incr": 0.7, "mouth-upperlip-volume-incr": 0.5, "head-oval": 0.6}},
+    {"name": "face_b", "slots": ["head"], "macro": {"race": {"african": 0.025, "asian": 0.95, "caucasian": 0.025}}, "targets": {"chin-width-decr": 0.6, "head-round": 0.8, "lr-cheek-bones-incr": 0.6, "nose-scale-vert-decr": 0.4, "nose-base-up": 0.3}},
+    {"name": "face_c", "slots": ["head"], "macro": {"race": {"african": 0.025, "asian": 0.025, "caucasian": 0.95}}, "targets": {"nose-hump-incr": 1.0, "nose-scale-vert-incr": 0.6, "chin-prominent-incr": 0.8, "head-rectangular": 0.8, "chin-height-incr": 0.4}},
+    {"name": "face_d", "slots": ["head"], "macro": {"age": 0.38}, "targets": {"head-oval": 0.8, "nose-scale-horiz-decr": 0.6, "mouth-scale-horiz-decr": 0.4, "chin-width-decr": 0.4, "nose-point-up": 0.4}},
+    {"name": "face_e", "slots": ["head"], "macro": {"race": {"african": 0.4, "asian": 0.3, "caucasian": 0.3}}, "targets": {"head-square": 1.0, "chin-width-incr": 0.9, "eyebrows-trans-down": 0.6, "forehead-nubian-incr": 0.6, "nose-volume-incr": 0.6, "lr-ear-scale-incr": 0.5}},
+    {"name": "face_f", "slots": ["head"], "macro": {"race": {"african": 0.5, "asian": 0.0, "caucasian": 0.5}}, "targets": {"head-triangular": 0.8, "lr-cheek-bones-incr": 0.9, "nose-point-up": 0.6, "chin-triangle": 0.6, "mouth-angles-up": 0.4}}
+  ]
+}
