@@ -61,12 +61,12 @@ FORM_SHARE = 0.98
 # How far past a form's shell that share may stand and still count as in it, as a share of
 # the slot's radius
 FORM_TOLERANCE = 0.01
-# Past the thickest form over a clothed slot: rein the part in (or reject it if that is too much),
-# let it be as it is because it is worn bare, or reject it
-BEYOND = ("clamp", "bare", "reject")
-# Reining in a part that stands out past the thickest form over a clothed slot scales how far it
+# Past its size's form over a clothed slot: rein the part in (or reject it if that is too much), or
+# reject it
+BEYOND = ("clamp", "reject")
+# Reining in a part that stands out past its size's form over a clothed slot scales how far it
 # stands out down, as far as this share of it unless --rein-least says otherwise; one needing
-# more is rejected unless it is worn bare
+# more is rejected
 REIN_LEAST = 0.5
 # Reining in scales so this share of each clothed slot's points fits, and what is left past the
 # limit, lumps and spikes, is clamped
@@ -546,9 +546,13 @@ def main():
     parser.add_argument("--voxel", type=float, default=VOXEL,
                         help="The voxel size the part is rebuilt at, in meters.")
     parser.add_argument("--beyond", default="clamp", choices=BEYOND,
-                        help="What to do with a part standing out past the thickest clothing"
+                        help="What to do with a part standing out past its size's clothing"
                              " form over a clothed slot: rein it in (rejecting it if that is too"
-                             " much), leave it as it is because it is worn bare, or reject it.")
+                             " much), or reject it.")
+    parser.add_argument("--size", default=None,
+                        help="The clothing form the part is made to fit in, which it is given as"
+                             " its size; the thickest by default, and then its size is the"
+                             " thinnest form it fits in.")
     parser.add_argument("--rein-least", type=float, default=REIN_LEAST,
                         help="The least share of how far it stands out that reining it in may"
                              " scale it to before it is rejected.")
@@ -608,8 +612,8 @@ def main():
         polygon.use_smooth = True
     mark_rings(part, welded.values())
 
-    # Extents: legs reach the floor, hands stay hand-sized, and the surface fits in the thickest
-    # clothing form, or is clamped into it, or left bare, or rejected
+    # Extents: legs reach the floor, hands stay hand-sized, and the surface fits in its size's
+    # clothing form, or is clamped into it, or rejected
     extents = {"floor_scale": reach_floor(part, names, rings, inside, float(body[:, 2].min()))}
     hand_parts = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(
         "mannequin_hand")]
@@ -620,30 +624,32 @@ def main():
     if extents["floor_scale"] and not low <= extents["floor_scale"] <= high:
         extents["rejected"] = ("needs stretching x%s to meet the floor, more than %s-%s; the fit"
                                " is likely wrong" % (extents["floor_scale"], low, high))
-    # Over clothed slots a part must fit in the thickest form, a share of each slot's radius,
-    # unless it is worn bare; it is reined in toward the body if it stands out too far, and
-    # rejected if that would take more than halving how far it stands out
+    # Over clothed slots a part must fit in its size's form (the thickest by default), a share of
+    # each slot's radius; it is reined in toward the body if it stands out too far, and rejected if
+    # that would take more than halving how far it stands out
     forms = plan_forms()
     radii = slot_radii("male")
     owner = slot_owners(points_of(part), segments, names, slots)
     _, signed = nearest(points_of(part), surface)
-    limit = forms[-1][1] if forms else None
+    sized = [f for f in forms if f[0] == args.size] if args.size else forms[-1:]
+    if args.size and not sized:
+        raise SystemExit("The plan has no clothing form '%s'" % args.size)
+    limit = sized[0][1] if sized else None
     standing = slot_standing(signed, owner, names, radii, REIN_SHARE)
     extents["standing"] = {s: round(v, 3) for s, v in standing.items()}
     clothed = {s: v for s, v in standing.items() if s in clothed_slots()}
     over = {s: v for s, v in clothed.items() if limit is not None and v > limit}
-    if extents.get("rejected") or args.beyond == "bare":
+    if extents.get("rejected"):
         pass
     elif over and args.beyond == "reject":
         extents["rejected"] = "stands out past the %s form over %s" % (
-            forms[-1][0], ", ".join("%s (%.2f of its radius)" % i for i in over.items()))
+            sized[0][0], ", ".join("%s (%.2f of its radius)" % i for i in over.items()))
     elif over:
         needed = {s: limit / v for s, v in over.items()}
         if min(needed.values()) < args.rein_least:
             extents["rejected"] = (
                 "stands out too far for clothing over %s; reining it in would take scaling it"
-                " to %s, past x%s. Regenerate it slimmer, or brief it \"bare\" if it is meant"
-                " to be worn without clothing"
+                " to %s, past x%s. Regenerate it slimmer, or brief it a bigger \"size\""
                 % (", ".join(over), ", ".join("x%.2f" % k for k in needed.values()),
                    args.rein_least))
         else:
@@ -655,9 +661,7 @@ def main():
                                     else np.inf for i in owner])
             extents["clamped"] = clamp_to(part, surface, point_limit)
             _, signed = nearest(points_of(part), surface)
-    extents["form"] = (None if args.beyond == "bare"
-                       else form_of(signed, forms, owner, names, radii))
-    extents["bare"] = args.beyond == "bare"
+    extents["form"] = args.size or form_of(signed, forms, owner, names, radii)
 
     caps = []
     for seam, (indices, _) in welded.items():

@@ -15,10 +15,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * How far accessories move out from where they were fitted on the bare body, so they rest on what
- * is worn under them: along their socket's resting direction (see {@link BodyPlan.Rest}), by how
- * far the body part in the slot they rest on stands out, plus how far the clothing over it stands
- * out from it.
+ * How far accessories move out from where they were fitted on the reference body, so they rest on
+ * what is worn under them: along their socket's resting direction (see {@link BodyPlan.Rest}), by
+ * how far the body part in the slot they rest on stands out, plus how far the clothing over it
+ * stands out from it.
  *
  * @author Ches Burks
  */
@@ -27,7 +27,7 @@ public final class AccessoryRests {
     private static final int STRIDE = 14;
 
     /**
-     * How far worn parts stand out from the bare body over a slot.
+     * How far worn parts stand out from the reference body over a slot.
      *
      * @param plan The body plan.
      * @param slot The body slot.

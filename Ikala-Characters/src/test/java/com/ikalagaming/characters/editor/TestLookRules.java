@@ -5,6 +5,7 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
+import com.ikalagaming.characters.design.WearRules;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
@@ -24,7 +25,7 @@ import java.util.Set;
 
 /**
  * Tests for the wear rules in {@link CharacterLook}, on the test content's rule parts: clashes,
- * requirements, pairs, memory of what was taken off, availability and what worn parts hide.
+ * locks, requirements, pairs, memory of what was taken off, availability and what worn parts hide.
  *
  * @author Ches Burks
  */
@@ -32,7 +33,7 @@ class TestLookRules {
     /** The slots, each with its parts, one mesh per part. */
     private static final List<Map.Entry<String, List<String>>> LAYOUT =
             List.of(
-                    Map.entry("lowerArm.R", List.of("forearm_stump")),
+                    Map.entry("lowerArm.R", List.of("forearm_stump", "forearm_end")),
                     Map.entry("hand.L", List.of("claw_l")),
                     Map.entry("hand.R", List.of("claw_r")),
                     Map.entry("jacket", List.of("coat_long")),
@@ -41,7 +42,8 @@ class TestLookRules {
                     Map.entry("face", List.of("visor")),
                     Map.entry("hair", List.of("hair_short")),
                     Map.entry("back", List.of("jetpack")),
-                    Map.entry("back2", List.of("wings")));
+                    Map.entry("back2", List.of("wings")),
+                    Map.entry("wraps", List.of("hand_tape")));
 
     /** Slot positions in {@link #LAYOUT}. */
     private static final int STUMP = 0;
@@ -63,6 +65,11 @@ class TestLookRules {
     private static final int BACK = 8;
 
     private static final int BACK_2 = 9;
+
+    private static final int WRAPS = 10;
+
+    /** The forearm ending at the wrist, in the stump's slot. */
+    private static final int FOREARM_END = 1;
 
     /** The test content's definitions. */
     private static CharacterRegistry registry;
@@ -160,6 +167,53 @@ class TestLookRules {
         Assertions.assertEquals(CharacterLook.EMPTY, look.choice(HAND_R));
         look.choose(STUMP, CharacterLook.EMPTY);
         Assertions.assertEquals(0, look.choice(HAND_R));
+    }
+
+    /**
+     * A bulky body part locks out a layer too thin to go over it, like a clash: putting either on
+     * takes the other off, and it comes back when the other goes.
+     */
+    @Test
+    void sizeLocks() {
+        CharacterLook look = look();
+        look.choose(WRAPS, 0);
+        look.choose(HAND_L, 0);
+        Assertions.assertEquals(0, look.choice(HAND_R), "Both claws go on");
+        Assertions.assertEquals(CharacterLook.EMPTY, look.choice(WRAPS), "The tape is too thin");
+        look.choose(HAND_L, CharacterLook.EMPTY);
+        Assertions.assertEquals(0, look.choice(WRAPS), "The tape comes back");
+        look.choose(HAND_L, 0);
+        look.choose(WRAPS, 0);
+        Assertions.assertEquals(CharacterLook.EMPTY, look.choice(HAND_L));
+        Assertions.assertEquals(CharacterLook.EMPTY, look.choice(HAND_R));
+    }
+
+    /**
+     * A forearm ending at the wrist locks out the hand that would hang from it, and a layer on only
+     * that hand, but not one also on the other hand; the hand comes back when it goes.
+     */
+    @Test
+    void stumpLocks() {
+        CharacterLook look = look();
+        look.setBothSides(false);
+        look.choose(HAND_R, 0);
+        look.choose(STUMP, FOREARM_END);
+        Assertions.assertEquals(CharacterLook.EMPTY, look.choice(HAND_R));
+        Part end = look.part(STUMP, FOREARM_END);
+        Assertions.assertEquals(Set.of("hand.R"), end.slotsCutOff(plan));
+        Assertions.assertTrue(
+                WearRules.lockedOut(plan, end, look.part(HAND_R, 0)),
+                "The right claw hangs off it");
+        Assertions.assertFalse(
+                WearRules.lockedOut(plan, end, look.part(HAND_L, 0)), "The left one doesn't");
+        Assertions.assertFalse(
+                WearRules.lockedOut(plan, end, look.part(WRAPS, 0)), "Tape covers both hands");
+        look.choose(STUMP, CharacterLook.EMPTY);
+        Assertions.assertEquals(0, look.choice(HAND_R));
+        // Choosing the hand takes the forearm off instead
+        look.choose(STUMP, FOREARM_END);
+        look.choose(HAND_R, 0);
+        Assertions.assertEquals(CharacterLook.EMPTY, look.choice(STUMP));
     }
 
     /** A slot the user chose isn't overwritten by memory. */

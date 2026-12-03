@@ -45,7 +45,7 @@ An outfit that fills several layers at once, like a bodysuit, lists them as "lay
 such as ["shirt", "pants", "gloves"]; the character editor takes off whatever it overlaps.
 
 Its images are painted over a render of the male mannequin, only where the layer covers the
-body (grown a little for looser clothing), steered by the render's depth, so the bare body and
+body (grown a little for looser clothing), steered by the render's depth, so the mannequin's skin and
 the pose stay as they are; see blender/render_guides.py and the layer's rule in layers.json.
 
 "fit" is optional: values that replace the socket type's rule from sockets.json for this brief,
@@ -69,10 +69,13 @@ are painted only over its slots, grown by the rule in bodyparts.json for its gro
 never past an outer seam's line, so the neighboring body stays the mannequin's.
 
 Over the body plan's clothed slots (torso, pelvis, arms and legs, not hands, feet or the head), a
-body part must fit under clothing: within the bulkiest form, a share of each slot's radius. One
-standing out further is reined in toward the body, and rejected if that would take too much. A
-part meant to be worn bare, like an arm covered in spikes, says "bare": true; it is left as it
-is, and clothing covering its slots can't be worn with it.
+body part must fit under clothing: within its size, one of the plan's clothing forms, a share of
+each slot's radius out. A brief's "size" sets it, like "padded" for a lean robot arm; left out,
+it is the bulkiest form, and the part's size is the thinnest form it turns out to fit in. One
+standing out further is reined in toward the body, and rejected if that would take too much. In
+the character editor a part's size locks out clothing that only fits over thinner forms; a
+clothing brief says how thick a body it fits over with "fitsOver", like "tight" for tights, and
+fits over any size if it leaves that out. Games wear clothing over any size anyway.
 
 A part on one of the body plan's extension chains, like a tail or a wing, names its chain (the
 left one for wings; the right is mirrored from it) and how long it is, in meters along its chain,
@@ -1226,9 +1229,9 @@ def painted_holes(painted):
 def painted_area(config, brief, out):
     """Where the brief's picked image was painted, as a mask the guide's size: the pixels that
     differ from the mannequin's render, inside the layer's mask, with gaps closed, holes filled
-    (a garment shaded like the bare body leaves some) and crumbs dropped. A rule or brief fit
+    (a garment shaded like the mannequin's skin leaves some) and crumbs dropped. A rule or brief fit
     with "wholeMask" takes the layer's whole mask instead, for skin-tight garments shaded like
-    the bare body, like gray chainmail. Gives its path, or None for clothing whose painted area
+    the mannequin's skin, like gray chainmail. Gives its path, or None for clothing whose painted area
     is more than PAINT_HOLES_MOST holes, which can't be built from it."""
     from PIL import Image, ImageDraw, ImageFilter
     import numpy as np
@@ -1250,7 +1253,7 @@ def painted_area(config, brief, out):
                        .convert("RGB"), dtype=float)
     distance = np.sqrt(((image - gray) ** 2).sum(-1))
     differs = distance > PAINTED
-    # Bare body the image repainted stays the mannequin's gray, if shaded differently. A
+    # Mannequin skin the image repainted stays the mannequin's gray, if shaded differently. A
     # colored garment leaves out everything nearly gray; a gray, white or black one only what is
     # also about as light as the render, since its own color is nearly gray too
     chroma = image.max(-1) - image.min(-1)
@@ -1293,7 +1296,7 @@ def painted_area(config, brief, out):
     biggest = max(sizes.values(), default=0)
     keep = [k for k, size in sizes.items() if size >= biggest * PAINT_CRUMB]
     painted = np.isin(np.asarray(pieces), keep)
-    # Closing gaps and filling holes fills in bare body a garment frames, like the neck in a
+    # Closing gaps and filling holes fills in mannequin skin a garment frames, like the neck in a
     # shirt's open collar, which a garment built from the skin then kept, ragged. The mannequin
     # is neutral gray, and even an off-white garment has some color, so neutral regions wider
     # than BARE_OPEN pixels come out again
@@ -1606,6 +1609,9 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
         "materialSlots": [layer_slot(name, layers, defaults)],
         "tags": brief.get("tags", []),
     }
+    if brief.get("fitsOver"):
+        # The thickest body part it goes over in the editor
+        part["fitsOver"] = brief["fitsOver"]
     # What the guide's mesh really covers and how far it stands out, from its form targets' report
     formed = out / "form" / "form.json"
     if formed.exists():
@@ -1708,14 +1714,10 @@ def write_body_part(config, batch, brief, part, rule):
             definition["seams"] = {s: mode for s, mode in seams.items() if mode != "weld"}
         definitions.append((side, name, definition))
         ids.append(part_id)
-    # One form for both sides and bodies, the thickest any of them needs; a part too bulky for
-    # clothing that is left bare hides the layers over it instead
-    form = None if shaped.get("bare") else thickest_form(f for f in forms if f)
+    # One size for both sides and bodies: the brief's, else the thickest any of them needs
+    form = brief.get("size") or thickest_form(f for f in forms if f)
     for side, name, definition in definitions:
-        if shaped.get("bare"):
-            # Clothing covering its slots can't be worn with it
-            definition["bare"] = True
-        elif form is not None:
+        if form is not None:
             definition["form"] = form
         path = content / "part" / ("%s.json" % name)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1788,6 +1790,7 @@ def fit_body_part(config, batch, brief):
         ("shape_body.py", "shape.json",
          ["--part", out / "part.glb", "--body", body, "--out", out, "--slots", slots,
           "--triangles", rule["triangles"], "--beyond", beyond_of(brief, rule)]
+         + (["--size", brief["size"]] if "size" in brief else [])
          # A brief may let a part be reined in further, like a bulky robot leg made to fit pants
          + (["--rein-least", fit["reinLeast"]] if "reinLeast" in fit else [])
          + (["--open", left_open] if left_open else [])
@@ -1827,7 +1830,7 @@ def fit_body_part(config, batch, brief):
           " form %s%s%s%s" % (brief["id"], reports["shape"]["triangles"],
                               reports["shape"]["welded"] or "none",
                               reports["shape"]["open"] or "none", max(gaps, default=0),
-                              "bare" if extents.get("bare") else extents.get("form"),
+                              extents.get("form"),
                               ", %s vertices clamped" % extents["clamped"]
                               if extents.get("clamped") else "",
                               ", floor x%s" % extents["floor_scale"]
@@ -1838,11 +1841,8 @@ def fit_body_part(config, batch, brief):
 
 
 def beyond_of(brief, rule):
-    """What to do with a body part standing out past the thickest clothing form over a clothed
-    slot: nothing for a brief whose part is worn bare ("bare": true, like spiked arms), else
-    what its "fit" or rule says, else rein it in, or reject it if that is too much."""
-    if brief.get("bare", False):
-        return "bare"
+    """What to do with a body part standing out past its size's clothing form over a clothed
+    slot: what its "fit" or rule says, else rein it in, or reject it if that is too much."""
     return brief.get("fit", {}).get("beyond", rule.get("beyond", "clamp"))
 
 
@@ -2253,6 +2253,9 @@ def fit_armor(config, batch, brief):
             "materialSlots": [slot],
             "tags": brief.get("tags", []),
         }
+        if brief.get("fitsOver"):
+            # The thickest body part it goes over in the editor
+            definition["fitsOver"] = brief["fitsOver"]
         body = part.get("body")
         if body:
             # It replaces the body part in the slots it fills, and is clothing over those it
@@ -2265,6 +2268,9 @@ def fit_armor(config, batch, brief):
                 definition["order"] = part["layer"]["order"]
             if body["open"]:
                 definition["seams"] = {side_of(s, side): "open" for s in body["open"]}
+            if not body["covers"]:
+                # Filling its slots only, nothing goes under it to fit over
+                definition.pop("fitsOver", None)
         hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
         if hides.get("layers"):
             definition["hidesLayers"] = hides["layers"]

@@ -272,14 +272,14 @@
         },
         "form": {
           "type": "string",
-          "description": "For body parts: the plan's thinnest clothing form its surface fits in, like \"bulky\" for a robot leg, so layers over it show their mesh for that form. Left out, it is the plan's first, the bare body's."
+          "description": "For body parts: its size, the plan's clothing form its surface fits in, like \"bulky\" for a robot leg, so layers over it show their mesh for that form, and in the editor layers fitting over only thinner forms are locked out. Left out, it is the plan's first, the reference body's."
         },
         "standoff": {
           "type": "object",
           "additionalProperties": {
             "type": "number"
           },
-          "description": "How far it stands out over each body slot, as a share of the slot's radius, with \"*\" for any other slot: a body part from the bare body, which clothing over it is pushed out by, a layer from the body part under it. Accessories resting on the slot sit on both. Slots left out take a body part's form's share or a layer's layer's standoff."
+          "description": "How far it stands out over each body slot, as a share of the slot's radius, with \"*\" for any other slot: a body part from the reference body, which clothing over it is pushed out by, a layer from the body part under it. Accessories resting on the slot sit on both. Slots left out take a body part's form's share or a layer's layer's standoff."
         },
         "standoffSides": {
           "type": "object",
@@ -298,10 +298,16 @@
           },
           "description": "For layers: the body slots it really covers, like a t-shirt leaving the arms bare; left out, all its layers cover. For body parts: slots it covers beyond those it fills, like a knee boot filling the foot and covering the lower leg."
         },
-        "bare": {
-          "type": "boolean",
-          "description": "For body parts: whether it is worn bare, like an arm covered in spikes: it can't be worn with layers covering its slots.",
-          "default": false
+        "fitsOver": {
+          "type": "string",
+          "description": "For parts that cover slots: the thickest clothing form a body part under it may have, like \"tight\" for tights. In the editor, a body part of a thicker form locks it out; in a game it is worn anyway. Left out, it fits over any."
+        },
+        "ends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For body parts: outer seams where it ends, like \"elbow.R\" for an upper arm stump. The slots beyond them are left empty: in the editor it locks out what would fill them, and its mesh closes the seam itself."
         },
         "chainLength": {
           "type": "array",

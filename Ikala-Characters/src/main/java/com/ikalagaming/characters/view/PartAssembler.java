@@ -157,7 +157,7 @@ public final class PartAssembler {
      *
      * @param part The part.
      * @param variant The variant.
-     * @param form The form it is worn in, or null for the bare body's.
+     * @param form The form it is worn in, or null for the reference body's.
      * @param plan The plan, whose forms go thinnest first.
      * @return The form of the mesh shown, or null for the plain mesh.
      */

@@ -70,11 +70,11 @@ that folded over each other and into the body. So:
   as the render, for a garment that isn't colored; opening every neutral region cut a gray garment full of holes.
 - A painted area more than a quarter holes, once closed over its gaps, stops the fit with a message, rather than build
   a garment from it. Garments that came out whole leave 5-11%.
-- A skin-tight garment shaded like the bare body can take its layer's whole mask instead (`"fit": {"wholeMask":
+- A skin-tight garment shaded like the mannequin's skin can take its layer's whole mask instead (`"fit": {"wholeMask":
   true}` on its brief).
 
 Painting over a mannequin of a loud color, like magenta, would make the painted area easy to find, but the picture is
-inpainted over that render: the bare body left inside the mask, and the reflections on metal and satin, would take
+inpainted over that render: the mannequin's skin left inside the mask, and the reflections on metal and satin, would take
 the color into the garment's texture. It needs a test batch before it replaces the gray.
 
 ## Unreached garment texels take their neighbors' colors

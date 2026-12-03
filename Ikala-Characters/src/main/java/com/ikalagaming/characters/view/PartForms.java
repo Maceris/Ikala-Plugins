@@ -42,7 +42,8 @@ public final class PartForms {
      * How far over each slot clothing is pushed out, as shares of the bulkiest form's offset.
      *
      * @param plan The body plan, with its forms.
-     * @param slotForms The form of the body part worn in each slot; slots left out are bare.
+     * @param slotForms The form of the body part worn in each slot; slots left out are on the
+     *     reference body's form.
      * @return The share for each slot with a form thicker than the first.
      */
     public static Map<String, Float> amounts(
@@ -57,8 +58,8 @@ public final class PartForms {
      * parts standing out by some distance.
      *
      * @param plan The body plan, with its forms.
-     * @param standoffs How far the body part in each slot stands out from the bare body, as a share
-     *     of the slot's radius (see {@link
+     * @param standoffs How far the body part in each slot stands out from the reference body, as a
+     *     share of the slot's radius (see {@link
      *     com.ikalagaming.characters.design.WearRules#slotStandoffs}).
      * @return The share for each slot that stands out, at most 1, and for each side given (see
      *     {@link Part#sideKey}), even 0.

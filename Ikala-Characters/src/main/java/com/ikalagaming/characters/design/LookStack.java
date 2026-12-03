@@ -70,9 +70,9 @@ public final class LookStack {
      * @param fx The effects the items carry, after the design's own.
      * @param dyes Dye colors for worn items' parts, by part.
      * @param forms The clothing form each worn layer is shown in, by the place it is listed under;
-     *     layers shown on the bare body's form are left out.
+     *     layers shown on the reference body's form are left out.
      * @param slotForms The clothing form of the body part in each body slot, for layers whose
-     *     meshes push out slot by slot; slots on the bare body's form are left out.
+     *     meshes push out slot by slot; slots on the reference body's form are left out.
      * @param decal The design's decal, or null for none.
      */
     public record Shown(

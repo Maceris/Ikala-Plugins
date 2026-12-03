@@ -1,4 +1,5 @@
-// Parts for the wear rules: exclusive tags, requirements, pairs, and what a full helm and a hat cover
+// Parts for the wear rules: exclusive tags, requirements, pairs, what a full helm and a hat cover,
+// and editor locks: tape too thin for claws, and a forearm ending at the wrist
 [
   {
     "id": "ikala:part/biped/coat_long",
@@ -69,6 +70,20 @@
     "kind": "layer",
     "fills": ["wraps"],
     "meshes": { "*": "wraps.glb#plain", "*@padded": "wraps.glb#padded" }
+  },
+  {
+    "id": "ikala:part/biped/hand_tape",
+    "plan": "ikala:biped",
+    "kind": "layer",
+    "fills": ["wraps"],
+    "fitsOver": "padded"
+  },
+  {
+    "id": "ikala:part/biped/forearm_end",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["lowerArm.R"],
+    "ends": ["wrist.R"]
   },
   {
     "id": "ikala:part/biped/claw_l",

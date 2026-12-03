@@ -1,7 +1,9 @@
 package com.ikalagaming.characters.design;
 
 import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
+import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
@@ -166,6 +168,28 @@ class TestLookStack {
         Assertions.assertFalse(knightGloved.worn().containsValue(GLOVE_R));
         Assertions.assertEquals(
                 Id.parse("ikala:part/biped/forearm_stump"), knightGloved.worn().get("lowerArm.R"));
+    }
+
+    /**
+     * Locks are the editor's only: hand tape made for padded hands at most, which the editor locks
+     * out over bulky claws, still goes on over them in a game build, in the claws' form.
+     */
+    @Test
+    void testLockedLayerWornInGame() {
+        Id clawL = Id.parse("ikala:part/biped/claw_l");
+        Id clawR = Id.parse("ikala:part/biped/claw_r");
+        Id wraps = Id.parse("ikala:part/biped/hand_tape");
+        BodyPlan plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
+        Assertions.assertTrue(
+                WearRules.lockedOut(
+                        plan, registry.get(Part.class, clawL), registry.get(Part.class, wraps)));
+        LookStack.Shown shown =
+                LookStack.resolve(
+                        bodyDesign(Map.of("hand.L", clawL, "hand.R", clawR, "wraps", wraps)),
+                        new Equipment(Map.of()),
+                        registry);
+        Assertions.assertEquals(wraps, shown.worn().get("wraps"), shown.worn().toString());
+        Assertions.assertEquals("bulky", shown.forms().get("wraps"));
     }
 
     /** Worn items replace the design's layer, and hidden ones show what is under them. */

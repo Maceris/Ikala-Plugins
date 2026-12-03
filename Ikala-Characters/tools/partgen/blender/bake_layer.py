@@ -12,7 +12,7 @@ painted the bare mannequin's gray, and it makes up its own colors for the back (
 came out tan behind). So the picked image colors the whole garment: what the front camera saw
 exactly as it was generated, and the sides and back with the image's color at the same place,
 blurred over the garment alone so buttons and pockets don't print through to the back and the
-background and bare body don't bleed in. Wrinkles still come from the baked normals. Texels the
+background and the mannequin's skin don't bleed in. Wrinkles still come from the baked normals. Texels the
 image doesn't reach take the colors of the nearest texels it does, on the garment, as TRELLIS's
 are often dark there. The base color is then split into tint groups.
 

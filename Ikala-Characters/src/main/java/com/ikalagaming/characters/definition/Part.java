@@ -14,6 +14,9 @@ import lombok.NonNull;
 import org.joml.Matrix4f;
 import org.joml.Vector3fc;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,17 +49,19 @@ import java.util.Set;
  * @param pair The part for the other side, put on with this one.
  * @param locksSliders Sliders it locks while worn, by ID or editor group.
  * @param hidesSockets Sockets it covers, by name or type.
- * @param form For body parts, the plan's thinnest clothing form its surface fits in.
+ * @param form For body parts, its size: the plan's clothing form its surface fits in.
  * @param standoff How far it stands out over each body slot, as a share of the slot's radius, with
- *     "*" for any other slot: a body part from the bare body, a layer from the body part under it.
- *     Slots left out take a body part's form's share or a layer's layer's standoff.
+ *     "*" for any other slot: a body part from the reference body, a layer from the body part under
+ *     it. Slots left out take a body part's form's share or a layer's layer's standoff.
  * @param standoffSides For body parts, how far it stands out on each side round a body slot (see
  *     {@link BodyPlan.Slot#sides()}), as a share of the slot's radius. Sides and slots left out
  *     take its standoff over the slot.
  * @param covers For layers, the body slots it really covers, or empty for all its layers cover; for
  *     body parts, slots it covers beyond those it fills, like a knee boot over the lower leg.
- * @param bare For body parts, whether it is worn bare: clothing covering its slots can't go over
- *     it.
+ * @param fitsOver For parts that cover slots, the thickest clothing form a body part under it may
+ *     have, or null for any: in the editor, a body part of a thicker form locks it out.
+ * @param ends For body parts, outer seams where it ends, like a stump's: the slots beyond them are
+ *     left empty, and in the editor it locks out what would fill them.
  * @param chainLength For parts on an extension chain, how much longer its bones are than the rig's:
  *     one scale for every bone, or one per bone from the root out; empty for the rig's lengths.
  * @param wing For a wing, its own poses in place of the plan's for its chain, or null.
@@ -139,15 +144,17 @@ public record Part(
                 @Optional
                 List<String> hidesSockets,
         @Doc(
-                        "For body parts: the plan's thinnest clothing form its surface fits in, like"
-                                + " \"bulky\" for a robot leg, so layers over it show their mesh for"
-                                + " that form. Left out, it is the plan's first, the bare body's.")
+                        "For body parts: its size, the plan's clothing form its surface fits in,"
+                                + " like \"bulky\" for a robot leg, so layers over it show their"
+                                + " mesh for that form, and in the editor layers fitting over only"
+                                + " thinner forms are locked out. Left out, it is the plan's first,"
+                                + " the reference body's.")
                 @Optional
                 String form,
         @Doc(
                         "How far it stands out over each body slot, as a share of the slot's"
                                 + " radius, with \"*\" for any other slot: a body part from the"
-                                + " bare body, which clothing over it is pushed out by, a layer"
+                                + " reference body, which clothing over it is pushed out by, a layer"
                                 + " from the body part under it. Accessories resting on the slot"
                                 + " sit on both. Slots left out take a body part's form's share or"
                                 + " a layer's layer's standoff.")
@@ -175,10 +182,19 @@ public record Part(
                 @Optional
                 List<String> covers,
         @Doc(
-                        "For body parts: whether it is worn bare, like an arm covered in spikes:"
-                                + " it can't be worn with layers covering its slots.")
-                @Default("false")
-                boolean bare,
+                        "For parts that cover slots: the thickest clothing form a body part under"
+                                + " it may have, like \"tight\" for tights. In the editor, a body"
+                                + " part of a thicker form locks it out; in a game it is worn"
+                                + " anyway. Left out, it fits over any.")
+                @Optional
+                String fitsOver,
+        @Doc(
+                        "For body parts: outer seams where it ends, like \"elbow.R\" for an upper"
+                                + " arm stump. The slots beyond them are left empty: in the editor"
+                                + " it locks out what would fill them, and its mesh closes the"
+                                + " seam itself.")
+                @Optional
+                List<String> ends,
         @Doc(
                         "For parts on an extension chain: how much longer its bones are than the"
                                 + " rig's, one number for every bone or one per bone from the root"
@@ -279,8 +295,11 @@ public record Part(
     /** The field for the covered slots. */
     public static final String FIELD_COVERS = "covers";
 
-    /** The field for being worn bare. */
-    public static final String FIELD_BARE = "bare";
+    /** The field for the thickest form a covering part fits over. */
+    public static final String FIELD_FITS_OVER = "fitsOver";
+
+    /** The field for the seams a body part ends at. */
+    public static final String FIELD_ENDS = "ends";
 
     /** The field for the stacking order of a body part that covers slots. */
     public static final String FIELD_ORDER = "order";
@@ -368,9 +387,12 @@ public record Part(
      * How this part meets its neighbor at a seam.
      *
      * @param seam The seam.
-     * @return Its mode there, welding if it names none.
+     * @return Its mode there: open where it ends, else welding if it names none.
      */
     public SeamMode seamMode(@NonNull String seam) {
+        if (ends.contains(seam)) {
+            return SeamMode.OPEN;
+        }
         return seams.getOrDefault(seam, SeamMode.WELD);
     }
 
@@ -639,6 +661,38 @@ public record Part(
     }
 
     /**
+     * The body slots beyond the seams a body part ends at, like the hand past a forearm stump's
+     * wrist: what hangs from it, which the editor leaves empty.
+     *
+     * @param plan The plan, whose slots meet at seams.
+     * @return The slots; empty if it ends at no seam.
+     */
+    public Set<String> slotsCutOff(@NonNull BodyPlan plan) {
+        Set<String> cut = new LinkedHashSet<>();
+        if (kind != PartKind.BODY || ends.isEmpty()) {
+            return cut;
+        }
+        // Out from each seam it ends at, slot by slot through their seams, never back into its own
+        Deque<String> seamsLeft = new ArrayDeque<>(ends);
+        Set<String> crossed = new HashSet<>(ends);
+        while (!seamsLeft.isEmpty()) {
+            String seam = seamsLeft.poll();
+            for (BodyPlan.Slot slot : plan.slots()) {
+                if (slot.seams().contains(seam)
+                        && !fills.contains(slot.id())
+                        && cut.add(slot.id())) {
+                    for (String next : slot.seams()) {
+                        if (crossed.add(next)) {
+                            seamsLeft.add(next);
+                        }
+                    }
+                }
+            }
+        }
+        return cut;
+    }
+
+    /**
      * The body slots this part covers as clothing does.
      *
      * @param plan The body plan.
@@ -791,8 +845,27 @@ public record Part(
         if (replaces != null && kind != PartKind.BODY) {
             checks.error(JsonPath.at(FIELD_REPLACES), "Only body parts take another's place");
         }
-        if (bare && kind != PartKind.BODY) {
-            checks.error(JsonPath.at(FIELD_BARE), "Only body parts are worn bare");
+        if (fitsOver != null) {
+            if (!covering()) {
+                checks.error(
+                        JsonPath.at(FIELD_FITS_OVER),
+                        "Only layers and body parts that cover slots fit over others");
+            } else if (body.formIndex(fitsOver) < 0) {
+                checks.error(
+                        JsonPath.at(FIELD_FITS_OVER), "The plan has no form '" + fitsOver + "'");
+            }
+        }
+        if (!ends.isEmpty() && kind != PartKind.BODY) {
+            checks.error(JsonPath.at(FIELD_ENDS), "Only body parts end at a seam");
+        } else if (!ends.isEmpty()) {
+            Set<String> outer = outerSeams(body);
+            for (int i = 0; i < ends.size(); ++i) {
+                if (!outer.contains(ends.get(i))) {
+                    checks.error(
+                            JsonPath.at(FIELD_ENDS, i),
+                            "'" + ends.get(i) + "' isn't one of its outer seams");
+                }
+            }
         }
         standoff.forEach(
                 (slot, meters) -> {

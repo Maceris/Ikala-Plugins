@@ -28,9 +28,15 @@ so taking the boots off brings the feet back.
 Fixed forms only work if body parts stay inside the bulkiest one, so a part on a clothed slot (torso, pelvis, arms,
 legs) is checked after it is shaped: most of its surface must lie within 0.45 of the slot's radius. A part past it is
 reined in (how far it stands out scaled down per slot, eased across seams) rather than rejected, down to a floor a
-brief can lower; past that it is rejected and regenerated slimmer. A part meant to be worn without clothing, like
-arms covered in spikes, is briefed `bare: true` instead and left as it is; the wear rules then keep layers that cover
-its slots off it. Layers list the slots they really cover (`covers`), so a t-shirt still goes over spiked forearms.
+brief can lower; past that it is rejected and regenerated slimmer.
+
+A part's size is one of those forms, set by its brief (`"size"`) before it is made, and the limit it is reined in to;
+left out, it is the bulkiest form and the part's size is the thinnest it fits in. Sizes replace a `bare` flag that kept
+all clothing off a part too bulky for it: that refused clothing made for such parts too, and in a game it refused
+items. Now, in the editor only, a part locks out clothing over its slots that only fits over thinner forms
+(`fitsOver`, like `tight` for tights), and leather armor made for bulky arms still goes on. A game never refuses
+clothing or armor items: it fits them by form and standoffs and hides what is underneath. Layers list the slots they
+really cover (`covers`), so a tight t-shirt still goes over bulky forearms.
 
 ## Per-slot targets, pushed by standoffs
 

@@ -663,7 +663,7 @@ final class CharacterLook {
         if (part != null) {
             for (int other = 0; other < choices.length; ++other) {
                 Part worn = part(other, choices[other]);
-                if (other != slot && worn != null && WearRules.clash(plan, part, worn)) {
+                if (other != slot && worn != null && conflict(part, worn)) {
                     takeOff(slot, other);
                 }
             }
@@ -727,8 +727,7 @@ final class CharacterLook {
         int start = fallback(slot);
         Part starting = part(slot, start);
         Part blocking = part(by, choices[by]);
-        boolean clashes =
-                starting != null && blocking != null && WearRules.clash(plan, starting, blocking);
+        boolean clashes = starting != null && blocking != null && conflict(starting, blocking);
         choices[slot] = clashes ? EMPTY : start;
     }
 
@@ -829,11 +828,23 @@ final class CharacterLook {
                 return false;
             }
             Part worn = part(other, choices[other]);
-            if (part != null && worn != null && WearRules.clash(plan, part, worn)) {
+            if (part != null && worn != null && conflict(part, worn)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Whether two parts can't be worn together in the editor: they clash, or one locks the other
+     * out (see {@link WearRules#locksOut}).
+     *
+     * @param a One part.
+     * @param b The other.
+     * @return True if putting one on takes the other off.
+     */
+    private boolean conflict(Part a, Part b) {
+        return WearRules.clash(plan, a, b) || WearRules.lockedOut(plan, a, b);
     }
 
     /**
@@ -1091,7 +1102,7 @@ final class CharacterLook {
      * slot (see {@link #slotForms}).
      *
      * @param slot The slot.
-     * @return The form, or null for its plain mesh on the bare body's form.
+     * @return The form, or null for its plain mesh on the reference body's form.
      */
     String formOf(int slot) {
         List<Part> wornParts = wornParts(NO_PREVIEW, 0);
@@ -1108,7 +1119,7 @@ final class CharacterLook {
      *
      * @param previewSlot The slot to preview, or {@link #NO_PREVIEW}.
      * @param previewChoice What it would hold.
-     * @return The form by slot; slots on the bare body's form are left out.
+     * @return The form by slot; slots on the reference body's form are left out.
      */
     Map<String, String> slotForms(int previewSlot, int previewChoice) {
         return plan == null
@@ -1122,7 +1133,7 @@ final class CharacterLook {
      *
      * @param previewSlot The slot to preview, or {@link #NO_PREVIEW}.
      * @param previewChoice What it would hold.
-     * @return The distance in meters by slot; slots on the bare body are left out.
+     * @return The distance in meters by slot; slots on the reference body are left out.
      */
     Map<String, Float> slotStandoffs(int previewSlot, int previewChoice) {
         return plan == null
@@ -1312,7 +1323,7 @@ final class CharacterLook {
                 Part part = part(i, choices[i]);
                 for (int other = i + 1; part != null && other < choices.length; ++other) {
                     Part worn = part(other, choices[other]);
-                    if (worn != null && WearRules.clash(plan, part, worn)) {
+                    if (worn != null && conflict(part, worn)) {
                         choices[other] = fallback(other);
                     }
                 }

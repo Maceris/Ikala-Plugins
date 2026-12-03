@@ -253,7 +253,7 @@ class TestWearRules {
         // A coat covers the torso, not the hands, so the claws don't change it
         Assertions.assertNull(WearRules.formFor(plan, part(COAT), List.of(claw)));
 
-        // No bulky mesh, so the padded one; no form, or the bare body's, the plain one
+        // No bulky mesh, so the padded one; no form, or the reference body's, the plain one
         Assertions.assertEquals(
                 "wraps.glb#padded",
                 com.ikalagaming.characters.view.PartAssembler.meshFor(

@@ -566,7 +566,7 @@
               "$ref": "#/$defs/Rest"
             }
           ],
-          "description": "The body slot accessories on it rest on, and which way they move out as the part and clothing there stand further out than the bare body they were fitted on. Left out, they stay put."
+          "description": "The body slot accessories on it rest on, and which way they move out as the part and clothing there stand further out than the reference body they were fitted on. Left out, they stay put."
         },
         "follows": {
           "type": "string",

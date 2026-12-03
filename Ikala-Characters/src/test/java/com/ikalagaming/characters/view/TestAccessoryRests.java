@@ -125,7 +125,7 @@ class TestAccessoryRests {
         return plan.socket("back");
     }
 
-    /** On the bare body, nothing moves. */
+    /** On the reference body, nothing moves. */
     @Test
     void bare() {
         BodyPlan plan = read(PLAN, BodyPlan.class);
@@ -180,7 +180,7 @@ class TestAccessoryRests {
         Map<String, Float> shares = PartForms.shares(plan, standoffs);
         Assertions.assertEquals(1f / 3, shares.get("torso"), EPSILON);
         Assertions.assertEquals(1f, shares.get("head"), EPSILON);
-        // The bare body pushes nothing
+        // The reference body pushes nothing
         Assertions.assertTrue(WearRules.slotStandoffs(plan, List.of(TORSO)).isEmpty());
     }
 
@@ -271,22 +271,38 @@ class TestAccessoryRests {
     }
 
     /**
-     * A body part worn bare keeps off layers covering its slots, but not a layer part that leaves
-     * those slots uncovered, like a t-shirt over spiked arms.
+     * A bulky body part locks out, in the editor only, layers covering its slots that fit over only
+     * thinner forms, but not one leaving those slots uncovered, like a tight t-shirt over bulky
+     * arms, nor one without a limit.
      */
     @Test
-    void bareParts() {
+    void sizeLocks() {
         BodyPlan plan = read(PLAN, BodyPlan.class);
-        Part spiked =
-                part("spiked", "\"kind\": \"body\", \"fills\": [\"upperArm.L\"], \"bare\": true");
-        Part shirt = part("shirt", "\"kind\": \"layer\", \"fills\": [\"shirt\"]");
+        Part bulky =
+                part(
+                        "bulky",
+                        "\"kind\": \"body\", \"fills\": [\"upperArm.L\"], \"form\": \"bulky\"");
+        Part tights =
+                part(
+                        "tights",
+                        "\"kind\": \"layer\", \"fills\": [\"shirt\"], \"fitsOver\": \"tight\"");
         Part tee =
-                part("tee", "\"kind\": \"layer\", \"fills\": [\"shirt\"], \"covers\": [\"torso\"]");
-        Assertions.assertTrue(WearRules.clash(plan, spiked, shirt));
-        Assertions.assertTrue(WearRules.clash(plan, shirt, spiked));
-        Assertions.assertFalse(WearRules.clash(plan, spiked, tee));
-        Assertions.assertFalse(WearRules.clash(plan, spiked, JACKET));
-        Assertions.assertFalse(WearRules.clash(plan, TORSO, shirt));
+                part(
+                        "tee",
+                        "\"kind\": \"layer\", \"fills\": [\"shirt\"], \"covers\": [\"torso\"],"
+                                + " \"fitsOver\": \"tight\"");
+        Part roomy =
+                part(
+                        "roomy",
+                        "\"kind\": \"layer\", \"fills\": [\"shirt\"], \"fitsOver\": \"bulky\"");
+        Assertions.assertTrue(WearRules.locksOut(plan, bulky, tights));
+        Assertions.assertTrue(WearRules.lockedOut(plan, tights, bulky));
+        Assertions.assertFalse(WearRules.lockedOut(plan, bulky, tee));
+        Assertions.assertFalse(WearRules.lockedOut(plan, bulky, roomy));
+        Assertions.assertFalse(WearRules.lockedOut(plan, bulky, JACKET));
+        Assertions.assertFalse(WearRules.lockedOut(plan, TORSO, tights));
+        // Locks are the editor's: they aren't clashes, so a game wears the tights anyway
+        Assertions.assertFalse(WearRules.clash(plan, bulky, tights));
         Assertions.assertEquals(Set.of("torso"), tee.coveredSlots(plan));
     }
 

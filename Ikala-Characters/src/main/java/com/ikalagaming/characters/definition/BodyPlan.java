@@ -394,7 +394,7 @@ public record BodyPlan(
             @Doc(
                             "The body slot accessories on it rest on, and which way they move out"
                                     + " as the part and clothing there stand further out than the"
-                                    + " bare body they were fitted on. Left out, they stay put.")
+                                    + " reference body they were fitted on. Left out, they stay put.")
                     @Optional
                     Rest rests,
             @Doc(
@@ -880,7 +880,7 @@ public record BodyPlan(
     }
 
     /**
-     * How far out from the bare body a clothing form's shell is.
+     * How far out from the reference body a clothing form's shell is.
      *
      * @param form The form's name, or null for the first.
      * @return Its share of each slot's radius, 0 for the first form or one the plan doesn't have.

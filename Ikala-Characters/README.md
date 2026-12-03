@@ -254,6 +254,12 @@ in game follows too, so a design made in the editor is always valid:
   lists) in `conflicts`, and parts sharing one of the plan's `exclusiveTags`, like
   two `cloth` pieces (long coats, capes) or two `backDetail` pieces (wings,
   jetpacks).
+- A body part also locks out, like a clash, what can't go with it, one rule for
+  slots and layers: by its size (its `form`), clothing covering its slots whose
+  `fitsOver` is a thinner form, like tights over a bulky arm; as a stump, what
+  hangs past a seam it `ends` at, like the hand past a forearm ending at the
+  wrist. Locks are the editor's only: a game wears clothing and armor items over
+  any body, fitted by forms and standoffs.
 - It puts on what it `requires`, and taking that off takes it off too.
 - With **Both sides** on, a part's `pair` (the other side's part) goes on and off
   with it; off, sides are chosen alone.

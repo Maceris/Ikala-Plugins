@@ -28,6 +28,10 @@ import java.util.function.Function;
  *   <li>Worn parts hide layers, sockets (the accessories and effects there) and sliders they name.
  * </ul>
  *
+ * <p>In the editor a body part also locks out what can't go with it (see {@link #locksOut}): what
+ * is too thin to go over it, and what would hang from a stump. Locks are the editor's only; a game
+ * wears clothing and armor items over any body, fitting them by forms and standoffs.
+ *
  * @author Ches Burks
  */
 public final class WearRules {
@@ -47,9 +51,7 @@ public final class WearRules {
         }
         return a.conflicts().contains(b.id())
                 || b.conflicts().contains(a.id())
-                || (!paired(a, b) && sharedExclusiveTag(plan, a, b) != null)
-                || blocksClothing(plan, a, b)
-                || blocksClothing(plan, b, a);
+                || (!paired(a, b) && sharedExclusiveTag(plan, a, b) != null);
     }
 
     /**
@@ -65,21 +67,58 @@ public final class WearRules {
     }
 
     /**
-     * Whether a body part worn bare keeps a layer off: the layer covers one of its slots. A t-shirt
-     * leaving the arms bare still goes over spiked arms; a jacket doesn't.
+     * Whether a body part locks another part out in the editor, one rule for slots and layers:
+     *
+     * <ul>
+     *   <li>By its size: a part covering one of its slots that fits over only thinner clothing
+     *       forms than the body part's, like tights over a bulky arm. A covering made for its form,
+     *       or giving no limit, goes over it.
+     *   <li>As a stump: a body part filling a slot beyond a seam it ends at, like a hand past a
+     *       forearm stump's wrist, or a layer covering only such slots.
+     * </ul>
      *
      * @param plan The plan.
      * @param body The body part.
-     * @param layer The layer.
-     * @return True if they can't be worn together.
+     * @param other The other part.
+     * @return True if the editor doesn't wear them together.
      */
-    public static boolean blocksClothing(
-            @NonNull BodyPlan plan, @NonNull Part body, @NonNull Part layer) {
-        if (body.kind() != Part.PartKind.BODY || !body.bare() || !layer.covering()) {
+    public static boolean locksOut(
+            @NonNull BodyPlan plan, @NonNull Part body, @NonNull Part other) {
+        if (body.kind() != Part.PartKind.BODY || body.id().equals(other.id())) {
             return false;
         }
-        Set<String> covered = layer.coveredSlots(plan);
-        return body.fills().stream().anyMatch(covered::contains);
+        if (body.form() != null
+                && other.fitsOver() != null
+                && other.covering()
+                && plan.formIndex(body.form()) > plan.formIndex(other.fitsOver())) {
+            Set<String> covered = other.coveredSlots(plan);
+            if (body.fills().stream().anyMatch(covered::contains)) {
+                return true;
+            }
+        }
+        Set<String> cut = body.slotsCutOff(plan);
+        if (cut.isEmpty()) {
+            return false;
+        }
+        if (other.kind() == Part.PartKind.BODY) {
+            return other.fills().stream().anyMatch(cut::contains);
+        }
+        Set<String> covered = other.coveredSlots(plan);
+        return other.kind() == Part.PartKind.LAYER
+                && !covered.isEmpty()
+                && cut.containsAll(covered);
+    }
+
+    /**
+     * Whether either of two parts locks the other out in the editor (see {@link #locksOut}).
+     *
+     * @param plan The plan.
+     * @param a One part.
+     * @param b The other.
+     * @return True if the editor doesn't wear them together.
+     */
+    public static boolean lockedOut(@NonNull BodyPlan plan, @NonNull Part a, @NonNull Part b) {
+        return locksOut(plan, a, b) || locksOut(plan, b, a);
     }
 
     /**
@@ -99,7 +138,8 @@ public final class WearRules {
      * Keep only parts that can be worn together: walking from the last entry to the first, a part
      * is dropped if it clashes with one kept already, so later entries win, as the last part put on
      * does in the editor and worn items do over the design. Then parts whose required parts were
-     * dropped or never worn go too, until none are left to drop.
+     * dropped or never worn go too, until none are left to drop. Editor locks (see {@link
+     * #locksOut}) don't count, so a game wears items over any body.
      *
      * @param plan The plan.
      * @param worn The parts by the place they are listed under, in order; not changed.
@@ -160,7 +200,7 @@ public final class WearRules {
      * @param plan The plan.
      * @param layer The layer part.
      * @param worn The parts worn.
-     * @return The form's name, or null for the bare body's, when no body part under it has a
+     * @return The form's name, or null for the reference body's, when no body part under it has a
      *     thicker one.
      */
     public static String formFor(
@@ -217,11 +257,11 @@ public final class WearRules {
     }
 
     /**
-     * How far the body parts worn stand out from the bare body over each body slot, which clothing
-     * over them is pushed out by (see {@link com.ikalagaming.characters.view.PartForms}): a part's
-     * own measure for the slot, else its form's share, the furthest where parts share a slot. A
-     * part also counts over a slot it doesn't fill but gives a standoff for, like an arm whose
-     * shoulder plate overhangs the torso, by that standoff alone.
+     * How far the body parts worn stand out from the reference body over each body slot, which
+     * clothing over them is pushed out by (see {@link com.ikalagaming.characters.view.PartForms}):
+     * a part's own measure for the slot, else its form's share, the furthest where parts share a
+     * slot. A part also counts over a slot it doesn't fill but gives a standoff for, like an arm
+     * whose shoulder plate overhangs the torso, by that standoff alone.
      *
      * <p>Where a worn part gives standoffs by side for a slot (see {@link Part#standoffSides()}),
      * each of the slot's sides is given too, keyed by {@link Part#sideKey}: the furthest of the
@@ -231,7 +271,7 @@ public final class WearRules {
      * @param plan The body plan, with its forms.
      * @param worn The parts worn.
      * @return The distance as a share of each slot's radius, and of each side's where some part
-     *     gives sides, even 0; slots the bare body's are left out.
+     *     gives sides, even 0; slots the reference body's are left out.
      */
     public static Map<String, Float> slotStandoffs(
             @NonNull BodyPlan plan, @NonNull Collection<Part> worn) {
