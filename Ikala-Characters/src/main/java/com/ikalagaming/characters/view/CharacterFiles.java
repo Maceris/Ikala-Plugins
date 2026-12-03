@@ -1,15 +1,20 @@
 package com.ikalagaming.characters.view;
 
+import com.ikalagaming.characters.bake.CharacterBake;
+import com.ikalagaming.characters.bake.CharacterSections;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.definition.RigMap;
 import com.ikalagaming.characters.gltf.GltfImporter;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.retarget.Retargeter;
+import com.ikalagaming.graphics.asset.AssetFile;
+import com.ikalagaming.graphics.asset.AssetFormatException;
 
 import lombok.NonNull;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -22,11 +27,58 @@ import java.util.Set;
  * Reads characters from glTF files onto the loaded rigs: straight onto a rig with the same bones,
  * or moved onto one through a rig map that covers the file's bones.
  *
+ * <p>A game reads baked files instead: for each glTF file a build names, the {@code .ika} file
+ * beside it that {@link CharacterBake} wrote, already on its rig, so it reads no glTF and moves
+ * nothing at runtime. Which one is read is set for the whole program; see {@link
+ * #setReadBaked(boolean)}.
+ *
  * @author Ches Burks
  */
 public final class CharacterFiles {
     /** What a glTF file's tint mask folder's name ends with. */
     public static final String MASK_FOLDER_SUFFIX = "_masks";
+
+    /**
+     * The system property that has a game read glTF files rather than baked ones, to try parts
+     * before they are baked: {@code -Dikala.characters.raw=true}.
+     */
+    public static final String RAW_PROPERTY = "ikala.characters.raw";
+
+    /** Whether builds read the baked files beside the glTF files they name. */
+    private static volatile boolean readBaked;
+
+    /**
+     * A character read from its glTF file and put on a rig, and what that took.
+     *
+     * @param character The character.
+     * @param inputs The definitions it was put on its rig with, as text: the rig it matched, or the
+     *     rig map and rig it was moved through, or nothing. A bake is out of date when they change.
+     */
+    public record Placed(@NonNull ImportedCharacter character, @NonNull String inputs) {}
+
+    /**
+     * Have builds read baked files rather than glTF files, as a game does, or glTF files, as the
+     * editor does while parts are tried before they are baked.
+     *
+     * @param baked Whether to read baked files.
+     */
+    public static void setReadBaked(boolean baked) {
+        readBaked = baked;
+    }
+
+    /** Have builds read baked files, as a game does, unless {@value #RAW_PROPERTY} is set. */
+    public static void readBakedUnlessRaw() {
+        setReadBaked(!Boolean.getBoolean(RAW_PROPERTY));
+    }
+
+    /**
+     * Whether builds read baked files.
+     *
+     * @return Whether they do.
+     */
+    public static boolean readsBaked() {
+        return readBaked;
+    }
 
     /**
      * Read a character, putting it on the loaded rig with exactly its bones if there is one.
@@ -67,27 +119,88 @@ public final class CharacterFiles {
 
     /**
      * Read a character onto a loaded rig whichever way works: straight on if a rig has its bones,
-     * else moved through a rig map, else as it is in the file.
+     * else moved through a rig map, else as it is in the file. While builds read baked files, the
+     * baked file beside it is read instead.
      *
      * @param file The character's glTF file.
      * @param registry The loaded definitions.
      * @return The character.
-     * @throws IOException If the file can't be read.
+     * @throws IOException If the file, or its baked file, can't be read.
      * @throws IllegalArgumentException If it holds no usable character, or it is to be moved onto a
      *     rig that gives no rest skeleton.
      */
     public static ImportedCharacter readAny(@NonNull Path file, @NonNull CharacterRegistry registry)
             throws IOException {
+        if (readBaked) {
+            return readBaked(file, registry);
+        }
+        return place(file, registry).character();
+    }
+
+    /**
+     * Read a character from its glTF file onto a loaded rig as {@link #readAny} does, whether or
+     * not builds read baked files, and say what that took. This is what a bake writes.
+     *
+     * @param file The character's glTF file.
+     * @param registry The loaded definitions.
+     * @return The character and the definitions it was placed with.
+     * @throws IOException If the file can't be read.
+     * @throws IllegalArgumentException If it holds no usable character, or it is to be moved onto a
+     *     rig that gives no rest skeleton.
+     */
+    public static Placed place(@NonNull Path file, @NonNull CharacterRegistry registry)
+            throws IOException {
         ImportedCharacter character = withTintMasks(file, GltfImporter.read(file));
         Rig definition = matchingRig(character.rig(), registry);
         if (definition != null) {
-            return character.onRig(definition);
+            return new Placed(character.onRig(definition), "rig " + definition);
         }
         RigMap map = coveringMap(character.rig(), registry);
         if (map == null) {
-            return character;
+            return new Placed(character, "");
         }
-        return retarget(character, map, registry);
+        return new Placed(
+                retarget(character, map, registry),
+                "map " + map + " onto " + registry.get(Rig.class, map.rig()));
+    }
+
+    /**
+     * Read a file of held items, like weapons: the meshes as they are in the glTF file, or its
+     * baked file while builds read baked files.
+     *
+     * @param file The glTF file.
+     * @param registry The loaded definitions.
+     * @return The file's meshes.
+     * @throws IOException If the file, or its baked file, can't be read.
+     * @throws IllegalArgumentException If it holds no usable meshes.
+     */
+    public static ImportedCharacter readHeld(
+            @NonNull Path file, @NonNull CharacterRegistry registry) throws IOException {
+        return readBaked ? readBaked(file, registry) : GltfImporter.read(file);
+    }
+
+    /**
+     * Read the baked file beside a glTF file, put on the loaded rig with its bones.
+     *
+     * @param file The glTF file.
+     * @param registry The loaded definitions.
+     * @return The character.
+     * @throws IOException If there is no baked file, or it can't be read.
+     */
+    static ImportedCharacter readBaked(Path file, CharacterRegistry registry) throws IOException {
+        Path baked = CharacterBake.bakedFile(file);
+        if (!Files.isRegularFile(baked)) {
+            throw new IOException(
+                    file.getFileName() + " isn't baked; bake the characters to write " + baked);
+        }
+        ImportedCharacter character;
+        try {
+            character = CharacterSections.decode(AssetFile.open(baked, CharacterSections.known()));
+        } catch (AssetFormatException | UncheckedIOException e) {
+            throw new IOException("Couldn't read " + baked + ": " + e.getMessage(), e);
+        }
+        Rig definition = matchingRig(character.rig(), registry);
+        return definition == null ? character : character.onRig(definition);
     }
 
     /**

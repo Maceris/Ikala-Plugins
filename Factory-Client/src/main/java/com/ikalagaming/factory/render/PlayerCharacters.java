@@ -2,6 +2,7 @@ package com.ikalagaming.factory.render;
 
 import com.ikalagaming.characters.CharacterPlugin;
 import com.ikalagaming.characters.registry.ContentSource;
+import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.FactoryClientPlugin;
 import com.ikalagaming.factory.registry.ContentFolders;
@@ -55,6 +56,8 @@ public final class PlayerCharacters implements AutoCloseable {
      */
     private PlayerCharacters(@NonNull CharacterPlugin characters) {
         this.characters = characters;
+        // A game reads only baked character files, unless told to try raw ones
+        CharacterFiles.readBakedUnlessRaw();
         characters.setGameFolders(characterFolders(ContentFolders.installed()));
         final AtomicInteger count = new AtomicInteger();
         final ThreadFactory threads =

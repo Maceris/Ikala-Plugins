@@ -6,7 +6,6 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Item;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.design.LookStack;
-import com.ikalagaming.characters.gltf.GltfImporter;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.registry.CharacterRegistry;
@@ -68,7 +67,7 @@ public final class HeldItems {
             String mesh = item.look().mesh();
             int split = mesh.lastIndexOf(AnimationSet.CLIP_SEPARATOR);
             Path file = registry.asset(item.item().namespace(), mesh.substring(0, split));
-            ImportedCharacter source = file == null ? null : read(file);
+            ImportedCharacter source = file == null ? null : read(file, registry);
             if (source == null) {
                 warn(mesh, "its file can't be read");
                 continue;
@@ -129,9 +128,10 @@ public final class HeldItems {
      * A file, read the first time.
      *
      * @param file The file.
+     * @param registry The loaded definitions.
      * @return It, or null if it couldn't be read.
      */
-    private ImportedCharacter read(Path file) {
+    private ImportedCharacter read(Path file, CharacterRegistry registry) {
         lock.lock();
         try {
             if (files.containsKey(file)) {
@@ -139,7 +139,7 @@ public final class HeldItems {
             }
             ImportedCharacter source = null;
             try {
-                source = GltfImporter.read(file);
+                source = CharacterFiles.readHeld(file, registry);
             } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
                 log.warn("Couldn't read held items from {}: {}", file, e.getMessage());
             }

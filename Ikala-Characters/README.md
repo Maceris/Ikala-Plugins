@@ -222,6 +222,22 @@ the mannequin's, takes that rig's definition. `character retarget <file.glb>
 [clip]` shows one moved onto a rig through the rig map that covers its bones.
 `character hide` removes it.
 
+## Baking characters
+
+Games read baked files, not glTF: `x.ika` beside each `x.glb`, holding its meshes,
+materials, images and clips already on the rig they are used on. Bake after
+changing a glTF file, its tint masks, or a rig or rig map; files whose bake is
+current are skipped, and `--force` (or `force`) bakes them anyway.
+
+- In the editor: **Bake Characters** in the main menu, or `character bake [force]`,
+  bakes the loaded content folders.
+- From a shell, in the asset editor's folder:
+  `bin/bakeCharacters [--force] namespace=folder...`, like
+  `bin/bakeCharacters lotomation=../Lotomation/plugins/Lotomation/data/characters`.
+
+A game started with `-Dikala.characters.raw=true` reads glTF files instead, to try
+parts before they are baked.
+
 ## Character editor
 
 The editor's main menu lists **Character Editor**, a tool this plugin offers (any

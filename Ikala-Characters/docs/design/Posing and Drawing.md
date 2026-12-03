@@ -55,3 +55,21 @@ clip files per character.
 
 A game moves its characters each frame (`ShownCharacter.moveTo`). The position and facing are replaced together,
 never changed in place, since the updater thread reads them to place effects.
+
+## Games read baked files
+
+A game reads no glTF and moves nothing onto a rig at runtime: for each glTF file a build names, it reads the `.ika`
+file beside it (`x.glb` gives `x.ika`) that the bake wrote, already on its rig, with its tint masks (`CharacterBake`,
+`CharacterSections`). Keeping the baked file beside its source means definitions keep naming `file#mesh`, and the
+bake is one file in, one file out. The editor still reads glTF files, so parts can be tried before they are baked;
+`-Dikala.characters.raw=true` has a game do the same.
+
+A baked file holds what reading the glTF file gives, not something new: images keep their encoded PNG or JPEG bytes,
+and materials their glTF factors and image indices. The graphics `TEXR` section stores uncompressed RGBA with every
+mip, which suits 16x16 block art but would make a 2K character texture about 20 MB, and the graphics `MATL` section
+has no tint mask. A test reads a baked file back field for field, and the editor-to-game check runs the game on baked
+files against the editor on glTF files.
+
+Bakes run by hand, like other exports. Each baked file records a hash of what it was made from (the glTF file, its
+tint masks, and the loaded rigs and rig maps) and the bake's version, and a bake skips files whose hash and version
+still match. Raise `CharacterBake.BAKE_VERSION` when what a build reads from a glTF file changes.

@@ -1,5 +1,6 @@
 package com.ikalagaming.characters;
 
+import com.ikalagaming.characters.bake.CharacterBake;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.demo.CharacterPreview;
 import com.ikalagaming.characters.demo.SkinnedDemo;
@@ -15,6 +16,7 @@ import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.plugins.PluginManager;
+import com.ikalagaming.plugins.PluginThreads;
 import com.ikalagaming.plugins.config.ConfigManager;
 import com.ikalagaming.plugins.config.PluginConfig;
 import com.ikalagaming.scripting.HostClass;
@@ -33,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Character and animal design: body plans, parts, appearance and animation.
@@ -55,6 +58,24 @@ public class CharacterPlugin extends Plugin {
 
     /** The config entry naming where the character editor saves designs, as namespace=folder. */
     static final String EDITOR_SAVE_TO = "editor.save-to";
+
+    /** The bake tool's ID in editors' tool menus. */
+    static final String BAKE_TOOL_ID = "characters/bake";
+
+    /** What tool menus show for the bake. */
+    static final String BAKE_LABEL = "Bake Characters";
+
+    /** The bake thread's name. */
+    private static final String BAKE_THREAD = "Character bake";
+
+    /** The word after the bake command that bakes current files too. */
+    private static final String FORCE = "force";
+
+    /** Guards starting a bake, so only one runs at a time. */
+    private final ReentrantLock bakeLock = new ReentrantLock();
+
+    /** Whether a bake is running. */
+    private boolean baking;
 
     /** The most problems logged by a load, so a broken folder doesn't flood the console. */
     private static final int MAX_LOGGED_PROBLEMS = 50;
@@ -134,6 +155,7 @@ public class CharacterPlugin extends Plugin {
         editor.install();
         // Listed in editors' tool menus, like the asset editor's main menu
         graphics.ui().registerTool(CharacterEditor.TOOL_ID, CharacterEditor.LABEL, editor::open);
+        graphics.ui().registerTool(BAKE_TOOL_ID, BAKE_LABEL, () -> bake(false));
         EditorScripts.attach(editor, graphics);
         EditorScripts.startPolling(getName());
         PluginManager.getInstance()
@@ -158,6 +180,7 @@ public class CharacterPlugin extends Plugin {
                 closing.abandon();
             } else {
                 graphics.ui().removeTool(CharacterEditor.TOOL_ID);
+                graphics.ui().removeTool(BAKE_TOOL_ID);
                 closeOnRenderThread(graphics, closing);
             }
             // Builds don't need graphics, so they stop either way
@@ -391,6 +414,50 @@ public class CharacterPlugin extends Plugin {
     }
 
     /**
+     * Bake the glTF files in the loaded content folders, on a thread of its own, logging what it
+     * did. Only one bake runs at a time.
+     *
+     * @param force Whether to bake files whose baked file is current.
+     */
+    private void bake(boolean force) {
+        bakeLock.lock();
+        try {
+            if (baking) {
+                log.info("Characters are already being baked");
+                return;
+            }
+            baking = true;
+        } finally {
+            bakeLock.unlock();
+        }
+        final CharacterRegistry definitions = registry;
+        final List<ContentSource> sources = new ArrayList<>(gameFolders);
+        sources.addAll(contentFolders());
+        log.info("Baking the characters in {} content folders", sources.size());
+        PluginThreads.thread(
+                        getName(),
+                        BAKE_THREAD,
+                        () -> {
+                            try {
+                                CharacterBake.Result result =
+                                        CharacterBake.bake(sources, definitions, force);
+                                for (String failure : result.failures()) {
+                                    log.warn("Couldn't bake {}", failure);
+                                }
+                                log.info("Character bake: {}", result.summary());
+                            } finally {
+                                bakeLock.lock();
+                                try {
+                                    baking = false;
+                                } finally {
+                                    bakeLock.unlock();
+                                }
+                            }
+                        })
+                .start();
+    }
+
+    /**
      * Handle the character command.
      *
      * @param args The arguments that were typed after the command.
@@ -404,6 +471,7 @@ public class CharacterPlugin extends Plugin {
             case "show" -> show(args.subList(1, args.size()), false);
             case "retarget" -> show(args.subList(1, args.size()), true);
             case "hide" -> preview.hide();
+            case "bake" -> bake(FORCE.equals(rest));
             case "editor" -> toggleEditor();
             case "demo" -> {
                 if (demo.isRunning()) {
@@ -440,7 +508,8 @@ public class CharacterPlugin extends Plugin {
             default ->
                     log.info(
                             "Usage: character reload | demo | editor | show <file> [clip] | retarget <file>"
-                                    + " [clip] | hide | validate namespace=folder |"
+                                    + " [clip] | hide | bake [force] | validate"
+                                    + " namespace=folder |"
                                     + " schemas <output folder>");
         }
     }
