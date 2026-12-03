@@ -1034,6 +1034,11 @@ def negative_for(brief):
         return base + (", " + extra if extra else "")
     if is_armor(brief):
         return NEGATIVE
+    if brief["kind"] == "accessory":
+        # Its socket's rule, or the brief's "fit", can keep out what it drags in, like the
+        # head between a pair of horns
+        extra = dict(rule_of(brief)[1], **brief.get("fit", {})).get("negative")
+        return NEGATIVE + (", " + extra if extra else "")
     return {"layer": LAYER_NEGATIVE, "body": BODY_NEGATIVE}.get(brief["kind"], NEGATIVE)
 
 

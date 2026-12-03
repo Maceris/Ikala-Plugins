@@ -174,10 +174,24 @@ def select_only(*objects):
 
 
 def import_glb(path):
-    """Import a glb and give the objects it added."""
+    """Import a glb and give the objects it added, without the shape Blender's glTF importer
+    adds for showing bones (an icosphere 2 m across at the origin): taken for one of the
+    mannequin's meshes, it made everything within a meter of its feet inside the body, so a
+    hanging tail's middle was cut away as hidden."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
-    return [obj for obj in bpy.data.objects if obj not in before]
+    added = [obj for obj in bpy.data.objects if obj not in before]
+    shapes = set()
+    for obj in added:
+        if obj.type == "ARMATURE":
+            for bone in obj.pose.bones:
+                if bone.custom_shape is not None:
+                    shapes.add(bone.custom_shape)
+                    bone.custom_shape = None
+    kept = [obj for obj in added if obj not in shapes]
+    for shape in shapes:
+        bpy.data.objects.remove(shape)
+    return kept
 
 
 def generated_mesh(path):
@@ -494,19 +508,19 @@ def face_as_pictured(high, picture):
     return round(math.degrees(best[1])), round(best[0], 3)
 
 
-def side_direction(rule, armature, bone):
+def side_direction(rule, armature, bone, key="side"):
     """Which way, in Blender's space (the mannequin faces -Y), an accessory sits from the body,
-    and which way is up for it. The rule's "side" is back, front or up, or "out": along the
-    socket bone, which points out of its limb, with up along the limb toward its root, so
-    something on a sloping arm sits square on it."""
-    if rule["side"] == "out":
+    and which way is up for it. The rule's "side" (or another key naming a side) is back, front
+    or up, or "out": along the socket bone, which points out of its limb, with up along the limb
+    toward its root, so something on a sloping arm sits square on it."""
+    if rule[key] == "out":
         socket = armature.data.bones[bone]
         direction = (armature.matrix_world.to_3x3() @ (socket.tail_local - socket.head_local))
         direction.normalize()
         limb = socket.parent
         up = armature.matrix_world.to_3x3() @ (limb.head_local - limb.tail_local)
     else:
-        direction = Vector(SIDES[rule["side"]])
+        direction = Vector(SIDES[rule[key]])
         up = Vector((0, 0, 1)) if abs(direction.z) < 0.5 else Vector((0, 1, 0))
     up = (up - direction * up.dot(direction)).normalized()
     return direction, up
@@ -560,10 +574,11 @@ def body_tree(mannequin):
 
 def place_against_body(high, mannequin, armature, bone, rule):
     """Size and place an accessory against the body beside a socket: turned so its outer face,
-    the one the picture showed (toward -Y), looks along the rule's side; sized so one of its
-    spans is a share of a body measurement; scaled down whole if any span passes its limit; and
-    moved so its inner face rests "gap" off the body's surface beside the socket, centered on
-    the socket across and up. Gives a report of what was done."""
+    the one the picture showed (toward -Y), looks along the rule's "faces" (its side by default),
+    as horns pictured from the front keep looking forward; sized so one of its spans is a share
+    of a body measurement; scaled down whole if any span passes its limit; and moved in along the
+    rule's side until its inner face rests "gap" off the body's surface beside the socket,
+    centered on the socket the other two ways. Gives a report of what was done."""
     head = armature.matrix_world @ armature.data.bones[bone].head_local
     # A socket that sits a little off where its accessories belong, like a belt socket below the
     # belt, can be moved for them
@@ -572,7 +587,9 @@ def place_against_body(high, mannequin, armature, bone, rule):
         # Given for the left side; the right's is its mirror
         offset.x = -offset.x
     head = head + offset
-    direction, up = side_direction(rule, armature, bone)
+    direction, up = side_direction(rule, armature, bone, "faces" if "faces" in rule else "side")
+    # The way it is moved onto the body, which is the way it faces unless the rule says otherwise
+    drop = np.array(side_direction(rule, armature, bone)[0])
     across = up.cross(direction).normalized()
     # The outer face looks toward -Y and its top toward +Z; turn them to the side and up
     turn = Matrix((across, -direction, up)).transposed().to_4x4()
@@ -604,24 +621,24 @@ def place_against_body(high, mannequin, armature, bone, rule):
 
     # The body's surface beside the socket: the first hit coming in from outside along the side
     tree = body_tree(mannequin)
-    hit, _, _, _ = tree.ray_cast(head + direction * 2.0, -direction)
+    hit, _, _, _ = tree.ray_cast(head + Vector(drop.tolist()) * 2.0, Vector((-drop).tolist()))
     surface = hit if hit is not None else head
 
     # Across and up it centers on the socket, and starts well out from the surface
     points = vertices(high)
     low, high_end = np.percentile(points, SPAN_PERCENTILES, axis=0)
     move = np.array(head) - (low + high_end) / 2
-    move -= axes["depth"] * float(move @ axes["depth"])
-    inner = float(np.percentile(points @ axes["depth"], SPAN_PERCENTILES[0]))
-    start = float(np.array(surface) @ axes["depth"]) + DROP_START
-    move += axes["depth"] * (start - inner)
+    move -= drop * float(move @ drop)
+    inner = float(np.percentile(points @ drop, SPAN_PERCENTILES[0]))
+    start = float(np.array(surface) @ drop) + DROP_START
+    move += drop * (start - inner)
     points = points + move
     # Then it moves in along the side until the body is the gap away from all but a few of its
     # points, so it rests on the body's curve rather than on its one innermost point
-    inward = Vector((-axes["depth"]).tolist())
+    inward = Vector((-drop).tolist())
     # Only the outer "contact" share of its depth rests on the body, so the sides of something
     # that wraps around, like a mask, can pass beside the head instead of holding it off
-    depth = points @ axes["depth"]
+    depth = points @ drop
     low, high_end = np.percentile(depth, SPAN_PERCENTILES)
     resting = points[depth >= high_end - rule.get("contact", 1.0) * (high_end - low)]
     reach = []
@@ -631,7 +648,7 @@ def place_against_body(high, mannequin, armature, bone, rule):
             reach.append(distance)
     gap = rule.get("gap", 0.0)
     travel = (float(np.percentile(reach, CONTACT_PERCENTILE)) if reach else DROP_START) - gap
-    move -= axes["depth"] * travel
+    move -= drop * travel
     high.location = Vector(move.tolist())
     select_only(high)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)

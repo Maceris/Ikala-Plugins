@@ -44,6 +44,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
@@ -64,16 +65,21 @@ TEXTURE = 1024
 # Loose pieces whose boxes come within this share of the mesh's size count as one group (see
 # keep_one)
 TOUCHING = 0.02
-# Faces whose texture is clearer than this, on average, are dropped before fitting: TRELLIS.2
-# wraps fur in a nearly clear white shell, which would otherwise hide the fur's colors from the bake
+# Faces whose texture is clearer than this, on average, are dropped before fitting when they lie
+# over a surface that isn't: TRELLIS.2 can wrap fur in a nearly clear white shell, which would
+# otherwise hide the fur's colors from the bake
 CLEAR = 0.5
+# How far under a clear face, as a share of the mesh's size, a surface makes it a shell
+SHELL_DEPTH = 0.1
 # Unless that would leave less than this share of the faces
 CLEAR_KEEP = 0.1
 
 
 def drop_clear(high):
-    """Drop faces whose base color texture is mostly see-through, like the white shell TRELLIS.2
-    wraps fur in, so the bake and the rebuilt surface see what is under it."""
+    """Drop faces whose base color texture is mostly see-through and that lie over a surface that
+    isn't, like the white shell TRELLIS.2 can wrap fur in, so the bake and the rebuilt surface see
+    what is under it. Clear faces with nothing solid under them stay: TRELLIS.2 makes much of a
+    fuzzy tail's own fur clear, and dropping that left a fox tail in rags."""
     material = next((s.material for s in high.material_slots if s.material), None)
     image = None
     if material is not None and material.node_tree is not None:
@@ -98,6 +104,23 @@ def drop_clear(high):
     high.data.polygons.foreach_get("loop_total", counts)
     face_alpha = np.add.reduceat(loop_alpha, starts) / counts
     clear = face_alpha < CLEAR
+    if clear.any():
+        tree = BVHTree.FromObject(high, bpy.context.evaluated_depsgraph_get())
+        count = len(high.data.polygons)
+        centers = np.empty(count * 3)
+        normals = np.empty(count * 3)
+        high.data.polygons.foreach_get("center", centers)
+        high.data.polygons.foreach_get("normal", normals)
+        centers = centers.reshape(-1, 3)
+        normals = normals.reshape(-1, 3)
+        depth = max(high.dimensions) * SHELL_DEPTH
+        shell = np.zeros(count, dtype=bool)
+        for i in np.flatnonzero(clear):
+            # Start just inside the face, so the ray doesn't hit the face itself
+            start = Vector(centers[i] - normals[i] * 1e-5)
+            face = tree.ray_cast(start, Vector(-normals[i]), depth)[2]
+            shell[i] = face is not None and not clear[face]
+        clear = shell
     if clear.sum() > len(clear) * (1 - CLEAR_KEEP) or not clear.any():
         print("[fit] %d of %d faces see-through; kept them all" % (clear.sum(), len(clear)))
         return
