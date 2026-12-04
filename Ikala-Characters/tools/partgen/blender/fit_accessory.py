@@ -40,6 +40,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_layer import conform, push_faces, skin_shell  # noqa: E402
+import texels  # noqa: E402
 
 # A part of the generated mesh this thin across, and this many times longer, is a sliver
 SLIVER_THICKNESS = 0.003
@@ -118,7 +119,7 @@ UNBAKED_AGAIN = (0.0, 1.0, 0.0, 1.0)
 # Baked colors are spread this many texels over the partly baked ones beside them
 BAKE_GROW = 8
 # A tangent-space normal map's flat normal, for texels the bake doesn't reach
-FLAT_NORMAL = (0.5, 0.5, 1.0, 1.0)
+FLAT_NORMAL = texels.FLAT_NORMAL
 # The node group the glTF exporter reads occlusion from
 GLTF_OUTPUT = "glTF Material Output"
 
@@ -1200,10 +1201,7 @@ def unwrap(low):
     while low.data.uv_layers:
         low.data.uv_layers.remove(low.data.uv_layers[0])
     low.data.uv_layers.new(name="UVMap")
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.02)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    texels.unwrap(low, angle_limit=math.radians(66))
 
 
 def skin_low(high, mannequin, slots, rule, name):
@@ -1313,44 +1311,29 @@ def keep_near(low, high, near):
 def grow_baked(image, covered, size):
     """Spread the baked colors over the texels beside them that the bake only partly reached or
     missed, BAKE_GROW texels deep, each taking the mean of its baked neighbors, and count those
-    as baked: island edges and their margins, which kept the unbaked color blended in."""
-    pixels = np.array(image.pixels[:]).reshape(size, size, 4)
-    done = covered.reshape(size, size).copy()
-    grown = 0
-    for _ in range(BAKE_GROW):
-        total = np.zeros_like(pixels[..., :3])
-        count = np.zeros((size, size))
-        for axis, step in ((0, 1), (0, -1), (1, 1), (1, -1)):
-            shifted = np.roll(pixels[..., :3] * done[..., None], step, axis=axis)
-            near = np.roll(done, step, axis=axis)
-            # No wrapping round the image's edges
-            edge = [slice(None), slice(None)]
-            edge[axis] = 0 if step == 1 else -1
-            shifted[tuple(edge)] = 0
-            near[tuple(edge)] = False
-            total += shifted
-            count += near
-        fill = ~done & (count > 0)
-        if not fill.any():
-            break
-        pixels[fill, :3] = total[fill] / count[fill][:, None]
-        done |= fill
-        grown += int(fill.sum())
-    image.pixels.foreach_set(pixels.ravel().astype(np.float32))
-    covered[:] = done.ravel()
+    as baked: island edges and their margins, which kept the unbaked color blended in. Gives how
+    many texels were grown."""
+    pixels = texels.read(image)
+    done = texels.grow(pixels, covered, size, BAKE_GROW)
+    texels.write(image, pixels)
+    grown = int((done & ~covered).sum())
+    covered[:] = done
     return grown
 
 
-def fill_unbaked(base, covered):
-    """Give the texels a bake missed the covered ones' median color, so a skin shell reaching
-    where the generated piece doesn't, like a spread finger, shows its color rather than the
-    unbaked one."""
+def fill_unbaked(base, covered, surface):
+    """Give the texels a bake missed the color of the nearest baked texel on the surface (see
+    texels.sources), so a skin shell reaching where the generated piece doesn't, like a spread
+    finger, shows the piece's color there rather than the unbaked one; one median color for all
+    of them left a flat patch. They count as baked from then on, padding aside."""
     if covered.all() or not covered.any():
         return
-    pixels = np.array(base.pixels[:]).reshape(-1, 4)
-    pixels[~covered, :3] = np.median(pixels[covered, :3], axis=0)
-    base.pixels.foreach_set(pixels.ravel().astype(np.float32))
-    covered[:] = True
+    position, normal = surface
+    pixels = texels.read(base)
+    sources = texels.sources(covered, base.size[0], position, normal)
+    pixels[~covered] = pixels[sources[~covered]]
+    texels.write(base, pixels)
+    covered |= texels.on_mesh(normal)
 
 
 def metal_roughness_image(high):
@@ -1373,7 +1356,7 @@ def average_metal_roughness(high):
     """Metallic and roughness averaged over the generated texture's used texels."""
     node = metal_roughness_image(high)
     if node is not None:
-        px = np.array(node.image.pixels[:]).reshape(-1, 4)
+        px = texels.read(node.image)
         used = px[px[:, :3].max(1) > 0]
         if len(used):
             return float(used[:, 2].mean()), float(used[:, 1].mean())
@@ -1467,7 +1450,7 @@ def bake(high, low, name, size, hidden, cage=None):
     base color image and which of its texels the bake covered."""
     enable_gpu()
     scene = bpy.context.scene
-    scene.cycles.samples = 8
+    texels.bake_settings()
     material = bpy.data.materials.new(name)  # with a node tree, from Blender 5
     low.data.materials.append(material)
     tree = material.node_tree
@@ -1482,17 +1465,19 @@ def bake(high, low, name, size, hidden, cage=None):
     base_image = new_image("%s_emit" % name, size, "sRGB", UNBAKED)
     emit(high, lambda tree, bsdf: None)
     base = bake_into("EMIT", high, low, tree, base_image, cage)
-    covered = np.abs(np.array(base_image.pixels[:]).reshape(-1, 4)[:, :3]
-                     - np.array(UNBAKED[:3])).max(1) > 1e-3
+    base_pixels = texels.read(base_image)
+    covered = np.abs(base_pixels[:, :3] - np.array(UNBAKED[:3])).max(1) > 1e-3
     # A texel only some of whose rays met the mesh is the unbaked color blended in, and still
     # counts as baked above: baked again over another color, it comes out different. Left in,
     # those edge texels were numerous enough to make a tint group of their own, hot pink
     again = new_image("%s_emit_again" % name, size, "sRGB", UNBAKED_AGAIN)
     tree.nodes.remove(bake_into("EMIT", high, low, tree, again, cage))
-    covered &= np.abs(np.array(again.pixels[:]).reshape(-1, 4)[:, :3]
-                      - np.array(base_image.pixels[:]).reshape(-1, 4)[:, :3]).max(1) < 1e-3
+    covered &= np.abs(texels.read(again)[:, :3] - base_pixels[:, :3]).max(1) < 1e-3
     bpy.data.images.remove(again)
     partly = int((~covered).sum())
+    # Those the bake did reach, for the ORM map, which grows from them as the colors do: given
+    # the grown ones' unbaked values, island edges came out black and shiny
+    baked = covered.copy()
     grown = grow_baked(base_image, covered, size)
     print("[fit] %d texels not or only partly baked, %d of them given their neighbors' colors"
           % (partly, grown))
@@ -1509,14 +1494,17 @@ def bake(high, low, name, size, hidden, cage=None):
             source).outputs["Color"])
         values = new_image("%s_mr" % name, size, "Non-Color")
         bake_into("EMIT", high, low, tree, values, cage)
-        orm[covered, 1:3] = np.array(values.pixels[:]).reshape(-1, 4)[covered, 1:3]
+        orm[baked, 1:3] = texels.read(values)[baked, 1:3]
     scene.world = scene.world or bpy.data.worlds.new("bake")
     scene.world.light_settings.distance = max(low.dimensions) * OCCLUSION_REACH
     occlusion = new_image("%s_ao" % name, size, "Non-Color")
+    scene.cycles.samples = texels.OCCLUSION_SAMPLES
     bake_into("AO", high, low, tree, occlusion, cage)
-    orm[covered, 0] = np.array(occlusion.pixels[:]).reshape(-1, 4)[covered, 0]
+    scene.cycles.samples = texels.BAKE_SAMPLES
+    orm[baked, 0] = texels.read(occlusion)[baked, 0]
+    texels.grow(orm, baked, size, BAKE_GROW)
     orm_image = new_image("%s_orm" % name, size, "Non-Color")
-    orm_image.pixels.foreach_set(orm.ravel().astype(np.float32))
+    texels.write(orm_image, orm)
     orm_image.pack()
     normals.image.pack()
     for obj in hidden:
@@ -1659,15 +1647,17 @@ def color_groups(linear):
     return np.argsort(order)[labels], len(centers)
 
 
-def tint_masks(image, covered, folder, match=None):
+def tint_masks(image, covered, folder, match=None, surface=None):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
     fit's defaults (match), each group takes the mask channel whose color is nearest, so another
-    body's version of a part tints alike. Gives the default colors, by mask channel, and the
-    original pixels."""
+    body's version of a part tints alike. Texels not covered take the group of the one they
+    would take a color from (see texels.sources), given each texel's place and normal on the
+    mesh (surface) where known. Gives the default colors, by mask channel, and the original
+    pixels."""
     size = image.size[0]
-    pixels = np.array(image.pixels[:]).reshape(-1, 4)
+    pixels = texels.read(image)
     original = pixels.copy()
     linear = srgb_to_linear(pixels[:, :3])
     labels = np.zeros(len(linear), dtype=np.int64)
@@ -1676,10 +1666,7 @@ def tint_masks(image, covered, folder, match=None):
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found
     if (~covered).any():
-        # Texels nothing was baked into follow the nearest covered one in the same row
-        index = np.where(covered, np.arange(len(covered)), -1)
-        index = np.maximum.accumulate(index)
-        index[index < 0] = np.argmax(covered)
+        index = texels.sources(covered, size, *(surface or (None, None)))
         labels[~covered] = labels[index[~covered]]
         linear[~covered] = linear[index[~covered]]
     mask = np.zeros((len(linear), 4))
@@ -1885,17 +1872,20 @@ def main():
     # A skin shell lies under the piece, which stands off it by up to its reach: its rays start
     # outside all of it, so they meet its outside rather than its inside
     cage = rule["shell"].get("reach", 0.0) + SHELL_BAKE_MARGIN if rule.get("shell") else None
-    base, covered = bake(high, low, args.name, rule["texture"], mannequin, cage)
+    # By the piece's area unless its rule names a size
+    size = rule.get("texture") or texels.texture_size(low)
+    base, covered = bake(high, low, args.name, size, mannequin, cage)
+    surface = texels.surface_maps(low, size)
     if not rule.get("shell") and slots:
         # Pushed out of the skin only after baking: pushed first, the moved vertices' bake rays
         # started off the generated surface and smeared a kettle helm's brim and emblem along
         # the bottom of its dome where it came near the ears. The texture follows the UVs
         push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     if rule.get("shell"):
-        fill_unbaked(base, covered)
+        fill_unbaked(base, covered, surface)
     out = pathlib.Path(args.out)
     defaults, original = tint_masks(base, covered, out.with_name(out.stem + MASK_FOLDER_SUFFIX),
-                                    matched_tints(args.match_tints))
+                                    matched_tints(args.match_tints), surface)
     base.pack()
     if args.both_sides:
         add_mirror(low)

@@ -39,6 +39,7 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
+import texels  # noqa: E402
 from fit_layer import import_figure, render  # noqa: E402
 
 # How much a texel must face the front camera to take the image's color, as the size of its
@@ -117,35 +118,8 @@ def grown(mask, pixels):
     return out
 
 
-def surface_maps(low, size):
-    """Each texel's place on the garment and its normal, in world space, baked from the low-poly
-    mesh's own geometry. Gives float arrays of rows from the bottom, as Blender's images are."""
-    tree = low.data.materials[0].node_tree
-    output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
-    surface = output.inputs["Surface"].links[0].from_socket if output.inputs["Surface"].links \
-        else None
-    geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    emission = tree.nodes.new("ShaderNodeEmission")
-    tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
-    maps = []
-    for socket in ("Position", "Normal"):
-        tree.links.new(geometry.outputs[socket], emission.inputs["Color"])
-        image = bpy.data.images.new("map_" + socket, size, size, alpha=False, float_buffer=True)
-        image.colorspace_settings.name = "Non-Color"
-        node = tree.nodes.new("ShaderNodeTexImage")
-        node.image = image
-        tree.nodes.active = node
-        hat.select_only(low)
-        bpy.ops.object.bake(type="EMIT", margin=8)
-        values = np.empty(size * size * 4, dtype=np.float32)
-        image.pixels.foreach_get(values)
-        maps.append(values.reshape(-1, 4)[:, :3].copy())
-        tree.nodes.remove(node)
-    if surface is not None:
-        tree.links.new(surface, output.inputs["Surface"])
-    tree.nodes.remove(emission)
-    tree.nodes.remove(geometry)
-    return maps
+# Each texel's place and normal on the garment, shared with bake_body and variant_layer
+surface_maps = texels.surface_maps
 
 
 def paint_from_image(base_image, covered, position, normal, picked, painted, guide,
@@ -156,7 +130,7 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
     the bare hands, take the blur of the colored ones round them. Gives how many texels took the
     image exactly, and how many took it at all."""
     colored = painted if colored is None else colored
-    pixels = np.array(base_image.pixels[:]).reshape(-1, 4)
+    pixels = texels.read(base_image).reshape(-1, 4)
     size = guide["size"]
     column = np.floor(((position[:, 0] - guide.get("middleX", 0.0)) / guide["view"] + 0.5)
                       * size).astype(int)
@@ -213,7 +187,7 @@ def face_out(normal_image, max_lean=MAX_LEAN):
     more than MAX_LEAN. TRELLIS's meshes are sheets with two sides, half their faces looking
     inward, and a bake ray that lands on one of those bakes its normal reversed, which shades
     flat and pale, like a hole. Gives how many texels were reversed."""
-    pixels = np.array(normal_image.pixels[:]).reshape(-1, 4)
+    pixels = texels.read(normal_image).reshape(-1, 4)
     tangent = pixels[:, :3] * 2 - 1
     reversed_ = tangent[:, 2] < 0
     tangent[reversed_] = -tangent[reversed_]
@@ -239,8 +213,8 @@ def fill_normals(normal_image, covered, low, path, size):
     node = hat.bake_into("NORMAL", rebuilt, low, tree, image)
     tree.nodes.remove(node)
     tree.nodes.active = active
-    pixels = np.array(normal_image.pixels[:]).reshape(-1, 4)
-    pixels[~covered] = np.array(image.pixels[:]).reshape(-1, 4)[~covered]
+    pixels = texels.read(normal_image).reshape(-1, 4)
+    pixels[~covered] = texels.read(image).reshape(-1, 4)[~covered]
     normal_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     bpy.data.images.remove(image)
     bpy.data.objects.remove(rebuilt)
@@ -301,7 +275,7 @@ def flatten_flaps(low, normal_image):
     if not faces:
         return 0
     size = normal_image.size[0]
-    pixels = np.array(normal_image.pixels[:]).reshape(size, size, 4)
+    pixels = texels.read(normal_image).reshape(size, size, 4)
     uv = low.data.uv_layers.active.data
     low.data.calc_loop_triangles()
     flat = np.zeros((size, size), dtype=bool)
@@ -346,13 +320,15 @@ def cloth_orm(orm_image, low, hidden, size):
     for obj in hidden:
         obj.hide_render = True
     hat.select_only(low)
-    bpy.ops.object.bake(type="AO", margin=8)
+    texels.bake_settings(texels.OCCLUSION_SAMPLES)
+    bpy.ops.object.bake(type="AO", margin=texels.BAKE_MARGIN)
+    texels.bake_settings()
     for obj in hidden:
         obj.hide_render = False
     tree.nodes.remove(node)
     tree.nodes.active = active
-    occlusion = np.array(image.pixels[:]).reshape(-1, 4)[:, 0]
-    pixels = np.array(orm_image.pixels[:]).reshape(-1, 4)
+    occlusion = texels.read(image).reshape(-1, 4)[:, 0]
+    pixels = texels.read(orm_image).reshape(-1, 4)
     pixels[:, 0] = occlusion
     pixels[:, 2] = 0
     pixels[:, 1] = np.median(pixels[occlusion < 1, 1]) if (occlusion < 1).any() else pixels[:, 1]
@@ -374,7 +350,9 @@ def main():
                         "(see paint_from_image); by default all of them.")
     parser.add_argument("--rebuilt", help="The rebuilt garment (shape_layer.py's rebuilt.glb), "
                         "for normals where the figure has none.")
-    parser.add_argument("--size", type=int, default=1024)
+    parser.add_argument("--size", type=int, default=None,
+                        help="Texture size; by default from the garment's area (see "
+                        "texels.texture_size)")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
 
@@ -392,16 +370,14 @@ def main():
               if o.type == "MESH" and o is not low and o.parent is armature]
     low.data.materials.clear()
     hat.select_only(low)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(island_margin=0.003)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    texels.unwrap(low)
 
     # A garment's surfaces lie close together, like a leg beside the other or an arm beside the
     # body, so bake rays reach only a little way, not the hat's share of the size
     hat.BAKE_REACH = BAKE_REACH
     high = import_figure(args.figure)
     inner = outer_faces(high, low)
+    args.size = args.size or texels.texture_size(low)
     base_image, covered = hat.bake(high, low, args.name, args.size, bodies)
     filled = 0
     if args.rebuilt:
@@ -429,7 +405,7 @@ def main():
     painted_texels = np.linalg.norm(normal, axis=1) > 0.5
     hat.grow_baked(base_image, painted_texels, args.size)
     defaults, original = hat.tint_masks(base_image, painted_texels,
-                                        out / (args.name + "_masks"))
+                                        out / (args.name + "_masks"), surface=(position, normal))
     base_image.pack()
     bpy.data.objects.remove(high)
 

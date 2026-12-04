@@ -30,14 +30,13 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
+import texels  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
 from fit_layer import render  # noqa: E402
 from shape_layer import (ARM_CHAINS, LIMBS, hang_surface, parse_cut, points_of, shape,  # noqa: E402
                          tucked_band)
 from weight_layer import transfer_weights, weight_source  # noqa: E402
 
-# The texture size a garment built afresh on this body bakes to
-SHELL_TEXTURE = 1024
 # How many times the share of a vertex the carried garment covers is averaged with its
 # neighbors', so the cut runs smoothly
 COVER_ROUNDS = 2
@@ -51,9 +50,6 @@ SHELL_BAKE_REACH = 0.03
 SHELL_LEAN = 15
 # How far below red and blue a baked texel's green may fall before it counts as missed
 MARKED = 0.15
-# A texel the bake missed takes the value of the nearest of every this many'th covered texel
-# (see missed_sources): enough, and much quicker
-FILL_STRIDE = 4
 
 # How many rings of neighbors around a folded face take their neighbors' move too
 UNTANGLE_RINGS = 2
@@ -226,34 +222,9 @@ def covered_field(shell, carried, hang=False):
     return field
 
 
-def missed_sources(covered, position=None, on_mesh=None):
-    """Which texel each texel a bake missed takes its value from: given each texel's place on
-    the garment (see bake_layer.surface_maps), the nearest covered one on the garment, in 3D;
-    else, and off the garment, the nearest covered one before it in reading order, or after it
-    for those at the start. The one before in reading order is often on another island: a
-    shell's sleeves took colors and tint groups from its skirt in patches."""
-    index = np.where(covered, np.arange(len(covered)), -1)
-    index = np.maximum.accumulate(index)
-    index[index < 0] = np.argmax(covered)
-    if position is None:
-        return index
-    from mathutils.kdtree import KDTree
-    known = np.flatnonzero(covered & on_mesh)[::FILL_STRIDE]
-    if not len(known):
-        return index
-    near = KDTree(len(known))
-    for k, texel in enumerate(known):
-        near.insert(position[texel].tolist(), k)
-    near.balance()
-    for texel in np.flatnonzero(~covered & on_mesh):
-        index[texel] = known[near.find(position[texel].tolist())[1]]
-    return index
-
-
-def fill_missed(pixels, covered, sources=None):
-    """Give the texels a bake missed the value of another (see missed_sources). Changes the
+def fill_missed(pixels, covered, sources):
+    """Give the texels a bake missed the value of another (see texels.sources). Changes the
     pixels in place."""
-    sources = missed_sources(covered) if sources is None else sources
     pixels[~covered] = pixels[sources[~covered]]
 
 
@@ -261,19 +232,20 @@ def bake_mask(carried, shell, source, name, covered, cage=None, sources=None):
     """Bake a tint mask image through the carried garment onto the shell, its color channels
     and then its alpha (the fourth tint group), as an RGBA image, its rays cast as the base
     color's were (see fit_accessory.bake_into)."""
+    size = int(round(np.sqrt(len(covered))))
     tree = shell.data.materials[0].node_tree
     active = tree.nodes.active
     channels = []
     for output in ("Color", "Alpha"):
         hat.emit(carried, lambda t, bsdf, output=output: image_node(t, source).outputs[output])
-        image = hat.new_image("%s_mask_%s" % (name, output), SHELL_TEXTURE, "Non-Color")
+        image = hat.new_image("%s_mask_%s" % (name, output), size, "Non-Color")
         node = hat.bake_into("EMIT", carried, shell, tree, image, cage)
         tree.nodes.remove(node)
-        channels.append(np.array(image.pixels[:]).reshape(-1, 4))
+        channels.append(texels.read(image).reshape(-1, 4))
     tree.nodes.active = active
     pixels = np.concatenate([channels[0][:, :3], channels[1][:, :1]], axis=1)
     fill_missed(pixels, covered, sources)
-    mask = bpy.data.images.new("%s_emit_mask" % name, SHELL_TEXTURE, SHELL_TEXTURE, alpha=True)
+    mask = bpy.data.images.new("%s_emit_mask" % name, size, size, alpha=True)
     mask.colorspace_settings.name = "Non-Color"
     mask.pixels.foreach_set(pixels.ravel().astype(np.float32))
     return mask
@@ -333,10 +305,7 @@ def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None)
         polygon.use_smooth = True
 
     hat.select_only(shell)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(island_margin=0.003)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    texels.unwrap(shell)
     hat.BAKE_REACH = SHELL_BAKE_REACH
     # The part's material slot names the garment's material; the carried one has that name
     for slot in carried.material_slots:
@@ -345,22 +314,28 @@ def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None)
     # A hanging garment's rings lie as far from the carried garment as they were let conform
     # (see shell_layer.HANG_CONFORM_REACH); a nearer cage missed most of a skirt, left blank
     cage = shell_layer.HANG_CONFORM_REACH if hang_body is not None else None
-    base, covered = hat.bake(carried, shell, args.name, SHELL_TEXTURE, bodies, cage)
+    # By the garment's area on this body (see texels.texture_size)
+    size = texels.texture_size(shell)
+    base, covered = hat.bake(carried, shell, args.name, size, bodies, cage)
     # The bake's padding blends the missed texels' marker into those beside them: a garment's
     # recolorable base is near white, so a texel whose green falls well below its red and blue
     # took some of the marker
-    color = np.array(base.pixels[:]).reshape(-1, 4)
+    color = texels.read(base)
     covered &= ~((color[:, 0] - color[:, 1] > MARKED) & (color[:, 2] - color[:, 1] > MARKED))
-    position, normal = bake_layer.surface_maps(shell, SHELL_TEXTURE)
-    sources = missed_sources(covered, position, np.linalg.norm(normal, axis=1) > 0.5)
-    for image in (base, bpy.data.images["%s_normal" % args.name]):
-        pixels = np.array(image.pixels[:]).reshape(-1, 4)
+    position, normal = texels.surface_maps(shell, size)
+    sources = texels.sources(covered, size, position, normal)
+    normal_map = bpy.data.images["%s_normal" % args.name]
+    for image in (base, normal_map):
+        pixels = texels.read(image)
         fill_missed(pixels, covered, sources)
-        image.pixels.foreach_set(pixels.ravel().astype(np.float32))
+        if image is normal_map:
+            # Another island's normal has another tangent frame (see texels.FLAT_NORMAL)
+            pixels[texels.on_mesh(normal) & ~covered, :3] = texels.FLAT_NORMAL[:3]
+        texels.write(image, pixels)
     bake_layer.face_out(bpy.data.images["%s_normal" % args.name], SHELL_LEAN)
     bake_layer.flatten_flaps(shell, bpy.data.images["%s_normal" % args.name])
     bake_layer.cloth_orm(bpy.data.images["%s_orm" % args.name], shell, bodies + [carried],
-                         SHELL_TEXTURE)
+                         size)
     base.pack()
     if args.masks:
         # The tint mask, baked through the carried garment's own

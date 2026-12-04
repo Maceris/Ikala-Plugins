@@ -34,11 +34,11 @@ import sys
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
-from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 import fit_accessory as hat  # noqa: E402
+import texels  # noqa: E402
 from add_caps import CAP_INFIX  # noqa: E402
 from bake_layer import (FRONT_FULL, FRONT_START, face_out, outer_faces, read_image,  # noqa: E402
                         surface_maps)
@@ -65,16 +65,13 @@ MARKER_BLEND = 0.5
 # doesn't lie beside missed texels everywhere
 MARKER_LEAN = 0.12
 MARKER_NEAR = 3
-# How far, in texels, island colors are spread into the empty space around the islands, so
-# texture filtering at their edges blends in the part's colors rather than the marker
-SPREAD = 16
 
 
-def near(mask, size, texels):
+def near(mask, size, steps):
     """A square mask grown by some texels each way."""
     grid = mask.reshape(size, size)
     out = grid.copy()
-    for _ in range(texels):
+    for _ in range(steps):
         step = out.copy()
         step[1:] |= out[:-1]
         step[:-1] |= out[1:]
@@ -84,61 +81,37 @@ def near(mask, size, texels):
     return out.ravel()
 
 
-def fill_missed(images, covered, position):
-    """Give the texels the bake missed, on the part's UV islands, the colors of the nearest baked
-    texel on the part's surface, in each of some images, the first the base color. Gives how
-    many were filled."""
-    islands = np.linalg.norm(position, axis=1) > 1e-6
-    color = np.array(images[0].pixels[:]).reshape(-1, 4)[:, :3]
+def fill_missed(images, covered, position, normal):
+    """Give the texels the bake missed, on the part's UV islands, the values of the nearest baked
+    texel on the part's surface (see texels.sources), in the base color and ORM maps, and a flat
+    normal in the normal map: copied across a UV seam, a normal has the other island's tangent
+    frame and shades as a seam line. The padding round the islands takes its island's edge in
+    all three, so texture filtering there blends in the part's colors rather than the marker.
+    The images are the base color, normal and ORM maps. Gives how many texels on the islands
+    were filled."""
+    islands = texels.on_mesh(normal)
+    color = texels.read(images[0])[:, :3]
     size = int(round(np.sqrt(len(color))))
     covered &= np.linalg.norm(color - np.array(hat.UNBAKED[:3]), axis=1) > MARKER_BLEND
     lean = np.minimum(color[:, 0], color[:, 2]) - color[:, 1]
     covered &= ~((lean > MARKER_LEAN) & near(islands & ~covered, size, MARKER_NEAR))
-    missed = np.flatnonzero(islands & ~covered)
-    baked = np.flatnonzero(covered)
-    if not len(missed) or not len(baked):
-        return 0
-    tree = KDTree(len(baked))
-    for k, index in enumerate(baked):
-        tree.insert(position[index], k)
-    tree.balance()
-    source = np.array([baked[tree.find(position[index])[1]] for index in missed])
+    missed = islands & ~covered
+    sources = texels.sources(covered, size, position, normal)
     for image in images:
-        pixels = np.array(image.pixels[:]).reshape(-1, 4)
-        pixels[missed] = pixels[source]
-        image.pixels.foreach_set(pixels.ravel().astype(np.float32))
-        # Packed already by the bake: pack again so the export takes these pixels
-        if image.packed_file is not None:
-            image.pack()
+        pixels = texels.read(image)
+        pixels[~covered] = pixels[sources[~covered]]
+        if image is images[1]:
+            pixels[missed, :3] = texels.FLAT_NORMAL[:3]
+        texels.write(image, pixels)
     covered[missed] = True
-    return int(len(missed))
-
-
-def spread(images, covered, size):
-    """Spread the covered texels' colors outward over the rest, SPREAD texels, in each of some
-    images, so texture filtering at UV islands' edges finds the part's colors."""
-    reached = covered.reshape(size, size).copy()
-    pixels = [np.array(image.pixels[:]).reshape(size, size, 4) for image in images]
-    for _ in range(SPREAD):
-        grown = reached.copy()
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            source = np.roll(reached, (dy, dx), axis=(0, 1))
-            take = source & ~grown
-            for image in pixels:
-                image[take] = np.roll(image, (dy, dx), axis=(0, 1))[take]
-            grown |= take
-        reached = grown
-    for image, values in zip(images, pixels):
-        image.pixels.foreach_set(values.ravel().astype(np.float32))
-        if image.packed_file is not None:
-            image.pack()
+    return int(missed.sum())
 
 
 def paint_front(base_image, covered, position, normal, picked, painted, guide):
     """Give the texels facing the front camera, where the image was painted, the image's color
     exactly, fading in with how squarely they face it; the rest keep the bake's. Gives how many
     took it."""
-    pixels = np.array(base_image.pixels[:]).reshape(-1, 4)
+    pixels = texels.read(base_image).reshape(-1, 4)
     size = guide["size"]
     column, row = (np.floor(v).astype(int) for v in guide_pixels(position, guide))
     on_image = covered & (column >= 0) & (column < size) & (row >= 0) & (row < size)
@@ -157,8 +130,8 @@ def paint_front(base_image, covered, position, normal, picked, painted, guide):
 def tint_groups(defaults, mask_image, orm_image, covered):
     """Each tint group's default color, its share of the baked texels and their average
     metalness and roughness, by mask channel."""
-    mask = np.array(mask_image.pixels[:]).reshape(-1, 4)
-    orm = np.array(orm_image.pixels[:]).reshape(-1, 4)
+    mask = texels.read(mask_image).reshape(-1, 4)
+    orm = texels.read(orm_image).reshape(-1, 4)
     groups = {}
     for k, channel in enumerate(hat.MASK_CHANNELS):
         members = (mask[:, k] > 0.5) & covered
@@ -222,7 +195,9 @@ def main():
     for name in ("--weighted", "--figure", "--image", "--painted", "--guide", "--out", "--name"):
         parser.add_argument(name, required=True)
     parser.add_argument("--slots", required=True, help="Comma-separated slots the part fills.")
-    parser.add_argument("--size", type=int, default=1024)
+    parser.add_argument("--size", type=int, default=None,
+                        help="Texture size; by default from the part's area (see "
+                        "texels.texture_size)")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
 
@@ -239,29 +214,27 @@ def main():
               if o.type == "MESH" and o is not low and o not in caps]
     low.data.materials.clear()
     hat.select_only(low)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(island_margin=0.003)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    texels.unwrap(low)
 
     hat.BAKE_REACH = BAKE_REACH
     high = import_figure(args.figure)
     inner = outer_faces(high, low)
     for cap in caps:
         cap.hide_render = True
+    args.size = args.size or texels.texture_size(low)
     base_image, covered = hat.bake(high, low, args.name, args.size, hidden)
     reversed_ = face_out(bpy.data.images["%s_normal" % args.name])
     position, normal = surface_maps(low, args.size)
     maps = [base_image, bpy.data.images["%s_normal" % args.name],
             bpy.data.images["%s_orm" % args.name]]
-    filled = fill_missed(maps, covered, position)
-    spread(maps, covered, args.size)
+    filled = fill_missed(maps, covered, position, normal)
     with open(args.guide, encoding="utf-8") as file:
         guide = json.load(file)
     picked = read_image(args.image)
     painted = read_image(args.painted)[..., 0] > 0.5
     front = paint_front(base_image, covered, position, normal, picked, painted, guide)
-    defaults, original = hat.tint_masks(base_image, covered, out / (args.name + "_masks"))
+    defaults, original = hat.tint_masks(base_image, covered, out / (args.name + "_masks"),
+                                        surface=(position, normal))
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
     skin = skin_channel(groups)

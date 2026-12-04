@@ -249,6 +249,9 @@ def serve(batch, port, zooms=None):
                 return
 
             def change(entry):
+                # A new pick's mesh is yet to be made: the old mark was for the old picture's
+                if field == "pick" and entry["review"]["pick"] != value:
+                    entry["review"]["mesh"] = None
                 entry["review"][field] = value
 
             batch.update(body["id"], change)

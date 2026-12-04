@@ -38,6 +38,7 @@ from mathutils.kdtree import KDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
 import fit_extension  # noqa: E402
+import texels  # noqa: E402
 
 # The template's columns across and rows down unless the rule's "triangles" (counting both sides
 # of the thickened sheet) sets them, keeping this shape, and how many rows the collar takes
@@ -173,7 +174,7 @@ def cape_outline(image_path, mask_path):
     picture = bpy.data.images.load(image_path)
     cut = bpy.data.images.load(mask_path)
     width, height = cut.size
-    pixels = np.array(cut.pixels[:], dtype=np.float32).reshape(height, width, -1)
+    pixels = texels.read(cut).reshape(height, width, -1)
     # Blender's rows start at the bottom
     mask = pixels[::-1, :, 0] > 0.5
     rows, columns = np.nonzero(mask)
@@ -315,7 +316,7 @@ def main():
     # are found by, rather than the picture's file name
     image = bpy.data.images.new("%s_emit" % args.name, *picture.size, alpha=False)
     image.colorspace_settings.name = "sRGB"
-    image.pixels.foreach_set(np.array(picture.pixels[:], dtype=np.float32))
+    texels.write(image, texels.read(picture))
     defaults, original = fit_accessory.tint_masks(
         image, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
         fit_accessory.matched_tints(args.match_tints))

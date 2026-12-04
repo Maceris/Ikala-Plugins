@@ -147,6 +147,9 @@ def main():
                         help="An image of an object on its own, checked for streaks; may repeat.")
     parser.add_argument("--tries", type=int, default=TRIES,
                         help="Seeds tried at most for a figure with curtains.")
+    parser.add_argument("--start", nargs=2, action="append", default=[],
+                        metavar=("IMAGE", "SEED"), help="The first seed for one image, in "
+                        "place of --seed, as for a mesh made again; may repeat.")
     parser.add_argument("pairs", nargs="+", help="Image and glb paths, in pairs.")
     args = parser.parse_args()
     if len(args.pairs) % 2:
@@ -192,63 +195,84 @@ def main():
 
     figures = {os.path.abspath(f) for f in args.figure}
     objects = {os.path.abspath(f) for f in args.object}
+    starts = {os.path.abspath(image): int(seed) for image, seed in args.start}
+    failed = []
     for image_path, out in zip(args.pairs[0::2], args.pairs[1::2]):
-        start = time.perf_counter()
-        torch.cuda.reset_peak_memory_stats()
-        free = torch.cuda.mem_get_info()[0]
-        held = torch.cuda.memory_allocated()
-        figure = os.path.abspath(image_path) in figures
-        thing = os.path.abspath(image_path) in objects
-        best = None
-        for seed in range(args.seed, args.seed + (args.tries if figure or thing else 1)):
-            mesh = pipeline.run(Image.open(image_path), seed=seed, pipeline_type=args.type)[0]
-            mesh.simplify(16777216)  # nvdiffrast's limit
-            glb = o_voxel.postprocess.to_glb(
-                vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
-                coords=mesh.coords, attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
-                aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]], decimation_target=args.faces,
-                texture_size=args.texture, remesh=True, remesh_band=1, remesh_project=0,
-                verbose=False)
-            check = None
-            if figure:
-                check = outline_check(np.asarray(glb.vertices), Image.open(image_path))
-            elif thing:
-                check = (streaks(np.asarray(glb.vertices), np.asarray(glb.faces)),)
-            if best is None or (check is not None and badness(check) < badness(best[2])):
-                best = (glb, seed, check)
-            if check is None or badness(check) <= 1:
-                break
-            if thing:
-                print("[trellis] %s: seed %d hung %.0f m of streaks; trying the next"
-                      % (os.path.basename(image_path), seed, check[0]), flush=True)
-            else:
-                print("[trellis] %s: seed %d's outline doesn't match the image's (%.2f beyond "
-                      "it, %.2f overlap): curtains or a limb posed its own way; trying the next"
-                      % (os.path.basename(image_path), seed, *check), flush=True)
-            del mesh
+        # One mesh failing doesn't lose the rest: partgen records each whose report appears
+        try:
+            make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, objects,
+                     starts.get(os.path.abspath(image_path), args.seed))
+        except Exception as error:  # noqa: BLE001 - any failure of one mesh
+            failed.append(os.path.basename(image_path))
+            print("[trellis] %s failed: %s: %s" % (os.path.basename(image_path),
+                                                   type(error).__name__, error), flush=True)
             torch.cuda.empty_cache()
-        glb, seed, check = best
-        if check is not None and badness(check) > 1:
-            print("[trellis] %s: no seed tried came out clean; keeping seed %d's"
-                  % (os.path.basename(image_path), seed), flush=True)
-        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        glb.export(out)
-        with open(out + ".json", "w", encoding="utf-8") as file:
-            json.dump({"seed": seed, "type": args.type,
-                       "extraOutline": check[0] if figure else None,
-                       "overlap": check[1] if figure else None,
-                       "streaks": check[0] if thing else None},
-                      file)
-        print("[trellis] %s in %.0f s, seed %d, peak %.2f GB" % (
-            out, time.perf_counter() - start, seed, torch.cuda.max_memory_allocated() / 1024 ** 3),
-            flush=True)
-        short = torch.cuda.max_memory_allocated() - held - free
-        if short > 0:
-            print("[trellis] %s needed %.1f GB more GPU memory than was free; other programs "
-                  "held some. Meshes made short of memory ran slowly and hung curtains of "
-                  "streaks even from good seeds: free the GPU and make it again"
-                  % (os.path.basename(image_path), short / 1024 ** 3), flush=True)
+    if failed:
+        print("[trellis] %d failed: %s" % (len(failed), ", ".join(failed)), flush=True)
+        sys.exit(1)
+
+
+def make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, objects,
+             first_seed):
+    """Make one image's mesh, trying seeds from first_seed while it fails its check, and write
+    it with its report: the seed kept, and the last one tried."""
+    start = time.perf_counter()
+    torch.cuda.reset_peak_memory_stats()
+    free = torch.cuda.mem_get_info()[0]
+    held = torch.cuda.memory_allocated()
+    figure = os.path.abspath(image_path) in figures
+    thing = os.path.abspath(image_path) in objects
+    best = None
+    for seed in range(first_seed, first_seed + (args.tries if figure or thing else 1)):
+        last = seed
+        mesh = pipeline.run(Image.open(image_path), seed=seed, pipeline_type=args.type)[0]
+        mesh.simplify(16777216)  # nvdiffrast's limit
+        glb = o_voxel.postprocess.to_glb(
+            vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
+            coords=mesh.coords, attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
+            aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]], decimation_target=args.faces,
+            texture_size=args.texture, remesh=True, remesh_band=1, remesh_project=0,
+            verbose=False)
+        check = None
+        if figure:
+            check = outline_check(np.asarray(glb.vertices), Image.open(image_path))
+        elif thing:
+            check = (streaks(np.asarray(glb.vertices), np.asarray(glb.faces)),)
+        if best is None or (check is not None and badness(check) < badness(best[2])):
+            best = (glb, seed, check)
+        if check is None or badness(check) <= 1:
+            break
+        if thing:
+            print("[trellis] %s: seed %d hung %.0f m of streaks; trying the next"
+                  % (os.path.basename(image_path), seed, check[0]), flush=True)
+        else:
+            print("[trellis] %s: seed %d's outline doesn't match the image's (%.2f beyond "
+                  "it, %.2f overlap): curtains or a limb posed its own way; trying the next"
+                  % (os.path.basename(image_path), seed, *check), flush=True)
+        del mesh
         torch.cuda.empty_cache()
+    glb, seed, check = best
+    if check is not None and badness(check) > 1:
+        print("[trellis] %s: no seed tried came out clean; keeping seed %d's"
+              % (os.path.basename(image_path), seed), flush=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    glb.export(out)
+    with open(out + ".json", "w", encoding="utf-8") as file:
+        json.dump({"seed": seed, "lastSeed": last, "type": args.type,
+                   "extraOutline": check[0] if figure else None,
+                   "overlap": check[1] if figure else None,
+                   "streaks": check[0] if thing else None},
+                  file)
+    print("[trellis] %s in %.0f s, seed %d, peak %.2f GB" % (
+        out, time.perf_counter() - start, seed, torch.cuda.max_memory_allocated() / 1024 ** 3),
+        flush=True)
+    short = torch.cuda.max_memory_allocated() - held - free
+    if short > 0:
+        print("[trellis] %s needed %.1f GB more GPU memory than was free; other programs "
+              "held some. Meshes made short of memory ran slowly and hung curtains of "
+              "streaks even from good seeds: free the GPU and make it again"
+              % (os.path.basename(image_path), short / 1024 ** 3), flush=True)
+    torch.cuda.empty_cache()
 
 
 if __name__ == "__main__":

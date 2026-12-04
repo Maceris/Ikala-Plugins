@@ -48,6 +48,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
+import texels  # noqa: E402
 
 # Slices taken across the mesh's longest axis for its middle line
 SLICES = 32
@@ -60,8 +61,6 @@ TOP_SHARE = 10
 JOINT_BLEND = 0.25
 # The directions guide cameras look along, in Blender's space (see render_guides.py)
 LOOKS = {"front": (0, 1, 0), "back": (0, -1, 0), "left": (-1, 0, 0)}
-# The texture size baked to, unless the rule says
-TEXTURE = 1024
 # Loose pieces whose boxes come within this share of the mesh's size count as one group (see
 # keep_one)
 TOUCHING = 0.02
@@ -91,7 +90,7 @@ def drop_clear(high):
     if image is None or not high.data.uv_layers:
         return
     width, height = image.size
-    pixels = np.array(image.pixels[:], dtype=np.float32).reshape(height, width, 4)
+    pixels = texels.read(image).reshape(height, width, 4)
     uv = np.empty(len(high.data.loops) * 2)
     high.data.uv_layers.active.data.foreach_get("uv", uv)
     uv = uv.reshape(-1, 2)
@@ -485,12 +484,13 @@ def main():
         keep_clear(high, mannequin, rule["clear"])
     low = fit_accessory.low_poly(high, args.name, rule["triangles"],
                                  fit_accessory.body_tree(mannequin), args.simplifier, args.java)
-    base, covered = fit_accessory.bake(high, low, args.name, rule.get("texture", TEXTURE),
+    base, covered = fit_accessory.bake(high, low, args.name, rule.get("texture") or texels.texture_size(low),
                                        mannequin)
     out = pathlib.Path(args.out)
     defaults, original = fit_accessory.tint_masks(
         base, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
-        fit_accessory.matched_tints(args.match_tints))
+        fit_accessory.matched_tints(args.match_tints),
+        texels.surface_maps(low, base.size[0]))
     base.pack()
     weight(low, bones, root, scaled)
     attach(low, armature)

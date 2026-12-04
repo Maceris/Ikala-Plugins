@@ -116,13 +116,17 @@ out of its figure, shaped over the body, weighted to the rig, baked, carried ove
 body, and written as a layer part. Run it with any Python that has Pillow, such as TRELLIS.2's.
 """
 import argparse
+import contextlib
 import datetime
+import hashlib
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -160,6 +164,37 @@ CAPTURE_FAILURES = ("Script failed", "stopping it", "Could not start the startup
 # The palette channels a generated part's tint mask channels take, biggest color group first
 MASK_PALETTE = {"r": "primary", "g": "secondary", "b": "tertiary", "a": "accent"}
 MANIFEST = "manifest.json"
+# Manifest writers take this lock file beside it (see Batch.locked), waiting at most LOCK_WAIT
+# seconds; one older than LOCK_STALE seconds was left by a writer that died, and is taken over
+LOCK_SUFFIX = ".lock"
+LOCK_WAIT = 30
+LOCK_STALE = 60
+# How long one request to ComfyUI may take, and one picture, in seconds (see Comfy.run): a prompt
+# ComfyUI dropped was waited on for ever
+COMFY_REQUEST_TIMEOUT = 30
+COMFY_PICTURE_DEADLINE = 900
+# The TRELLIS.2 pipeline a brief's mesh is made with when neither --type nor its earlier mesh
+# says (see command_meshes)
+DEFAULT_MESH_TYPE = "512"
+# A fit writes into this folder in the brief's folder, seeded with the brief's content files,
+# and its files move into the content folder only once every step worked (see Staging)
+STAGING = "staging"
+# A fit is rejected, keeping the last part, when any of its meshes (see blender/check_part.py)
+# has more than FOLDED_MOST percent of its faces folded back onto a neighbor or UV_OVERLAP_MOST
+# percent of its UV area covered twice, or fewer than TEXELS_LEAST texels a meter; or when a
+# garment shows more than SHOWING_MOST percent of the body, or has more than INSIDE_MOST percent
+# of itself inside it, in any test pose. Non-manifold edges are only reported: open hems and
+# sheets have them. A thin shell's rim, its top and bottom faces meeting, counts as folded:
+# helmets have up to 2.2%. A cape made from a template has both its sides on the one picture,
+# so its UV overlap isn't checked; up to 8% is small overlaps the unwrap leaves, which don't show
+FOLDED_MOST = 3.0
+UV_OVERLAP_MOST = 10.0
+TEXELS_LEAST = 256
+SHOWING_MOST = 8.0
+INSIDE_MOST = 6.0
+CHECKS = "checks.json"
+# What each fit_layer step writes and the next reads back
+LAYER_REPORTS = ["fit.json", "shape.json", "shell.json", "weights.json", "bake.json"]
 
 # Every concept image starts with this, so they come out alike and easy to cut out. "Game asset"
 # makes SDXL draw sheets of many objects, so this asks for one isolated product render instead.
@@ -209,6 +244,17 @@ CONFIG_EXAMPLE = "config.example.json"
 SHELL_LEAN = 15
 # The seam rings of the mannequin the guides are rendered from, beside its glb
 SEAMS = "%s_seams.json"
+# Guides are kept in work/guides/<key>, the key this many hex digits of a hash of what they are
+# rendered from (see guide_key), so a changed mannequin or render_guides.py renders them again
+GUIDE_KEY_DIGITS = 12
+# The mask each clothing or body part picture was painted inside is kept in its images folder's
+# MASKS folder, named for its seed, so a fit cuts it by that and not by today's rules
+MASKS = "masks"
+# Which guides each picture was painted over, by seed, in its images folder: their key (see
+# guide_key). A fit lines its picture up on those, not on guides rendered since; a picture
+# painted before keys were kept was painted over the unkeyed guides, LEGACY_GUIDES
+PAINTED_GUIDES = "guides.json"
+LEGACY_GUIDES = ""
 # The side body parts are generated on, as their slot names end; the other side is its mirror
 BODY_SIDE = ".L"
 # Body parts fill a small share of the image, so the style doesn't call the figure a mannequin:
@@ -596,8 +642,19 @@ class Batch:
             raise SystemExit("No batch " + str(self.folder))
         return json.loads(self.path.read_text(encoding="utf8"))
 
+    def locked(self):
+        """The manifest's lock, for a with block: a file made only if it isn't there, so
+        commands and the review page's threads, all writing the manifest, take turns. Without
+        it, two writers at once lost one's change or failed on the other's temporary file."""
+        return ManifestLock(self.path.with_name(MANIFEST + LOCK_SUFFIX))
+
     def save(self, manifest):
-        temp = self.path.with_suffix(".tmp")
+        with self.locked():
+            self._write(manifest)
+
+    def _write(self, manifest):
+        # A temporary file of this writer's own
+        temp = self.path.with_name("%s.%d.%d.tmp" % (MANIFEST, os.getpid(), threading.get_ident()))
         temp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
         for _ in range(20):
             try:
@@ -605,19 +662,108 @@ class Batch:
                 return
             except PermissionError:  # the page may be reading it on Windows
                 time.sleep(0.05)
+        temp.unlink(missing_ok=True)
         raise SystemExit("Couldn't write " + str(self.path))
 
     def update(self, brief_id, change):
         """Change one brief's entry with change(entry), on the newest manifest."""
-        manifest = self.load()
-        entry = next(b for b in manifest["briefs"] if b["id"] == brief_id)
-        change(entry)
-        self.save(manifest)
+        with self.locked():
+            manifest = self.load()
+            entry = next(b for b in manifest["briefs"] if b["id"] == brief_id)
+            change(entry)
+            self._write(manifest)
 
     def brief_folder(self, brief_id):
         folder = self.folder / brief_id
         folder.mkdir(parents=True, exist_ok=True)
         return folder
+
+
+class Staging:
+    """A content folder for one brief's fit: a copy of the brief's files in the content folder
+    (those named for its ID), so a writer reading its last part still finds it. commit() moves
+    what the fit wrote, changed and deleted into the content folder; discard() drops it all, so
+    a failed fit leaves the last part whole rather than one variant new beside an old one."""
+
+    def __init__(self, config, batch, brief):
+        self.content = pathlib.Path(config["content"])
+        self.folder = batch.brief_folder(brief["id"]) / STAGING
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.folder.mkdir()
+        if self.content.exists():
+            for source in sorted(self.content.rglob(brief["id"] + "*")):
+                relative = source.relative_to(self.content)
+                target = self.folder / relative
+                if target.exists():
+                    continue  # inside a folder already copied
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if source.is_dir():
+                    shutil.copytree(source, target)
+                else:
+                    shutil.copy2(source, target)
+        self.seeded = self.files()
+        self.config = dict(config, content=str(self.folder))
+
+    def files(self):
+        """Each file under the staging folder, by relative path, with its size and time."""
+        return {p.relative_to(self.folder): (p.stat().st_size, p.stat().st_mtime_ns)
+                for p in self.folder.rglob("*") if p.is_file()}
+
+    def written(self):
+        """The files the fit wrote or changed, by relative path."""
+        now = self.files()
+        return [relative for relative, stamp in now.items() if self.seeded.get(relative) != stamp]
+
+    def commit(self):
+        now = self.files()
+        for relative, stamp in now.items():
+            if self.seeded.get(relative) != stamp:
+                target = self.content / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(self.folder / relative, target)
+        for relative in self.seeded.keys() - now.keys():
+            (self.content / relative).unlink(missing_ok=True)
+            # A folder the fit removed, such as an old form's masks
+            for parent in relative.parents:
+                if parent == pathlib.Path(".") or (self.folder / parent).exists():
+                    break
+                folder = self.content / parent
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+        self.discard()
+
+    def discard(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+class ManifestLock:
+    """A lock file, made only if it isn't there (see Batch.locked)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.handle = None
+
+    def __enter__(self):
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                self.handle = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.path.stat().st_mtime > LOCK_STALE:
+                        self.path.unlink(missing_ok=True)
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() > deadline:
+                    raise SystemExit("The manifest stayed locked by %s; if no partgen command or "
+                                     "review page is running, delete it" % self.path)
+                time.sleep(0.02)
+
+    def __exit__(self, *exc):
+        os.close(self.handle)
+        self.path.unlink(missing_ok=True)
 
 
 def ready(manifest, args, wanted):
@@ -677,21 +823,27 @@ class Comfy:
         body = json.dumps({"prompt": workflow}).encode("utf8")
         request = urllib.request.Request(self.url + "/prompt", body,
                                          {"Content-Type": "application/json"})
-        prompt_id = json.loads(urllib.request.urlopen(request).read())["prompt_id"]
+        prompt_id = json.loads(urllib.request.urlopen(
+            request, timeout=COMFY_REQUEST_TIMEOUT).read())["prompt_id"]
+        deadline = time.monotonic() + COMFY_PICTURE_DEADLINE
         while True:
             history = json.loads(urllib.request.urlopen(
-                "%s/history/%s" % (self.url, prompt_id)).read())
+                "%s/history/%s" % (self.url, prompt_id), timeout=COMFY_REQUEST_TIMEOUT).read())
             if prompt_id in history:
                 entry = history[prompt_id]
                 if entry.get("status", {}).get("status_str") == "error":
                     raise SystemExit("ComfyUI failed: " + json.dumps(entry["status"]))
                 break
+            if time.monotonic() > deadline:
+                raise SystemExit("ComfyUI didn't finish a picture in %d s; it may have dropped "
+                                 "the prompt or hung (restart it)" % COMFY_PICTURE_DEADLINE)
             time.sleep(1)
         images = []
         for output in entry["outputs"].values():
             for image in output.get("images", []):
                 query = urllib.parse.urlencode(image)
-                images.append(urllib.request.urlopen(self.url + "/view?" + query).read())
+                images.append(urllib.request.urlopen(self.url + "/view?" + query,
+                                                     timeout=COMFY_REQUEST_TIMEOUT).read())
         return images
 
 
@@ -834,7 +986,7 @@ def guides(config, part=None, view="front"):
                               "_roll%g" % roll if roll else "")
         frame = body_frame(config, framed, roll)
         only = framed if part.get("isolated") else None
-    folder = pathlib.Path(config["work"]) / "guides" / name
+    folder = pathlib.Path(config["work"]) / "guides" / guide_key(config) / name
     source = folder / "guide.json"
     if not source.exists():
         body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
@@ -853,6 +1005,46 @@ def guides(config, part=None, view="front"):
     return folder
 
 
+guide_keys = {}
+# The key of the guides the picture being fitted was painted over, while one is (see painted_on)
+painted_key = None
+
+
+def guide_key(config):
+    """A hash of what guides are rendered from: the mannequin, its seam rings, render_guides.py
+    and the stand-ins of test_extensions.py, worked out once per change of their files' times;
+    while a picture is being fitted, the key of the guides it was painted over instead."""
+    if painted_key is not None:
+        return painted_key
+    mannequin = pathlib.Path(config["mannequin"])
+    sources = [mannequin.with_suffix(".blend"), mannequin.parent / (SEAMS % GUIDE_VARIANT),
+               TOOLS / "blender" / "render_guides.py",
+               TOOLS.parent / "blender" / "test_extensions.py"]
+    sources = [p for p in sources if p.exists()]
+    stamp = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in sources)
+    if stamp not in guide_keys:
+        digest = hashlib.sha256()
+        for source in sources:
+            digest.update(source.name.encode("utf8"))
+            digest.update(source.read_bytes())
+        guide_keys[stamp] = digest.hexdigest()[:GUIDE_KEY_DIGITS]
+    return guide_keys[stamp]
+
+
+@contextlib.contextmanager
+def painted_on(batch, brief):
+    """Fit a brief's picture with the guides it was painted over (see PAINTED_GUIDES)."""
+    global painted_key
+    number = fit_number(brief)
+    record = batch.folder / brief["id"] / "images" / PAINTED_GUIDES
+    keys = json.loads(record.read_text(encoding="utf8")) if record.exists() else {}
+    painted_key = keys.get(str(number), LEGACY_GUIDES) if number is not None else None
+    try:
+        yield
+    finally:
+        painted_key = None
+
+
 def chain_guides(config, part, rule):
     """The folder of guides for a part on an extension chain, rendered the first time: a plain
     stand-in along the chain at rest, made the part's length, alone, seen from the rule's "view"
@@ -861,7 +1053,7 @@ def chain_guides(config, part, rule):
     name = "%s_chain_%s_%s_x%.2f%s" % (GUIDE_VARIANT, re.sub(r"[^a-z0-9]+", "_", part["chain"]
                                                               .lower()),
                                       view, part["scale"], "_roll%g" % roll if roll else "")
-    folder = pathlib.Path(config["work"]) / "guides" / name
+    folder = pathlib.Path(config["work"]) / "guides" / guide_key(config) / name
     source = folder / "guide.json"
     if source.exists():
         return folder
@@ -876,6 +1068,7 @@ def chain_guides(config, part, rule):
             # Joined, since a frame starting with a minus would read as an option
             extra = ["--frame=%.4f,%.4f,%.4f" % chain_frame(scout, roll)]
             extra += ["--roll", str(roll)] if roll else []
+        fresh(out, ["guide.json"])
         result = subprocess.run(common + ["--out", str(out), "--size", str(size)] + extra,
                                 capture_output=True, text=True)
         if result.returncode != 0 or not (out / "guide.json").exists():
@@ -1190,6 +1383,17 @@ def command_images(config, batch, args):
                 if painted:
                     workflow = inpaint_workflow(workflow, painted["gray"], painted["mask"])
                 (folder / ("%d.png" % seed)).write_bytes(comfy.run(workflow)[0])
+                if control:
+                    # The guides it was painted over, which its fit lines it up on
+                    record = folder / PAINTED_GUIDES
+                    keys = (json.loads(record.read_text(encoding="utf8"))
+                            if record.exists() else {})
+                    keys[str(seed)] = guide_key(config)
+                    record.write_text(json.dumps(keys, indent=1), encoding="utf8")
+                if painted:
+                    (folder / MASKS).mkdir(exist_ok=True)
+                    shutil.copyfile(pathlib.Path(config["comfy"]) / "input" / painted["mask"],
+                                    folder / MASKS / ("%d.png" % seed))
             (folder / "prompt.json").write_text(json.dumps(
                 {"prompt": prompt, "negative": negative, "steps": SDXL_STEPS, "cfg": SDXL_CFG,
                  "checkpoint": config["checkpoint"], "sketch": brief.get("sketch"),
@@ -1201,22 +1405,39 @@ def command_images(config, batch, args):
 
 
 def command_meshes(config, batch, args):
+    def mesh_type(b):
+        # Only a --type given changes a brief's type: one made at 1024 stays 1024
+        return args.type or (b["mesh"] or {}).get("type") or DEFAULT_MESH_TYPE
+
     def wanted(b):
         return b["review"]["pick"] is not None and not templated(b) and (
             args.redo or b["mesh"] is None or b["mesh"]["image"] != b["review"]["pick"]
-            or b["mesh"]["type"] != args.type)
+            or (args.type is not None and b["mesh"]["type"] != args.type))
 
     briefs = ready(batch.load(), args, wanted)
     if not briefs:
         return
-    pairs, renders, figures = [], [], []
+    for kind in sorted({mesh_type(b) for b in briefs}):
+        make_meshes(config, batch, [b for b in briefs if mesh_type(b) == kind], kind)
+
+
+def make_meshes(config, batch, briefs, kind):
+    """Make meshes of one TRELLIS.2 type for some briefs from their picks, and record each
+    one made; one that fails is reported and left as it was. A brief remade from the same
+    picture starts at the seed after the last one tried before, so it comes out different."""
+    pairs, renders, figures, starts = [], [], [], []
     for brief in briefs:
         folder = batch.brief_folder(brief["id"])
         pick = brief["review"]["pick"]
-        glb = folder / ("mesh_%d_%s.glb" % (pick, args.type))
+        glb = folder / ("mesh_%d_%s.glb" % (pick, kind))
+        # A report left from before would pass for this run's
+        pathlib.Path(str(glb) + ".json").unlink(missing_ok=True)
         image = str(folder / "images" / ("%d.png" % pick))
         pairs += [image, str(glb)]
-        renders += [str(glb), str(folder / ("views_%d_%s" % (pick, args.type)))]
+        renders += [str(glb), str(folder / ("views_%d_%s" % (pick, kind)))]
+        old = brief["mesh"]
+        if old and old["image"] == pick and old["type"] == kind:
+            starts += ["--start", image, str(old.get("lastSeed", old["seed"]) + 1)]
         # Clothing and body parts are painted on the mannequin, so TRELLIS makes the figure,
         # which it checks for curtains of streaks; an isolated part is an object on its own
         if brief["kind"] in ("layer", "body") and not isolated(brief) and not is_armor(brief):
@@ -1226,25 +1447,36 @@ def command_meshes(config, batch, args):
         elif brief["kind"] == "extension" and extension_of(brief)[1].get("checkStreaks", True):
             figures += ["--object", image]
     trellis = pathlib.Path(config["trellis"])
+    # It goes on past a mesh that fails, and says so; each made is recorded below
     subprocess.run([str(trellis / ".venv/Scripts/python.exe"), str(TOOLS / "trellis_run.py"),
-                    "--trellis", str(trellis), "--type", args.type] + figures + pairs,
-                   check=True)
+                    "--trellis", str(trellis), "--type", kind] + figures + starts + pairs)
+    made = []
+    for brief, glb in zip(briefs, pairs[1::2]):
+        report = pathlib.Path(glb + ".json")
+        if report.exists():
+            made.append((brief, json.loads(report.read_text(encoding="utf8"))))
+        else:
+            print("No mesh was made for %s; see the TRELLIS output above" % brief["id"])
+    if not made:
+        return
+    made_ids = {brief["id"] for brief, _ in made}
+    shown = [path for brief, glb, views in zip(briefs, renders[0::2], renders[1::2])
+             if brief["id"] in made_ids for path in (glb, views)]
     subprocess.run([config["blender"], *BLENDER_FLAGS, "--python",
-                    str(TOOLS / "blender/render_meshes.py"), "--"] + renders, check=True,
+                    str(TOOLS / "blender/render_meshes.py"), "--"] + shown, check=True,
                    stdout=subprocess.DEVNULL)
-    for brief in briefs:
+    for brief, report in made:
         pick = brief["review"]["pick"]
 
-        made = batch.brief_folder(brief["id"]) / ("mesh_%d_%s.glb.json" % (pick, args.type))
-        seed = json.loads(made.read_text(encoding="utf8"))["seed"] if made.exists() else 0
-
-        def record(entry, pick=pick, seed=seed):
-            entry["mesh"] = {"image": pick, "type": args.type, "seed": seed,
-                             "file": "mesh_%d_%s.glb" % (pick, args.type),
-                             "views": "views_%d_%s" % (pick, args.type)}
+        def record(entry, pick=pick, report=report):
+            entry["mesh"] = {"image": pick, "type": kind, "seed": report["seed"],
+                             "lastSeed": report.get("lastSeed", report["seed"]),
+                             "file": "mesh_%d_%s.glb" % (pick, kind),
+                             "views": "views_%d_%s" % (pick, kind)}
             entry["review"]["mesh"] = None
             entry["review"]["part"] = None
             entry["part"] = None
+            entry["captures"] = None
 
         batch.update(brief["id"], record)
         print("mesh", brief["id"])
@@ -1320,7 +1552,7 @@ def painted_area(config, brief, out):
     from PIL import Image, ImageDraw, ImageFilter
     import numpy as np
     layer, rule = rule_of(brief)
-    allowed = pathlib.Path(config["comfy"]) / "input" / guide_inputs(config, layer, rule)["mask"]
+    allowed = paint_mask(config, out.parent, brief, fit_number(brief))
     if rule.get("wholeMask"):
         whole = np.asarray(Image.open(allowed).convert("L")) > 127
         if rule.get("legGap"):
@@ -1335,8 +1567,7 @@ def painted_area(config, brief, out):
     gray = np.asarray(Image.open(guides(config, layer) / "gray.png").convert("RGB"),
                       dtype=float)
     folder = out.parent
-    image = np.asarray(Image.open(folder / "images" / ("%d.png" % brief["review"]["pick"]))
-                       .convert("RGB"), dtype=float)
+    image = np.asarray(Image.open(fit_image(folder, brief)).convert("RGB"), dtype=float)
     distance = np.sqrt(((image - gray) ** 2).sum(-1))
     differs = distance > PAINTED
     # Mannequin skin the image repainted stays the mannequin's gray, if shaded differently. A
@@ -1485,10 +1716,12 @@ def fit_layer(config, batch, brief):
     """Line a clothing figure up on the mannequin it was painted on, cut the garment out of it
     by where the image was painted, shape it to sit outside the body within its triangle budget,
     weight it to the rig, checking it in a few poses, bake its textures and tint masks, and
-    write it to the content folder as a layer part, with a female version."""
+    write it to the content folder as a layer part, with a female version. Gives its part ID
+    in a list and its manifest fields (see fit_one), or None if a step failed."""
     folder = batch.brief_folder(brief["id"])
     out = folder / "fit"
     out.mkdir(exist_ok=True)
+    fresh(out, LAYER_REPORTS)
     body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
     painted = painted_area(config, brief, out)
     if painted is None:
@@ -1546,7 +1779,7 @@ def fit_layer(config, batch, brief):
         print("Weighting failed for %s; see %s" % (brief["id"], folder / "weights.log"))
         return
     report["poses"] = json.loads((out / "weights.json").read_text(encoding="utf8"))["poses"]
-    image = folder / "images" / ("%d.png" % brief["review"]["pick"])
+    image = fit_image(folder, brief)
     baked = run_blender(config, "bake_layer.py", folder / "bake.log",
                         "--weighted", out / "weighted.blend", "--figure", out / "pushed.glb",
                         "--rebuilt", out / "rebuilt.glb",
@@ -1563,15 +1796,9 @@ def fit_layer(config, batch, brief):
     report["bake"] = json.loads((out / "bake.json").read_text(encoding="utf8"))
     part_id = write_layer_part(config, batch, brief, out, rule)
     if part_id is None:
-        return
-
-    def record(entry):
-        entry["lineUp"] = report
-        entry["part"] = part_id
-        entry["review"]["part"] = None
-
-    batch.update(brief["id"], record)
-    print("part", part_id, report)
+        return None
+    print("line-up", report)
+    return [part_id], {"lineUp": report}
 
 
 def layer_slot(name, layers, defaults):
@@ -1813,6 +2040,7 @@ def write_body_part(config, batch, brief, part, rule):
             target = content / glb
             target.parent.mkdir(parents=True, exist_ok=True)
             log = folder / ("variant_%s_%s.log" % (side, variant))
+            fresh(out / ("%s_%s" % (side, variant)), ["variant.json"])
             if not run_blender(config, "variant_body.py", log,
                                "--baked", out / "baked.glb",
                                "--body", mannequins / ("%s.blend" % body), *extra,
@@ -1883,9 +2111,10 @@ def measure_standoffs(config, batch, brief):
         glb = definition["meshes"]["*"].split("#", 1)[0]
         out = folder / "fit" / ("standoff_%s.json" % side)
         log = folder / ("standoff_%s.log" % side)
+        out.unlink(missing_ok=True)
         if not run_blender(config, "measure_standoff.py", log, "--part", content / glb,
                            "--mannequin", config["mannequin"],
-                           "--slots", ",".join(definition["fills"]), "--out", out):
+                           "--slots", ",".join(definition["fills"]), "--out", out)                 or not out.exists():
             print("Measuring %s's standoff failed; see %s" % (name, log))
             worked = False
             continue
@@ -1917,7 +2146,7 @@ def fit_body_part(config, batch, brief):
         ("fit_body.py", "fit.json",
          ["--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
           "--slots", slots, "--guide", guides(config, part) / "guide.json",
-          "--image", folder / "images" / ("%d.png" % brief["review"]["pick"])]
+          "--image", fit_image(folder, brief)]
          + (["--isolated"] if part["isolated"] else [])),
         ("shape_body.py", "shape.json",
          ["--part", out / "part.glb", "--body", body, "--out", out, "--slots", slots,
@@ -1932,12 +2161,13 @@ def fit_body_part(config, batch, brief):
          ["--shaped", out / "shaped.blend", "--out", out, "--slots", slots]),
         ("bake_body.py", "bake.json",
          ["--weighted", out / "weighted.blend", "--figure", out / "part.glb",
-          "--image", folder / "images" / ("%d.png" % brief["review"]["pick"]),
+          "--image", fit_image(folder, brief),
           "--painted", painted_area(config, brief, out), "--guide",
           guides(config, part) / "guide.json", "--out", out, "--name", brief["id"],
           "--slots", slots]),
     ]
     reports = {}
+    fresh(out, [report for _, report, _ in steps])
     for script, report, arguments in steps:
         log = folder / (pathlib.Path(script).stem + ".log")
         if not run_blender(config, script, log, *arguments) or not (out / report).exists():
@@ -2012,58 +2242,141 @@ def command_fit(config, batch, args):
                                                   b["mesh"] is not None and kept(b, "mesh", args))
                    and (args.redo or b["part"] is None))
     for brief in briefs:
-        if brief["kind"] == "extension":
-            ids = fit_extension(config, batch, brief)
-            if ids:
-                def record(entry, part_id=ids[0]):
-                    entry["part"] = part_id
-                    entry["review"]["part"] = None
-
-                batch.update(brief["id"], record)
-                print("part", " ".join(ids))
+        if brief["kind"] == "layer" and not is_armor(brief)                 and layer_of(brief)[1].get("view", "front") != "front":
+            print("Fitting clothing painted from the %s isn't built yet; %s keeps its mesh"
+                  % (layer_of(brief)[1]["view"], brief["id"]))
             continue
-        if is_armor(brief):
-            ids = fit_armor(config, batch, brief)
-            if ids:
-                def record(entry, part_id=ids[0]):
-                    entry["part"] = part_id
-                    entry["review"]["part"] = None
+        staging = Staging(config, batch, brief)
+        try:
+            with painted_on(batch, brief):
+                fitted = fit_one(staging.config, batch, brief)
+        except BaseException:
+            staging.discard()
+            raise
+        if not fitted:
+            staging.discard()
 
-                batch.update(brief["id"], record)
-                print("part", " ".join(ids))
-            continue
-        if brief["kind"] == "layer":
-            if layer_of(brief)[1].get("view", "front") != "front":
-                print("Fitting clothing painted from the %s isn't built yet; %s keeps its mesh"
-                      % (layer_of(brief)[1]["view"], brief["id"]))
-                continue
-            fit_layer(config, batch, brief)
-            continue
-        if brief["kind"] == "body":
-            reports = fit_body_part(config, batch, brief)
-            if reports is None:
-                continue
-            part, rule = body_of(brief)
-            ids = write_body_part(config, batch, brief, part, rule)
-            if ids is not None:
-                def record(entry, ids=ids, extents=reports["shape"].get("extents", {})):
-                    entry["part"] = ids[0]
-                    entry["review"]["part"] = None
-                    # The clothing form and size corrections, for the review page
-                    entry["extents"] = extents
-                    entry.get("notes", {}).pop("parts", None)
+            def failed(entry):
+                # A body part rejected as too big already says why
+                notes = entry.setdefault("notes", {})
+                if not str(notes.get("parts", "")).startswith("rejected: "):
+                    notes["parts"] = "the fit failed; the logs are in %s" % entry["id"]
 
-                batch.update(brief["id"], record)
-                print("part", " ".join(ids))
+            batch.update(brief["id"], failed)
             continue
-        ids = fit_accessory(config, batch, brief)
-        if ids:
-            def record(entry, part_id=ids[0]):
-                entry["part"] = part_id
-                entry["review"]["part"] = None
+        ids, fields = fitted
+        checks, rejected = check_fit(config, batch, brief, staging, fields)
+        if rejected:
+            staging.discard()
+            print("%s rejected: %s" % (brief["id"], "; ".join(rejected)))
 
-            batch.update(brief["id"], record)
-            print("part", " ".join(ids))
+            def note(entry, rejected=rejected):
+                entry.setdefault("notes", {})["parts"] = "rejected: " + "; ".join(rejected)
+
+            batch.update(brief["id"], note)
+            continue
+        staging.commit()
+        fields = dict(fields, checks=checks)
+
+        def record(entry, part_id=ids[0], fields=fields):
+            entry.update(fields)
+            entry["part"] = part_id
+            entry["review"]["part"] = None
+            # Shots of the last part don't show this one
+            entry["captures"] = None
+            entry.get("notes", {}).pop("parts", None)
+
+        batch.update(brief["id"], record)
+        print("part", " ".join(ids))
+
+
+def check_fit(config, batch, brief, staging, fields):
+    """Check the meshes a fit wrote (see blender/check_part.py) and a garment's test poses
+    against the limits (see FOLDED_MOST). Gives the checks, by mesh file, and why the fit is
+    rejected, if it is."""
+    folder = batch.brief_folder(brief["id"])
+    out = folder / "fit" / CHECKS
+    out.parent.mkdir(exist_ok=True)
+    fresh(out.parent, [CHECKS])
+    glbs = [staging.folder / p for p in staging.written() if p.suffix == ".glb"]
+    rejected = []
+    checks = {}
+    if glbs:
+        if not run_blender(config, "check_part.py", folder / "check.log", "--out", out, *glbs) \
+                or not out.exists():
+            return {}, ["checking its meshes failed; see %s" % (folder / "check.log")]
+        found = json.loads(out.read_text(encoding="utf8"))
+        for path, meshes in found.items():
+            name = pathlib.Path(path).name
+            checks[name] = meshes
+            for mesh, c in meshes.items():
+                if c["folded_pct"] > FOLDED_MOST:
+                    rejected.append("%s has %.1f%% of its faces folded" % (mesh, c["folded_pct"]))
+                if c["uv_overlap_pct"] > UV_OVERLAP_MOST and not templated(brief):
+                    rejected.append("%s has %.1f%% of its UVs overlapping"
+                                    % (mesh, c["uv_overlap_pct"]))
+                if c["texels_per_meter"] is not None and c["texels_per_meter"] < TEXELS_LEAST:
+                    rejected.append("%s has %d texels a meter" % (mesh, c["texels_per_meter"]))
+    for pose, p in fields.get("lineUp", {}).get("poses", {}).items():
+        if p.get("body_showing_pct", 0) > SHOWING_MOST:
+            rejected.append("%.1f%% of the body shows in the %s pose" % (p["body_showing_pct"], pose))
+        if p.get("garment_inside_pct", 0) > INSIDE_MOST:
+            rejected.append("%.1f%% of it is inside the body in the %s pose"
+                            % (p["garment_inside_pct"], pose))
+    # Each mesh is checked once per variant; the same fault named twice says no more
+    return checks, list(dict.fromkeys(rejected))
+
+
+def fit_one(config, batch, brief):
+    """Fit one brief's part, writing into config's content folder. Gives its part IDs, the
+    brief's own first, and more fields for its manifest entry; or None if a step failed."""
+    if brief["kind"] == "extension":
+        ids = fit_extension(config, batch, brief)
+        return (ids, {}) if ids else None
+    if is_armor(brief):
+        ids = fit_armor(config, batch, brief)
+        return (ids, {}) if ids else None
+    if brief["kind"] == "layer":
+        return fit_layer(config, batch, brief)
+    if brief["kind"] == "body":
+        reports = fit_body_part(config, batch, brief)
+        if reports is None:
+            return None
+        part, rule = body_of(brief)
+        ids = write_body_part(config, batch, brief, part, rule)
+        # The clothing form and size corrections, for the review page
+        return (ids, {"extents": reports["shape"].get("extents", {})}) if ids else None
+    ids = fit_accessory(config, batch, brief)
+    return (ids, {}) if ids else None
+
+
+def fresh(folder, reports):
+    """Delete the reports steps are about to write in folder, so a step that crashes isn't read
+    as having written an older run's."""
+    for report in reports:
+        (pathlib.Path(folder) / report).unlink(missing_ok=True)
+
+
+def fit_number(brief):
+    """The number of the picture a brief's part is fitted with: the one its mesh was made from,
+    not the review's pick, which may have changed since (a re-pick fitted before meshes cut and
+    baked one picture's mesh with another picture); the pick for a part with no mesh."""
+    return brief["mesh"]["image"] if brief.get("mesh") else brief["review"]["pick"]
+
+
+def fit_image(folder, brief):
+    """The picture a brief's part is fitted with (see fit_number)."""
+    return folder / "images" / ("%d.png" % fit_number(brief))
+
+
+def paint_mask(config, folder, brief, number):
+    """The mask the brief's picture number was painted inside: the one kept with it, or for a
+    picture painted before masks were kept, or none given, the layer's mask by today's rules."""
+    kept = folder / "images" / MASKS / ("%d.png" % number) if number is not None else None
+    if kept is not None and kept.exists():
+        return kept
+    layer, rule = rule_of(brief)
+    return pathlib.Path(config["comfy"]) / "input" / guide_inputs(config, layer, rule)["mask"]
 
 
 def templated(brief):
@@ -2121,6 +2434,7 @@ def fit_extension(config, batch, brief):
         renders.mkdir(exist_ok=True)
         log = folder / ("fit%s.log" % suffix)
         report = folder / ("fit%s.json" % suffix)
+        report.unlink(missing_ok=True)
         mannequin = pathlib.Path(config["mannequin"]).parent / ("%s.glb" % variant)
         size = (["--length", str(part["length"])] if chain_scale is None
                 else ["--chain-scale", str(chain_scale)])
@@ -2731,7 +3045,7 @@ def command_capture(config, batch, args):
     if config.get("editorSource"):
         sync_editor(config)
     briefs = ready(batch.load(), args, lambda b: b["part"] is not None
-                   and (args.redo or not b.get("captures")))
+                   and (args.redo or not b.get("captures") or b.get("capturesMissing")))
     if not briefs:
         return
     script, shots = capture_script(config, batch, briefs)
@@ -2747,14 +3061,22 @@ def command_capture(config, batch, args):
         saved = {variant: [n for n in names if (folder / n).exists()]
                  for variant, names in shots[brief["id"]].items()}
         saved = {variant: names for variant, names in saved.items() if names}
+        missing = (sum(len(n) for n in shots[brief["id"]].values())
+                   - sum(len(n) for n in saved.values()))
 
-        def record(entry, saved=saved):
+        def record(entry, saved=saved, missing=missing):
             entry["captures"] = saved or None
+            # Shots the run didn't take: capture runs this brief again without --redo
+            if missing:
+                entry["capturesMissing"] = missing
+            else:
+                entry.pop("capturesMissing", None)
             # So the review page shows new shots, not ones it already loaded
             entry["capturedAt"] = datetime.datetime.now().isoformat(timespec="seconds")
 
         batch.update(brief["id"], record)
-        print("%s: %d shots" % (brief["id"], sum(len(n) for n in saved.values())))
+        print("%s: %d shots%s" % (brief["id"], sum(len(n) for n in saved.values()),
+                                  ", %d missing" % missing if missing else ""))
     if not finished:
         raise SystemExit("The capture run stopped early; the editor log is in %s"
                          % (pathlib.Path(config["editor"]) / "logs"))
@@ -2772,9 +3094,10 @@ def zoom_boxes(config, batch):
         if brief["kind"] not in ("layer", "body") or is_armor(brief):
             continue
         try:
-            layer, rule = rule_of(brief)
-            mask = (pathlib.Path(config["comfy"]) / "input"
-                    / guide_inputs(config, layer, rule)["mask"])
+            number = brief["review"]["pick"]
+            if number is None and brief["images"]:
+                number = brief["images"][0]
+            mask = paint_mask(config, batch.folder / brief["id"], brief, number)
         except SystemExit as error:
             print("No zoom for %s: %s" % (brief["id"], error))
             continue
@@ -2822,7 +3145,10 @@ def main():
     images.add_argument("--count", type=int, default=4)
     images.add_argument("--more", action="store_true", help="Add images to briefs that have some.")
     meshes = stage("meshes", "Meshes from picked images.")
-    meshes.add_argument("--type", default="512", choices=["512", "1024", "1024_cascade"])
+    meshes.add_argument("--type", choices=["512", "1024", "1024_cascade"],
+                        help="The TRELLIS.2 pipeline; given, briefs made with another are made "
+                             "again. Otherwise each keeps its own (%s for a first mesh)."
+                             % DEFAULT_MESH_TYPE)
     meshes.add_argument("--redo", action="store_true",
                         help="Make meshes again for briefs that have one from their pick.")
     fit = stage("fit", "Fit kept meshes onto the biped.")

@@ -73,9 +73,15 @@ def main():
         # The saved prompt already has any style wrapped in
         prompt, negative = settings["prompt"], settings["negative"]
         steps, cfg = settings["steps"], settings["cfg"]
+        if settings.get("control") not in (None, partgen.SKETCH_MODE):
+            parser.error("%s was painted over the mannequin's guide; partgen.py images --more "
+                         "makes more of those" % out)
         sketch_file = settings.get("sketch")
-        strength = settings.get("sketchStrength") or partgen.SKETCH_STRENGTH
-        end = settings.get("sketchEnd") or partgen.SKETCH_END
+        # Written as controlStrength and controlEnd, as partgen writes them; sketchStrength and
+        # sketchEnd by older runs
+        strength = setting(settings, "controlStrength", "sketchStrength",
+                           partgen.SKETCH_STRENGTH)
+        end = setting(settings, "controlEnd", "sketchEnd", partgen.SKETCH_END)
         first = max(seeds_in(out), default=partgen.FIRST_SEED - 1) + 1
     else:
         out = pathlib.Path(args.out or pathlib.Path(config["work"]) / "scratch" / "images")
@@ -114,8 +120,18 @@ def main():
     (out / SETTINGS).write_text(json.dumps(
         {"prompt": prompt, "negative": negative, "steps": steps, "cfg": cfg,
          "checkpoint": config["checkpoint"], "sketch": sketch_file,
-         "sketchStrength": strength if sketch else None,
-         "sketchEnd": end if sketch else None}, indent=2), encoding="utf8")
+         "control": partgen.SKETCH_MODE if sketch else None,
+         "controlStrength": strength if sketch else None,
+         "controlEnd": end if sketch else None}, indent=2), encoding="utf8")
+
+
+def setting(settings, name, old_name, default):
+    """A saved setting by its name or the name older runs wrote it under; the default when
+    neither was saved. Zero is a setting, not a missing one."""
+    for key in (name, old_name):
+        if settings.get(key) is not None:
+            return settings[key]
+    return default
 
 
 if __name__ == "__main__":

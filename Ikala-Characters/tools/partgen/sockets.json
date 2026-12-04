@@ -9,7 +9,6 @@
     "clearance": 1.2,
     "maxWidth": 2.2,
     "triangles": 1200,
-    "texture": 512,
     "prompt": "a single {description}, hat only, front view, seen slightly from above, centered, whole object visible"
   },
   "back.large": {
@@ -22,7 +21,6 @@
     ],
     "gap": 0.01,
     "triangles": 1500,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic view of its outer side as worn on the back, not angled, centered, whole object visible, nobody wearing it"
   },
   "face": {
@@ -36,7 +34,6 @@
     "gap": 0.004,
     "contact": 0.5,
     "triangles": 1000,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic front view as worn on the face, not angled, centered, whole object visible, no face or head"
   },
   "hip": {
@@ -61,7 +58,6 @@
                                  {"axis": "depth", "of": "pelvis.width", "share": 0.5}]}
     },
     "triangles": 900,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic front view as worn on a belt, not angled, centered, whole object visible, nobody wearing it"
   },
   "shoulder": {
@@ -74,7 +70,6 @@
     ],
     "gap": 0.005,
     "triangles": 900,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic view from directly above as worn on one shoulder, not angled, centered, whole object visible, nobody wearing it"
   },
   "horns": {
@@ -90,7 +85,6 @@
     "gap": -0.01,
     "negative": "head, skull, face, animal, whole animal, ears, fur",
     "triangles": 1000,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic front view as worn on the head, not angled, centered, whole object visible, no head, no skull, no animal, nobody wearing it"
   },
   "forearm": {
@@ -104,7 +98,6 @@
     ],
     "gap": 0.004,
     "triangles": 900,
-    "texture": 512,
     "prompt": "a single {description}, straight-on orthographic view of its outer face as worn on the forearm, not angled, centered, whole object visible, nobody wearing it"
   }
 }
