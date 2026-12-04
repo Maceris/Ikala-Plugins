@@ -135,11 +135,12 @@ def main():
         middle, normal, radius = seam_plane(rings[seam], inside)
         planes[seam] = {"middle": middle, "normal": normal, "radius": radius}
         planes[seam]["inset"] = trim(part, planes[seam])
-    welded = {}
+    welded, bridge_failed = {}, {}
     for seam, plane in planes.items():
         slot = next(n for n in names if seam in slots[n].get("seams", []))
         ring = mannequin_ring(bpy.data.objects[PREFIX + slot], plane["middle"])
-        welded[seam] = (bridge(part, seam, plane, ring, plane["inset"]), ring)
+        indices, bridge_failed[seam] = bridge(part, seam, plane, ring, plane["inset"])
+        welded[seam] = (indices, ring)
     dress_bridges(part, [indices for indices, _ in welded.values()])
     close_strays(part, [indices for indices, _ in welded.values()])
     mesh = bmesh.new()
@@ -176,6 +177,7 @@ def main():
     variant = os.path.splitext(os.path.basename(args.body))[0]
     owner = slot_owners(points, segments, names, slots)
     report = {"welded": sorted(welded), "open": sorted(left_open), "folded_faces": folded,
+              "bridge_failed_faces": {s: n for s, n in bridge_failed.items() if n},
               "form": form_of(signed, plan_forms(), owner, names, slot_radii(variant)),
               "stands_out_mm": {"p95": round(float(np.percentile(signed, 95)) * 1000, 1)},
               "ring_error_mm": round(ring_error * 1000, 3),
