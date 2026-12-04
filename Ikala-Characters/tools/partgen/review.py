@@ -161,6 +161,24 @@ function card(b) {
       div.append(n);
     }
   }
+  if (stage === "parts" && b.accessoryPoses) {
+    // How far into the body its worst pose takes it, past how far it sits in at rest (see
+    // blender/pose_accessory.py): shown, not judged
+    let worst = null;
+    for (const [file, poses] of Object.entries(b.accessoryPoses)) {
+      const rest = (poses.rest || {}).inside_pct || 0;
+      for (const [pose, p] of Object.entries(poses)) {
+        const more = p.inside_pct - rest;
+        if (pose !== "rest" && (!worst || more > worst.more)) worst = {file, pose, more, p};
+      }
+    }
+    if (worst && worst.more > 0) {
+      const n = document.createElement("div"); n.className = "note";
+      n.textContent = `posed: ${worst.more.toFixed(1)}% more of it inside the body ${worst.pose}` +
+          ` (${worst.p.deepest_mm} mm deep), ${worst.file}`;
+      div.append(n);
+    }
+  }
   const note = (b.notes || {})[stage];
   if (note && typeof note === "string") {
     const n = document.createElement("div"); n.className = "note"; n.textContent = note;

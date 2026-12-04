@@ -222,6 +222,13 @@ TEXELS_LEAST = 256
 SHOWING_MOST = 8.0
 INSIDE_MOST = 6.0
 CHECKS = "checks.json"
+# An accessory's or armor's test poses (see blender/pose_accessory.py), in its fit folder, with
+# pictures in POSED_RENDERS; kept in its manifest entry under ACCESSORY_POSES, by part file, and
+# shown, not judged: a rigid piece at a bending joint, a pauldron or a hip pouch, meets the body in
+# some poses however well it is fitted
+POSED = "poses.json"
+POSED_RENDERS = "poses"
+ACCESSORY_POSES = "accessoryPoses"
 # What each fit_layer step writes and the next reads back
 LAYER_REPORTS = ["fit.json", "shape.json", "shell.json", "weights.json", "bake.json"]
 
@@ -2448,7 +2455,7 @@ def command_fit(config, batch, args):
             batch.update(brief["id"], failed)
             continue
         ids, fields = fitted
-        checks, rejected = check_fit(config, batch, brief, staging, fields)
+        checks, rejected, posed = check_fit(config, batch, brief, staging, fields)
         if rejected:
             staging.discard()
             print("%s rejected: %s" % (brief["id"], "; ".join(rejected)))
@@ -2460,6 +2467,8 @@ def command_fit(config, batch, args):
             continue
         staging.commit()
         fields = dict(fields, checks=checks)
+        if posed:
+            fields[ACCESSORY_POSES] = posed
         # What it was fitted with: the merged rule, and the guides its picture was painted over
         fields[ENV] = dict(entry_env(batch, brief), fit=dict(
             environment(config, "fit"), rule=rule_of(brief)[1], guides=fitted_guides))
@@ -2484,8 +2493,9 @@ def entry_env(batch, brief):
 
 def check_fit(config, batch, brief, staging, fields):
     """Check the meshes a fit wrote (see blender/check_part.py) and a garment's test poses
-    against the limits (see FOLDED_MOST). Gives the checks, by mesh file, and why the fit is
-    rejected, if it is."""
+    against the limits (see FOLDED_MOST), and pose an accessory or armor (see POSED). Gives the
+    checks, by mesh file, why the fit is rejected, if it is, and the accessory's poses, by mesh
+    file, or None."""
     folder = batch.brief_folder(brief["id"])
     out = folder / "fit" / CHECKS
     out.parent.mkdir(exist_ok=True)
@@ -2496,7 +2506,7 @@ def check_fit(config, batch, brief, staging, fields):
     if glbs:
         if not run_blender(config, "check_part.py", folder / "check.log", "--out", out, *glbs) \
                 or not out.exists():
-            return {}, ["checking its meshes failed; see %s" % (folder / "check.log")]
+            return {}, ["checking its meshes failed; see %s" % (folder / "check.log")], None
         found = json.loads(out.read_text(encoding="utf8"))
         for path, meshes in found.items():
             name = pathlib.Path(path).name
@@ -2515,8 +2525,21 @@ def check_fit(config, batch, brief, staging, fields):
         if p.get("garment_inside_pct", 0) > INSIDE_MOST:
             rejected.append("%.1f%% of it is inside the body in the %s pose"
                             % (p["garment_inside_pct"], pose))
+    posed = None
+    worn = [g for g in glbs if not g.stem.endswith("_female")]
+    if worn and (brief["kind"] == "accessory" or is_armor(brief)):
+        poses = folder / "fit" / POSED
+        fresh(poses.parent, [POSED])
+        shutil.rmtree(folder / "fit" / POSED_RENDERS, ignore_errors=True)
+        if not run_blender(config, "pose_accessory.py", folder / "poses.log",
+                           "--body", pathlib.Path(config["mannequin"]).with_suffix(".blend"),
+                           "--out", poses, "--renders", folder / "fit" / POSED_RENDERS, *worn) \
+                or not poses.exists():
+            return checks, ["posing it failed; see %s" % (folder / "poses.log")], None
+        posed = {pathlib.Path(path).name: p for path, p in
+                 json.loads(poses.read_text(encoding="utf8")).items()}
     # Each mesh is checked once per variant; the same fault named twice says no more
-    return checks, list(dict.fromkeys(rejected))
+    return checks, list(dict.fromkeys(rejected)), posed
 
 
 def fit_one(config, batch, brief):
