@@ -414,6 +414,24 @@ public final class GltfImporter {
                         : null;
         int[] skinJoints = file.ints(GltfJson.integer(attributes, "JOINTS_0"));
         float[] weights = file.floats(GltfJson.integer(attributes, "WEIGHTS_0"));
+        // Characters are drawn with four influences a vertex; further sets are dropped, and the
+        // four kept are normalized below, which changes how those vertices bend
+        if (attributes.has("JOINTS_1") || attributes.has("WEIGHTS_1")) {
+            log.warn(
+                    "The mesh {} has more than four bone influences a vertex; only the first four"
+                            + " are kept",
+                    name);
+        }
+        for (float weight : weights) {
+            if (weight < 0 || Float.isNaN(weight) || Float.isInfinite(weight)) {
+                throw new IllegalArgumentException(
+                        THE_MESH
+                                + name
+                                + " has the weight "
+                                + weight
+                                + ", negative or not a number");
+            }
+        }
         final int count = positions.length / 3;
         if (positions.length != count * 3
                 || normals.length != count * 3

@@ -11,6 +11,7 @@ import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.pose.SpringChains;
 import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.graphics.Format;
+import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.SkinnedDecal;
 import com.ikalagaming.graphics.SkinnedInstanceHandle;
@@ -225,6 +226,13 @@ public final class ShownCharacter implements AutoCloseable {
     private final ReentrantLock bonesLock = new ReentrantLock();
 
     /**
+     * Guards what the setters change, as they may be called from any thread: the shown parts, their
+     * meshes and decal flags, the held items, the decal, the hidden regions and tints, and the
+     * loaded textures and materials.
+     */
+    private final ReentrantLock partsLock = new ReentrantLock();
+
+    /**
      * Each bone as last posed, in model space: its head, then its y axis, which bones point along.
      */
     private final float[] bones;
@@ -248,6 +256,32 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
         this(plugin, character, null, null, null, position, facing, shown);
+    }
+
+    /**
+     * An image decoded to RGBA pixels, ready to load as a texture: decoding is slow, so it is done
+     * off the render thread (see {@link #decodeImages}).
+     *
+     * @param pixels Its pixels, four bytes each, rows from the top; direct, as uploads read it
+     *     natively. Loading reads a duplicate, so one decoding can load more than once.
+     * @param width Its width in pixels.
+     * @param height Its height in pixels.
+     */
+    public record DecodedImage(@NonNull ByteBuffer pixels, int width, int height) {}
+
+    /**
+     * Decode a character's images, from any thread, for {@link #ShownCharacter(String,
+     * ImportedCharacter, List, List, List, List, Vector3d, Quaternionf, Collection)} to load.
+     *
+     * @param character The character.
+     * @return Its images decoded, by index, null for any that can't be.
+     */
+    public static List<DecodedImage> decodeImages(@NonNull ImportedCharacter character) {
+        List<DecodedImage> decoded = new ArrayList<>(character.images().size());
+        for (ImportedCharacter.ImageData image : character.images()) {
+            decoded.add(decodePixels(image));
+        }
+        return decoded;
     }
 
     /**
@@ -275,6 +309,37 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Vector3d position,
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
+        this(plugin, character, regions, channels, fallbacks, null, position, facing, shown);
+    }
+
+    /**
+     * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List,
+     * Vector3d, Quaternionf, Collection)} does, its images decoded already (see {@link
+     * #decodeImages}), so the render thread only loads them.
+     *
+     * @param plugin The plugin whose graphics context owns it.
+     * @param character The character.
+     * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
+     *     no regions at all.
+     * @param channels For each part, the tint slot each tint mask channel takes, or -1 for none;
+     *     null for no tinting.
+     * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
+     *     unset; null for white.
+     * @param decoded The character's images decoded, by index; null to decode them here.
+     * @param position Where its root stands.
+     * @param facing Which way it faces; characters face +Z.
+     * @param shown The indices of the parts to show.
+     */
+    public ShownCharacter(
+            @NonNull String plugin,
+            @NonNull ImportedCharacter character,
+            List<int[]> regions,
+            List<int[]> channels,
+            List<int[]> fallbacks,
+            List<DecodedImage> decoded,
+            @NonNull Vector3d position,
+            @NonNull Quaternionf facing,
+            @NonNull Collection<Integer> shown) {
         this.plugin = plugin;
         this.character = character;
         drawnParts = new ArrayList<>(character.parts());
@@ -286,6 +351,47 @@ public final class ShownCharacter implements AutoCloseable {
         var graphics = GraphicsManager.forPlugin(plugin);
         Skins skins = graphics.skins();
 
+        try {
+            loadParts(character, regions, channels, fallbacks, decoded, graphics, skins);
+        } catch (RuntimeException e) {
+            // Nothing else holds what was made, so release it before passing the failure on
+            releaseLoaded(graphics, skins);
+            throw e;
+        }
+        instance = skins.place(skeleton.size(), position, facing, 1);
+        try {
+            showParts(shown);
+        } catch (RuntimeException e) {
+            skins.remove(instance);
+            releaseLoaded(graphics, skins);
+            throw e;
+        }
+
+        // Owned by the plugin, so it stops when the plugin unloads even if this is never closed
+        timer = PluginThreads.scheduled(plugin, TIMER_NAME);
+        timer.scheduleAtFixedRate(new Updater(skins), 0, 1000 / RATE, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Load a character's images, materials and meshes into {@link #textures}, {@link #materials},
+     * {@link #meshes} and the parts' lists, for the constructor.
+     *
+     * @param character The character.
+     * @param regions Each part's mask region per vertex, or null; see the constructor.
+     * @param channels For each part, the tint slot each tint mask channel takes, or null.
+     * @param fallbacks For each part, the color each tint mask channel shows unset, or null.
+     * @param decoded The character's images decoded, by index, or null to decode them here.
+     * @param graphics The graphics context.
+     * @param skins Its skins.
+     */
+    private void loadParts(
+            ImportedCharacter character,
+            List<int[]> regions,
+            List<int[]> channels,
+            List<int[]> fallbacks,
+            List<DecodedImage> decoded,
+            GraphicsContext graphics,
+            Skins skins) {
         // Tint masks, normal maps and ORM images hold data, not colors, so they load linear
         Set<Integer> linearImages = new HashSet<>();
         for (ImportedCharacter.MaterialData data : character.materials()) {
@@ -294,13 +400,14 @@ public final class ShownCharacter implements AutoCloseable {
         List<TextureHandle> imageTextures = new ArrayList<>();
         for (int i = 0; i < character.images().size(); ++i) {
             ImportedCharacter.ImageData image = character.images().get(i);
+            DecodedImage pixels =
+                    decoded != null && i < decoded.size() ? decoded.get(i) : decodePixels(image);
             TextureHandle texture =
-                    decode(
+                    load(
                             graphics.textures(),
-                            image,
-                            linearImages.contains(i)
-                                    ? Format.R8G8B8A8_UNORM
-                                    : Format.R8G8B8A8_SRGB);
+                            pixels,
+                            linearImages.contains(i) ? Format.R8G8B8A8_UNORM : Format.R8G8B8A8_SRGB,
+                            TextureWrap.REPEAT);
             imageTextures.add(texture);
             if (texture != null) {
                 textures.add(texture);
@@ -347,12 +454,18 @@ public final class ShownCharacter implements AutoCloseable {
                             }
                             : fallbacks.get(p));
         }
-        instance = skins.place(skeleton.size(), position, facing, 1);
-        showParts(shown);
+    }
 
-        // Owned by the plugin, so it stops when the plugin unloads even if this is never closed
-        timer = PluginThreads.scheduled(plugin, TIMER_NAME);
-        timer.scheduleAtFixedRate(new Updater(skins), 0, 1000 / RATE, TimeUnit.MILLISECONDS);
+    /**
+     * Release the meshes, textures and materials loaded for the parts.
+     *
+     * @param graphics The graphics context.
+     * @param skins Its skins.
+     */
+    private void releaseLoaded(GraphicsContext graphics, Skins skins) {
+        meshes.forEach(skins::releaseMesh);
+        textures.forEach(graphics.textures()::release);
+        materials.forEach(GraphicsManager.getScene().getMaterialCache()::removeMaterial);
     }
 
     /**
@@ -361,8 +474,13 @@ public final class ShownCharacter implements AutoCloseable {
      * @param shown The indices of the parts to show.
      */
     public void showParts(@NonNull Collection<Integer> shown) {
-        shownParts = List.copyOf(shown);
-        sendParts();
+        partsLock.lock();
+        try {
+            shownParts = List.copyOf(shown);
+            sendParts();
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -372,10 +490,15 @@ public final class ShownCharacter implements AutoCloseable {
      * @param parts The indices of the parts.
      */
     public void setShadowOnly(@NonNull Collection<Integer> parts) {
-        Set<Integer> chosen = Set.copyOf(parts);
-        if (!chosen.equals(shadowOnlyParts)) {
-            shadowOnlyParts = chosen;
-            sendParts();
+        partsLock.lock();
+        try {
+            Set<Integer> chosen = Set.copyOf(parts);
+            if (!chosen.equals(shadowOnlyParts)) {
+                shadowOnlyParts = chosen;
+                sendParts();
+            }
+        } finally {
+            partsLock.unlock();
         }
     }
 
@@ -406,21 +529,26 @@ public final class ShownCharacter implements AutoCloseable {
      * @param moved The part with its new vertices and bounds.
      */
     public void replaceVertices(int index, ImportedCharacter.@NonNull Part moved) {
-        Skins skins = GraphicsManager.forPlugin(plugin).skins();
-        SkinnedMeshHandle old = meshes.get(index);
-        meshes.set(
-                index,
-                skins.registerMesh(
-                        moved.vertices(),
-                        moved.joints(),
-                        moved.weights(),
-                        partRegions == null ? null : partRegions.get(index),
-                        moved.indices(),
-                        moved.min(),
-                        moved.max()));
-        drawnParts.set(index, moved);
-        sendParts();
-        skins.releaseMesh(old);
+        partsLock.lock();
+        try {
+            Skins skins = GraphicsManager.forPlugin(plugin).skins();
+            SkinnedMeshHandle old = meshes.get(index);
+            meshes.set(
+                    index,
+                    skins.registerMesh(
+                            moved.vertices(),
+                            moved.joints(),
+                            moved.weights(),
+                            partRegions == null ? null : partRegions.get(index),
+                            moved.indices(),
+                            moved.min(),
+                            moved.max()));
+            drawnParts.set(index, moved);
+            sendParts();
+            skins.releaseMesh(old);
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -444,24 +572,33 @@ public final class ShownCharacter implements AutoCloseable {
             int slotB,
             int fallbackA,
             int fallbackB) {
-        decalDescription =
-                CharacterFingerprint.decal(art, restToBox, slotA, slotB, fallbackA, fallbackB);
-        var graphics = GraphicsManager.forPlugin(plugin);
-        TextureHandle old = decalArt;
-        decalArt =
-                art == null || restToBox == null
-                        ? null
-                        : decode(
-                                graphics.textures(), art, Format.R8G8B8A8_UNORM, TextureWrap.CLAMP);
-        graphics.skins()
-                .setDecal(
-                        instance,
-                        decalArt == null
-                                ? null
-                                : new SkinnedDecal(
-                                        decalArt, restToBox, slotA, slotB, fallbackA, fallbackB));
-        if (old != null) {
-            graphics.textures().release(old);
+        partsLock.lock();
+        try {
+            decalDescription =
+                    CharacterFingerprint.decal(art, restToBox, slotA, slotB, fallbackA, fallbackB);
+            var graphics = GraphicsManager.forPlugin(plugin);
+            TextureHandle old = decalArt;
+            decalArt =
+                    art == null || restToBox == null
+                            ? null
+                            : decode(
+                                    graphics.textures(),
+                                    art,
+                                    Format.R8G8B8A8_UNORM,
+                                    TextureWrap.CLAMP);
+            graphics.skins()
+                    .setDecal(
+                            instance,
+                            decalArt == null
+                                    ? null
+                                    : new SkinnedDecal(
+                                            decalArt, restToBox, slotA, slotB, fallbackA,
+                                            fallbackB));
+            if (old != null) {
+                graphics.textures().release(old);
+            }
+        } finally {
+            partsLock.unlock();
         }
     }
 
@@ -471,8 +608,13 @@ public final class ShownCharacter implements AutoCloseable {
      * @param showing Whether each part shows it, by part index; parts past the end don't.
      */
     public void setDecalParts(boolean @NonNull [] showing) {
-        partDecals = showing.clone();
-        sendParts();
+        partsLock.lock();
+        try {
+            partDecals = showing.clone();
+            sendParts();
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -493,59 +635,66 @@ public final class ShownCharacter implements AutoCloseable {
      * @param held The held meshes.
      */
     public void setHeld(@NonNull List<HeldMesh> held) {
-        heldDescriptions = held.stream().map(CharacterFingerprint::held).sorted().toList();
-        var graphics = GraphicsManager.forPlugin(plugin);
-        Skins skins = graphics.skins();
-        List<SkinnedMeshHandle> old = new ArrayList<>(heldMeshes);
-        heldMeshes.clear();
-        heldParts.clear();
-        Matrix4f place = new Matrix4f();
-        for (HeldMesh mesh : held) {
-            ImportedCharacter.Part part = mesh.source().parts().get(mesh.part());
-            skeleton.inverseBind(mesh.bone(), place).invert().mul(mesh.attach());
-            float[] vertices = part.vertices().clone();
-            Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
-            Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
-            Vector3f scratch = new Vector3f();
-            for (int v = 0; v < vertices.length; v += VERTEX_FLOATS) {
-                place.transformPosition(scratch.set(vertices[v], vertices[v + 1], vertices[v + 2]));
-                vertices[v] = scratch.x;
-                vertices[v + 1] = scratch.y;
-                vertices[v + 2] = scratch.z;
-                min.min(scratch);
-                max.max(scratch);
-                // Normal, tangent and bitangent turn with it
-                for (int d = 3; d < 12; d += 3) {
-                    place.transformDirection(
-                                    scratch.set(
-                                            vertices[v + d],
-                                            vertices[v + d + 1],
-                                            vertices[v + d + 2]))
-                            .normalize();
-                    vertices[v + d] = scratch.x;
-                    vertices[v + d + 1] = scratch.y;
-                    vertices[v + d + 2] = scratch.z;
+        partsLock.lock();
+        try {
+            heldDescriptions = held.stream().map(CharacterFingerprint::held).sorted().toList();
+            var graphics = GraphicsManager.forPlugin(plugin);
+            Skins skins = graphics.skins();
+            List<SkinnedMeshHandle> old = new ArrayList<>(heldMeshes);
+            heldMeshes.clear();
+            heldParts.clear();
+            Matrix4f place = new Matrix4f();
+            for (HeldMesh mesh : held) {
+                ImportedCharacter.Part part = mesh.source().parts().get(mesh.part());
+                skeleton.inverseBind(mesh.bone(), place).invert().mul(mesh.attach());
+                float[] vertices = part.vertices().clone();
+                Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+                Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+                Vector3f scratch = new Vector3f();
+                for (int v = 0; v < vertices.length; v += VERTEX_FLOATS) {
+                    place.transformPosition(
+                            scratch.set(vertices[v], vertices[v + 1], vertices[v + 2]));
+                    vertices[v] = scratch.x;
+                    vertices[v + 1] = scratch.y;
+                    vertices[v + 2] = scratch.z;
+                    min.min(scratch);
+                    max.max(scratch);
+                    // Normal, tangent and bitangent turn with it
+                    for (int d = 3; d < 12; d += 3) {
+                        place.transformDirection(
+                                        scratch.set(
+                                                vertices[v + d],
+                                                vertices[v + d + 1],
+                                                vertices[v + d + 2]))
+                                .normalize();
+                        vertices[v + d] = scratch.x;
+                        vertices[v + d + 1] = scratch.y;
+                        vertices[v + d + 2] = scratch.z;
+                    }
                 }
+                int count = vertices.length / VERTEX_FLOATS;
+                int[] joints = new int[count * 4];
+                float[] weights = new float[count * 4];
+                for (int v = 0; v < count; ++v) {
+                    joints[v * 4] = mesh.bone();
+                    weights[v * 4] = 1;
+                }
+                SkinnedMeshHandle handle =
+                        skins.registerMesh(
+                                vertices, joints, weights, null, part.indices(), min, max);
+                heldMeshes.add(handle);
+                List<Material> fileMaterials = heldMaterials(mesh.source());
+                Material material =
+                        part.material() >= 0 && part.material() < fileMaterials.size()
+                                ? fileMaterials.get(part.material())
+                                : null;
+                heldParts.add(new SkinnedPart(handle, material, null, SkinnedPart.NO_TINT));
             }
-            int count = vertices.length / VERTEX_FLOATS;
-            int[] joints = new int[count * 4];
-            float[] weights = new float[count * 4];
-            for (int v = 0; v < count; ++v) {
-                joints[v * 4] = mesh.bone();
-                weights[v * 4] = 1;
-            }
-            SkinnedMeshHandle handle =
-                    skins.registerMesh(vertices, joints, weights, null, part.indices(), min, max);
-            heldMeshes.add(handle);
-            List<Material> fileMaterials = heldMaterials(mesh.source());
-            Material material =
-                    part.material() >= 0 && part.material() < fileMaterials.size()
-                            ? fileMaterials.get(part.material())
-                            : null;
-            heldParts.add(new SkinnedPart(handle, material, null, SkinnedPart.NO_TINT));
+            sendParts();
+            old.forEach(skins::releaseMesh);
+        } finally {
+            partsLock.unlock();
         }
-        sendParts();
-        old.forEach(skins::releaseMesh);
     }
 
     /**
@@ -585,8 +734,13 @@ public final class ShownCharacter implements AutoCloseable {
      * @param hidden One bit per region, set to hide it.
      */
     public void setHiddenRegions(long hidden) {
-        hiddenRegions = hidden;
-        GraphicsManager.forPlugin(plugin).skins().setHiddenRegions(instance, hidden);
+        partsLock.lock();
+        try {
+            hiddenRegions = hidden;
+            GraphicsManager.forPlugin(plugin).skins().setHiddenRegions(instance, hidden);
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -638,8 +792,13 @@ public final class ShownCharacter implements AutoCloseable {
      * @param colors sRGB colors, three floats from 0 to 1 per channel; white changes nothing.
      */
     public void setTints(float @NonNull [] colors) {
-        tintColors = colors.clone();
-        GraphicsManager.forPlugin(plugin).skins().setTints(instance, colors);
+        partsLock.lock();
+        try {
+            tintColors = colors.clone();
+            GraphicsManager.forPlugin(plugin).skins().setTints(instance, colors);
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -827,21 +986,26 @@ public final class ShownCharacter implements AutoCloseable {
      * @return The description, one line.
      */
     public String fingerprint() {
-        return CharacterFingerprint.of(
-                character,
-                drawnParts,
-                shownParts,
-                partRegions,
-                hiddenRegions,
-                partSlots,
-                partFallbacks,
-                partDecals,
-                tintColors,
-                decalDescription,
-                skeleton,
-                proportions,
-                heldDescriptions,
-                fx == null ? List.of() : fx.describe());
+        partsLock.lock();
+        try {
+            return CharacterFingerprint.of(
+                    character,
+                    drawnParts,
+                    shownParts,
+                    partRegions,
+                    hiddenRegions,
+                    partSlots,
+                    partFallbacks,
+                    partDecals,
+                    tintColors,
+                    decalDescription,
+                    skeleton,
+                    proportions,
+                    heldDescriptions,
+                    fx == null ? List.of() : fx.describe());
+        } finally {
+            partsLock.unlock();
+        }
     }
 
     /**
@@ -1047,6 +1211,34 @@ public final class ShownCharacter implements AutoCloseable {
             ImportedCharacter.ImageData image,
             Format format,
             TextureWrap wrap) {
+        return load(textureApi, decodePixels(image), format, wrap);
+    }
+
+    /**
+     * Load decoded pixels as a texture.
+     *
+     * @param textureApi The textures API.
+     * @param pixels The pixels, or null for an image that couldn't be decoded.
+     * @param format The format to load it as.
+     * @param wrap How it wraps past its edges.
+     * @return The texture, or null for no pixels.
+     */
+    private static TextureHandle load(
+            Textures textureApi, DecodedImage pixels, Format format, TextureWrap wrap) {
+        if (pixels == null) {
+            return null;
+        }
+        return textureApi.load(
+                pixels.pixels().duplicate(), format, pixels.width(), pixels.height(), wrap);
+    }
+
+    /**
+     * Decode an image to RGBA pixels, from any thread.
+     *
+     * @param image The image.
+     * @return The pixels, or null if it can't be decoded.
+     */
+    static DecodedImage decodePixels(ImportedCharacter.ImageData image) {
         BufferedImage decoded;
         try {
             decoded = readImage(image.bytes());
@@ -1073,7 +1265,7 @@ public final class ShownCharacter implements AutoCloseable {
             }
         }
         pixels.flip();
-        return textureApi.load(pixels, format, width, height, wrap);
+        return new DecodedImage(pixels, width, height);
     }
 
     /**
@@ -1148,13 +1340,16 @@ public final class ShownCharacter implements AutoCloseable {
             return;
         }
         Skins skins = graphics.skins();
-        skins.remove(instance);
-        meshes.forEach(skins::releaseMesh);
-        heldMeshes.forEach(skins::releaseMesh);
-        textures.forEach(graphics.textures()::release);
-        if (decalArt != null) {
-            graphics.textures().release(decalArt);
+        partsLock.lock();
+        try {
+            skins.remove(instance);
+            heldMeshes.forEach(skins::releaseMesh);
+            if (decalArt != null) {
+                graphics.textures().release(decalArt);
+            }
+            releaseLoaded(graphics, skins);
+        } finally {
+            partsLock.unlock();
         }
-        materials.forEach(GraphicsManager.getScene().getMaterialCache()::removeMaterial);
     }
 }

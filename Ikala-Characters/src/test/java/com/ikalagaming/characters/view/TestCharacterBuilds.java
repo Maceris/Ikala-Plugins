@@ -252,6 +252,48 @@ class TestCharacterBuilds {
     }
 
     /**
+     * Only the materials the built meshes use are merged, and only the images those materials use,
+     * each decoded already for showing.
+     */
+    @Test
+    void testOnlyUsedMaterialsAndImages() throws IOException {
+        CharacterRegistry registry = load();
+        CharacterBuilds.Built built =
+                CharacterBuilds.build(
+                        golemInShirt(registry),
+                        Equipment.NONE,
+                        registry,
+                        new HashMap<>(),
+                        new HeldItems());
+        ImportedCharacter character = built.character();
+        Set<Integer> usedMaterials = new HashSet<>();
+        for (ImportedCharacter.Part part : character.parts()) {
+            if (part.material() >= 0) {
+                usedMaterials.add(part.material());
+            }
+        }
+        Assertions.assertEquals(character.materials().size(), usedMaterials.size());
+        Set<Integer> usedImages = new HashSet<>();
+        for (ImportedCharacter.MaterialData material : character.materials()) {
+            for (int image :
+                    new int[] {
+                        material.image(),
+                        material.tintMask(),
+                        material.normalImage(),
+                        material.ormImage(),
+                        material.emissiveImage()
+                    }) {
+                if (image >= 0) {
+                    Assertions.assertTrue(image < character.images().size());
+                    usedImages.add(image);
+                }
+            }
+        }
+        Assertions.assertEquals(character.images().size(), usedImages.size());
+        Assertions.assertEquals(character.images().size(), built.images().size());
+    }
+
+    /**
      * The shirt over the golem arm is pushed out as the editor pushes it: its plain mesh, built
      * with every part the editor offers, displaced by the shares of the worn slots' standoffs.
      */

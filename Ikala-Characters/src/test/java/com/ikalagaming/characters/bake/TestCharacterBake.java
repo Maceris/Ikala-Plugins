@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tests for baking characters into .ika files and reading them back.
@@ -232,5 +233,35 @@ class TestCharacterBake {
         // A damaged file isn't current, so the next bake writes it again
         Assertions.assertEquals(
                 CharacterBake.Outcome.BAKED, CharacterBake.bake(source, registry, false));
+    }
+
+    /** A mesh damaged inside is named for what is wrong, so decoding can leave it out. */
+    @Test
+    void testDamage() {
+        int[] joints = {0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0};
+        float[] weights = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+        int[] triangle = {0, 1, 2};
+        Assertions.assertNull(CharacterSections.damage(3, joints, weights, triangle, Map.of(), 2));
+        Assertions.assertNotNull(
+                CharacterSections.damage(3, joints, weights, new int[] {0, 1, 3}, Map.of(), 2));
+        Assertions.assertNotNull(
+                CharacterSections.damage(3, joints, weights, new int[] {0, 1}, Map.of(), 2));
+        Assertions.assertNotNull(
+                CharacterSections.damage(3, joints, weights, triangle, Map.of(), 1),
+                "joint 1 is past a rig of one bone");
+        float[] negative = weights.clone();
+        negative[0] = -0.5f;
+        Assertions.assertNotNull(
+                CharacterSections.damage(3, joints, negative, triangle, Map.of(), 2));
+        float[] notANumber = weights.clone();
+        notANumber[4] = Float.NaN;
+        Assertions.assertNotNull(
+                CharacterSections.damage(3, joints, notANumber, triangle, Map.of(), 2));
+        Assertions.assertNotNull(
+                CharacterSections.damage(
+                        3, joints, weights, triangle, Map.of("torso", new float[6]), 2));
+        Assertions.assertNull(
+                CharacterSections.damage(
+                        3, joints, weights, triangle, Map.of("torso", new float[9]), 2));
     }
 }

@@ -448,14 +448,14 @@ class TestGltfImporter {
         Assertions.assertFalse(separate.packedOcclusion());
         Assertions.assertArrayEquals(new float[3], separate.emissive(), EPSILON);
 
-        // Appending images moves every index, and leaves missing ones missing
-        ImportedCharacter.MaterialData moved = packed.withTintMask(4).shifted(10);
+        // Renumbering images moves every index, and leaves missing ones missing
+        ImportedCharacter.MaterialData moved = packed.withTintMask(4).remapped(i -> i + 10);
         Assertions.assertEquals(10, moved.image());
         Assertions.assertEquals(14, moved.tintMask());
         Assertions.assertEquals(11, moved.normalImage());
         Assertions.assertEquals(12, moved.ormImage());
         Assertions.assertEquals(13, moved.emissiveImage());
-        Assertions.assertEquals(-1, separate.shifted(10).normalImage());
+        Assertions.assertEquals(-1, separate.remapped(i -> i + 10).normalImage());
     }
 
     /**

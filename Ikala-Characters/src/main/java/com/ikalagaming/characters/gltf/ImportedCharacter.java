@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
 /**
  * A character read from a glTF file: its skeleton, its skinned meshes as parts, its clips, and the
@@ -184,23 +185,24 @@ public record ImportedCharacter(
         }
 
         /**
-         * The same material with its images moved, as when images are appended to another list.
+         * The same material with its images renumbered, as when only the images it uses are copied
+         * into another list.
          *
-         * @param offset How far each image index moves.
-         * @return The moved material.
+         * @param images The new index of each image index set; unset ones (-1) stay unset.
+         * @return The renumbered material.
          */
-        public MaterialData shifted(int offset) {
+        public MaterialData remapped(@NonNull IntUnaryOperator images) {
             return new MaterialData(
                     name,
                     baseColor,
-                    shift(image, offset),
+                    remap(image, images),
                     metallic,
                     roughness,
-                    shift(tintMask, offset),
-                    shift(normalImage, offset),
-                    shift(ormImage, offset),
+                    remap(tintMask, images),
+                    remap(normalImage, images),
+                    remap(ormImage, images),
                     packedOcclusion,
-                    shift(emissiveImage, offset),
+                    remap(emissiveImage, images),
                     emissive);
         }
 
@@ -241,8 +243,8 @@ public record ImportedCharacter(
             return linear;
         }
 
-        private static int shift(int index, int offset) {
-            return index < 0 ? -1 : index + offset;
+        private static int remap(int index, IntUnaryOperator images) {
+            return index < 0 ? -1 : images.applyAsInt(index);
         }
     }
 

@@ -3,6 +3,7 @@ package com.ikalagaming.characters.view;
 import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.ColorCode;
 import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.data.Range;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Decal;
 import com.ikalagaming.characters.definition.DecalUse;
@@ -106,6 +107,7 @@ public final class CharacterBuilds {
      * @param fx The effects it wears: the parts', the design's and the items'.
      * @param decal Its decal, or null for none.
      * @param held Its held items' meshes on their sockets.
+     * @param images The character's images decoded, by index, so showing it only loads them.
      */
     public record Built(
             @NonNull Design design,
@@ -123,7 +125,8 @@ public final class CharacterBuilds {
             @NonNull Map<String, Color> colors,
             @NonNull List<FxUse> fx,
             ShownDecal decal,
-            @NonNull List<ShownCharacter.HeldMesh> held) {
+            @NonNull List<ShownCharacter.HeldMesh> held,
+            @NonNull List<ShownCharacter.DecodedImage> images) {
         /**
          * The parts to show: all of them, since only worn parts are built.
          *
@@ -256,7 +259,8 @@ public final class CharacterBuilds {
                 colors,
                 fx,
                 decal(plan, look.decal(), registry, skeleton, definitions),
-                heldItems.meshes(look.held(), wornNow, plan, skeleton, registry));
+                heldItems.meshes(look.held(), wornNow, plan, skeleton, registry),
+                ShownCharacter.decodeImages(character));
     }
 
     /**
@@ -280,6 +284,7 @@ public final class CharacterBuilds {
                         built.regions(),
                         built.channels(),
                         built.fallbacks(),
+                        built.images(),
                         position,
                         facing,
                         built.shown());
@@ -452,8 +457,17 @@ public final class CharacterBuilds {
             Arrays.fill(value, setting == null ? 0 : setting.initial());
             List<Float> own = design.sliders().get(slider.id().toString());
             if (own != null && own.size() == value.length) {
+                // Within the widest range the variant allows, the NPCs': a design that skipped
+                // validation would otherwise scale bones on past it, as far as it likes
+                Range range =
+                        variant == null
+                                ? slider.range(Slider.CONTEXT_NPC)
+                                : variant.range(slider, Slider.CONTEXT_NPC);
                 for (int i = 0; i < value.length; ++i) {
-                    value[i] = own.get(i);
+                    float wanted = own.get(i);
+                    if (!Float.isNaN(wanted)) {
+                        value[i] = Math.clamp(wanted, range.min(), range.max());
+                    }
                 }
             }
             values.put(slider.id(), value);

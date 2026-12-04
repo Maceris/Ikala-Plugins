@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.asset.Section;
 import com.ikalagaming.graphics.asset.SectionTag;
 
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -47,6 +48,7 @@ import java.util.Map;
  *
  * @author Ches Burks
  */
+@Slf4j
 public final class CharacterSections {
     /** The character and its rig. */
     public static final int CHAR = SectionTag.of("CHAR");
@@ -126,7 +128,7 @@ public final class CharacterSections {
                 name,
                 rig,
                 rest,
-                decodeParts(data(file, CMSH, "meshes")),
+                decodeParts(data(file, CMSH, "meshes"), rig.bones().size()),
                 decodeClips(data(file, CCLP, "clips")),
                 decodeMaterials(data(file, CMTL, "materials")),
                 decodeImages(data(file, CIMG, "images")));
@@ -249,12 +251,16 @@ public final class CharacterSections {
     }
 
     /**
-     * Decode the meshes.
+     * Decode the meshes. One that is damaged inside, an index past its vertices or a joint past the
+     * rig's bones, is left out with a warning (see {@link #damage}), so the parts using the file's
+     * other meshes still load; one whose counts don't match fails the file, as nothing after it can
+     * be read.
      *
      * @param data The payload.
+     * @param bones How many bones the rig has.
      * @return The meshes.
      */
-    private static List<ImportedCharacter.Part> decodeParts(ByteBuffer data) {
+    private static List<ImportedCharacter.Part> decodeParts(ByteBuffer data, int bones) {
         BinaryIn in = new BinaryIn(data, "meshes");
         // Each is at least its name, five counts, a material, two corners and a target count
         int count = in.getCount(STRING_BYTES + Integer.BYTES * 7 + Float.BYTES * 6);
@@ -280,6 +286,11 @@ public final class CharacterSections {
             for (int t = 0; t < targets; ++t) {
                 formTargets.put(in.getString(), in.getFloats());
             }
+            String damage = damage(vertexCount, joints, weights, indices, formTargets, bones);
+            if (damage != null) {
+                log.warn("Leaving out the mesh {}: {}", name, damage);
+                continue;
+            }
             parts.add(
                     new ImportedCharacter.Part(
                             name,
@@ -293,6 +304,58 @@ public final class CharacterSections {
                             formTargets.isEmpty() ? Map.of() : formTargets));
         }
         return parts;
+    }
+
+    /**
+     * What is wrong inside a decoded mesh, if anything: a triangle index past its vertices, a joint
+     * past the rig's bones, a weight negative or not a number, or a form target of the wrong
+     * length.
+     *
+     * @param vertexCount How many vertices it has.
+     * @param joints Its joints, four per vertex.
+     * @param weights Its weights, four per vertex.
+     * @param indices Its triangle indices.
+     * @param formTargets Its form targets, three floats per vertex each.
+     * @param bones How many bones the rig has.
+     * @return What is wrong, or null for nothing.
+     */
+    static String damage(
+            int vertexCount,
+            int[] joints,
+            float[] weights,
+            int[] indices,
+            Map<String, float[]> formTargets,
+            int bones) {
+        if (indices.length % 3 != 0) {
+            return indices.length + " triangle indices, not a multiple of 3";
+        }
+        for (int index : indices) {
+            if (index < 0 || index >= vertexCount) {
+                return "the triangle index " + index + " is past its " + vertexCount + " vertices";
+            }
+        }
+        for (int joint : joints) {
+            if (joint < 0 || joint >= bones) {
+                return "the joint " + joint + " is past the rig's " + bones + " bones";
+            }
+        }
+        for (float weight : weights) {
+            if (weight < 0 || Float.isNaN(weight) || Float.isInfinite(weight)) {
+                return "the weight " + weight + " is negative or not a number";
+            }
+        }
+        for (Map.Entry<String, float[]> target : formTargets.entrySet()) {
+            if (target.getValue().length != vertexCount * 3) {
+                return "the form target "
+                        + target.getKey()
+                        + " has "
+                        + target.getValue().length
+                        + " floats for "
+                        + vertexCount
+                        + " vertices";
+            }
+        }
+        return null;
     }
 
     /**

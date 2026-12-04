@@ -538,8 +538,16 @@ public final class PartAssembler {
         /** The clips by name, the first character's of each name. */
         private final Map<String, ImportedCharacter.ClipData> clips = new LinkedHashMap<>();
 
-        /** Where each character's materials start among the merged ones. */
-        private final Map<ImportedCharacter, Integer> materialStarts = new HashMap<>();
+        /**
+         * Each character's materials among the merged ones, by their index in the character: only
+         * those its chosen meshes use are merged, so one mesh from a batch file doesn't bring every
+         * other part's textures.
+         */
+        private final Map<ImportedCharacter, Map<Integer, Integer>> mergedMaterials =
+                new HashMap<>();
+
+        /** Each character's images among the merged ones, by their index in the character. */
+        private final Map<ImportedCharacter, Map<Integer, Integer>> mergedImages = new HashMap<>();
 
         /**
          * A merger.
@@ -575,7 +583,6 @@ public final class PartAssembler {
             if (first == null) {
                 first = source;
             }
-            int materialStart = materialStarts.computeIfAbsent(source, this::addMaterials);
             boolean found = false;
             for (ImportedCharacter.Part piece : source.parts()) {
                 // A mesh with several materials comes in as name.0, name.1 and so on; caps come
@@ -604,7 +611,7 @@ public final class PartAssembler {
                 if (part.covering() && !amounts.isEmpty()) {
                     piece = PartForms.displace(piece, amounts);
                 }
-                int material = piece.material() < 0 ? -1 : piece.material() + materialStart;
+                int material = material(source, piece.material(), part);
                 parts.add(
                         new ImportedCharacter.Part(
                                 piece.name(),
@@ -619,9 +626,7 @@ public final class PartAssembler {
                 partIds.add(part.id());
                 forms.add(form);
                 String materialName =
-                        piece.material() < 0
-                                ? null
-                                : source.materials().get(piece.material()).name();
+                        material < 0 ? null : source.materials().get(piece.material()).name();
                 channels.add(maskChannels(part, materialName, channelNames));
                 fallbacks.add(maskFallbacks(part, materialName));
             }
@@ -632,19 +637,52 @@ public final class PartAssembler {
         }
 
         /**
-         * Add a character's materials and images to the merged ones.
+         * A character's material among the merged ones, merged with the images it uses the first
+         * time it is asked for.
          *
          * @param source The character.
-         * @return Where its materials start among the merged ones.
+         * @param index The material's index in the character, or -1 for none.
+         * @param part The part the mesh using it is for, to name in a warning.
+         * @return The material's index among the merged ones, or -1 for none, as for an index the
+         *     character has no material for.
          */
-        private int addMaterials(ImportedCharacter source) {
-            int materialStart = materials.size();
-            int imageStart = images.size();
-            images.addAll(source.images());
-            for (ImportedCharacter.MaterialData data : source.materials()) {
-                materials.add(data.shifted(imageStart));
+        private int material(ImportedCharacter source, int index, Part part) {
+            if (index < 0) {
+                return -1;
             }
-            return materialStart;
+            if (index >= source.materials().size()) {
+                log.warn(
+                        "{} has a mesh with material {}, which its file doesn't have",
+                        part.id(),
+                        index);
+                return -1;
+            }
+            Map<Integer, Integer> merged =
+                    mergedMaterials.computeIfAbsent(source, s -> new HashMap<>());
+            Integer known = merged.get(index);
+            if (known != null) {
+                return known;
+            }
+            Map<Integer, Integer> sourceImages =
+                    mergedImages.computeIfAbsent(source, s -> new HashMap<>());
+            ImportedCharacter.MaterialData data =
+                    source.materials()
+                            .get(index)
+                            .remapped(
+                                    image -> {
+                                        if (image >= source.images().size()) {
+                                            return -1;
+                                        }
+                                        return sourceImages.computeIfAbsent(
+                                                image,
+                                                i -> {
+                                                    images.add(source.images().get(i));
+                                                    return images.size() - 1;
+                                                });
+                                    });
+            materials.add(data);
+            merged.put(index, materials.size() - 1);
+            return materials.size() - 1;
         }
 
         /**
