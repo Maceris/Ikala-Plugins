@@ -1231,7 +1231,7 @@ def skin_low(high, mannequin, slots, rule, name):
     low.name = name
     low.data.name = name
     surface = body_tree(mannequin)
-    onto = conform(low, high, surface, rule.get("gap", 0.0), shell_rule.get("reach"))
+    onto, folds = conform(low, high, surface, rule.get("gap", 0.0), shell_rule.get("reach"))
     # Faces that sag between their corners are pushed out, then any vertex still inside or
     # nearer than the gap, a crease at an ankle or a knuckle, carrying its neighbors along
     sag = push_faces(low, surface, rule.get("gap", 0.0))
@@ -1260,10 +1260,11 @@ def skin_low(high, mannequin, slots, rule, name):
     mesh.to_mesh(low.data)
     mesh.free()
     unwrap(low)
-    print("[fit] skin shell over %s: split %d times, %d triangles, %d vertices onto the piece, "
-          "sagging faces pushed out up to %.1f mm, cut %.3f m toward the body and %.3f m away "
-          "from the middle" % (", ".join(covered), levels, len(low.data.polygons), onto,
-                               sag * 1000, end, -start))
+    print("[fit] skin shell over %s: split %d times, %d triangles, %d vertices onto the piece "
+          "(%d faces left folded), sagging faces pushed out up to %.1f mm, cut %.3f m toward "
+          "the body and %.3f m away from the middle" % (
+              ", ".join(covered), levels, len(low.data.polygons), onto, folds, sag * 1000, end,
+              -start))
     return low
 
 

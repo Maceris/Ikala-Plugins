@@ -297,7 +297,8 @@ def conform(shell, figure, surface, gap, reach, most=CONFORM_REACH):
     """Push the shell out along its normals by the gap, and further onto the TRELLIS garment
     where that stands off the skin, up to most meters (see CONFORM_OWN), no further than the
     reach, the moves smoothed. gap and reach are one for all vertices or one for each. Gives how many
-    vertices moved onto the garment."""
+    vertices moved onto the garment, and how many faces were still folded over after
+    UNFOLD_ROUNDS, each a hole when drawn."""
     from mathutils.bvhtree import BVHTree
     garment = BVHTree.FromPolygons([figure.matrix_world @ v.co for v in figure.data.vertices],
                                    [tuple(p.vertices) for p in figure.data.polygons])
@@ -348,7 +349,12 @@ def conform(shell, figure, surface, gap, reach, most=CONFORM_REACH):
         loose[[v for k in folded for v in faces[k]]] = True
         loose[edges[loose[edges].any(1)].ravel()] = True
         out[loose] = (out[loose] + gaps[loose]) / 2
-    return int(onto.sum())
+    else:
+        moved = points + normals * out[:, None]
+        shell.data.vertices.foreach_set("co", moved.astype(np.float32).ravel())
+        shell.data.update()
+        folded = np.flatnonzero((face_normals(shell) * before).sum(1) < 0)
+    return int(onto.sum()), int(len(folded))
 
 
 def push_faces(obj, surface, gap):
@@ -585,7 +591,7 @@ def main():
 
     cut = shaping.parse_cut(args.cut, args.body)
     gap, reach = shaping.tucked_band(points, cut, args.gap, args.reach)
-    onto = conform(shell, figure, surface, gap, reach,
+    onto, folds = conform(shell, figure, surface, gap, reach,
                    HANG_CONFORM_REACH if args.hang else CONFORM_REACH)
     bpy.data.objects.remove(figure)
     unpainted = cut_by_field(shell, field)
@@ -617,6 +623,7 @@ def main():
         "triangles_built": built,
         "triangles": triangles,
         "conformed_vertices": onto,
+        "folds_left": folds,
         "unpainted_faces": unpainted,
         "cut_faces": cut_faces,
         "hems_m": hems,

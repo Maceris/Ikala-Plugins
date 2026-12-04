@@ -62,20 +62,108 @@ def load_body(path, slots=()):
     return merged(bodies), (merged(chosen) if chosen else None)
 
 
+# Vertices of a surface's meshes nearer than this are one when telling inside from outside (see
+# Surface), in meters: the mannequin's slots are separate meshes meeting at their seams
+WELD = 1e-5
+# A nearest point within this share of a triangle's corner or edge, in barycentric terms, is on
+# that corner or edge (see Surface)
+ON_EDGE = 1e-4
+
+
+class Surface:
+    """A surface as a BVH tree (its methods pass through) that also tells inside from outside.
+
+    The nearest face's normal gets it wrong where the nearest point is on an edge or a corner,
+    which is most points off a convex bend: past a corner, some face there faces away from points
+    just outside it, and the tests said those were inside. The angle-weighted pseudonormal of the
+    corner, or the edge's two faces' normals together (Baerentzen and Aanaes 2005), gets it right
+    for a closed surface. The meshes are welded by position for it (see WELD), so the slots'
+    seams are edges between two faces like any other; the caps closing the slots aren't needed,
+    and are left out as they lie inside the body, where they would be nearest to points just
+    outside a seam."""
+
+    def __init__(self, points, faces):
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+        self.tree = BVHTree.FromPolygons([tuple(p) for p in points], [tuple(f) for f in faces])
+        self.points, self.faces = points, faces
+        _, welded = np.unique(np.round(points / WELD).astype(np.int64), axis=0,
+                              return_inverse=True)
+        self.welded = welded.ravel()
+        a, b, c = (points[faces[:, k]] for k in range(3))
+        cross = np.cross(b - a, c - a)
+        self.face_normals = cross / np.maximum(np.linalg.norm(cross, axis=1, keepdims=True),
+                                               1e-20)
+        self.corner_normals = np.zeros((int(self.welded.max(initial=-1)) + 1, 3))
+        for k in range(3):
+            u = points[faces[:, (k + 1) % 3]] - points[faces[:, k]]
+            v = points[faces[:, (k + 2) % 3]] - points[faces[:, k]]
+            cosine = (u * v).sum(1) / np.maximum(
+                np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1), 1e-20)
+            angle = np.arccos(np.clip(cosine, -1.0, 1.0))
+            np.add.at(self.corner_normals, self.welded[faces[:, k]],
+                      self.face_normals * angle[:, None])
+        # Each face's edges, edge k from corner k to corner k + 1, as rows of edge_normals
+        ends = np.sort(np.stack([self.welded[faces], self.welded[np.roll(faces, -1, axis=1)]],
+                                axis=2), axis=2).reshape(-1, 2)
+        keys, rows = np.unique(ends, axis=0, return_inverse=True)
+        self.face_edges = rows.ravel().reshape(-1, 3)
+        self.edge_normals = np.zeros((len(keys), 3))
+        np.add.at(self.edge_normals, self.face_edges.ravel(),
+                  np.repeat(self.face_normals, 3, axis=0))
+
+    def __getattr__(self, name):
+        return getattr(self.tree, name)
+
+    def outward(self, closest, face):
+        """The pseudonormals at nearest points on given faces (not of unit length): the face's,
+        an edge's or a corner's, by where on its face each point is."""
+        closest = np.asarray(closest, dtype=float).reshape(-1, 3)
+        face = np.asarray(face, dtype=np.int64)
+        corners = self.faces[face]
+        a, b, c = (self.points[corners[:, k]] for k in range(3))
+        v0, v1, v2 = b - a, c - a, closest - a
+        d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+        d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
+        denominator = d00 * d11 - d01 * d01
+        degenerate = np.abs(denominator) < 1e-30
+        denominator = np.where(degenerate, 1.0, denominator)
+        v = (d11 * d20 - d01 * d21) / denominator
+        w = (d00 * d21 - d01 * d20) / denominator
+        near_zero = np.stack([1 - v - w, v, w], axis=1) < ON_EDGE
+        zeros = near_zero.sum(1)
+        out = self.face_normals[face].copy()
+        # On an edge: the corner opposite it is the one at zero; edge k runs corner k to k + 1
+        on_edge = np.flatnonzero((zeros == 1) & ~degenerate)
+        opposite = np.argmax(near_zero[on_edge], axis=1)
+        out[on_edge] = self.edge_normals[self.face_edges[face[on_edge], (opposite + 1) % 3]]
+        # On a corner: the one not at zero
+        on_corner = np.flatnonzero((zeros >= 2) & ~degenerate)
+        corner = np.argmin(near_zero[on_corner], axis=1)
+        out[on_corner] = self.corner_normals[self.welded[corners[on_corner, corner]]]
+        return out
+
+
 def tree(points, faces):
-    return BVHTree.FromPolygons([tuple(p) for p in points], [tuple(f) for f in faces])
+    """A surface for points and triangles (see Surface)."""
+    return Surface(points, faces)
 
 
 def nearest(points, surface):
-    """The nearest point on a surface (a BVH tree) to each point, and how far outside it each
-    point is, negative inside."""
+    """The nearest point on a surface (a Surface, or a bare BVH tree, which goes by the nearest
+    face's normal) to each point, and how far outside it each point is, negative inside."""
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
     closest = np.empty_like(points)
-    signed = np.empty(len(points))
+    distance = np.empty(len(points))
+    face = np.empty(len(points), dtype=np.int64)
+    normal = np.empty_like(points)
     for i, p in enumerate(points):
-        location, normal, _, distance = surface.find_nearest(Vector(p))
+        location, normal[i], face[i], distance[i] = surface.find_nearest(Vector(p))
         closest[i] = location
-        signed[i] = distance if (Vector(p) - location).dot(normal) >= 0 else -distance
-    return closest, signed
+    if isinstance(surface, Surface):
+        normal = surface.outward(closest, face)
+    outside = ((points - closest) * normal).sum(1) >= 0
+    return closest, np.where(outside, distance, -distance)
 
 
 def signed_distances(points, body_points, body_faces):

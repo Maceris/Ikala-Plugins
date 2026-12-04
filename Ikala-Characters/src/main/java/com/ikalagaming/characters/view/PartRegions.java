@@ -52,6 +52,10 @@ public record PartRegions(
     /** The region for triangles that are never hidden. */
     static final int NEVER_HIDDEN = 255;
 
+    // The constants below, and how they are used, are copied in partgen's pose test
+    // (tools/partgen/blender/weight_layer.py, HIDE_INSIDE and after), which counts holes where a
+    // posed garment leaves hidden skin: keep the two the same
+
     /**
      * How far each corner ray starts from its corner toward the triangle's middle, as a share of
      * the way, so rays along a triangle's edge don't graze a garment's edge.

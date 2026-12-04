@@ -10,7 +10,7 @@ vertices welded to the mannequin's seams keep the ring's weights exactly, so the
 the neighbor does. Weights are limited to the four strongest per vertex, as characters are drawn
 with.
 
-The check poses the rig (arms down, forward and up, and seated) and measures how far each welded
+The check poses the rig (see weight_layer.POSES) and measures how far each welded
 seam's vertices move from the neighbor's ring: a seam that holds stays at 0.
 
     blender -b --python weight_body.py -- --shaped <shaped.blend> --out <folder>

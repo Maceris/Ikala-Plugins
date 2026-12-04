@@ -131,8 +131,35 @@ function card(b) {
     if (e.clamped) bits.push(e.clamped + " vertices clamped");
     if (e.floor_scale) bits.push("stretched to the floor x" + e.floor_scale);
     if (e.hand_scale) bits.push("hand scaled x" + e.hand_scale);
+    for (const [seam, n] of Object.entries(e.bridge_failed || {}))
+      bits.push(`${n} faces missing from the bridge at ${seam}`);
     const n = document.createElement("div"); n.className = "note"; n.textContent = bits.join(" · ");
     div.append(n);
+  }
+  if (stage === "meshes" && b.mesh && b.mesh.checks) {
+    // How whole the mesh is: scraps and loose pieces show here before they are fitted
+    const c = b.mesh.checks;
+    const n = document.createElement("div"); n.className = "note";
+    n.textContent = `${c.parts} loose parts, ${c.sizableParts} sizable · largest ` +
+        `${Math.round(c.largestShare * 100)}% of the area, ${Math.round(c.boxFill * 100)}% of ` +
+        `the box · ${c.megabytes} MB`;
+    div.append(n);
+  }
+  if (stage === "parts" && b.checks) {
+    // The fit checks (see partgen.py's check_fit), worst over its meshes
+    const all = Object.values(b.checks).flatMap(m => Object.values(m));
+    if (all.length) {
+      const most = k => Math.max(...all.map(c => c[k] || 0));
+      const least = Math.min(...all.map(c => c.texels_per_meter || Infinity));
+      const n = document.createElement("div"); n.className = "note";
+      n.textContent = `folded ${most("folded_pct")}% · UV overlap ${most("uv_overlap_pct")}% · ` +
+          `${least} texels/m` + (most("non_manifold_edges") ?
+          ` · ${most("non_manifold_edges")} non-manifold edges` : "") +
+          // Faces a garment's shell had still folded over after conforming (see shell_layer)
+          (b.lineUp && b.lineUp.shell && b.lineUp.shell.folds_left ?
+          ` · ${b.lineUp.shell.folds_left} faces left folded in the shell` : "");
+      div.append(n);
+    }
   }
   const note = (b.notes || {})[stage];
   if (note && typeof note === "string") {

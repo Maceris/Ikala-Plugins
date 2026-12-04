@@ -289,7 +289,8 @@ def bridge(obj, seam, plane, ring, inset):
     """Bridge the part's edge where it was trimmed inset short of a seam to the ring: the edge
     loop on the cut that goes round the limb, any other openings the cut made being filled. It
     only adds vertices, so indices found before stay good. Gives the ring vertices' indices, in
-    the ring's order."""
+    the ring's order, and how many of the bridge's faces couldn't be made (one was there already),
+    each a hole or a sliver at the seam."""
     middle, normal = np.array(plane["middle"]), np.array(plane["normal"])
     on_cut = cut_loops(obj.data, plane, inset)
     rounds = [(loop, way) for loop, way in on_cut if way is not None]
@@ -315,7 +316,7 @@ def bridge(obj, seam, plane, ring, inset):
     count_cut, count_ring = len(cut), len(ring_verts)
     cut_next = np.append(cut_angles[1:], cut_angles[0] + 2 * np.pi)
     ring_next = np.append(ring_angles[1:], ring_angles[0] + 2 * np.pi)
-    i = j = 0
+    i = j = failed = 0
     while i < count_cut or j < count_ring:
         if j >= count_ring or (i < count_cut and cut_next[i] <= ring_next[j]):
             face = (cut[i], cut[(i + 1) % count_cut], ring_verts[j % count_ring])
@@ -326,12 +327,12 @@ def bridge(obj, seam, plane, ring, inset):
         try:
             mesh.faces.new(face)
         except ValueError:
-            pass
+            failed += 1
     mesh.verts.index_update()
     indices = [v.index for v in ring_verts]
     mesh.to_mesh(obj.data)
     mesh.free()
-    return [indices[list(ring_order).index(k)] for k in range(len(ring))]
+    return [indices[list(ring_order).index(k)] for k in range(len(ring))], failed
 
 
 def close_strays(obj, rings):
@@ -599,11 +600,12 @@ def main():
         middle, normal, radius = seam_plane(rings[seam], inside)
         planes[seam] = {"middle": middle, "normal": normal, "radius": radius}
         planes[seam]["inset"] = trim(part, planes[seam])
-    welded = {}
+    welded, bridge_failed = {}, {}
     for seam, plane in planes.items():
         slot = next(n for n in names if seam in slots[n].get("seams", []))
         ring = mannequin_ring(bpy.data.objects["mannequin_" + slot], plane["middle"])
-        welded[seam] = (bridge(part, seam, plane, ring, plane["inset"]), ring)
+        indices, bridge_failed[seam] = bridge(part, seam, plane, ring, plane["inset"])
+        welded[seam] = (indices, ring)
     close_strays(part, [indices for indices, _ in welded.values()])
 
     # Turn the faces out again, the bridges among them, then copy the rings' normals and weights
@@ -687,6 +689,7 @@ def main():
         "weld_insets_mm": {seam: round(plane["inset"] * 1000) for seam, plane in planes.items()},
         "open": sorted(left_open),
         "ring_error_mm": round(ring_error * 1000, 3),
+        "bridge_failed_faces": {s: n for s, n in bridge_failed.items() if n},
         "stands_out_mm": {"p50": round(float(np.percentile(signed, 50)) * 1000, 1),
                           "p95": round(float(np.percentile(signed, 95)) * 1000, 1)},
         "inside_pct": round(float((signed < -0.005).mean()) * 100, 1),

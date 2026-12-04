@@ -7,9 +7,12 @@ bones the sliders use among them, unsmoothed: smoothing made the garment lag the
 joints (jeans seated showed 10% of the body they cover with three rounds, 4% with none). They are
 limited to the four strongest per vertex, as characters are drawn with.
 
-The check poses the rig a few ways (arms down, forward and up, and seated with the knees bent)
-and measures, in each, how much of the body the garment covered at rest now shows through it,
-and how much of the garment ends up inside the body.
+The check poses the rig a few ways (arms down, forward and up, seated with the knees bent,
+elbows bent, crouched and twisted at the waist) and measures, in each, how much of the body the
+garment covered at rest can be seen, and how much of the garment ends up inside the body. The
+runtime doesn't draw the skin a worn part covers at rest (see hidden_skin), so skin poking through
+the cloth there is never seen; what is seen is a hole, where the cloth has moved off skin that
+isn't drawn, and skin near the garment's openings, which is drawn, come out through it.
 
     blender -b --python weight_layer.py -- --garment <shaped.glb> --body <male.blend> --out <folder>
         [--bare foot.L,foot.R]
@@ -37,7 +40,7 @@ from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bodies import body_meshes, world_vertices  # noqa: E402
+from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
 from fit_layer import import_figure, render  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
 from shape_layer import (ARM_CHAINS, LEG_CHAINS, LIMBS, bone_segments, owners,  # noqa: E402
@@ -72,6 +75,18 @@ SLEEVE_OUT = 0.03
 SLEEVE_PAST = 0.25
 # How far out from the body a garment counts as covering it, in meters
 COVER_REACH = 0.05
+# The runtime's rule for the skin a worn part hides, as com.ikalagaming.characters.view.PartRegions
+# has it (keep them the same): a body triangle is hidden if the part lies along its normal, from
+# HIDE_INSIDE meters inside to HIDE_REACH outside, at its middle and at each corner moved
+# CORNER_INSET of the way to the middle, and fewer than SEEN_RAYS of LOOK_RAYS rays, from
+# LOOK_INSIDE under its middle over a cone LOOK_ANGLE degrees round its normal, get out past it
+HIDE_INSIDE = 0.04
+HIDE_REACH = 0.12
+CORNER_INSET = 0.15
+LOOK_INSIDE = 0.005
+LOOK_ANGLE = 70
+LOOK_RAYS = 32
+SEEN_RAYS = 3
 # The test poses: each bone turned about a world axis, in degrees. Blender space: Z up, the body
 # facing -Y, its left side on +X; the arms rest 45 degrees below straight out
 POSES = [
@@ -80,6 +95,12 @@ POSES = [
     ("arms up", {"upperarm.L": ("Y", -70), "upperarm.R": ("Y", 70)}),
     ("seated", {"thigh.L": ("X", -80), "thigh.R": ("X", -80),
                 "shin.L": ("X", 90), "shin.R": ("X", 90)}),
+    # Bent at the elbows, the forearms swung forward; crouched deep, leaning forward; and turned
+    # at the waist
+    ("elbows bent", {"forearm.L": ("Z", -110), "forearm.R": ("Z", 110)}),
+    ("crouched", {"thigh.L": ("X", -115), "thigh.R": ("X", -115),
+                  "shin.L": ("X", 135), "shin.R": ("X", 135), "spine": ("X", 25)}),
+    ("twisted", {"spine": ("Z", 30), "chest": ("Z", 25)}),
 ]
 GARMENT_COLOR = (0.85, 0.45, 0.15, 1)
 BODY_COLOR = (0.7, 0.7, 0.72, 1)
@@ -322,8 +343,7 @@ def surfaces(bodies, garment):
         offset += len(co)
     body_points, body_faces = np.concatenate(points), np.concatenate(faces)
     garment_points, garment_faces = world_vertices(garment)
-    body_tree = BVHTree.FromPolygons([tuple(p) for p in body_points],
-                                     [tuple(f) for f in body_faces])
+    body_tree = tree(body_points, body_faces)
     garment_tree = BVHTree.FromPolygons([tuple(p) for p in garment_points],
                                         [tuple(f) for f in garment_faces])
     return body_points, body_faces, garment_points, body_tree, garment_tree
@@ -338,23 +358,86 @@ def vertex_normals(points, faces):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
+def triangles_of(points, faces):
+    """Each triangle's middle, unit normal and corners, and whether it has any area."""
+    corners = points[faces]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    length = np.linalg.norm(normals, axis=1)
+    normals = normals / np.maximum(length, 1e-20)[:, None]
+    return corners.mean(1), normals, corners, length > 0
+
+
+def segment_hits(tree, start, end):
+    """Whether a segment crosses a tree's surface."""
+    way = Vector((end - start).tolist())
+    length = way.length
+    return length > 0 and tree.ray_cast(Vector(start.tolist()), way / length, length)[0] is not None
+
+
+def look_rays():
+    """PartRegions.looks: LOOK_RAYS directions over a cone round +Z on a golden spiral, the most
+    slanted first, each long enough to get HIDE_REACH out from the skin."""
+    lowest = math.cos(math.radians(LOOK_ANGLE))
+    r = np.arange(LOOK_RAYS)
+    z = lowest + (r + 0.5) / LOOK_RAYS * (1 - lowest)
+    ring = np.sqrt(1 - z * z)
+    angle = math.pi * (3 - math.sqrt(5)) * r
+    length = (HIDE_REACH + LOOK_INSIDE) / z
+    return np.stack([length * ring * np.cos(angle), length * ring * np.sin(angle), length * z], 1)
+
+
+def hidden_skin(body_points, body_faces, garment_tree):
+    """Which body triangles the runtime doesn't draw under the garment, at rest (see
+    HIDE_INSIDE)."""
+    middles, normals, corners, real = triangles_of(body_points, body_faces)
+    looks = look_rays()
+    hidden = np.zeros(len(body_faces), dtype=bool)
+    for t in np.flatnonzero(real):
+        middle, normal = middles[t], normals[t]
+        samples = [middle] + [c + (middle - c) * CORNER_INSET for c in corners[t]]
+        if not all(segment_hits(garment_tree, s - HIDE_INSIDE * normal, s + HIDE_REACH * normal)
+                   for s in samples):
+            continue
+        # Then its middle can't be seen through an opening
+        side = np.array((1.0, 0, 0)) if abs(normal[0]) < 0.9 else np.array((0, 1.0, 0))
+        across = np.cross(normal, side)
+        across /= np.linalg.norm(across)
+        up = np.cross(normal, across)
+        start = middle - LOOK_INSIDE * normal
+        out = 0
+        for r, (a, u, n) in enumerate(looks):
+            if not segment_hits(garment_tree, start, start + a * across + u * up + n * normal):
+                out += 1
+                if out >= SEEN_RAYS:
+                    break
+            if out + LOOK_RAYS - 1 - r < SEEN_RAYS:
+                break
+        hidden[t] = out < SEEN_RAYS
+    return hidden
+
+
 def covered(body_points, body_faces, garment_tree):
-    """Which body vertices have the garment over them, looking out along the body's normal."""
-    normals = vertex_normals(body_points, body_faces)
-    hit = np.zeros(len(body_points), dtype=bool)
-    for i, (p, n) in enumerate(zip(body_points, normals)):
-        location = garment_tree.ray_cast(Vector(p), Vector(n), COVER_REACH)[0]
-        hit[i] = location is not None
-    return hit
+    """Which body triangles have the garment over them, looking out along the normal from their
+    middles."""
+    middles, normals, _, real = triangles_of(body_points, body_faces)
+    return np.array([bool(ok) and segment_hits(garment_tree, m, m + n * COVER_REACH)
+                     for m, n, ok in zip(middles, normals, real)])
+
+
+def holes(body_points, body_faces, garment_tree, hidden):
+    """Which hidden body triangles the garment has moved off, from HIDE_INSIDE inside them to
+    HIDE_REACH out: seen through, into the body."""
+    middles, normals, _, _ = triangles_of(body_points, body_faces)
+    gone = np.zeros(len(body_faces), dtype=bool)
+    for t in np.flatnonzero(hidden):
+        gone[t] = not segment_hits(garment_tree, middles[t] - HIDE_INSIDE * normals[t],
+                                   middles[t] + HIDE_REACH * normals[t])
+    return gone
 
 
 def inside(garment_points, body_tree):
-    """Which garment vertices are inside the body."""
-    out = np.zeros(len(garment_points), dtype=bool)
-    for i, p in enumerate(garment_points):
-        location, normal, _, _ = body_tree.find_nearest(Vector(p))
-        out[i] = (Vector(p) - location).dot(normal) < 0
-    return out
+    """Which garment vertices are inside the body (see bodies.Surface)."""
+    return nearest(garment_points, body_tree)[1] < 0
 
 
 def main():
@@ -389,7 +472,9 @@ def main():
 
     body_points, body_faces, garment_points, body_tree, garment_tree = surfaces(bodies, garment)
     at_rest = covered(body_points, body_faces, garment_tree)
-    report = {"covered_body_vertices": int(at_rest.sum()), "limb_weights_fixed": limb_fixed,
+    hidden = hidden_skin(body_points, body_faces, garment_tree)
+    report = {"covered_body_triangles": int(at_rest.sum()),
+              "hidden_body_triangles": int(hidden.sum()), "limb_weights_fixed": limb_fixed,
               "poses": {}}
 
     flat = bpy.data.materials.new("garment")
@@ -407,9 +492,14 @@ def main():
         body_points, body_faces, garment_points, body_tree, garment_tree = surfaces(
             bodies, garment)
         now = covered(body_points, body_faces, garment_tree)
-        shows = at_rest & ~now
+        # Drawn skin that came out through the cloth, and holes where the cloth left hidden skin
+        through = at_rest & ~now & ~hidden
+        gone = holes(body_points, body_faces, garment_tree, hidden)
+        share = 100 / max(1, at_rest.sum())
         report["poses"][name] = {
-            "body_showing_pct": round(float(shows.sum() / max(1, at_rest.sum())) * 100, 2),
+            "body_showing_pct": round(float((through | gone).sum() * share), 2),
+            "skin_through_pct": round(float(through.sum() * share), 2),
+            "holes_pct": round(float(gone.sum() * share), 2),
             "garment_inside_pct": round(float(inside(garment_points, body_tree).mean()) * 100,
                                         2),
         }

@@ -61,6 +61,8 @@ CURTAINS = 0.8
 MIN_OVERLAP = 0.15
 # Seeds tried at most for a figure with curtains or posed its own way
 TRIES = 4
+# A loose part over this share of a mesh's area counts as sizable (see mesh_checks)
+LOOSE_SHARE = 0.01
 # How many meters of streak triangles an object's mesh may have before it counts as curtained:
 # clean meshes measure up to 2, curtained ones 300 or more
 STREAKS = 20.0
@@ -212,6 +214,28 @@ def main():
         sys.exit(1)
 
 
+def mesh_checks(glb):
+    """How whole a mesh is, for the review page: its loose parts (connected by shared edges),
+    those over LOOSE_SHARE of its area, the largest one's share of the area, and how much of the
+    whole mesh's bounding box the largest one's box fills. A mesh scattered in scraps, which
+    made glbs of 4-5 MB, has many parts and a small largest share."""
+    import trimesh
+    # Welded by position: the glb's vertices are split along UV seams, which split it in parts
+    glb = trimesh.Trimesh(np.asarray(glb.vertices), np.asarray(glb.faces), process=False)
+    glb.merge_vertices(merge_tex=True, merge_norm=True)
+    parts = trimesh.graph.connected_components(glb.face_adjacency, nodes=np.arange(len(glb.faces)),
+                                               min_len=1)
+    areas = np.array([glb.area_faces[p].sum() for p in parts])
+    total = max(float(areas.sum()), 1e-12)
+    largest = parts[int(areas.argmax())]
+    whole = np.prod(np.maximum(np.ptp(glb.vertices, axis=0), 1e-6))
+    corners = glb.vertices[np.unique(glb.faces[largest])]
+    own = np.prod(np.maximum(np.ptp(corners, axis=0), 1e-6))
+    return {"parts": len(parts), "sizableParts": int((areas / total > LOOSE_SHARE).sum()),
+            "largestShare": round(float(areas.max()) / total, 3),
+            "boxFill": round(float(own / whole), 3)}
+
+
 def make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, objects,
              first_seed):
     """Make one image's mesh, trying seeds from first_seed while it fails its check, and write
@@ -261,7 +285,9 @@ def make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, ob
         json.dump({"seed": seed, "lastSeed": last, "type": args.type,
                    "extraOutline": check[0] if figure else None,
                    "overlap": check[1] if figure else None,
-                   "streaks": check[0] if thing else None},
+                   "streaks": check[0] if thing else None,
+                   "checks": dict(mesh_checks(glb), megabytes=round(
+                       os.path.getsize(out) / 1024 ** 2, 1))},
                   file)
     print("[trellis] %s in %.0f s, seed %d, peak %.2f GB" % (
         out, time.perf_counter() - start, seed, torch.cuda.max_memory_allocated() / 1024 ** 3),

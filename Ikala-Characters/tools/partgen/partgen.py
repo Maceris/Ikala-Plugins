@@ -118,6 +118,7 @@ body, and written as a layer part. Run it with any Python that has Pillow, such 
 import argparse
 import contextlib
 import datetime
+import difflib
 import hashlib
 import json
 import os
@@ -164,6 +165,34 @@ CAPTURE_FAILURES = ("Script failed", "stopping it", "Could not start the startup
 # The palette channels a generated part's tint mask channels take, biggest color group first
 MASK_PALETTE = {"r": "primary", "g": "secondary", "b": "tertiary", "a": "accent"}
 MANIFEST = "manifest.json"
+# What each stage was run with is kept in a brief's manifest entry under ENV, by stage, so the
+# final regeneration round can make a part again: tool versions, model files and their hashes
+# (see file_hash, cached in the work folder's HASHES), and the stage's settings. Each picture's own
+# settings are kept in its images folder's IMAGE_SETTINGS, by seed
+ENV = "env"
+HASHES = "hashes.json"
+HASH_DIGITS = 16
+IMAGE_SETTINGS = "settings.json"
+# The Hugging Face models TRELLIS.2 loads (see trellis_run.py)
+TRELLIS_WEIGHTS = ("microsoft/TRELLIS.2-4B", "microsoft/TRELLIS-image-large")
+# The keys a brief may have, and those a rule in a rule file, or a brief's "fit", may have (any
+# rule file's, as many are shared; see check_rules). A key outside them is a typo, like "hang" for
+# "hangs", which was ignored without a word
+BRIEF_KEYS = frozenset((
+    "armor", "chain", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
+    "layers", "length", "oneSide", "seams", "size", "sketch", "sketchEnd", "sketchStrength",
+    "slots", "socket", "tags"))
+BRIEF_KINDS = ("accessory", "layer", "body", "extension")
+RULE_FILES = ("layers.json", "bodyparts.json", "armor.json", "sockets.json", "extensions.json")
+RULE_KEYS = frozenset((
+    "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove", "bottomOffset",
+    "bySocket", "cavityClearance", "clear", "clearance", "contact", "covers", "cuffs", "cut",
+    "faces", "fills", "fit", "flap", "flare", "forms", "gap", "guideEnd", "guideStrength",
+    "hangs", "hides", "isolated", "keepThin", "legGap", "length", "line", "maskDown",
+    "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd",
+    "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root", "scale",
+    "shell", "side", "size", "slots", "socket", "template", "texture", "topClearance",
+    "triangles", "view", "voxel", "wholeMask", "wrap"))
 # Manifest writers take this lock file beside it (see Batch.locked), waiting at most LOCK_WAIT
 # seconds; one older than LOCK_STALE seconds was left by a writer that died, and is taken over
 LOCK_SUFFIX = ".lock"
@@ -293,6 +322,8 @@ HAND_SLOTS = ("hand.L", "hand.R")
 
 SDXL_STEPS = 30
 SDXL_CFG = 6.0
+SDXL_SAMPLER = "dpmpp_2m"
+SDXL_SCHEDULER = "karras"
 SDXL_SIZE = 1024
 # Seeds count up from here. 1003 turned eight of ten SDXL subjects into pattern sheets.
 FIRST_SEED = 2000
@@ -766,8 +797,135 @@ class ManifestLock:
         self.path.unlink(missing_ok=True)
 
 
+def unknown_keys(keys, known, where):
+    """Complain about any key not in known, naming the nearest known one."""
+    for key in keys:
+        if key not in known and not key.startswith("_"):
+            near = difflib.get_close_matches(key, known, 1)
+            raise SystemExit("%s has the key %s, which nothing reads%s" % (
+                where, json.dumps(key), "; did you mean %s?" % json.dumps(near[0]) if near else ""))
+
+
+def check_rules():
+    """Check every rule file's rules for unknown keys (see RULE_KEYS)."""
+    for name in RULE_FILES:
+        rules = load_json_with_comments(TOOLS / name)
+        for rule_id, rule in rules.items():
+            if not isinstance(rule, dict):
+                continue
+            unknown_keys(rule, RULE_KEYS, "%s's rule %s" % (name, rule_id))
+            for socket_id, override in rule.get("bySocket", {}).items():
+                unknown_keys(override, RULE_KEYS, "%s's rule %s for %s" % (name, rule_id,
+                                                                          socket_id))
+
+
+def check_brief(brief, whole=True):
+    """Check a brief for unknown keys and kinds, and its "fit" for unknown rule keys; whole=False
+    checks the fit alone, for a manifest entry, which has fields of its own besides."""
+    where = "The brief %s" % brief.get("id", "with no id")
+    if whole:
+        unknown_keys(brief, BRIEF_KEYS, where)
+        if brief.get("kind") not in BRIEF_KINDS:
+            raise SystemExit("%s is a %s; briefs are %s" % (where, json.dumps(brief.get("kind")),
+                                                           ", ".join(BRIEF_KINDS)))
+    fit = brief.get("fit", {})
+    if not isinstance(fit, dict):
+        raise SystemExit("%s's \"fit\" is an object of rule keys" % where)
+    unknown_keys(fit, RULE_KEYS, where + "'s fit")
+
+
+hashes_lock = threading.Lock()
+
+
+def file_hash(config, path):
+    """A file's SHA-256, its first HASH_DIGITS hex digits, kept in the work folder's HASHES by
+    path, size and time: a checkpoint takes a minute to hash. None for a missing file."""
+    path = pathlib.Path(path)
+    if not path.is_file():
+        return None
+    stat = path.stat()
+    stamp = "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+    store = pathlib.Path(config["work"]) / HASHES
+    with hashes_lock:
+        known = json.loads(store.read_text(encoding="utf8")) if store.exists() else {}
+        if known.get(str(path), {}).get("stamp") == stamp:
+            return known[str(path)]["sha256"]
+        digest = hashlib.sha256()
+        with open(path, "rb") as stream:
+            for block in iter(lambda: stream.read(1 << 24), b""):
+                digest.update(block)
+        known[str(path)] = {"stamp": stamp, "sha256": digest.hexdigest()[:HASH_DIGITS]}
+        store.write_text(json.dumps(known, indent=1), encoding="utf8")
+        return known[str(path)]["sha256"]
+
+
+def git_commit(folder, only=None):
+    """A git checkout's commit, with "-dirty" if it has changes (under only, if given), or None
+    if it isn't one."""
+    def run(*arguments):
+        return subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True,
+                              text=True)
+
+    head = run("rev-parse", "--short", "HEAD")
+    if head.returncode != 0:
+        return None
+    changed = run("status", "--porcelain", *(["--", str(only)] if only else [])).stdout.strip()
+    return head.stdout.strip() + ("-dirty" if changed else "")
+
+
+def hub_revision(name):
+    """The commit of a Hugging Face model's snapshot in the local cache, or None."""
+    hub = pathlib.Path(os.environ.get("HF_HOME") or pathlib.Path.home() / ".cache" / "huggingface")
+    ref = hub / "hub" / ("models--" + name.replace("/", "--")) / "refs" / "main"
+    return ref.read_text(encoding="utf8").strip() if ref.exists() else None
+
+
+blender_versions = {}
+
+
+def blender_version(config):
+    """The configured Blender's version line."""
+    if config["blender"] not in blender_versions:
+        result = subprocess.run([config["blender"], "--version"], capture_output=True, text=True)
+        lines = result.stdout.strip().splitlines()
+        blender_versions[config["blender"]] = lines[0] if lines else None
+    return blender_versions[config["blender"]]
+
+
+def environment(config, stage):
+    """What a stage runs with (see ENV)."""
+    env = {"at": datetime.datetime.now().isoformat(timespec="seconds"),
+           "partgen": git_commit(TOOLS, TOOLS), "python": sys.version.split()[0]}
+    if stage == "images":
+        models = pathlib.Path(config["comfy"]) / "models"
+        env.update({
+            "comfy": git_commit(config["comfy"]),
+            "checkpoint": {"name": config["checkpoint"], "sha256": file_hash(
+                config, models / "checkpoints" / config["checkpoint"])},
+            "controlnet": {"name": config["controlnet"], "sha256": file_hash(
+                config, models / "controlnet" / config["controlnet"])},
+            "sampler": {"steps": SDXL_STEPS, "cfg": SDXL_CFG, "sampler": SDXL_SAMPLER,
+                        "scheduler": SDXL_SCHEDULER, "size": SDXL_SIZE}})
+    elif stage == "meshes":
+        env["trellis"] = git_commit(config["trellis"])
+        # The weights' snapshot in the Hugging Face cache, which trellis_run.py loads them from
+        env["weights"] = {name: hub_revision(name) for name in TRELLIS_WEIGHTS}
+    elif stage == "fit":
+        mannequin = pathlib.Path(config["mannequin"])
+        env.update({
+            "blender": blender_version(config),
+            "mannequin": file_hash(config, mannequin.with_suffix(".blend")),
+            "simplifier": {pathlib.Path(jar).name: file_hash(config, jar)
+                           for jar in config.get("simplifier") or []}})
+    return env
+
+
 def ready(manifest, args, wanted):
-    """The briefs a stage works on: those the filter takes, limited by --only."""
+    """The briefs a stage works on: those the filter takes, limited by --only. The rule files and
+    every brief's fit are checked first (see check_rules)."""
+    check_rules()
+    for brief in manifest["briefs"]:
+        check_brief(brief, whole=False)
     only = set(args.only.split(",")) if args.only else None
     chosen = [b for b in manifest["briefs"] if (only is None or b["id"] in only) and wanted(b)]
     if not chosen:
@@ -857,7 +1015,8 @@ def sdxl_workflow(checkpoint, prompt, negative, seed, prefix):
               "inputs": {"width": SDXL_SIZE, "height": SDXL_SIZE, "batch_size": 1}},
         "5": {"class_type": "KSampler",
               "inputs": {"seed": seed, "steps": SDXL_STEPS, "cfg": SDXL_CFG,
-                         "sampler_name": "dpmpp_2m", "scheduler": "karras", "denoise": 1.0,
+                         "sampler_name": SDXL_SAMPLER, "scheduler": SDXL_SCHEDULER,
+                         "denoise": 1.0,
                          "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0],
                          "latent_image": ["4", 0]}},
         "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
@@ -1324,6 +1483,9 @@ def command_new(config, batch, args):
         manifest = {"batch": batch.name, "created": datetime.date.today().isoformat(),
                     "briefs": []}
     known = {b["id"] for b in manifest["briefs"]}
+    check_rules()
+    for brief in briefs:
+        check_brief(brief)
     for brief in briefs:
         if not re.fullmatch(r"[a-z0-9_]+", brief["id"]):
             raise SystemExit("Brief ids are lowercase letters, digits and underscores: "
@@ -1375,6 +1537,9 @@ def command_images(config, batch, args):
                 control, mode = prepare_sketch(config, batch, brief), SKETCH_MODE
                 strength = brief.get("sketchStrength", SKETCH_STRENGTH)
                 end = brief.get("sketchEnd", SKETCH_END)
+            settings = (json.loads((folder / IMAGE_SETTINGS).read_text(encoding="utf8"))
+                        if (folder / IMAGE_SETTINGS).exists() else {})
+            env = environment(config, "images")
             for seed in seeds:
                 workflow = sdxl_workflow(config["checkpoint"], prompt, negative, seed,
                                          "partgen/" + brief["id"])
@@ -1383,7 +1548,16 @@ def command_images(config, batch, args):
                 if painted:
                     workflow = inpaint_workflow(workflow, painted["gray"], painted["mask"])
                 (folder / ("%d.png" % seed)).write_bytes(comfy.run(workflow)[0])
-                if control:
+                settings[str(seed)] = {
+                    "prompt": prompt, "negative": negative, "control": mode,
+                    "controlStrength": strength, "controlEnd": end,
+                    "sketch": brief.get("sketch"),
+                    "guides": guide_key(config) if mode == GUIDE_MODE else None,
+                    "mask": file_hash(config, pathlib.Path(config["comfy"]) / "input"
+                                      / painted["mask"]) if painted else None}
+                (folder / IMAGE_SETTINGS).write_text(json.dumps(settings, indent=1),
+                                                     encoding="utf8")
+                if mode == GUIDE_MODE:
                     # The guides it was painted over, which its fit lines it up on
                     record = folder / PAINTED_GUIDES
                     keys = (json.loads(record.read_text(encoding="utf8"))
@@ -1400,7 +1574,11 @@ def command_images(config, batch, args):
                  "control": mode, "controlStrength": strength, "controlEnd": end,
                  "mask": painted and painted["mask"]},
                 indent=2), encoding="utf8")
-            batch.update(brief["id"], lambda e: e["images"].extend(seeds))
+            def record(entry, seeds=seeds, env=env):
+                entry["images"].extend(seeds)
+                entry.setdefault(ENV, {})["images"] = env
+
+            batch.update(brief["id"], record)
             print("images", brief["id"], seeds)
 
 
@@ -1465,6 +1643,7 @@ def make_meshes(config, batch, briefs, kind):
     subprocess.run([config["blender"], *BLENDER_FLAGS, "--python",
                     str(TOOLS / "blender/render_meshes.py"), "--"] + shown, check=True,
                    stdout=subprocess.DEVNULL)
+    env = environment(config, "meshes")
     for brief, report in made:
         pick = brief["review"]["pick"]
 
@@ -1472,6 +1651,9 @@ def make_meshes(config, batch, briefs, kind):
             entry["mesh"] = {"image": pick, "type": kind, "seed": report["seed"],
                              "lastSeed": report.get("lastSeed", report["seed"]),
                              "file": "mesh_%d_%s.glb" % (pick, kind),
+                             # How whole it is (see trellis_run.mesh_checks)
+                             "checks": report.get("checks"),
+                             ENV: env,
                              "views": "views_%d_%s" % (pick, kind)}
             entry["review"]["mesh"] = None
             entry["review"]["part"] = None
@@ -2250,6 +2432,7 @@ def command_fit(config, batch, args):
         try:
             with painted_on(batch, brief):
                 fitted = fit_one(staging.config, batch, brief)
+                fitted_guides = guide_key(config)
         except BaseException:
             staging.discard()
             raise
@@ -2277,6 +2460,9 @@ def command_fit(config, batch, args):
             continue
         staging.commit()
         fields = dict(fields, checks=checks)
+        # What it was fitted with: the merged rule, and the guides its picture was painted over
+        fields[ENV] = dict(entry_env(batch, brief), fit=dict(
+            environment(config, "fit"), rule=rule_of(brief)[1], guides=fitted_guides))
 
         def record(entry, part_id=ids[0], fields=fields):
             entry.update(fields)
@@ -2288,6 +2474,12 @@ def command_fit(config, batch, args):
 
         batch.update(brief["id"], record)
         print("part", " ".join(ids))
+
+
+def entry_env(batch, brief):
+    """A brief's ENV as its manifest entry has it now."""
+    entry = next((b for b in batch.load()["briefs"] if b["id"] == brief["id"]), brief)
+    return dict(entry.get(ENV, {}))
 
 
 def check_fit(config, batch, brief, staging, fields):
@@ -2344,8 +2536,12 @@ def fit_one(config, batch, brief):
             return None
         part, rule = body_of(brief)
         ids = write_body_part(config, batch, brief, part, rule)
-        # The clothing form and size corrections, for the review page
-        return (ids, {"extents": reports["shape"].get("extents", {})}) if ids else None
+        # The clothing form and size corrections, and the seams whose bridges left faces out,
+        # for the review page
+        extents = dict(reports["shape"].get("extents", {}))
+        if reports["shape"].get("bridge_failed_faces"):
+            extents["bridge_failed"] = reports["shape"]["bridge_failed_faces"]
+        return (ids, {"extents": extents}) if ids else None
     ids = fit_accessory(config, batch, brief)
     return (ids, {}) if ids else None
 
