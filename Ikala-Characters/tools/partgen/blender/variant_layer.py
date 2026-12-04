@@ -32,7 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
 from fit_layer import render  # noqa: E402
-from shape_layer import parse_cut, points_of, shape, tucked_band  # noqa: E402
+from shape_layer import (ARM_CHAINS, LIMBS, hang_surface, parse_cut, points_of, shape,  # noqa: E402
+                         tucked_band)
 from weight_layer import transfer_weights, weight_source  # noqa: E402
 
 # The texture size a garment built afresh on this body bakes to
@@ -40,6 +41,9 @@ SHELL_TEXTURE = 1024
 # How many times the share of a vertex the carried garment covers is averaged with its
 # neighbors', so the cut runs smoothly
 COVER_ROUNDS = 2
+# How far inside a hanging garment's shell the carried garment may lie and still cover it, in
+# meters (see covered_field)
+COVER_INSIDE = 0.06
 # How far bake rays reach from a garment built afresh to the carried one, as a share of its size:
 # the two lie apart where the cut or the conform differ, more than a reshaped garment does
 SHELL_BAKE_REACH = 0.03
@@ -47,6 +51,9 @@ SHELL_BAKE_REACH = 0.03
 SHELL_LEAN = 15
 # How far below red and blue a baked texel's green may fall before it counts as missed
 MARKED = 0.15
+# A texel the bake missed takes the value of the nearest of every this many'th covered texel
+# (see missed_sources): enough, and much quicker
+FILL_STRIDE = 4
 
 # How many rings of neighbors around a folded face take their neighbors' move too
 UNTANGLE_RINGS = 2
@@ -179,10 +186,14 @@ def collapse_folds(obj, start_normals):
     return len(shortest), int(folded.sum() - small.sum())
 
 
-def covered_field(shell, carried):
+def covered_field(shell, carried, hang=False):
     """How much the carried garment covers each vertex of the bare skin shell, 0 or 1 averaged
     over neighbors (see COVER_ROUNDS): whether a ray out along its normal, from a little inside,
-    finds the garment within the shell's reach."""
+    finds the garment within the shell's reach. A hanging garment's shell (hang) reaches as far
+    as it conforms (see shell_layer.HANG_CONFORM_REACH), and a ray in along its normal counts
+    too, up to COVER_INSIDE: a robe's cloth stands well off the skin, and its rings, built from
+    this body's outline, lie outside the carried cloth in places, like the wider hips. Read
+    only outward, within the skin shell's reach, those were cut out as holes."""
     import shell_layer
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -194,10 +205,14 @@ def covered_field(shell, carried):
     normals = np.empty(count * 3)
     shell.data.vertices.foreach_get("normal", normals)
     normals = normals.reshape(-1, 3)
+    reach = shell_layer.HANG_CONFORM_REACH if hang else shell_layer.CONFORM_REACH
     field = np.zeros(count)
     for i in range(count):
         start = Vector(points[i]) - Vector(normals[i]) * 0.01
-        hit = garment.ray_cast(start, Vector(normals[i]), shell_layer.CONFORM_REACH + 0.01)
+        hit = garment.ray_cast(start, Vector(normals[i]), reach + 0.01)
+        if hit[0] is None and hang:
+            start = Vector(points[i]) + Vector(normals[i]) * 0.01
+            hit = garment.ray_cast(start, -Vector(normals[i]), COVER_INSIDE + 0.01)
         field[i] = hit[0] is not None
     edges = np.empty(len(shell.data.edges) * 2, dtype=np.int64)
     shell.data.edges.foreach_get("vertices", edges)
@@ -211,31 +226,53 @@ def covered_field(shell, carried):
     return field
 
 
-def fill_missed(pixels, covered):
-    """Give the texels a bake missed the value of the nearest covered one before them, in
-    reading order, or after them for those at the start. Changes the pixels in place."""
+def missed_sources(covered, position=None, on_mesh=None):
+    """Which texel each texel a bake missed takes its value from: given each texel's place on
+    the garment (see bake_layer.surface_maps), the nearest covered one on the garment, in 3D;
+    else, and off the garment, the nearest covered one before it in reading order, or after it
+    for those at the start. The one before in reading order is often on another island: a
+    shell's sleeves took colors and tint groups from its skirt in patches."""
     index = np.where(covered, np.arange(len(covered)), -1)
     index = np.maximum.accumulate(index)
-    first = np.argmax(covered)
-    index[index < 0] = first
-    pixels[~covered] = pixels[index[~covered]]
+    index[index < 0] = np.argmax(covered)
+    if position is None:
+        return index
+    from mathutils.kdtree import KDTree
+    known = np.flatnonzero(covered & on_mesh)[::FILL_STRIDE]
+    if not len(known):
+        return index
+    near = KDTree(len(known))
+    for k, texel in enumerate(known):
+        near.insert(position[texel].tolist(), k)
+    near.balance()
+    for texel in np.flatnonzero(~covered & on_mesh):
+        index[texel] = known[near.find(position[texel].tolist())[1]]
+    return index
 
 
-def bake_mask(carried, shell, source, name, covered):
+def fill_missed(pixels, covered, sources=None):
+    """Give the texels a bake missed the value of another (see missed_sources). Changes the
+    pixels in place."""
+    sources = missed_sources(covered) if sources is None else sources
+    pixels[~covered] = pixels[sources[~covered]]
+
+
+def bake_mask(carried, shell, source, name, covered, cage=None, sources=None):
     """Bake a tint mask image through the carried garment onto the shell, its color channels
-    and then its alpha (the fourth tint group), as an RGBA image."""
+    and then its alpha (the fourth tint group), as an RGBA image, its rays cast as the base
+    color's were (see fit_accessory.bake_into)."""
     tree = shell.data.materials[0].node_tree
     active = tree.nodes.active
     channels = []
     for output in ("Color", "Alpha"):
         hat.emit(carried, lambda t, bsdf, output=output: image_node(t, source).outputs[output])
         image = hat.new_image("%s_mask_%s" % (name, output), SHELL_TEXTURE, "Non-Color")
-        node = hat.bake_into("EMIT", carried, shell, tree, image)
+        node = hat.bake_into("EMIT", carried, shell, tree, image, cage)
         tree.nodes.remove(node)
         channels.append(np.array(image.pixels[:]).reshape(-1, 4))
     tree.nodes.active = active
     pixels = np.concatenate([channels[0][:, :3], channels[1][:, :1]], axis=1)
-    fill_missed(pixels, covered)
+    fill_missed(pixels, covered, sources)
     mask = bpy.data.images.new("%s_emit_mask" % name, SHELL_TEXTURE, SHELL_TEXTURE, alpha=True)
     mask.colorspace_settings.name = "Non-Color"
     mask.pixels.foreach_set(pixels.ravel().astype(np.float32))
@@ -248,17 +285,27 @@ def image_node(tree, image):
     return node
 
 
-def shell_variant(args, carried, surface, armature, bodies, cut):
+def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None):
     """Build the garment afresh from this body's skin (see shell_layer.py) where the garment
     carried over from the other body covers it, rather than keep the carried mesh, which the
     cages fold at the shoulders and armpits, and bake its textures and tint mask from the
-    carried one. Gives the new garment and its report."""
+    carried one; a hanging garment's with a skirt of rings (see shell_layer.py's hang_shell),
+    given this body's skin as points and triangles. Gives the new garment and its report."""
     import bake_layer
     import shell_layer
-    shell = shell_layer.skin_shell(set(args.shell_slots.split(",")) - set(shell_layer.BARE))
-    field = covered_field(shell, carried)
+    if hang_body is not None:
+        with open(os.path.splitext(os.path.abspath(args.body))[0] + "_seams.json",
+                  encoding="utf-8") as file:
+            seams = json.load(file)["seams"]
+        shell = shell_layer.hang_shell(args.shell_slots.split(","), *hang_body, armature, seams,
+                                       points_of(carried))
+    else:
+        shell = shell_layer.skin_shell(set(args.shell_slots.split(",")) - set(shell_layer.BARE))
+    field = covered_field(shell, carried, hang_body is not None)
     gap, reach = tucked_band(points_of(shell), cut, args.gap, args.reach)
-    shell_layer.conform(shell, carried, surface, gap, reach)
+    shell_layer.conform(shell, carried, surface, gap, reach,
+                        shell_layer.HANG_CONFORM_REACH if hang_body is not None
+                        else shell_layer.CONFORM_REACH)
     uncovered = shell_layer.cut_by_field(shell, field)
     cut_faces = shell_layer.shaping.cut_at_seam(shell, armature, *cut) if cut is not None else 0
     shell_layer.shaping.drop_crumbs(shell)
@@ -276,7 +323,8 @@ def shell_variant(args, carried, surface, armature, bodies, cut):
             1 + shell_layer.OVER_BUDGET):
         shell_layer.shaping.reduce(shell, args.triangles, args.simplifier, args.java)
     gap, reach = tucked_band(points_of(shell), cut, args.gap, args.reach)
-    shape(shell, surface, gap, reach, rounds=0, armature=armature)
+    shape(shell, surface, gap, reach, rounds=0, armature=armature,
+          chains=ARM_CHAINS if hang_body is not None else LIMBS)
     gap, _ = tucked_band(points_of(shell), cut, args.gap, args.reach)
     shell_layer.push_faces(shell, surface, gap)
     shell.name = args.name
@@ -294,15 +342,20 @@ def shell_variant(args, carried, surface, armature, bodies, cut):
     for slot in carried.material_slots:
         if slot.material is not None:
             slot.material.name = args.name + "_carried"
-    base, covered = hat.bake(carried, shell, args.name, SHELL_TEXTURE, bodies)
+    # A hanging garment's rings lie as far from the carried garment as they were let conform
+    # (see shell_layer.HANG_CONFORM_REACH); a nearer cage missed most of a skirt, left blank
+    cage = shell_layer.HANG_CONFORM_REACH if hang_body is not None else None
+    base, covered = hat.bake(carried, shell, args.name, SHELL_TEXTURE, bodies, cage)
     # The bake's padding blends the missed texels' marker into those beside them: a garment's
     # recolorable base is near white, so a texel whose green falls well below its red and blue
     # took some of the marker
     color = np.array(base.pixels[:]).reshape(-1, 4)
     covered &= ~((color[:, 0] - color[:, 1] > MARKED) & (color[:, 2] - color[:, 1] > MARKED))
+    position, normal = bake_layer.surface_maps(shell, SHELL_TEXTURE)
+    sources = missed_sources(covered, position, np.linalg.norm(normal, axis=1) > 0.5)
     for image in (base, bpy.data.images["%s_normal" % args.name]):
         pixels = np.array(image.pixels[:]).reshape(-1, 4)
-        fill_missed(pixels, covered)
+        fill_missed(pixels, covered, sources)
         image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     bake_layer.face_out(bpy.data.images["%s_normal" % args.name], SHELL_LEAN)
     bake_layer.flatten_flaps(shell, bpy.data.images["%s_normal" % args.name])
@@ -314,7 +367,7 @@ def shell_variant(args, carried, surface, armature, bodies, cut):
         source = bpy.data.images.load(os.path.abspath(args.masks))
         source.colorspace_settings.name = "Non-Color"
         source.alpha_mode = "CHANNEL_PACKED"
-        mask = bake_mask(carried, shell, source, args.name, covered)
+        mask = bake_mask(carried, shell, source, args.name, covered, cage, sources)
         folder = os.path.join(args.preview, os.path.basename(os.path.splitext(args.out)[0])
                               + hat.MASK_FOLDER_SUFFIX)
         os.makedirs(folder, exist_ok=True)
@@ -346,6 +399,8 @@ def main():
     parser.add_argument("--cuffs", help="width,lift of its cuffs (see flaps.py).")
     parser.add_argument("--simplifier", help="Classpath for reducing it (see SimplifyMesh.java).")
     parser.add_argument("--java", default="java")
+    parser.add_argument("--hang", action="store_true", help="The garment hangs over both legs "
+                        "as one, like a skirt or a robe (see shape_layer.py).")
     args = parser.parse_args(argv)
     cut = parse_cut(args.cut, args.body)
 
@@ -367,12 +422,20 @@ def main():
         surface_faces.append(tris + offset)
         offset += len(co)
     surface = tree(np.concatenate(surface_points), np.concatenate(surface_faces))
+    # A hanging garment is pushed out of the hull around both legs, as it was shaped
+    push_surface = (tree(*hang_surface(np.concatenate(surface_points),
+                                       np.concatenate(surface_faces), armature))
+                    if args.hang else surface)
+    chains = ARM_CHAINS if args.hang else LIMBS
     if args.shell_slots:
-        built, report = shell_variant(args, garment, surface, armature, bodies, cut)
+        built, report = shell_variant(
+            args, garment, push_surface, armature, bodies, cut,
+            (np.concatenate(surface_points), np.concatenate(surface_faces)) if args.hang
+            else None)
         bpy.data.objects.remove(garment)
         source = weight_source(bodies)
         report["limb_weights_fixed"] = transfer_weights(
-            built, source, armature, [b for b in args.bare.split(",") if b], bodies)
+            built, source, armature, [b for b in args.bare.split(",") if b], bodies, args.hang)
         bpy.data.objects.remove(source)
         hat.export(args.out, built, armature)
         _, end = nearest(world_vertices(built)[0], surface)
@@ -388,7 +451,8 @@ def main():
     for _ in range(UNTANGLE_PASSES):
         folded.append(untangle(garment, start, start_normals))
         gap, reach = tucked_band(points_of(garment), cut, args.gap, args.reach)
-        pushed = shape(garment, surface, gap, reach, rounds=0, armature=armature)
+        pushed = shape(garment, push_surface, gap, reach, rounds=0, armature=armature,
+                       chains=chains)
         if not folded[-1]:
             break
     collapsed, left = collapse_folds(garment, start_normals)
@@ -396,7 +460,7 @@ def main():
 
     source = weight_source(bodies)
     limb_fixed = transfer_weights(garment, source, armature,
-                                  [b for b in args.bare.split(",") if b], bodies)
+                                  [b for b in args.bare.split(",") if b], bodies, args.hang)
     bpy.data.objects.remove(source)
     hat.export(args.out, garment, armature)
 

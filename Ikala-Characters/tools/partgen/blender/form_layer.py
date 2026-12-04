@@ -2,7 +2,7 @@
 targets: for each body slot it lies over and each of the slot's four sides (see sectors.py), a
 morph target named "form:<slot>:<side>" moving each vertex out far enough to clear the body
 plan's bulkiest form (a share of that slot's radius), times how much that slot owns the vertex (1
-over the slot, easing to 0 within TAPER of it), times how much the side does (easing from one
+over the slot, easing to 0 within TAPER of it, the slots' shares adding up to 1), times how much the side does (easing from one
 side to the next round the slot, the four adding up to 1). The character code scales each
 target by how far the body part worn there stands out on that side (see PartForms.java), so
 jeans over a robot leg stand out around the leg and stay snug at the waist, and a sleeve over a
@@ -13,7 +13,13 @@ first pulled in to its reach, a share of each slot's radius, if it stands out fu
 It also reports which of the slots its layers cover it really covers (a t-shirt leaves the arms
 bare) and how far it stands out over each, as a share of the slot's radius.
 
-Each vertex moves straight out from its nearest point on the body. Where those directions part,
+Each vertex moves straight out from its nearest point on the body, as far as it takes to clear the
+form by the gap, so loose cloth moves less than snug cloth. A hanging garment (--hang: a skirt
+or a robe) is measured from the hull around both legs it was built on (see shape_layer.py's
+hang_surface), not from each leg: from the legs, the cloth by the hips, nearest the body, moved
+out the most and the skirt below it less, a tire round the hips. And cloth falls from the widest
+point, so below the hips none of it moves out less than the band round the hips does, looking out
+the same way (see hang_floor). Where those directions part,
 as in an armpit or the crotch, the moves are averaged with the neighbors' a few times, over
 vertices welded by position so the mesh's UV seams move as one and don't open. Where the form's
 shell meets itself, as an arm's and the chest's do in the armpit, pushing a vertex out from one
@@ -42,7 +48,7 @@ import sectors  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
 from fit_layer import render  # noqa: E402
-from shape_layer import shape  # noqa: E402
+from shape_layer import hang_surface, shape  # noqa: E402
 
 # What the targets' names start with, then the slot (see GltfImporter.FORM_TARGET_PREFIX)
 TARGET_PREFIX = "form:"
@@ -64,6 +70,15 @@ OVER_REACH = 1.0
 # How far a layer stands out over a slot, for accessories resting on it: this percentile of its
 # vertices'
 STANDOFF_PERCENTILE = 50
+# A hanging garment's cloth below the hips bone's head moves out at least as far as the band
+# within HANG_BAND meters of that height does (see hang_floor), in HANG_DIRECTIONS directions round
+# the hips, each the band's median move there, averaged with its neighbors HANG_ROUNDS times: the
+# medians, not the most, and smoothed, as a robe's panels stand out unevenly (taking the most
+# each vertex above had made spikes and flared rings)
+HIPS = "hips"
+HANG_BAND = 0.08
+HANG_DIRECTIONS = 16
+HANG_ROUNDS = 2
 
 
 def welded(points, faces):
@@ -106,6 +121,38 @@ def push_out(points, faces, surface, offset):
     return move[index]
 
 
+def hang_floor(points, clear, armature):
+    """Each vertex's move out (clear) for a hanging garment, raised below the hips to the band
+    round the hips' (see HANG_BAND), in its direction from the hips' vertical axis, interpolated
+    between HANG_DIRECTIONS. Gives the moves."""
+    if HIPS not in armature.data.bones:
+        return clear
+    head = armature.matrix_world @ armature.data.bones[HIPS].head_local
+    away = points[:, :2] - np.array([head.x, head.y])
+    turn = (np.arctan2(away[:, 1], away[:, 0]) + np.pi) / (2 * np.pi) * HANG_DIRECTIONS
+    band = np.abs(points[:, 2] - head.z) < HANG_BAND
+    bins = np.floor(turn).astype(int) % HANG_DIRECTIONS
+    level = np.full(HANG_DIRECTIONS, np.nan)
+    for direction in range(HANG_DIRECTIONS):
+        mine = band & (bins == direction)
+        if mine.any():
+            level[direction] = np.median(clear[mine])
+    if np.isnan(level).all():
+        return clear
+    # Directions with no band cloth, like a robe's open front, take their neighbors'
+    known = np.flatnonzero(~np.isnan(level))
+    level = np.interp(np.arange(HANG_DIRECTIONS), known, level[known], period=HANG_DIRECTIONS)
+    for _ in range(HANG_ROUNDS):
+        level = (2 * level + np.roll(level, 1) + np.roll(level, -1)) / 4
+    # Between the directions' middles, linearly
+    at = (turn - 0.5) % HANG_DIRECTIONS
+    low = np.floor(at).astype(int) % HANG_DIRECTIONS
+    share = at - np.floor(at)
+    floor = level[low] * (1 - share) + level[(low + 1) % HANG_DIRECTIONS] * share
+    below = points[:, 2] < head.z
+    return np.where(below, np.maximum(clear, floor), clear)
+
+
 def import_skinned(path):
     """A garment from a glb with its weights, its shape keys dropped. The file's armature is
     dropped too: it is the same rig, and exporting with the body's keeps the rest pose exact."""
@@ -129,18 +176,25 @@ def import_skinned(path):
 
 def slot_shares(points, bodies):
     """How much each body slot owns each point: 1 for the slot whose skin is nearest, easing
-    smoothly to 0 as a slot's skin lies TAPER further than that. Only slots owning some point at
-    least LEAST_SHARE are given."""
+    smoothly to 0 as a slot's skin lies TAPER further than that, then divided by their sum, so
+    the shares add up to 1. Only slots owning some point at least LEAST_SHARE are given."""
     distances = {}
     for obj in bodies:
         if obj.name.startswith(SLOT_PREFIX):
             co, tris = world_vertices(obj)
             distances[obj.name[len(SLOT_PREFIX):]] = np.abs(nearest(points, tree(co, tris))[1])
     nearest_any = np.min(np.stack(list(distances.values())), axis=0)
-    shares = {}
+    eased = {}
     for slot, distance in distances.items():
         x = np.clip(1 - (distance - nearest_any) / TAPER, 0, 1)
-        share = x * x * (3 - 2 * x)
+        eased[slot] = x * x * (3 - 2 * x)
+    # The shares add up to 1 at each point: near the border of two slots, like the waist, each
+    # eased to nearly 1, and with every slot bulky both targets moved the cloth there, twice as far
+    # as anywhere else, a tire round the waist and the hips
+    total = np.maximum(np.sum(np.stack(list(eased.values())), axis=0), 1e-9)
+    shares = {}
+    for slot, share in eased.items():
+        share = share / total
         if share.max() >= LEAST_SHARE:
             shares[slot] = share
     return shares
@@ -205,6 +259,8 @@ def main():
                              " each slot's radius, for a layer others go over.")
     parser.add_argument("--gap", type=float, required=True,
                         help="The layer's gap: the least it may stand off the body.")
+    parser.add_argument("--hang", action="store_true", help="The garment hangs over both legs "
+                        "as one, like a skirt or a robe: measured from the hull around them.")
     args = parser.parse_args(argv)
 
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(args.body))
@@ -221,7 +277,10 @@ def main():
         surface_points.append(co)
         surface_faces.append(tris + start)
         start += len(co)
-    surface = tree(np.concatenate(surface_points), np.concatenate(surface_faces))
+    surface_points, surface_faces = np.concatenate(surface_points), np.concatenate(surface_faces)
+    if args.hang:
+        surface_points, surface_faces = hang_surface(surface_points, surface_faces, armature)
+    surface = tree(surface_points, surface_faces)
 
     radii = json.loads(args.radii)
     rest = np.empty(len(garment.data.vertices) * 3)
@@ -239,8 +298,12 @@ def main():
     faces = np.array([tuple(t.vertices) for t in garment.data.loop_triangles])
     _, before = nearest(rest, surface)
 
-    # The whole move, over every slot at once
-    points = rest + push_out(rest, faces, surface, args.share * per_vertex)
+    # The whole move, over every slot at once, only as far as it takes to clear the bulkiest
+    # form by the gap: cloth already hanging loose, like a robe's skirt, needs less
+    clear = args.share * per_vertex + args.gap - np.maximum(before, 0)
+    if args.hang:
+        clear = hang_floor(rest, np.maximum(clear, 0), armature)
+    points = rest + push_out(rest, faces, surface, np.maximum(clear, 0))
     garment.data.vertices.foreach_set("co", points.astype(np.float32).ravel())
     garment.data.update()
     _, pushed = nearest(points, surface)

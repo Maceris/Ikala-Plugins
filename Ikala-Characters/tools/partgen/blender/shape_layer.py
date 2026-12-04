@@ -18,9 +18,16 @@ SimplifyMesh.java), whose triangles fold over far less than Blender's decimation
 pushed or carried to another body. It is then pushed once more, without smoothing, as reducing
 can tuck some back in.
 
+A garment that hangs (--hang: a skirt, or a robe, which is one below the waist) falls free over
+both legs as one, where trousers wrap each leg: its legs aren't turned onto the mannequin's,
+hemmed or eased as trousers' are, which pulled a robe's skirt into two tubes with a sheet
+between them, and below the hips it is pushed out of the convex hull around both legs rather
+than out of each leg (see hang_surface). What the cut kept of the figure's bare legs below its
+hem, which an image paints over too, is dropped (see trim_below_hem).
+
     blender -b --python shape_layer.py -- --garment <garment.glb> --body <male.blend>
         --out <folder> --gap 0.004 --triangles 2000 [--reach 0.012]
-        [--simplifier <Ikala-Graphics jar>;<Ikala-Core jar>] [--java java]
+        [--simplifier <Ikala-Graphics jar>;<Ikala-Core jar>] [--java java] [--hang]
 
 writes shaped.glb, pushed.glb (the garment pushed out at full detail, before it is rebuilt,
 only the cloth that started outside the body), rebuilt.glb (rebuilt at full detail, before it
@@ -77,6 +84,26 @@ STRETCH_MIN = 0.01
 # Loose pieces with fewer faces than this share of the garment's are dropped before it is
 # rebuilt: specks the cut left in a jacket's open front would merge into a sheet across it
 CRUMB = 0.01
+# The limbs a hanging garment's sleeves are matched to, hemmed and eased on: its legs hang free
+ARM_CHAINS = tuple(chain for chain in LIMBS if "arm" in chain[0])
+LEG_CHAINS = tuple(chain for chain in LIMBS if chain not in ARM_CHAINS)
+# The convex hull around both legs a hanging garment is pushed out of: faces of it looking this
+# much (their normal's share) up or down are its caps, inside the hips and under the ankles,
+# which are left open so the hips' and feet's own skin is what lies there
+HULL_CAP = 0.7
+# A hanging garment's hem is where it stops crossing between the legs: the lowest of the bands
+# HEM_BAND meters tall, down from the crotch, that hold some of it within HEM_MIDDLE meters of
+# the body's middle, front or back (a robe open in front is still whole behind). Below it, what
+# lies within HEM_SKIN meters of the legs' skin is the figure's bare legs, not cloth
+HEM_BAND = 0.02
+HEM_MIDDLE = 0.04
+HEM_SKIN = 0.025
+# The crotch is the lowest point of the body within this many meters of its middle, above the
+# knees
+CROTCH_MIDDLE = 0.015
+# A sleeve's hem is found from its open edge within HEM_AXIS meters of the bone: a bell sleeve's
+# hanging edge, further out, is no hem, and lies before the wrist
+HEM_AXIS = 0.08
 # A garment's open edge within HEM_DEPTH meters of a sleeve's or leg's end, along the limb's
 # last bone, is its hem, which is trimmed straight across where all but HEM_LEVEL percent of
 # that edge lies past: the cut leaves it torn into teeth where the figure's legs and sleeves run
@@ -188,7 +215,7 @@ def skin_distance(points, surface):
     return float(np.median([surface.find_nearest(Vector(p))[3] for p in points]))
 
 
-def match_limbs(points, body, armature, surface=None, bones=None):
+def match_limbs(points, body, armature, surface=None, bones=None, chains=LIMBS):
     """Turn a garment's sleeves and legs onto the mannequin's limbs. TRELLIS holds the figure's
     arms its own way, bent at the elbow where the mannequin's are straight, which lining the
     whole figure up can't fix: sleeves then cross the arm at the elbow, and pushing them out of
@@ -202,14 +229,15 @@ def match_limbs(points, body, armature, surface=None, bones=None):
     was already right. With bones, only those (and the bones under them) own the figure's points,
     as a body part's slots' do: the root bone on the floor between the feet would otherwise keep
     a hoof's sole behind while the rest of it turns with the shin, stretching a sheet between
-    them. Gives the moved points and each turn in degrees, 0 for one not kept."""
+    them. Only the chains given are turned. Gives the moved points and each turn in degrees, 0
+    for one not kept."""
     segments = bone_segments(armature)
     owning = segments if bones is None else {
         name: ends for name, ends in segments.items() if name in with_beyond(armature, bones)}
     body_nearest = owners(body, segments)
     moved = points.copy()
     turns = {}
-    for chain in LIMBS:
+    for chain in chains:
         for k, name in enumerate(chain):
             if name not in segments:
                 continue
@@ -246,10 +274,10 @@ def match_limbs(points, body, armature, surface=None, bones=None):
     return moved, turns
 
 
-def level_hems(obj, armature):
-    """Trim each sleeve's and leg's end straight across: drop what lies past the HEM_LEVEL
-    percentile of its open edge, along the limb's last bone. Gives how far each moved, in
-    millimeters."""
+def level_hems(obj, armature, chains=LIMBS):
+    """Trim each sleeve's and leg's end (of the chains given) straight across: drop what lies
+    past the HEM_LEVEL percentile of its open edge near the bone (see HEM_AXIS), along the limb's
+    last bone. Gives how far each moved, in millimeters."""
     segments = bone_segments(armature)
     points = points_of(obj)
     nearest = owners(points, segments)
@@ -259,7 +287,7 @@ def level_hems(obj, armature):
     edge = np.array([v.is_boundary for v in mesh.verts])
     drop = np.zeros(len(points), dtype=bool)
     trims = {}
-    for chain in LIMBS:
+    for chain in chains:
         name = chain[-1]
         if name not in segments:
             continue
@@ -267,7 +295,8 @@ def level_hems(obj, armature):
         length = np.linalg.norm(tail - head)
         share = (points - head) @ ((tail - head) / length) / length
         limb = np.isin(nearest, list(with_beyond(armature, [name])))
-        hem = limb & edge & (share > HEM_FROM)
+        hem = limb & edge & (share > HEM_FROM) & (segment_distances(points, head, tail)
+                                                  < HEM_AXIS)
         if hem.sum() < 10:
             continue
         hem &= share > share[hem].max() - HEM_DEPTH / length
@@ -366,13 +395,13 @@ def drop_stretched(obj, before, armature=None):
     return len(stretched)
 
 
-def recut(obj, painted, guide, armature=None):
+def recut(obj, painted, guide, armature=None, chains=LIMBS):
     """Drop the rebuilt garment's faces that look toward the front camera from where the picked
     image shows no garment (its painted area, grown a little for the outline): rebuilding joins
     specks the cut left, like bits of the bare chest in a jacket's open front, into a sheet
     across it. Sleeves and legs, given the armature, are left alone: match_limbs has turned them
-    off the image's, and the image's outline cut slits along their sides. Gives how many were
-    dropped."""
+    off the image's, and the image's outline cut slits along their sides; a hanging garment's
+    legs, left where they are, are recut. Gives how many were dropped."""
     allowed = grown(painted, SIDE_GROW)
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
@@ -380,7 +409,7 @@ def recut(obj, painted, guide, armature=None):
     middles = np.array([f.calc_center_median() for f in faces]).reshape(-1, 3)
     outside = ~on_painted(middles, allowed, guide)
     if armature is not None and len(middles):
-        limbs = with_beyond(armature, [chain[0] for chain in LIMBS])
+        limbs = with_beyond(armature, [chain[0] for chain in chains])
         outside &= ~np.isin(owners(middles, bone_segments(armature)), list(limbs))
     drop = [f for f, out in zip(faces, outside) if out]
     bmesh.ops.delete(mesh, geom=drop, context="FACES")
@@ -419,13 +448,23 @@ def drop_crumbs(obj):
 def drop_bare(obj, armature, bare):
     """Drop a garment's vertices nearest some bones, or those under them: the head, hands or feet
     a layer leaves bare, which a sleeve or leg longer than the mannequin's limb reaches over once
-    it is turned onto it, and with the head, the upper neck past NECK_KEEP. Gives how many were
+    it is turned onto it, and with the head, the upper neck past NECK_KEEP; of what lies nearest
+    a hand or foot, only what is past the end of the bone above it. Gives how many were
     dropped."""
     segments = bone_segments(armature)
     points = points_of(obj)
     nearest = owners(points, segments)
     over = np.isin(nearest, list(with_beyond(armature, bare)))
     for name in bare:
+        # A bell sleeve hangs nearer the hand than the forearm, but before the wrist: only what
+        # lies past the end of the bone above, along it, is over a bare hand or foot
+        bone = armature.data.bones.get(name)
+        if bone is not None and bone.parent is not None and bone.parent.name in segments \
+                and bone.parent.name != NECK:
+            start, end = segments[bone.parent.name]
+            share = (points - start) @ (end - start) / ((end - start) @ (end - start))
+            family = np.isin(nearest, list(with_beyond(armature, [name])))
+            over[family & (share < 1.0)] = False
         bone = armature.data.bones.get(name)
         if bone is not None and bone.parent is not None and bone.parent.name == NECK \
                 and NECK in segments:
@@ -441,13 +480,13 @@ def drop_bare(obj, armature, bare):
     return int(over.sum())
 
 
-def hem_ease(points, armature):
+def hem_ease(points, armature, chains=LIMBS):
     """How much extra room each point of a garment gets for being near a sleeve's or leg's end:
     up to HEM_EASE at the end, along the limb's last bone, less over HEM_SPAN before it."""
     segments = bone_segments(armature)
     nearest = owners(points, segments)
     ease = np.zeros(len(points))
-    for chain in LIMBS:
+    for chain in chains:
         name = chain[-1]
         if name not in segments:
             continue
@@ -459,6 +498,65 @@ def hem_ease(points, armature):
         end = along[limb].max()
         ease[limb] = HEM_EASE * np.clip(1 - (end - along[limb]) / HEM_SPAN, 0, 1)
     return ease
+
+
+def hang_surface(points, faces, armature):
+    """A body's skin for a hanging garment to be pushed out of (see --hang), as points and
+    triangles: its legs' skin down to the ankles replaced by the convex hull around both legs,
+    without its caps (see HULL_CAP), so a skirt falls past the legs as one rather than wrapping
+    each."""
+    segments = bone_segments(armature)
+    roots = [chain[0] for chain in LEG_CHAINS if chain[0] in segments]
+    ends = {chain[-1] for chain in LEG_CHAINS}
+    feet = with_beyond(armature, list(ends)) - ends
+    legs = with_beyond(armature, roots) - feet
+    on_leg = np.isin(owners(points, segments), list(legs))
+    mesh = bmesh.new()
+    for point in points[on_leg]:
+        mesh.verts.new(point)
+    made = bmesh.ops.convex_hull(mesh, input=mesh.verts[:])
+    bmesh.ops.delete(mesh, geom=list({g for g in made["geom_interior"] + made["geom_unused"]
+                                      if isinstance(g, bmesh.types.BMVert)}), context="VERTS")
+    bmesh.ops.recalc_face_normals(mesh, faces=mesh.faces[:])
+    bmesh.ops.triangulate(mesh, faces=mesh.faces[:])
+    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if abs(f.normal.z) > HULL_CAP],
+                     context="FACES_ONLY")
+    mesh.verts.index_update()
+    hull_points = np.array([v.co for v in mesh.verts]).reshape(-1, 3)
+    hull_faces = np.array([[v.index for v in f.verts] for f in mesh.faces]).reshape(-1, 3)
+    mesh.free()
+    kept = faces[~on_leg[faces].all(1)]
+    return (np.concatenate([points, hull_points]),
+            np.concatenate([kept, hull_faces + len(points)]))
+
+
+def crotch_height(points, armature):
+    """The height of a body's crotch: its lowest point near its middle (see CROTCH_MIDDLE)
+    above the knees."""
+    segments = bone_segments(armature)
+    knee = max(segments[chain[1]][0][2] for chain in LEG_CHAINS if chain[1] in segments)
+    middle = (np.abs(points[:, 0]) < CROTCH_MIDDLE) & (points[:, 2] > knee)
+    return float(points[middle, 2].min())
+
+
+def trim_below_hem(obj, body, surface, armature):
+    """Drop what a hanging garment's cut kept of the figure's bare legs below its hem (see
+    HEM_BAND): the image paints over the legs it drew below a skirt too. Gives the hem's height
+    and how many vertices went."""
+    points = points_of(obj)
+    middle = np.abs(points[:, 0]) < HEM_MIDDLE
+    hem = crotch_height(body, armature)
+    while (middle & (points[:, 2] < hem) & (points[:, 2] >= hem - HEM_BAND)).any():
+        hem -= HEM_BAND
+    _, signed = nearest(points, surface)
+    drop = (points[:, 2] < hem) & (np.abs(signed) < HEM_SKIN)
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    bmesh.ops.delete(mesh, geom=[mesh.verts[i] for i in np.flatnonzero(drop)], context="VERTS")
+    mesh.to_mesh(obj.data)
+    mesh.free()
+    return round(hem, 3), int(drop.sum())
 
 
 def push_out(points, surface, gap, reach=None):
@@ -527,14 +625,14 @@ def points_of(obj):
     return co.reshape(-1, 3)
 
 
-def shape(obj, surface, gap, reach=None, rounds=ROUNDS, armature=None):
+def shape(obj, surface, gap, reach=None, rounds=ROUNDS, armature=None, chains=LIMBS):
     """Push and smooth until nothing is nearer the body than the gap, nor further than the reach
     if there is one, both eased at sleeves' and legs' ends given the armature. A reduced mesh
     takes no smoothing rounds: its vertices lie far apart, so pulling one toward its neighbors'
     middle moves it a long way, and folds faces over, which are culled when drawn, leaving
-    holes. Gives how many moved."""
+    holes. Only the chains given are eased. Gives how many moved."""
     if armature is not None:
-        ease = hem_ease(points_of(obj), armature)
+        ease = hem_ease(points_of(obj), armature, chains)
         gap = gap + ease
         reach = None if reach is None else reach + ease
     total = np.zeros(len(obj.data.vertices), dtype=bool)
@@ -548,7 +646,7 @@ def shape(obj, surface, gap, reach=None, rounds=ROUNDS, armature=None):
     return int((total | pushed).sum())
 
 
-def rebuild(obj, surface, reach=None, armature=None):
+def rebuild(obj, surface, reach=None, armature=None, chains=LIMBS):
     """Rebuild a garment shell as a clean mesh: thickened inward, remeshed in voxels, and its
     faces that look toward the body or lie inside it dropped, and with a reach, those standing
     further out than it by more than a voxel, the reach eased at sleeves' and legs' ends as
@@ -584,7 +682,8 @@ def rebuild(obj, surface, reach=None, armature=None):
     # Hems stand out further, by up to HEM_EASE: left at the plain reach, the back of a leg's
     # hem was cut away above the heel
     limits = None if reach is None else np.broadcast_to(
-        reach + VOXEL + (hem_ease(middles, armature) if armature is not None else 0.0),
+        reach + VOXEL + (hem_ease(middles, armature, chains) if armature is not None
+                         else 0.0),
         len(middles))
     shell = BVHTree.FromBMesh(mesh)
     for k, face in enumerate(mesh.faces):
@@ -757,11 +856,14 @@ def main():
     parser.add_argument("--java", default="java", help="The java to run it with.")
     parser.add_argument("--cut", help="seam,above|below,offset: cut the garment straight across "
                         "there (see layers.json).")
+    parser.add_argument("--hang", action="store_true", help="The garment hangs over both legs "
+                        "as one, like a skirt or a robe.")
     args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
 
     (body, body_faces), _ = load_body(args.body)
     surface = tree(body, body_faces)
+    skin_surface = surface
     garment = import_figure(args.garment)
     garment.name = "garment"
     # Work in the garment's own coordinates, which are the body's once its transform is applied
@@ -771,14 +873,19 @@ def main():
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
     armature = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    chains = ARM_CHAINS if args.hang else LIMBS
+    if args.hang:
+        surface = tree(*hang_surface(body, body_faces, armature))
     skin = surface_samples(body, body_faces)
     unmatched = points_of(garment)
-    matched, turns = match_limbs(unmatched, skin, armature)
+    matched, turns = match_limbs(unmatched, skin, armature, chains=chains)
     set_points(garment, matched)
     stretched = drop_stretched(garment, unmatched, armature)
     bare = [b for b in args.bare.split(",") if b]
     dropped = drop_bare(garment, armature, bare) if bare else 0
-    hems = level_hems(garment, armature)
+    hems = level_hems(garment, armature, chains)
+    hem_height, below_hem = (trim_below_hem(garment, body, skin_surface, armature) if args.hang
+                             else (None, 0))
     cut_faces = 0
     cut = parse_cut(args.cut, args.body)
     if cut is not None:
@@ -788,16 +895,16 @@ def main():
     before = len(garment.data.loop_triangles)
     _, start = nearest(points_of(garment), surface)
     moved = shape(garment, surface, *tucked_band(points_of(garment), cut, args.gap, args.reach),
-                  armature=armature)
+                  armature=armature, chains=chains)
     # The pushed garment at full detail, which the bake takes normals from: it lies where the
     # rebuilt one does, so bake rays find the right surface
     export_outside(garment, start, os.path.join(args.out, "pushed.glb"))
-    rebuilt = rebuild(garment, surface, args.reach, armature)
+    rebuilt = rebuild(garment, surface, args.reach, armature, chains)
     recut_faces = 0
     if args.painted and args.guide:
         with open(args.guide, encoding="utf-8") as file:
             recut_faces = recut(garment, read_mask(args.painted), json.load(file),
-                                armature)
+                                armature, chains)
     holes = fill_holes(garment)
     # The rebuilt garment at full detail, which the bake takes normals from: one clean shell
     # within millimeters of the reduced one. pushed.glb keeps finer wrinkles, but where
@@ -810,7 +917,7 @@ def main():
     relaxed = relax_edges(garment)
     triangles = reduce(garment, args.triangles, args.simplifier, args.java)
     shape(garment, surface, *tucked_band(points_of(garment), cut, args.gap, args.reach),
-          rounds=0, armature=armature)
+          rounds=0, armature=armature, chains=chains)
     _, end = nearest(points_of(garment), surface)
     report = {
         "triangles_before": before,
@@ -831,6 +938,9 @@ def main():
         "relaxed_edge_vertices": relaxed,
         "reduced_by": "simplifier" if args.simplifier else "decimate",
         "hems_trimmed_mm": hems,
+        "hangs": args.hang,
+        "hem_height": hem_height,
+        "below_hem_dropped": below_hem,
     }
     print("[shape_layer]", json.dumps(report))
     with open(os.path.join(args.out, "shape.json"), "w", encoding="utf-8") as file:

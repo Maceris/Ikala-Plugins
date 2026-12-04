@@ -53,6 +53,9 @@ BAKE_REACH = 0.01
 # How far outside the painted area a texel may land and still take the image's color, in image
 # pixels: shaping and TRELLIS's small errors move the garment's outline a little
 REACH = 20
+# The least share of colored pixels round a texel's place in the image, under the blur, for it to
+# take the image's color; texels with less take their neighbors' on the garment
+COLORED_LEAST = 0.05
 # Texels the image doesn't reach take the mean of this many of the nearest that it does, nearest
 # on the garment in 3D, from every this many'th of those (enough, and much quicker)
 FILL_NEIGHBORS = 8
@@ -145,10 +148,14 @@ def surface_maps(low, size):
     return maps
 
 
-def paint_from_image(base_image, covered, position, normal, picked, painted, guide):
+def paint_from_image(base_image, covered, position, normal, picked, painted, guide,
+                     colored=None):
     """Color the baked base color from the picked image: what faced the front camera exactly,
-    the rest with the image blurred over the garment. Gives how many texels took the image
-    exactly, and how many took it at all."""
+    the rest with the image blurred over the garment. The colors come from the colored pixels
+    only (by default the painted ones): painted texels outside them, like a robe's cuffs over
+    the bare hands, take the blur of the colored ones round them. Gives how many texels took the
+    image exactly, and how many took it at all."""
+    colored = painted if colored is None else colored
     pixels = np.array(base_image.pixels[:]).reshape(-1, 4)
     size = guide["size"]
     column = np.floor(((position[:, 0] - guide.get("middleX", 0.0)) / guide["view"] + 0.5)
@@ -159,13 +166,17 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
     on_image = (column >= 0) & (column < size) & (row >= 0) & (row < size)
     near = grown(painted, REACH)
     on_image[on_image] &= near[row[on_image], column[on_image]]
+    # And near enough the colored pixels for their blur to reach: a robe's cuff over the bare hands
+    # lay too far from them, and its blur, divided by next to nothing, came out black
+    reached = blurred(colored[..., None].astype(np.float64), max(BLUR, REACH))[..., 0]
+    on_image[on_image] &= reached[row[on_image], column[on_image]] > COLORED_LEAST
     inside = np.zeros_like(on_image)
-    inside[on_image] = painted[row[on_image], column[on_image]]
+    inside[on_image] = colored[row[on_image], column[on_image]]
     exact = np.zeros_like(pixels[:, :3])
     soft = np.zeros_like(pixels[:, :3])
     exact[on_image] = picked[row[on_image], column[on_image]]
     # Blurred wide enough to reach past the outline, so texels just outside take the garment's
-    soft[on_image] = blurred_over(picked, painted, max(BLUR, REACH))[row[on_image],
+    soft[on_image] = blurred_over(picked, colored, max(BLUR, REACH))[row[on_image],
                                                                      column[on_image]]
 
     # The body faces -Y, toward the front camera
@@ -188,8 +199,11 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
             near = tree.find_n(position[texel].tolist(), FILL_NEIGHBORS)
             rest[texel] = soft[reached[[i for _, i, _ in near]]].mean(0)
     elif len(unreached):
-        rest[unreached] = np.median(picked[painted], axis=0) if painted.any()             else pixels[covered, :3].mean(0)
-    pixels[:, :3] = exact * facing[:, None] + rest * (1 - facing[:, None])
+        rest[unreached] = np.median(picked[colored], axis=0) if colored.any()             else pixels[covered, :3].mean(0)
+    # Only the texels on the garment: the bake's padding round each island has no place on it,
+    # and painted it came out black, a tint group of its own that bled into the islands' edges
+    # as black specks. The caller gives it the colors of the island beside it (hat.grow_baked)
+    pixels[on_mesh, :3] = (exact * facing[:, None] + rest * (1 - facing[:, None]))[on_mesh]
     base_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     return int((facing > 0).sum()), int(on_image.sum())
 
@@ -356,6 +370,8 @@ def main():
     parser.add_argument("--max-lean", type=float, default=MAX_LEAN, help="How far a baked "
                         "normal may lean, in degrees: less for a garment built from the skin, "
                         "whose smooth surface shows TRELLIS's crumples as blotches.")
+    parser.add_argument("--colored", help="Which painted pixels the garment's colors come from "
+                        "(see paint_from_image); by default all of them.")
     parser.add_argument("--rebuilt", help="The rebuilt garment (shape_layer.py's rebuilt.glb), "
                         "for normals where the figure has none.")
     parser.add_argument("--size", type=int, default=1024)
@@ -400,9 +416,20 @@ def main():
         guide = json.load(file)
     picked = read_image(args.image)
     painted = read_image(args.painted)[..., 0] > 0.5
+    colored = read_image(args.colored)[..., 0] > 0.5 if args.colored else None
+    if colored is not None and not colored.any():
+        colored = None
     front, replaced = paint_from_image(base_image, covered, position, normal, picked,
-                                          painted, guide)
-    defaults, original = hat.tint_masks(base_image, covered, out / (args.name + "_masks"))
+                                          painted, guide, colored)
+    # Every texel on the garment now has the image's color, not only those the bake reached:
+    # a shell's bake reaches about a third of them. Left out of the tint groups, the rest took
+    # the group of the texel before them in memory, often on another island, and a dark fold's
+    # group spread over a robe's sleeves in black stripes
+    # And the padding painted round them (see paint_from_image)
+    painted_texels = np.linalg.norm(normal, axis=1) > 0.5
+    hat.grow_baked(base_image, painted_texels, args.size)
+    defaults, original = hat.tint_masks(base_image, painted_texels,
+                                        out / (args.name + "_masks"))
     base_image.pack()
     bpy.data.objects.remove(high)
 

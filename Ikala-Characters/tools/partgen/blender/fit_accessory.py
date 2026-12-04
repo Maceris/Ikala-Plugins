@@ -140,6 +140,16 @@ TINT_ALIKE = 12.0
 TINT_DISTINCT = 24.0
 TINT_REFERENCE = 80
 TINT_BAND = 5
+# Two groups are shades of one color, lit and in shadow, and merge (see shades), when their hues
+# lie within TINT_HUE degrees, their chroma against lightness within TINT_SATURATION of each
+# other's, as a share of the larger, and neither is grayer than TINT_CHROMA (Lab chroma), each
+# group's color taken as its tint is (see group_colors): a monk's orange robe made a dark and a
+# light orange group, each tinted flat in hard-edged patches. Grays have no hue, so black felt and
+# white trim stay apart, as does brown leather beside orange cloth, 27% apart in chroma against
+# lightness. A group's mean color is no good for this: a shaded group's reaches into deep shadow
+TINT_HUE = 10.0
+TINT_SATURATION = 0.2
+TINT_CHROMA = 15.0
 # How much of the texture's lightness a tinted group keeps, as a power of its lightness against
 # the group's color: 0 makes the tint replace the base color outright, as a design's color is
 # meant to (the normal and ORM maps still carry the shape and wear); 1 keeps it all. Generated
@@ -512,13 +522,16 @@ def side_direction(rule, armature, bone, key="side"):
     """Which way, in Blender's space (the mannequin faces -Y), an accessory sits from the body,
     and which way is up for it. The rule's "side" (or another key naming a side) is back, front
     or up, or "out": along the socket bone, which points out of its limb, with up along the limb
-    toward its root, so something on a sloping arm sits square on it."""
+    toward its root, so something on a sloping arm sits square on it, but never down: a socket
+    on the side of the hips points out of the hips bone, whose root is below it."""
     if rule[key] == "out":
         socket = armature.data.bones[bone]
         direction = (armature.matrix_world.to_3x3() @ (socket.tail_local - socket.head_local))
         direction.normalize()
         limb = socket.parent
         up = armature.matrix_world.to_3x3() @ (limb.head_local - limb.tail_local)
+        if up.z < 0:
+            up = -up
     else:
         direction = Vector(SIDES[rule[key]])
         up = Vector((0, 0, 1)) if abs(direction.z) < 0.5 else Vector((0, 1, 0))
@@ -658,6 +671,152 @@ def place_against_body(high, mannequin, armature, bone, rule):
     return report
 
 
+# The around fit (a bracer slid onto the forearm): its hole is looked for at this many heights
+# along its up axis, between these shares of its height, with this many rays out from its middle
+# at each; a height holds a hole if at least HOLE_SHARE of the rays meet a wall facing back
+# toward the middle, and the mesh has one if HOLE_SHARE of the heights do
+HOLE_HEIGHTS = 9
+HOLE_SPAN = (0.15, 0.85)
+HOLE_RAYS = 16
+HOLE_SHARE = 0.6
+# The limb's skin is measured by rays cast out from its bone in this many directions, up to
+# LIMB_REACH meters: the mannequin is low poly, its forearm a ring of vertices at each end
+LIMB_RAYS = 16
+LIMB_REACH = 0.12
+# Rays reaching further than this times the median are taken to have slipped out of the limb
+LIMB_SLIP = 1.5
+
+
+def hole_profile(high):
+    """A tube's hole along its up axis (Z, as pictured): rays cast out from the middle of its
+    outline at heights along it (see HOLE_HEIGHTS) meet its inner wall. Gives the middle (x, y),
+    and for each height checked, its height and the nearest wall's distance from the middle, or
+    None if the mesh has no hole through it, like a solid gadget strapped on."""
+    points = vertices(high)
+    lowest, highest = np.percentile(points, SPAN_PERCENTILES, axis=0)
+    middle = (lowest[:2] + highest[:2]) / 2
+    faces = [tuple(p.vertices) for p in high.data.polygons]
+    tree = BVHTree.FromPolygons([tuple(p) for p in points], faces)
+    reach = float(np.max(highest - lowest)) * 2
+    heights = lowest[2] + np.linspace(*HOLE_SPAN, HOLE_HEIGHTS) * (highest[2] - lowest[2])
+    walls, holding = [], 0
+    for z in heights:
+        origin = Vector((float(middle[0]), float(middle[1]), float(z)))
+        inner = []
+        for k in range(HOLE_RAYS):
+            angle = 2 * math.pi * k / HOLE_RAYS
+            way = Vector((math.cos(angle), math.sin(angle), 0.0))
+            hit, normal, _, distance = tree.ray_cast(origin, way, reach)
+            if hit is not None and normal.dot(way) < 0:
+                inner.append(distance)
+        if len(inner) >= HOLE_SHARE * HOLE_RAYS:
+            holding += 1
+            walls.append((float(z), float(min(inner))))
+    if holding < HOLE_SHARE * HOLE_HEIGHTS:
+        return None
+    return middle, walls
+
+
+def place_around_limb(high, mannequin, armature, bone, rule):
+    """Slide a tube, like a bracer, onto the limb its socket is on: turned so its hole runs along
+    the limb with its top (as pictured) toward the limb's root and its front (the side the
+    picture showed) looking along the socket, sized so the hole holds the limb's skin with
+    "clearance" to spare (a share of the skin's reach from the bone) wherever it covers it between the
+    limb's ends,
+    centered on the bone, its middle across from the socket. Gives a report, or None if the mesh
+    has no hole through it, for the surface fit instead."""
+    profile = hole_profile(high)
+    if profile is None:
+        return None
+    middle, walls = profile
+    socket = armature.data.bones[bone]
+    limb = socket.parent
+    world = armature.matrix_world
+    root = np.array(world @ limb.head_local)
+    # Imported bones' tails are guesses; the next bone down the limb starts where it ends, the
+    # child furthest from its head (its girth and muscle bones start at its head)
+    child = max(limb.children, key=lambda b: (b.head_local - limb.head_local).length,
+                default=None)
+    end = np.array(world @ (child.head_local if child is not None else limb.tail_local))
+    along = (end - root) / np.linalg.norm(end - root)
+    head = np.array(world @ socket.head_local)
+    direction, up = side_direction({"side": "out"}, armature, bone)
+    across = up.cross(direction).normalized()
+    # The hole's middle onto the origin first, so turning keeps it on the axis
+    high.location = (-float(middle[0]), -float(middle[1]), 0.0)
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    points = vertices(high)
+    low, top = (float(v) for v in np.percentile(points[:, 2], SPAN_PERCENTILES))
+    center_z = (low + top) / 2
+    turn = Matrix((across, -direction, up)).transposed().to_4x4()
+
+    # The skin round the bone, as its furthest reach from the bone at a distance along it
+    tree = body_tree(mannequin)
+    socket_along = float((head - root) @ along)
+    side = np.cross(along, (0.0, 0.0, 1.0))
+    side = side / np.linalg.norm(side) if np.linalg.norm(side) > 1e-6 else np.array((1.0, 0, 0))
+    other = np.cross(along, side)
+
+    def reach_at(where):
+        origin = Vector((root + along * where).tolist())
+        found = []
+        for k in range(LIMB_RAYS):
+            angle = 2 * math.pi * k / LIMB_RAYS
+            way = Vector((side * math.cos(angle) + other * math.sin(angle)).tolist())
+            hit = tree.ray_cast(origin, way, LIMB_REACH)
+            if hit[0] is not None:
+                found.append(hit[3])
+        if not found:
+            return 0.0
+        # A ray slipping out between two slots' meshes, at the wrist, meets the hand or the hip
+        found = np.array(found)
+        return float(found[found <= LIMB_SLIP * np.median(found)].max())
+
+    clearance = rule.get("clearance", 1.1)
+
+    length = float(np.linalg.norm(end - root))
+
+    def holds(scale):
+        # The tube's height z lies (z - center_z) * scale toward the root from the socket. Past
+        # the limb's ends, over the elbow or the hand, it needn't hold the skin: growing it to
+        # hold the upper arm only made it longer, reaching further up
+        for z, wall in walls:
+            where = socket_along - (z - center_z) * scale
+            if not 0 <= where <= length:
+                continue
+            if wall * scale < reach_at(where) * clearance:
+                return False
+        return True
+
+    small, large = 0.01, 1.0
+    while not holds(large):
+        large *= 2
+        if large > 64:
+            raise SystemExit("No size of the tube holds the limb")
+    for _ in range(30):
+        mid = (small + large) / 2
+        small, large = (small, mid) if holds(mid) else (mid, large)
+    scale = large * rule.get("scale", 1.0)
+    high.matrix_world = (Matrix.Translation(Vector(head.tolist())) @ turn @ Matrix.Scale(scale, 4)
+                         @ Matrix.Translation(Vector((0.0, 0.0, -center_z))))
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    # Onto the bone: the socket sits on the skin, the tube's axis on the bone across from it
+    on_bone = root + along * socket_along
+    shift = on_bone - head
+    high.location = Vector(shift.tolist())
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    placed = vertices(high)
+    report = {"fit": "around", "scale": round(scale, 4),
+              "length": round(float(np.ptp(placed @ along)), 4),
+              "hole": round(min(wall for _, wall in walls) * scale, 4),
+              "limb_reach": round(reach_at(socket_along), 4)}
+    print("[fit] around the limb:", json.dumps(report))
+    return report
+
+
 def pull_in_brim(obj, center, crown, top, limit):
     """Pull the brim, what lies below the crown's narrowest height and outside it, toward the
     crown, so it reaches at most limit from the center. Image models draw brims far wider than
@@ -700,7 +859,9 @@ def cavity_profile(high):
     cavity, and rays cast out from the axis in CAVITY_DIRECTIONS directions at each height meet
     its inner wall. Gives the axis (x, y), the cavity top's height, and a function giving the wall's
     distance from the axis in each direction at a depth below that top (infinite where a ray
-    leaves through an opening, like a visor or the neck), or None for a solid mesh."""
+    leaves through an opening, like a visor or the neck), or None for a solid mesh. Rays that
+    find no cavity top from below are cast again from its middle height, as a hood's cloth draped
+    under its opening stops them."""
     points = vertices(high)
     low, top = points[:, 2].min(), points[:, 2].max()
     lowest, highest = np.percentile(points, SPAN_PERCENTILES, axis=0)
@@ -708,15 +869,20 @@ def cavity_profile(high):
     faces = [tuple(p.vertices) for p in high.data.polygons]
     tree = BVHTree.FromPolygons([tuple(p) for p in points], faces)
     ring = CAVITY_TOP_RING * float(np.min(highest[:2] - lowest[:2])) / 2
-    tops = []
-    for k in range(CAVITY_TOP_RAYS):
-        angle = 2 * math.pi * k / CAVITY_TOP_RAYS
-        start = Vector((float(axis[0]) + ring * math.cos(angle),
-                        float(axis[1]) + ring * math.sin(angle), float(low) - 0.01))
-        hit = tree.ray_cast(start, Vector((0, 0, 1)), float(top - low) + 0.02)
-        tops.append(hit[0].z if hit[0] is not None else -np.inf)
-    inner_top = float(np.median(tops))
-    if inner_top < low + CAVITY_LEAST_TOP * (top - low):
+    # From below first; a hood's cloth draped round under its opening stops those, so then from
+    # its middle height, inside the opening
+    for start_z in (float(low) - 0.01, float(low + top) / 2):
+        tops = []
+        for k in range(CAVITY_TOP_RAYS):
+            angle = 2 * math.pi * k / CAVITY_TOP_RAYS
+            start = Vector((float(axis[0]) + ring * math.cos(angle),
+                            float(axis[1]) + ring * math.sin(angle), start_z))
+            hit = tree.ray_cast(start, Vector((0, 0, 1)), float(top) - start_z + 0.02)
+            tops.append(hit[0].z if hit[0] is not None else -np.inf)
+        inner_top = float(np.median(tops))
+        if inner_top >= low + CAVITY_LEAST_TOP * (top - low):
+            break
+    else:
         return None
     angles = np.linspace(0, 2 * math.pi, CAVITY_DIRECTIONS, endpoint=False)
     directions = np.stack([np.cos(angles), np.sin(angles), np.zeros_like(angles)], axis=1)
@@ -990,11 +1156,12 @@ def cut_inside(obj, tree, depth):
     return len(doomed)
 
 
-def low_poly(high, name, triangles, body=None):
-    """A closed, decimated, triangulated, unwrapped copy. Generated meshes have open edges and
-    overlapping layers that stall decimation and fold it into spikes, so the copy is remeshed
+def low_poly(high, name, triangles, body=None, simplifier=None, java="java"):
+    """A closed, reduced, triangulated, unwrapped copy. Generated meshes have open edges and
+    overlapping layers that stall reducing and fold it into spikes, so the copy is remeshed
     into one closed surface first. Given the body (a BVH tree of its skin), what lies deep inside
-    it is cut off before decimating (see CUT_DEPTH)."""
+    it is cut off before reducing (see CUT_DEPTH). It is reduced with Ikala-Graphics' simplifier
+    given its classpath (see SimplifyMesh.java), else with Blender's decimation."""
     low = high.copy()
     low.data = high.data.copy()
     low.name = name
@@ -1009,8 +1176,11 @@ def low_poly(high, name, triangles, body=None):
         faces = len(low.data.polygons)
         cut = cut_inside(low, body, CUT_DEPTH)
         print("[fit] cut %d of %d faces inside the body" % (cut, faces))
+    if simplifier:
+        from shape_layer import reduce
+        reduce(low, triangles, simplifier, java)
     # Collapsing stops short of a low target, so it goes again until close
-    for _ in range(DECIMATE_PASSES):
+    for _ in range(0 if simplifier else DECIMATE_PASSES):
         faces = len(low.data.polygons)
         if faces <= triangles * 1.05:
             break
@@ -1406,6 +1576,38 @@ def kmeans(points, k, rounds=30):
     return labels, centers
 
 
+def group_colors(features, labels, count):
+    """Each group's color as its tint takes it (see tint_masks), in color_groups' weighted Lab:
+    the mean of its colors about TINT_REFERENCE percent of the way up its lightness."""
+    out = np.empty((count, features.shape[1]))
+    for group in range(count):
+        mine = features[labels == group]
+        if not len(mine):
+            out[group] = 0
+            continue
+        low, high = np.percentile(mine[:, 0], [TINT_REFERENCE - TINT_BAND,
+                                               TINT_REFERENCE + TINT_BAND])
+        near = (mine[:, 0] >= low) & (mine[:, 0] <= high)
+        out[group] = mine[near].mean(0) if near.any() else mine.mean(0)
+    return out
+
+
+def shades(centers):
+    """Which pairs of group colors (in color_groups' weighted Lab) are shades of one color (see
+    TINT_HUE), as a symmetric boolean matrix, False on the diagonal."""
+    lightness = np.maximum(centers[:, 0] / TINT_LIGHTNESS, 1e-6)
+    chroma = np.hypot(centers[:, 1], centers[:, 2])
+    hue = np.degrees(np.arctan2(centers[:, 2], centers[:, 1]))
+    turn = np.abs((hue[:, None] - hue[None] + 180) % 360 - 180)
+    saturation = chroma / lightness
+    apart = np.abs(saturation[:, None] - saturation[None]) / np.maximum(
+        np.maximum(saturation[:, None], saturation[None]), 1e-6)
+    colored = chroma >= TINT_CHROMA
+    alike = (turn <= TINT_HUE) & (apart <= TINT_SATURATION) & colored[:, None] & colored[None]
+    np.fill_diagonal(alike, False)
+    return alike
+
+
 def color_groups(linear):
     """Split texel colors into up to four groups a tint can recolor alike. Lightness counts
     less than hue, so the shading across one cloth stays in one group; the fewest groups that
@@ -1433,15 +1635,20 @@ def color_groups(linear):
         gaps = np.linalg.norm(centers[:, None] - centers[None], axis=2)
         np.fill_diagonal(gaps, np.inf)
         small = np.argmin(counts)
+        shaded = shades(group_colors(features, labels, len(centers)))
+        into = None
         if counts[small] < TINT_SMALLEST * len(labels):
             gone = small
         elif gaps.min() < TINT_ALIKE:
             a, b = np.unravel_index(np.argmin(gaps), gaps.shape)
             gone = a if counts[a] < counts[b] else b
+        elif shaded.any():
+            a, b = np.unravel_index(np.argmax(np.where(shaded, -gaps, -np.inf)), gaps.shape)
+            gone, into = (a, b) if counts[a] < counts[b] else (b, a)
         else:
             break
         gaps[gone, gone] = np.inf
-        into = np.argmin(gaps[gone])
+        into = np.argmin(gaps[gone]) if into is None else into
         labels[labels == gone] = into
         keep = [c for c in range(len(centers)) if c != gone]
         centers = centers[keep]
@@ -1624,6 +1831,10 @@ def main():
                                         "gap, and a limb piece is weighted from their skin.")
     parser.add_argument("--both-sides", action="store_true",
                         help="Armor: add the piece's mirror as one mesh with it.")
+    parser.add_argument("--simplifier", help="The classpath of Ikala-Graphics and Ikala-Core, "
+                        "to reduce with their simplifier rather than Blender's decimation (see "
+                        "SimplifyMesh.java).")
+    parser.add_argument("--java", default="java", help="The java to run it with.")
     args = parser.parse_args(argv)
     slots = [s for s in (args.slots or "").split(",") if s]
     rule = json.loads(args.rule)
@@ -1638,7 +1849,7 @@ def main():
     if not rule.get("keepThin", False):
         drop_needles(high)
     high = drop_slivers(high)
-    if args.mirror and rule["fit"] != "surface":
+    if args.mirror and rule["fit"] not in ("surface", "around"):
         # The other side's copy: mirrored across the body's middle before placing
         mirror_x(high)
     if rule["fit"] == "limb":
@@ -1650,12 +1861,16 @@ def main():
         place_enclose(high, mannequin, armature, rule)
     elif rule["fit"] == "crown":
         place_bottom_crown(high, mannequin, armature, rule)
-    elif rule["fit"] == "surface":
+    elif rule["fit"] in ("surface", "around"):
         if args.image:
             face_as_pictured(high, args.image)
         if args.mirror:
             mirror_x(high)
-        place_against_body(high, mannequin, armature, args.bone, rule)
+        if rule["fit"] != "around" or place_around_limb(high, mannequin, armature, args.bone,
+                                                         rule) is None:
+            if rule["fit"] == "around":
+                print("[fit] no hole through it; fitting it against the body")
+            place_against_body(high, mannequin, armature, args.bone, rule)
     else:
         raise SystemExit("No fitting called %s yet" % rule["fit"])
     if rule.get("shell"):
@@ -1666,7 +1881,7 @@ def main():
         # Armor that covers the skin is pushed out over it instead; cutting would leave holes
         covers = rule["fit"] == "enclose"
         low = low_poly(high, args.name, rule["triangles"],
-                       None if covers else body_tree(mannequin))
+                       None if covers else body_tree(mannequin), args.simplifier, args.java)
     # A skin shell lies under the piece, which stands off it by up to its reach: its rays start
     # outside all of it, so they meet its outside rather than its inside
     cage = rule["shell"].get("reach", 0.0) + SHELL_BAKE_MARGIN if rule.get("shell") else None

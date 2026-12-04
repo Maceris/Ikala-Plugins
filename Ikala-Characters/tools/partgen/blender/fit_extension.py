@@ -446,6 +446,10 @@ def main():
                              "this fit's color groups take by nearest color.")
     parser.add_argument("--report", help="Where to write what the fit found, as JSON.")
     parser.add_argument("--mirror", help="The other side's mesh name, to write its copy too.")
+    parser.add_argument("--simplifier", help="The classpath of Ikala-Graphics and Ikala-Core, "
+                        "to reduce with their simplifier rather than Blender's decimation (see "
+                        "SimplifyMesh.java).")
+    parser.add_argument("--java", default="java", help="The java to run it with.")
     args = parser.parse_args(argv)
     rule = json.loads(args.rule)
     plan = json.loads(args.plan)
@@ -480,7 +484,7 @@ def main():
     if rule.get("clear"):
         keep_clear(high, mannequin, rule["clear"])
     low = fit_accessory.low_poly(high, args.name, rule["triangles"],
-                                 fit_accessory.body_tree(mannequin))
+                                 fit_accessory.body_tree(mannequin), args.simplifier, args.java)
     base, covered = fit_accessory.bake(high, low, args.name, rule.get("texture", TEXTURE),
                                        mannequin)
     out = pathlib.Path(args.out)

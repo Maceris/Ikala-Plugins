@@ -22,7 +22,11 @@ clamped to the top of the box, so each became an upright streak. It is a race on
 something in the shape decoder isn't finished when the voxels are turned into a mesh, and
 waiting for the GPU just before that turns every run clean (4 of 4 runs curtained before, 0 of
 3 after, same image and seed, no slower). So that wait is put in below; the checks stay as a
-guard.
+guard. It wasn't the only race: meshes after the first, again, could come out shattered into a
+few small scraps of the object, the peak memory creeping up mesh by mesh, and the outline check
+retrying seeds in vain. Running CUDA's kernels one at a time (CUDA_LAUNCH_BLOCKING) made every
+mesh of a run clean (3 of 3 after 9 of 10 shattered, same images), no slower than a run's first
+mesh, so it is set below too.
 
 Some seeds hang curtains of long thin streaks off a figure, from its arms and body or from the
 top of TRELLIS.2's volume, and some pose a limb their own way, like an arm hung straight down.
@@ -151,6 +155,8 @@ def main():
     os.environ.setdefault("ATTN_BACKEND", "xformers")
     os.environ.setdefault("SPARSE_ATTN_BACKEND", "xformers")
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    # Kernels one at a time, so no later mesh of a run comes out shattered; see the races above
+    os.environ.setdefault("CUDA_LAUNCH_BLOCKING", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     # Before Hugging Face's libraries load, as they read these once
     if not args.online:

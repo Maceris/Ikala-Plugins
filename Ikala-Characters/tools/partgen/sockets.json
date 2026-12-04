@@ -1,5 +1,5 @@
 {
-  "_comment": "How partgen sizes and places a generated accessory for each socket type of the biped (generator settings only: the part it writes is an ordinary accessory definition). head_top uses the crown fit: headwear sits with its bottom a little above the brows, its crown (the narrowest slice of its lower half, above any brim) is a little wider than the head at that height, and anything wider than maxWidth head widths is pulled in toward the crown; a hat too shallow to cover the top of the head (with topClearance) grows until it does. The others use the surface fit: the object is turned so the face the picture showed looks along \"faces\" (back, front, up, or out: along the socket bone, which points out of its limb, with up along the limb), which is \"side\" unless given, scaled so its span along \"size.axis\" (across, up, or depth: out from the body) is \"size.share\" of a body measurement, scaled down whole while any \"maxSize\" span passes its share, and moved in along \"side\" until all but a few of its points are at least \"gap\" meters off the body's surface beside the socket (only points in the outer \"contact\" share of its depth count, so the sides of something that wraps around, like a mask, pass beside the head), centered on it across and up, or on it moved by \"offset\" (meters, Blender's axes: Z up, -Y front). A measurement is a mannequin slot (\".?\" takes the socket's side) and one of width or depth where it crosses the socket's height, height, length (along its longest axis) or girth. Horns face front as pictured and come down onto the head from above; their socket is the head bone at the skull's base, so \"offset\" lifts where they are measured and centered to the brows, and a gap below 0 sinks their roots in. \"negative\" adds to the negative prompt what the accessory tends to drag in. \"bySocket\" changes a rule for one socket of the type. \"hides\": {\"sockets\": [...]} lists the sockets the accessory covers, whose accessories aren't shown: headwear hides the horns socket, as a helmet hides hair; a brief's own \"hides\" replaces it key by key. Sided sockets (.L/.R) make both sides' parts, the right mirrored. A brief's \"fit\" replaces any of these, and its \"scale\" multiplies the size.",
+  "_comment": "How partgen sizes and places a generated accessory for each socket type of the biped (generator settings only: the part it writes is an ordinary accessory definition). head_top uses the crown fit: headwear sits with its bottom a little above the brows, its crown (the narrowest slice of its lower half, above any brim) is a little wider than the head at that height, and anything wider than maxWidth head widths is pulled in toward the crown; a hat too shallow to cover the top of the head (with topClearance) grows until it does. The others use the surface fit: the object is turned so the face the picture showed looks along \"faces\" (back, front, up, or out: along the socket bone, which points out of its limb, with up along the limb), which is \"side\" unless given, scaled so its span along \"size.axis\" (across, up, or depth: out from the body) is \"size.share\" of a body measurement, scaled down whole while any \"maxSize\" span passes its share, and moved in along \"side\" until all but a few of its points are at least \"gap\" meters off the body's surface beside the socket (only points in the outer \"contact\" share of its depth count, so the sides of something that wraps around, like a mask, pass beside the head), centered on it across and up, or on it moved by \"offset\" (meters, Blender's axes: Z up, -Y front). A measurement is a mannequin slot (\".?\" takes the socket's side) and one of width or depth where it crosses the socket's height, height, length (along its longest axis) or girth. forearm uses the around fit: a tube with a hole along its height as pictured, like a bracer, is slid onto the limb its socket is on, its hole along the limb, its front looking along the socket and its top toward the limb's root, sized so the hole holds the limb's skin with \"clearance\" to spare (a share of the skin's reach from the bone) wherever it covers it; one with no hole through it, like a gadget strapped on, takes the surface fit by the rest of the rule. A hood takes the enclose fit (\"fit\": {\"fit\": \"enclose\"} in its brief), as armor.json's helmet does: sized by its inside to hold the head with \"cavityClearance\" (1.05 unless given) to spare and its cavity's top \"topClearance\" over the head's, which the crown fit, sizing a hat by its crown to sit above the brows, perched on top of the head. Horns face front as pictured and come down onto the head from above; their socket is the head bone at the skull's base, so \"offset\" lifts where they are measured and centered to the brows, and a gap below 0 sinks their roots in. \"negative\" adds to the negative prompt what the accessory tends to drag in. \"bySocket\" changes a rule for one socket of the type. \"hides\": {\"sockets\": [...]} lists the sockets the accessory covers, whose accessories aren't shown: headwear hides the horns socket, as a helmet hides hair; a brief's own \"hides\" replaces it key by key. Sided sockets (.L/.R) make both sides' parts, the right mirrored, unless the brief is \"oneSide\", like a lantern on one hip. The hip_side sockets hang things from the side of the belt, lower and larger than a pouch on its front. A brief's \"fit\" replaces any of these, and its \"scale\" multiplies the size.",
   "head_top": {
     "fit": "crown",
     "hides": {"sockets": ["horns"]},
@@ -48,7 +48,18 @@
       {"axis": "depth", "of": "pelvis.width", "share": 0.3}
     ],
     "gap": 0.006,
-    "bySocket": {"hip_back": {"side": "back"}, "belt_front": {"offset": [0, 0, 0.1]}},
+    "bySocket": {
+      "hip_back": {"side": "back"},
+      "belt_front": {"offset": [0, 0, 0.1]},
+      "hip_side.L": {"side": "out", "offset": [0, 0, -0.06],
+                     "size": {"axis": "up", "of": "pelvis.height", "share": 0.7},
+                     "maxSize": [{"axis": "across", "of": "pelvis.width", "share": 0.5},
+                                 {"axis": "depth", "of": "pelvis.width", "share": 0.5}]},
+      "hip_side.R": {"side": "out", "offset": [0, 0, -0.06],
+                     "size": {"axis": "up", "of": "pelvis.height", "share": 0.7},
+                     "maxSize": [{"axis": "across", "of": "pelvis.width", "share": 0.5},
+                                 {"axis": "depth", "of": "pelvis.width", "share": 0.5}]}
+    },
     "triangles": 900,
     "texture": 512,
     "prompt": "a single {description}, straight-on orthographic front view as worn on a belt, not angled, centered, whole object visible, nobody wearing it"
@@ -83,7 +94,8 @@
     "prompt": "a single {description}, straight-on orthographic front view as worn on the head, not angled, centered, whole object visible, no head, no skull, no animal, nobody wearing it"
   },
   "forearm": {
-    "fit": "surface",
+    "fit": "around",
+    "clearance": 1.1,
     "side": "out",
     "size": {"axis": "up", "of": "lowerArm.?.length", "share": 0.5},
     "maxSize": [

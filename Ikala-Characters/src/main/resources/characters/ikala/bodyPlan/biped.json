@@ -76,9 +76,11 @@
     {"id": "shoulder.L", "bone": "socket.shoulder.L", "type": "shoulder", "rests": {"slot": "upperArm.L", "out": [0, 1, 0]}},
     {"id": "grip.L", "bone": "socket.grip.L", "type": "grip.1h"},
     {"id": "forearm_mount.L", "bone": "socket.forearm_mount.L", "type": "forearm", "rests": {"slot": "lowerArm.L", "out": [1, 1, 0]}},
+    {"id": "hip_side.L", "bone": "socket.hip_side.L", "type": "hip", "rests": {"slot": "pelvis", "out": [1, 0, 0]}},
     {"id": "shoulder.R", "bone": "socket.shoulder.R", "type": "shoulder", "rests": {"slot": "upperArm.R", "out": [0, 1, 0]}},
     {"id": "grip.R", "bone": "socket.grip.R", "type": "grip.1h"},
-    {"id": "forearm_mount.R", "bone": "socket.forearm_mount.R", "type": "forearm", "rests": {"slot": "lowerArm.R", "out": [-1, 1, 0]}}
+    {"id": "forearm_mount.R", "bone": "socket.forearm_mount.R", "type": "forearm", "rests": {"slot": "lowerArm.R", "out": [-1, 1, 0]}},
+    {"id": "hip_side.R", "bone": "socket.hip_side.R", "type": "hip", "rests": {"slot": "pelvis", "out": [-1, 0, 0]}}
   ],
   "equipment": [
     {"id": "mainHand", "sockets": ["grip.R", "back", "hip_back"]},

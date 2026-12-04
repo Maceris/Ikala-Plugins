@@ -17,6 +17,12 @@ and how much of the garment ends up inside the body.
 writes weighted.glb (the garment skinned to the rig, at rest), weighted.blend (the mannequin with
 the weighted garment on it, for the bake), weights.json and renders pose_0.png to pose_3.png of
 the garment in each pose.
+
+A garment that hangs (--hang: a skirt or a robe) takes other weights below the hips: the nearest
+skin's would split it between the legs, the cloth between them following one thigh or the other.
+There it follows the hips, less so further down, to half by the knees, and the rest the thighs,
+blended across the body from one to the other (see hang_weights), as a skirt swings with both
+legs.
 """
 
 import argparse
@@ -34,7 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import body_meshes, world_vertices  # noqa: E402
 from fit_layer import import_figure, render  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
-from shape_layer import LIMBS, bone_segments, owners, with_beyond  # noqa: E402
+from shape_layer import (ARM_CHAINS, LEG_CHAINS, LIMBS, bone_segments, owners,  # noqa: E402
+                         with_beyond)
 
 # Bones each vertex may follow, as characters are drawn with
 INFLUENCES = 4
@@ -45,6 +52,24 @@ ON_LIMB = 0.5
 LIMB_FROM = 0.25
 # The vertex group marking those while they take them again
 LIMB_FIX = "limb_fix"
+# A hanging garment's cloth below the hips hands its weight from the hips to the legs over this
+# share of the way down to the knees (see hang_weights), and from the thighs to the shins within
+# HANG_KNEE meters of the knees. Half the hips' weight kept down to the knees left a seated
+# figure's knees and shins poking through the lap, the cloth turning half as far as the thighs
+HANG_HIPS_DOWN = 0.3
+HANG_KNEE = 0.06
+# The bone a hanging garment follows the hips by
+HIPS = "hips"
+# A hanging garment's bell sleeves (see sleeve_weights): within this many meters of an arm's bones
+# seen from above, and this many meters to SLEEVE_DEPTH under them
+SLEEVE_SPAN = 0.08
+SLEEVE_BELOW = 0.05
+SLEEVE_DEPTH = 0.5
+SLEEVE_OUT = 0.03
+# And past the forearm's end by this many meters, where a bell sleeve's tail hangs past the hand
+# (see shell_layer.SLEEVE_RUN): left to the skirt's weights, it stayed by the hips as the arm
+# came down, stretched into a fan
+SLEEVE_PAST = 0.25
 # How far out from the body a garment counts as covering it, in meters
 COVER_REACH = 0.05
 # The test poses: each bone turned about a world axis, in degrees. Blender space: Z up, the body
@@ -166,15 +191,103 @@ def keep_limbs_whole(garment, bodies, armature):
     return fixed
 
 
-def transfer_weights(garment, source, armature, bare=(), bodies=()):
+def hang_weights(garment, armature):
+    """Give a hanging garment's vertices below the hips the hips' weight, from all of it there to
+    none HANG_HIPS_DOWN of the way down to the knees, and the rest the legs', the thighs' above
+    the knees and the shins' below (eased over HANG_KNEE), blended across the body from one
+    leg's middle to the other's: seated, the lap lies over the thighs and the cloth below the
+    knees hangs in front of the shins. Gives how many vertices took them."""
+    segments = bone_segments(armature)
+    thighs = [chain[0] for chain in LEG_CHAINS]
+    shins = [chain[1] for chain in LEG_CHAINS]
+    if HIPS not in segments or not all(t in segments for t in thighs + shins):
+        return 0
+    hip = float(np.mean([segments[t][0][2] for t in thighs]))
+    knee = float(np.mean([segments[t][1][2] for t in thighs]))
+    left, right = (float(segments[t][0][0]) for t in thighs)
+    points = np.array([garment.matrix_world @ v.co for v in garment.data.vertices])
+    # A sleeve's end hangs past the wrist, below the hips: it keeps the arm's weights it took. Given
+    # the skirt's, it stayed by the hips as the arm came down, stretched into a fan
+    arms = with_beyond(armature, [chain[0] for chain in ARM_CHAINS])
+    names = {group.index: group.name for group in garment.vertex_groups}
+    on_arm = np.array([bool(v.groups) and names[max(v.groups, key=lambda g: g.weight).group]
+                       in arms for v in garment.data.vertices])
+    below = np.flatnonzero((points[:, 2] < hip) & ~on_arm)
+    if not len(below):
+        return 0
+    down = np.clip((hip - points[below, 2]) / max((hip - knee) * HANG_HIPS_DOWN, 1e-6), 0, 1)
+    hips = 1 - down * down * (3 - 2 * down)
+    shin = np.clip((knee + HANG_KNEE - points[below, 2]) / (2 * HANG_KNEE), 0, 1)
+    shin = shin * shin * (3 - 2 * shin)
+    across = np.clip((points[below, 0] - right) / (left - right), 0, 1)
+    across = across * across * (3 - 2 * across)
+    for group in garment.vertex_groups:
+        group.remove(below.tolist())
+    legs = 1 - hips
+    shares = {HIPS: hips,
+              thighs[0]: legs * (1 - shin) * across, thighs[1]: legs * (1 - shin) * (1 - across),
+              shins[0]: legs * shin * across, shins[1]: legs * shin * (1 - across)}
+    for name, share in shares.items():
+        group = garment.vertex_groups.get(name) or garment.vertex_groups.new(name=name)
+        for index, weight in zip(below, share):
+            if weight > 0:
+                group.add([int(index)], float(weight), "REPLACE")
+    return len(below)
+
+
+def sleeve_weights(garment, armature):
+    """Give a hanging garment's bell sleeves, hanging below an arm (within SLEEVE_SPAN of its
+    bones, the forearm's run on SLEEVE_PAST past its end, seen from above, SLEEVE_BELOW to
+    SLEEVE_DEPTH meters under them, and further out than the shoulder by SLEEVE_OUT), the weight
+    of the arm bone above alone: the nearest skin there is
+    the hips' or a thigh's, which swung them with the legs. The torso's sides under the armpit
+    are left as they are. Gives how many vertices took them."""
+    segments = bone_segments(armature)
+    points = np.array([garment.matrix_world @ v.co for v in garment.data.vertices])
+    best = np.full(len(points), np.inf)
+    bone = np.full(len(points), "", dtype=object)
+    for chain in ARM_CHAINS:
+        for name in chain[:2]:
+            if name not in segments:
+                continue
+            head, tail = (np.asarray(p, dtype=float) for p in segments[name])
+            flat = tail[:2] - head[:2]
+            past = 1.0 if name == chain[0] else 1.0 + SLEEVE_PAST / max(
+                float(np.linalg.norm(tail - head)), 1e-6)
+            t = np.clip((points[:, :2] - head[:2]) @ flat / max(float(flat @ flat), 1e-9), 0, past)
+            above = head + np.outer(t, tail - head)
+            apart = np.linalg.norm(points[:, :2] - above[:, :2], axis=1)
+            under = above[:, 2] - points[:, 2]
+            out = np.abs(points[:, 0]) > abs(float(segments[chain[0]][0][0])) + SLEEVE_OUT
+            fits = (apart < SLEEVE_SPAN) & (under > SLEEVE_BELOW) & (under < SLEEVE_DEPTH) & out
+            better = fits & (apart < best)
+            best[better] = apart[better]
+            bone[better] = name
+    chosen = np.flatnonzero(bone != "")
+    if not len(chosen):
+        return 0
+    for group in garment.vertex_groups:
+        group.remove(chosen.tolist())
+    for index in chosen:
+        group = garment.vertex_groups.get(bone[index]) or garment.vertex_groups.new(
+            name=bone[index])
+        group.add([int(index)], 1.0, "REPLACE")
+    return len(chosen)
+
+
+def transfer_weights(garment, source, armature, bare=(), bodies=(), hang=False):
     """Give the garment the body's weights, at most INFLUENCES per vertex, none from the bones it
     leaves bare, its limbs' only from their limbs given the body's meshes (see keep_limbs_whole),
-    and skin it to the armature. Gives how many vertices took a limb's weights again."""
+    a hanging garment's below the hips blended (see hang_weights), and skin it to the armature.
+    Gives how many vertices took a limb's weights again."""
     for group in source.vertex_groups:
         garment.vertex_groups.new(name=group.name)
     copy_weights(garment, source)
     fixed = keep_limbs_whole(garment, bodies, armature) if bodies else 0
     lift_bare(garment, armature, bare)
+    if hang:
+        hang_weights(garment, armature)
+        sleeve_weights(garment, armature)
     bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
     bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=INFLUENCES)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
@@ -251,6 +364,8 @@ def main():
     parser.add_argument("--body", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--bare", default="", help="Comma-separated bones the layer leaves bare.")
+    parser.add_argument("--hang", action="store_true", help="The garment hangs over both legs "
+                        "as one, like a skirt or a robe.")
     args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
 
@@ -269,7 +384,7 @@ def main():
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     source = weight_source(bodies)
     limb_fixed = transfer_weights(garment, source, armature,
-                                  [b for b in args.bare.split(",") if b], bodies)
+                                  [b for b in args.bare.split(",") if b], bodies, args.hang)
     bpy.data.objects.remove(source)
 
     body_points, body_faces, garment_points, body_tree, garment_tree = surfaces(bodies, garment)

@@ -489,6 +489,13 @@ def layout(joints, marks, skin, height):
         bones["socket.grip." + side] = (grip, forward(grip, 0.05))
         mount = head("lowerarm_" + s).lerp(head("hand_" + s), 0.5) + above_arm * 0.05 * scale
         bones["socket.forearm_mount." + side] = (mount, mount + above_arm * 0.05)
+        # On the side of the hips at the belt's height, pointing out, for a lantern, pouch or
+        # scabbard hung there: the furthest out of the skin there, the hands left out
+        belt = head("pelvis").z
+        hips = skin[(np.abs(skin[:, 1]) < 0.03 * scale) & (np.abs(skin[:, 2] - belt) < 0.02 * scale)
+                    & (skin[:, 0] * out > 0) & (skin[:, 0] * out < 0.3 * scale)]
+        hip = Vector((float((hips[:, 0] * out).max()) * out, 0, belt))
+        bones["socket.hip_side." + side] = (hip, hip + Vector((out * 0.05, 0, 0)))
 
     # Wings, cape and tail keep their shape, sized to the body and moved onto its back
     shift = surface(skin, 0, chest_mid, 1) - 0.11 * scale

@@ -556,6 +556,10 @@ def main():
     parser.add_argument("--rein-least", type=float, default=REIN_LEAST,
                         help="The least share of how far it stands out that reining it in may"
                              " scale it to before it is rejected.")
+    parser.add_argument("--simplifier", help="The classpath of Ikala-Graphics and Ikala-Core, "
+                        "to reduce with their simplifier rather than Blender's decimation (see "
+                        "SimplifyMesh.java).")
+    parser.add_argument("--java", default="java", help="The java to run it with.")
     args = parser.parse_args(argv)
     VOXEL = args.voxel
     os.makedirs(args.out, exist_ok=True)
@@ -585,7 +589,7 @@ def main():
     bpy.context.view_layer.objects.active = part
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     rebuilt = solidify(part, segments, bones)
-    triangles = reduce(part, args.triangles)
+    triangles = reduce(part, args.triangles, args.simplifier, args.java)
 
     inside = np.mean([np.mean(segments[b], axis=0) for b in bones], axis=0)
     planes = {}

@@ -105,7 +105,10 @@ both hands or feet gets one part of the piece and its mirror; one on one side, l
 shoulderPads.L, is briefed on the left and gets a part per side, paired. A helmet brief may say
 what it hides, as {"hides": {"layers": ["hair"], "regions": ["scalp", "ears"], "sockets":
 ["horns"]}}, each key replacing the rule's; an accessory brief may say which sockets it hides the
-same way, and headwear hides the horns socket by default (sockets.json).
+same way, and headwear hides the horns socket by default (sockets.json). An accessory brief's
+"fx" lists effects its part carries, as the part format writes them ({"fx": "test:fx/motes",
+"offset": [...], "color": "accent", ...}), placed at its socket unless one names a bone or socket;
+the right side's copy of a sided accessory has them mirrored.
 
 Accessories are fitted on the face, head_top, back, hip, shoulder and forearm sockets. Clothing
 is lined up on the mannequin, cut
@@ -236,6 +239,11 @@ ARMOR_FOLDER = "armor"
 BLENDER_FLAGS = ("-b", "--factory-startup", "--python-exit-code", "1")
 # Each leg's slots, which a layer with "legGap" keeps the gap between
 LEG_SLOTS = (("upperLeg.L", "lowerLeg.L", "foot.L"), ("upperLeg.R", "lowerLeg.R", "foot.R"))
+# A hanging garment's hem in its picture: the lowest row whose gap between the legs is at least
+# this share painted, see bare_legs_below
+HEM_GAP_SHARE = 0.4
+# The guide's hand slots, which hang beside the hips in the A pose, in front of a robe's sides
+HAND_SLOTS = ("hand.L", "hand.R")
 
 SDXL_STEPS = 30
 SDXL_CFG = 6.0
@@ -268,6 +276,10 @@ COLORED = 18
 # How wide, in pixels, a bare region inside a garment's painted area must be to be taken out of
 # it again (odd, for the image filters)
 BARE_OPEN = 9
+# The painted pixels a garment's colors come from, beside painted.png: not the bare mannequin, nor
+# this many pixels round it (odd, for the image filters), its soft edge (see painted_area)
+COLORED_MASK = "colored.png"
+BARE_EDGE = 5
 # The most color (max channel minus min, of 255) the mannequin's bare skin shows in an image
 NEUTRAL_CHROMA = 7
 GARMENT_SURE = 60
@@ -355,7 +367,21 @@ def layer_of(brief):
     rule.pop("cut", None)
     for key in ("maskGrow", "maskDown", "gap"):
         rule[key] = max(r.get(key, 0) for _, r in found)
+    # The weakest guide, so a robe's skirt isn't drawn into the legs, and every layer's negative
+    for key in ("guideStrength", "guideEnd"):
+        rule[key] = min(r[key] for _, r in found)
+    negatives = [r["negative"] for _, r in found if r.get("negative")]
+    rule.pop("negative", None)
+    if negatives:
+        rule["negative"] = ", ".join(negatives)
     rule["legGap"] = any(r.get("legGap", False) for _, r in found)
+    # A robe hangs below the waist as its skirt does
+    rule["hangs"] = any(r.get("hangs", False) for _, r in found)
+    # It is built from the mannequin's skin only if every layer it stands for is, so a robe
+    # hangs free below the waist as a skirt does; flaps and cuffs are folded only on a shell
+    if not all(r.get("shell", False) for _, r in found):
+        for key in ("shell", "flap", "cuffs"):
+            rule.pop(key, None)
     # An outfit stays within a reach only if every layer it stands for does
     rule.pop("reach", None)
     if all("reach" in r for _, r in found):
@@ -908,6 +934,55 @@ def leg_gap(folder, guide):
     return gap
 
 
+def behind_hands(painted, folder, guide):
+    """The pixels of the guide's hands a hanging garment's cloth runs on behind, as a boolean
+    array: in the A pose the hands hang in front of a robe's sides, and their bare skin read as
+    holes in it, which the hole fill missed, the fingers reaching past the robe's outline. A
+    hand pixel counts if, in its column, the nearest pixels above and below the hand are both
+    painted."""
+    from PIL import Image
+    import numpy as np
+    slots = np.asarray(Image.open(folder / "slots.png").getchannel("R"))
+    hands = np.isin(slots, [guide["slots"].index(s) + 1 for s in HAND_SLOTS
+                            if s in guide["slots"]])
+    behind = np.zeros(painted.shape, dtype=bool)
+    for column in np.flatnonzero(hands.any(0)):
+        rows = hands[:, column]
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], rows.astype(np.int8), [0]])))
+        for start, end in zip(edges[::2], edges[1::2]):
+            if (start > 0 and end < len(rows) and painted[start - 1, column]
+                    and painted[end, column]):
+                behind[start:end, column] = True
+    return behind
+
+
+def bare_legs_below(painted, folder, guide):
+    """The rows of a hanging garment's painted area below its hem, as a boolean array of its
+    pixels: the image paints the bare legs it draws under a skirt too, which kept them as leg
+    shaped strips. Cloth hangs across the gap between the legs, which bare legs leave empty
+    but for strays, so the hem is the lowest row whose gap is at least HEM_GAP_SHARE painted;
+    below it the paint is the legs'. Nothing is dropped if the legs never part."""
+    from PIL import Image
+    import numpy as np
+    slots = np.asarray(Image.open(folder / "slots.png").getchannel("R"))
+    legs = [np.isin(slots, [guide["slots"].index(s) + 1 for s in leg if s in guide["slots"]])
+            for leg in LEG_SLOTS]
+    hem = None
+    for row in range(painted.shape[0]):
+        spans = [np.flatnonzero(leg[row]) for leg in legs]
+        if not all(len(span) for span in spans):
+            continue
+        (_, inner), (other, _) = sorted((span.min(), span.max()) for span in spans)
+        if other <= inner + 1:
+            continue
+        if hem is None or painted[row, inner + 1:other].mean() >= HEM_GAP_SHARE:
+            hem = row
+    below = np.zeros(painted.shape, dtype=bool)
+    if hem is not None:
+        below[hem + 1:] = True
+    return below
+
+
 def beyond_seams(config, folder, guide, part):
     """What lies beyond a body part's outer seams in the guide's render, as a boolean array of its
     pixels: for each seam, the half of the image on the far side of its ring's line from the
@@ -1039,7 +1114,11 @@ def negative_for(brief):
         # head between a pair of horns
         extra = dict(rule_of(brief)[1], **brief.get("fit", {})).get("negative")
         return NEGATIVE + (", " + extra if extra else "")
-    return {"layer": LAYER_NEGATIVE, "body": BODY_NEGATIVE}.get(brief["kind"], NEGATIVE)
+    if brief["kind"] == "layer":
+        # Its layers' rules can keep out what it tends to come out as, like leggings for a skirt
+        extra = layer_of(brief)[1].get("negative")
+        return LAYER_NEGATIVE + (", " + extra if extra else "")
+    return {"body": BODY_NEGATIVE}.get(brief["kind"], NEGATIVE)
 
 
 def command_new(config, batch, args):
@@ -1250,6 +1329,8 @@ def painted_area(config, brief, out):
         path = out / "painted.png"
         Image.fromarray(whole.astype(np.uint8) * 255).save(path)
         Image.fromarray(whole.astype(np.uint8) * 255).save(out / "painted_back.png")
+        # Colors from the whole mask, not one left from another way of painting
+        (out / COLORED_MASK).unlink(missing_ok=True)
         return path
     gray = np.asarray(Image.open(guides(config, layer) / "gray.png").convert("RGB"),
                       dtype=float)
@@ -1301,6 +1382,9 @@ def painted_area(config, brief, out):
     biggest = max(sizes.values(), default=0)
     keep = [k for k, size in sizes.items() if size >= biggest * PAINT_CRUMB]
     painted = np.isin(np.asarray(pieces), keep)
+    if rule.get("hangs"):
+        guide = json.loads((guides(config, layer) / "guide.json").read_text(encoding="utf8"))
+        painted &= ~bare_legs_below(painted, guides(config, layer), guide)
     # Closing gaps and filling holes fills in mannequin skin a garment frames, like the neck in a
     # shirt's open collar, which a garment built from the skin then kept, ragged. The mannequin
     # is neutral gray, and even an off-white garment has some color, so neutral regions wider
@@ -1315,8 +1399,18 @@ def painted_area(config, brief, out):
     neutral = neutral.filter(ImageFilter.MinFilter(BARE_OPEN))
     neutral = neutral.filter(ImageFilter.MaxFilter(BARE_OPEN))
     painted &= ~(np.asarray(neutral) > 127)
+    if rule.get("hangs"):
+        # After the bare skin comes out again, which the hands are
+        painted |= behind_hands(painted, guides(config, layer), guide)
     path = out / "painted.png"
     Image.fromarray(painted.astype(np.uint8) * 255).save(path)
+    # What of it the garment's colors come from (see bake_layer.py's --colored): not the bare
+    # mannequin, nor the soft edge round it. The hands in front of a robe count as painted, and
+    # the skin at a slit's edges falls inside the outline: their gray came out on the robe's
+    # cuffs and down its slit
+    skin = Image.fromarray(bare.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(BARE_EDGE))
+    Image.fromarray((painted & ~(np.asarray(skin) > 127)).astype(np.uint8) * 255).save(
+        out / COLORED_MASK)
     holes = painted_holes(painted)
     if brief["kind"] == "layer" and holes > PAINT_HOLES_MOST:
         print("%s's painted area is %d%% holes, too many to build it from: its picture may be"
@@ -1354,6 +1448,12 @@ def flap_args(rule):
     return out
 
 
+def hang_args(rule):
+    """shape_layer.py's, weight_layer.py's, variant_layer.py's and form_layer.py's argument for a
+    layer that hangs over both legs as one, like a skirt (see layers.json)."""
+    return ["--hang"] if rule.get("hangs") else []
+
+
 def cut_args(rule):
     """shape_layer.py's and variant_layer.py's arguments for a layer's cut (see layers.json)."""
     if "cut" not in rule:
@@ -1363,7 +1463,7 @@ def cut_args(rule):
 
 
 def simplifier_args(config):
-    """shape_layer.py's arguments for reducing with Ikala-Graphics' simplifier, given the
+    """The blender scripts' arguments for reducing with Ikala-Graphics' simplifier, given the
     config's "simplifier" jars, or none for Blender's decimation."""
     jars = config.get("simplifier")
     if not jars:
@@ -1416,14 +1516,16 @@ def fit_layer(config, batch, brief):
              "--painted", str(painted), "--guide", str(guides(config) / "guide.json")]
             + (["--reach", str(rule["reach"])] if "reach" in rule else [])
             + cut_args(rule)
+            + hang_args(rule)
             + simplifier_args(config),
             stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode != 0 or not (out / "shape.json").exists():
         print("Shaping failed for %s; see %s" % (brief["id"], folder / "shape.log"))
         return
     report["shape"] = json.loads((out / "shape.json").read_text(encoding="utf8"))
-    if rule.get("shell"):
-        # The mannequin's skin, cut where the image painted, replaces the reshaped figure
+    if rule.get("shell") or rule.get("hangs"):
+        # The mannequin's skin, cut where the image painted, replaces the reshaped figure; a
+        # hanging garment's has a skirt of rings below the waist
         shelled = run_blender(
             config, "shell_layer.py", folder / "shell.log",
             "--garment", out / "garment.glb", "--body", body, "--out", out,
@@ -1431,7 +1533,7 @@ def fit_layer(config, batch, brief):
             "--guide", guides(config) / "guide.json", "--slots", shell_slots(brief),
             "--gap", rule["gap"], "--triangles", rule["triangles"],
             *(["--reach", rule["reach"]] if "reach" in rule else []),
-            *cut_args(rule), *flap_args(rule), *simplifier_args(config))
+            *cut_args(rule), *flap_args(rule), *hang_args(rule), *simplifier_args(config))
         if not shelled or not (out / "shell.json").exists():
             print("Building the shell failed for %s; see %s" % (brief["id"],
                                                                folder / "shell.log"))
@@ -1439,7 +1541,7 @@ def fit_layer(config, batch, brief):
         report["shell"] = json.loads((out / "shell.json").read_text(encoding="utf8"))
     weighted = run_blender(config, "weight_layer.py", folder / "weights.log",
                            "--garment", out / "shaped.glb", "--body", body, "--out", out,
-                           "--bare", ",".join(bare_ends(layer_of(brief)[0])))
+                           "--bare", ",".join(bare_ends(layer_of(brief)[0])), *hang_args(rule))
     if not weighted or not (out / "weights.json").exists():
         print("Weighting failed for %s; see %s" % (brief["id"], folder / "weights.log"))
         return
@@ -1448,8 +1550,11 @@ def fit_layer(config, batch, brief):
     baked = run_blender(config, "bake_layer.py", folder / "bake.log",
                         "--weighted", out / "weighted.blend", "--figure", out / "pushed.glb",
                         "--rebuilt", out / "rebuilt.glb",
-                        *(["--max-lean", SHELL_LEAN] if rule.get("shell") else []),
+                        *(["--max-lean", SHELL_LEAN]
+                          if rule.get("shell") or rule.get("hangs") else []),
                         "--image", image, "--painted", painted,
+                        *(["--colored", out / COLORED_MASK]
+                          if (out / COLORED_MASK).exists() else []),
                         "--guide", guides(config) / "guide.json", "--out", out,
                         "--name", brief["id"])
     if not baked or not (out / "bake.json").exists():
@@ -1530,12 +1635,17 @@ def add_form_targets(config, folder, brief, out, rule, variant, target, log_name
     log = folder / ("%s%s.log" % (log_name or "form", suffix))
     temporary = target.with_name(target.stem + "_forms.glb")
     slots, reach = layer_limits(brief)
+    if rule.get("hangs"):
+        # A hanging garment, like a robe, stands well off the body by design, and nothing goes
+        # snugly over it: pulled in to a shirt's reach, its wide sleeves were squashed onto the
+        # arms, webbing under the armpits with the body showing through
+        reach = None
     if not run_blender(config, "form_layer.py", log, "--mesh", target,
                        "--body", mannequins / ("%s.blend" % variant),
                        "--share", forms[-1][1], "--radii", json.dumps(plan_radii(variant)),
                        "--slots", ",".join(slots),
                        *(["--reach", reach] if reach is not None else []),
-                       "--gap", rule["gap"],
+                       "--gap", rule["gap"], *hang_args(rule),
                        "--out", temporary, "--preview", out / ("form" + suffix)):
         print("The %s form targets failed for %s; see %s" % (variant, brief["id"], log))
         temporary.unlink(missing_ok=True)
@@ -1584,12 +1694,12 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
                              "--name", name, "--out", target, "--preview", out,
                              "--bare", ",".join(bare_ends(layer_of(brief)[0])),
                              *(["--reach", rule["reach"]] if "reach" in rule else []),
-                             *cut_args(rule),
+                             *cut_args(rule), *hang_args(rule),
                              *(["--shell-slots", shell_slots(brief), "--masks",
                                 out / (name + "_masks") / (name + "_emit.png"),
                                 "--triangles", rule["triangles"], *flap_args(rule),
                                 *simplifier_args(config)]
-                               if rule.get("shell") else [])):
+                               if rule.get("shell") or rule.get("hangs") else [])):
             print("The %s mesh failed for %s; see %s" % (variant, name, log))
             return None
         if not add_form_targets(config, folder, brief, out, rule, variant, target):
@@ -1654,6 +1764,23 @@ def body_slot(name, defaults, skin, rule):
                             for mask in sorted(defaults)}
         slot["defaults"] = defaults
     return slot
+
+
+def part_fx(brief, socket_id, mirrored):
+    """The effects an accessory brief puts on its part (its "fx", as the part format writes them),
+    at its socket unless one names a bone or socket, mirrored across the body for the right side's
+    copy."""
+    uses = []
+    for given in brief.get("fx", []):
+        use = dict(given)
+        if "bone" not in use and "socket" not in use:
+            use["socket"] = socket_id
+        if mirrored:
+            for key in ("offset", "to"):
+                if key in use:
+                    use[key] = [-use[key][0]] + list(use[key][1:])
+        uses.append(use)
+    return uses
 
 
 def write_body_part(config, batch, brief, part, rule):
@@ -1799,7 +1926,8 @@ def fit_body_part(config, batch, brief):
          # A brief may let a part be reined in further, like a bulky robot leg made to fit pants
          + (["--rein-least", fit["reinLeast"]] if "reinLeast" in fit else [])
          + (["--open", left_open] if left_open else [])
-         + (["--voxel", rule["voxel"]] if "voxel" in rule else [])),
+         + (["--voxel", rule["voxel"]] if "voxel" in rule else [])
+         + simplifier_args(config)),
         ("weight_body.py", "weights.json",
          ["--shaped", out / "shaped.blend", "--out", out, "--slots", slots]),
         ("bake_body.py", "bake.json",
@@ -1983,6 +2111,8 @@ def fit_extension(config, batch, brief):
     else:
         source = ["--mesh", str(folder / brief["mesh"]["file"]), "--chain", part["chain"]]
         script = "blender/fit_extension.py"
+        # The template cape isn't reduced; a generated mesh is
+        source += simplifier_args(config)
     for variant in (GUIDE_VARIANT, "female"):
         suffix = "" if variant == GUIDE_VARIANT else "_" + variant
         out = content / "extension" / ("%s%s.glb" % (names[0], suffix))
@@ -2057,7 +2187,8 @@ def fit_accessory(config, batch, brief):
     rule = dict(rule, **brief.get("fit", {}))
     content = pathlib.Path(config["content"])
     sides = [(socket, False)]
-    if socket["id"].endswith((".L", ".R")):
+    # A brief "oneSide" is worn on its socket's side alone, like a lantern on one hip
+    if socket["id"].endswith((".L", ".R")) and not brief.get("oneSide", False):
         plan = load_json_with_comments(PLAN)
         mirror = next(s for s in plan["sockets"] if s["id"] == other_side(socket["id"]))
         sides.append((mirror, True))
@@ -2088,6 +2219,7 @@ def fit_accessory(config, batch, brief):
                      "--bone", place["bone"], "--rule", json.dumps(rule), "--name", name,
                      "--out", str(out), "--preview", str(renders), "--tints", str(tints),
                      "--image", str(folder / "images" / ("%d.png" % brief["mesh"]["image"]))]
+                    + simplifier_args(config)
                     + (["--mirror"] if mirrored else [])
                     # Its tint groups take the guide's channels, so both bodies tint alike
                     + ([] if variant == GUIDE_VARIANT
@@ -2109,6 +2241,9 @@ def fit_accessory(config, batch, brief):
             "materialSlots": [material_slot(name, tints)],
             "tags": brief.get("tags", []),
         }
+        fx = part_fx(brief, place["id"], mirrored)
+        if fx:
+            part["fx"] = fx
         hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
         if hides.get("sockets"):
             part["hidesSockets"] = hides["sockets"]
@@ -2233,6 +2368,7 @@ def fit_armor(config, batch, brief):
                                *([] if variant == GUIDE_VARIANT
                                  else ["--match-tints", out / ("tints_%s.json" % name)]),
                                "--image", image, "--slots", ",".join(slots),
+                               *simplifier_args(config),
                                *(["--mirror"] if mirrored else []),
                                *(["--both-sides"] if rule.get("bothSides") else [])):
                 print("Fitting %s on the %s body failed; see %s" % (name, variant, log))
