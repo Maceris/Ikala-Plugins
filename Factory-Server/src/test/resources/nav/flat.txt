@@ -1,0 +1,7 @@
+# A stone floor under open sky
+y 0
+#####
+#####
+#####
+#####
+#####

@@ -20,6 +20,8 @@ import com.ikalagaming.factory.save.Hosting;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.server.events.ServerStopping;
+import com.ikalagaming.factory.server.nav.NavBlocks;
+import com.ikalagaming.factory.server.nav.Navigation;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
@@ -71,6 +73,9 @@ public class Server {
 
     /** How long opening a world waits for the definitions to load. */
     private static final long LOAD_WAIT_SECONDS = 60;
+
+    /** How many threads build nav chunks: few, since chunks load faster than they need them. */
+    private static final int NAV_THREADS = 2;
 
     /**
      * The definitions loaded for this run. Replaced on each start; read by event handlers on the
@@ -260,6 +265,11 @@ public class Server {
                 opened.close();
                 throw new UncheckedIOException("Could not read the save's host identity", e);
             }
+            opened.addListener(
+                    Navigation.withThreads(
+                            NavBlocks.of(loadedRegistries.getBlockRegistry()),
+                            NAV_THREADS,
+                            opened::post));
             world = opened;
             loop =
                     new ServerLoop(

@@ -69,6 +69,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -199,6 +200,87 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Chunks copied since generating, so the generation threads never see a change. */
     private final Set<ChunkPos> owned = new HashSet<>();
+
+    /** Chunks the listeners were told are loaded. Tick thread only. */
+    private final Set<ChunkPos> announced = new HashSet<>();
+
+    /** What hears about chunks loading, unloading and changing. */
+    private final List<ChunkListener> listeners = new CopyOnWriteArrayList<>();
+
+    /**
+     * Hears about the world's chunks, on the tick thread. The chunks it is given are its own: the
+     * world never changes them afterward.
+     */
+    public interface ChunkListener extends AutoCloseable {
+        /**
+         * A chunk finished loading.
+         *
+         * @param pos The chunk.
+         * @param chunk Its blocks.
+         */
+        void chunkLoaded(@NonNull ChunkPos pos, @NonNull Chunk chunk);
+
+        /**
+         * A loaded chunk was dropped.
+         *
+         * @param pos The chunk.
+         */
+        void chunkUnloaded(@NonNull ChunkPos pos);
+
+        /**
+         * Blocks changed in a frame.
+         *
+         * @param chunks Each chunk with a change, as it is after the frame's changes.
+         * @param cells Each changed block, as x, y and z.
+         */
+        void blocksChanged(@NonNull Map<ChunkPos, Chunk> chunks, @NonNull List<int[]> cells);
+
+        /** Stop, when the world closes. */
+        @Override
+        default void close() {
+            // Nothing to stop
+        }
+    }
+
+    /**
+     * Tell a listener about chunks from now on, and about the chunks already loaded. Closed with
+     * the world. Tick thread only, or before the tick thread starts.
+     *
+     * @param listener The listener.
+     */
+    public void addListener(@NonNull ChunkListener listener) {
+        listeners.add(listener);
+        for (ChunkPos pos : announced) {
+            loadedChunk(pos).ifPresent(chunk -> listener.chunkLoaded(pos, snapshot(pos, chunk)));
+        }
+    }
+
+    /**
+     * A chunk as it is now, that the world won't change.
+     *
+     * @param pos The chunk.
+     * @param chunk The loaded chunk.
+     * @return The chunk itself if the world never changes it in place, else a copy.
+     */
+    private Chunk snapshot(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
+        return owned.contains(pos) ? chunk.copy() : chunk;
+    }
+
+    /**
+     * Tell the listeners a chunk finished loading, if it is still loaded and they weren't told
+     * already. Tick thread only.
+     *
+     * @param pos The chunk.
+     */
+    private void announce(@NonNull ChunkPos pos) {
+        final Optional<Chunk> loaded = loadedChunk(pos);
+        if (loaded.isEmpty() || !announced.add(pos)) {
+            return;
+        }
+        for (ChunkListener listener : listeners) {
+            listener.chunkLoaded(pos, snapshot(pos, loaded.get()));
+        }
+    }
 
     /**
      * Whether the world may run faster than normal: only when no one else can join, as in single
@@ -423,7 +505,13 @@ public final class ServerWorld implements AutoCloseable {
      */
     public CompletableFuture<Chunk> chunk(@NonNull ChunkPos pos) {
         return chunks.computeIfAbsent(
-                pos, key -> CompletableFuture.supplyAsync(() -> generate(key), generation));
+                pos,
+                key -> {
+                    final CompletableFuture<Chunk> made =
+                            CompletableFuture.supplyAsync(() -> generate(key), generation);
+                    made.thenRun(() -> post(() -> announce(key)));
+                    return made;
+                });
     }
 
     /**
@@ -441,7 +529,7 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Drop a chunk. Asking for it again generates it again.
+     * Drop a chunk. Asking for it again generates it again. Tick thread only.
      *
      * @param pos The chunk.
      * @return Whether it was loaded or being generated.
@@ -454,6 +542,11 @@ public final class ServerWorld implements AutoCloseable {
         chunk.cancel(false);
         edited.remove(pos);
         owned.remove(pos);
+        if (announced.remove(pos)) {
+            for (ChunkListener listener : listeners) {
+                listener.chunkUnloaded(pos);
+            }
+        }
         return true;
     }
 
@@ -635,6 +728,7 @@ public final class ServerWorld implements AutoCloseable {
         if (pendingChanges.isEmpty()) {
             return;
         }
+        tellListeners();
         for (ServerPlayer player : players.values()) {
             BlockChanges message = null;
             for (Map.Entry<ChunkPos, List<int[]>> entry : pendingChanges.entrySet()) {
@@ -1579,11 +1673,41 @@ public final class ServerWorld implements AutoCloseable {
         return chunk;
     }
 
+    /** Tell the listeners about the pending block changes. Tick thread only. */
+    private void tellListeners() {
+        if (listeners.isEmpty()) {
+            return;
+        }
+        final Map<ChunkPos, Chunk> changed = new LinkedHashMap<>();
+        final List<int[]> cells = new ArrayList<>();
+        for (Map.Entry<ChunkPos, List<int[]>> entry : pendingChanges.entrySet()) {
+            final ChunkPos pos = entry.getKey();
+            if (!announced.contains(pos)) {
+                continue;
+            }
+            loadedChunk(pos).ifPresent(chunk -> changed.put(pos, snapshot(pos, chunk)));
+            cells.addAll(entry.getValue());
+        }
+        if (changed.isEmpty()) {
+            return;
+        }
+        for (ChunkListener listener : listeners) {
+            listener.blocksChanged(changed, cells);
+        }
+    }
+
     @Override
     public void close() {
         // Called after the tick thread stopped, so the players can be read here
         for (ServerPlayer player : players.values()) {
             savePlayer(player);
+        }
+        for (ChunkListener listener : listeners) {
+            try {
+                listener.close();
+            } catch (Exception e) {
+                log.warn("A chunk listener didn't close", e);
+            }
         }
         generation.shutdownNow();
         try {

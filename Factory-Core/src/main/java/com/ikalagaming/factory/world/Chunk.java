@@ -98,6 +98,19 @@ public class Chunk {
     }
 
     /**
+     * Where the block at a position is in {@link #paletteBlocks()}, for code that summarizes each
+     * palette entry once instead of looking at every block.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The palette index.
+     */
+    public int paletteIndex(int x, int y, int z) {
+        return blocks[index(x, y, z)];
+    }
+
+    /**
      * A copy that can be changed without changing this chunk.
      *
      * @return The copy.

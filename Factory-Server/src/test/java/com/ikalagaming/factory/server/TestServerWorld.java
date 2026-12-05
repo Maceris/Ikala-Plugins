@@ -13,6 +13,9 @@ import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
+import com.ikalagaming.factory.server.nav.NavBlocks;
+import com.ikalagaming.factory.server.nav.Navigation;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -36,6 +39,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 /** Tests for a world open on the server. */
@@ -276,6 +280,88 @@ class TestServerWorld {
             world.post(() -> changed[0] = world.setBlock(100_000, 0, 0, stone));
             world.frame();
             assertFalse(changed[0]);
+        }
+    }
+
+    /** Listeners hear of loads, changes as unchanging copies, unloads, and the world closing. */
+    @Test
+    void testChunkListener() throws Exception {
+        SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        final List<ChunkPos> loaded = new CopyOnWriteArrayList<>();
+        final List<ChunkPos> unloaded = new CopyOnWriteArrayList<>();
+        final List<Map<ChunkPos, Chunk>> changes = new CopyOnWriteArrayList<>();
+        final boolean[] closed = {false};
+        final ServerWorld.ChunkListener listener =
+                new ServerWorld.ChunkListener() {
+                    @Override
+                    public void chunkLoaded(ChunkPos pos, Chunk chunk) {
+                        loaded.add(pos);
+                    }
+
+                    @Override
+                    public void chunkUnloaded(ChunkPos pos) {
+                        unloaded.add(pos);
+                    }
+
+                    @Override
+                    public void blocksChanged(Map<ChunkPos, Chunk> chunks, List<int[]> cells) {
+                        changes.add(chunks);
+                    }
+
+                    @Override
+                    public void close() {
+                        closed[0] = true;
+                    }
+                };
+        final ChunkPos pos = new ChunkPos(0, 0, 0);
+        final Block stone = new Block("t:stone", null);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 2, 0)) {
+            world.addListener(listener);
+            world.chunk(pos).get(30, TimeUnit.SECONDS);
+            tickUntil(world, () -> loaded.contains(pos));
+
+            world.post(() -> world.setBlock(1, 2, 3, stone));
+            world.frame();
+            assertEquals(1, changes.size());
+            final Chunk first = changes.getFirst().get(pos);
+            assertEquals(stone, first.getBlock(1, 2, 3));
+            world.post(() -> world.setBlock(1, 2, 4, stone));
+            world.frame();
+            assertEquals(2, changes.size());
+            assertEquals(World.AIR, first.getBlock(1, 2, 4));
+
+            world.post(() -> world.unload(pos));
+            world.frame();
+            assertEquals(List.of(pos), unloaded);
+        }
+        assertTrue(closed[0]);
+    }
+
+    /** Navigation builds a chunk once its neighbors load, and rebuilds it when a block changes. */
+    @Test
+    void testNavigationFollowsTheWorld() throws Exception {
+        SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 2, 0)) {
+            final Navigation navigation =
+                    new Navigation(
+                            NavBlocks.of(Map.of("t:stone", BlockShape.FULL), Map.of()),
+                            Runnable::run,
+                            world::post);
+            world.addListener(navigation);
+            final ChunkPos center = new ChunkPos(0, 4, 0);
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        world.chunk(new ChunkPos(dx, 4 + dy, dz));
+                    }
+                }
+            }
+            tickUntil(world, () -> navigation.chunk(center).isPresent());
+            assertEquals(0, navigation.chunk(center).orElseThrow().placeCount());
+
+            world.post(() -> world.setBlock(5, 64, 5, new Block("t:stone", null)));
+            tickUntil(world, () -> navigation.chunk(center).orElseThrow().placeCount() == 1);
+            assertTrue(navigation.chunk(center).orElseThrow().isPlace(5, 1, 5));
         }
     }
 }
