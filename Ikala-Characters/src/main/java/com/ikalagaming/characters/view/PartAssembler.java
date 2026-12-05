@@ -779,8 +779,9 @@ public final class PartAssembler {
 
     /**
      * Move an accessory's mesh by its placement, about its socket on the rig's rest skeleton. A
-     * rigid accessory is weighted to its socket bone alone, so its first vertex's bone is the
-     * socket.
+     * rigid accessory is weighted to its socket bone, so the bone with the most weight over the
+     * mesh is the socket; a joint slot with no weight doesn't count. Form targets turn and scale
+     * with the mesh.
      *
      * @param piece The mesh.
      * @param reference The rig's rest skeleton.
@@ -789,10 +790,11 @@ public final class PartAssembler {
      */
     static ImportedCharacter.Part placed(
             ImportedCharacter.Part piece, Skeleton reference, Part.Placement placement) {
-        if (piece.joints().length == 0) {
+        int bone = heaviestBone(piece);
+        if (bone < 0) {
             return piece;
         }
-        Vector3f socket = restPosition(reference, piece.joints()[0], new Vector3f());
+        Vector3f socket = restPosition(reference, bone, new Vector3f());
         Matrix4f move = placement.matrix(socket, new Matrix4f());
         // A scale that differs by axis leans normals the other way from the surface
         Matrix3f normals = move.normal(new Matrix3f());
@@ -813,6 +815,16 @@ public final class PartAssembler {
                 put(move.transformDirection(v).normalize(), vertices, direction);
             }
         }
+        // A target is how far each vertex moves, so it takes the move's turn and scale only
+        Map<String, float[]> targets = new LinkedHashMap<>();
+        for (Map.Entry<String, float[]> target : piece.formTargets().entrySet()) {
+            float[] offsets = target.getValue().clone();
+            for (int at = 0; at + 2 < offsets.length; at += 3) {
+                v.set(offsets[at], offsets[at + 1], offsets[at + 2]);
+                put(move.transformDirection(v), offsets, at);
+            }
+            targets.put(target.getKey(), offsets);
+        }
         return new ImportedCharacter.Part(
                 piece.name(),
                 vertices,
@@ -821,7 +833,34 @@ public final class PartAssembler {
                 piece.indices(),
                 piece.material(),
                 min,
-                max);
+                max,
+                targets);
+    }
+
+    /**
+     * The bone with the most weight over a mesh.
+     *
+     * @param piece The mesh.
+     * @return The bone's index, or -1 if no vertex has weight.
+     */
+    static int heaviestBone(ImportedCharacter.Part piece) {
+        Map<Integer, Float> total = new HashMap<>();
+        int count = Math.min(piece.joints().length, piece.weights().length);
+        for (int i = 0; i < count; ++i) {
+            if (piece.weights()[i] > 0) {
+                total.merge(piece.joints()[i], piece.weights()[i], Float::sum);
+            }
+        }
+        int heaviest = -1;
+        float most = 0;
+        for (Map.Entry<Integer, Float> bone : total.entrySet()) {
+            // Ties go to the lower index, so the choice doesn't depend on the map's order
+            if (bone.getValue() > most || bone.getValue() == most && bone.getKey() < heaviest) {
+                heaviest = bone.getKey();
+                most = bone.getValue();
+            }
+        }
+        return heaviest;
     }
 
     /**

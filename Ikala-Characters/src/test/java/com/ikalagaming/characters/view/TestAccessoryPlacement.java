@@ -176,4 +176,33 @@ class TestAccessoryPlacement {
                         vertexAt(new Vector3f(0.2f, 1.3f, 0.1f)), SKELETON, Part.Placement.NONE);
         Assertions.assertTrue(position(same).equals(new Vector3f(0.2f, 1.3f, 0.1f), EPSILON));
     }
+
+    /**
+     * The pivot is the bone with the most weight, not the first joint slot, which may name the root
+     * with no weight; form targets turn and scale with the mesh.
+     */
+    @Test
+    void testPivotAboutHeaviestBone() {
+        ImportedCharacter.Part plain = vertexAt(new Vector3f(0, 1.5f, 0));
+        ImportedCharacter.Part rootFirst =
+                new ImportedCharacter.Part(
+                        plain.name(),
+                        plain.vertices(),
+                        new int[] {0, 1, 0, 0},
+                        new float[] {0, 1, 0, 0},
+                        plain.indices(),
+                        plain.material(),
+                        plain.min(),
+                        plain.max(),
+                        Map.of("chest", new float[] {0, 0.1f, 0}));
+        Assertions.assertEquals(1, PartAssembler.heaviestBone(rootFirst));
+        ImportedCharacter.Part grown =
+                PartAssembler.placed(rootFirst, SKELETON, new Part.Placement(null, null, 2));
+        // About the socket at y = 1, not the root at the origin
+        Assertions.assertTrue(
+                position(grown).equals(new Vector3f(0, 2, 0), EPSILON), "" + position(grown));
+        float[] target = grown.formTargets().get("chest");
+        Assertions.assertNotNull(target, "The form target is kept");
+        Assertions.assertEquals(0.2f, target[1], EPSILON);
+    }
 }

@@ -10,18 +10,22 @@ import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.retarget.Retargeter;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.AssetFormatException;
+import com.ikalagaming.graphics.asset.AssetMetadata;
 
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Reads characters from glTF files onto the loaded rigs: straight onto a rig with the same bones,
@@ -34,6 +38,7 @@ import java.util.Set;
  *
  * @author Ches Burks
  */
+@Slf4j
 public final class CharacterFiles {
     /** What a glTF file's tint mask folder's name ends with. */
     public static final String MASK_FOLDER_SUFFIX = "_masks";
@@ -195,12 +200,73 @@ public final class CharacterFiles {
         }
         ImportedCharacter character;
         try {
-            character = CharacterSections.decode(AssetFile.open(baked, CharacterSections.known()));
+            AssetFile asset = AssetFile.open(baked, CharacterSections.known());
+            String stale = staleness(file, baked, asset.metadata(), registry);
+            if (stale != null) {
+                log.warn("Loading {}, which is stale: {}; bake the characters again", baked, stale);
+            }
+            character = CharacterSections.decode(asset);
         } catch (AssetFormatException | UncheckedIOException e) {
             throw new IOException("Couldn't read " + baked + ": " + e.getMessage(), e);
         }
         Rig definition = matchingRig(character.rig(), registry);
         return definition == null ? character : character.onRig(definition);
+    }
+
+    /**
+     * Why a baked file may not match its glTF file, checked as it loads: the bake that wrote it is
+     * another version, or the glTF file or its tint masks are newer than it and the inputs' hash no
+     * longer matches the one it records. Times alone can't tell, as a checkout writes files in any
+     * order, so the hash, which reads the sources, is only taken when the times disagree.
+     *
+     * @param file The glTF file.
+     * @param baked The baked file.
+     * @param metadata The baked file's metadata.
+     * @param registry The loaded definitions, which the hash covers.
+     * @return Why it is stale, or null if it is current.
+     * @throws IOException If the files can't be read.
+     */
+    public static String staleness(
+            Path file, Path baked, AssetMetadata metadata, CharacterRegistry registry)
+            throws IOException {
+        if (!CharacterBake.EXPORTER.equals(metadata.exporter())
+                || !CharacterBake.BAKE_VERSION.equals(metadata.exporterVersion())) {
+            return "made by " + metadata.exporter() + " " + metadata.exporterVersion();
+        }
+        if (!Files.isRegularFile(file) || !newerThan(file, baked)) {
+            return null;
+        }
+        String recorded = metadata.get(AssetMetadata.SOURCE_HASH);
+        return CharacterBake.sourceHash(file, registry).equals(recorded)
+                ? null
+                : file.getFileName() + ", its tint masks or the rigs changed after it was baked";
+    }
+
+    /**
+     * Whether a glTF file or any of its tint masks was written after a baked file.
+     *
+     * @param file The glTF file.
+     * @param baked The baked file.
+     * @return Whether one is newer.
+     * @throws IOException If the times can't be read.
+     */
+    private static boolean newerThan(Path file, Path baked) throws IOException {
+        FileTime bakedAt = Files.getLastModifiedTime(baked);
+        if (Files.getLastModifiedTime(file).compareTo(bakedAt) > 0) {
+            return true;
+        }
+        Path masks = maskFolder(file);
+        if (!Files.isDirectory(masks)) {
+            return false;
+        }
+        try (Stream<Path> list = Files.list(masks)) {
+            for (Path mask : (Iterable<Path>) list::iterator) {
+                if (Files.getLastModifiedTime(mask).compareTo(bakedAt) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

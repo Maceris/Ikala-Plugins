@@ -252,6 +252,19 @@ public final class CharacterBake {
     }
 
     /**
+     * The hash of what a glTF file is baked from, as its baked file records it when current.
+     *
+     * @param file The glTF file.
+     * @param registry The loaded definitions.
+     * @return The hash, in hex.
+     * @throws IOException If a file can't be read.
+     */
+    public static String sourceHash(@NonNull Path file, @NonNull CharacterRegistry registry)
+            throws IOException {
+        return hash(file, definitions(registry));
+    }
+
+    /**
      * The SHA-256 hash of what a glTF file is baked from: the file, its tint masks by name, and the
      * definitions it is placed with.
      *

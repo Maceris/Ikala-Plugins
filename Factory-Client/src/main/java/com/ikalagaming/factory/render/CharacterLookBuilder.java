@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -86,8 +87,17 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
     /** Where looks are built. */
     private final Executor buildOn;
 
-    /** Files read before, shared by builds. */
-    private final Map<Path, ImportedCharacter> files = Collections.synchronizedMap(new HashMap<>());
+    /** Guards {@link #files} and {@link #filesRead}. */
+    private final ReentrantLock filesLock = new ReentrantLock();
+
+    /**
+     * Files read before, shared by builds against the same definitions; a reload may have baked
+     * them again, so it starts over.
+     */
+    private Map<Path, ImportedCharacter> files = Collections.synchronizedMap(new HashMap<>());
+
+    /** The definitions {@link #files} were read for. */
+    private CharacterRegistry filesRead;
 
     /** The last looks built, by appearance, dropped when the definitions are reloaded. */
     private final BuildCache<Appearance, CharacterBuilds.Built> built =
@@ -210,9 +220,36 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
                         throw new IllegalArgumentException("No design " + appearance.design());
                     }
                     return CharacterBuilds.build(
-                            design, equipment(appearance), definitions, files, heldItems);
+                            design,
+                            equipment(appearance),
+                            definitions,
+                            filesFor(definitions),
+                            heldItems);
                 },
                 buildOn);
+    }
+
+    /**
+     * The files read for some definitions, forgotten along with held items' files when the
+     * definitions are reloaded, as the reload may follow a bake.
+     *
+     * @param definitions The loaded definitions.
+     * @return The files read for them, safe from any thread.
+     */
+    Map<Path, ImportedCharacter> filesFor(@NonNull CharacterRegistry definitions) {
+        filesLock.lock();
+        try {
+            if (definitions != filesRead) {
+                if (filesRead != null) {
+                    files = Collections.synchronizedMap(new HashMap<>());
+                    heldItems.forget();
+                }
+                filesRead = definitions;
+            }
+            return files;
+        } finally {
+            filesLock.unlock();
+        }
     }
 
     @Override

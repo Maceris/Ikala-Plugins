@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 
@@ -211,6 +212,43 @@ class TestCharacterBake {
         CharacterFiles.setReadBaked(true);
         assertSame(raw, CharacterFiles.readAny(source, registry));
         assertSame(raw, CharacterFiles.readHeld(source, registry));
+    }
+
+    /**
+     * A baked file is stale when its source changed after it, but not when only the source's time
+     * moved, as a checkout writes files in any order.
+     */
+    @Test
+    void testStaleness(@TempDir Path folder) throws IOException {
+        CharacterRegistry registry = builtIn();
+        Path source = folder.resolve("male.glb");
+        Files.copy(MANNEQUIN, source);
+        CharacterBake.bake(source, registry, false);
+        Path baked = CharacterBake.bakedFile(source);
+        Files.setLastModifiedTime(baked, FileTime.fromMillis(1_000_000));
+        Assertions.assertNull(stale(source, baked, registry), "Same bytes, newer time");
+
+        byte[] bytes = Files.readAllBytes(source);
+        bytes[bytes.length - 1] ^= 1;
+        Files.write(source, bytes);
+        Assertions.assertNotNull(stale(source, baked, registry), "Changed source");
+        CharacterBake.bake(source, registry, false);
+        Assertions.assertNull(stale(source, baked, registry), "Baked again");
+    }
+
+    /**
+     * Why a baked file is stale, as loading it checks.
+     *
+     * @param source The glTF file.
+     * @param baked The baked file.
+     * @param registry The loaded definitions.
+     * @return Why, or null.
+     * @throws IOException If a file can't be read.
+     */
+    private static String stale(Path source, Path baked, CharacterRegistry registry)
+            throws IOException {
+        AssetMetadata metadata = AssetFile.open(baked, CharacterSections.known()).metadata();
+        return CharacterFiles.staleness(source, baked, metadata, registry);
     }
 
     /** A build that reads baked files fails on a glTF file that isn't baked or a damaged one. */

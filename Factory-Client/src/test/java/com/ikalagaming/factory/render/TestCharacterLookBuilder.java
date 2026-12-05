@@ -1,14 +1,18 @@
 package com.ikalagaming.factory.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.design.PlayerDesigns;
+import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.BuiltInContent;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.factory.sim.Angle;
@@ -22,7 +26,9 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /** Tests for turning the game's appearances and movement into characters' terms. */
 class TestCharacterLookBuilder {
@@ -110,5 +116,24 @@ class TestCharacterLookBuilder {
         assertEquals(PlayerDesigns.ID, worn.id());
         assertEquals(plan.id(), worn.plan());
         assertNull(CharacterLookBuilder.playerDesign(plain.withLook("{broken"), registry));
+    }
+
+    /**
+     * Files read are shared by builds against the same definitions and forgotten when they are
+     * reloaded, as a reload may follow a bake.
+     *
+     * @throws IOException If the built-in definitions can't be read.
+     */
+    @Test
+    void testFilesForgottenOnReload() throws IOException {
+        CharacterRegistry first = CharacterRegistry.EMPTY;
+        CharacterLookBuilder builder = new CharacterLookBuilder("test", () -> first, Runnable::run);
+        Map<Path, ImportedCharacter> files = builder.filesFor(first);
+        files.put(Path.of("hat.glb"), null);
+        assertSame(files, builder.filesFor(first));
+        Map<Path, ImportedCharacter> reloaded =
+                builder.filesFor(BuiltInContent.loadWith(List.of()).registry());
+        assertNotSame(files, reloaded);
+        assertTrue(reloaded.isEmpty());
     }
 }
