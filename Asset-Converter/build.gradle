@@ -76,6 +76,7 @@ dependencies {
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Ikala-Graphics')
 	testImplementation project(':Factory-Core')
+	testImplementation project(':Ikala-Characters')
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	

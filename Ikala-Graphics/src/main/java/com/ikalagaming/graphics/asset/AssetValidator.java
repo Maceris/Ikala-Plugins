@@ -440,7 +440,17 @@ public final class AssetValidator {
         }
 
         boolean required = (entry.flags() & Section.FLAG_REQUIRED) != 0;
-        if (required && !known.isKnown(entry.tag(), entry.version())) {
+        if (required
+                && !known.isKnown(entry.tag(), entry.version())
+                && known.otherTagsWarn()
+                && !known.isKnownTag(entry.tag())) {
+            problems.add(
+                    new Problem(
+                            Severity.WARNING,
+                            String.format(
+                                    "%s version %d is required, from a plugin that isn't loaded",
+                                    entry.describe(), entry.version())));
+        } else if (required && !known.isKnown(entry.tag(), entry.version())) {
             error(
                     problems,
                     "%s version %d is required but not supported",

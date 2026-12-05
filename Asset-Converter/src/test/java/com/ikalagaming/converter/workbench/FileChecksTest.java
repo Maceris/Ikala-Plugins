@@ -15,6 +15,8 @@ import com.ikalagaming.converter.inspector.AssetSamples;
 import com.ikalagaming.converter.workbench.FileChecks.Finding;
 import com.ikalagaming.util.schema.Schema;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,6 +39,16 @@ class FileChecksTest {
     private static final Path ART = Path.of("../../Lotomation/art").toAbsolutePath().normalize();
 
     @TempDir Path temp;
+
+    @BeforeAll
+    static void registerPlugins() {
+        LotomationPlugins.register();
+    }
+
+    @AfterAll
+    static void unregisterPlugins() {
+        LotomationPlugins.unregister();
+    }
 
     private static AssetIndex index() {
         final List<AssetType> types = new ArrayList<>(GameTypes.all());

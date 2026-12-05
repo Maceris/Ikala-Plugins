@@ -45,7 +45,7 @@ public record ContainerFile(
         return new ContainerFile(
                 absolute,
                 bytes.length,
-                AssetValidator.inspect(ByteBuffer.wrap(bytes), KnownSections.graphics()));
+                AssetValidator.inspect(ByteBuffer.wrap(bytes), KnownSections.registered()));
     }
 
     /**

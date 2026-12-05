@@ -13,6 +13,8 @@ import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.workbench.FileChecks.Finding;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +38,16 @@ class RenamesTest {
 
     /** The copy's art sources. */
     private Path art;
+
+    @BeforeAll
+    static void registerPlugins() {
+        LotomationPlugins.register();
+    }
+
+    @AfterAll
+    static void unregisterPlugins() {
+        LotomationPlugins.unregister();
+    }
 
     @BeforeEach
     void copy() throws IOException {

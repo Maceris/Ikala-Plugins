@@ -1,6 +1,7 @@
 package com.ikalagaming.characters;
 
 import com.ikalagaming.characters.bake.CharacterBake;
+import com.ikalagaming.characters.bake.CharacterSections;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.demo.CharacterPreview;
@@ -16,6 +17,7 @@ import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.event.Listener;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.asset.KnownSections;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.plugins.PluginManager;
 import com.ikalagaming.plugins.PluginThreads;
@@ -141,12 +143,15 @@ public class CharacterPlugin extends Plugin {
         ScriptManager.unregisterGlobal(EditorScripts.GLOBAL);
         ScriptManager.registerGlobal(
                 EditorScripts.GLOBAL, getName(), owner -> HostClass.of(EditorScripts.class));
+        // Baked characters ship in content, which tools like the asset workbench check
+        KnownSections.register(getName(), CharacterSections.known());
         return true;
     }
 
     @Override
     public boolean onUnload() {
         ScriptManager.unregisterGlobal(EditorScripts.GLOBAL);
+        KnownSections.unregister(getName());
         return true;
     }
 
