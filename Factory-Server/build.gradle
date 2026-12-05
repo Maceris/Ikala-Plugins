@@ -94,6 +94,10 @@ tasks.register('delombok', DelombokTask) {
 // The test sources, for the test that checks them, wherever the tests run from
 tasks.withType(Test).configureEach {
 	systemProperty 'ikala.testSource', file('src/test/java').absolutePath
+	// Where the nav scenario run writes fresh pairs, when asked: -Dnav.scenarios.write=<file>
+	if (System.getProperty('nav.scenarios.write') != null) {
+		systemProperty 'nav.scenarios.write', System.getProperty('nav.scenarios.write')
+	}
 }
 
 // Tests tagged slow depend on real time, so every build skips them: run slowTest for them

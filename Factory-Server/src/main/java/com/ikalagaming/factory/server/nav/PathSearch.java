@@ -5,11 +5,13 @@ import com.ikalagaming.factory.world.MovementProfile;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.LongPredicate;
 
 /**
  * Plain A* over the level 0 graph: places and the moves between them. It is the search for short
@@ -81,6 +83,110 @@ public final class PathSearch {
             long start,
             long goal,
             int limit) {
+        return search(view, profile, start, goal, limit, place -> true);
+    }
+
+    /**
+     * Search from a place to another through allowed places only, such as a corridor of boxes.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param goal The packed goal place.
+     * @param limit The most places to expand.
+     * @param allowed Whether a packed place may be on the path.
+     * @return The path, or one to the reachable place nearest the goal.
+     */
+    public static NavPath search(
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long goal,
+            int limit,
+            @NonNull LongPredicate allowed) {
+        return search(
+                view, profile, start, new long[] {goal}, limit, allowed, place -> place == goal);
+    }
+
+    /**
+     * Search from a place to the cheapest of several goals, such as the nearest of a few beds. The
+     * estimate is to the nearest goal, so each place costs a little more to look at for every goal:
+     * for many, flood instead ({@link Flood}).
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param goals The packed goal places, at least one.
+     * @param limit The most places to expand.
+     * @return The path to the goal reached, or one to the reachable place nearest a goal.
+     */
+    public static NavPath search(
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long @NonNull [] goals,
+            int limit) {
+        final long[] sorted = goals.clone();
+        Arrays.sort(sorted);
+        return search(
+                view,
+                profile,
+                start,
+                sorted,
+                limit,
+                place -> true,
+                place -> Arrays.binarySearch(sorted, place) >= 0);
+    }
+
+    /**
+     * Search from a place toward an aim until it reaches any of a set of places, through allowed
+     * places only. See {@link #search(NavView, MovementProfile, long, long[], int, LongPredicate,
+     * LongPredicate)}.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param aim The packed place estimates are taken to.
+     * @param limit The most places to expand.
+     * @param allowed Whether a packed place may be on the path.
+     * @param done Whether a packed place ends the search.
+     * @return The path, or one to the reachable place nearest the aim.
+     */
+    static NavPath search(
+            NavView view,
+            MovementProfile profile,
+            long start,
+            long aim,
+            int limit,
+            LongPredicate allowed,
+            LongPredicate done) {
+        return search(view, profile, start, new long[] {aim}, limit, allowed, done);
+    }
+
+    /**
+     * Search from a place toward the nearest of some aims until it reaches any of a set of places,
+     * through allowed places only. The path found is the one whose cost plus the estimate from its
+     * end to the nearest aim is least: with an estimate that never drops faster than moves cost,
+     * the first end taken from the open list is that one. An end need not be allowed itself; ends
+     * aren't searched past.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param aims The packed places estimates are taken to, at least one.
+     * @param limit The most places to expand.
+     * @param allowed Whether a packed place may be on the path.
+     * @param done Whether a packed place ends the search.
+     * @return The path, or one to the reachable place nearest an aim.
+     */
+    static NavPath search(
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long @NonNull [] aims,
+            int limit,
+            @NonNull LongPredicate allowed,
+            @NonNull LongPredicate done) {
         final int sx = NavView.unpackX(start);
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
@@ -88,8 +194,6 @@ public final class PathSearch {
             return NavPath.none();
         }
         final MoveGenerator moves = new MoveGenerator(view, profile);
-        final int gx = NavView.unpackX(goal);
-        final int gz = NavView.unpackZ(goal);
         final double perBlock = profile.walkMillis(1);
         final Map<Long, Node> nodes = new HashMap<>();
         final PriorityQueue<Entry> open =
@@ -109,7 +213,7 @@ public final class PathSearch {
         final Node first =
                 new Node(
                         new Move(Move.Kind.START, sx, sy, sz, view.feet(sx, sy, sz), 0),
-                        estimate(sx, sz, gx, gz, perBlock));
+                        estimate(sx, sz, aims, perBlock));
         nodes.put(start, first);
         open.add(new Entry(first, 0, order++));
         Node nearest = first;
@@ -125,7 +229,7 @@ public final class PathSearch {
                     || node.estimate == nearest.estimate && node.cost < nearest.cost) {
                 nearest = node;
             }
-            if (node.move.place() == goal) {
+            if (done.test(node.move.place())) {
                 return path(node, true, expanded);
             }
             if (++expanded > limit) {
@@ -134,14 +238,14 @@ public final class PathSearch {
             final List<Move> out = new ArrayList<>();
             moves.moves(node.move.x(), node.move.y(), node.move.z(), out::add);
             for (Move move : out) {
-                final long cost = node.cost + move.cost();
                 final long key = move.place();
+                if (!allowed.test(key) && !done.test(key)) {
+                    continue;
+                }
+                final long cost = node.cost + move.cost();
                 Node next = nodes.get(key);
                 if (next == null) {
-                    next =
-                            new Node(
-                                    move,
-                                    estimate(move.x(), move.z(), gx, gz, perBlock));
+                    next = new Node(move, estimate(move.x(), move.z(), aims, perBlock));
                     nodes.put(key, next);
                 } else if (next.closed || cost >= next.cost) {
                     continue;
@@ -157,6 +261,26 @@ public final class PathSearch {
     }
 
     /**
+     * The estimate from a place to the nearest of some aims.
+     *
+     * @param x The place's x.
+     * @param z The place's z.
+     * @param aims The packed aims, at least one.
+     * @param perBlock What walking a block straight takes, in milliseconds.
+     * @return The least estimate, in milliseconds.
+     */
+    static long estimate(int x, int z, long[] aims, double perBlock) {
+        long least = Long.MAX_VALUE;
+        for (long aim : aims) {
+            least =
+                    Math.min(
+                            least,
+                            estimate(x, z, NavView.unpackX(aim), NavView.unpackZ(aim), perBlock));
+        }
+        return least;
+    }
+
+    /**
      * The estimate from a place to the goal, which never overestimates: every move costs at least
      * walking its distance across, so the octile distance across at walking pace, a hair under so
      * moves' rounding to whole milliseconds can't make it over.
@@ -168,7 +292,7 @@ public final class PathSearch {
      * @param perBlock What walking a block straight takes, in milliseconds.
      * @return The estimate, in milliseconds.
      */
-    private static long estimate(int x, int z, int gx, int gz, double perBlock) {
+    static long estimate(int x, int z, int gx, int gz, double perBlock) {
         final long dx = Math.abs((long) x - gx);
         final long dz = Math.abs((long) z - gz);
         final long straight = Math.max(dx, dz);

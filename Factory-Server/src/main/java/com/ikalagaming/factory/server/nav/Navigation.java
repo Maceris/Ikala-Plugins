@@ -5,6 +5,7 @@ import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
 import lombok.NonNull;
@@ -27,6 +28,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
 
 /**
  * Keeps a {@link NavChunk} for every loaded chunk whose 26 neighbors are loaded too, built on
@@ -64,7 +66,9 @@ public final class Navigation implements ServerWorld.ChunkListener {
     /** The loaded chunks as they are now, never changed once here. Tick thread only. */
     private final Map<ChunkPos, Chunk> chunks = new HashMap<>();
 
-    /** The version of the newest build started for each chunk and not finished. Tick thread only. */
+    /**
+     * The version of the newest build started for each chunk and not finished. Tick thread only.
+     */
     private final Map<ChunkPos, Long> building = new HashMap<>();
 
     /** The last version given out. Tick thread only. */
@@ -72,6 +76,12 @@ public final class Navigation implements ServerWorld.ChunkListener {
 
     /** The finished summaries. */
     private final Map<ChunkPos, NavChunk> built = new ConcurrentHashMap<>();
+
+    /** How many nav chunks each box at level 3 and above holds; empty boxes aren't here. */
+    private final Map<GroupRef, Integer> occupancy = new ConcurrentHashMap<>();
+
+    /** Each size class's hierarchy, made when a profile of the class first needs it. */
+    private final Map<SizeClass, Hierarchy> hierarchies = new ConcurrentHashMap<>();
 
     /**
      * Navigation on given workers.
@@ -146,6 +156,43 @@ public final class Navigation implements ServerWorld.ChunkListener {
     }
 
     /**
+     * A size class's hierarchy, serving a profile: links made for a reach that covers the
+     * profile's, and places joined only by moves it makes. When a profile reaches further than the
+     * class's hierarchy has links for, or less far than it joins places with, it is replaced by one
+     * serving every profile so far, and its groups are built again as searches need them.
+     *
+     * @param profile A profile of the class.
+     * @return The hierarchy.
+     */
+    public Hierarchy hierarchy(@NonNull MovementProfile profile) {
+        final Reach reach = Reach.of(profile);
+        return hierarchies.compute(
+                profile.size(),
+                (size, known) -> {
+                    if (known != null && known.serves(reach)) {
+                        return known;
+                    }
+                    final Reach wider = known == null ? reach : known.reach().max(reach);
+                    final Reach common = known == null ? reach : known.common().min(reach);
+                    return new Hierarchy(
+                            size, wider, common, Hierarchy.DEFAULT_TOP, built::get, this::occupied);
+                });
+    }
+
+    /**
+     * Whether a profile can get from a place to another, searching over groups on this thread.
+     *
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param goal The packed goal place.
+     * @return The answer.
+     */
+    public Hierarchy.Answer reachable(@NonNull MovementProfile profile, long start, long goal) {
+        return hierarchy(profile)
+                .reachable(Reach.of(profile), start, goal, Hierarchy.DEFAULT_LIMIT);
+    }
+
+    /**
      * A view of the summaries finished so far, for one search on one thread.
      *
      * @return The view.
@@ -165,8 +212,8 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * @param goalY The goal cell's y.
      * @param goalZ The goal cell's z.
      * @param limit The most places to expand.
-     * @return The path, or one to the reachable place nearest the goal, or an empty one if the
-     *     body isn't at a place.
+     * @return The path, the first piece of a long one ({@link NavPath#onTheWay()}), or one to the
+     *     reachable place nearest the goal, or an empty one if the body isn't at a place.
      */
     public NavPath search(
             @NonNull MovementProfile profile,
@@ -182,15 +229,115 @@ public final class Navigation implements ServerWorld.ChunkListener {
         if (start.isEmpty()) {
             return NavPath.none();
         }
-        // A goal cell that isn't a place: the one under or over it that is, else the cell itself
-        long goal = NavView.pack(goalX, goalY, goalZ);
+        return PathSmoother.smooth(
+                view,
+                profile,
+                LevelSearch.next(
+                        hierarchy(profile),
+                        view,
+                        profile,
+                        start.getAsLong(),
+                        nudge(view, profile, goalX, goalY, goalZ),
+                        LevelSearch.NEAR,
+                        limit));
+    }
+
+    /**
+     * Search for a path on this thread, from where a body's feet are to the cheapest of several
+     * goal cells, such as the nearest of a few beds. Goals that can't be reached are left out.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param goals The packed goal cells, at least one ({@link NavView#pack}).
+     * @param limit The most places to expand.
+     * @return The path to a goal, the first piece of a long one ({@link NavPath#onTheWay()}), or
+     *     one to the reachable place nearest a goal, or an empty one if the body isn't at a place.
+     */
+    public NavPath search(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            long @NonNull [] goals,
+            int limit) {
+        if (goals.length == 0) {
+            throw new IllegalArgumentException("No goals");
+        }
+        final NavView view = view();
+        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        if (start.isEmpty()) {
+            return NavPath.none();
+        }
+        final long[] places = new long[goals.length];
+        for (int i = 0; i < goals.length; ++i) {
+            places[i] =
+                    nudge(
+                            view,
+                            profile,
+                            NavView.unpackX(goals[i]),
+                            NavView.unpackY(goals[i]),
+                            NavView.unpackZ(goals[i]));
+        }
+        return PathSmoother.smooth(
+                view,
+                profile,
+                LevelSearch.next(
+                        hierarchy(profile),
+                        view,
+                        profile,
+                        start.getAsLong(),
+                        places,
+                        LevelSearch.NEAR,
+                        limit));
+    }
+
+    /**
+     * The place fewest moves from where a body's feet are that is wanted, within a box around it,
+     * without a path: see {@link Flood}.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param wanted Whether a packed place is one being looked for.
+     * @param radius How far the box reaches along each axis, in blocks.
+     * @return The packed place, or empty if there is none, or the body isn't at a place.
+     */
+    public OptionalLong nearest(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            @NonNull LongPredicate wanted,
+            int radius) {
+        final NavView view = view();
+        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        if (start.isEmpty()) {
+            return OptionalLong.empty();
+        }
+        return Flood.nearest(view, profile, start.getAsLong(), wanted, radius, Flood.DEFAULT_LIMIT);
+    }
+
+    /**
+     * The place for a goal cell: the cell itself if a body fits there, else the nearest under or
+     * over it that fits, else the cell itself.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The packed place.
+     */
+    private static long nudge(NavView view, MovementProfile profile, int x, int y, int z) {
         for (int dy : GOAL_NUDGE) {
-            if (view.fits(profile.size(), goalX, goalY + dy, goalZ)) {
-                goal = NavView.pack(goalX, goalY + dy, goalZ);
-                break;
+            if (view.fits(profile.size(), x, y + dy, z)) {
+                return NavView.pack(x, y + dy, z);
             }
         }
-        return PathSearch.search(view, profile, start.getAsLong(), goal, limit);
+        return NavView.pack(x, y, z);
     }
 
     /**
@@ -288,7 +435,12 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 for (int dx = -1; dx <= 1; ++dx) {
                     final ChunkPos near = offset(pos, dx, dy, dz);
                     building.remove(near);
-                    built.remove(near);
+                    if (built.remove(near) != null) {
+                        count(near, -1);
+                    }
+                    for (Hierarchy hierarchy : hierarchies.values()) {
+                        hierarchy.changed(near);
+                    }
                 }
             }
         }
@@ -395,8 +547,39 @@ public final class Navigation implements ServerWorld.ChunkListener {
      */
     private void finish(NavChunk summary) {
         if (building.remove(summary.pos(), summary.version())) {
-            built.put(summary.pos(), summary);
+            if (built.put(summary.pos(), summary) == null) {
+                count(summary.pos(), 1);
+            }
+            for (Hierarchy hierarchy : hierarchies.values()) {
+                hierarchy.changed(summary.pos());
+            }
         }
+    }
+
+    /**
+     * Count a nav chunk in or out of the boxes above it. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param by 1 when it is added, -1 when it is dropped.
+     */
+    private void count(ChunkPos pos, int by) {
+        for (int level = GroupRef.CHUNK_LEVEL + 1; level <= Hierarchy.DEFAULT_TOP; ++level) {
+            final int shift = level - GroupRef.CHUNK_LEVEL;
+            occupancy.merge(
+                    new GroupRef(level, pos.x() >> shift, pos.y() >> shift, pos.z() >> shift, 0),
+                    by,
+                    (a, b) -> a + b == 0 ? null : a + b);
+        }
+    }
+
+    /**
+     * Whether a box at level 3 or above holds any nav chunk.
+     *
+     * @param box Group 0 in the box.
+     * @return True if it does.
+     */
+    private boolean occupied(GroupRef box) {
+        return occupancy.containsKey(box);
     }
 
     /**

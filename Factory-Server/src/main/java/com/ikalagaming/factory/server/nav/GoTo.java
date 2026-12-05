@@ -12,8 +12,9 @@ import java.util.function.Function;
 
 /**
  * A bot walking to a block: it asks navigation for a path on a worker thread, standing still while
- * it waits, then follows it. When it gets stuck, or the path stopped short of the goal, it asks
- * again from where it is, a few times, then gives up and stands. Tick thread only.
+ * it waits, then follows it. A long path comes a piece at a time, and it asks for the next piece at
+ * the end of each. When it gets stuck, or the path stopped short of the goal, it asks again from
+ * where it is, a few times, then gives up and stands. Tick thread only.
  */
 public final class GoTo implements BotBehavior {
 
@@ -127,7 +128,11 @@ public final class GoTo implements BotBehavior {
                         follower = null;
                         return still;
                     }
-                    // At the nearest place it knew of; the world may have changed since
+                    if (path.onTheWay()) {
+                        // The end of a piece: the next one is a step on, not a retry
+                        searches = 0;
+                    }
+                    // Else at the nearest place it knew of; the world may have changed since
                 }
                 case STUCK -> {
                     // Ask again from here
@@ -147,8 +152,7 @@ public final class GoTo implements BotBehavior {
             ++searches;
             status = Status.SEARCHING;
             searching =
-                    navigation.findPath(
-                            profile, self.x(), self.y(), self.z(), goalX, goalY, goalZ);
+                    navigation.findPath(profile, self.x(), self.y(), self.z(), goalX, goalY, goalZ);
             return still;
         }
         if (!searching.isDone()) {

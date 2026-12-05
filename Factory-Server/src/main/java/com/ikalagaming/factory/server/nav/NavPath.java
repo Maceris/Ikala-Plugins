@@ -13,12 +13,27 @@ import java.util.List;
  * @param reached Whether the last move ends at the goal.
  * @param cost What the moves cost together, in milliseconds.
  * @param expanded How many places the search expanded.
+ * @param onTheWay Whether the moves are the first piece of a longer path that reaches the goal,
+ *     ending where the next piece starts: a search from there goes on.
  */
-public record NavPath(@NonNull List<Move> moves, boolean reached, long cost, int expanded) {
+public record NavPath(
+        @NonNull List<Move> moves, boolean reached, long cost, int expanded, boolean onTheWay) {
 
     /** Copy the moves. */
     public NavPath {
         moves = List.copyOf(moves);
+    }
+
+    /**
+     * A whole path, or one to the nearest place.
+     *
+     * @param moves The moves, the first a {@link Move.Kind#START} at the start place.
+     * @param reached Whether the last move ends at the goal.
+     * @param cost What the moves cost together, in milliseconds.
+     * @param expanded How many places the search expanded.
+     */
+    public NavPath(@NonNull List<Move> moves, boolean reached, long cost, int expanded) {
+        this(moves, reached, cost, expanded, false);
     }
 
     /**

@@ -688,7 +688,8 @@ public final class ServerCommands {
                                                             NavDebug.path(
                                                                     path, goal[0], goal[1],
                                                                     goal[2]));
-                                            sender.reply(ChatText.of(describe(path), ChatText.GREY));
+                                            sender.reply(
+                                                    ChatText.of(describe(path), ChatText.GREY));
                                         }));
     }
 
@@ -702,7 +703,11 @@ public final class ServerCommands {
         return String.format(
                 Locale.ROOT,
                 "%s: %d moves, %.1f s, %d places searched.",
-                path.reached() ? "Found a path" : "No path; this gets nearest",
+                path.reached()
+                        ? "Found a path"
+                        : path.onTheWay()
+                                ? "Found the first piece of a path"
+                                : "No path; this gets nearest",
                 path.moves().size() - 1,
                 path.cost() / 1000.0,
                 path.expanded());

@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.server.nav;
 
-import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
 import lombok.NonNull;
@@ -226,5 +226,25 @@ public final class NavChunk {
     @Override
     public String toString() {
         return "NavChunk" + pos + " v" + version + ", " + placeCount + " places";
+    }
+
+    /**
+     * Roughly how much memory the summary takes, for measuring: its arrays and headers, not the
+     * cells in its palette, which are shared.
+     *
+     * @return The estimate, in bytes.
+     */
+    public long bytes() {
+        long bytes = MemoryEstimate.OBJECT + MemoryEstimate.array(palette.length, Long.BYTES);
+        if (smallCells != null) {
+            bytes += MemoryEstimate.array(smallCells.length, Byte.BYTES);
+        }
+        if (cells != null) {
+            bytes += MemoryEstimate.array(cells.length, Short.BYTES);
+        }
+        if (places != null) {
+            bytes += MemoryEstimate.array(places.length, Byte.BYTES);
+        }
+        return bytes;
     }
 }

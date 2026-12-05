@@ -24,8 +24,8 @@ import java.util.function.Consumer;
  *   <li><b>Gap:</b> where the neighbor has no floor to walk to, jump in the 4 straight directions
  *       across up to the profile's gap to the first floor no higher than the start and at most a
  *       safe drop lower, with room for the jump's arc over every column on the way.
- *   <li><b>Drop</b> off an edge in any of the 8 directions to the first floor below, as long as
- *       the fall is at most the profile's highest drop.
+ *   <li><b>Drop</b> off an edge in any of the 8 directions to the first floor below, as long as the
+ *       fall is at most the profile's highest drop.
  * </ul>
  */
 public final class MoveGenerator {
@@ -79,9 +79,10 @@ public final class MoveGenerator {
         this.view = view;
         this.profile = profile;
         size = profile.size();
-        jump = (int) Math.floor(profile.jumpHeight() * BlockShape.CELL);
-        safeDrop = (int) Math.floor(profile.safeDrop() * BlockShape.CELL);
-        maxDrop = (int) Math.floor(profile.maxDrop() * BlockShape.CELL);
+        final Reach reach = Reach.of(profile);
+        jump = reach.jump();
+        safeDrop = reach.safeDrop();
+        maxDrop = reach.maxDrop();
         straightCost = millis(profile.walkMillis(1));
         diagonalCost = millis(profile.walkMillis(Math.sqrt(2)));
     }
@@ -196,8 +197,8 @@ public final class MoveGenerator {
     }
 
     /**
-     * Whether a walker gets up onto a neighbor's floor by steps no higher than {@link #STEP}, as
-     * on stairs: the floor is on a shaped block that starts no higher than the walker's feet, and
+     * Whether a walker gets up onto a neighbor's floor by steps no higher than {@link #STEP}, as on
+     * stairs: the floor is on a shaped block that starts no higher than the walker's feet, and
      * rises at most a step at a time from the side walked onto.
      *
      * @param nx The neighbor's x.
@@ -314,8 +315,7 @@ public final class MoveGenerator {
                     return;
                 }
                 final double meters = fall * STEP_METERS;
-                final double hurt =
-                        Math.max(0, meters - profile.safeDrop()) * profile.hurtCost();
+                final double hurt = Math.max(0, meters - profile.safeDrop()) * profile.hurtCost();
                 final double walk = straight ? straightCost : diagonalCost;
                 out.accept(
                         new Move(

@@ -65,7 +65,7 @@ public final class NavDebug {
 
     /**
      * A path's moves, from the middle of each place to the next, colored by kind, and a line on to
-     * the goal if it stops short.
+     * the goal if it stops short of it with no way on.
      *
      * @param path The path.
      * @param goalX The goal cell's x.
@@ -87,7 +87,7 @@ public final class NavDebug {
                     move.z() + 0.5,
                     color(move.kind()));
         }
-        if (!path.reached() && !path.moves().isEmpty()) {
+        if (!path.reached() && !path.onTheWay() && !path.moves().isEmpty()) {
             final Move last = path.moves().getLast();
             lines.add(
                     last.x() + 0.5,
