@@ -6,6 +6,7 @@ import com.ikalagaming.graphics.bake.BakeSource;
 import com.ikalagaming.graphics.bake.SectionBaker;
 
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -57,7 +58,9 @@ class SyntheticTerrainLoadTest {
         return triangles.get();
     }
 
+    /** Bakes a radius-12 world, which takes too long for every build. */
     @Test
+    @Tag("slow")
     void theDefaultWorldMatchesTheExpectedLoad() {
         BakeSource[] sources = BlockMeshes.sources(BlockMeshes.create());
         SyntheticTerrain terrain =

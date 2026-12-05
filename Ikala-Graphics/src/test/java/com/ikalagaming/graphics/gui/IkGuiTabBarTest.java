@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.TabBar;
@@ -17,7 +16,6 @@ import com.ikalagaming.graphics.gui.flags.TabItemFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,52 +23,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for tab bars and combo boxes. These run headless, without fonts loaded. */
-class IkGuiTabBarTest {
+class IkGuiTabBarTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    private Context context;
-
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
-    }
-
-    private void click(MouseButton button, float x, float y, Runnable ui) {
-        moveMouse(x, y);
-        frame(ui);
-        context.io.addMouseButtonEvent(button, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(button, false);
-        frame(ui);
     }
 
     private static Runnable fixedWindow(float width, Runnable body) {

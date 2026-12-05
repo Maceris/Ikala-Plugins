@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.TextureHandle;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.Storage;
@@ -19,7 +18,6 @@ import com.ikalagaming.graphics.gui.enums.StyleVariable;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,54 +25,15 @@ import org.junit.jupiter.api.Test;
  * Tests for the core window, layout and interaction logic. These run headless, without any fonts
  * loaded, so text sizes are estimated.
  */
-class IkGuiCoreTest {
+class IkGuiCoreTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    private Context context;
-
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    /**
-     * Run one frame of the GUI.
-     *
-     * @param ui The UI code for the frame.
-     */
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    /**
-     * Run multiple frames of the GUI with the same code.
-     *
-     * @param count The number of frames.
-     * @param ui The UI code for each frame.
-     */
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     private void mouseDown() {
@@ -607,21 +566,6 @@ class IkGuiCoreTest {
     }
 
     @Test
-    void testUnbalancedStacksAreRecovered() {
-        frame(
-                () -> {
-                    IkGui.begin("Forgot to end");
-                    IkGui.pushStyleVarFloat(StyleVariable.ALPHA, 0.5f);
-                });
-        assertEquals(1.0f, context.style.variable.alpha, DELTA);
-        assertTrue(context.windowStack.isEmpty());
-
-        // The next frame still works
-        frames(2, fixedWindow("Fine", 0, 0, 100, 100, () -> IkGui.text("ok")));
-        assertTrue(IkGuiInternal.findWindowByName("Fine").active);
-    }
-
-    @Test
     void testDisabledItemsDoNotPress() {
         final boolean[] pressed = new boolean[1];
         final Vector2f buttonMin = new Vector2f();
@@ -735,6 +679,7 @@ class IkGuiCoreTest {
         assertTrue(pressed[0]);
     }
 
+    /** The one smoke test of the whole demo window file, with every section open. */
     @Test
     void testDemoWindowWithEverythingOpen() {
         final IkBoolean open = new IkBoolean(true);

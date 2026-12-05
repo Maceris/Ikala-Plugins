@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkByte;
 import com.ikalagaming.graphics.gui.data.IkDouble;
 import com.ikalagaming.graphics.gui.data.IkFloat;
@@ -18,17 +17,16 @@ import com.ikalagaming.graphics.gui.flags.SliderFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Tests for drags, sliders, and their data type helpers. These run headless. */
-class IkGuiSliderTest {
+class IkGuiSliderTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
-
-    private Context context;
 
     /** The bounding box of the last item, recorded by the UI code in tests. */
     private final Vector2f itemMin = new Vector2f();
@@ -40,34 +38,8 @@ class IkGuiSliderTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     private void mouse(MouseButton button, boolean down) {
@@ -109,61 +81,60 @@ class IkGuiSliderTest {
         frame(ui);
     }
 
-    private void click(float x, float y, Runnable ui) {
-        moveMouse(x, y);
-        frame(ui);
-        mouse(MouseButton.LEFT, true);
-        frame(ui);
-        mouse(MouseButton.LEFT, false);
-        frame(ui);
-    }
-
     // ---------------------------------------------------------------------------------------
     // Data type helpers
     // ---------------------------------------------------------------------------------------
 
-    @Test
-    void testFormatScalar() {
-        assertEquals("1.500", IkGuiImplSliders.formatScalar(SliderDataType.FLOAT, 1.5, "%.3f"));
-        assertEquals("42", IkGuiImplSliders.formatScalar(SliderDataType.INT, 42, "%d"));
-        assertEquals("90 deg", IkGuiImplSliders.formatScalar(SliderDataType.FLOAT, 90, "%.0f deg"));
-        assertEquals("7", IkGuiImplSliders.formatScalar(SliderDataType.LONG, 7, "%lld"));
-        assertEquals("7", IkGuiImplSliders.formatScalar(SliderDataType.LONG, 7, "%I64d"));
-        assertEquals("7", IkGuiImplSliders.formatScalar(SliderDataType.INT, 7, "%u"));
-        assertEquals(
-                "Value:  3.14 units",
-                IkGuiImplSliders.formatScalar(
-                        SliderDataType.FLOAT, 3.141_59, "Value: %5.2f units"));
-        assertEquals("50%", IkGuiImplSliders.formatScalar(SliderDataType.INT, 50, "%d%%"));
-        assertEquals("hidden", IkGuiImplSliders.formatScalar(SliderDataType.INT, 50, "hidden"));
-        // Integers can be displayed with float formats
-        assertEquals("3.0", IkGuiImplSliders.formatScalar(SliderDataType.INT, 3, "%.1f"));
+    /** C style formats, with the type and value they format, and the expected text. */
+    @ParameterizedTest(name = "{2} of {1} gives \"{3}\"")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "FLOAT | 1.5     | %.3f               | 1.500",
+                "INT   | 42      | %d                 | 42",
+                "FLOAT | 90      | %.0f deg           | 90 deg",
+                "LONG  | 7       | %lld               | 7",
+                "LONG  | 7       | %I64d              | 7",
+                "INT   | 7       | %u                 | 7",
+                "FLOAT | 3.14159 | 'Value: %5.2f units' | 'Value:  3.14 units'",
+                "INT   | 50      | %d%%               | 50%",
+                "INT   | 50      | hidden             | hidden",
+                // Integers can be displayed with float formats
+                "INT   | 3       | %.1f               | 3.0"
+            })
+    void testFormatScalar(SliderDataType type, double value, String format, String expected) {
+        assertEquals(expected, IkGuiImplSliders.formatScalar(type, value, format));
     }
 
-    @Test
-    void testParseFormatPrecision() {
-        assertEquals(3, IkGuiImplSliders.parseFormatPrecision("%.3f", 0));
-        assertEquals(0, IkGuiImplSliders.parseFormatPrecision("%.0f deg", 3));
-        assertEquals(5, IkGuiImplSliders.parseFormatPrecision("%d", 5));
-        assertEquals(5, IkGuiImplSliders.parseFormatPrecision("no value", 5));
-        assertEquals(-1, IkGuiImplSliders.parseFormatPrecision("%e", 3));
-        assertEquals(2, IkGuiImplSliders.parseFormatPrecision("x = %8.2f", 3));
+    /** Formats, the precision to use when there's none in the format, and the expected one. */
+    @ParameterizedTest(name = "\"{0}\" has precision {2}")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "%.3f        | 0 | 3",
+                "%.0f deg    | 3 | 0",
+                "%d          | 5 | 5",
+                "no value    | 5 | 5",
+                "%e          | 3 | -1",
+                "'x = %8.2f' | 3 | 2"
+            })
+    void testParseFormatPrecision(String format, int defaultPrecision, int expected) {
+        assertEquals(expected, IkGuiImplSliders.parseFormatPrecision(format, defaultPrecision));
     }
 
-    @Test
-    void testRoundScalarWithFormat() {
+    /** Values rounded to what a format displays, where "hidden" displays no value to round. */
+    @ParameterizedTest(name = "\"{0}\" rounds {1} to {2}")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "%.3f     | 1.23456 | 1.235",
+                "%.0f deg | 1.6     | 2.0",
+                "hidden   | 1.23456 | 1.23456"
+            })
+    void testRoundScalarWithFormat(String format, double value, double expected) {
         assertEquals(
-                1.235,
-                IkGuiImplSliders.roundScalarWithFormat("%.3f", SliderDataType.DOUBLE, 1.234_56),
-                1e-9);
-        assertEquals(
-                2.0,
-                IkGuiImplSliders.roundScalarWithFormat("%.0f deg", SliderDataType.DOUBLE, 1.6),
-                1e-9);
-        // No value displayed, so no rounding
-        assertEquals(
-                1.234_56,
-                IkGuiImplSliders.roundScalarWithFormat("hidden", SliderDataType.DOUBLE, 1.234_56),
+                expected,
+                IkGuiImplSliders.roundScalarWithFormat(format, SliderDataType.DOUBLE, value),
                 1e-9);
     }
 
@@ -521,7 +492,7 @@ class IkGuiSliderTest {
                 window(() -> IkGui.dragScalar("long", SliderDataType.LONG, longValue, 1.0f));
         frames(2, longUI);
         // Wait long enough that pressing in the same place isn't a double click
-        context.frameStartTime -= 1000;
+        advanceTime(1000);
         drag(itemMin.x + 10, itemMin.y + 5, 100, longUI);
         // Without limits, the type's limits are used, so it doesn't overflow
         assertEquals(Long.MAX_VALUE, longValue.get());

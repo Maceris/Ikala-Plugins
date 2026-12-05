@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.util.freetype.FreeType.FT_PIXEL_MODE_GRAY;
 import static org.lwjgl.util.freetype.FreeType.FT_PIXEL_MODE_GRAY2;
 import static org.lwjgl.util.freetype.FreeType.FT_PIXEL_MODE_GRAY4;
@@ -21,13 +20,14 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the glyph cache and texture allocation of the font atlas. */
 class FontAtlasTest {
+    /** The kerning of the test pair, in font units of the 1000 unit em of Noto Sans. */
+    private static final short KERNING_FONT_UNITS = -120;
+
     private Context context;
 
     /** The atlas being tested, which replaces the context's atlas. */
@@ -324,13 +324,14 @@ class FontAtlasTest {
     }
 
     @Test
-    void testKerningIsScaledPixels() throws IOException {
-        // Arial has a kerning table, but isn't available everywhere
-        final Path arial = Path.of("C:/Windows/Fonts/arial.ttf");
-        assumeTrue(Files.isReadable(arial), "Arial is not installed");
+    void testKerningIsScaledPixels() {
+        // The test font with a legacy kerning table, which is what FreeType reads, for one pair
         atlas = new FontAtlas();
-        assertTrue(atlas.loadFont("Arial", Files.readAllBytes(arial)));
-        context.font = atlas.getFont("Arial");
+        assertTrue(
+                atlas.loadFont(
+                        "Kerned",
+                        KernedFont.withKerningPair(fontData, 'A', 'V', KERNING_FONT_UNITS)));
+        context.font = atlas.getFont("Kerned");
         context.fontFallbacks.clear();
 
         final float small = atlas.getKerning('A', 'V', 16);

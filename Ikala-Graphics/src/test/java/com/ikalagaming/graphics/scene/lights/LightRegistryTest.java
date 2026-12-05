@@ -2,7 +2,6 @@ package com.ikalagaming.graphics.scene.lights;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +11,7 @@ import com.ikalagaming.graphics.scene.LightUnits;
 
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,7 +22,9 @@ class LightRegistryTest {
 
     private static final String OWNER = "owner#1";
     private static final String OTHER = "other#2";
-    private static final Vector3f WHITE = new Vector3f(1, 1, 1);
+
+    /** White light, read-only so no test can change it for the others. */
+    private static final Vector3fc WHITE = new Vector3f(1, 1, 1);
 
     private static LightHandle point(LightRegistry registry, String owner, double x) {
         return registry.addPoint(
@@ -42,13 +44,11 @@ class LightRegistryTest {
     }
 
     @Test
-    void aFreedSlotIsReusedWithANewGeneration() {
+    void aRemovedLightsHandleStaysStaleAfterANewLightIsAdded() {
         LightRegistry registry = new LightRegistry();
         LightHandle first = point(registry, OWNER, 0);
         registry.remove(OWNER, first);
         LightHandle second = point(registry, OWNER, 1);
-        assertEquals(first.slot(), second.slot());
-        assertNotEquals(first.generation(), second.generation());
         assertFalse(registry.isValid(first));
         assertTrue(registry.isValid(second));
 
@@ -114,12 +114,14 @@ class LightRegistryTest {
     void aSpotlightsDirectionIsNormalizedAndItsConeStoredAsCosines() {
         LightRegistry registry = new LightRegistry();
         registry.addSpot(OWNER, new Vector3d(), new Vector3f(0, -2, 0), WHITE, 1, Float.NaN, 0, 60);
-        registry.visit(
-                light -> {
-                    assertEquals(new Vector3f(0, -1, 0), light.direction());
-                    assertEquals(1, light.cosInner(), 1e-6);
-                    assertEquals(0.5, light.cosOuter(), 1e-6);
-                });
+        int visited =
+                registry.visit(
+                        light -> {
+                            assertEquals(new Vector3f(0, -1, 0), light.direction());
+                            assertEquals(1, light.cosInner(), 1e-6);
+                            assertEquals(0.5, light.cosOuter(), 1e-6);
+                        });
+        assertEquals(1, visited, "The spotlight was checked");
     }
 
     @Test

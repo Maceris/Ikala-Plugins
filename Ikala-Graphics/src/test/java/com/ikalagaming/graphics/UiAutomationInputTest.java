@@ -23,9 +23,9 @@ import com.ikalagaming.graphics.ui.automation.UiAutomationException;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +36,10 @@ import java.util.function.Consumer;
  * that reads IkGui's input itself, and IkGui items drawn in immediate mode, found by label.
  */
 class UiAutomationInputTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
+
     private Context context;
     private UiManager manager;
     private GraphicsContext owner;
@@ -78,18 +82,10 @@ class UiAutomationInputTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-        driver = new UiTestDriver(manager, owner);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
+        driver = ui.driver();
     }
 
     private void show(String id, Immediate area) {

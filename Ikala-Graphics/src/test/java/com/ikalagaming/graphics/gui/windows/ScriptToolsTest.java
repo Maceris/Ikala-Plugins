@@ -1,5 +1,6 @@
 package com.ikalagaming.graphics.gui.windows;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,9 +17,9 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
 /**
  * Smoke tests for the script debugger and script monitor windows, which run them headless to make
@@ -55,10 +56,14 @@ class ScriptToolsTest {
         IkGui.setFont("NotoSans", 16);
     }
 
+    /** Runs even when setUp fails, so the script runner thread never outlives the test. */
     @AfterEach
     void tearDown() {
-        IkGui.destroyContext();
-        ScriptManager.shutdown();
+        try {
+            IkGui.destroyContext();
+        } finally {
+            ScriptManager.shutdown();
+        }
     }
 
     private void frames(int count, Runnable ui) {
@@ -75,19 +80,6 @@ class ScriptToolsTest {
                 context.debugLogBuffer.snapshot().stream()
                         .anyMatch(line -> line.contains("[ikgui-error]")),
                 context.debugLogBuffer.getText());
-    }
-
-    /**
-     * Wait for something to happen on the script runner thread.
-     *
-     * @param condition The condition to wait for.
-     */
-    private static void waitUntil(BooleanSupplier condition) throws InterruptedException {
-        final long end = System.currentTimeMillis() + 5000;
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.currentTimeMillis() < end, "Timed out waiting for scripts");
-            Thread.sleep(10);
-        }
     }
 
     /** The current line of the script being debugged. */
@@ -162,7 +154,7 @@ class ScriptToolsTest {
     }
 
     @Test
-    void monitorShowsAndTerminatesScripts() throws InterruptedException {
+    void monitorShowsAndTerminatesScripts() {
         final ScriptMonitor monitor = new ScriptMonitor();
         monitor.setVisible(true);
         final Runnable ui = () -> monitor.draw(WIDTH, HEIGHT);
@@ -172,10 +164,12 @@ class ScriptToolsTest {
 
         assertTrue(ScriptManager.runScript("while (true) {}", "Forever"));
         assertTrue(ScriptManager.runScript("yield(\"tag\");", "Waiting"));
-        waitUntil(
-                () ->
-                        !ScriptManager.getRunningScripts().isEmpty()
-                                && !ScriptManager.getYieldedScripts().isEmpty());
+        // Wait for the script runner thread to pick them up
+        await().atMost(Duration.ofSeconds(5))
+                .until(
+                        () ->
+                                !ScriptManager.getRunningScripts().isEmpty()
+                                        && !ScriptManager.getYieldedScripts().isEmpty());
         frames(3, ui);
 
         ScriptManager.getRunningScripts().forEach(ScriptManager::terminate);

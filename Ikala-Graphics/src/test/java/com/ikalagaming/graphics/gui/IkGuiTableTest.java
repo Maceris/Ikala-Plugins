@@ -18,7 +18,6 @@ import com.ikalagaming.graphics.gui.flags.TableRowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,49 +28,17 @@ import java.util.List;
 import java.util.Locale;
 
 /** Tests for tables and the list clipper. These run headless, without any fonts loaded. */
-class IkGuiTableTest {
+class IkGuiTableTest extends IkGuiHeadless {
 
     private static final float DELTA = 0.001f;
-
-    private Context context;
 
     /** The table from the last frame, captured right after beginTable(). */
     private Table table;
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
-    }
-
-    private void mouseButton(MouseButton button, boolean down) {
-        context.io.addMouseButtonEvent(button, down);
     }
 
     private static void window(float width, float height, Runnable body) {
@@ -309,7 +276,6 @@ class IkGuiTableTest {
     @Test
     void testSortSpecs() {
         final TableSortSpecs[] specs = {null};
-        Runnable base = sortableTable(TableFlags.NONE);
         Runnable ui =
                 () ->
                         window(
@@ -357,7 +323,6 @@ class IkGuiTableTest {
         click(headerCenter(0), ui);
         assertEquals(1, specs[0].specsCount);
         assertEquals(0, specs[0].specs[0].columnIndex);
-        assertFalse(base == null);
     }
 
     @Test
@@ -428,31 +393,6 @@ class IkGuiTableTest {
     }
 
     @Test
-    void testReorderByDraggingHeader() {
-        Runnable ui = sortableTable(TableFlags.REORDERABLE);
-        frames(3, ui);
-        final Vector2f start = headerCenter(0);
-        // Cross the right edge of the column once, crossing it again would move it again
-        final float targetX = table.columns[0].maxX + 20;
-
-        moveMouse(start.x, start.y);
-        frames(2, ui);
-        mouseButton(MouseButton.LEFT, true);
-        frames(2, ui);
-        // Move in steps so the mouse delta is positive
-        for (float x = start.x + 10; x <= targetX; x += 10) {
-            moveMouse(x, start.y);
-            frames(2, ui);
-        }
-        mouseButton(MouseButton.LEFT, false);
-        frames(3, ui);
-
-        assertEquals(1, table.columns[0].displayOrder);
-        assertEquals(0, table.columns[1].displayOrder);
-        assertEquals(1, table.displayOrderToIndex[0]);
-    }
-
-    @Test
     void testContextMenuOpensOnRightClick() {
         Runnable ui = sortableTable(TableFlags.RESIZABLE | TableFlags.HIDEABLE);
         frames(3, ui);
@@ -479,7 +419,7 @@ class IkGuiTableTest {
 
         // Load a different width and order into a fresh context
         final int tableID = table.id;
-        IkGui.destroyContext();
+        recreateContext();
         setUp();
         IkGui.loadIniSettingsFromMemory(
                 String.format(
@@ -530,7 +470,7 @@ class IkGuiTableTest {
 
             // Columns are only saved once they differ from the defaults, so load some weights
             final int tableID = table.id;
-            IkGui.destroyContext();
+            recreateContext();
             setUp();
             IkGui.loadIniSettingsFromMemory(
                     String.format(

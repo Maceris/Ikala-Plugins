@@ -9,8 +9,6 @@ import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.flags.BackendFlags;
-import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Button;
@@ -20,11 +18,12 @@ import com.ikalagaming.graphics.ui.Node;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
+import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,60 +31,23 @@ import java.util.List;
 /** Canvases on a headless IkGui context: placement, zoom, panning and dragging. */
 class UICanvasTest {
 
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().navigation();
+
     private Context context;
     private UiManager manager;
     private GraphicsContext owner;
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD | ConfigFlags.NAV_ENABLE_GAMEPAD;
-        context.io.backendFlags |= BackendFlags.HAS_GAMEPAD;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frame() {
-        IkGui.newFrame();
-        manager.draw();
-        IkGui.render();
-        manager.dispatchEvents();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
-    }
-
-    private void press(Key key) {
-        context.io.addKeyEvent(key, true);
-        frame();
-        context.io.addKeyEvent(key, false);
-        frame();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     /** Move the mouse, a button down, move again in steps, and the button up. */
     private void drag(MouseButton button, float fromX, float fromY, float toX, float toY) {
-        context.io.addMousePosEvent(fromX, fromY);
-        frame();
-        context.io.addMouseButtonEvent(button, true);
-        frame();
-        for (int step = 1; step <= 5; ++step) {
-            float t = step / 5.0f;
-            context.io.addMousePosEvent(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t);
-            frame();
-        }
-        context.io.addMouseButtonEvent(button, false);
-        frame();
+        ui.drag(button, fromX, fromY, toX, toY, 5);
     }
 
     /** Show a canvas filling a 600 by 400 surface in the top left. */
@@ -108,14 +70,14 @@ class UICanvasTest {
     void centeringPutsAPointInTheMiddleOfTheView() {
         Button far = node("far", 0, 1500);
         Canvas canvas = show(new Canvas("canvas").add(node("near", 0, 0), far));
-        frames(3);
+        ui.frames(3);
         canvas.centerOn(30, 1515);
-        frames(3);
+        ui.frames(3);
         RectFloat view = canvas.getRect();
         assertEquals(view.getCenterY(), far.getRect().getCenterY(), 2, "Vertically");
         assertEquals(view.getCenterX(), far.getRect().getCenterX(), 2, "Horizontally");
         canvas.centerOn(30, 15);
-        frames(3);
+        ui.frames(3);
         assertEquals(view.getCenterY(), canvas.toScreen(30, 15).y, 2, "Back up");
     }
 
@@ -124,7 +86,7 @@ class UICanvasTest {
         Button a = node("a", 0, 0);
         Button b = node("b", 100, 50);
         Canvas canvas = show(new Canvas("canvas").add(a, b));
-        frames(3);
+        ui.frames(3);
 
         Vector2f expected = canvas.toScreen(100, 50);
         assertEquals(expected.x, b.getRect().getLeft(), 0.5f);
@@ -139,7 +101,7 @@ class UICanvasTest {
         Button a = node("a", 0, 0);
         Button b = node("b", 140, 70);
         show(new Canvas("canvas").add(a, b));
-        frames(3);
+        ui.frames(3);
 
         // The children cover 0 to 200 by 0 to 100, so their middle is in the middle of the view
         float middleX = (a.getRect().getLeft() + b.getRect().getRight()) / 2;
@@ -153,12 +115,12 @@ class UICanvasTest {
         Button button = node("button", 0, 0);
         Label label = new Label("label", "Text").position(0, 100);
         Canvas canvas = show(new Canvas("canvas").add(button, label));
-        frames(3);
+        ui.frames(3);
         float width = button.getRect().getWidth();
         float font = label.getFontPixels();
 
         canvas.zoom(2);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(width * 2, button.getRect().getWidth(), 0.5f);
         assertEquals(font * 2, label.getFontPixels(), 0.01f);
@@ -171,19 +133,19 @@ class UICanvasTest {
         Button a = node("a", 0, 0);
         Button b = node("b", 300, 200);
         Canvas canvas = show(new Canvas("canvas").add(a, b));
-        frames(3);
+        ui.frames(3);
 
         // A point between the buttons, over empty space
         float mouseX = 250;
         float mouseY = 180;
         context.io.addMousePosEvent(mouseX, mouseY);
-        frame();
+        ui.frame();
         Vector2f origin = canvas.toScreen(0, 0);
         float canvasX = (mouseX - origin.x) / canvas.getUnit();
         float canvasY = (mouseY - origin.y) / canvas.getUnit();
 
         context.io.addMouseWheelEvent(0, 3);
-        frames(3);
+        ui.frames(3);
 
         assertTrue(canvas.getZoom() > 1.2f, "Zoomed in, to " + canvas.getZoom());
         Vector2f after = canvas.toScreen(canvasX, canvasY);
@@ -194,12 +156,12 @@ class UICanvasTest {
     @Test
     void zoomStaysInItsRange() {
         Canvas canvas = show(new Canvas("canvas").zoomRange(0.5f, 2).add(node("a", 0, 0)));
-        frames(3);
+        ui.frames(3);
         context.io.addMousePosEvent(300, 200);
-        frame();
+        ui.frame();
         for (int i = 0; i < 20; ++i) {
             context.io.addMouseWheelEvent(0, 5);
-            frame();
+            ui.frame();
         }
         assertEquals(2, canvas.getZoom(), 1e-4);
         assertEquals(0.5f, canvas.zoom(0.1f).getZoom(), 1e-4);
@@ -209,11 +171,11 @@ class UICanvasTest {
     void middleDraggingPans() {
         Button a = node("a", 0, 0);
         show(new Canvas("canvas").add(a, node("b", 200, 100)));
-        frames(3);
+        ui.frames(3);
         RectFloat before = a.getRect();
 
         drag(MouseButton.MIDDLE, 300, 300, 260, 250);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(before.getLeft() - 40, a.getRect().getLeft(), 1.0f);
         assertEquals(before.getTop() - 50, a.getRect().getTop(), 1.0f);
@@ -223,11 +185,11 @@ class UICanvasTest {
     void leftDraggingEmptySpacePans() {
         Button a = node("a", 0, 0);
         show(new Canvas("canvas").add(a, node("b", 200, 100)));
-        frames(3);
+        ui.frames(3);
         RectFloat before = a.getRect();
 
         drag(MouseButton.LEFT, 500, 350, 530, 370);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(before.getLeft() + 30, a.getRect().getLeft(), 1.0f);
         assertEquals(before.getTop() + 20, a.getRect().getTop(), 1.0f);
@@ -244,11 +206,11 @@ class UICanvasTest {
                         .height(Sizing.fixed(400))
                         .movable()
                         .content(canvas));
-        frames(3);
+        ui.frames(3);
         RectFloat before = canvas.getRect();
 
         drag(MouseButton.LEFT, 500, 350, 540, 380);
-        frames(2);
+        ui.frames(2);
 
         RectFloat after = canvas.getRect();
         assertEquals(before.getLeft(), after.getLeft(), 1e-3, "The surface stayed put");
@@ -272,7 +234,7 @@ class UICanvasTest {
                                             moves.add(new float[] {x, y});
                                         })
                                 .add(a, node("b", 200, 100)));
-        frames(3);
+        ui.frames(3);
         RectFloat start = a.getRect();
 
         drag(
@@ -281,7 +243,7 @@ class UICanvasTest {
                 start.getCenterY(),
                 start.getCenterX() + 50,
                 start.getCenterY() + 20);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(1, moves.size(), "One move, reported once on release");
         assertSame(a, moved.getFirst());
@@ -298,15 +260,15 @@ class UICanvasTest {
         Button a = node("a", 0, 0);
         a.onClick(() -> ++clicks[0]);
         show(new Canvas("canvas").draggable(true).add(a, node("b", 200, 100)));
-        frames(3);
+        ui.frames(3);
 
         RectFloat rect = a.getRect();
         context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frame();
+        ui.frame();
         context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
+        ui.frame();
         context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(1, clicks[0]);
         assertEquals(0, a.getPositionX(), 1e-4, "A click doesn't move it");
@@ -321,23 +283,23 @@ class UICanvasTest {
         far.onClick(() -> clicked[0] = 1);
         Canvas canvas = show(new Canvas("canvas").add(near, far));
         canvas.centerOn(30, 15);
-        frame();
-        IkGui.setWindowFocus("###ui/graph");
-        frames(3);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("graph"));
+        ui.frames(3);
         assertTrue(far.getRect().getLeft() > 600, "The far child starts out of view");
 
         RectFloat nearRect = near.getRect();
         context.io.addMousePosEvent(nearRect.getCenterX(), nearRect.getCenterY());
-        frame();
+        ui.frame();
         context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
+        ui.frame();
         context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
+        ui.frame();
         assertEquals(0, clicked[0]);
 
-        press(Key.GAMEPAD_DPAD_RIGHT);
-        frames(3);
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_DPAD_RIGHT);
+        ui.frames(3);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
 
         assertEquals(1, clicked[0]);
         assertTrue(

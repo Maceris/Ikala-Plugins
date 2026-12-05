@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Payload;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
@@ -14,7 +13,6 @@ import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.DragDropFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,11 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for drag and drop. These run headless, without any fonts loaded. */
-class IkGuiDragDropTest {
+class IkGuiDragDropTest extends IkGuiHeadless {
 
     private static final String TYPE = "TEST_TYPE";
-
-    private Context context;
 
     /** Center of the source button, filled in during frames. */
     private final Vector2f sourceCenter = new Vector2f();
@@ -39,30 +35,8 @@ class IkGuiDragDropTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private void moveMouse(Vector2f position) {
@@ -352,15 +326,13 @@ class IkGuiDragDropTest {
 
         // Hold over the node for more than the hold-to-open delay
         for (int i = 0; i < 12; ++i) {
-            context.frameStartTime -= 100;
-            frame(ui);
+            frame(100, ui);
         }
         assertTrue(open[0]);
 
         // Holding longer doesn't close it again
         for (int i = 0; i < 12; ++i) {
-            context.frameStartTime -= 100;
-            frame(ui);
+            frame(100, ui);
         }
         assertTrue(open[0]);
     }

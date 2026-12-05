@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Storage;
 import com.ikalagaming.graphics.gui.data.TableColumnSortSpecs;
 import com.ikalagaming.graphics.gui.data.TableSortSpecs;
@@ -12,7 +11,6 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.SortDirection;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,20 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the tables section of the demo. */
-class IkGuiDemoTablesTest {
-    private Context context;
+class IkGuiDemoTablesTest extends IkGuiHeadless {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
         context.io.displaySize.set(1280, 2000);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
     }
 
     private static TableColumnSortSpecs spec(int userID, SortDirection direction) {
@@ -95,6 +84,7 @@ class IkGuiDemoTablesTest {
         assertEquals(List.of(0, 1, 2, 3), ids(items));
     }
 
+    /** The one smoke test of the whole tables demo file, with every section open. */
     @Test
     void testEverySectionRenders() {
         // Storage that reports every tree node and collapsing header as open
@@ -114,11 +104,7 @@ class IkGuiDemoTablesTest {
                     IkGuiDemoTables.show();
                     IkGui.end();
                 };
-        for (int i = 0; i < 3; i++) {
-            IkGui.newFrame();
-            ui.run();
-            IkGui.render();
-        }
+        frames(3, ui);
         assertTrue(context.windowStack.isEmpty());
         assertFalse(
                 context.debugLogBuffer.snapshot().stream()

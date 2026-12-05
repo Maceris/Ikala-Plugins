@@ -5,26 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.GuiInputSource;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.KeyModFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.KeyChord;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.stream.Stream;
 
 /** Tests for keyboard navigation, key ownership, shortcuts, and capture flags. Headless. */
-class IkGuiNavTest {
-
-    private Context context;
+class IkGuiNavTest extends IkGuiHeadless {
 
     /** The IDs of the items submitted by the UI, in order. */
     private final int[] itemIDs = new int[8];
@@ -37,52 +37,8 @@ class IkGuiNavTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void press(Key key, Runnable ui, Key... modifiers) {
-        for (Key modifier : modifiers) {
-            context.io.addKeyEvent(modifier, true);
-        }
-        context.io.addKeyEvent(key, true);
-        frame(ui);
-        context.io.addKeyEvent(key, false);
-        for (Key modifier : modifiers) {
-            context.io.addKeyEvent(modifier, false);
-        }
-        frame(ui);
-    }
-
-    private void click(float x, float y, Runnable ui) {
-        context.io.addMousePosEvent(x, y);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame(ui);
     }
 
     private void beginHost(String name, float x) {
@@ -113,7 +69,7 @@ class IkGuiNavTest {
     void testNewWindowInitializesNavigation() {
         final Runnable ui = buttons(3);
         frames(3, ui);
-        assertEquals(context.navFocusedWindow.name, "Host");
+        assertEquals("Host", context.navFocusedWindow.name);
         // The first item is selected by the init request, without showing the cursor
         assertEquals(itemIDs[0], context.navID);
         assertFalse(context.navCursorVisible);
@@ -264,22 +220,6 @@ class IkGuiNavTest {
     }
 
     @Test
-    void testSetItemDefaultFocus() {
-        final Runnable ui =
-                () -> {
-                    beginHost("Host", 100);
-                    IkGui.button("A");
-                    IkGui.button("B");
-                    itemIDs[1] = context.lastItemData.id;
-                    IkGui.setItemDefaultFocus();
-                    IkGui.button("C");
-                    IkGui.end();
-                };
-        frames(3, ui);
-        assertEquals(itemIDs[1], context.navID);
-    }
-
-    @Test
     void testWantCaptureKeyboardOverride() {
         // Active keyboard navigation captures the keyboard by default
         context.io.configNavCaptureKeyboard = false;
@@ -340,13 +280,19 @@ class IkGuiNavTest {
         IkGui.render();
     }
 
-    @Test
-    void testKeyChordNames() {
-        assertEquals(
-                "Ctrl+Shift+S",
-                KeyChord.getName(KeyChord.of(KeyModFlags.CTRL | KeyModFlags.SHIFT, Key.S)));
-        assertEquals("PageDown", KeyChord.getName(KeyChord.of(Key.PAGE_DOWN)));
-        assertEquals("Ctrl", KeyChord.getName(KeyChord.ofMods(KeyModFlags.CTRL)));
+    /** Key chords with the names they display. */
+    static Stream<Arguments> keyChordNames() {
+        return Stream.of(
+                Arguments.of(
+                        KeyChord.of(KeyModFlags.CTRL | KeyModFlags.SHIFT, Key.S), "Ctrl+Shift+S"),
+                Arguments.of(KeyChord.of(Key.PAGE_DOWN), "PageDown"),
+                Arguments.of(KeyChord.ofMods(KeyModFlags.CTRL), "Ctrl"));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("keyChordNames")
+    void testKeyChordNames(int chord, String expected) {
+        assertEquals(expected, KeyChord.getName(chord));
     }
 
     @Test
@@ -552,30 +498,6 @@ class IkGuiNavTest {
         press(Key.ENTER, ui);
         frames(2, ui);
         assertEquals(3, item.get());
-        assertTrue(context.openPopupStack.isEmpty());
-    }
-
-    @Test
-    void testEscapeClosesPopup() {
-        final Runnable ui =
-                () -> {
-                    beginHost("Host", 100);
-                    if (IkGui.button("Open")) {
-                        IkGui.openPopup("popup");
-                    }
-                    if (IkGui.beginPopup("popup")) {
-                        IkGui.button("Inside");
-                        IkGui.endPopup();
-                    }
-                    IkGui.end();
-                };
-        frames(3, ui);
-        press(Key.ARROW_DOWN, ui);
-        press(Key.SPACE, ui);
-        frames(2, ui);
-        assertFalse(context.openPopupStack.isEmpty());
-        press(Key.ESCAPE, ui);
-        frames(2, ui);
         assertTrue(context.openPopupStack.isEmpty());
     }
 

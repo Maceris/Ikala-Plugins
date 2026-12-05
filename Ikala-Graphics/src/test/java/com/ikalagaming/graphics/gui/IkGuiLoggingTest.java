@@ -4,13 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.LogFlags;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,22 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Tests for logging/capturing the text output of the interface. */
-class IkGuiLoggingTest {
-
-    private Context context;
-
-    @BeforeEach
-    void setUp() {
-        context = IkGui.createContext();
-        context.io.displaySize.set(1280, 720);
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
+class IkGuiLoggingTest extends IkGuiHeadless {
 
     /**
      * Run a frame with a window, logging the body to the buffer.

@@ -4,15 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Container;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Node;
@@ -33,14 +30,13 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,7 +46,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Scripts driving retained UI through the {@code ui} global, and specs resuming and starting
@@ -58,6 +53,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * on this thread until the script has done what they expect.
  */
 public class ScriptUiTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().owner(PLUGIN);
 
     /** Collects what scripts report, given to them as the global {@code out}. */
     public static final class Recorder {
@@ -92,9 +90,6 @@ public class ScriptUiTest {
 
     /** How long to wait for a script. */
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
-
-    /** The package of the stand-in plugin's classes. */
-    private static final String PLUGIN_PACKAGE = "com.ikalagaming.graphics.testplugin.";
 
     /** The specs scripts can open, by path. */
     private static final Map<String, String> SPECS =
@@ -131,16 +126,13 @@ public class ScriptUiTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext(PLUGIN, null);
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
         recorder = new Recorder();
-
-        ScriptUi ui = new ScriptUi(owner, () -> manager, ScriptUiTest::spec, () -> null, scripts);
-        ScriptManager.registerGlobal("ui", PROVIDER, plugin -> ui);
+        ScriptUi scriptUi =
+                new ScriptUi(owner, () -> manager, ScriptUiTest::spec, () -> null, scripts);
+        ScriptManager.registerGlobal("ui", PROVIDER, plugin -> scriptUi);
         ScriptManager.registerGlobal("out", PROVIDER, plugin -> recorder);
     }
 
@@ -151,6 +143,11 @@ public class ScriptUiTest {
         IkGui.destroyContext();
     }
 
+    /**
+     * The script runner is one thread for the whole JVM, started by the first script. Stop it after
+     * this class, so it doesn't keep running through other test classes; a later start makes a new
+     * one.
+     */
     @AfterAll
     static void afterAll() {
         ScriptManager.shutdown();
@@ -165,19 +162,6 @@ public class ScriptUiTest {
                 new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), path);
     }
 
-    private void frame() {
-        IkGui.newFrame();
-        manager.draw();
-        IkGui.render();
-        manager.dispatchEvents();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
-    }
-
     /** Draw frames on this thread until the condition holds. */
     private void framesUntil(Callable<Boolean> condition) {
         Awaitility.await()
@@ -186,29 +170,19 @@ public class ScriptUiTest {
                 .pollInterval(Duration.ofMillis(5))
                 .until(
                         () -> {
-                            frame();
+                            ui.frame();
                             return condition.call();
                         });
     }
 
-    private void click(Node<?> node) {
-        RectFloat rect = node.getRect();
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
-    }
-
     private void submit(Node<?> input, String text) {
-        click(input);
+        ui.click(input);
         context.io.addInputCharacters(text);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, true);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, false);
-        frame();
+        ui.frame();
     }
 
     /** Find a node of a shown surface by its ID path from the root. */
@@ -253,7 +227,7 @@ public class ScriptUiTest {
         framesUntil(() -> "Did you bring the crystal?".equals(labelText("dialogue", "line")));
         assertEquals("pick", runtime.getAwaitTag());
 
-        click(find("dialogue", "decline"));
+        ui.click(find("dialogue", "decline"));
         framesUntil(() -> !recorder.values().isEmpty());
         assertEquals(List.of(2), recorder.values());
 
@@ -287,7 +261,7 @@ public class ScriptUiTest {
                 """);
         framesUntil(() -> find("rows", "row#south") != null);
 
-        click(find("rows", "row#south"));
+        ui.click(find("rows", "row#south"));
         framesUntil(() -> !recorder.values().isEmpty());
         assertEquals(List.of("south"), recorder.values());
     }
@@ -345,7 +319,7 @@ public class ScriptUiTest {
                 () ->
                         !ScriptManager.getRunningScripts().contains(runtime)
                                 && !ScriptManager.getYieldedScripts().containsKey(runtime));
-        frames(3);
+        ui.frames(3);
         assertTrue(recorder.values().isEmpty(), recorder.values().toString());
     }
 
@@ -393,7 +367,7 @@ public class ScriptUiTest {
                                         .getBytes(StandardCharsets.UTF_8)),
                         "greet");
         SpecInstance.open(manager, owner, spec, new SpecBindings().scriptFolder(scripts));
-        frames(2);
+        ui.frames(2);
 
         submit(find("greet", "name"), "Mira");
         framesUntil(() -> !recorder.values().isEmpty());
@@ -465,11 +439,13 @@ public class ScriptUiTest {
      * has another queued for an await, then unload the plugin. In a method of its own so no local
      * keeps the plugin's classes alive afterwards.
      *
-     * @return A weak reference to the plugin's class loader.
+     * @return A watch on the plugin's class loader.
      */
-    private WeakReference<ClassLoader> runPluginScriptAndUnload() throws Exception {
-        PluginLoader loader = new PluginLoader(getClass().getClassLoader());
-        Class<?> valueClass = loader.loadClass(PLUGIN_PACKAGE + "PluginSide$Value");
+    private PluginUnloadCheck.Watch runPluginScriptAndUnload() throws Exception {
+        PluginUnloadCheck.PluginLoader loader =
+                new PluginUnloadCheck.PluginLoader(getClass().getClassLoader());
+        Class<?> valueClass =
+                loader.loadClass(PluginUnloadCheck.PLUGIN_PACKAGE + "PluginSide$Value");
         assertNotEquals(getClass().getClassLoader(), valueClass.getClassLoader());
         Object value = valueClass.getConstructor(String.class).newInstance("plugin value");
 
@@ -495,83 +471,27 @@ public class ScriptUiTest {
 
         ScriptManager.terminateAllOwnedBy(PLUGIN);
         manager.removeAllOwnedBy(owner);
-        frames(3);
+        ui.frames(3);
 
         assertTrue(runtime.hasTerminated());
         assertTrue(runtime.getSymbolTable().isEmpty());
         assertEquals(0, manager.surfaceCount());
         assertEquals(0, manager.specCount());
-        return new WeakReference<>(loader);
+        return PluginUnloadCheck.Watch.of(loader);
     }
 
     @Test
+    @Tag(PluginUnloadCheck.LEAK_TAG)
     void unloadingReleasesThePluginsScriptsAndUi() throws Exception {
-        WeakReference<ClassLoader> loader = runPluginScriptAndUnload();
+        PluginUnloadCheck.Watch loader = runPluginScriptAndUnload();
         assertNotNull(manager);
-
-        for (int i = 0; i < 50 && loader.get() != null; ++i) {
-            System.gc();
-            Thread.sleep(20);
-        }
-        if (loader.get() != null) {
-            // Records' toString and equals are linked through softly cached method handles, so
-            // apply memory pressure to clear them, as SpecUnloadTest does
-            clearSoftReferences();
-            System.gc();
-        }
-        assertNull(loader.get(), "Something still holds the unloaded plugin's classes");
         assertFalse(
                 ScriptManager.getYieldedScripts().keySet().stream()
                         .anyMatch(script -> PLUGIN.equals(script.getOwner())));
-    }
 
-    /** Fill the heap until soft references are cleared, which the JVM does before running out. */
-    private static void clearSoftReferences() {
-        try {
-            List<long[]> filler = new ArrayList<>();
-            while (true) {
-                filler.add(new long[16 << 20]);
-            }
-        } catch (OutOfMemoryError e) {
-            // Expected: the filler is dropped here, and soft references were cleared to make room
-        }
-    }
-
-    /**
-     * Loads the stand-in plugin's classes itself, like a plugin class loader, and the rest from its
-     * parent.
-     */
-    private static final class PluginLoader extends ClassLoader {
-        private final ReentrantLock lock = new ReentrantLock();
-
-        PluginLoader(ClassLoader parent) {
-            super(parent);
-        }
-
-        @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(PLUGIN_PACKAGE)) {
-                return super.loadClass(name, resolve);
-            }
-            lock.lock();
-            try {
-                Class<?> loaded = findLoadedClass(name);
-                if (loaded == null) {
-                    String resource = name.replace('.', '/') + ".class";
-                    try (InputStream stream = getParent().getResourceAsStream(resource)) {
-                        if (stream == null) {
-                            throw new ClassNotFoundException(name);
-                        }
-                        byte[] bytes = stream.readAllBytes();
-                        loaded = defineClass(name, bytes, 0, bytes.length);
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                }
-                return loaded;
-            } finally {
-                lock.unlock();
-            }
-        }
+        // The runner thread must not run out of memory if the check fills the heap
+        ScriptManager.shutdown();
+        PluginUnloadCheck.assertCollected(
+                loader, "Something still holds the unloaded plugin's classes");
     }
 }

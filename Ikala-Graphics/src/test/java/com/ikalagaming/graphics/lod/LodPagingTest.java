@@ -60,7 +60,7 @@ class LodPagingTest {
     @Test
     void testPagedClustersReadBack(@TempDir Path folder) {
         final LodStore store =
-                LodCellFileTest.store(DagTest.terrain(2), new LodCache(folder, NO_CAP));
+                LodFixtures.store(LodFixtures.terrain(2), new LodCache(folder, NO_CAP));
         store.rebuild();
         final Map<LodStore.CellKey, List<LodDag.Cluster>> before = bodies(store);
         final LodDag flatBefore = store.snapshot();
@@ -89,8 +89,8 @@ class LodPagingTest {
     /** A paged store rebuilt after an edit has the same DAG as one built from the edit. */
     @Test
     void testRebuildAfterPaging(@TempDir Path paging, @TempDir Path fresh) {
-        final List<LodMesh> sections = DagTest.terrain(2);
-        final LodStore store = LodCellFileTest.store(sections, new LodCache(paging, NO_CAP));
+        final List<LodMesh> sections = LodFixtures.terrain(2);
+        final LodStore store = LodFixtures.store(sections, new LodCache(paging, NO_CAP));
         store.rebuild();
         for (LodStore.CellKey key : store.cellKeys()) {
             store.page(key);
@@ -113,11 +113,11 @@ class LodPagingTest {
                     mesh.visibility(t));
         }
         final LodMesh edit = builder.build();
-        store.put(LodCellFileTest.position(mesh), edit);
+        store.put(LodFixtures.position(mesh), edit);
         store.rebuild();
         final List<LodMesh> edited = new ArrayList<>(sections);
         edited.set(0, edit);
-        final LodStore expected = LodCellFileTest.store(edited, new LodCache(fresh, NO_CAP));
+        final LodStore expected = LodFixtures.store(edited, new LodCache(fresh, NO_CAP));
         expected.rebuild();
         final LodDag a = expected.snapshot();
         final LodDag b = store.snapshot();

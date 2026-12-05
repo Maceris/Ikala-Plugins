@@ -4816,27 +4816,6 @@ class IkGuiSuiteCoreTest {
     /** demo_cov_examples: the documents example. */
     @Test
     void testDemoCovExamples() {
-        // The demo's documents are static, so restore them for other tests afterward
-        final var documents = IkGuiDemoExamples.documentsApp.documents;
-        final boolean[] wasOpen = new boolean[documents.size()];
-        final boolean[] wasDirty = new boolean[documents.size()];
-        for (int i = 0; i < documents.size(); ++i) {
-            wasOpen[i] = documents.get(i).open.get();
-            wasDirty[i] = documents.get(i).dirty;
-        }
-        try {
-            demoCovExamples();
-        } finally {
-            for (int i = 0; i < documents.size(); ++i) {
-                documents.get(i).open.set(wasOpen[i]);
-                documents.get(i).dirty = wasDirty[i];
-            }
-            IkGuiDemoExamples.documentsApp.closeQueue.clear();
-            IkGuiDemoExamples.showAppDocuments.set(false);
-        }
-    }
-
-    private void demoCovExamples() {
         ctx.setGui(ctx::showApp);
         ctx.setRef(IkGuiTestContext.DEMO);
         ctx.menuCheck("Examples/Documents");

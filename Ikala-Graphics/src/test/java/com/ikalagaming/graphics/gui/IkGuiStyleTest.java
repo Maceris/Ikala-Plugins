@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Style;
 import com.ikalagaming.graphics.gui.data.StyleColors;
 import com.ikalagaming.graphics.gui.data.StyleVariables;
@@ -18,56 +17,39 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /** Tests for the style presets, copying styles, and the style editor. */
-class IkGuiStyleTest {
-    private Context context;
+class IkGuiStyleTest extends IkGuiHeadless {
 
-    @BeforeEach
-    void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
+    /** The color themes, by name. */
+    static Stream<Arguments> themes() {
+        return Stream.of(
+                Arguments.of("Ikala", (Consumer<StyleColors>) StyleColors::setThemeIkala),
+                Arguments.of("Dark", (Consumer<StyleColors>) StyleColors::setThemeDark),
+                Arguments.of("Light", (Consumer<StyleColors>) StyleColors::setThemeLight),
+                Arguments.of("Classic", (Consumer<StyleColors>) StyleColors::setThemeClassic));
     }
 
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    @Test
-    void testThemesSetEveryColor() {
-        final Consumer<StyleColors>[] themes =
-                new Consumer[] {
-                    (Consumer<StyleColors>) StyleColors::setThemeIkala,
-                    (Consumer<StyleColors>) StyleColors::setThemeDark,
-                    (Consumer<StyleColors>) StyleColors::setThemeLight,
-                    (Consumer<StyleColors>) StyleColors::setThemeClassic
-                };
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("themes")
+    void testThemesSetEveryColor(String name, Consumer<StyleColors> theme) {
         final int sentinel = Color.rgba(1, 2, 3, 4);
-        for (Consumer<StyleColors> theme : themes) {
-            final StyleColors colors = new StyleColors();
-            for (ColorType type : ColorType.values()) {
-                colors.set(type, sentinel);
-            }
-            theme.accept(colors);
-            for (ColorType type : ColorType.values()) {
-                assertNotEquals(sentinel, colors.get(type), type + " was not set by the theme");
-            }
+        final StyleColors colors = new StyleColors();
+        for (ColorType type : ColorType.values()) {
+            colors.set(type, sentinel);
+        }
+        theme.accept(colors);
+        for (ColorType type : ColorType.values()) {
+            assertNotEquals(sentinel, colors.get(type), type + " was not set by the theme");
         }
     }
 

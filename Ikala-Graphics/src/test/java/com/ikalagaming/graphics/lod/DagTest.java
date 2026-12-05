@@ -3,12 +3,8 @@ package com.ikalagaming.graphics.lod;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.bake.BakeSource;
-import com.ikalagaming.graphics.benchmark.BlockMeshes;
-import com.ikalagaming.graphics.benchmark.SyntheticSections;
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
 
-import lombok.NonNull;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -18,43 +14,8 @@ import java.util.*;
 @Tag("slow")
 class DagTest {
 
-    /** The seed for the synthetic terrain. */
-    private static final long SEED = 12_345;
-
-    /** The block sources, built without a GPU. */
-    private static final BakeSource[] SOURCES = BlockMeshes.sources(BlockMeshes.create());
-
-    /** Screen pixels per unit at distance 1: 1080 pixels high, 60 degrees. */
-    private static final double PIXELS = 1080 / (2 * Math.tan(Math.toRadians(30)));
-
     /** Section size. */
     private static final int SECTION = SyntheticTerrain.SECTION;
-
-    /**
-     * Bake some columns of synthetic terrain into one opaque mesh per section.
-     *
-     * @param columns Columns along x and z.
-     * @return The meshes, each with its section's origin.
-     */
-    static List<LodMesh> terrain(int columns) {
-        return blocks(SyntheticTerrain.Recipe.TERRAIN, columns);
-    }
-
-    /**
-     * Bake some columns of a synthetic recipe into one opaque mesh per section, each block type its
-     * own material.
-     *
-     * @param recipe The recipe.
-     * @param columns Columns along x and z.
-     * @return The meshes, each with its section's origin.
-     */
-    static List<LodMesh> blocks(SyntheticTerrain.@NonNull Recipe recipe, int columns) {
-        final int[] materials = new int[SyntheticTerrain.BLOCK_TYPES];
-        for (int block = 0; block < materials.length; ++block) {
-            materials[block] = block;
-        }
-        return SyntheticSections.bake(recipe, SEED, columns, SOURCES, materials);
-    }
 
     /**
      * A bumpy height field cut into sections, each with its own origin.
@@ -112,7 +73,7 @@ class DagTest {
     /** A group's error is at least its children's, and its sphere holds theirs. */
     @Test
     void testErrorsAndSpheresAreSaturated() {
-        final LodDag dag = DagBuilder.build(terrain(2), OPTIONS);
+        final LodDag dag = DagBuilder.build(LodFixtures.terrain(2), OPTIONS);
         for (LodDag.Group group : dag.groups()) {
             for (int child : group.children()) {
                 final LodDag.Cluster c = dag.clusters().get(child);
@@ -137,7 +98,8 @@ class DagTest {
     @Test
     void testErrorsBoundTheDistance() {
         final LodDag dag =
-                DagBuilder.build(terrain(2), new DagBuilder.Options(0.5, false, 2, true, 12));
+                DagBuilder.build(
+                        LodFixtures.terrain(2), new DagBuilder.Options(0.5, false, 2, true, 12));
         final Fidelity fidelity = Fidelity.measure(dag);
         int under = 0;
         for (LodDag.Group group : dag.groups()) {
@@ -155,7 +117,7 @@ class DagTest {
     /** No cut of baked block terrain has a crack, with the rim simplified. */
     @Test
     void testRandomCutsHaveNoCracks() {
-        assertCrackFree(DagBuilder.build(terrain(2), OPTIONS), 2);
+        LodFixtures.assertCutsCrackFree(DagBuilder.build(LodFixtures.terrain(2), OPTIONS), 2);
     }
 
     /**
@@ -165,14 +127,16 @@ class DagTest {
      */
     @Test
     void testLargerTerrainHasNoCracks() {
-        assertCrackFree(
-                DagBuilder.build(terrain(4), new DagBuilder.Options(0.5, false, 2, false, 12)), 4);
+        LodFixtures.assertCutsCrackFree(
+                DagBuilder.build(
+                        LodFixtures.terrain(4), new DagBuilder.Options(0.5, false, 2, false, 12)),
+                4);
     }
 
     /** The check accepts cuts of a DAG with its rim locked too. */
     @Test
     void testLockedRimCutsHaveNoCracks() {
-        assertCrackFree(DagBuilder.build(terrain(2), LOCKED_RIM), 2);
+        LodFixtures.assertCutsCrackFree(DagBuilder.build(LodFixtures.terrain(2), LOCKED_RIM), 2);
     }
 
     /**
@@ -181,7 +145,7 @@ class DagTest {
      */
     @Test
     void testUnlockedRimSimplifiesFurther() {
-        final List<LodMesh> sections = terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodDag locked = DagBuilder.build(sections, LOCKED_RIM);
         final LodDag unlocked = DagBuilder.build(sections, OPTIONS);
         final int lockedTop = locked.trianglesAt(locked.getLevels() - 1);
@@ -193,44 +157,12 @@ class DagTest {
     }
 
     /**
-     * Check 200 random cuts of a DAG for cracks, from views around and above it.
-     *
-     * @param dag The DAG.
-     * @param columns Columns of sections it covers along x and z.
-     */
-    static void assertCrackFree(LodDag dag, int columns) {
-        final double size = columns * SECTION;
-        final CrackCheck check = new CrackCheck(dag);
-        Random random = new Random(99);
-        for (int cut = 0; cut < 200; ++cut) {
-            final LodCut.View view =
-                    new LodCut.View(
-                            random.nextDouble() * 3 * size - size,
-                            random.nextDouble() * 3 * size - size / 2,
-                            random.nextDouble() * 3 * size - size,
-                            PIXELS);
-            final double threshold = 0.25 + random.nextDouble() * 16;
-            final boolean[] drawn = LodCut.select(dag, view, threshold);
-            final CrackCheck.Result result = check.check(drawn);
-            assertTrue(
-                    result.isClean(),
-                    "Cut "
-                            + cut
-                            + ": "
-                            + result.openEdges().size()
-                            + " cracks, "
-                            + result.overdrawnEdges().size()
-                            + " edges drawn twice");
-        }
-    }
-
-    /**
      * Moving a corner that meets another leaf at a T-junction, as a slab's edge meets a wall, is
      * caught as a crack.
      */
     @Test
     void testBrokenTJunctionIsCaught() {
-        final LodDag dag = DagBuilder.build(terrain(2), OPTIONS);
+        final LodDag dag = DagBuilder.build(LodFixtures.terrain(2), OPTIONS);
         final boolean[] drawn = new boolean[dag.clusters().size()];
         for (LodDag.Cluster cluster : dag.clusters()) {
             drawn[cluster.id()] = cluster.level() == 0;
@@ -379,7 +311,7 @@ class DagTest {
      */
     @Test
     void testComparisonLogged() {
-        final List<LodMesh> sections = terrain(4);
+        final List<LodMesh> sections = LodFixtures.terrain(4);
         final long start = System.nanoTime();
         final LodDag dag = DagBuilder.build(sections, DagBuilder.Options.defaults());
         final double millis = (System.nanoTime() - start) / 1e6;

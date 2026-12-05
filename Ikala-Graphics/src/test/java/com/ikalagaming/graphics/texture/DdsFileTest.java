@@ -7,13 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.ColorSpace;
 import com.ikalagaming.graphics.Format;
 
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.stream.Stream;
 
 /** Tests for reading DDS files. */
 class DdsFileTest {
@@ -174,14 +178,17 @@ class DdsFileTest {
         assertEquals(3, dds.getMipLevels());
     }
 
-    @Test
-    void testRefused() {
+    /**
+     * Files that can't be read, and how the message starts, or empty for any message.
+     *
+     * @return The files, named, and the message start.
+     */
+    static Stream<Arguments> refusedFiles() {
         final int dxt1 = DdsFile.fourCC("DXT1");
-        // A cube map
-        assertThrows(
-                IOException.class,
-                () ->
-                        DdsFile.parse(
+        return Stream.of(
+                Arguments.of(
+                        Named.of(
+                                "A cube map",
                                 file(
                                         4,
                                         4,
@@ -192,30 +199,26 @@ class DdsFileTest {
                                         NO_MASKS,
                                         DdsFile.CAPS2_CUBEMAP,
                                         null,
-                                        48)));
-        // Too little data for the levels
-        IOException truncated =
-                assertThrows(
-                        IOException.class,
-                        () ->
-                                DdsFile.parse(
-                                        file(
-                                                8,
-                                                8,
-                                                4,
-                                                DdsFile.PIXEL_FOURCC,
-                                                dxt1,
-                                                0,
-                                                NO_MASKS,
-                                                0,
-                                                null,
-                                                40)));
-        assertTrue(truncated.getMessage().startsWith("Truncated"));
-        // An unknown code
-        assertThrows(
-                IOException.class,
-                () ->
-                        DdsFile.parse(
+                                        48)),
+                        ""),
+                Arguments.of(
+                        Named.of(
+                                "Too little data for the levels",
+                                file(
+                                        8,
+                                        8,
+                                        4,
+                                        DdsFile.PIXEL_FOURCC,
+                                        dxt1,
+                                        0,
+                                        NO_MASKS,
+                                        0,
+                                        null,
+                                        40)),
+                        "Truncated"),
+                Arguments.of(
+                        Named.of(
+                                "An unknown code",
                                 file(
                                         4,
                                         4,
@@ -226,9 +229,22 @@ class DdsFileTest {
                                         NO_MASKS,
                                         0,
                                         null,
-                                        8)));
-        // Not a DDS file at all
-        assertThrows(IOException.class, () -> DdsFile.parse(ByteBuffer.allocate(200)));
+                                        8)),
+                        ""),
+                Arguments.of(Named.of("Not a DDS file at all", ByteBuffer.allocate(200)), ""));
+    }
+
+    /**
+     * Files that can't be read are refused.
+     *
+     * @param bytes The file.
+     * @param starts How the message starts.
+     */
+    @ParameterizedTest
+    @MethodSource("refusedFiles")
+    void testRefused(ByteBuffer bytes, String starts) {
+        IOException refused = assertThrows(IOException.class, () -> DdsFile.parse(bytes));
+        assertTrue(refused.getMessage().startsWith(starts), refused.getMessage());
     }
 
     @Test

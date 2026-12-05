@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.Viewport;
@@ -30,7 +29,7 @@ import java.util.List;
  * Tests for multiple viewports, using a fake platform backend. These run headless, without fonts
  * loaded.
  */
-class IkGuiViewportTest {
+class IkGuiViewportTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
@@ -40,16 +39,10 @@ class IkGuiViewportTest {
 
     private static final float MAIN_Y = 100;
 
-    private Context context;
     private FakeViewportPlatform platform;
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configFlags |= ConfigFlags.VIEWPORTS_ENABLE;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
@@ -59,36 +52,13 @@ class IkGuiViewportTest {
     @AfterEach
     void tearDown() {
         IkGui.destroyPlatformWindows();
-        IkGui.destroyContext();
     }
 
-    /**
-     * Run a frame, including the platform window updates that the main loop would do.
-     *
-     * @param ui The UI for the frame.
-     */
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
+    /** Do the platform window updates that the main loop would do after each frame. */
+    @Override
+    protected void afterRender() {
         IkGui.updatePlatformWindows();
         IkGui.renderPlatformWindowsDefault();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    /**
-     * Move the mouse, in desktop coordinates.
-     *
-     * @param x The x position.
-     * @param y The y position.
-     */
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     /**
@@ -265,8 +235,9 @@ class IkGuiViewportTest {
     }
 
     @Test
-    void testPlatformMoveAndResize() {
-        final Runnable ui = () -> window("Moved", 2000, 300, null);
+    void testPlatformMoveResizeAndClose() {
+        final IkBoolean open = new IkBoolean(true);
+        final Runnable ui = () -> window("Moved", 2000, 300, open);
         frames(3, ui);
         final Window window = find("Moved");
         final Viewport viewport = window.viewport;
@@ -285,22 +256,14 @@ class IkGuiViewportTest {
         // The requests are cleared once handled
         assertFalse(viewport.platformRequestMove);
         assertFalse(viewport.platformRequestResize);
-    }
 
-    @Test
-    void testPlatformCloseRequest() {
-        final IkBoolean open = new IkBoolean(true);
-        final Runnable ui = () -> window("Closable", 2000, 300, open);
-        frames(3, ui);
-        final Viewport viewport = find("Closable").viewport;
-        assertNotSame(context.mainViewport, viewport);
-
-        // e.g. Alt+F4 on the platform window
+        // Closing the platform window (e.g. Alt+F4) closes the window and destroys its viewport,
+        // beyond what the suite's viewport_platform_close checks
         viewport.platformRequestClose = true;
         frames(4, ui);
         assertFalse(open.get());
         assertFalse(context.viewports.contains(viewport));
-        assertTrue(platform.events.contains("destroy Closable"));
+        assertTrue(platform.events.contains("destroy Moved"));
     }
 
     @Test
@@ -381,26 +344,18 @@ class IkGuiViewportTest {
 
     @Test
     void testSettingsRememberViewport() {
-        final Runnable ui = () -> window("Saved", 2000, 300, null);
+        final Runnable ui =
+                () -> {
+                    window("Saved", 2000, 300, null);
+                    window("Inside", MAIN_X + 60, MAIN_Y + 60, null);
+                };
         frames(3, ui);
         final int viewportID = find("Saved").viewportID;
-
-        // Positions in the settings are relative to the viewport position, so the window at the
-        // origin of its viewport doesn't need a position
         final String ini = IkGui.saveIniSettingsToMemory();
-        assertTrue(
-                ini.contains(
-                        String.format(
-                                "[Window][Saved]\nViewportPos=2000,300\nViewportId=0x%08X\n"
-                                        + "Size=300,200\n",
-                                viewportID)),
-                ini);
-        // Windows in the main viewport are relative to the main viewport
-        assertTrue(ini.contains("[Window][Debug##Default]\nPos=60,60\n"), ini);
 
-        // Loading them into a new context restores the viewport
+        // Loading the settings into a new context restores the windows, in their viewports
         IkGui.destroyPlatformWindows();
-        IkGui.destroyContext();
+        recreateContext();
         setUp();
         IkGui.loadIniSettingsFromMemory(ini);
         frames(
@@ -408,12 +363,21 @@ class IkGuiViewportTest {
                 () -> {
                     IkGui.begin("Saved");
                     IkGui.end();
+                    IkGui.begin("Inside");
+                    IkGui.end();
                 });
         final Window window = find("Saved");
         assertEquals(2000, window.position.x, DELTA);
         assertEquals(300, window.position.y, DELTA);
+        assertEquals(300, window.size.x, DELTA);
+        assertEquals(200, window.size.y, DELTA);
         assertTrue(window.viewportOwned);
         assertEquals(viewportID, window.viewport.id);
+        // Windows in the main viewport stay where they were, relative to the main viewport
+        final Window inside = find("Inside");
+        assertEquals(MAIN_X + 60, inside.position.x, DELTA);
+        assertEquals(MAIN_Y + 60, inside.position.y, DELTA);
+        assertSame(context.mainViewport, inside.viewport);
     }
 
     @Test

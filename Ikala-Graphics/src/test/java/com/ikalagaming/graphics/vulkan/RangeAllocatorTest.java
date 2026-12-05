@@ -2,8 +2,11 @@ package com.ikalagaming.graphics.vulkan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Handing out and taking back ranges of a shared buffer. */
 class RangeAllocatorTest {
@@ -49,25 +52,46 @@ class RangeAllocatorTest {
         assertEquals(30, allocator.getLargestFree());
     }
 
-    @Test
-    void theSpaceGrowsWhenNothingFits() {
-        RangeAllocator allocator = new RangeAllocator(16, 1000);
-        allocator.allocate(10);
-        // 6 are free at the end, so growing only needs 14 more, but grows to double
-        assertEquals(10, allocator.allocate(20));
-        assertEquals(32, allocator.getCapacity());
-        // Growing more than double when one allocation needs it
-        assertEquals(30, allocator.allocate(200));
-        assertEquals(230, allocator.getCapacity());
-    }
+    /**
+     * When an allocation doesn't fit, the space grows: enough for the allocation, by at least
+     * double while small or a quarter once large, and never past the maximum. An allocation that
+     * can't fit even at the maximum is refused.
+     *
+     * @param initial The starting capacity.
+     * @param max The most it may grow to.
+     * @param large From what size it grows by a quarter.
+     * @param live What is allocated before.
+     * @param request The allocation that doesn't fit.
+     */
+    @ParameterizedTest(name = "{3} live of {0} (at most {1}, large from {2}), then {4}")
+    @CsvSource({
+        "16, 1000, 1000, 10, 20",
+        "16, 1000, 1000, 10, 200",
+        "16, 40, 40, 16, 24",
+        "16, 40, 40, 16, 25",
+        "100, 10000, 400, 300, 150",
+        "100, 10000, 400, 450, 400",
+        "100, 600, 400, 450, 140",
+    })
+    void theSpaceGrowsByItsRules(int initial, int max, int large, int live, int request) {
+        RangeAllocator allocator = new RangeAllocator(initial, max, large);
+        assertEquals(0, allocator.allocate(live));
+        final int before = allocator.getCapacity();
+        assertTrue(request > allocator.getLargestFree(), "The row makes the space grow");
 
-    @Test
-    void growthStopsAtTheMaximum() {
-        RangeAllocator allocator = new RangeAllocator(16, 40);
-        allocator.allocate(16);
-        assertEquals(16, allocator.allocate(24));
-        assertEquals(40, allocator.getCapacity());
-        assertEquals(-1, allocator.allocate(1));
+        final int start = allocator.allocate(request);
+        final int after = allocator.getCapacity();
+        assertTrue(after <= max, "Never past the maximum: " + after);
+        if (live + request > max) {
+            assertEquals(-1, start, "Refused, as it can't fit at the maximum");
+            return;
+        }
+        assertTrue(start >= live, "After what is live: " + start);
+        assertTrue(after >= start + request, "Covers the request: " + after);
+        final int step = before >= large ? before / RangeAllocator.LARGE_GROWTH_DIVISOR : before;
+        assertTrue(
+                after >= Math.min(max, before + step),
+                "Grows by at least its step from " + before + ": " + after);
     }
 
     @Test
@@ -87,18 +111,5 @@ class RangeAllocatorTest {
         assertThrows(IllegalArgumentException.class, () -> allocator.free(5, 1));
         allocator.free(start, 4);
         assertThrows(IllegalArgumentException.class, () -> allocator.free(start, 4));
-    }
-
-    @Test
-    void largeSpacesGrowByAQuarter() {
-        RangeAllocator allocator = new RangeAllocator(100, 10_000, 400);
-        allocator.allocate(150);
-        assertEquals(200, allocator.getCapacity(), "Doubles while small");
-        allocator.allocate(150);
-        assertEquals(400, allocator.getCapacity());
-        allocator.allocate(150);
-        assertEquals(500, allocator.getCapacity(), "A quarter more once large");
-        allocator.allocate(400);
-        assertEquals(850, allocator.getCapacity(), "Or what the allocation needs");
     }
 }

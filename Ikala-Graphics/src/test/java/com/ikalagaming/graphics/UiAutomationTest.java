@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
@@ -27,9 +26,9 @@ import com.ikalagaming.graphics.ui.automation.UiAutomationException;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 import com.ikalagaming.graphics.ui.graph.GraphNode;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +38,10 @@ import java.util.function.Consumer;
 
 /** Automation runs driving retained UI with real IkGui input, on a headless IkGui context. */
 class UiAutomationTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
+
     private Context context;
     private UiManager manager;
     private GraphicsContext owner;
@@ -49,18 +52,10 @@ class UiAutomationTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-        driver = new UiTestDriver(manager, owner);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
+        driver = ui.driver();
     }
 
     private Button button(String id, String text) {

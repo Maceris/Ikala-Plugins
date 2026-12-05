@@ -4,13 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -18,11 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for telling single and double clicks apart, and the user guide. */
-class IkGuiDelayedClickTest {
-    /** How long each faked frame takes, in milliseconds. */
-    private static final long FRAME_TIME = 50;
-
-    private Context context;
+class IkGuiDelayedClickTest extends IkGuiHeadless {
+    /** How long each frame takes, in milliseconds. */
+    private static final long SLOW_FRAME_TIME = 50;
 
     /** The rectangle of the item, captured while drawing. */
     private final Vector2f itemMin = new Vector2f();
@@ -37,32 +33,8 @@ class IkGuiDelayedClickTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    /** Run a frame that takes FRAME_TIME milliseconds. */
-    private void frame(Runnable ui) {
-        // Fake the elapsed time since the last frame
-        context.frameStartTime -= FRAME_TIME;
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
+        frameTime = SLOW_FRAME_TIME;
     }
 
     private static void beginHost() {
@@ -119,7 +91,7 @@ class IkGuiDelayedClickTest {
         frames(20, ui);
 
         // Reported once, on the first frame at least mouseSingleClickDelay after the release
-        final long delayFrames = context.io.mouseSingleClickDelay / FRAME_TIME;
+        final long delayFrames = context.io.mouseSingleClickDelay / SLOW_FRAME_TIME;
         assertEquals(List.of(delayFrames + ":1"), nonZeroCounts(releaseFrame));
     }
 
@@ -157,7 +129,7 @@ class IkGuiDelayedClickTest {
         press(ui);
         final int releaseFrame = custom.size() - 1;
         frames(30, ui);
-        assertEquals(1000 / FRAME_TIME, custom.indexOf(1) - releaseFrame);
+        assertEquals(1000 / SLOW_FRAME_TIME, custom.indexOf(1) - releaseFrame);
         assertEquals(1, custom.stream().filter(count -> count == 1).count());
     }
 

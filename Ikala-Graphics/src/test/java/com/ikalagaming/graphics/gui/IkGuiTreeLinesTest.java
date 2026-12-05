@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.Window;
@@ -17,7 +16,6 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,11 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the lines connecting the tree node hierarchy. */
-class IkGuiTreeLinesTest {
+class IkGuiTreeLinesTest extends IkGuiHeadless {
     /** A color nothing else uses, so the tree lines can be found in the draw list. */
     private static final int LINE_COLOR = Color.rgba(1, 2, 3, 255);
-
-    private Context context;
 
     /** The rectangles of the tree nodes, captured while drawing. */
     private final List<RectFloat> nodeRects = new ArrayList<>();
@@ -39,28 +35,7 @@ class IkGuiTreeLinesTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
         context.style.color.set(ColorType.TREE_LINES, LINE_COLOR);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private static void beginHost() {

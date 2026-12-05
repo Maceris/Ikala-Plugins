@@ -5,61 +5,31 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the smaller io configuration settings. */
-class IkGuiIOSettingsTest {
+class IkGuiIOSettingsTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    private Context context;
-
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
     }
 
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void click(float x, float y, Runnable ui) {
-        context.io.addMousePosEvent(x, y);
+    /** Click at a position, with one more frame after the release. */
+    private void clickAndSettle(float x, float y, Runnable ui) {
+        click(x, y, ui);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frames(2, ui);
     }
 
     private static final Runnable SCROLLING_WINDOW =
@@ -95,7 +65,7 @@ class IkGuiIOSettingsTest {
             context.io.addKeyEvent(Key.LEFT_SHIFT, true);
             frame(SCROLLING_WINDOW);
         }
-        click(x, y, SCROLLING_WINDOW);
+        clickAndSettle(x, y, SCROLLING_WINDOW);
         return window;
     }
 
@@ -154,7 +124,7 @@ class IkGuiIOSettingsTest {
         final int[] id = {0};
         final Runnable ui = dragWindow(center, id);
         frames(3, ui);
-        click(center.x, center.y, ui);
+        clickAndSettle(center.x, center.y, ui);
         assertTrue(IkGuiImplInputText.tempInputIsActive(id[0]));
     }
 
@@ -164,7 +134,7 @@ class IkGuiIOSettingsTest {
         final int[] id = {0};
         final Runnable ui = dragWindow(center, id);
         frames(3, ui);
-        click(center.x, center.y, ui);
+        clickAndSettle(center.x, center.y, ui);
         assertFalse(IkGuiImplInputText.tempInputIsActive(id[0]));
     }
 

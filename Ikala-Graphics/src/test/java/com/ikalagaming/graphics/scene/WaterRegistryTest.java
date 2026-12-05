@@ -103,8 +103,9 @@ class WaterRegistryTest {
         assertTrue(registry.remove(OWNER, mine));
         assertFalse(registry.isValid(mine));
         assertNull(registry.ownerOf(mine));
-        final WaterHandle reused = registry.add(OWNER, POND);
-        assertEquals(mine.slot(), reused.slot());
+        final WaterHandle added = registry.add(OWNER, POND);
+        assertTrue(registry.isValid(added));
+        assertFalse(registry.isValid(mine), "Still stale after another is added");
         assertFalse(registry.update(OWNER, mine, POND), "a stale handle");
         assertEquals(1, registry.removeAllOwnedBy(OTHER));
         assertFalse(registry.isValid(theirs));

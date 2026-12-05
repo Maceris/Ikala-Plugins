@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.enums.Condition;
@@ -14,7 +13,6 @@ import com.ikalagaming.graphics.gui.flags.ItemFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,37 +20,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for error recovery, the error reporting options, and ID conflict highlighting. */
-class IkGuiErrorRecoveryTest {
+class IkGuiErrorRecoveryTest extends IkGuiHeadless {
     private static final String ERROR_TOOLTIP = "##Tooltip_Error";
-
-    private Context context;
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private boolean logContains(String text) {

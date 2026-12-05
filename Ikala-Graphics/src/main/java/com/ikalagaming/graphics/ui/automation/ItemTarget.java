@@ -40,9 +40,6 @@ public final class ItemTarget {
     /** How many labels a miss lists. */
     private static final int MAX_LISTED = 20;
 
-    /** The window name prefix of retained surfaces, as {@code Surface} names its windows. */
-    private static final String SURFACE_WINDOW_PREFIX = "###ui/";
-
     /** The scope prefix for plain IkGui windows. */
     private static final String WINDOW_PREFIX = "window=";
 
@@ -107,7 +104,7 @@ public final class ItemTarget {
             if (surface == null) {
                 return new Lookup(null, "'" + run.pathOf(node) + "' isn't in a shown surface");
             }
-            rootName = SURFACE_WINDOW_PREFIX + surface.getId();
+            rootName = Surface.windowIdOf(surface.getId());
         } else if (scope.startsWith(WINDOW_PREFIX)) {
             rootName = scope.substring(WINDOW_PREFIX.length());
         }

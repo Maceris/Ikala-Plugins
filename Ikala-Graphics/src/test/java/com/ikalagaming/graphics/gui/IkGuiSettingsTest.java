@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.SettingsHandler;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.data.WindowSettings;
@@ -14,10 +13,11 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.ChildFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,41 +26,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for .ini settings loading and saving. */
-class IkGuiSettingsTest {
+class IkGuiSettingsTest extends IkGuiHeadless {
 
     private static final float DELTA = 0.001f;
     private static final int SESSION_DATE = 20_261_005;
 
-    private Context context;
-
     @BeforeEach
     void setUp() {
-        createContext();
+        configure();
     }
 
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void createContext() {
-        context = IkGui.createContext();
-        context.io.displaySize.set(1280, 720);
-        // Don't read or write an .ini file unless a test asks for it
-        context.io.iniFilename = null;
+    /** Apply the configuration of these tests to the current context. */
+    private void configure() {
         context.platformIO.platformSessionDate = SESSION_DATE;
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private static Runnable window(String name, float x, float y, float w, float h, int flags) {
@@ -166,8 +144,8 @@ class IkGuiSettingsTest {
         assertFalse(ini.contains("Title A"), ini);
 
         // A different title with the same ID uses the same settings
-        IkGui.destroyContext();
-        createContext();
+        recreateContext();
+        configure();
         IkGui.loadIniSettingsFromMemory(ini);
         frames(2, window("Title B###Stable", 0, 0, 50, 50, WindowFlags.NONE));
         assertEquals(100, IkGuiInternal.findWindowByName("Title B###Stable").position.x, DELTA);
@@ -185,7 +163,8 @@ class IkGuiSettingsTest {
         assertTrue(Files.readString(ini).contains("[Window][Disk]\nPos=70,80\n"));
 
         // And loaded automatically on the first frame
-        createContext();
+        createConfiguredContext();
+        configure();
         context.io.iniFilename = ini.toString();
         frames(2, window("Disk", 100, 120, 200, 150, WindowFlags.NONE));
         Window window = IkGuiInternal.findWindowByName("Disk");
@@ -219,7 +198,7 @@ class IkGuiSettingsTest {
         assertFalse(context.io.wantSaveIniSettings);
 
         // Without an .ini file, the application is told to save the settings itself
-        context.frameStartTime -= context.io.iniSavingRate + 1000;
+        advanceTime(context.io.iniSavingRate + 1000);
         frame(ui);
         assertTrue(context.io.wantSaveIniSettings);
         assertEquals(0, context.settingsDirtyTimer);
@@ -253,11 +232,11 @@ class IkGuiSettingsTest {
         assertFalse(ini.contains("[Window][Undated]"), ini);
     }
 
-    @Test
-    void testSubtractMonths() {
-        assertEquals(20_260_405, IkGuiImplConfig.subtractMonths(20_261_005, 6));
-        assertEquals(20_251_205, IkGuiImplConfig.subtractMonths(20_260_105, 1));
-        assertEquals(20_240_105, IkGuiImplConfig.subtractMonths(20_260_105, 24));
+    /** Dates as yyyymmdd, the months to subtract, and the expected date. */
+    @ParameterizedTest(name = "{0} minus {1} months is {2}")
+    @CsvSource({"20261005, 6, 20260405", "20260105, 1, 20251205", "20260105, 24, 20240105"})
+    void testSubtractMonths(int date, int months, int expected) {
+        assertEquals(expected, IkGuiImplConfig.subtractMonths(date, months));
     }
 
     @Test

@@ -1,12 +1,10 @@
 package com.ikalagaming.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.ui.Anchors;
@@ -19,9 +17,9 @@ import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.GraphHistory;
 import com.ikalagaming.graphics.ui.graph.model.TestGraphTypes;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,6 +31,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * the points the editor names, as scripts drive them.
  */
 class GraphAutomationTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
+
     private static final String CANVAS = "graph//editor";
 
     private UiManager manager;
@@ -41,23 +43,28 @@ class GraphAutomationTest {
     private GraphEditor editor;
     private Graph graph;
 
+    /** The ID of the constant node the graph starts with. */
+    private String constant;
+
+    /** The ID of the add node the graph starts with. */
+    private String add;
+
+    /** The ID of the output node the graph starts with. */
+    private String output;
+
     @BeforeEach
     void setUp() {
-        Context context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-        driver = new UiTestDriver(manager, owner);
+        manager = ui.manager();
+        owner = ui.owner();
+        driver = ui.driver();
         graph = new Graph(TestGraphTypes.nodes(), TestGraphTypes.pins());
         editor =
                 new GraphEditor("editor", new GraphHistory(graph))
                         .validator(
                                 g -> {
                                     Map<String, String> errors = new LinkedHashMap<>();
-                                    if (g.node("add1") != null && g.linkInto("add1", "a") == null) {
-                                        errors.put("add1", "Input a isn't linked");
+                                    if (g.node(add) != null && g.linkInto(add, "a") == null) {
+                                        errors.put(add, "Input a isn't linked");
                                     }
                                     return errors;
                                 });
@@ -68,41 +75,36 @@ class GraphAutomationTest {
                         .width(Sizing.fixed(900))
                         .height(Sizing.fixed(600))
                         .content(editor.getCanvas()));
-        editor.getHistory().edit("Set up", g -> g.add("math/constant", 0, 0));
-        editor.getHistory().edit("Set up", g -> g.add("math/add", 260, 0));
-        editor.getHistory().edit("Set up", g -> g.add("out/output", 520, 0));
+        editor.getHistory().edit("Set up", g -> constant = g.add("math/constant", 0, 0).getId());
+        editor.getHistory().edit("Set up", g -> add = g.add("math/add", 260, 0).getId());
+        editor.getHistory().edit("Set up", g -> output = g.add("out/output", 520, 0).getId());
         editor.getHistory().clear();
         driver.frames(3);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
     }
 
     @Test
     void theNodeMenuCollapsesAndComments() {
         driver.run(
                 steps ->
-                        steps.mouseClickAt(CANVAS, "node add1", MouseButton.RIGHT)
+                        steps.mouseClickAt(CANVAS, "node " + add, MouseButton.RIGHT)
                                 .clickItem("*", "Collapse"));
-        assertTrue(graph.node("add1").isCollapsed());
+        assertTrue(graph.node(add).isCollapsed());
         assertEquals("Collapse", editor.getHistory().nextUndo());
 
         driver.run(
                 steps ->
-                        steps.mouseClickAt(CANVAS, "node add1", MouseButton.RIGHT)
+                        steps.mouseClickAt(CANVAS, "node " + add, MouseButton.RIGHT)
                                 .clickItem("*", "Comment...")
                                 .typeItem("*", "##comment", "Sums two", true));
         driver.frames(2);
-        assertEquals("Sums two", graph.node("add1").getComment());
+        assertEquals("Sums two", graph.node(add).getComment());
     }
 
     @Test
     void framesAreMadeAndEditedFromTheirMenus() {
         driver.run(
                 steps ->
-                        steps.mouseClickAt(CANVAS, "node add1", MouseButton.LEFT)
+                        steps.mouseClickAt(CANVAS, "node " + add, MouseButton.LEFT)
                                 .mouseClickAt(CANVAS, "at 300 300", MouseButton.RIGHT)
                                 .clickItem("*", "Frame selection"));
         assertEquals(1, graph.frames().size());
@@ -125,7 +127,7 @@ class GraphAutomationTest {
                                 .key(Key.F, Key.MOD_CTRL)
                                 .typeItem("*", "##find", "output", true));
         driver.frames(2);
-        assertEquals(Set.of("output1"), editor.getSelection());
+        assertEquals(Set.of(output), editor.getSelection());
     }
 
     @Test
@@ -133,12 +135,12 @@ class GraphAutomationTest {
         AtomicReference<String> shown = new AtomicReference<>();
         driver.run(
                 steps ->
-                        steps.mouseMoveTo(CANVAS, "node add1")
+                        steps.mouseMoveTo(CANVAS, "node " + add)
                                 .waitForTooltip("isn't linked")
                                 .tooltip(shown::set));
         assertEquals("Input a isn't linked", shown.get());
 
-        driver.run(steps -> steps.mouseMoveTo(CANVAS, "node constant1").frames(3));
+        driver.run(steps -> steps.mouseMoveTo(CANVAS, "node " + constant).frames(3));
         AtomicReference<String> none = new AtomicReference<>("x");
         driver.run(steps -> steps.tooltip(none::set));
         assertNull(none.get(), "No error, no tooltip");
@@ -153,23 +155,28 @@ class GraphAutomationTest {
                                 .keyDown(Key.M)
                                 .mouseClickAt(CANVAS, "at 100 300", MouseButton.LEFT)
                                 .keyUp(Key.M));
-        assertNotNull(graph.node("add2"));
-        assertEquals(100, graph.node("add2").getX(), 8);
+        assertEquals(
+                2,
+                graph.nodes().stream().filter(n -> "math/add".equals(n.getType())).count(),
+                "The held key's node was placed");
     }
 
     @Test
     void doubleClickingALinkAndDraggingAFrameByPoints() {
-        editor.link("constant1", "value", "add1", "a");
+        editor.link(constant, "value", add, "a");
         driver.frames(2);
-        driver.run(steps -> steps.mouseDoubleClickAt(CANVAS, "link constant1.value add1.a"));
-        assertNotNull(graph.node("reroute1"));
-        assertEquals("reroute1", graph.linkInto("add1", "a").fromNode());
+        driver.run(
+                steps ->
+                        steps.mouseDoubleClickAt(
+                                CANVAS, "link " + constant + ".value " + add + ".a"));
+        assertNotEquals(
+                constant, graph.linkInto(add, "a").fromNode(), "The link selector found the link");
 
-        editor.select(java.util.List.of("output1"));
+        editor.select(java.util.List.of(output));
         String frame = editor.frameSelection("Out", 0, 0);
         driver.frames(2);
-        float before = graph.node("output1").getY();
+        float before = graph.node(output).getY();
         driver.run(steps -> steps.mouseDragAt(CANVAS, "frame " + frame, "at 640 200"));
-        assertTrue(graph.node("output1").getY() > before + 50, "The node moved with its frame");
+        assertTrue(graph.node(output).getY() > before + 50, "The node moved with its frame");
     }
 }

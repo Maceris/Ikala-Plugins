@@ -21,17 +21,21 @@ import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
+import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * A plugin's drawing that throws stops being drawn, without ending the frame or the drawing of
  * anything else.
  */
 class UIDrawFailureTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().mouseOutside();
 
     /** The surface whose drawing throws. */
     private static final String BAD = "bad";
@@ -48,23 +52,9 @@ class UIDrawFailureTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frame() {
-        IkGui.newFrame();
-        manager.draw();
-        IkGui.render();
-        manager.dispatchEvents();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     /**
@@ -102,7 +92,7 @@ class UIDrawFailureTest {
      * @return True if its window was active.
      */
     private boolean drawn(String id) {
-        final Window window = IkGuiInternal.findWindowByName("###ui/" + id);
+        final Window window = UiTestDriver.surfaceWindow(id);
         return window != null && window.lastFrameActive == context.frameCount;
     }
 
@@ -115,7 +105,7 @@ class UIDrawFailureTest {
         manager.add(owner, surface(BAD, 0, true));
         manager.add(owner, surface(GOOD, 1, false));
         for (int i = 0; i < 3; ++i) {
-            frame();
+            ui.frame();
         }
         assertEquals(1, runs[0], "Drawn once, then no more");
         assertEquals(3, runs[1]);
@@ -123,19 +113,19 @@ class UIDrawFailureTest {
         assertFalse(drawn(BAD));
         assertEquals(1, manager.getShownSurfaces().size());
         assertEquals(GOOD, manager.getShownSurfaces().getFirst().getId());
-        assertTrue(context.colorStack.isEmpty(), "The pushed color was popped");
-        assertTrue(context.windowStack.isEmpty(), "The child window was ended");
+        // The pushed color was popped and the child window ended
+        UiTestDriver.assertStacksBalanced();
     }
 
     /** A hidden surface draws again once its plugin shows it again. */
     @Test
     void shownAgainDrawsAgain() {
         manager.add(owner, surface(BAD, 0, true));
-        frame();
-        frame();
+        ui.frame();
+        ui.frame();
         manager.setVisible(owner, BAD, true);
-        frame();
-        frame();
+        ui.frame();
+        ui.frame();
         assertEquals(2, runs[0]);
     }
 

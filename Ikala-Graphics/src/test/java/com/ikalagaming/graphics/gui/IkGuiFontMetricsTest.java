@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.FontAtlas;
@@ -16,8 +15,6 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -26,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the vertical font metrics, and the text baseline that uses them. */
-class IkGuiFontMetricsTest {
+class IkGuiFontMetricsTest extends IkGuiHeadless {
     /**
      * NotoSans units per em, and its ascender and descender in those units, from the hhea table.
      */
@@ -36,21 +33,6 @@ class IkGuiFontMetricsTest {
     private static final float DESCENDER = -293.0f;
 
     private static final int FONT_SIZE = 16;
-
-    private Context context;
-
-    @BeforeEach
-    void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
 
     /** Load the test font from the test resources, and make it the current font. */
     private void loadTestFont() throws IOException {

@@ -364,7 +364,7 @@ class PlanarMergeTest {
     void testTerrainSurfaceUnchanged() {
         int before = 0;
         int after = 0;
-        final List<LodMesh> sections = new ArrayList<>(DagTest.terrain(2));
+        final List<LodMesh> sections = new ArrayList<>(LodFixtures.terrain(2));
         for (LodMesh input : sections) {
             final LodMesh merged = PlanarMerge.merge(input);
             assertSameSurface(input, merged);

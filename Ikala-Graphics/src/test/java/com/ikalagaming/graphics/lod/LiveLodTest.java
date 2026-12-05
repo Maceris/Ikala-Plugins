@@ -111,20 +111,6 @@ class LiveLodTest {
     }
 
     /**
-     * Where a section mesh is.
-     *
-     * @param mesh The mesh.
-     * @return Its position, in sections.
-     */
-    private static LodStore.SectionPos position(LodMesh mesh) {
-        final double[] origin = mesh.getOrigin();
-        return new LodStore.SectionPos(
-                Math.floorDiv((int) origin[0], SECTION),
-                Math.floorDiv((int) origin[1], SECTION),
-                Math.floorDiv((int) origin[2], SECTION));
-    }
-
-    /**
      * Put sections in at a generation.
      *
      * @param kept The world.
@@ -133,14 +119,14 @@ class LiveLodTest {
      */
     private static void putAll(Kept kept, List<LodMesh> sections, long generation) {
         for (LodMesh mesh : sections) {
-            kept.live.put(position(mesh), mesh, generation);
+            kept.live.put(LodFixtures.position(mesh), mesh, generation);
         }
     }
 
     /** Loading builds near cells in batches, then their parents, ending with every cell. */
     @Test
     void testLoadEndsWithAllCells() {
-        final List<LodMesh> sections = DagTest.terrain(4);
+        final List<LodMesh> sections = LodFixtures.terrain(4);
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         final List<LiveLod.Batch> batches = kept.settle();
@@ -154,19 +140,19 @@ class LiveLodTest {
         }
         assertEquals(kept.live.snapshot().clusters().size(), clusters);
         for (LodMesh mesh : sections) {
-            assertEquals(1L, kept.covered.get(position(mesh)));
+            assertEquals(1L, kept.covered.get(LodFixtures.position(mesh)));
         }
     }
 
     /** An edit comes back as one batch with its cell and every cell above it. */
     @Test
     void testEditIsOneChain() {
-        final List<LodMesh> sections = DagTest.terrain(4);
+        final List<LodMesh> sections = LodFixtures.terrain(4);
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
         final LodMesh edited = sections.get(sections.size() / 2);
-        kept.live.put(position(edited), edited, 2);
+        kept.live.put(LodFixtures.position(edited), edited, 2);
         final List<LiveLod.Batch> batches = kept.settle();
         assertEquals(1, batches.size());
         final LiveLod.Batch batch = batches.get(0);
@@ -175,7 +161,7 @@ class LiveLodTest {
         for (int i = 0; i < added.size(); ++i) {
             assertEquals(i, added.get(i).key().level(), "One cell per level, bottom up");
         }
-        assertEquals(2L, batch.covered().get(position(edited)));
+        assertEquals(2L, batch.covered().get(LodFixtures.position(edited)));
         assertFalse(batch.tops().isEmpty(), "Untouched cells' tops get their new parents");
     }
 
@@ -185,14 +171,14 @@ class LiveLodTest {
      */
     @Test
     void testOnlyChangedTopsAreSent() {
-        final List<LodMesh> sections = DagTest.terrain(4);
+        final List<LodMesh> sections = LodFixtures.terrain(4);
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
         kept.assertToldAsStored();
 
         final LodMesh edited = sections.get(sections.size() / 2);
-        kept.live.put(position(edited), edited, 2);
+        kept.live.put(LodFixtures.position(edited), edited, 2);
         final List<LiveLod.Batch> batches = kept.settle();
         kept.assertToldAsStored();
         int sent = 0;
@@ -212,7 +198,7 @@ class LiveLodTest {
         // A corner of sections out, so cells and parents above them go or are rebuilt
         long generation = 3;
         for (LodMesh mesh : sections) {
-            final LodStore.SectionPos at = position(mesh);
+            final LodStore.SectionPos at = LodFixtures.position(mesh);
             if (at.x() < 2 && at.z() < 2) {
                 kept.live.remove(at, generation++);
             }
@@ -224,19 +210,19 @@ class LiveLodTest {
     /** Many edits to a section before a build come back as one, at the newest generation. */
     @Test
     void testRapidEditsCoalesce() {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
         final LodMesh edited = sections.get(0);
         for (long generation = 2; generation <= 5; ++generation) {
-            kept.live.put(position(edited), edited, generation);
+            kept.live.put(LodFixtures.position(edited), edited, generation);
         }
         // An older change arriving late is ignored
-        kept.live.put(position(edited), edited, 3);
+        kept.live.put(LodFixtures.position(edited), edited, 3);
         final List<LiveLod.Batch> batches = kept.settle();
         assertEquals(1, batches.size());
-        assertEquals(5L, batches.get(0).covered().get(position(edited)));
+        assertEquals(5L, batches.get(0).covered().get(LodFixtures.position(edited)));
     }
 
     /**
@@ -245,7 +231,7 @@ class LiveLodTest {
      */
     @Test
     void testCellsWaitToSettle() {
-        final List<LodMesh> sections = DagTest.terrain(4);
+        final List<LodMesh> sections = LodFixtures.terrain(4);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
         final LodMesh own = sections.get(0);
         final double[] corner = own.getOrigin();
@@ -259,35 +245,35 @@ class LiveLodTest {
         assertFalse(loaded.isEmpty());
         assertTrue(loaded.get(loaded.size() - 1).stale().isEmpty());
         for (LodMesh mesh : sections) {
-            assertEquals(1L, kept.covered.get(position(mesh)));
+            assertEquals(1L, kept.covered.get(LodFixtures.position(mesh)));
         }
         // An edit in the observer's cell is built at once, with its chain
-        kept.live.put(position(own), own, 2);
+        kept.live.put(LodFixtures.position(own), own, 2);
         final List<LiveLod.Batch> near = kept.settle();
         assertEquals(1, near.size());
-        assertEquals(kept.live.cellOf(position(own)), near.get(0).added().get(0).key());
-        assertEquals(2L, kept.covered.get(position(own)));
+        assertEquals(kept.live.cellOf(LodFixtures.position(own)), near.get(0).added().get(0).key());
+        assertEquals(2L, kept.covered.get(LodFixtures.position(own)));
         // One elsewhere waits for its section to settle
         final LodMesh edited = sections.get(sections.size() - 1);
-        kept.live.put(position(edited), edited, 2);
+        kept.live.put(LodFixtures.position(edited), edited, 2);
         assertTrue(kept.settle().isEmpty());
         kept.now += LiveLod.SETTLE_NANOS;
         assertEquals(1, kept.settle().size());
-        assertEquals(2L, kept.covered.get(position(edited)));
+        assertEquals(2L, kept.covered.get(LodFixtures.position(edited)));
     }
 
     /** A cell waits for a bake on the way however long it takes, and not for one abandoned. */
     @Test
     void testCellsWaitForExpectedBakes() {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
         final LodMesh late = sections.get(0);
         final LodMesh failed = sections.get(sections.size() - 1);
-        kept.live.expect(position(late), 1);
-        kept.live.expect(position(failed), 1);
+        kept.live.expect(LodFixtures.position(late), 1);
+        kept.live.expect(LodFixtures.position(failed), 1);
         for (LodMesh mesh : sections) {
             if (mesh != late && mesh != failed) {
-                kept.live.put(position(mesh), mesh, 1);
+                kept.live.put(LodFixtures.position(mesh), mesh, 1);
             }
         }
         kept.now += 10 * LiveLod.SETTLE_NANOS;
@@ -296,19 +282,19 @@ class LiveLodTest {
             for (LiveLod.Piece piece : batch.added()) {
                 // Parents elsewhere may be built, but none over a cell still waiting
                 assertFalse(
-                        isAbove(piece.key(), kept.live.cellOf(position(late))),
+                        isAbove(piece.key(), kept.live.cellOf(LodFixtures.position(late))),
                         "No parent over a cell waiting for a bake: " + piece.key());
                 assertFalse(
-                        isAbove(piece.key(), kept.live.cellOf(position(failed))),
+                        isAbove(piece.key(), kept.live.cellOf(LodFixtures.position(failed))),
                         "No parent over a cell waiting for a bake: " + piece.key());
             }
         }
-        kept.live.abandon(position(failed), 1);
-        kept.live.put(position(late), late, 1);
+        kept.live.abandon(LodFixtures.position(failed), 1);
+        kept.live.put(LodFixtures.position(late), late, 1);
         kept.now += LiveLod.SETTLE_NANOS;
         kept.settle();
-        assertEquals(1L, kept.covered.get(position(late)));
-        assertTrue(kept.cells.containsKey(kept.live.cellOf(position(late))));
+        assertEquals(1L, kept.covered.get(LodFixtures.position(late)));
+        assertTrue(kept.cells.containsKey(kept.live.cellOf(LodFixtures.position(late))));
         assertTrue(kept.cells.keySet().stream().anyMatch(key -> key.level() > 0));
     }
 
@@ -331,9 +317,9 @@ class LiveLodTest {
     /** Sections taken out before their cell was ever built are covered all the same. */
     @Test
     void testRemovalsBeforeTheFirstBuildAreCovered() {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
-        final LodStore.SectionPos gone = position(sections.get(0));
+        final LodStore.SectionPos gone = LodFixtures.position(sections.get(0));
         kept.live.put(gone, sections.get(0), 1);
         // Taken out while its cell still settles, so the cell is never built
         kept.settle();
@@ -347,11 +333,11 @@ class LiveLodTest {
     /** Taking sections out is covered once their cells are rebuilt, or at once if never in. */
     @Test
     void testRemovalsAreCovered() {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
-        final LodStore.SectionPos gone = position(sections.get(0));
+        final LodStore.SectionPos gone = LodFixtures.position(sections.get(0));
         kept.live.remove(gone, 2);
         final LodStore.SectionPos never = new LodStore.SectionPos(100, 100, 100);
         kept.live.remove(never, 7);

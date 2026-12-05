@@ -14,6 +14,9 @@ import com.ikalagaming.graphics.ui.Sizing;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -22,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 class SpecLoaderTest {
 
@@ -362,72 +366,84 @@ class SpecLoaderTest {
         }
     }
 
-    @Test
-    void problemsSayWhereTheyAre() {
-        assertTrue(
-                failure("surface: { id: x }\ncontent: {type: column, id: r}\nextra: 1")
-                        .contains("unknown key 'extra'"));
-        assertTrue(failure(SURFACE).contains("missing 'content'"));
-        assertTrue(failure("content: { type: column, id: r }").contains("missing 'surface'"));
-        assertTrue(
-                failure(SURFACE + "content: { type: column }").contains("content: missing 'id'"));
-        assertTrue(failure(SURFACE + "content: { use: nope }").contains("unknown template 'nope'"));
-        assertTrue(
-                failure(
-                                SURFACE
-                                        +
-                                        """
+    /**
+     * Text with one problem each, and what the message about it says.
+     *
+     * @return The text and the message part.
+     */
+    static Stream<Arguments> problems() {
+        return Stream.of(
+                Arguments.of(
+                        "surface: { id: x }\ncontent: {type: column, id: r}\nextra: 1",
+                        "unknown key 'extra'"),
+                Arguments.of(SURFACE, "missing 'content'"),
+                Arguments.of("content: { type: column, id: r }", "missing 'surface'"),
+                Arguments.of(SURFACE + "content: { type: column }", "content: missing 'id'"),
+                Arguments.of(SURFACE + "content: { use: nope }", "unknown template 'nope'"),
+                Arguments.of(
+                        SURFACE
+                                +
+                                """
                                         templates:
                                           t: { params: [a], node: { type: label, id: x } }
                                         content: { use: t }
-                                        """)
-                        .contains("content.with: missing parameter 'a' for template t"));
-        assertTrue(
-                failure(
-                                SURFACE
-                                        +
-                                        """
+                                        """,
+                        "content.with: missing parameter 'a' for template t"),
+                Arguments.of(
+                        SURFACE
+                                +
+                                """
                                         templates:
                                           t: { node: { type: label, id: x } }
                                         content: { use: t, with: { b: 1 } }
-                                        """)
-                        .contains("content.with.b: template t has no parameter b"));
-        assertTrue(
-                failure(
-                                SURFACE
-                                        +
-                                        """
+                                        """,
+                        "content.with.b: template t has no parameter b"),
+                Arguments.of(
+                        SURFACE
+                                +
+                                """
                                         templates:
                                           t: { node: { type: label, id: "${missing}" } }
                                         content: { use: t }
-                                        """)
-                        .contains("templates.t.node.id: unknown parameter 'missing'"));
-        assertTrue(
-                failure(
-                                SURFACE
-                                        +
-                                        """
+                                        """,
+                        "templates.t.node.id: unknown parameter 'missing'"),
+                Arguments.of(
+                        SURFACE
+                                +
+                                """
                                         templates:
                                           a: { node: { use: b } }
                                           b: { node: { use: a } }
                                         content: { use: a }
-                                        """)
-                        .contains("template cycle"));
-        assertTrue(
-                failure("surface: { id: x, width: wide }\ncontent: {type: column, id: r}")
-                        .contains("surface.width"));
-        assertTrue(
-                failure("surface: { id: x, anchors: middle }\ncontent: {type: column, id: r}")
-                        .contains("unknown anchor preset 'middle'"));
-        assertTrue(
-                failure(
-                                SURFACE
-                                        + "content: { type: column, id: r, repeat: { as: x, template: t } }")
-                        .contains("missing 'list'"));
-        assertTrue(
-                failure(SURFACE + "templates: { import: [a.yml] }\ncontent: {type: column, id: r}")
-                        .contains("imports need a spec loaded from a file"));
-        assertTrue(failure("").contains("empty"));
+                                        """,
+                        "template cycle"),
+                Arguments.of(
+                        "surface: { id: x, width: wide }\ncontent: {type: column, id: r}",
+                        "surface.width"),
+                Arguments.of(
+                        "surface: { id: x, anchors: middle }\ncontent: {type: column, id: r}",
+                        "unknown anchor preset 'middle'"),
+                Arguments.of(
+                        SURFACE
+                                + "content: { type: column, id: r, repeat: { as: x, template: t } }",
+                        "missing 'list'"),
+                Arguments.of(
+                        SURFACE + "templates: { import: [a.yml] }\ncontent: {type: column, id: r}",
+                        "imports need a spec loaded from a file"),
+                Arguments.of("", "empty"));
+    }
+
+    /**
+     * Problems say where they are.
+     *
+     * @param yaml The text.
+     * @param expected What the message says.
+     */
+    @ParameterizedTest
+    @MethodSource("problems")
+    void problemsSayWhereTheyAre(String yaml, String expected) {
+        final String message = failure(yaml);
+        assertTrue(message.contains(expected), message);
     }
 
     @Test
@@ -439,6 +455,5 @@ class SpecLoaderTest {
                 "HP 7 of {max}", template.render(name -> "player.health".equals(name) ? 7 : null));
         assertTrue(TextTemplate.parse("{flag}", "here").isSingleBinding());
         assertThrows(SpecException.class, () -> TextTemplate.parse("{open", "here"));
-        assertNull(null);
     }
 }

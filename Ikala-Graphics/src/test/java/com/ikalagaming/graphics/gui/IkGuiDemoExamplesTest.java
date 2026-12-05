@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.TextureHandle;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.TableColumnSortSpecs;
 import com.ikalagaming.graphics.gui.data.TableSortSpecs;
@@ -16,7 +15,6 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.SortDirection;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,8 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the example apps of the demo. */
-class IkGuiDemoExamplesTest {
-    private Context context;
+class IkGuiDemoExamplesTest extends IkGuiHeadless {
 
     /** Every example app's visibility flag. */
     private static final IkBoolean[] ALL_APPS = {
@@ -49,33 +46,9 @@ class IkGuiDemoExamplesTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
         context.io.displaySize.set(1600, 1200);
-        context.io.mouseInsideWindow = true;
         // A stand-in for the texture the rendering backend sets, for the image viewer
         context.io.fonts.texture = new TextureHandle(5, 0, 1, 1, Format.R8G8B8A8_UNORM);
-    }
-
-    @AfterEach
-    void tearDown() {
-        for (IkBoolean app : ALL_APPS) {
-            app.set(false);
-        }
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private boolean logHasErrors() {
@@ -83,41 +56,20 @@ class IkGuiDemoExamplesTest {
                 .anyMatch(line -> line.contains("[ikgui-error]"));
     }
 
+    /**
+     * The one smoke test of the whole examples file: every example app renders without errors, with
+     * docking on and every tree node in the property editor open.
+     */
     @Test
     void testEveryExampleRenders() {
-        for (IkBoolean app : ALL_APPS) {
-            app.set(true);
-        }
-        frames(4, () -> IkGuiDemo.showDemoWindow(new IkBoolean(true)));
-        assertFalse(logHasErrors(), context.debugLogBuffer.getText());
-        assertTrue(context.windowStack.isEmpty());
-
-        final Window console = IkGuiInternal.findWindowByName("Example: Console");
-        assertNotNull(console);
-        assertTrue(console.active);
-        assertNotNull(IkGuiInternal.findWindowByName("Example: Assets Browser"));
-        assertNotNull(IkGuiInternal.findWindowByName("Same title as another window##2"));
-    }
-
-    @Test
-    void testEveryExampleRendersWithDocking() {
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
         for (IkBoolean app : ALL_APPS) {
             app.set(true);
         }
-        frames(4, () -> IkGuiDemo.showDemoWindow(new IkBoolean(true)));
-        assertFalse(logHasErrors(), context.debugLogBuffer.getText());
-        assertTrue(context.windowStack.isEmpty());
-    }
-
-    @Test
-    void testExamplesWithEverythingOpen() {
-        IkGuiDemoExamples.showAppPropertyEditor.set(true);
-        IkGuiDemoExamples.showAppCustomRendering.set(true);
-        // Open every tree node in the property editor
+        final IkBoolean demoOpen = new IkBoolean(true);
         final Runnable ui =
                 () -> {
-                    IkGuiDemoExamples.showExampleApps();
+                    IkGuiDemo.showDemoWindow(demoOpen);
                     // The tree is in a child window, which has its own storage
                     for (Window window : context.windowDisplayOrder) {
                         if (!window.name.startsWith("Example: Property editor")) {
@@ -131,6 +83,12 @@ class IkGuiDemoExamplesTest {
         frames(4, ui);
         assertFalse(logHasErrors(), context.debugLogBuffer.getText());
         assertTrue(context.windowStack.isEmpty());
+
+        final Window console = IkGuiInternal.findWindowByName("Example: Console");
+        assertNotNull(console);
+        assertTrue(console.active);
+        assertNotNull(IkGuiInternal.findWindowByName("Example: Assets Browser"));
+        assertNotNull(IkGuiInternal.findWindowByName("Same title as another window##2"));
     }
 
     @Test
@@ -251,9 +209,5 @@ class IkGuiDemoExamplesTest {
                                 popup ->
                                         popup.window != null
                                                 && popup.window.name.startsWith("Save?")));
-        // Clean up for other tests
-        app.closeQueue.clear();
-        lettuce.doOpen();
-        eggplant.dirty = false;
     }
 }

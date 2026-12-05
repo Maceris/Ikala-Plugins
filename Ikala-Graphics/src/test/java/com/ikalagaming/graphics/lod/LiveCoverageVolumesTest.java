@@ -91,7 +91,7 @@ class LiveCoverageVolumesTest {
         final LodStore store =
                 new LodStore(new double[3], SECTION, CELL_SECTIONS, STOP_AT, OPTIONS, null);
         for (LodMesh mesh : sections()) {
-            store.put(LodCellFileTest.position(mesh), mesh);
+            store.put(LodFixtures.position(mesh), mesh);
         }
         store.rebuild();
         return store;

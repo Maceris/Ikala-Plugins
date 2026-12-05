@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
@@ -13,17 +12,16 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Tests for color edits, pickers, buttons, plots, and progress bars. These run headless. */
-class IkGuiColorTest {
+class IkGuiColorTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.01f;
-
-    private Context context;
 
     /** The screen position of the cursor before the widget, recorded by the UI code in tests. */
     private final Vector2f cursor = new Vector2f();
@@ -38,28 +36,8 @@ class IkGuiColorTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     private void mouse(MouseButton button, boolean down) {
@@ -80,15 +58,6 @@ class IkGuiColorTest {
         };
     }
 
-    private void click(float x, float y, Runnable ui) {
-        moveMouse(x, y);
-        frame(ui);
-        mouse(MouseButton.LEFT, true);
-        frame(ui);
-        mouse(MouseButton.LEFT, false);
-        frame(ui);
-    }
-
     @Test
     void testRgbToHsv() {
         final float[] hsv = new float[3];
@@ -100,23 +69,24 @@ class IkGuiColorTest {
         assertArrayEquals(new float[] {0.5f, 0.8f, 0.2f}, rgb, 0.0001f);
     }
 
-    @Test
-    void testParseHexColor() {
+    /**
+     * Hex colors, whether alpha is read, and the expected components. Alpha is ignored when not
+     * read, missing components default, and leading spaces are skipped.
+     */
+    @ParameterizedTest(name = "\"{0}\" with alpha {1}")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "#FF8000   | false | 255 | 128 | 0  | 255",
+                "#11223344 | true  | 17  | 34  | 51 | 68",
+                "#11223344 | false | 17  | 34  | 51 | 255",
+                "'  #A'    | true  | 10  | 0   | 0  | 255",
+                "#xyz      | true  | 0   | 0   | 0  | 255"
+            })
+    void testParseHexColor(String text, boolean alpha, int r, int g, int b, int a) {
         final int[] result = new int[4];
-        IkGuiImplColor.parseHexColor("#FF8000", false, result);
-        assertArrayEquals(new int[] {255, 128, 0, 255}, result);
-
-        IkGuiImplColor.parseHexColor("#11223344", true, result);
-        assertArrayEquals(new int[] {0x11, 0x22, 0x33, 0x44}, result);
-
-        IkGuiImplColor.parseHexColor("#11223344", false, result);
-        assertArrayEquals(new int[] {0x11, 0x22, 0x33, 255}, result, "Alpha is ignored");
-
-        IkGuiImplColor.parseHexColor("  #A", true, result);
-        assertArrayEquals(new int[] {10, 0, 0, 255}, result, "Missing components default");
-
-        IkGuiImplColor.parseHexColor("#xyz", true, result);
-        assertArrayEquals(new int[] {0, 0, 0, 255}, result);
+        IkGuiImplColor.parseHexColor(text, alpha, result);
+        assertArrayEquals(new int[] {r, g, b, a}, result);
     }
 
     @Test

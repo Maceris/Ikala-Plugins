@@ -36,7 +36,7 @@ class LodStoreStreamingTest {
     @Test
     void parentsAreBuiltWhileTheWindowMovesAndEveryBuiltCellIsThere() {
         final Map<LodStore.SectionPos, LodMesh> world = new HashMap<>();
-        for (LodMesh mesh : DagTest.terrain(COLUMNS)) {
+        for (LodMesh mesh : LodFixtures.terrain(COLUMNS)) {
             final double[] origin = mesh.getOrigin();
             world.put(
                     new LodStore.SectionPos(

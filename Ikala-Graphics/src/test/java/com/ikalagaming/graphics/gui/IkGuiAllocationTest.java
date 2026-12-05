@@ -1,8 +1,9 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Condition;
@@ -13,19 +14,26 @@ import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.management.ManagementFactory;
+import java.util.List;
 
 /**
  * How much IkGui allocates per frame for each widget family, once warmed up, held to a budget so
  * allocations don't creep back. Each family draws a steady scene with fixed labels, so only IkGui
  * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing.
+ *
+ * <p>The counts come from HotSpot's per-thread allocation counter and depend on the JIT's escape
+ * analysis, so this is a slow test, and it is skipped where the counts would mean nothing: on a JVM
+ * without the counter, in the interpreter, or with a coverage or debug agent attached.
  */
-class IkGuiAllocationTest {
+@Tag("slow")
+class IkGuiAllocationTest extends IkGuiHeadless {
     /**
      * Frames drawn before measuring, so pools and caches reach their size and the JIT has compiled
      * the family's code: before that, objects it would keep off the heap still count.
@@ -38,9 +46,18 @@ class IkGuiAllocationTest {
     /** Measurements per family; the lowest counts, as the JIT settles. */
     private static final int RUNS = 5;
 
-    /** Counts the bytes this thread allocates. */
+    /** Counts the bytes this thread allocates, or null on a JVM without the counter. */
     private static final com.sun.management.ThreadMXBean THREADS =
-            (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+            ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean bean
+                    ? bean
+                    : null;
+
+    /**
+     * JVM arguments that change what gets allocated: coverage and debug agents, which instrument or
+     * deoptimize code, and running without the JIT.
+     */
+    private static final List<String> DISTORTING_ARGUMENTS =
+            List.of("jacoco", "-agentlib:jdwp", "-Xdebug", "-Xrunjdwp", "-Xint");
 
     /**
      * The widget families, with their budgets in bytes per frame: zero for every one, so a change
@@ -75,8 +92,6 @@ class IkGuiAllocationTest {
         }
     }
 
-    private Context context;
-
     private final float[] value = {0.5f};
     private final float[] color = {0.2f, 0.4f, 0.6f, 1};
     private final IkString text = new IkString("Some text", 64);
@@ -96,20 +111,29 @@ class IkGuiAllocationTest {
         }
     }
 
+    /** Skip where the allocation counts would mean nothing. */
+    @BeforeAll
+    static void requireMeaningfulCounts() {
+        assumeTrue(
+                THREADS != null
+                        && THREADS.isThreadAllocatedMemorySupported()
+                        && THREADS.isThreadAllocatedMemoryEnabled(),
+                "This JVM doesn't count allocated bytes per thread");
+        final List<String> arguments = ManagementFactory.getRuntimeMXBean().getInputArguments();
+        for (String argument : arguments) {
+            for (String distorting : DISTORTING_ARGUMENTS) {
+                assumeFalse(
+                        argument.contains(distorting),
+                        "Allocation counts are distorted by the JVM argument " + argument);
+            }
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
         // Resting over the scene's first widgets
         context.io.addMousePosEvent(140, 150);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
     }
 
     @ParameterizedTest
@@ -136,12 +160,6 @@ class IkGuiAllocationTest {
                         + best
                         + " bytes per frame, over its budget of "
                         + family.budget);
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
     }
 
     /**

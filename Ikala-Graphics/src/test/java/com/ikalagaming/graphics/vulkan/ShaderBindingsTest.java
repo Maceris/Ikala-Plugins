@@ -1,337 +1,701 @@
 package com.ikalagaming.graphics.vulkan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 
 /**
- * Checks the uniform buffer offsets against the std140 layout of the uniform blocks in the Vulkan
- * shaders, worked out by hand.
+ * Checks the offsets and sizes in {@link ShaderBindings} against the layouts glslang really gives
+ * the shaders' blocks, read from their SPIR-V. A constant is matched to the block member of the
+ * same name, ignoring case and underscores: {@code PUSH_CONSTANT_COLOR_INDEX_OFFSET} in the TAA
+ * constants is {@code colorIndex}. Where the names differ, the block's table of renames says which
+ * member a constant stands for, with {@code .x} to {@code .w} for one component of a vector.
  */
 class ShaderBindingsTest {
 
-    @Test
-    void testLightUniformOffsets() {
-        // mat4 invProjectionMatrix, mat4 invViewMatrix
-        assertEquals(0, ShaderBindings.Light.INVERSE_PROJECTION_MATRIX_OFFSET);
-        assertEquals(64, ShaderBindings.Light.INVERSE_VIEW_MATRIX_OFFSET);
-        // AmbientLight {vec3 color; float intensity;}
-        assertEquals(128, ShaderBindings.Light.AMBIENT_LIGHT_OFFSET);
-        // DirectionalLight {vec3 color; float pad; vec3 direction; float intensity;}
-        assertEquals(144, ShaderBindings.Light.DIRECTIONAL_LIGHT_OFFSET);
-        // int lightCount, int clusterHeatMap
-        assertEquals(176, ShaderBindings.Light.LIGHT_COUNT_OFFSET);
-        assertEquals(180, ShaderBindings.Light.CLUSTER_HEAT_MAP_OFFSET);
-        // Fog {vec3 color; float density; int enabled; float logScale; vec3 shape;} starts on a 16
-        // byte boundary, its shape on the next
-        assertEquals(192, ShaderBindings.Light.FOG_OFFSET);
-        assertEquals(16, ShaderBindings.Light.Fog.ENABLED);
-        assertEquals(20, ShaderBindings.Light.Fog.LOG_SCALE);
-        assertEquals(32, ShaderBindings.Light.Fog.SHAPE);
-        assertEquals(48, ShaderBindings.Light.Fog.SIZEOF);
-        // CascadeShadow {mat4 projViewMatrix; float splitDistance;}[3], each padded to 80 bytes
-        assertEquals(240, ShaderBindings.Light.CASCADE_SHADOWS_OFFSET);
-        assertEquals(68, ShaderBindings.Light.CascadeShadow.TEXEL_SIZE);
-        assertEquals(76, ShaderBindings.Light.CascadeShadow.TRANSLUCENT_MAPS);
-        assertEquals(80, ShaderBindings.Light.CascadeShadow.ARRAY_STRIDE);
-        // 8 ints for the texture indices
-        assertEquals(480, ShaderBindings.Light.BASE_COLOR_SAMPLER_INDEX_OFFSET);
-        assertEquals(496, ShaderBindings.Light.DEPTH_SAMPLER_INDEX_OFFSET);
-        assertEquals(500, ShaderBindings.Light.SHADOW_MAP_0_INDEX_OFFSET);
-        // float clusterLogScale, then padded to 16 bytes
-        assertEquals(512, ShaderBindings.Light.CLUSTER_LOG_SCALE_OFFSET);
-        // The sky map's matrix starts on the next 16 bytes after the log scale
-        assertEquals(528, ShaderBindings.Light.SKY_PROJECTION_VIEW_MATRIX_OFFSET);
-        assertEquals(592, ShaderBindings.Light.SKY_MAP_INDEX_OFFSET);
-        assertEquals(596, ShaderBindings.Light.SKY_DEPTH_RANGE_OFFSET);
-        assertEquals(600, ShaderBindings.Light.SKY_LIGHT_FLOOR_OFFSET);
-        assertEquals(604, ShaderBindings.Light.SKY_OCCLUSION_VIEW_OFFSET);
-        assertEquals(608, ShaderBindings.Light.POINT_ATLAS_INDEX_OFFSET);
-        assertEquals(612, ShaderBindings.Light.POINT_DYNAMIC_ATLAS_INDEX_OFFSET);
-        assertEquals(624, ShaderBindings.Light.OCCUPANCY_ORIGINS_OFFSET);
-        assertEquals(672, ShaderBindings.Light.OCCUPANCY_TEXELS_OFFSET);
-        assertEquals(720, ShaderBindings.Light.OCCUPANCY_ENABLED_OFFSET);
-        assertEquals(724, ShaderBindings.Light.OCCUPANCY_VIEW_OFFSET);
-        assertEquals(728, ShaderBindings.Light.OCCUPANCY_AO_REACH_OFFSET);
-        assertEquals(732, ShaderBindings.Light.OCCUPANCY_AO_VIEW_OFFSET);
-        assertEquals(736, ShaderBindings.Light.OCCUPANCY_RAYS_OFFSET);
-        assertEquals(740, ShaderBindings.Light.OCCUPANCY_RAY_VIEW_OFFSET);
-        assertEquals(744, ShaderBindings.Light.EMISSION_SAMPLER_INDEX_OFFSET);
-        assertEquals(748, ShaderBindings.Light.ENVIRONMENT_ENABLED_OFFSET);
-        // A vec4, on a 16 byte boundary
-        assertEquals(752, ShaderBindings.Light.ENVIRONMENT_SCALE_OFFSET);
-        assertEquals(768, ShaderBindings.Light.ENVIRONMENT_OCCLUSION_OFFSET);
-        assertEquals(772, ShaderBindings.Light.WATER_GATE_OFFSET);
-        assertEquals(776, ShaderBindings.Light.WATER_MAP_OFFSET);
-        assertEquals(784, ShaderBindings.Light.ENVIRONMENT_GLOW_OFFSET);
-        assertEquals(800, ShaderBindings.Light.UNIFORMS_BUFFER_SIZE);
-        // The shadow map index takes the first of the light struct's spare words
-        assertEquals(56, ShaderBindings.Light.LightStruct.SHADOW_MAP);
+    /** The push constant space every device has. */
+    private static final int MIN_PUSH_CONSTANT_BYTES = 128;
+
+    /** The size of a std140 struct is rounded up to this. */
+    private static final int STD140_STRUCT_ALIGNMENT = 16;
+
+    /** The vector components, by index, for renames of one component. */
+    private static final String COMPONENTS = "xyzw";
+
+    /** The usual suffix of an offset constant. */
+    private static final String OFFSET = "_OFFSET";
+
+    /** The usual prefix of a push constant offset. */
+    private static final String PUSH_CONSTANT = "PUSH_CONSTANT_";
+
+    /** The usual name of a push constant block's size. */
+    private static final String PUSH_CONSTANTS_SIZE = "PUSH_CONSTANTS_SIZE";
+
+    /** The usual name of a uniform block's size. */
+    private static final String UNIFORMS_BUFFER_SIZE = "UNIFORMS_BUFFER_SIZE";
+
+    /** The name glslang gives push constant blocks in these shaders. */
+    private static final String CONSTANTS = "Constants";
+
+    /** The name of the uniform blocks of the lighting shaders and the skybox. */
+    private static final String UNIFORMS = "Uniforms";
+
+    /** The lighting shader, which has the light uniforms and structs. */
+    private static final String LIGHTS_FRAG = "lights.frag";
+
+    /** Each shader's layouts, compiled once. */
+    private static final Map<String, SpirvReflection> SHADERS = new HashMap<>();
+
+    /**
+     * The layouts of a shader, compiled the first time they are asked for.
+     *
+     * @param shader The shader's path under the shader folder.
+     * @return Its layouts.
+     */
+    private static SpirvReflection shader(String shader) {
+        return SHADERS.computeIfAbsent(shader, SpirvReflection::of);
     }
 
-    /** Matches the push constants in taa.frag, which must fit the 128 bytes every device has. */
-    @Test
-    void taaPushConstantsMatchTheShader() {
-        assertEquals(0, ShaderBindings.Taa.PUSH_CONSTANT_REPROJECTION_OFFSET);
-        assertEquals(64, ShaderBindings.Taa.PUSH_CONSTANT_COLOR_INDEX_OFFSET);
-        assertEquals(68, ShaderBindings.Taa.PUSH_CONSTANT_HISTORY_INDEX_OFFSET);
-        assertEquals(72, ShaderBindings.Taa.PUSH_CONSTANT_DEPTH_INDEX_OFFSET);
-        assertEquals(76, ShaderBindings.Taa.PUSH_CONSTANT_PREVIOUS_DEPTH_INDEX_OFFSET);
-        assertEquals(80, ShaderBindings.Taa.PUSH_CONSTANT_EXTINCTION_INDEX_OFFSET);
-        assertEquals(84, ShaderBindings.Taa.PUSH_CONSTANT_FLAGS_OFFSET);
-        // A vec2 starts on 8 bytes
-        assertEquals(88, ShaderBindings.Taa.PUSH_CONSTANT_SCREEN_SIZE_OFFSET);
-        assertEquals(96, ShaderBindings.Taa.PUSH_CONSTANT_EXPOSURE_OFFSET);
-        assertEquals(100, ShaderBindings.Taa.PUSH_CONSTANTS_SIZE);
+    /**
+     * A struct's size: the end of its last member.
+     *
+     * @param shader The shader with the struct.
+     * @return How to work the size out.
+     */
+    private static ToIntFunction<SpirvReflection.Struct> end(String shader) {
+        return struct -> shader(shader).end(struct);
     }
 
-    @Test
-    void testLightStructOffsets() {
-        // Light {vec3 position; float range; vec3 color; float intensity; vec3 direction;
-        // float cosOuter; float cosInner; uint type; vec2 pad;} under std430
-        assertEquals(0, ShaderBindings.Light.LightStruct.POSITION);
-        assertEquals(12, ShaderBindings.Light.LightStruct.RANGE);
-        assertEquals(16, ShaderBindings.Light.LightStruct.COLOR);
-        assertEquals(28, ShaderBindings.Light.LightStruct.INTENSITY);
-        assertEquals(32, ShaderBindings.Light.LightStruct.DIRECTION);
-        assertEquals(44, ShaderBindings.Light.LightStruct.COS_OUTER);
-        assertEquals(48, ShaderBindings.Light.LightStruct.COS_INNER);
-        assertEquals(52, ShaderBindings.Light.LightStruct.TYPE);
-        assertEquals(64, ShaderBindings.Light.LightStruct.SIZEOF);
+    /**
+     * A std140 struct's size, which is rounded up to 16 bytes.
+     *
+     * @param shader The shader with the struct.
+     * @return How to work the size out.
+     */
+    private static ToIntFunction<SpirvReflection.Struct> std140(String shader) {
+        return struct -> {
+            final int end = shader(shader).end(struct);
+            return (end + STD140_STRUCT_ALIGNMENT - 1)
+                    / STD140_STRUCT_ALIGNMENT
+                    * STD140_STRUCT_ALIGNMENT;
+        };
     }
 
+    /**
+     * One block or struct of one shader, and the constants that describe it.
+     *
+     * @param name What to call it in messages.
+     * @param bindings The class of the constants.
+     * @param prefix What the constants' names start with.
+     * @param suffix What the constants' names end with.
+     * @param shader The shader with the block.
+     * @param struct The block or struct's name in the shader.
+     * @param renames The member each constant stands for where the names differ, by the part of the
+     *     constant's name between its prefix and suffix.
+     * @param skipped Constants with the prefix and suffix that are about something else.
+     * @param size The name of the constant for the block's size, or null.
+     * @param expectedSize What the size constant should be.
+     * @param pushConstants Whether the block is push constants, which must fit the space every
+     *     device has.
+     */
+    record Block(
+            String name,
+            Class<?> bindings,
+            String prefix,
+            String suffix,
+            String shader,
+            String struct,
+            Map<String, String> renames,
+            Set<String> skipped,
+            String size,
+            ToIntFunction<SpirvReflection.Struct> expectedSize,
+            boolean pushConstants) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /**
+     * A push constant block whose offsets are {@code PUSH_CONSTANT_*_OFFSET} and size {@code
+     * PUSH_CONSTANTS_SIZE}.
+     *
+     * @param name What to call it.
+     * @param bindings The class of the constants.
+     * @param shader The shader.
+     * @param renames Members whose names differ, as name and member pairs.
+     * @return The block.
+     */
+    private static Block pushConstants(
+            String name, Class<?> bindings, String shader, String... renames) {
+        return new Block(
+                name,
+                bindings,
+                PUSH_CONSTANT,
+                OFFSET,
+                shader,
+                CONSTANTS,
+                pairs(renames),
+                Set.of(),
+                PUSH_CONSTANTS_SIZE,
+                end(shader),
+                true);
+    }
+
+    /**
+     * Push constants whose constants share a prefix of their own, like {@code SIMULATE_}, and whose
+     * size is {@code <prefix>CONSTANTS_SIZE}.
+     *
+     * @param name What to call it.
+     * @param bindings The class of the constants.
+     * @param prefix The constants' prefix.
+     * @param shader The shader.
+     * @param renames Members whose names differ, as name and member pairs.
+     * @return The block.
+     */
+    private static Block prefixedConstants(
+            String name, Class<?> bindings, String prefix, String shader, String... renames) {
+        return new Block(
+                name,
+                bindings,
+                prefix,
+                OFFSET,
+                shader,
+                CONSTANTS,
+                pairs(renames),
+                Set.of(),
+                prefix + "CONSTANTS_SIZE",
+                end(shader),
+                true);
+    }
+
+    /**
+     * A struct whose member offsets are constants named for the members alone, with its size in
+     * {@code SIZEOF}.
+     *
+     * @param name What to call it.
+     * @param bindings The class of the constants.
+     * @param shader The shader.
+     * @param struct The struct's name.
+     * @param size How the size constant is worked out.
+     * @param skipped Constants that aren't offsets.
+     * @param renames Members whose names differ, as name and member pairs.
+     * @return The block.
+     */
+    private static Block struct(
+            String name,
+            Class<?> bindings,
+            String shader,
+            String struct,
+            ToIntFunction<SpirvReflection.Struct> size,
+            Set<String> skipped,
+            String... renames) {
+        return new Block(
+                name,
+                bindings,
+                "",
+                "",
+                shader,
+                struct,
+                pairs(renames),
+                skipped,
+                "SIZEOF",
+                size,
+                false);
+    }
+
+    /**
+     * Pairs of strings as a map.
+     *
+     * @param pairs Keys and values, alternating.
+     * @return The map.
+     */
+    private static Map<String, String> pairs(String... pairs) {
+        final Map<String, String> out = new HashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            out.put(pairs[i], pairs[i + 1]);
+        }
+        return out;
+    }
+
+    /**
+     * Every block with constants in {@link ShaderBindings}.
+     *
+     * @return The blocks.
+     */
+    static Stream<Block> blocks() {
+        return Stream.of(
+                new Block(
+                        "light uniforms",
+                        ShaderBindings.Light.class,
+                        "",
+                        OFFSET,
+                        LIGHTS_FRAG,
+                        UNIFORMS,
+                        pairs(
+                                "INVERSE_PROJECTION_MATRIX", "invProjectionMatrix",
+                                "INVERSE_VIEW_MATRIX", "invViewMatrix",
+                                "CASCADE_SHADOWS", "cascadeShadowSplits",
+                                "SKY_PROJECTION_VIEW_MATRIX", "skyProjViewMatrix",
+                                "WATER_GATE", "waterGateIndex",
+                                "WATER_MAP", "waterMapAddress"),
+                        Set.of(),
+                        UNIFORMS_BUFFER_SIZE,
+                        end(LIGHTS_FRAG),
+                        false),
+                struct(
+                        "ambient light",
+                        ShaderBindings.Light.AmbientLight.class,
+                        LIGHTS_FRAG,
+                        "AmbientLight",
+                        std140(LIGHTS_FRAG),
+                        Set.of()),
+                struct(
+                        "directional light",
+                        ShaderBindings.Light.DirectionalLight.class,
+                        LIGHTS_FRAG,
+                        "DirectionalLight",
+                        std140(LIGHTS_FRAG),
+                        Set.of()),
+                struct(
+                        "fog",
+                        ShaderBindings.Light.Fog.class,
+                        LIGHTS_FRAG,
+                        "Fog",
+                        std140(LIGHTS_FRAG),
+                        Set.of("ENABLED_FOG", "ENABLED_HAZE", "ENABLED_GLOBAL")),
+                new Block(
+                        "cascade shadow",
+                        ShaderBindings.Light.CascadeShadow.class,
+                        "",
+                        "",
+                        LIGHTS_FRAG,
+                        "CascadeShadow",
+                        pairs("PROJECTION_VIEW_MATRIX", "projViewMatrix"),
+                        Set.of(),
+                        "ARRAY_STRIDE",
+                        struct ->
+                                shader(LIGHTS_FRAG)
+                                        .stride(
+                                                member(
+                                                        shader(LIGHTS_FRAG).struct(UNIFORMS),
+                                                        "cascadeShadowSplits")),
+                        false),
+                struct(
+                        "light struct",
+                        ShaderBindings.Light.LightStruct.class,
+                        LIGHTS_FRAG,
+                        "Light",
+                        struct ->
+                                shader(LIGHTS_FRAG)
+                                        .stride(
+                                                member(
+                                                        shader(LIGHTS_FRAG).struct("Lights"),
+                                                        "lights")),
+                        Set.of()),
+                pushConstants("TAA", ShaderBindings.Taa.class, "taa.frag"),
+                pushConstants(
+                        "light culling",
+                        ShaderBindings.LightCull.class,
+                        "light_cull.comp",
+                        "LIGHTS",
+                        "lightBuffer"),
+                pushConstants(
+                        "culling", ShaderBindings.Cull.class, "cull.comp", "INSTANCES", "table"),
+                new Block(
+                        "culling view",
+                        ShaderBindings.Cull.class,
+                        "VIEW_",
+                        OFFSET,
+                        "cull.comp",
+                        "View",
+                        pairs("MATRIX", "projectionView", "DEPTH_SIZE", "size", "ID", "viewID"),
+                        Set.of(),
+                        "VIEW_SIZE",
+                        end("cull.comp"),
+                        false),
+                new Block(
+                        "filter uniforms",
+                        ShaderBindings.Filter.class,
+                        "",
+                        OFFSET,
+                        "filters/gbuffer_average.frag",
+                        "FilterUniforms",
+                        pairs(),
+                        Set.of(),
+                        UNIFORMS_BUFFER_SIZE,
+                        std140("filters/gbuffer_average.frag"),
+                        false),
+                new Block(
+                        "skybox uniforms",
+                        ShaderBindings.Skybox.class,
+                        "",
+                        OFFSET,
+                        "skybox.frag",
+                        UNIFORMS,
+                        pairs("LAYOUT", "skyLayout"),
+                        Set.of(),
+                        UNIFORMS_BUFFER_SIZE,
+                        end("skybox.frag"),
+                        false),
+                pushConstants(
+                        "translucent",
+                        ShaderBindings.Translucent.class,
+                        "translucent.frag",
+                        "VOLUME_FADE",
+                        "volumeFadeStart"),
+                new Block(
+                        "OIT splat",
+                        ShaderBindings.OitVolume.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "oit_splat.frag",
+                        CONSTANTS,
+                        pairs("VOLUME_FADE", "volumeFadeStart"),
+                        Set.of("PUSH_CONSTANT_ZERO_SLICES_OFFSET"),
+                        "SPLAT_PUSH_CONSTANTS_SIZE",
+                        end("oit_splat.frag"),
+                        true),
+                new Block(
+                        "OIT integrate",
+                        ShaderBindings.OitVolume.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "oit_integrate.comp",
+                        CONSTANTS,
+                        pairs("ZERO_SLICES", "zero"),
+                        Set.of(
+                                "PUSH_CONSTANT_LOG_SCALE_OFFSET",
+                                "PUSH_CONSTANT_VOLUME_FADE_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET"),
+                        "INTEGRATE_PUSH_CONSTANTS_SIZE",
+                        end("oit_integrate.comp"),
+                        true),
+                new Block(
+                        "OIT depth culling",
+                        ShaderBindings.OitVolume.class,
+                        "CULL_",
+                        OFFSET,
+                        "oit_cull_depth.frag",
+                        CONSTANTS,
+                        pairs("ZERO_SLICES", "zero"),
+                        Set.of(),
+                        "CULL_PUSH_CONSTANTS_SIZE",
+                        end("oit_cull_depth.frag"),
+                        true),
+                pushConstants("OIT resolve", ShaderBindings.OitResolve.class, "oit_resolve.frag"),
+                new Block(
+                        "GUI push constants",
+                        ShaderBindings.GUI.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "ikgui.vert",
+                        "DrawListInfo",
+                        pairs(
+                                "COMMAND", "commandOffset",
+                                "POINT", "pointOffset",
+                                "DETAIL", "detailOffset"),
+                        Set.of(),
+                        PUSH_CONSTANTS_SIZE,
+                        end("ikgui.vert"),
+                        true),
+                new Block(
+                        "GUI uniforms",
+                        ShaderBindings.GUI.class,
+                        "UNIFORM_BUFFER_",
+                        OFFSET,
+                        "ikgui.frag",
+                        UNIFORMS,
+                        pairs(),
+                        Set.of(),
+                        UNIFORMS_BUFFER_SIZE,
+                        std140("ikgui.frag"),
+                        false),
+                prefixedConstants(
+                        "particle control",
+                        ShaderBindings.Particles.class,
+                        "CONTROL_",
+                        "particle_control.comp"),
+                prefixedConstants(
+                        "particle simulation",
+                        ShaderBindings.Particles.class,
+                        "SIMULATE_",
+                        "particle_simulate.comp",
+                        "LINKS",
+                        "linkList",
+                        "HITS",
+                        "hitList"),
+                prefixedConstants(
+                        "particle emission",
+                        ShaderBindings.Particles.class,
+                        "EMIT_",
+                        "particle_emit.comp",
+                        "LINKS",
+                        "linkList"),
+                prefixedConstants(
+                        "particle splashes",
+                        ShaderBindings.Particles.class,
+                        "SPLASH_",
+                        "particle_splash.comp",
+                        "WATER_HITS",
+                        "waterHitList"),
+                prefixedConstants(
+                        "particle drawing",
+                        ShaderBindings.Particles.class,
+                        "DRAW_",
+                        "particle.vert",
+                        "RADIANCE",
+                        "radianceList"),
+                prefixedConstants(
+                        "particle lighting",
+                        ShaderBindings.Particles.class,
+                        "LIGHT_",
+                        "particle_light.comp"),
+                pushConstants(
+                        "water",
+                        ShaderBindings.Water.class,
+                        "water.vert",
+                        "TILES",
+                        "tileList",
+                        "CLIMATES",
+                        "climateList",
+                        "PROFILES",
+                        "profileList",
+                        "GRID",
+                        "gridList",
+                        "BEHIND_COLOR",
+                        "behindColorIndex",
+                        "BEHIND_DEPTH",
+                        "behindDepthIndex",
+                        "GRID_CELL",
+                        "gridCornerCell"),
+                prefixedConstants(
+                        "water wavelets",
+                        ShaderBindings.Water.class,
+                        "WAVELETS_",
+                        "water_wavelets.comp",
+                        "DISTURBANCES",
+                        "disturbanceList",
+                        "PAINTS",
+                        "paintList",
+                        "HITS",
+                        "hitListAddress",
+                        "HIT_COUNT",
+                        "hitCountAddress"),
+                prefixedConstants(
+                        "water waves",
+                        ShaderBindings.Water.class,
+                        "WAVES_",
+                        "water_waves.comp",
+                        "COUNT",
+                        "waveCount",
+                        "LONG",
+                        "longPass"),
+                new Block(
+                        "wave climate",
+                        ShaderBindings.Water.class,
+                        "CLIMATE_",
+                        "",
+                        "water_waves.comp",
+                        "WaveClimate",
+                        pairs(
+                                "HAS_SWELL", "levels.w",
+                                "FOAM_JACOBIAN", "peak.y",
+                                "JACOBIAN_VARIANCE", "peak.z"),
+                        Set.of(),
+                        "CLIMATE_SIZE",
+                        end("water_waves.comp"),
+                        false),
+                new Block(
+                        "water tile",
+                        ShaderBindings.Water.class,
+                        "TILE_",
+                        "",
+                        "water.vert",
+                        "WaterTileData",
+                        pairs(
+                                "WIDTH_X", "absorption.w",
+                                "WIDTH_Z", "scattering.w",
+                                "BLENDS", "backscattering.w",
+                                "CELL_SIZE", "level.y"),
+                        Set.of(),
+                        "TILE_SIZE",
+                        end("water.vert"),
+                        false));
+    }
+
+    /**
+     * A struct's member by name.
+     *
+     * @param struct The struct.
+     * @param name The member's name.
+     * @return The member.
+     */
+    private static SpirvReflection.Member member(SpirvReflection.Struct struct, String name) {
+        return struct.members().stream()
+                .filter(m -> m.name().equals(name))
+                .findFirst()
+                .orElseThrow(
+                        () ->
+                                new AssertionError(
+                                        struct.name()
+                                                + " has no member "
+                                                + name
+                                                + ": "
+                                                + names(struct)));
+    }
+
+    /**
+     * A struct's member names, for messages.
+     *
+     * @param struct The struct.
+     * @return The names.
+     */
+    private static List<String> names(SpirvReflection.Struct struct) {
+        return struct.members().stream().map(SpirvReflection.Member::name).toList();
+    }
+
+    /**
+     * A name for comparing: upper case, without underscores.
+     *
+     * @param name The name.
+     * @return The key.
+     */
+    private static String comparable(String name) {
+        return name.replace("_", "").toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * Where a constant's member is, by the member's name or the rename table.
+     *
+     * @param block The block.
+     * @param struct The block's layout.
+     * @param key The constant's name between its prefix and suffix.
+     * @return The offset the constant should hold.
+     */
+    private static int offsetOf(Block block, SpirvReflection.Struct struct, String key) {
+        final String renamed = block.renames().get(key);
+        if (renamed == null) {
+            return struct.members().stream()
+                    .filter(m -> comparable(m.name()).equals(comparable(key)))
+                    .findFirst()
+                    .map(SpirvReflection.Member::offset)
+                    .orElseGet(
+                            () ->
+                                    fail(
+                                            "No member of "
+                                                    + struct.name()
+                                                    + " in "
+                                                    + block.shader()
+                                                    + " is called "
+                                                    + key
+                                                    + "; add it to the renames of "
+                                                    + block
+                                                    + ". The members are "
+                                                    + names(struct)));
+        }
+        final int dot = renamed.indexOf('.');
+        if (dot < 0) {
+            return member(struct, renamed).offset();
+        }
+        return shader(block.shader())
+                .componentOffset(
+                        member(struct, renamed.substring(0, dot)),
+                        COMPONENTS.indexOf(renamed.charAt(dot + 1)));
+    }
+
+    /**
+     * Every constant of a block's class that names one of its offsets.
+     *
+     * @param block The block.
+     * @return The constants, by name.
+     * @throws IllegalAccessException If one can't be read, which won't happen as they are public.
+     */
+    private static Map<String, Integer> offsetConstants(Block block) throws IllegalAccessException {
+        final Map<String, Integer> out = new HashMap<>();
+        for (Field field : block.bindings().getDeclaredFields()) {
+            final int modifiers = field.getModifiers();
+            final String name = field.getName();
+            if (Modifier.isStatic(modifiers)
+                    && Modifier.isPublic(modifiers)
+                    && field.getType() == int.class
+                    && name.startsWith(block.prefix())
+                    && name.endsWith(block.suffix())
+                    && !name.equals(block.size())
+                    && !block.skipped().contains(name)) {
+                out.put(name, field.getInt(null));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Every offset constant of a block matches the member it names, its size constant matches the
+     * block's size, and every rename is still used.
+     *
+     * @param block The block.
+     * @throws ReflectiveOperationException If a constant can't be read.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("blocks")
+    void theConstantsMatchTheShader(Block block) throws ReflectiveOperationException {
+        final SpirvReflection.Struct struct = shader(block.shader()).struct(block.struct());
+        final Map<String, Integer> constants = offsetConstants(block);
+        assertFalse(constants.isEmpty(), "No constants for " + block);
+
+        final List<String> wrong = new ArrayList<>();
+        final Set<String> keys = new HashSet<>();
+        for (Map.Entry<String, Integer> constant : constants.entrySet()) {
+            final String name = constant.getKey();
+            final String key =
+                    name.substring(
+                            block.prefix().length(), name.length() - block.suffix().length());
+            keys.add(key);
+            final int expected = offsetOf(block, struct, key);
+            if (expected != constant.getValue()) {
+                wrong.add(name + " is " + constant.getValue() + ", the shader has " + expected);
+            }
+        }
+        assertTrue(wrong.isEmpty(), block + " in " + block.shader() + ": " + wrong);
+        assertTrue(
+                keys.containsAll(block.renames().keySet()),
+                "Renames no constant uses: " + block.renames().keySet() + " of " + keys);
+
+        if (block.size() != null) {
+            final int size = block.bindings().getField(block.size()).getInt(null);
+            assertEquals(
+                    block.expectedSize().applyAsInt(struct),
+                    size,
+                    block.size() + " of " + block + " in " + block.shader());
+            if (block.pushConstants()) {
+                assertTrue(size <= MIN_PUSH_CONSTANT_BYTES, block + " fits every device");
+            }
+        }
+    }
+
+    /** Sizes that aren't of a block: the cluster buffer, and the water vertex. */
     @Test
-    void testLightCullOffsets() {
-        // mat4 inverseProjection, 3 buffer addresses, uint lightCount, float logScale, float far
-        assertEquals(0, ShaderBindings.LightCull.PUSH_CONSTANT_INVERSE_PROJECTION_OFFSET);
-        assertEquals(64, ShaderBindings.LightCull.PUSH_CONSTANT_LIGHTS_OFFSET);
-        assertEquals(72, ShaderBindings.LightCull.PUSH_CONSTANT_CLUSTERS_OFFSET);
-        assertEquals(80, ShaderBindings.LightCull.PUSH_CONSTANT_STATS_OFFSET);
-        assertEquals(88, ShaderBindings.LightCull.PUSH_CONSTANT_LIGHT_COUNT_OFFSET);
-        assertEquals(92, ShaderBindings.LightCull.PUSH_CONSTANT_LOG_SCALE_OFFSET);
-        assertEquals(96, ShaderBindings.LightCull.PUSH_CONSTANT_FAR_PLANE_OFFSET);
-        assertEquals(100, ShaderBindings.LightCull.PUSH_CONSTANTS_SIZE);
-        assertTrue(ShaderBindings.LightCull.PUSH_CONSTANTS_SIZE <= 128);
+    void sizesOutsideTheBlocks() {
         // 3,456 clusters, each a count and 256 indices
-        assertEquals(3456L * 257 * 4, ShaderBindings.LightCull.CLUSTERS_BUFFER_SIZE);
-    }
-
-    @Test
-    void testCullOffsets() {
-        // 9 buffer addresses, 2 counts, 2 more addresses, the phase, then the baked mesh table
-        assertEquals(72, ShaderBindings.Cull.PUSH_CONSTANT_SLOT_COUNT_OFFSET);
-        assertEquals(80, ShaderBindings.Cull.PUSH_CONSTANT_HISTORY_OFFSET);
-        assertEquals(88, ShaderBindings.Cull.PUSH_CONSTANT_VIEW_OFFSET);
-        assertEquals(96, ShaderBindings.Cull.PUSH_CONSTANT_PHASE_OFFSET);
-        // The baked slot count, then the baked mesh table's address on an 8 byte boundary
-        assertEquals(100, ShaderBindings.Cull.PUSH_CONSTANT_BAKED_SLOT_COUNT_OFFSET);
-        assertEquals(104, ShaderBindings.Cull.PUSH_CONSTANT_BAKED_MESHES_OFFSET);
-        // The material transparency address, at the end
-        assertEquals(112, ShaderBindings.Cull.PUSH_CONSTANT_MATERIAL_TRANSPARENCY_OFFSET);
-        assertEquals(120, ShaderBindings.Cull.PUSH_CONSTANTS_SIZE);
-        // The guaranteed minimum push constant space
-        assertTrue(ShaderBindings.Cull.PUSH_CONSTANTS_SIZE <= 128);
-        // View {mat4 projectionView; ivec2 size; int levels; uint flags;}
-        assertEquals(64, ShaderBindings.Cull.VIEW_DEPTH_SIZE_OFFSET);
-        assertEquals(72, ShaderBindings.Cull.VIEW_LEVELS_OFFSET);
-        assertEquals(76, ShaderBindings.Cull.VIEW_FLAGS_OFFSET);
-        assertEquals(80, ShaderBindings.Cull.VIEW_ID_OFFSET);
-        assertEquals(84, ShaderBindings.Cull.VIEW_SIZE);
-    }
-
-    @Test
-    void testFilterUniformOffsets() {
-        // 4 mat4s, vec2 screenSize, vec2 uvScale, then ints
-        assertEquals(0, ShaderBindings.Filter.PROJECTION_MATRIX_OFFSET);
-        assertEquals(64, ShaderBindings.Filter.INVERSE_PROJECTION_MATRIX_OFFSET);
-        assertEquals(128, ShaderBindings.Filter.VIEW_MATRIX_OFFSET);
-        assertEquals(192, ShaderBindings.Filter.INVERSE_VIEW_MATRIX_OFFSET);
-        assertEquals(256, ShaderBindings.Filter.SCREEN_SIZE_OFFSET);
-        assertEquals(264, ShaderBindings.Filter.UV_SCALE_OFFSET);
-        assertEquals(272, ShaderBindings.Filter.HAS_GBUFFER_OFFSET);
-        assertEquals(276, ShaderBindings.Filter.BASE_COLOR_INDEX_OFFSET);
-        assertEquals(292, ShaderBindings.Filter.DEPTH_INDEX_OFFSET);
-        assertEquals(296, ShaderBindings.Filter.MATERIALS_ADDRESS_OFFSET);
-        assertEquals(304, ShaderBindings.Filter.UNIFORMS_BUFFER_SIZE);
-    }
-
-    @Test
-    void testSkyboxUniformOffsets() {
-        // mat4 projectionMatrix; mat4 viewMatrix; vec4 diffuse; int hasTexture; int textureIndex;
-        // int physicalSky; vec4 sunAndRadius; vec4 skyScale; int fogEnabled;
-        assertEquals(0, ShaderBindings.Skybox.PROJECTION_MATRIX_OFFSET);
-        assertEquals(64, ShaderBindings.Skybox.VIEW_MATRIX_OFFSET);
-        assertEquals(128, ShaderBindings.Skybox.DIFFUSE_OFFSET);
-        assertEquals(144, ShaderBindings.Skybox.HAS_TEXTURE_OFFSET);
-        assertEquals(148, ShaderBindings.Skybox.TEXTURE_INDEX_OFFSET);
-        assertEquals(152, ShaderBindings.Skybox.PHYSICAL_SKY_OFFSET);
-        assertEquals(156, ShaderBindings.Skybox.LAYOUT_OFFSET);
-        assertEquals(160, ShaderBindings.Skybox.SUN_AND_RADIUS_OFFSET);
-        assertEquals(176, ShaderBindings.Skybox.SKY_SCALE_OFFSET);
-        assertEquals(192, ShaderBindings.Skybox.FOG_ENABLED_OFFSET);
-        assertEquals(208, ShaderBindings.Skybox.GLOW_OFFSET);
-        assertEquals(224, ShaderBindings.Skybox.STAR_ROTATION_OFFSET);
-        assertEquals(240, ShaderBindings.Skybox.GROUND_GLOW_OFFSET);
-        assertEquals(256, ShaderBindings.Skybox.UNIFORMS_BUFFER_SIZE);
-    }
-
-    @Test
-    void testTransparencyPushConstants() {
-        // vec2 screenSize; float logScale; int voxelWeights; vec2 tiles;
-        assertEquals(8, ShaderBindings.Translucent.PUSH_CONSTANT_LOG_SCALE_OFFSET);
-        assertEquals(12, ShaderBindings.Translucent.PUSH_CONSTANT_VOXEL_WEIGHTS_OFFSET);
-        assertEquals(16, ShaderBindings.Translucent.PUSH_CONSTANT_TILES_OFFSET);
-        assertEquals(24, ShaderBindings.Translucent.PUSH_CONSTANT_VOLUME_FADE_OFFSET);
-        assertEquals(32, ShaderBindings.Translucent.PUSH_CONSTANT_FRAME_OFFSET);
-        assertEquals(36, ShaderBindings.Translucent.PUSH_CONSTANTS_SIZE);
-        // Extinction extinction; uvec2 tiles; float logScale;
-        assertEquals(8, ShaderBindings.OitVolume.PUSH_CONSTANT_TILES_OFFSET);
-        assertEquals(16, ShaderBindings.OitVolume.PUSH_CONSTANT_LOG_SCALE_OFFSET);
-        assertEquals(20, ShaderBindings.OitVolume.PUSH_CONSTANT_VOLUME_FADE_OFFSET);
-        assertEquals(28, ShaderBindings.OitVolume.PUSH_CONSTANT_FRAME_OFFSET);
-        assertEquals(32, ShaderBindings.OitVolume.SPLAT_PUSH_CONSTANTS_SIZE);
-        assertEquals(16, ShaderBindings.OitVolume.PUSH_CONSTANT_ZERO_SLICES_OFFSET);
-        assertEquals(24, ShaderBindings.OitVolume.INTEGRATE_PUSH_CONSTANTS_SIZE);
-        assertEquals(8, ShaderBindings.OitVolume.CULL_TILES_OFFSET);
-        assertEquals(16, ShaderBindings.OitVolume.CULL_LOG_SCALE_OFFSET);
-        assertEquals(20, ShaderBindings.OitVolume.CULL_DEPTH_INDEX_OFFSET);
-        assertEquals(24, ShaderBindings.OitVolume.CULL_PROJECTION_Z_OFFSET);
-        assertEquals(32, ShaderBindings.OitVolume.CULL_PUSH_CONSTANTS_SIZE);
-        // int accumIndex; int extinctionIndex; int debugSlice;
-        assertEquals(8, ShaderBindings.OitResolve.PUSH_CONSTANT_DEBUG_SLICE_OFFSET);
-        assertEquals(12, ShaderBindings.OitResolve.PUSH_CONSTANTS_SIZE);
-    }
-
-    @Test
-    void testGuiUniformOffsets() {
-        // int fontTexture;
-        assertEquals(0, ShaderBindings.GUI.UNIFORM_BUFFER_FONT_TEXTURE_OFFSET);
-        assertEquals(16, ShaderBindings.GUI.UNIFORMS_BUFFER_SIZE);
-    }
-
-    @Test
-    void testGuiPushConstantOffsets() {
-        // int commandOffset; int pointOffset; int detailOffset; vec2 scale; vec2 displayPosition;
-        // vec2 framebufferScale;
-        assertEquals(0, ShaderBindings.GUI.PUSH_CONSTANT_COMMAND_OFFSET);
-        assertEquals(4, ShaderBindings.GUI.PUSH_CONSTANT_POINT_OFFSET);
-        assertEquals(8, ShaderBindings.GUI.PUSH_CONSTANT_DETAIL_OFFSET);
-        assertEquals(16, ShaderBindings.GUI.PUSH_CONSTANT_SCALE_OFFSET);
-        assertEquals(24, ShaderBindings.GUI.PUSH_CONSTANT_DISPLAY_POSITION_OFFSET);
-        assertEquals(32, ShaderBindings.GUI.PUSH_CONSTANT_FRAMEBUFFER_SCALE_OFFSET);
-        assertEquals(40, ShaderBindings.GUI.PUSH_CONSTANTS_SIZE);
-    }
-
-    /** As glslang reflects the particle shaders' push constants, buffer addresses 8 bytes each. */
-    @Test
-    void testParticlePushConstantOffsets() {
-        // Control control; IndexList dead; uint mode; uint capacity; uint current;
-        assertEquals(16, ShaderBindings.Particles.CONTROL_MODE_OFFSET);
-        assertEquals(24, ShaderBindings.Particles.CONTROL_CURRENT_OFFSET);
-        assertEquals(28, ShaderBindings.Particles.CONTROL_CONSTANTS_SIZE);
-        // 6 addresses, the links last; vec3 shift on 16 bytes; float seconds; uint current;
-        // address hits on 8 bytes;
-        assertEquals(40, ShaderBindings.Particles.SIMULATE_LINKS_OFFSET);
-        assertEquals(48, ShaderBindings.Particles.SIMULATE_SHIFT_OFFSET);
-        assertEquals(60, ShaderBindings.Particles.SIMULATE_SECONDS_OFFSET);
-        assertEquals(64, ShaderBindings.Particles.SIMULATE_CURRENT_OFFSET);
-        assertEquals(72, ShaderBindings.Particles.SIMULATE_HITS_OFFSET);
-        // vec4 occupancyOrigin on 16 bytes; ivec4 occupancyTexel;
-        assertEquals(80, ShaderBindings.Particles.SIMULATE_OCCUPANCY_ORIGIN_OFFSET);
-        assertEquals(96, ShaderBindings.Particles.SIMULATE_OCCUPANCY_TEXEL_OFFSET);
-        assertEquals(112, ShaderBindings.Particles.SIMULATE_CONSTANTS_SIZE);
-        // 6 addresses, the links last; uint emitterCount; uint total; uint next;
-        assertEquals(40, ShaderBindings.Particles.EMIT_LINKS_OFFSET);
-        assertEquals(48, ShaderBindings.Particles.EMIT_EMITTER_COUNT_OFFSET);
-        assertEquals(56, ShaderBindings.Particles.EMIT_NEXT_OFFSET);
-        assertEquals(60, ShaderBindings.Particles.EMIT_CONSTANTS_SIZE);
-        // 6 addresses; uint next;
-        assertEquals(48, ShaderBindings.Particles.SPLASH_NEXT_OFFSET);
-        assertEquals(56, ShaderBindings.Particles.SPLASH_WATER_HITS_OFFSET);
-        assertEquals(64, ShaderBindings.Particles.SPLASH_WATER_OFFSET_OFFSET);
-        assertEquals(76, ShaderBindings.Particles.SPLASH_CONSTANTS_SIZE);
-        // Water, water_constants.glsl: addresses tileList, climateList, profileList, gridList;
-        // vec2 screenSize; int behindColorIndex; int behindDepthIndex; float roughness; float
-        // pixelAngle; vec2 gridCorner; ivec2 gridCornerCell; int rippleClimate; int gridOn;
-        assertEquals(8, ShaderBindings.Water.PUSH_CONSTANT_CLIMATES_OFFSET);
-        assertEquals(16, ShaderBindings.Water.PUSH_CONSTANT_PROFILES_OFFSET);
-        assertEquals(24, ShaderBindings.Water.PUSH_CONSTANT_GRID_OFFSET);
-        assertEquals(32, ShaderBindings.Water.PUSH_CONSTANT_SCREEN_SIZE_OFFSET);
-        assertEquals(40, ShaderBindings.Water.PUSH_CONSTANT_BEHIND_COLOR_OFFSET);
-        assertEquals(44, ShaderBindings.Water.PUSH_CONSTANT_BEHIND_DEPTH_OFFSET);
-        assertEquals(48, ShaderBindings.Water.PUSH_CONSTANT_ROUGHNESS_OFFSET);
-        assertEquals(52, ShaderBindings.Water.PUSH_CONSTANT_PIXEL_ANGLE_OFFSET);
-        assertEquals(56, ShaderBindings.Water.PUSH_CONSTANT_GRID_CORNER_OFFSET);
-        assertEquals(64, ShaderBindings.Water.PUSH_CONSTANT_GRID_CELL_OFFSET);
-        assertEquals(72, ShaderBindings.Water.PUSH_CONSTANT_RIPPLE_CLIMATE_OFFSET);
-        assertEquals(76, ShaderBindings.Water.PUSH_CONSTANT_GRID_ON_OFFSET);
-        // float waveTime; uint frame;
-        assertEquals(80, ShaderBindings.Water.PUSH_CONSTANT_WAVE_TIME_OFFSET);
-        assertEquals(84, ShaderBindings.Water.PUSH_CONSTANT_FRAME_OFFSET);
-        // float sheetTime; 4 bytes of padding; vec2 cameraWrap;
-        assertEquals(88, ShaderBindings.Water.PUSH_CONSTANT_SHEET_TIME_OFFSET);
-        assertEquals(96, ShaderBindings.Water.PUSH_CONSTANT_CAMERA_WRAP_OFFSET);
-        // int underWater;
-        assertEquals(104, ShaderBindings.Water.PUSH_CONSTANT_UNDER_WATER_OFFSET);
-        assertEquals(108, ShaderBindings.Water.PUSH_CONSTANTS_SIZE);
-        // water_wavelets.comp: four addresses; ivec2 corner, lastCorner; float seconds; int
-        // disturbanceCount; int lastValid;
-        assertEquals(32, ShaderBindings.Water.WAVELETS_CORNER_OFFSET);
-        assertEquals(40, ShaderBindings.Water.WAVELETS_LAST_CORNER_OFFSET);
-        assertEquals(48, ShaderBindings.Water.WAVELETS_SECONDS_OFFSET);
-        assertEquals(52, ShaderBindings.Water.WAVELETS_DISTURBANCE_COUNT_OFFSET);
-        assertEquals(56, ShaderBindings.Water.WAVELETS_LAST_VALID_OFFSET);
-        // 4 bytes of padding, then WaveClimateList climates; WavePaintList paints; int paintCount;
-        assertEquals(64, ShaderBindings.Water.WAVELETS_CLIMATES_OFFSET);
-        assertEquals(72, ShaderBindings.Water.WAVELETS_PAINTS_OFFSET);
-        assertEquals(80, ShaderBindings.Water.WAVELETS_PAINT_COUNT_OFFSET);
-        // 4 bytes of padding, then WaveProfileList profiles; vec2 cornerRender;
-        assertEquals(88, ShaderBindings.Water.WAVELETS_PROFILES_OFFSET);
-        assertEquals(96, ShaderBindings.Water.WAVELETS_CORNER_RENDER_OFFSET);
-        assertEquals(104, ShaderBindings.Water.WAVELETS_CAMERA_HEIGHT_OFFSET);
-        assertEquals(108, ShaderBindings.Water.WAVELETS_SEED_OFFSET);
-        assertEquals(112, ShaderBindings.Water.WAVELETS_HITS_OFFSET);
-        assertEquals(120, ShaderBindings.Water.WAVELETS_HIT_COUNT_OFFSET);
-        assertEquals(128, ShaderBindings.Water.WAVELETS_CONSTANTS_SIZE);
-        // WaveClimate: float amplitudes[16]; float offsets[16]; vec4 missingVariance;
-        assertEquals(64, ShaderBindings.Water.CLIMATE_OFFSETS);
-        assertEquals(128, ShaderBindings.Water.CLIMATE_MISSING_VARIANCE);
-        assertEquals(144, ShaderBindings.Water.CLIMATE_LEVELS);
-        assertEquals(160, ShaderBindings.Water.CLIMATE_PEAK);
-        assertEquals(164, ShaderBindings.Water.CLIMATE_FOAM_JACOBIAN);
-        assertEquals(168, ShaderBindings.Water.CLIMATE_JACOBIAN_VARIANCE);
-        assertEquals(156, ShaderBindings.Water.CLIMATE_HAS_SWELL);
-        assertEquals(176, ShaderBindings.Water.CLIMATE_SWELL);
-        assertEquals(240, ShaderBindings.Water.CLIMATE_SIZE);
-        // The waves pass: three addresses; uint waveCount; uint longPass;
-        assertEquals(16, ShaderBindings.Water.WAVES_CLIMATES_OFFSET);
-        assertEquals(24, ShaderBindings.Water.WAVES_COUNT_OFFSET);
-        assertEquals(28, ShaderBindings.Water.WAVES_LONG_OFFSET);
-        assertEquals(32, ShaderBindings.Water.WAVES_CONSTANTS_SIZE);
-        // WaterTileData: four vec4s, backscattering last; a vertex: vec3 position, uint tile
-        assertEquals(48, ShaderBindings.Water.TILE_BACKSCATTERING);
-        assertEquals(64, ShaderBindings.Water.TILE_NEIGHBORS);
-        assertEquals(80, ShaderBindings.Water.TILE_LEVEL);
-        assertEquals(84, ShaderBindings.Water.TILE_CELL_SIZE);
-        assertEquals(96, ShaderBindings.Water.TILE_SIZE);
-        assertEquals(28, ShaderBindings.Water.TILE_WIDTH_X);
-        assertEquals(44, ShaderBindings.Water.TILE_WIDTH_Z);
+        assertEquals(3456L * 257 * Integer.BYTES, ShaderBindings.LightCull.CLUSTERS_BUFFER_SIZE);
+        // Ten floats, see WaterMesh: a vertex buffer's stride, which no block in a shader has
         assertEquals(40, ShaderBindings.Water.VERTEX_SIZE);
-        // 2 addresses; vec3 anchor; float softScale; vec2 screenSize; vec2 tiles; float logScale;
-        // int voxelWeights; float pixelScale; uint padding; address splat;
-        assertEquals(16, ShaderBindings.Particles.DRAW_ANCHOR_OFFSET);
-        assertEquals(28, ShaderBindings.Particles.DRAW_SOFT_SCALE_OFFSET);
-        assertEquals(32, ShaderBindings.Particles.DRAW_SCREEN_SIZE_OFFSET);
-        assertEquals(40, ShaderBindings.Particles.DRAW_TILES_OFFSET);
-        assertEquals(48, ShaderBindings.Particles.DRAW_LOG_SCALE_OFFSET);
-        assertEquals(52, ShaderBindings.Particles.DRAW_VOXEL_WEIGHTS_OFFSET);
-        assertEquals(56, ShaderBindings.Particles.DRAW_PIXEL_SCALE_OFFSET);
-        assertEquals(64, ShaderBindings.Particles.DRAW_SPLAT_OFFSET);
-        assertEquals(72, ShaderBindings.Particles.DRAW_RADIANCE_OFFSET);
-        assertEquals(80, ShaderBindings.Particles.DRAW_CONSTANTS_SIZE);
-        // 4 addresses; vec3 anchor; float padding;
-        assertEquals(32, ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET);
-        assertEquals(48, ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE);
     }
 }

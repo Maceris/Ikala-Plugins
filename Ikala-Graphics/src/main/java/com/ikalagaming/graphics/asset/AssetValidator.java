@@ -26,13 +26,74 @@ public final class AssetValidator {
         ERROR
     }
 
+    /** What kind of problem was found, for tools and tests that act on it. */
+    public enum Kind {
+        /** The file is too short to be a container, or to hold its header. */
+        TOO_SHORT,
+        /** The magic bytes don't match. */
+        NOT_A_CONTAINER,
+        /** The format's major version can't be read. */
+        UNSUPPORTED_FORMAT,
+        /** The format's minor version is newer than this reader, so newer fields are ignored. */
+        NEWER_FORMAT,
+        /** The header's own size is out of range. */
+        HEADER_SIZE,
+        /** The file length in the header doesn't match the file. */
+        FILE_LENGTH,
+        /** The section table's entry size is too small. */
+        TABLE_ENTRY_SIZE,
+        /** The section table runs past the end of the file. */
+        TABLE_OUT_OF_BOUNDS,
+        /** A section's payload runs past the end of the file. */
+        SECTION_OUT_OF_BOUNDS,
+        /** A section's payload is not aligned. */
+        MISALIGNED,
+        /** A section's checksum doesn't match its payload. */
+        CHECKSUM,
+        /** A required section comes from a plugin that isn't loaded. */
+        PLUGIN_NOT_LOADED,
+        /** A required section's tag or version isn't supported. */
+        UNSUPPORTED_SECTION,
+        /** A section's payload overlaps the header, the table, or another payload. */
+        OVERLAP,
+        /** There is no META section. */
+        NO_METADATA,
+        /** There is more than one META section. */
+        DUPLICATE_METADATA,
+        /** The META section's version isn't supported. */
+        METADATA_VERSION,
+        /** The META section can't be decoded. */
+        MALFORMED_METADATA,
+        /** The META section lacks a required key. */
+        METADATA_KEY_MISSING,
+        /** Anything else. */
+        OTHER
+    }
+
     /**
      * Something wrong with a container.
      *
      * @param severity How serious the problem is.
-     * @param message A description of the problem.
+     * @param kind What kind of problem it is.
+     * @param section The index of the section table entry it is about, or {@link #NO_SECTION}.
+     * @param message A description of the problem, for people.
      */
-    public record Problem(@NonNull Severity severity, @NonNull String message) {
+    public record Problem(
+            @NonNull Severity severity, @NonNull Kind kind, int section, @NonNull String message) {
+
+        /** The section index of a problem that isn't about one section. */
+        public static final int NO_SECTION = -1;
+
+        /**
+         * A problem of no particular kind or section.
+         *
+         * @param severity How serious the problem is.
+         * @param message A description of the problem.
+         */
+        public Problem(@NonNull Severity severity, @NonNull String message) {
+            this(severity, Kind.OTHER, NO_SECTION, message);
+        }
+
         @Override
         public String toString() {
             return severity + ": " + message;
@@ -270,16 +331,28 @@ public final class AssetValidator {
         if (buffer.remaining() < magic.length) {
             error(
                     problems,
-                    "File is " + buffer.remaining() + " bytes, too short to be a container");
+                    Kind.TOO_SHORT,
+                    Problem.NO_SECTION,
+                    "File is %d bytes, too short to be a container",
+                    buffer.remaining());
             return null;
         }
         buffer.get(0, magic);
         if (!Arrays.equals(magic, MAGIC)) {
-            error(problems, "Not an asset container, the magic bytes don't match");
+            error(
+                    problems,
+                    Kind.NOT_A_CONTAINER,
+                    Problem.NO_SECTION,
+                    "Not an asset container, the magic bytes don't match");
             return null;
         }
         if (buffer.remaining() < HEADER_SIZE) {
-            error(problems, "File is " + buffer.remaining() + " bytes, too short for the header");
+            error(
+                    problems,
+                    Kind.TOO_SHORT,
+                    Problem.NO_SECTION,
+                    "File is %d bytes, too short for the header",
+                    buffer.remaining());
             return null;
         }
 
@@ -288,6 +361,8 @@ public final class AssetValidator {
         if (major == 0 || major > FORMAT_MAJOR) {
             error(
                     problems,
+                    Kind.UNSUPPORTED_FORMAT,
+                    Problem.NO_SECTION,
                     "Format version %d.%d is not supported, %d.x is the newest readable",
                     major,
                     minor,
@@ -298,6 +373,8 @@ public final class AssetValidator {
             problems.add(
                     new Problem(
                             Severity.WARNING,
+                            Kind.NEWER_FORMAT,
+                            Problem.NO_SECTION,
                             String.format(
                                     "Format version %d.%d is newer than %d.%d, newer fields are"
                                             + " ignored",
@@ -306,7 +383,12 @@ public final class AssetValidator {
 
         long headerSize = Integer.toUnsignedLong(buffer.getInt(HEADER_HEADER_SIZE));
         if (headerSize < HEADER_SIZE || headerSize > buffer.remaining()) {
-            error(problems, "Header size %d is out of range", headerSize);
+            error(
+                    problems,
+                    Kind.HEADER_SIZE,
+                    Problem.NO_SECTION,
+                    "Header size %d is out of range",
+                    headerSize);
             return null;
         }
 
@@ -314,6 +396,8 @@ public final class AssetValidator {
         if (fileLength != buffer.remaining()) {
             error(
                     problems,
+                    Kind.FILE_LENGTH,
+                    Problem.NO_SECTION,
                     "Header says the file is %s bytes, but it is %d bytes",
                     Long.toUnsignedString(fileLength),
                     buffer.remaining());
@@ -334,12 +418,20 @@ public final class AssetValidator {
         long entrySize = Integer.toUnsignedLong(buffer.getInt(HEADER_TABLE_ENTRY_SIZE));
         long tableOffset = buffer.getLong(HEADER_TABLE_OFFSET);
         if (entrySize < TABLE_ENTRY_SIZE) {
-            error(problems, "Table entry size %d is smaller than %d", entrySize, TABLE_ENTRY_SIZE);
+            error(
+                    problems,
+                    Kind.TABLE_ENTRY_SIZE,
+                    Problem.NO_SECTION,
+                    "Table entry size %d is smaller than %d",
+                    entrySize,
+                    TABLE_ENTRY_SIZE);
             return null;
         }
         if (tableBytes(count, entrySize, tableOffset, buffer.remaining()) < 0) {
             error(
                     problems,
+                    Kind.TABLE_OUT_OF_BOUNDS,
+                    Problem.NO_SECTION,
                     "Section table of %d entries at offset %s runs past the end of the file",
                     count,
                     Long.toUnsignedString(tableOffset));
@@ -413,6 +505,8 @@ public final class AssetValidator {
         if (!inFile(entry.offset(), entry.length(), buffer.remaining())) {
             error(
                     problems,
+                    Kind.SECTION_OUT_OF_BOUNDS,
+                    entry.index(),
                     "%s at offset %s with length %s runs past the end of the file",
                     entry.describe(),
                     Long.toUnsignedString(entry.offset()),
@@ -422,6 +516,8 @@ public final class AssetValidator {
         if (entry.offset() % ALIGNMENT != 0) {
             error(
                     problems,
+                    Kind.MISALIGNED,
+                    entry.index(),
                     "%s at offset %d is not aligned to %d bytes",
                     entry.describe(),
                     entry.offset(),
@@ -433,6 +529,8 @@ public final class AssetValidator {
         if ((int) crc.getValue() != entry.crc()) {
             error(
                     problems,
+                    Kind.CHECKSUM,
+                    entry.index(),
                     "%s checksum is %08X, expected %08X",
                     entry.describe(),
                     (int) crc.getValue(),
@@ -447,12 +545,16 @@ public final class AssetValidator {
             problems.add(
                     new Problem(
                             Severity.WARNING,
+                            Kind.PLUGIN_NOT_LOADED,
+                            entry.index(),
                             String.format(
                                     "%s version %d is required, from a plugin that isn't loaded",
                                     entry.describe(), entry.version())));
         } else if (required && !known.isKnown(entry.tag(), entry.version())) {
             error(
                     problems,
+                    Kind.UNSUPPORTED_SECTION,
+                    entry.index(),
                     "%s version %d is required but not supported",
                     entry.describe(),
                     entry.version());
@@ -480,12 +582,19 @@ public final class AssetValidator {
         Row furthest = null;
         for (Row entry : sorted) {
             if (entry.offset() < reservedEnd) {
-                error(problems, "%s overlaps the header or section table", entry.describe());
+                error(
+                        problems,
+                        Kind.OVERLAP,
+                        entry.index(),
+                        "%s overlaps the header or section table",
+                        entry.describe());
             }
             // Payloads are inside the file, so their ends can't overflow
             if (furthest != null && entry.offset() < furthest.offset() + furthest.length()) {
                 error(
                         problems,
+                        Kind.OVERLAP,
+                        entry.index(),
                         "%s overlaps section %d (%s)",
                         entry.describe(),
                         furthest.index(),
@@ -508,17 +617,27 @@ public final class AssetValidator {
     private static AssetMetadata checkMetadata(List<Section> sections, List<Problem> problems) {
         List<Section> meta = sections.stream().filter(s -> s.tag() == SectionTag.META).toList();
         if (meta.isEmpty()) {
-            error(problems, "There is no META section");
+            error(problems, Kind.NO_METADATA, Problem.NO_SECTION, "There is no META section");
             return null;
         }
         if (meta.size() > 1) {
-            error(problems, "There are %d META sections, expected one", meta.size());
+            error(
+                    problems,
+                    Kind.DUPLICATE_METADATA,
+                    Problem.NO_SECTION,
+                    "There are %d META sections, expected one",
+                    meta.size());
         }
         Section section = meta.getFirst();
         if (section.version() != AssetMetadata.VERSION) {
             // A required META of an unknown version is reported with the other required sections
             if (!section.isRequired()) {
-                error(problems, "META version %d is not supported", section.version());
+                error(
+                        problems,
+                        Kind.METADATA_VERSION,
+                        Problem.NO_SECTION,
+                        "META version %d is not supported",
+                        section.version());
             }
             return null;
         }
@@ -526,12 +645,22 @@ public final class AssetValidator {
         try {
             metadata = AssetMetadata.decode(section.data());
         } catch (AssetFormatException e) {
-            error(problems, "META is malformed: %s", e.getMessage());
+            error(
+                    problems,
+                    Kind.MALFORMED_METADATA,
+                    Problem.NO_SECTION,
+                    "META is malformed: %s",
+                    e.getMessage());
             return null;
         }
         for (String key : List.of(AssetMetadata.EXPORTER, AssetMetadata.EXPORTER_VERSION)) {
             if (metadata.get(key) == null) {
-                error(problems, "META is missing the required key '%s'", key);
+                error(
+                        problems,
+                        Kind.METADATA_KEY_MISSING,
+                        Problem.NO_SECTION,
+                        "META is missing the required key '%s'",
+                        key);
             }
         }
         return metadata;
@@ -541,11 +670,14 @@ public final class AssetValidator {
      * Report an error.
      *
      * @param problems Where to report it.
+     * @param kind What kind of problem it is.
+     * @param section The index of the section it is about, or {@link Problem#NO_SECTION}.
      * @param format The message format.
      * @param args The message arguments.
      */
-    private static void error(List<Problem> problems, String format, Object... args) {
-        problems.add(new Problem(Severity.ERROR, String.format(format, args)));
+    private static void error(
+            List<Problem> problems, Kind kind, int section, String format, Object... args) {
+        problems.add(new Problem(Severity.ERROR, kind, section, String.format(format, args)));
     }
 
     /** Static checks only. */

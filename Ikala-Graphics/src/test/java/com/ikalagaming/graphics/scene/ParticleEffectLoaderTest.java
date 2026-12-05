@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -16,6 +19,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /** Reading and writing particle effects as YAML. */
 class ParticleEffectLoaderTest {
@@ -139,33 +143,49 @@ class ParticleEffectLoaderTest {
         assertEquals(defaults.getColorEnd(), startOnly.getColorEnd());
     }
 
-    /** Problems say where they are and what was expected. */
-    @Test
-    void testErrorsSayWhere() {
-        assertTrue(failure("colour: [1, 1, 1, 1]").contains("unknown key 'colour'"));
-        assertTrue(failure("lifetime: [2, 1]").contains("lifetime:"));
-        assertTrue(failure("lifetime: [1, 2, 3]").contains("lifetime: expected"));
-        assertTrue(failure("spread: 200").contains("spread: must be from"));
-        assertTrue(failure("rate: -1").contains("rate:"));
-        assertTrue(failure("rate: fast").contains("rate: expected a number"));
-        assertTrue(failure("direction: [0, 1]").contains("direction: expected [x, y, z]"));
-        assertTrue(failure("color:\n  start: [1, 1, 1]\n").contains("color.start: expected"));
-        assertTrue(failure("color:\n  middle: [1, 1, 1, 1]\n").contains("unknown key 'middle'"));
-        assertTrue(failure("color: [1, 1, 1, 2]").contains("opacity must be at most 1"));
-        assertTrue(failure("- 1\n- 2\n").contains("expected keys"));
-        assertTrue(failure("rate: [").contains("not valid YAML"));
-        assertTrue(failure("lit: yes please").contains("lit: expected true or false"));
-        assertTrue(failure("anisotropy: 1").contains("anisotropy: must be from"));
-        assertTrue(
-                failure("collision: splat")
-                        .contains("collision: expected one of none, bounce, stick, die"));
-        assertTrue(failure("bounce: 2").contains("bounce: must be from"));
-        assertTrue(failure("spawnBox: [1, -1, 1]").contains("spawnBox: must not be negative"));
-        assertTrue(failure("splash: 3").contains("splash: expected an effect's keys"));
-        assertTrue(failure("splash:\n  splash:\n    rate: 1\n").contains("can't have a splash"));
-        assertTrue(failure("splash:\n  rait: 1\n").contains("splash: unknown key 'rait'"));
-        assertTrue(failure("splashCount: 100").contains("splashCount: must be from"));
-        assertTrue(failure("follow: 2").contains("follow: must be from"));
+    /**
+     * Text with one problem each, and what the message about it says.
+     *
+     * @return The text and the message part.
+     */
+    static Stream<Arguments> problems() {
+        return Stream.of(
+                Arguments.of("colour: [1, 1, 1, 1]", "unknown key 'colour'"),
+                Arguments.of("lifetime: [2, 1]", "lifetime:"),
+                Arguments.of("lifetime: [1, 2, 3]", "lifetime: expected"),
+                Arguments.of("spread: 200", "spread: must be from"),
+                Arguments.of("rate: -1", "rate:"),
+                Arguments.of("rate: fast", "rate: expected a number"),
+                Arguments.of("direction: [0, 1]", "direction: expected [x, y, z]"),
+                Arguments.of("color:\n  start: [1, 1, 1]\n", "color.start: expected"),
+                Arguments.of("color:\n  middle: [1, 1, 1, 1]\n", "unknown key 'middle'"),
+                Arguments.of("color: [1, 1, 1, 2]", "opacity must be at most 1"),
+                Arguments.of("- 1\n- 2\n", "expected keys"),
+                Arguments.of("rate: [", "not valid YAML"),
+                Arguments.of("lit: yes please", "lit: expected true or false"),
+                Arguments.of("anisotropy: 1", "anisotropy: must be from"),
+                Arguments.of(
+                        "collision: splat", "collision: expected one of none, bounce, stick, die"),
+                Arguments.of("bounce: 2", "bounce: must be from"),
+                Arguments.of("spawnBox: [1, -1, 1]", "spawnBox: must not be negative"),
+                Arguments.of("splash: 3", "splash: expected an effect's keys"),
+                Arguments.of("splash:\n  splash:\n    rate: 1\n", "can't have a splash"),
+                Arguments.of("splash:\n  rait: 1\n", "splash: unknown key 'rait'"),
+                Arguments.of("splashCount: 100", "splashCount: must be from"),
+                Arguments.of("follow: 2", "follow: must be from"));
+    }
+
+    /**
+     * Problems say where they are and what was expected.
+     *
+     * @param yaml The text.
+     * @param expected What the message says.
+     */
+    @ParameterizedTest
+    @MethodSource("problems")
+    void testErrorsSayWhere(String yaml, String expected) {
+        final String message = failure(yaml);
+        assertTrue(message.contains(expected), message);
     }
 
     /** Every sample writes out and reads back the same. */

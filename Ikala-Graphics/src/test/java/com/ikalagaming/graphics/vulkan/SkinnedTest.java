@@ -15,12 +15,17 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Tests for the skinned mesh path's CPU side: {@link SkinnedVertex}, {@link SkinnedRegistry} and
@@ -89,28 +94,40 @@ class SkinnedTest {
         Assertions.assertEquals(255, read.getInt(SkinnedVertex.SIZE + SkinnedVertex.REGION_OFFSET));
     }
 
-    /** Malformed vertex data is refused. */
-    @Test
-    void testPackRejects() {
+    /**
+     * Malformed vertex data: one vertex, each with one thing wrong.
+     *
+     * @return Named bones, weights and regions.
+     */
+    static Stream<Arguments> malformedVertices() {
+        return Stream.of(
+                Arguments.of(Named.of("Three bones", new int[3]), new float[4], null),
+                Arguments.of(
+                        Named.of("A bone past the limit", new int[] {70_000, 0, 0, 0}),
+                        new float[4],
+                        null),
+                Arguments.of(
+                        Named.of("A negative weight", new int[4]), new float[] {-1, 0, 0, 0}, null),
+                Arguments.of(
+                        Named.of("A region past the limit", new int[4]),
+                        new float[4],
+                        new int[] {64}));
+    }
+
+    /**
+     * Malformed vertex data is refused.
+     *
+     * @param bones Each vertex's bones.
+     * @param weights Each vertex's weights.
+     * @param regions Each vertex's region, or null.
+     */
+    @ParameterizedTest
+    @MethodSource("malformedVertices")
+    void testPackRejects(int[] bones, float[] weights, int[] regions) {
         float[] vertices = new float[SkinnedVertex.SCENE_FLOATS];
         Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> SkinnedVertex.pack(vertices, new int[3], new float[4], null, room()));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        SkinnedVertex.pack(
-                                vertices, new int[] {70_000, 0, 0, 0}, new float[4], null, room()));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        SkinnedVertex.pack(
-                                vertices, new int[4], new float[] {-1, 0, 0, 0}, null, room()));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        SkinnedVertex.pack(
-                                vertices, new int[4], new float[4], new int[] {64}, room()));
+                () -> SkinnedVertex.pack(vertices, bones, weights, regions, room()));
     }
 
     /**

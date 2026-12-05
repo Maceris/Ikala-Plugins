@@ -117,6 +117,43 @@ public final class LodCellFile {
                     + Long.BYTES
                     + Integer.BYTES;
 
+    /**
+     * Where the section count is in the cell record: after its size, key, origin and two leaf
+     * edges. The input count and the stop reason's length follow it.
+     */
+    static final int CELL_SECTIONS_AT = Integer.BYTES * 5 + Double.BYTES * (AXES + 2);
+
+    /** Where the input count is in the cell record. */
+    static final int CELL_INPUTS_AT = CELL_SECTIONS_AT + Integer.BYTES;
+
+    /** Where the stop reason's length is in the cell record. */
+    static final int CELL_REASON_AT = CELL_INPUTS_AT + Integer.BYTES;
+
+    /** Where the level is in a cluster record, which starts with its size and id. */
+    static final int CLUSTER_LEVEL_AT = Integer.BYTES * 2;
+
+    /** Where the triangle count is in a cluster record. */
+    static final int CLUSTER_TRIANGLES_AT = CLUSTER_LEVEL_AT + Integer.BYTES;
+
+    /**
+     * Where the vertex count is in a cluster record: after its triangle count, producer, section,
+     * error and two spheres.
+     */
+    static final int CLUSTER_VERTICES_AT =
+            CLUSTER_TRIANGLES_AT + Integer.BYTES * 3 + Double.BYTES * (1 + 2 * SPHERE_VALUES);
+
+    /** Where the child count is in a group record, which starts with its size, id and level. */
+    static final int GROUP_CHILDREN_AT = Integer.BYTES * 3;
+
+    /** Where the output count is in a group record. */
+    static final int GROUP_OUTPUTS_AT = GROUP_CHILDREN_AT + Integer.BYTES;
+
+    /**
+     * Where the children start in a group record. The outputs follow them, then the bake tile
+     * count.
+     */
+    static final int GROUP_CHILDREN_START = GROUP_HEADER_BYTES - Integer.BYTES;
+
     /** Bytes in a coverage volume record before its voxels: its cluster, origin, size and count. */
     private static final int VOLUME_HEADER_BYTES = Integer.BYTES * 2 + Double.BYTES * (AXES + 1);
 
@@ -561,6 +598,7 @@ public final class LodCellFile {
         }
         out.putDouble(cell.leafEdge());
         out.putDouble(cell.dag().getLeafEdge());
+        assert out.position() == CELL_SECTIONS_AT : "The cell record's layout changed";
         out.putInt(cell.sections().size());
         out.putInt(cell.inputs().size());
         out.putInt(reason.length);
@@ -595,8 +633,10 @@ public final class LodCellFile {
         for (int c = 0; c < packed.size(); ++c) {
             final LodDag.Cluster cluster = dag.clusters().get(c);
             final Packed one = packed.get(c);
+            final int start = out.position();
             out.putInt(clusterSize(cluster, one));
             out.putInt(cluster.id());
+            assert out.position() - start == CLUSTER_LEVEL_AT : "The cluster layout changed";
             out.putInt(cluster.level());
             out.putInt(cluster.triangleCount());
             out.putInt(cluster.producer());
@@ -604,6 +644,7 @@ public final class LodCellFile {
             out.putDouble(cluster.error());
             putSphere(out, cluster.bound());
             putSphere(out, cluster.tight());
+            assert out.position() - start == CLUSTER_VERTICES_AT : "The cluster layout changed";
             out.putInt(one.vertexCount());
             out.putInt(one.attributes() == null ? 0 : 1);
             for (float value : one.positions()) {
@@ -897,9 +938,11 @@ public final class LodCellFile {
         final ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.putInt(dag.groups().size());
         for (LodDag.Group g : dag.groups()) {
+            final int start = out.position();
             out.putInt(groupSize(g));
             out.putInt(g.id());
             out.putInt(g.level());
+            assert out.position() - start == GROUP_CHILDREN_AT : "The group layout changed";
             out.putInt(g.children().length);
             out.putInt(g.outputs().length);
             out.putDouble(g.error());
@@ -914,6 +957,7 @@ public final class LodCellFile {
             out.putInt(g.rejectedFlips());
             out.putInt(g.rejectedLinks());
             out.putLong(g.buildNanos());
+            assert out.position() - start == GROUP_CHILDREN_START : "The group layout changed";
             for (int child : g.children()) {
                 out.putInt(child);
             }

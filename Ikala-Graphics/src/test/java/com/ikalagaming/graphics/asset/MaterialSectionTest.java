@@ -7,9 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.graph.Material;
 
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.ByteBuffer;
+import java.util.stream.Stream;
 
 /** Tests for material sections and their text form. */
 class MaterialSectionTest {
@@ -114,16 +119,24 @@ class MaterialSectionTest {
         assertSame(MaterialText.defaults(), MaterialText.read("").material());
     }
 
-    /** Unknown keys and values of the wrong kind say what is wrong. */
-    @Test
-    void testBadText() {
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("rough: 1"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("roughness: high"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("baseColor: [1, 1]"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("transparency: glass"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("textures: {bump: a}"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("- a list"));
-        assertThrows(AssetFormatException.class, () -> MaterialText.read("a: [unclosed"));
+    /**
+     * Unknown keys, values of the wrong kind and text that isn't a map are refused.
+     *
+     * @param text The material text.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "rough: 1",
+                "roughness: high",
+                "baseColor: [1, 1]",
+                "transparency: glass",
+                "textures: {bump: a}",
+                "- a list",
+                "a: [unclosed"
+            })
+    void testBadText(String text) {
+        assertThrows(AssetFormatException.class, () -> MaterialText.read(text));
     }
 
     /** A record from a later version, with more fields, still reads. */
@@ -148,26 +161,39 @@ class MaterialSectionTest {
         assertEquals(NAMES, read.textures());
     }
 
-    /** Cut short or unknown sections are errors. */
-    @Test
-    void testBadSection() {
+    /**
+     * Sections that are wrong in one way each: cut short, from a later version, or not a material.
+     *
+     * @return The sections, named.
+     */
+    static Stream<Named<Section>> badSections() {
         final ByteBuffer encoded = MaterialSection.encode(everything(), NAMES);
-        assertThrows(
-                AssetFormatException.class,
-                () ->
-                        MaterialSection.decode(
-                                new Section(
-                                        MaterialSection.TAG,
-                                        MaterialSection.VERSION,
-                                        1,
-                                        encoded.slice(0, encoded.limit() - 3))));
-        assertThrows(
-                AssetFormatException.class,
-                () ->
-                        MaterialSection.decode(
-                                new Section(MaterialSection.TAG, 2, 1, encoded.duplicate())));
-        assertThrows(
-                AssetFormatException.class,
-                () -> MaterialSection.decode(new Section(MeshSection.TAG, 1, 1, encoded)));
+        return Stream.of(
+                Named.of(
+                        "Cut short",
+                        new Section(
+                                MaterialSection.TAG,
+                                MaterialSection.VERSION,
+                                1,
+                                encoded.slice(0, encoded.limit() - 3))),
+                Named.of(
+                        "A later version",
+                        new Section(
+                                MaterialSection.TAG,
+                                MaterialSection.VERSION + 1,
+                                1,
+                                encoded.duplicate())),
+                Named.of("Not a material", new Section(MeshSection.TAG, 1, 1, encoded)));
+    }
+
+    /**
+     * Cut short or unknown sections are errors.
+     *
+     * @param section The section.
+     */
+    @ParameterizedTest
+    @MethodSource("badSections")
+    void testBadSection(Section section) {
+        assertThrows(AssetFormatException.class, () -> MaterialSection.decode(section));
     }
 }

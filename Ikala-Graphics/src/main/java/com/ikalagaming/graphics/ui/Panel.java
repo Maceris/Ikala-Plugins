@@ -136,7 +136,7 @@ public class Panel extends Surface {
      * @return The ID part of the window name.
      */
     static String windowID(@NonNull String panelID) {
-        return "###ui/" + panelID;
+        return Surface.windowIdOf(panelID);
     }
 
     @Override

@@ -3,14 +3,12 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -18,13 +16,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for the "click again to rename" demo, which uses delayed clicks. */
-class IkGuiClickToRenameTest {
-    /** How long each faked frame takes, in milliseconds. */
-    private static final long FRAME_TIME = 50;
+class IkGuiClickToRenameTest extends IkGuiHeadless {
+    /** How long each frame takes, in milliseconds. */
+    private static final long SLOW_FRAME_TIME = 50;
 
-    private static final String[] ORIGINAL_NAMES = IkGuiDemo.renameItems.clone();
-
-    private Context context;
+    /** The names in the demo before the test changed any. */
+    private String[] originalNames;
 
     /** The y position of the middle of each item. */
     private final List<Float> itemY = new ArrayList<>();
@@ -42,42 +39,20 @@ class IkGuiClickToRenameTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
-        resetDemo();
+        frameTime = SLOW_FRAME_TIME;
+        originalNames = IkGuiDemo.renameItems.clone();
         frames(2);
         findItems();
     }
 
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-        resetDemo();
-    }
-
-    private static void resetDemo() {
-        System.arraycopy(ORIGINAL_NAMES, 0, IkGuiDemo.renameItems, 0, ORIGINAL_NAMES.length);
-        IkGuiDemo.renameSelected = -1;
-        IkGuiDemo.renameEditing = -1;
-        IkGuiDemo.renameLastOpened = "";
-    }
-
-    /** Run a frame that takes FRAME_TIME milliseconds. */
+    /** Run a frame of the demo. */
     private void frame() {
-        context.frameStartTime -= FRAME_TIME;
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
+        frame(ui);
     }
 
     private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
+        frames(count, ui);
     }
 
     /** Move the mouse down the window, recording where each new item starts being hovered. */
@@ -112,12 +87,7 @@ class IkGuiClickToRenameTest {
     }
 
     private void click(int item) {
-        context.io.addMousePosEvent(itemX, itemY.get(item));
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
+        click(itemX, itemY.get(item), ui);
     }
 
     @Test
@@ -166,7 +136,7 @@ class IkGuiClickToRenameTest {
         context.io.addKeyEvent(Key.ESCAPE, false);
         frames(2);
         assertEquals(-1, IkGuiDemo.renameEditing);
-        assertEquals(ORIGINAL_NAMES[1], IkGuiDemo.renameItems[1]);
+        assertEquals(originalNames[1], IkGuiDemo.renameItems[1]);
     }
 
     @Test
@@ -182,7 +152,7 @@ class IkGuiClickToRenameTest {
         frame();
         context.io.addMouseButtonEvent(MouseButton.LEFT, false);
         frames(20);
-        assertEquals(ORIGINAL_NAMES[3], IkGuiDemo.renameLastOpened);
+        assertEquals(originalNames[3], IkGuiDemo.renameLastOpened);
         assertEquals(-1, IkGuiDemo.renameEditing);
         assertTrue(IkGuiDemo.renameSelected == 3);
     }

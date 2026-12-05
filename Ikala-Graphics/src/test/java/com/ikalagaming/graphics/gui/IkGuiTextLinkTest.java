@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.PlatformIO;
 import com.ikalagaming.graphics.gui.data.Window;
@@ -19,7 +18,6 @@ import com.ikalagaming.graphics.gui.flags.ItemFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,8 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for text links, small helpers and the combo clipper. */
-class IkGuiTextLinkTest {
-    private Context context;
+class IkGuiTextLinkTest extends IkGuiHeadless {
 
     /** The paths that were opened with the shell. */
     private final List<String> opened = new ArrayList<>();
@@ -48,11 +45,6 @@ class IkGuiTextLinkTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
         // Never actually open anything during tests
@@ -61,23 +53,6 @@ class IkGuiTextLinkTest {
                     opened.add(path);
                     return true;
                 };
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
     }
 
     private static void beginHost() {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,12 +68,43 @@ class AssetFileTest {
         file.putInt(base + ENTRY_CRC, (int) crc.getValue());
     }
 
-    private static boolean hasError(ByteBuffer file, String fragment) {
-        return AssetValidator.validate(file, KNOWN).stream()
-                .anyMatch(
+    /** Where the sample's first required VERT section is in the table, after META. */
+    private static final int VERT_INDEX = 1;
+
+    /** Where the sample's first NOTE section is in the table. */
+    private static final int FIRST_NOTE_INDEX = 2;
+
+    /** Where the sample's last section, the second NOTE, is in the table. */
+    private static final int LAST_NOTE_INDEX = 3;
+
+    /**
+     * Check the validator reports an error of a kind, about a section, and give every problem it
+     * found if not.
+     *
+     * @param file The file.
+     * @param kind The kind of error expected.
+     * @param section The section it is about, or {@link AssetValidator.Problem#NO_SECTION}.
+     * @return The error, for further checks.
+     */
+    private static AssetValidator.Problem assertError(
+            ByteBuffer file, AssetValidator.Kind kind, int section) {
+        List<AssetValidator.Problem> problems = AssetValidator.validate(file, KNOWN);
+        return problems.stream()
+                .filter(
                         p ->
                                 p.severity() == AssetValidator.Severity.ERROR
-                                        && p.message().contains(fragment));
+                                        && p.kind() == kind
+                                        && p.section() == section)
+                .findFirst()
+                .orElseGet(
+                        () ->
+                                fail(
+                                        "Expected a "
+                                                + kind
+                                                + " error about section "
+                                                + section
+                                                + ", found "
+                                                + problems));
     }
 
     @Test
@@ -139,7 +171,7 @@ class AssetFileTest {
     @Test
     void unknownRequiredSectionIsRejected() {
         ByteBuffer file = writer().section(FUTR, 9, true, bytes(1)).toBuffer();
-        assertTrue(hasError(file, "FUTR"));
+        assertError(file, AssetValidator.Kind.UNSUPPORTED_SECTION, VERT_INDEX);
         assertThrows(AssetFormatException.class, () -> AssetFile.read(file, KNOWN));
     }
 
@@ -149,7 +181,10 @@ class AssetFileTest {
         // Graphics alone doesn't know VERT version 3, a reader that registers it does
         assertThrows(AssetFormatException.class, () -> AssetFile.read(file));
         assertEquals(4, AssetFile.read(file, KNOWN).sections().size());
-        assertTrue(hasError(writer().section(VERT, 4, true, bytes()).toBuffer(), "VERT"));
+        assertError(
+                writer().section(VERT, 4, true, bytes()).toBuffer(),
+                AssetValidator.Kind.UNSUPPORTED_SECTION,
+                VERT_INDEX);
     }
 
     @Test
@@ -222,17 +257,21 @@ class AssetFileTest {
     void truncatedFileIsReported() {
         ByteBuffer file = sample();
         ByteBuffer truncated = file.slice(0, file.limit() - 1);
-        assertTrue(hasError(truncated, "Header says the file is"));
-        assertTrue(hasError(truncated, "past the end"));
-        assertTrue(hasError(file.slice(0, 20), "too short for the header"));
-        assertTrue(hasError(file.slice(0, 3), "too short to be a container"));
+        assertError(truncated, AssetValidator.Kind.FILE_LENGTH, AssetValidator.Problem.NO_SECTION);
+        assertError(truncated, AssetValidator.Kind.SECTION_OUT_OF_BOUNDS, LAST_NOTE_INDEX);
+        assertError(
+                file.slice(0, 20),
+                AssetValidator.Kind.TOO_SHORT,
+                AssetValidator.Problem.NO_SECTION);
+        assertError(
+                file.slice(0, 3), AssetValidator.Kind.TOO_SHORT, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test
     void badMagicIsReported() {
         ByteBuffer file = sample();
         file.put(1, (byte) 'X');
-        assertTrue(hasError(file, "magic"));
+        assertError(file, AssetValidator.Kind.NOT_A_CONTAINER, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test
@@ -241,14 +280,15 @@ class AssetFileTest {
         ByteBuffer file = sample();
         ByteBuffer mangled = ByteBuffer.allocate(file.limit() - 1);
         mangled.put(file.slice(0, 4)).put(file.slice(5, file.limit() - 5)).flip();
-        assertTrue(hasError(mangled, "magic"));
+        assertError(
+                mangled, AssetValidator.Kind.NOT_A_CONTAINER, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test
     void sectionPastTheEndIsReported() {
         ByteBuffer file = sample().order(ByteOrder.LITTLE_ENDIAN);
-        file.putLong(entryBase(1) + ENTRY_LENGTH, 1_000_000);
-        assertTrue(hasError(file, "Section 1 (VERT)"));
+        file.putLong(entryBase(VERT_INDEX) + ENTRY_LENGTH, 1_000_000);
+        assertError(file, AssetValidator.Kind.SECTION_OUT_OF_BOUNDS, VERT_INDEX);
         assertThrows(AssetFormatException.class, () -> AssetFile.read(file, KNOWN));
     }
 
@@ -258,7 +298,7 @@ class AssetFileTest {
         // Point the second NOTE at the first one's payload
         file.putLong(entryBase(3) + ENTRY_OFFSET, file.getLong(entryBase(2) + ENTRY_OFFSET));
         fixCrc(file, 3);
-        assertTrue(hasError(file, "overlaps section"));
+        assertError(file, AssetValidator.Kind.OVERLAP, LAST_NOTE_INDEX);
     }
 
     @Test
@@ -272,8 +312,11 @@ class AssetFileTest {
                         + file.getLong(entryBase(3) + ENTRY_LENGTH);
         file.putLong(entryBase(1) + ENTRY_LENGTH, lastEnd - vertOffset);
         fixCrc(file, 1);
-        assertTrue(hasError(file, "Section 2 (NOTE) overlaps section 1 (VERT)"));
-        assertTrue(hasError(file, "Section 3 (NOTE) overlaps section 1 (VERT)"));
+        // Which section each overlaps is only in the message
+        String first = assertError(file, AssetValidator.Kind.OVERLAP, FIRST_NOTE_INDEX).message();
+        assertTrue(first.contains("overlaps section 1 (VERT)"), first);
+        String last = assertError(file, AssetValidator.Kind.OVERLAP, LAST_NOTE_INDEX).message();
+        assertTrue(last.contains("overlaps section 1 (VERT)"), last);
         assertThrows(AssetFormatException.class, () -> AssetFile.read(file, KNOWN));
     }
 
@@ -282,19 +325,47 @@ class AssetFileTest {
         assertTrue(AssetValidator.validate(sample(), KNOWN).isEmpty());
     }
 
-    @Test
-    void tableBytesChecksAgainstTheFile() {
-        assertEquals(400, AssetValidator.tableBytes(10, 40, 100, 500));
-        assertEquals(0, AssetValidator.tableBytes(0, 40, 500, 500));
-        assertEquals(-1, AssetValidator.tableBytes(10, 40, 101, 500));
-        assertEquals(-1, AssetValidator.tableBytes(10, 40, 501, 500));
-        assertEquals(-1, AssetValidator.tableBytes(10, 40, -1, 500));
-        assertEquals(-1, AssetValidator.tableBytes(0xFFFFFFFFL, 0xFFFFFFFFL, 0, Long.MAX_VALUE));
-        assertEquals(-1, AssetValidator.tableBytes(Long.MAX_VALUE, 2, 0, Long.MAX_VALUE));
-        assertTrue(AssetValidator.inFile(0, 500, 500));
-        assertFalse(AssetValidator.inFile(1, 500, 500));
-        assertFalse(AssetValidator.inFile(Long.MAX_VALUE, Long.MAX_VALUE, 500));
-        assertFalse(AssetValidator.inFile(-8, 4, 500));
+    /**
+     * A table's size is checked against the file, and -1 when it doesn't fit or overflows.
+     *
+     * @param count The section count.
+     * @param entrySize The table entry size.
+     * @param offset Where the table starts.
+     * @param fileSize How long the file is.
+     * @param expected The table's size, or -1.
+     */
+    @ParameterizedTest(name = "{0} entries of {1} at {2} in {3} bytes: {4}")
+    @CsvSource({
+        "10, 40, 100, 500, 400",
+        "0, 40, 500, 500, 0",
+        "10, 40, 101, 500, -1",
+        "10, 40, 501, 500, -1",
+        "10, 40, -1, 500, -1",
+        "4294967295, 4294967295, 0, 9223372036854775807, -1",
+        "9223372036854775807, 2, 0, 9223372036854775807, -1"
+    })
+    void tableBytesChecksAgainstTheFile(
+            long count, long entrySize, long offset, long fileSize, long expected) {
+        assertEquals(expected, AssetValidator.tableBytes(count, entrySize, offset, fileSize));
+    }
+
+    /**
+     * A payload is in the file only if it starts and ends inside it, without overflowing.
+     *
+     * @param offset Where it starts.
+     * @param length How long it is.
+     * @param fileSize How long the file is.
+     * @param expected Whether it is in the file.
+     */
+    @ParameterizedTest(name = "{1} bytes at {0} in {2}: {3}")
+    @CsvSource({
+        "0, 500, 500, true",
+        "1, 500, 500, false",
+        "9223372036854775807, 9223372036854775807, 500, false",
+        "-8, 4, 500, false"
+    })
+    void inFileChecksAgainstTheFile(long offset, long length, long fileSize, boolean expected) {
+        assertEquals(expected, AssetValidator.inFile(offset, length, fileSize));
     }
 
     /**
@@ -369,7 +440,7 @@ class AssetFileTest {
         ByteBuffer file = sample().order(ByteOrder.LITTLE_ENDIAN);
         file.putLong(entryBase(2) + ENTRY_OFFSET, HEADER_SIZE);
         fixCrc(file, 2);
-        assertTrue(hasError(file, "overlaps the header or section table"));
+        assertError(file, AssetValidator.Kind.OVERLAP, FIRST_NOTE_INDEX);
     }
 
     @Test
@@ -379,7 +450,7 @@ class AssetFileTest {
         file.putLong(base + ENTRY_OFFSET, file.getLong(base + ENTRY_OFFSET) + 1);
         file.putLong(base + ENTRY_LENGTH, 1);
         fixCrc(file, 3);
-        assertTrue(hasError(file, "not aligned"));
+        assertError(file, AssetValidator.Kind.MISALIGNED, LAST_NOTE_INDEX);
     }
 
     @Test
@@ -387,7 +458,7 @@ class AssetFileTest {
         ByteBuffer file = sample().order(ByteOrder.LITTLE_ENDIAN);
         int offset = (int) file.getLong(entryBase(1) + ENTRY_OFFSET);
         file.put(offset, (byte) (file.get(offset) ^ 0x10));
-        assertTrue(hasError(file, "checksum"));
+        assertError(file, AssetValidator.Kind.CHECKSUM, VERT_INDEX);
     }
 
     @Test
@@ -395,7 +466,8 @@ class AssetFileTest {
         ByteBuffer file = sample().order(ByteOrder.LITTLE_ENDIAN);
         file.putInt(HEADER_SECTION_COUNT, -1);
         file.putInt(HEADER_TABLE_ENTRY_SIZE, -1);
-        assertTrue(hasError(file, "Section table"));
+        assertError(
+                file, AssetValidator.Kind.TABLE_OUT_OF_BOUNDS, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test
@@ -409,14 +481,15 @@ class AssetFileTest {
         file.put(offset, meta, 0, meta.remaining());
         file.putLong(base + ENTRY_LENGTH, meta.remaining());
         fixCrc(file, 0);
-        assertTrue(hasError(file, "exporter"));
+        assertError(
+                file, AssetValidator.Kind.METADATA_KEY_MISSING, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test
     void missingMetadataIsReported() {
         ByteBuffer file = sample().order(ByteOrder.LITTLE_ENDIAN);
         file.putInt(entryBase(0) + ENTRY_TAG, SectionTag.of("XXXX"));
-        assertTrue(hasError(file, "no META"));
+        assertError(file, AssetValidator.Kind.NO_METADATA, AssetValidator.Problem.NO_SECTION);
     }
 
     @Test

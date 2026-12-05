@@ -251,6 +251,9 @@ class IkGuiTestContext implements TestEngineHooks {
     /** The current mouse position. */
     private final Vector2f mousePosition = new Vector2f(-1, -1);
 
+    /** The demo's static state before the test, restored when the context is destroyed. */
+    private final DemoStateSnapshot demoState = DemoStateSnapshot.take();
+
     /**
      * Create a new context with test friendly settings, driven by this test context. Call {@link
      * #destroy()} when done.
@@ -280,16 +283,20 @@ class IkGuiTestContext implements TestEngineHooks {
         context.testEngineHookItems = true;
     }
 
-    /** Destroy the context. */
+    /** Destroy the context, and put the demo's static state back to what it was before. */
     void destroy() {
-        if (frameOpen) {
-            IkGui.render();
-            frameOpen = false;
+        try {
+            if (frameOpen) {
+                IkGui.render();
+                frameOpen = false;
+            }
+            if (platform != null) {
+                IkGui.destroyPlatformWindows();
+            }
+            IkGui.destroyContext();
+        } finally {
+            demoState.restore();
         }
-        if (platform != null) {
-            IkGui.destroyPlatformWindows();
-        }
-        IkGui.destroyContext();
     }
 
     /**

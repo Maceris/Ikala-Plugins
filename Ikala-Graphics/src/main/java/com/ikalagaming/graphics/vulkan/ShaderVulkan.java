@@ -85,7 +85,7 @@ public class ShaderVulkan {
     private static final int OPTIMIZATION_LEVEL = shaderc_optimization_level_performance;
 
     /** The Vulkan version modules are compiled for. */
-    private static final int TARGET_VERSION = shaderc_env_version_vulkan_1_3;
+    static final int TARGET_VERSION = shaderc_env_version_vulkan_1_3;
 
     /**
      * What compiles modules and how, for {@link ShaderCache} keys. The LWJGL version stands in for
@@ -351,7 +351,7 @@ public class ShaderVulkan {
      * @return The address of a shaderc_include_result, freed by {@link #releaseInclude(long,
      *     long)}.
      */
-    private static long resolveInclude(
+    static long resolveInclude(
             long userData,
             long requestedSource,
             int type,
@@ -374,7 +374,7 @@ public class ShaderVulkan {
      * @param userData Unused.
      * @param includeResult The address of the shaderc_include_result.
      */
-    private static void releaseInclude(long userData, long includeResult) {
+    static void releaseInclude(long userData, long includeResult) {
         ShadercIncludeResult result = ShadercIncludeResult.create(includeResult);
         MemoryUtil.memFree(result.source_name());
         MemoryUtil.memFree(result.content());

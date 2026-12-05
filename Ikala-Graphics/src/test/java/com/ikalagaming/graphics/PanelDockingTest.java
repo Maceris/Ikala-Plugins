@@ -12,20 +12,14 @@ import com.ikalagaming.graphics.gui.IkGuiInternal;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
-import com.ikalagaming.graphics.gui.util.Hash;
-import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Anchors;
-import com.ikalagaming.graphics.ui.Button;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.DockLayout;
 import com.ikalagaming.graphics.ui.DockSpace;
 import com.ikalagaming.graphics.ui.DockSpaceSettings;
-import com.ikalagaming.graphics.ui.Image;
 import com.ikalagaming.graphics.ui.Insets;
 import com.ikalagaming.graphics.ui.Label;
-import com.ikalagaming.graphics.ui.MenuItem;
 import com.ikalagaming.graphics.ui.Panel;
-import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
@@ -42,8 +36,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Panels docking into a dock space, keeping the user's layout, and node drag and drop. */
 class PanelDockingTest {
@@ -51,12 +43,6 @@ class PanelDockingTest {
     private GraphicsContext owner;
     private UiTestDriver driver;
     private DockSpace dockSpace;
-
-    /** What the drop target was given. */
-    private final List<String> dropped = new ArrayList<>();
-
-    /** Which context menu entries were chosen. */
-    private final List<String> chosen = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -136,7 +122,7 @@ class PanelDockingTest {
      * @return The window.
      */
     private static Window window(String id) {
-        Window window = IkGuiInternal.findWindowByID(Hash.getID("###ui/" + id));
+        Window window = UiTestDriver.surfaceWindow(id);
         assertNotNull(window, "No window for panel " + id);
         return window;
     }
@@ -354,61 +340,5 @@ class PanelDockingTest {
     private static UiSpec spec(String yaml) {
         return SpecLoader.load(
                 new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "test");
-    }
-
-    @Test
-    void dragImageOntoButton() {
-        Image source =
-                new Image("swatch")
-                        .size(64, 64)
-                        .dragSource("color", () -> "red", "Red")
-                        .tooltip("A swatch");
-        Button target =
-                new Button("slot", "Drop here")
-                        .dropTarget("color", String.class, dropped::add)
-                        .contextMenu(
-                                new MenuItem("Clear", () -> chosen.add("clear")),
-                                new MenuItem("Open", () -> chosen.add("open")));
-        manager.add(
-                owner,
-                new Surface("drag")
-                        .anchors(Anchors.topLeft())
-                        .content(
-                                new Column("root")
-                                        .gap(40)
-                                        .width(Sizing.fixed(300))
-                                        .add(source, target)));
-        driver.frames(2);
-        RectFloat from = source.getRect();
-        RectFloat to = target.getRect();
-        driver.run(
-                steps ->
-                        steps.mouseDrag(
-                                from.getCenterX(),
-                                from.getCenterY(),
-                                to.getCenterX(),
-                                to.getCenterY()));
-        driver.frames(2);
-        assertEquals(List.of("red"), dropped);
-
-        // The tooltip shows once the mouse rests on the image
-        driver.run(steps -> steps.mouseMove(from.getCenterX(), from.getCenterY()));
-        driver.frames(30);
-        assertTrue(
-                IkGui.getContext().windowDisplayOrder.stream()
-                        .anyMatch(w -> w.active && w.name.startsWith("##Tooltip_")),
-                "tooltip shown");
-
-        // Right click opens the menu; choose its second entry
-        driver.run(
-                steps ->
-                        steps.mouseClick(
-                                to.getCenterX(),
-                                to.getCenterY(),
-                                com.ikalagaming.graphics.gui.enums.MouseButton.RIGHT));
-        driver.frames(2);
-        driver.run(steps -> steps.clickItem("*", "Open"));
-        driver.frames(2);
-        assertEquals(List.of("open"), chosen);
     }
 }

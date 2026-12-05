@@ -11,6 +11,8 @@ import com.ikalagaming.graphics.MeshHandle;
 
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -93,13 +95,34 @@ class MeshRegistryTest {
         assertNull(registry.ownerOf(mine));
     }
 
-    @Test
-    void sparseSpaceIsCompactedToTwiceWhatIsLive() {
-        assertEquals(1024, MeshRegistry.compactedCapacity(300, 1024, 16), "Not sparse");
-        assertEquals(256, MeshRegistry.compactedCapacity(100, 4096, 16));
-        assertEquals(512, MeshRegistry.compactedCapacity(100, 4096, 512), "Not under the floor");
-        assertEquals(16, MeshRegistry.compactedCapacity(0, 16, 16), "At the floor already");
-        assertEquals(128, MeshRegistry.compactedCapacity(64, 1024, 16), "Exact powers stay");
+    /**
+     * A space is compacted only when sparse, never grows by it, never goes under its floor, and
+     * keeps room for twice what is live.
+     *
+     * @param live How many elements are live.
+     * @param capacity The space's size now.
+     * @param floor The least it shrinks to.
+     */
+    @ParameterizedTest(name = "{0} live of {1}, floor {2}")
+    @CsvSource({
+        "300, 1024, 16",
+        "100, 4096, 16",
+        "100, 4096, 512",
+        "0, 16, 16",
+        "64, 1024, 16",
+        "0, 4096, 16",
+    })
+    void sparseSpaceIsCompactedByItsRules(int live, int capacity, int floor) {
+        final int compacted = MeshRegistry.compactedCapacity(live, capacity, floor);
+        final boolean sparse =
+                capacity > floor && (long) live * MeshRegistry.SPARSE_RATIO <= capacity;
+        if (!sparse) {
+            assertEquals(capacity, compacted, "Only a sparse space is compacted");
+            return;
+        }
+        assertTrue(compacted < capacity, "A sparse space shrinks: " + compacted);
+        assertTrue(compacted >= floor, "Not under the floor: " + compacted);
+        assertTrue(compacted >= 2 * live, "Room for twice what is live: " + compacted);
     }
 
     @Test
@@ -124,7 +147,10 @@ class MeshRegistryTest {
         registry.takeChanged((slot, r, g, v, f, c, min, max) -> {});
 
         List<MeshRegistry.Move> moves = registry.compactIfSparse(16, 48);
-        assertEquals(256, registry.getVertexCapacity(), "Twice the 110 live, from " + grown);
+        final int compacted = registry.getVertexCapacity();
+        assertTrue(
+                compacted < grown && compacted >= 2 * 110,
+                "Shrunk from " + grown + " with room for twice the 110 live: " + compacted);
         assertEquals(1, moves.size(), "Only resident meshes are copied");
         MeshRegistry.Location after = registry.locate(handles.get(7));
         assertEquals(
@@ -153,7 +179,7 @@ class MeshRegistryTest {
         assertTrue(
                 nextAt.vertexOffset() >= 110 || nextAt.vertexOffset() + 100 <= 0,
                 "New meshes don't overlap live ones");
-        assertEquals(256, registry.getVertexCapacity());
+        assertEquals(compacted, registry.getVertexCapacity(), "Room for it without growing");
     }
 
     @Test

@@ -10,8 +10,6 @@ import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.flags.BackendFlags;
-import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Button;
@@ -24,15 +22,16 @@ import com.ikalagaming.graphics.ui.Length;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
+import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 import com.ikalagaming.graphics.ui.style.Style;
 import com.ikalagaming.graphics.ui.style.StyleKey;
 import com.ikalagaming.graphics.ui.style.StyleState;
 import com.ikalagaming.graphics.ui.style.Theme;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +40,9 @@ import java.util.List;
 
 /** Retained UI submitted to a headless IkGui context. */
 class UISubmissionTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().navigation();
 
     private static final class Slot extends CustomItem<Slot> {
         ItemState lastState;
@@ -72,53 +74,9 @@ class UISubmissionTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD | ConfigFlags.NAV_ENABLE_GAMEPAD;
-        context.io.backendFlags |= BackendFlags.HAS_GAMEPAD;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frame(Runnable extra) {
-        IkGui.newFrame();
-        manager.draw();
-        extra.run();
-        IkGui.render();
-        manager.dispatchEvents();
-    }
-
-    private void frame() {
-        frame(() -> {});
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
-    }
-
-    private void press(Key key) {
-        context.io.addKeyEvent(key, true);
-        frame();
-        context.io.addKeyEvent(key, false);
-        frame();
-    }
-
-    private void click(float x, float y) {
-        context.io.addMousePosEvent(x, y);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     /** A menu of two buttons and a custom slot, with the first button taking focus. */
@@ -142,9 +100,9 @@ class UISubmissionTest {
                         .anchors(Anchors.topLeft().offset(Length.u(10), Length.u(20)))
                         .width(Sizing.fixed(200))
                         .height(Sizing.fixed(100)));
-        frames(2);
+        ui.frames(2);
 
-        var window = IkGuiInternal.findWindowByName("###ui/placed");
+        var window = UiTestDriver.surfaceWindow("placed");
         assertNotNull(window);
         assertEquals(10, window.position.x, 1e-3);
         assertEquals(20, window.position.y, 1e-3);
@@ -155,9 +113,9 @@ class UISubmissionTest {
     @Test
     void centeredSurfacesFitTheirContent() {
         show(menu("menu"));
-        frames(2);
+        ui.frames(2);
 
-        var window = IkGuiInternal.findWindowByName("###ui/menu");
+        var window = UiTestDriver.surfaceWindow("menu");
         assertEquals(640, window.position.x + window.size.x / 2, 1, "Centered horizontally");
         assertEquals(360, window.position.y + window.size.y / 2, 1, "Centered vertically");
         RectFloat content = second.getRect();
@@ -168,10 +126,10 @@ class UISubmissionTest {
     @Test
     void clickingAButtonRunsItsAction() {
         show(menu("menu"));
-        frames(2);
+        ui.frames(2);
 
         RectFloat rect = second.getRect();
-        click(rect.getCenterX(), rect.getCenterY());
+        ui.click(rect.getCenterX(), rect.getCenterY());
 
         assertEquals(0, presses[0]);
         assertEquals(1, presses[1]);
@@ -180,13 +138,13 @@ class UISubmissionTest {
     @Test
     void customItemsAreClickable() {
         show(menu("menu"));
-        frames(2);
+        ui.frames(2);
 
         RectFloat rect = slot.getRect();
         context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frame();
+        ui.frame();
         assertTrue(slot.lastState.hovered());
-        click(rect.getCenterX(), rect.getCenterY());
+        ui.click(rect.getCenterX(), rect.getCenterY());
 
         assertEquals(1, presses[2]);
     }
@@ -194,52 +152,52 @@ class UISubmissionTest {
     @Test
     void gamepadMovesFocusAndActivates() {
         show(menu("menu"));
-        frame();
-        IkGui.setWindowFocus("###ui/menu");
-        frames(2);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
+        ui.frames(2);
 
-        press(Key.GAMEPAD_DPAD_DOWN);
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_DPAD_DOWN);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
         assertEquals(0, presses[0], "The first button had focus, so down moved off it");
         assertEquals(1, presses[1]);
 
-        press(Key.GAMEPAD_DPAD_DOWN);
+        ui.press(Key.GAMEPAD_DPAD_DOWN);
         assertTrue(slot.lastState.focused());
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
         assertEquals(1, presses[2], "Custom items activate like buttons");
     }
 
     @Test
     void keyboardTabAndSpaceActivate() {
         show(menu("menu"));
-        frame();
-        IkGui.setWindowFocus("###ui/menu");
-        frames(2);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
+        ui.frames(2);
 
         // As in Dear ImGui, the first Tab only shows the nav cursor on the focused item
-        press(Key.TAB);
-        press(Key.SPACE);
+        ui.press(Key.TAB);
+        ui.press(Key.SPACE);
         assertEquals(1, presses[0]);
 
-        press(Key.TAB);
-        press(Key.SPACE);
+        ui.press(Key.TAB);
+        ui.press(Key.SPACE);
         assertEquals(1, presses[1], "Tab moved on to the second button");
     }
 
     @Test
     void idsSurviveRebuildingTheTree() {
         show(menu("menu"));
-        frame();
-        IkGui.setWindowFocus("###ui/menu");
-        frames(2);
-        press(Key.GAMEPAD_DPAD_DOWN);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
+        ui.frames(2);
+        ui.press(Key.GAMEPAD_DPAD_DOWN);
         int focused = context.navID;
 
         // A new tree with the same IDs keeps the focused item
         show(menu("menu"));
-        frames(2);
+        ui.frames(2);
         assertEquals(focused, context.navID);
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
         assertEquals(1, presses[1]);
     }
 
@@ -261,18 +219,18 @@ class UISubmissionTest {
                     IkGui.begin("Tool");
                     IkGui.end();
                 };
-        frame(tool);
-        frame(tool);
+        ui.frame(tool);
+        ui.frame(tool);
 
         // Clicking the backdrop focuses it, but it stays at the back
         context.io.addMousePosEvent(900, 600);
-        frame(tool);
+        ui.frame(tool);
         context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(tool);
+        ui.frame(tool);
         context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame(tool);
+        ui.frame(tool);
 
-        assertTrue(displayIndex("###ui/backdrop") < displayIndex("Tool"));
+        assertTrue(displayIndex(UiTestDriver.surfaceWindowName("backdrop")) < displayIndex("Tool"));
     }
 
     @Test
@@ -290,12 +248,12 @@ class UISubmissionTest {
                     IkGui.begin("Tool");
                     IkGui.end();
                 };
-        frame(tool);
+        ui.frame(tool);
         IkGui.setWindowFocus("Tool");
-        frame(tool);
-        frame(tool);
+        ui.frame(tool);
+        ui.frame(tool);
 
-        assertTrue(displayIndex("###ui/toast") > displayIndex("Tool"));
+        assertTrue(displayIndex(UiTestDriver.surfaceWindowName("toast")) > displayIndex("Tool"));
     }
 
     @Test
@@ -307,10 +265,10 @@ class UISubmissionTest {
         IkGui.setFont("NotoSans", 12);
         Label label = new Label("label", "top right");
         show(new Surface("text").content(new Column("content").add(label)));
-        frames(2);
+        ui.frames(2);
 
         float[] drawn = new float[1];
-        frame(() -> drawn[0] = IkGui.calcTextSize("top right").x);
+        ui.frame(() -> drawn[0] = IkGui.calcTextSize("top right").x);
 
         assertTrue(drawn[0] > 0);
         assertEquals(drawn[0], label.getRect().getWidth(), 0.5f);
@@ -320,13 +278,13 @@ class UISubmissionTest {
     void hidingAFocusedSurfaceReleasesTheKeyboard() {
         Surface surface = menu("menu");
         show(surface);
-        frame();
-        IkGui.setWindowFocus("###ui/menu");
-        frames(2);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
+        ui.frames(2);
         assertTrue(context.io.wantCaptureKeyboard, "Keyboard nav captures keys while focused");
 
         manager.setVisible(owner, "menu", false);
-        frames(3);
+        ui.frames(3);
 
         assertEquals(false, context.io.wantCaptureKeyboard, "Camera keys work again");
     }
@@ -351,16 +309,16 @@ class UISubmissionTest {
                         .build();
         manager.useTheme(owner, theme);
         show(menu("menu"));
-        frames(2);
+        ui.frames(2);
         assertEquals(0x112233FF, slot.lastBackground);
-        assertTrue(context.colorStack.isEmpty(), "Every pushed color was popped");
+        UiTestDriver.assertStacksBalanced();
 
         RectFloat rect = slot.getRect();
         context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frames(2);
+        ui.frames(2);
 
         assertEquals(0x445566FF, slot.lastBackground, "The hovered state's color");
-        assertTrue(context.colorStack.isEmpty());
+        UiTestDriver.assertStacksBalanced();
     }
 
     @Test
@@ -368,11 +326,11 @@ class UISubmissionTest {
         Theme theme = Theme.builder("test").build();
         manager.useTheme(owner, theme);
         show(menu("menu"));
-        frame();
+        ui.frame();
         assertEquals(theme, manager.getActiveTheme().getTheme());
 
         manager.removeAllOwnedBy(owner);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(manager.getDefaultTheme(), manager.getActiveTheme().getTheme());
     }
@@ -385,7 +343,7 @@ class UISubmissionTest {
 
         manager.removeAllOwnedBy(owner);
         assertEquals(2, manager.surfaceCount(), "Removal waits for the next frame");
-        frame();
+        ui.frame();
 
         assertEquals(1, manager.surfaceCount());
         assertNotNull(manager.get("theirs"));
@@ -412,7 +370,7 @@ class UISubmissionTest {
         assertEquals(1, back[0], "A tool given a plain action leaves the menu up");
 
         manager.removeAllOwnedBy(owner);
-        frame();
+        ui.frame();
         assertEquals(
                 List.of("b"),
                 manager.getTools().get().stream()
@@ -429,7 +387,7 @@ class UISubmissionTest {
         manager.post(() -> order.add(2));
         assertTrue(order.isEmpty());
 
-        frame();
+        ui.frame();
 
         assertEquals(List.of(1, 2), order);
     }

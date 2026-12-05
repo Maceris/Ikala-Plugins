@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
@@ -13,41 +12,21 @@ import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 /** Tests for the About window. */
-class IkGuiAboutWindowTest {
-    private Context context;
+class IkGuiAboutWindowTest extends IkGuiHeadless {
 
     /** The ID of the "Copy to clipboard" button, captured while drawing. */
     private int copyButtonID;
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
         context.platformIO.openInShellFunction = path -> true;
-        IkGuiDemo.aboutShowConfigInfo.set(false);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGuiDemo.aboutShowConfigInfo.set(false);
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
     }
 
     private boolean anyErrors() {
@@ -141,11 +120,7 @@ class IkGuiAboutWindowTest {
         assertTrue(IkGuiInternal.findWindowByName("About IkGui") == null);
         // What the Tools menu item toggles
         IkGuiDemo.showAbout.set(true);
-        try {
-            frame(() -> IkGui.showDemoWindow());
-        } finally {
-            IkGuiDemo.showAbout.set(false);
-        }
+        frame(() -> IkGui.showDemoWindow());
         assertNotNull(IkGuiInternal.findWindowByName("About IkGui"));
         assertNotNull(IkGuiInternal.findWindowByName("IkGui Demo Window"));
         assertFalse(anyErrors(), context.debugLogBuffer.getText());

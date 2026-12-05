@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.joml.Matrix3f;
+import org.joml.Matrix3fc;
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -36,11 +38,11 @@ class TransformGizmoTest {
                     HEIGHT,
                     1);
 
-    /** Where the handles sit. */
-    private static final Vector3d AT = new Vector3d();
+    /** Where the handles sit, read-only so no test can change it for the others. */
+    private static final Vector3dc AT = new Vector3d();
 
-    /** Unturned axes. */
-    private static final Matrix3f AXES = new Matrix3f();
+    /** Unturned axes, read-only so no test can change them for the others. */
+    private static final Matrix3fc AXES = new Matrix3f();
 
     /**
      * Where a point in the world shows on the screen.

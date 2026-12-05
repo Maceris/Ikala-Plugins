@@ -9,12 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
-import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Button;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Dropdown;
@@ -32,18 +29,25 @@ import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.graphics.ui.spec.UiSpec;
 import com.ikalagaming.graphics.ui.style.StyleKey;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListResourceBundle;
+import java.util.stream.Stream;
 
 /** UI specs opened on a headless IkGui context. */
 class SpecInstanceTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
 
     /** A list item, read through reflection by bindings. */
     public record Item(String name, int count) {}
@@ -54,40 +58,9 @@ class SpecInstanceTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frame() {
-        IkGui.newFrame();
-        manager.draw();
-        IkGui.render();
-        manager.dispatchEvents();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
-    }
-
-    private void click(Node<?> node) {
-        RectFloat rect = node.getRect();
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     private static UiSpec spec(String content) {
@@ -102,7 +75,7 @@ class SpecInstanceTest {
 
     private SpecInstance open(UiSpec spec, SpecBindings bindings) {
         SpecInstance instance = SpecInstance.open(manager, owner, spec, bindings);
-        frames(2);
+        ui.frames(2);
         return instance;
     }
 
@@ -131,55 +104,44 @@ class SpecInstanceTest {
         assertNull(instance.find("buttons/missing"));
     }
 
-    @Test
-    void missingNamesFailBeforeAnythingShows() {
-        UiSpec spec = spec("content: { type: button, id: go, text: Go, onClick: start }\n");
+    /**
+     * Content with one name or property that doesn't resolve each, and what the message says.
+     *
+     * @return The content and the message part.
+     */
+    static Stream<Arguments> unresolved() {
+        return Stream.of(
+                Arguments.of(
+                        "content: { type: button, id: go, text: Go, onClick: start }\n",
+                        "content.onClick: no handler 'start'"),
+                Arguments.of(
+                        "content: { type: label, id: l, text: \"{nope}\" }\n",
+                        "no observable 'nope'"),
+                Arguments.of(
+                        "content: { type: label, id: l, colour: red }\n",
+                        "content.colour: unknown property for a label node"),
+                Arguments.of("content: { type: widget, id: w }\n", "unknown node type 'widget'"),
+                Arguments.of(
+                        "content: { type: label, id: l, children: [ { type: label, id: c } ] }\n",
+                        "a label can't have children"));
+    }
+
+    /**
+     * Names and properties that don't resolve fail before anything shows.
+     *
+     * @param content The spec's content.
+     * @param expected What the message says.
+     */
+    @ParameterizedTest
+    @MethodSource("unresolved")
+    void missingNamesFailBeforeAnythingShows(String content, String expected) {
+        UiSpec spec = spec(content);
 
         String message =
                 assertThrows(SpecException.class, () -> open(spec, new SpecBindings()))
                         .getMessage();
-        assertTrue(message.contains("content.onClick: no handler 'start'"), message);
+        assertTrue(message.contains(expected), message);
         assertEquals(0, manager.surfaceCount());
-
-        assertTrue(
-                assertThrows(
-                                SpecException.class,
-                                () ->
-                                        open(
-                                                spec(
-                                                        "content: { type: label, id: l, text: \"{nope}\" }\n"),
-                                                new SpecBindings()))
-                        .getMessage()
-                        .contains("no observable 'nope'"));
-        assertTrue(
-                assertThrows(
-                                SpecException.class,
-                                () ->
-                                        open(
-                                                spec(
-                                                        "content: { type: label, id: l, colour: red }\n"),
-                                                new SpecBindings()))
-                        .getMessage()
-                        .contains("content.colour: unknown property for a label node"));
-        assertTrue(
-                assertThrows(
-                                SpecException.class,
-                                () ->
-                                        open(
-                                                spec("content: { type: widget, id: w }\n"),
-                                                new SpecBindings()))
-                        .getMessage()
-                        .contains("unknown node type 'widget'"));
-        assertTrue(
-                assertThrows(
-                                SpecException.class,
-                                () ->
-                                        open(
-                                                spec(
-                                                        "content: { type: label, id: l, children: [ { type: label, id: c } ] }\n"),
-                                                new SpecBindings()))
-                        .getMessage()
-                        .contains("a label can't have children"));
     }
 
     @Test
@@ -191,7 +153,7 @@ class SpecInstanceTest {
                                 "content: { type: button, id: go, text: Go, onClick: start, width: 100 }\n"),
                         new SpecBindings().handler("start", events::add));
 
-        click(instance.find(""));
+        ui.click(instance.find(""));
 
         assertEquals(1, events.size());
         assertSame(instance.find(""), events.getFirst().node());
@@ -212,13 +174,13 @@ class SpecInstanceTest {
                                 """),
                         new SpecBindings().handler("named", event -> submitted.add(event.value())));
 
-        click(instance.find("name"));
+        ui.click(instance.find("name"));
         context.io.addInputCharacters("Ikala");
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, true);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, false);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(List.of("Ikala"), submitted);
     }
@@ -247,25 +209,25 @@ class SpecInstanceTest {
 
         // Open it, then move down one and choose with Enter
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
-        click(dropdown);
+        ui.click(dropdown);
         context.io.addKeyEvent(Key.ARROW_DOWN, true);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ARROW_DOWN, false);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, true);
-        frame();
+        ui.frame();
         context.io.addKeyEvent(Key.ENTER, false);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(List.of("1"), chosen);
         assertEquals("Green", dropdown.getText());
 
         selected.set(2);
-        frame();
+        ui.frame();
         assertEquals("Blue", dropdown.getText());
 
         options.set(List.of("Only"));
-        frame();
+        ui.frame();
         assertEquals(-1, dropdown.getSelected(), "An index past the new options is cleared");
     }
 
@@ -308,7 +270,7 @@ class SpecInstanceTest {
         other.start();
         other.join();
         assertEquals("Count: 1", label.getText(), "Applied on the render thread, next frame");
-        frame();
+        ui.frame();
 
         assertEquals("Count: 5", label.getText());
         assertFalse(label.isVisible());
@@ -339,15 +301,15 @@ class SpecInstanceTest {
         assertEquals("a x1", a.getText());
 
         items.set(List.of(new Item("c", 3), new Item("a", 1)));
-        frame();
+        ui.frame();
 
         assertSame(a, instance.find("row#a"), "Unchanged items keep their node");
         assertNull(instance.find("row#b"));
         Column root = (Column) instance.find("");
         assertEquals("row#c", root.getChildren().getFirst().getId(), "In list order");
 
-        frames(2);
-        click(instance.find("row#c"));
+        ui.frames(2);
+        ui.click(instance.find("row#c"));
         assertEquals(List.of(new Item("c", 3)), clicked);
     }
 
@@ -422,9 +384,9 @@ class SpecInstanceTest {
         assertEquals(1, list.listenerCount());
 
         instance.close();
-        frame();
+        ui.frame();
         text.set("two");
-        frame();
+        ui.frame();
 
         assertTrue(instance.isClosed());
         assertEquals(0, text.listenerCount());
@@ -454,18 +416,18 @@ class SpecInstanceTest {
                                 "surface: { id: other }\n",
                                 "content: { type: library.banner, id: b, text: Hi }\n"),
                         new SpecBindings());
-        frames(2);
+        ui.frames(2);
         assertEquals(2, manager.specCount());
 
         manager.removeAllOwnedBy(library);
-        frame();
+        ui.frame();
 
         assertTrue(usesBanner.isClosed(), "Built from the unloaded plugin's node type");
         assertFalse(mine.isClosed());
         assertFalse(manager.getNodeTypes().names().contains("library.banner"));
 
         manager.removeAllOwnedBy(owner);
-        frame();
+        ui.frame();
         assertTrue(mine.isClosed());
         assertEquals(0, text.listenerCount());
         assertEquals(0, manager.specCount());
@@ -483,7 +445,7 @@ class SpecInstanceTest {
                         bindings);
 
         bindings.handler("go", () -> heard.add("replaced"));
-        click(instance.find(""));
+        ui.click(instance.find(""));
 
         assertEquals(List.of("original"), heard, "The spec keeps what it was opened with");
     }
@@ -502,7 +464,7 @@ class SpecInstanceTest {
         other.join();
         assertTrue(instance.isClosed(), "Closed straight away");
         text.set("two");
-        frame();
+        ui.frame();
 
         assertEquals("one", label.getText(), "The queued update was skipped");
         assertEquals(0, text.listenerCount(), "Torn down on the next frame");

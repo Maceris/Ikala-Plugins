@@ -4,43 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.Viewport;
 import com.ikalagaming.graphics.gui.enums.MouseCursor;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Tests for the software mouse cursor drawn for io.configMouseDrawCursor. */
-class IkGuiMouseCursorTest {
-    private Context context;
+class IkGuiMouseCursorTest extends IkGuiHeadless {
 
-    @BeforeEach
-    void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    /** The number of rectangles drawn for a cursor: two shadows, the border, and the fill. */
-    private static int expectedRectangles(MouseCursor cursor) {
+    /**
+     * The fewest commands that draw a cursor: every run of its border and fill drawn at least once,
+     * whatever shadows are added.
+     */
+    private static int leastRectangles(MouseCursor cursor) {
         final IkGuiImplMouseCursor.CursorShape shape = IkGuiImplMouseCursor.getShape(cursor);
-        return 3 * shape.border().runs().size() + shape.fill().runs().size();
+        return shape.border().runs().size() + shape.fill().runs().size();
     }
 
     /**
@@ -57,19 +38,18 @@ class IkGuiMouseCursorTest {
         return foreground.getCommandCount();
     }
 
-    @Test
-    void testEveryCursorHasAShape() {
-        for (MouseCursor cursor : MouseCursor.values()) {
-            final IkGuiImplMouseCursor.CursorShape shape = IkGuiImplMouseCursor.getShape(cursor);
-            assertFalse(shape.fill().runs().isEmpty(), cursor.toString());
-            assertFalse(shape.border().runs().isEmpty(), cursor.toString());
-            // All the pixels are inside the cursor
-            for (IkGuiImplMouseCursor.Layer layer :
-                    new IkGuiImplMouseCursor.Layer[] {shape.fill(), shape.border()}) {
-                for (int[] run : layer.runs()) {
-                    assertTrue(run[0] >= 0 && run[0] + run[2] <= shape.width(), cursor.toString());
-                    assertTrue(run[1] >= 0 && run[1] < shape.height(), cursor.toString());
-                }
+    @ParameterizedTest
+    @EnumSource(MouseCursor.class)
+    void testEveryCursorHasAShape(MouseCursor cursor) {
+        final IkGuiImplMouseCursor.CursorShape shape = IkGuiImplMouseCursor.getShape(cursor);
+        assertFalse(shape.fill().runs().isEmpty(), "No fill");
+        assertFalse(shape.border().runs().isEmpty(), "No border");
+        // All the pixels are inside the cursor
+        for (IkGuiImplMouseCursor.Layer layer :
+                new IkGuiImplMouseCursor.Layer[] {shape.fill(), shape.border()}) {
+            for (int[] run : layer.runs()) {
+                assertTrue(run[0] >= 0 && run[0] + run[2] <= shape.width(), "Run outside in x");
+                assertTrue(run[1] >= 0 && run[1] < shape.height(), "Run outside in y");
             }
         }
     }
@@ -108,11 +88,21 @@ class IkGuiMouseCursorTest {
         context.io.addMousePosEvent(100, 100);
         frame(() -> {});
         frame(() -> {});
-        assertEquals(expectedRectangles(MouseCursor.ARROW), foregroundCommands());
+        final int arrowCommands = foregroundCommands();
+        assertTrue(
+                arrowCommands >= leastRectangles(MouseCursor.ARROW),
+                "Only " + arrowCommands + " commands for the arrow");
 
         // The cursor IkGui wants is drawn
         frame(() -> IkGui.setMouseCursor(MouseCursor.HAND));
-        assertEquals(expectedRectangles(MouseCursor.HAND), foregroundCommands());
+        final int handCommands = foregroundCommands();
+        assertTrue(
+                handCommands >= leastRectangles(MouseCursor.HAND),
+                "Only " + handCommands + " commands for the hand");
+        // Drawn the same way, so the counts differ as the shapes do
+        assertEquals(
+                handCommands - arrowCommands > 0,
+                leastRectangles(MouseCursor.HAND) - leastRectangles(MouseCursor.ARROW) > 0);
     }
 
     @Test

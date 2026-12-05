@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.util.RectFloat;
@@ -31,9 +30,9 @@ import com.ikalagaming.graphics.ui.spec.SpecInstance;
 import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.graphics.ui.spec.UiSpec;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -42,6 +41,9 @@ import java.util.List;
 
 /** Grids, virtual grids, canvases and graph nodes in UI specs, on a headless IkGui context. */
 class SpecContainersTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
 
     /** A list item, read through reflection by bindings. */
     public record Item(String name) {}
@@ -52,26 +54,9 @@ class SpecContainersTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            IkGui.newFrame();
-            manager.draw();
-            IkGui.render();
-            manager.dispatchEvents();
-        }
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     private static UiSpec spec(String content) {
@@ -83,7 +68,7 @@ class SpecContainersTest {
 
     private SpecInstance open(UiSpec spec, SpecBindings bindings) {
         SpecInstance instance = SpecInstance.open(manager, owner, spec, bindings);
-        frames(3);
+        ui.frames(3);
         return instance;
     }
 
@@ -138,8 +123,12 @@ class SpecContainersTest {
               repeat: { list: items, as: item, template: cell }
             """;
 
+    /**
+     * A spec's virtual grid binds each cell to its item and to other values. That only the cells in
+     * view are made is the grid's own behavior, which UIGridsTest checks.
+     */
     @Test
-    void virtualGridsOnlyBuildTheCellsThatCanBeSeen() {
+    void virtualGridCellsBindTheirItemAndOtherValues() {
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < 10_000; ++i) {
             items.add(new Item("asset" + i));
@@ -152,12 +141,11 @@ class SpecContainersTest {
         VirtualGrid grid = assertInstanceOf(VirtualGrid.class, instance.find(""));
         Label first = assertInstanceOf(Label.class, grid.getCell(0));
         assertEquals("asset0!", first.getText());
-        assertTrue(grid.getMadeCount() < 500, "Only a few made, was " + grid.getMadeCount());
         // Each made cell listens to the suffix, and nothing else does
         assertEquals(grid.getMadeCount(), suffix.listenerCount());
 
         suffix.set("?");
-        frames(2);
+        ui.frames(2);
         assertEquals("asset0?", first.getText());
     }
 
@@ -171,14 +159,14 @@ class SpecContainersTest {
         assertEquals(2, grid.getCount());
 
         list.set(List.of(new Item("c")));
-        frames(3);
+        ui.frames(3);
         assertEquals(1, grid.getCount());
         assertEquals("c", ((Label) grid.getCell(0)).getText());
         // The released cells stopped listening
         assertEquals(1, suffix.listenerCount());
 
         instance.close();
-        frames(2);
+        ui.frames(2);
         assertEquals(0, suffix.listenerCount());
         assertEquals(0, list.listenerCount());
     }
@@ -240,7 +228,7 @@ class SpecContainersTest {
         assertEquals(List.of("locked"), edge.getClasses());
 
         state.set("done bright");
-        frames(2);
+        ui.frames(2);
         assertEquals(List.of("done", "bright"), edge.getClasses());
     }
 
@@ -294,15 +282,15 @@ class SpecContainersTest {
         RectFloat start = a.getRect();
 
         context.io.addMousePosEvent(start.getCenterX(), start.getCenterY());
-        frames(1);
+        ui.frames(1);
         context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frames(1);
+        ui.frames(1);
         for (int step = 1; step <= 4; ++step) {
             context.io.addMousePosEvent(start.getCenterX() + 10 * step, start.getCenterY());
-            frames(1);
+            ui.frames(1);
         }
         context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frames(2);
+        ui.frames(2);
 
         assertEquals(1, moves.size());
         assertSame(a, moves.getFirst().node());

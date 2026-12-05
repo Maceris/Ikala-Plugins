@@ -10,7 +10,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
@@ -28,9 +27,6 @@ class MixedBlocksLodTest {
     /** Views tried. */
     private static final int VIEWS = 30;
 
-    /** Pixels per unit at distance 1: 1080 pixels high, 60 degrees. */
-    private static final double PIXELS = 1080 / (2 * Math.tan(Math.toRadians(30)));
-
     /** The most a level may keep of the one below while it is large. */
     private static final double HALVING = 0.65;
 
@@ -47,7 +43,7 @@ class MixedBlocksLodTest {
     /** Bake the sections once. */
     @BeforeAll
     static void bake() {
-        sections = DagTest.blocks(SyntheticTerrain.Recipe.JUMBLE, COLUMNS);
+        sections = LodFixtures.blocks(SyntheticTerrain.Recipe.JUMBLE, COLUMNS);
     }
 
     /**
@@ -86,22 +82,12 @@ class MixedBlocksLodTest {
         for (boolean volumes : new boolean[] {false, true}) {
             final LodDag dag = build(volumes);
             final CrackCheck check = new CrackCheck(dag);
-            final int[] highest = new int[dag.clusters().size()];
-            final List<CoverageVolume> volumeOf = new ArrayList<>();
-            for (int i = 0; i < highest.length; ++i) {
-                final int group = dag.consumer(i);
-                highest[i] = group < 0 ? dag.getLevels() - 1 : dag.groups().get(group).level();
-                volumeOf.add(dag.volumeOf(i));
-            }
+            final int[] highest = LodFixtures.highestLevels(dag);
+            final List<CoverageVolume> volumeOf = LodFixtures.volumes(dag);
             final Random random = new Random(7);
             final double size = COLUMNS * SyntheticTerrain.SECTION;
             for (int v = 0; v < VIEWS; ++v) {
-                final LodCut.View view =
-                        new LodCut.View(
-                                (random.nextDouble() * 3 - 1) * size,
-                                random.nextDouble() * size,
-                                (random.nextDouble() * 3 - 1) * size,
-                                PIXELS);
+                final LodCut.View view = LodFixtures.viewAbove(random, size);
                 final boolean[] drawn =
                         LodCullMath.select(dag, view, 0.25 + random.nextDouble() * 16);
                 final CrackCheck.Result exact = check.check(drawn);

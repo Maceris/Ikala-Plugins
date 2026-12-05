@@ -26,6 +26,13 @@ import javax.annotation.Nullable;
  * when the plugin that made them unloads.
  */
 public class Surface {
+
+    /**
+     * What every surface's IkGui window name starts its ID part with. IkGui makes a window's ID
+     * from the part from {@code ###} on, so a panel's title can change without making a new window.
+     */
+    public static final String WINDOW_ID_PREFIX = "###ui/";
+
     /**
      * Window flags every surface uses. Surfaces are laid out in the main window, so they don't dock
      * or take part in docking.
@@ -118,7 +125,7 @@ public class Surface {
      */
     public Surface(@NonNull String id) {
         this.id = id;
-        windowName = "###ui/" + id;
+        windowName = windowIdOf(id);
         content = new Column("content");
     }
 
@@ -276,6 +283,17 @@ public class Surface {
             flags |= WindowFlags.NO_BRING_TO_FRONT_ON_FOCUS;
         }
         return flags;
+    }
+
+    /**
+     * The ID part of the IkGui window name of the surface with an ID, which finds its window
+     * whatever title it shows.
+     *
+     * @param id The surface's ID.
+     * @return The ID part of its window name.
+     */
+    public static String windowIdOf(@NonNull String id) {
+        return WINDOW_ID_PREFIX + id;
     }
 
     /**

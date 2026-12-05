@@ -9,6 +9,8 @@ import com.ikalagaming.graphics.gui.enums.Key;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,7 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 /** Tests for key bindings and the {@link Controls} registry. */
-class TestControls {
+class ControlsTest {
 
     private static final String OWNER = "Test#1";
     private static final InputAction JUMP =
@@ -40,21 +42,35 @@ class TestControls {
         return held::contains;
     }
 
-    /** Bindings read back from their text, in any case, and refuse junk. */
+    /**
+     * Bindings read back from the text they write.
+     *
+     * @param text The text.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"w", "f3", "mouse_right", "ctrl+shift+f3", "alt+left_ctrl", "none"})
+    void testParseRoundTrips(String text) {
+        assertEquals(text, KeyBinding.parse(text).toString());
+    }
+
+    /** Bindings read in any case and spacing, and show readable names. */
     @Test
     void testParse() {
-        for (String text :
-                List.of("w", "f3", "mouse_right", "ctrl+shift+f3", "alt+left_ctrl", "none")) {
-            assertEquals(text, KeyBinding.parse(text).toString());
-        }
         assertEquals(new KeyBinding(Key.F3, true, false, false), KeyBinding.parse(" Ctrl + F3 "));
         assertEquals(
                 "Ctrl+Shift+Page Down", KeyBinding.parse("ctrl+shift+page_down").displayName());
-        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse("ctrl+ctrl+a"));
-        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse("hyper+a"));
-        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse("nokey"));
-        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse("mod_ctrl"));
-        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse("gamepad_start"));
+    }
+
+    /**
+     * Junk is refused: a modifier twice, an unknown modifier or key, a modifier as the key, and a
+     * gamepad button.
+     *
+     * @param text The text.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"ctrl+ctrl+a", "hyper+a", "nokey", "mod_ctrl", "gamepad_start"})
+    void testParseRefusesJunk(String text) {
+        assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse(text));
     }
 
     /** Actions are held, pressed once and released once. */

@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -102,14 +104,24 @@ class FileListingTest {
         assertEquals(absolute, listing.resolve(absolute.toString()));
     }
 
-    /** Saved names get the first extension unless they end in one of them. */
-    @Test
-    void testWithExtension() {
-        FileListing listing = new FileListing(folder, false, List.of("json", "yml"));
-        assertEquals("design.json", listing.withExtension("design"));
-        assertEquals("design.YML", listing.withExtension("design.YML"));
-        assertEquals("a.b.json", listing.withExtension("a.b"));
-        FileListing any = new FileListing(folder, false, List.of());
-        assertEquals("design", any.withExtension("design"));
+    /**
+     * Saved names get the first extension unless they end in one of them, and nothing is added when
+     * any extension will do.
+     *
+     * @param extensions The extensions, split by spaces, or empty for any.
+     * @param typed The name typed.
+     * @param saved The name saved.
+     */
+    @ParameterizedTest(name = "[{0}] {1} is saved as {2}")
+    @CsvSource({
+        "json yml, design, design.json",
+        "json yml, design.YML, design.YML",
+        "json yml, a.b, a.b.json",
+        "'', design, design",
+    })
+    void testWithExtension(String extensions, String typed, String saved) {
+        final List<String> list = extensions.isEmpty() ? List.of() : List.of(extensions.split(" "));
+        FileListing listing = new FileListing(folder, false, list);
+        assertEquals(saved, listing.withExtension(typed));
     }
 }

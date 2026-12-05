@@ -51,7 +51,7 @@ class CoarseLeavesTest {
      */
     private static List<LodMesh> coarse() {
         final List<LodMesh> out = new ArrayList<>();
-        for (LodMesh mesh : DagTest.terrain(2)) {
+        for (LodMesh mesh : LodFixtures.terrain(2)) {
             out.add(withError(mesh, LEAF_ERROR));
         }
         return out;

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Turning on headless rendering from the {@code ikala.headless} setting. */
 class GraphicsSettingsHeadlessTest {
@@ -43,13 +45,16 @@ class GraphicsSettingsHeadlessTest {
         assertEquals(768, settings.requestedWindowHeight);
     }
 
-    /** A size that can't be read is refused rather than ignored. */
-    @Test
-    void badSizeIsRefused() {
+    /**
+     * A size that can't be read is refused rather than ignored.
+     *
+     * @param size The setting.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1024", "0x10", "big"})
+    void badSizeIsRefused(String size) {
         GraphicsSettings settings = new GraphicsSettings();
-        assertThrows(IllegalArgumentException.class, () -> settings.applyHeadless("1024"));
-        assertThrows(IllegalArgumentException.class, () -> settings.applyHeadless("0x10"));
-        assertThrows(IllegalArgumentException.class, () -> settings.applyHeadless("big"));
+        assertThrows(IllegalArgumentException.class, () -> settings.applyHeadless(size));
         assertFalse(settings.headless);
     }
 }

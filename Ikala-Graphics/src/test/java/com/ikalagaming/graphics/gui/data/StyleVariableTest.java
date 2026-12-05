@@ -8,8 +8,8 @@ import com.ikalagaming.graphics.gui.enums.StyleVariable;
 
 import org.joml.Vector2f;
 import org.joml.Vector4f;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -25,15 +25,16 @@ class StyleVariableTest {
         return Stream.of(StyleVariable.values()).map(Arguments::of);
     }
 
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        IkGui.createContext();
+    /** A fresh context for each case, so cases can't see each other's style changes. */
+    @BeforeEach
+    void setUp() {
+        final Context context = IkGui.createContext();
+        // Don't read or write an .ini file
+        context.io.iniFilename = null;
     }
 
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
+    @AfterEach
+    void tearDown() {
         IkGui.destroyContext();
     }
 

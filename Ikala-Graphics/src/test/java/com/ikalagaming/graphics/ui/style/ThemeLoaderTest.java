@@ -11,12 +11,17 @@ import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.ui.Insets;
 import com.ikalagaming.graphics.ui.Length;
 
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class ThemeLoaderTest {
 
@@ -127,28 +132,51 @@ class ThemeLoaderTest {
         assertEquals(0xFF0000FF, style.color(StyleKey.TEXT));
     }
 
-    @Test
-    void problemsSayWhereTheyAre() {
-        assertTrue(failure("colour: 1").contains("unknown key 'colour'"));
-        assertTrue(
-                failure("classes: { danger: { background: $color.eror } }")
-                        .startsWith("classes.danger.background: unknown token $color.eror"));
-        assertTrue(
-                failure("types: { button: { text: red } }")
-                        .startsWith("types.button.text: not a color"));
-        assertTrue(
-                failure("types: { button: { colour: \"#FFFFFF\" } }")
-                        .contains("types.button.colour: unknown style property"));
-        assertTrue(
-                failure("types: { button: { hovered: { held: { text: \"#FFFFFF\" } } } }")
-                        .contains("types.button.hovered.held"),
-                "States can't be nested");
-        assertTrue(
-                failure("tokens: { a: $b, b: $c, c: $a }").contains("token cycle"),
-                "Cycles are caught");
-        assertTrue(failure("types: { button: { padding: [1, 2, 3] } }").contains("1, 2 or 4"));
-        assertTrue(failure("").contains("empty"));
-        assertTrue(failure("[1, 2]").contains("expected a map"));
+    /**
+     * Text with one problem each, and what the message about it says.
+     *
+     * @return The text and the message part.
+     */
+    static Stream<Arguments> problems() {
+        return Stream.of(
+                Arguments.of("colour: 1", "unknown key 'colour'", false),
+                Arguments.of(
+                        "classes: { danger: { background: $color.eror } }",
+                        "classes.danger.background: unknown token $color.eror",
+                        true),
+                Arguments.of(
+                        "types: { button: { text: red } }", "types.button.text: not a color", true),
+                Arguments.of(
+                        "types: { button: { colour: \"#FFFFFF\" } }",
+                        "types.button.colour: unknown style property",
+                        false),
+                Arguments.of(
+                        Named.of(
+                                "States can't be nested",
+                                "types: { button: { hovered: { held: { text: \"#FFFFFF\" } } } }"),
+                        "types.button.hovered.held",
+                        false),
+                Arguments.of(
+                        Named.of("Cycles are caught", "tokens: { a: $b, b: $c, c: $a }"),
+                        "token cycle",
+                        false),
+                Arguments.of("types: { button: { padding: [1, 2, 3] } }", "1, 2 or 4", false),
+                Arguments.of("", "empty", false),
+                Arguments.of("[1, 2]", "expected a map", false));
+    }
+
+    /**
+     * Problems say where they are.
+     *
+     * @param yaml The text.
+     * @param expected What the message says.
+     * @param atStart Whether the message starts with it, saying where first.
+     */
+    @ParameterizedTest
+    @MethodSource("problems")
+    void problemsSayWhereTheyAre(String yaml, String expected, boolean atStart) {
+        final String message = failure(yaml);
+        assertTrue(atStart ? message.startsWith(expected) : message.contains(expected), message);
     }
 
     @Test

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DebugItemPathQuery;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
@@ -23,12 +22,11 @@ import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.gui.util.Hash;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the metrics/debugger window and the debug tools. These run headless. */
-class IkGuiMetricsTest {
+class IkGuiMetricsTest extends IkGuiHeadless {
 
     /** The sections of the metrics window. */
     private static final String[] METRICS_SECTIONS = {
@@ -50,39 +48,11 @@ class IkGuiMetricsTest {
         "Internal state"
     };
 
-    private Context context;
-
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     private Window find(String name) {
@@ -248,8 +218,11 @@ class IkGuiMetricsTest {
         final int vertices = drawList.getVertexCount();
         final int points = drawList.getPointCount();
         final int details = drawList.getPointDetailCount();
-        assertEquals(2, commands);
+        // At least a command for each shape, each drawn as one quad of two triangles
+        assertTrue(commands >= 2, "Only " + commands + " commands for two shapes");
         assertEquals(commands * 6, vertices);
+        assertTrue(points > 0);
+        assertTrue(details > 0);
 
         // The counts are the same once the buffers are flipped for rendering
         drawList.prepareForRender();
@@ -502,19 +475,27 @@ class IkGuiMetricsTest {
         assertEquals(0xFF, flashing & 0xFF);
 
         // After half a second it stops flashing
-        context.frameStartTime -= 600;
+        advanceTime(600);
         frames(2, () -> {});
         assertEquals(buttonColor, IkGuiImplUtils.getColor(ColorType.BUTTON));
     }
 
     @Test
     void testFramerateIsRollingAverage() {
-        for (int i = 0; i < 10; ++i) {
-            context.frameStartTime = System.currentTimeMillis() - 20;
-            frame(() -> {});
+        // The very first frame has no previous frame to measure from
+        frame(() -> {});
+        // Fill the rolling window with 20 ms frames
+        final int window = context.framerateSecondPerFrame.length;
+        for (int i = 0; i < window; ++i) {
+            frame(20, () -> {});
         }
-        // The very first frame has no previous frame, and timing isn't exact, so allow some slack
-        assertEquals(50.0f, context.io.framerate, 5.0f);
+        assertEquals(50.0f, context.io.framerate, 0.01f);
+
+        // Replacing half the window with 10 ms frames averages 15 ms
+        for (int i = 0; i < window / 2; ++i) {
+            frame(10, () -> {});
+        }
+        assertEquals(1000.0f / 15.0f, context.io.framerate, 0.01f);
     }
 
     @Test

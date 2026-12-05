@@ -3,29 +3,20 @@ package com.ikalagaming.graphics;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
 import com.ikalagaming.graphics.ui.spec.SpecLoader;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Checks that nothing a plugin gave the UI keeps its classes alive after it unloads: its node
@@ -33,69 +24,14 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 class SpecUnloadTest {
 
-    /** The package of the stand-in plugin's classes. */
-    private static final String PLUGIN_PACKAGE = "com.ikalagaming.graphics.testplugin.";
-
-    /**
-     * Loads the stand-in plugin's classes itself, like a plugin class loader, and the rest from its
-     * parent.
-     */
-    private static final class PluginLoader extends ClassLoader {
-        private final ReentrantLock lock = new ReentrantLock();
-
-        PluginLoader(ClassLoader parent) {
-            super(parent);
-        }
-
-        @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(PLUGIN_PACKAGE)) {
-                return super.loadClass(name, resolve);
-            }
-            lock.lock();
-            try {
-                Class<?> loaded = findLoadedClass(name);
-                if (loaded == null) {
-                    String resource = name.replace('.', '/') + ".class";
-                    try (InputStream stream = getParent().getResourceAsStream(resource)) {
-                        if (stream == null) {
-                            throw new ClassNotFoundException(name);
-                        }
-                        byte[] bytes = stream.readAllBytes();
-                        loaded = defineClass(name, bytes, 0, bytes.length);
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                }
-                return loaded;
-            } finally {
-                lock.unlock();
-            }
-        }
-    }
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().mouseOutside();
 
     private UiManager manager;
 
     @BeforeEach
     void setUp() {
-        Context context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        manager = new UiManager();
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            IkGui.newFrame();
-            manager.draw();
-            IkGui.render();
-            manager.dispatchEvents();
-        }
+        manager = ui.manager();
     }
 
     private static int call(Class<?> side, String method) throws ReflectiveOperationException {
@@ -109,12 +45,13 @@ class SpecUnloadTest {
      *
      * @param plugin The plugin's context.
      * @param other Another plugin's context, which opens a spec using the plugin's node type.
-     * @return A weak reference to the plugin's class loader.
+     * @return A watch on the plugin's class loader.
      */
-    private WeakReference<ClassLoader> installUseAndUnload(
+    private PluginUnloadCheck.Watch installUseAndUnload(
             GraphicsContext plugin, GraphicsContext other) throws ReflectiveOperationException {
-        PluginLoader loader = new PluginLoader(getClass().getClassLoader());
-        Class<?> side = loader.loadClass(PLUGIN_PACKAGE + "PluginSide");
+        PluginUnloadCheck.PluginLoader loader =
+                new PluginUnloadCheck.PluginLoader(getClass().getClassLoader());
+        Class<?> side = loader.loadClass(PluginUnloadCheck.PLUGIN_PACKAGE + "PluginSide");
         assertNotEquals(
                 getClass().getClassLoader(), side.getClassLoader(), "Loaded by the plugin loader");
         side.getMethod("install", UiManager.class, GraphicsContext.class)
@@ -130,55 +67,34 @@ class SpecUnloadTest {
                                 new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)),
                                 "other"),
                         new SpecBindings());
-        frames(3);
+        ui.frames(3);
         assertEquals(2, manager.specCount());
         assertTrue(call(side, "listeners") > 0);
 
         manager.removeAllOwnedBy(plugin);
-        frames(3);
+        ui.frames(3);
 
         assertTrue(usesType.isClosed(), "Another plugin's spec using the type was closed");
         assertEquals(0, manager.specCount());
         assertEquals(0, manager.surfaceCount());
         assertEquals(0, call(side, "listeners"), "Graphics stopped listening");
         side.getMethod("poke").invoke(null);
-        frames(2);
+        ui.frames(2);
         assertEquals(0, manager.surfaceCount(), "Changes after unloading do nothing");
-        return new WeakReference<>(loader);
+        return PluginUnloadCheck.Watch.of(loader);
     }
 
     @Test
+    @Tag(PluginUnloadCheck.LEAK_TAG)
     void unloadedPluginClassesCanBeCollected() throws Exception {
         GraphicsContext plugin = new GraphicsContext("Plugin", null);
         GraphicsContext other = new GraphicsContext("Other", null);
 
-        WeakReference<ClassLoader> loader = installUseAndUnload(plugin, other);
+        PluginUnloadCheck.Watch loader = installUseAndUnload(plugin, other);
         // Graphics stays running, it just must not hold anything of the plugin's
         assertNotNull(manager);
 
-        for (int i = 0; i < 50 && loader.get() != null; ++i) {
-            System.gc();
-            Thread.sleep(20);
-        }
-        if (loader.get() != null) {
-            // The JDK links a record's equals through method handles it caches softly, so a
-            // plugin that compared its records stays softly reachable until memory runs low.
-            // Soft references don't keep anything alive past that, so apply the pressure.
-            clearSoftReferences();
-            System.gc();
-        }
-        assertNull(loader.get(), "Something in graphics still holds the unloaded plugin's classes");
-    }
-
-    /** Fill the heap until soft references are cleared, which the JVM does before running out. */
-    private static void clearSoftReferences() {
-        try {
-            List<long[]> filler = new ArrayList<>();
-            while (true) {
-                filler.add(new long[16 << 20]);
-            }
-        } catch (OutOfMemoryError e) {
-            // Expected: the filler is dropped here, and soft references were cleared to make room
-        }
+        PluginUnloadCheck.assertCollected(
+                loader, "Something in graphics still holds the unloaded plugin's classes");
     }
 }

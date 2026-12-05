@@ -6,19 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.callback.GuiInputTextCallback;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.GuiInputTextCallbackData;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.data.InputTextState;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.SliderDataType;
 import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,9 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Tests for text inputs and the scalar inputs built on them. These run headless. */
-class IkGuiInputTextTest {
-
-    private Context context;
+class IkGuiInputTextTest extends IkGuiHeadless {
 
     /** The bounding box of the last item, recorded by the UI code in tests. */
     private final Vector2f itemMin = new Vector2f();
@@ -40,23 +35,7 @@ class IkGuiInputTextTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
     }
 
     /**
@@ -75,15 +54,6 @@ class IkGuiInputTextTest {
             IkGui.getItemRectMax(itemMax);
             IkGui.end();
         };
-    }
-
-    private void click(float x, float y, Runnable ui) {
-        context.io.addMousePosEvent(x, y);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame(ui);
     }
 
     /** Click near the left of the last item, which activates text inputs. */
@@ -105,7 +75,7 @@ class IkGuiInputTextTest {
      * @param modifiers Modifier keys to hold.
      * @return The widget result on the frame the key was pressed.
      */
-    private boolean press(Key key, Runnable ui, Key... modifiers) {
+    private boolean pressKey(Key key, Runnable ui, Key... modifiers) {
         for (Key modifier : modifiers) {
             context.io.addKeyEvent(modifier, true);
         }
@@ -139,13 +109,13 @@ class IkGuiInputTextTest {
         assertEquals("abc", text.get());
         assertTrue(changed.get());
 
-        press(Key.BACKSPACE, ui);
+        pressKey(Key.BACKSPACE, ui);
         assertEquals("ab", text.get());
-        press(Key.ARROW_LEFT, ui);
+        pressKey(Key.ARROW_LEFT, ui);
         type("X", ui);
         assertEquals("aXb", text.get());
-        press(Key.HOME, ui);
-        press(Key.DELETE, ui);
+        pressKey(Key.HOME, ui);
+        pressKey(Key.DELETE, ui);
         assertEquals("Xb", text.get());
     }
 
@@ -154,38 +124,9 @@ class IkGuiInputTextTest {
         final IkString text = new IkString("hello world", 32);
         final Runnable ui = window(() -> IkGui.inputText("text", text));
         clickItem(ui);
-        press(Key.A, ui, Key.LEFT_CTRL);
+        pressKey(Key.A, ui, Key.LEFT_CTRL);
         type("x", ui);
         assertEquals("x", text.get());
-    }
-
-    @Test
-    void testEscapeRevertsAndDeactivates() {
-        final IkString text = new IkString("abc", 32);
-        final Runnable ui = window(() -> IkGui.inputText("text", text));
-        clickItem(ui);
-        press(Key.END, ui);
-        type("def", ui);
-        assertEquals("abcdef", text.get());
-
-        press(Key.ESCAPE, ui);
-        assertEquals("abc", text.get());
-        assertEquals(0, context.activeID);
-    }
-
-    @Test
-    void testEscapeClearsAll() {
-        final IkString text = new IkString("abc", 32);
-        final Runnable ui =
-                window(() -> IkGui.inputText("text", text, InputTextFlags.ESCAPE_CLEARS_ALL));
-        clickItem(ui);
-        final int id = context.activeID;
-        press(Key.ESCAPE, ui);
-        assertEquals("", text.get());
-        assertEquals(id, context.activeID);
-        // Escape on empty text deactivates
-        press(Key.ESCAPE, ui);
-        assertEquals(0, context.activeID);
     }
 
     @Test
@@ -197,14 +138,19 @@ class IkGuiInputTextTest {
         type("b", ui);
         assertEquals("ab", text.get());
 
-        press(Key.Z, ui, Key.LEFT_CTRL);
+        pressKey(Key.Z, ui, Key.LEFT_CTRL);
         assertEquals("a", text.get());
-        press(Key.Z, ui, Key.LEFT_CTRL);
+        pressKey(Key.Z, ui, Key.LEFT_CTRL);
         assertEquals("", text.get());
-        press(Key.Y, ui, Key.LEFT_CTRL);
+        pressKey(Key.Y, ui, Key.LEFT_CTRL);
         assertEquals("a", text.get());
-        press(Key.Z, ui, Key.LEFT_CTRL, Key.LEFT_SHIFT);
+        pressKey(Key.Z, ui, Key.LEFT_CTRL, Key.LEFT_SHIFT);
         assertEquals("ab", text.get());
+
+        // Escape reverts to the text from before the field was activated, and deactivates it
+        pressKey(Key.ESCAPE, ui);
+        assertEquals("", text.get());
+        assertEquals(0, context.activeID);
     }
 
     @Test
@@ -227,37 +173,34 @@ class IkGuiInputTextTest {
         assertTrue(resizable.getBufferSize() >= 6);
     }
 
+    /**
+     * What the filters do beyond the suite's widgets_inputtext_filters: decimal fields keep
+     * operators, tabs count as blanks, and a callback can replace characters, not just drop them.
+     */
     @Test
-    void testCharacterFilters() {
+    void testFilterEdgeCases() {
         final IkString decimal = new IkString(32);
-        final Runnable ui =
-                window(() -> IkGui.inputText("text", decimal, InputTextFlags.CHARS_DECIMAL));
-        clickItem(ui);
-        type("1a2,b+", ui);
-        // ',' is turned into the decimal point
+        final Runnable decimalUI =
+                window(() -> IkGui.inputText("decimal", decimal, InputTextFlags.CHARS_DECIMAL));
+        clickItem(decimalUI);
+        type("1a2,b+", decimalUI);
         assertEquals("12.+", decimal.get());
-    }
 
-    @Test
-    void testUppercaseAndNoBlank() {
-        final IkString text = new IkString(32);
-        final Runnable ui =
+        final IkString upperNoBlank = new IkString(32);
+        final Runnable upperNoBlankUI =
                 window(
                         () ->
                                 IkGui.inputText(
-                                        "text",
-                                        text,
+                                        "no blank",
+                                        upperNoBlank,
                                         InputTextFlags.CHARS_UPPERCASE
                                                 | InputTextFlags.CHARS_NO_BLANK));
-        clickItem(ui);
-        type("a b\tc", ui);
-        assertEquals("ABC", text.get());
-    }
+        clickItem(upperNoBlankUI);
+        type("a b\tc", upperNoBlankUI);
+        assertEquals("ABC", upperNoBlank.get());
 
-    @Test
-    void testCharFilterCallback() {
-        final IkString text = new IkString(32);
-        final GuiInputTextCallback onlyVowels =
+        final IkString vowels = new IkString(32);
+        final GuiInputTextCallback upperVowelsOnly =
                 new GuiInputTextCallback() {
                     @Override
                     public void accept(GuiInputTextCallbackData data) {
@@ -268,17 +211,17 @@ class IkGuiInputTextTest {
                         }
                     }
                 };
-        final Runnable ui =
+        final Runnable vowelsUI =
                 window(
                         () ->
                                 IkGui.inputText(
-                                        "text",
-                                        text,
+                                        "vowels",
+                                        vowels,
                                         InputTextFlags.CALLBACK_CHAR_FILTER,
-                                        onlyVowels));
-        clickItem(ui);
-        type("banana", ui);
-        assertEquals("AAA", text.get());
+                                        upperVowelsOnly));
+        clickItem(vowelsUI);
+        type("banana", vowelsUI);
+        assertEquals("AAA", vowels.get());
     }
 
     @Test
@@ -312,7 +255,7 @@ class IkGuiInputTextTest {
         clickItem(ui);
         type("hi", ui);
         assertFalse(lastResult);
-        assertTrue(press(Key.ENTER, ui));
+        assertTrue(pressKey(Key.ENTER, ui));
         assertEquals("hi", text.get());
         assertEquals(0, context.activeID);
     }
@@ -324,17 +267,17 @@ class IkGuiInputTextTest {
         clickItem(ui);
         assertNotEquals(0, context.activeID);
         type("one", ui);
-        press(Key.ENTER, ui);
+        pressKey(Key.ENTER, ui);
         type("two", ui);
         assertEquals("one\ntwo", text.get());
 
         // Up moves to the previous line, keeping the column
-        press(Key.ARROW_UP, ui);
+        pressKey(Key.ARROW_UP, ui);
         type("X", ui);
         assertEquals("oneX\ntwo", text.get());
 
         // Ctrl+Enter validates
-        press(Key.ENTER, ui, Key.LEFT_CTRL);
+        pressKey(Key.ENTER, ui, Key.LEFT_CTRL);
         assertEquals(0, context.activeID);
     }
 
@@ -355,7 +298,7 @@ class IkGuiInputTextTest {
         clickItem(ui);
         type("abc", ui);
         assertEquals("", text.get());
-        press(Key.ENTER, ui);
+        pressKey(Key.ENTER, ui);
         assertEquals("abc", text.get());
     }
 
@@ -373,12 +316,12 @@ class IkGuiInputTextTest {
         // Activate the first input, which is above the last item
         final float lineHeight = itemMax.y - itemMin.y;
         click(itemMin.x + 5, itemMin.y - lineHeight / 2, ui);
-        press(Key.A, ui, Key.LEFT_CTRL);
-        press(Key.C, ui, Key.LEFT_CTRL);
+        pressKey(Key.A, ui, Key.LEFT_CTRL);
+        pressKey(Key.C, ui, Key.LEFT_CTRL);
         assertEquals("copy me", IkGui.getClipboardText());
 
         clickItem(ui);
-        press(Key.V, ui, Key.LEFT_CTRL);
+        pressKey(Key.V, ui, Key.LEFT_CTRL);
         assertEquals("copy me", other.get());
     }
 
@@ -388,8 +331,8 @@ class IkGuiInputTextTest {
         IkGui.setClipboardText("unchanged");
         final Runnable ui = window(() -> IkGui.inputText("pw", text, InputTextFlags.PASSWORD));
         clickItem(ui);
-        press(Key.A, ui, Key.LEFT_CTRL);
-        press(Key.C, ui, Key.LEFT_CTRL);
+        pressKey(Key.A, ui, Key.LEFT_CTRL);
+        pressKey(Key.C, ui, Key.LEFT_CTRL);
         assertEquals("unchanged", IkGui.getClipboardText());
         assertEquals("******", InputTextState.passwordText(text.get()));
     }
@@ -400,7 +343,7 @@ class IkGuiInputTextTest {
         final Runnable ui = window(() -> IkGui.inputText("text", text, InputTextFlags.READ_ONLY));
         clickItem(ui);
         type("abc", ui);
-        press(Key.BACKSPACE, ui);
+        pressKey(Key.BACKSPACE, ui);
         assertEquals("fixed", text.get());
     }
 
@@ -413,7 +356,7 @@ class IkGuiInputTextTest {
         type("42", ui);
         // Scalars only apply the value when deactivated by default
         assertEquals(5, value[0]);
-        assertTrue(press(Key.ENTER, ui));
+        assertTrue(pressKey(Key.ENTER, ui));
         assertEquals(42, value[0]);
     }
 
@@ -459,7 +402,7 @@ class IkGuiInputTextTest {
         assertTrue(IkGuiImplInputText.tempInputIsActive(context.activeID));
 
         type("5", ui);
-        press(Key.ENTER, ui);
+        pressKey(Key.ENTER, ui);
         // Not clamped without CLAMP_ON_INPUT
         assertEquals(5.0f, value[0], 0.0001f);
         assertEquals(0, context.activeID);

@@ -44,7 +44,7 @@ class LodCullMathTest {
     /** Build the DAGs once. */
     @BeforeAll
     static void build() {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         single = DagBuilder.build(sections, OPTIONS);
         final LodStore store = new LodStore(new double[3], SECTION, 1, 4, OPTIONS);
         for (LodMesh mesh : sections) {
@@ -229,7 +229,7 @@ class LodCullMathTest {
     @Test
     void testOverrideLeavesOnlyTheSectionsHole() {
         final LodStore store = new LodStore(new double[3], SECTION, 1, 4, OPTIONS);
-        for (LodMesh mesh : DagTest.terrain(2)) {
+        for (LodMesh mesh : LodFixtures.terrain(2)) {
             final double[] origin = mesh.getOrigin();
             store.put(
                     new LodStore.SectionPos(
@@ -466,7 +466,7 @@ class LodCullMathTest {
     /** With any upward-closed set of units on the GPU, cuts have no cracks or overlaps. */
     @Test
     void testPartialResidencyIsCrackFree() {
-        final LodStore store = cellStore(DagTest.terrain(2));
+        final LodStore store = cellStore(LodFixtures.terrain(2));
         final LodDag dag = store.snapshot();
         final Streamed streamed = streamed(store, dag);
         final CrackCheck check = new CrackCheck(dag);
@@ -515,7 +515,7 @@ class LodCullMathTest {
      */
     @Test
     void testStaleCellsStandInForMissingUnits() {
-        final LodStore store = cellStore(DagTest.terrain(2));
+        final LodStore store = cellStore(LodFixtures.terrain(2));
         final LodDag dag = store.snapshot();
         final java.util.Map<LodStore.CellKey, Integer> cellSlots = new java.util.HashMap<>();
         for (LodStore.CellKey key : store.cellKeys()) {
@@ -568,7 +568,7 @@ class LodCullMathTest {
      */
     @Test
     void testWantedUnitsGiveTheFullCut() {
-        final LodStore store = cellStore(DagTest.terrain(2));
+        final LodStore store = cellStore(LodFixtures.terrain(2));
         final LodDag dag = store.snapshot();
         final Streamed streamed = streamed(store, dag);
         final CrackCheck check = new CrackCheck(dag);

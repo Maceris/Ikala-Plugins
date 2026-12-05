@@ -30,7 +30,7 @@ class LodCacheTest {
      * @return The built store.
      */
     private static LodStore built(List<LodMesh> sections, LodCache cache) {
-        final LodStore store = LodCellFileTest.store(sections, cache);
+        final LodStore store = LodFixtures.store(sections, cache);
         store.rebuild();
         return store;
     }
@@ -70,7 +70,7 @@ class LodCacheTest {
     /** A second store over the same sections reads every cell, and has the same DAG. */
     @Test
     void testWarmLoadsEverything(@TempDir Path folder) {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
         assertEquals(cold.cellCount(), cold.getBuiltCount());
         assertEquals(0, cold.getLoadedCount());
@@ -79,13 +79,13 @@ class LodCacheTest {
         assertEquals(0, warm.getBuiltCount(), "Nothing is built");
         assertEquals(cold.cellCount(), warm.getLoadedCount());
         assertEquals(cold.cellCount(), cache.stats().hits());
-        LodCellFileTest.assertSameDag(cold.snapshot(), warm.snapshot());
+        LodFixtures.assertSameDag(cold.snapshot(), warm.snapshot());
     }
 
     /** Changing one section rebuilds its cell and the cells above it, and reads the rest. */
     @Test
     void testOneChangeRebuildsItsChain(@TempDir Path folder) {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
         final List<LodMesh> edited = new ArrayList<>(sections);
         edited.set(0, changed(sections.get(0), 1));
@@ -102,9 +102,9 @@ class LodCacheTest {
     /** Other options, or a changed material, triangle or lock, give another key. */
     @Test
     void testKeysFollowInputs(@TempDir Path folder) {
-        final List<LodMesh> sections = DagTest.terrain(1);
+        final List<LodMesh> sections = LodFixtures.terrain(1);
         final LodStore first = built(sections, new LodCache(folder, NO_CAP));
-        final LodStore.CellKey leaf = first.cellOf(LodCellFileTest.position(sections.get(0)));
+        final LodStore.CellKey leaf = first.cellOf(LodFixtures.position(sections.get(0)));
         final String key = first.cacheKey(leaf);
         for (int change = 0; change < 3; ++change) {
             final List<LodMesh> edited = new ArrayList<>(sections);
@@ -115,13 +115,13 @@ class LodCacheTest {
         final LodStore other =
                 new LodStore(
                         new double[3],
-                        LodCellFileTest.SECTION,
+                        LodFixtures.SECTION,
                         1,
                         4,
                         new DagBuilder.Options(0.5, false, 2, false, 3),
                         new LodCache(folder, NO_CAP));
         for (LodMesh mesh : sections) {
-            other.put(LodCellFileTest.position(mesh), mesh);
+            other.put(LodFixtures.position(mesh), mesh);
         }
         other.rebuild();
         assertEquals(0, other.getLoadedCount(), "Other options read nothing");
@@ -130,7 +130,7 @@ class LodCacheTest {
     /** A damaged file is rebuilt and written again. */
     @Test
     void testCorruptFileRebuilt(@TempDir Path folder) throws IOException {
-        final List<LodMesh> sections = DagTest.terrain(1);
+        final List<LodMesh> sections = LodFixtures.terrain(1);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
         final Path damaged = cellFiles(folder).get(0);
         final byte[] bytes = Files.readAllBytes(damaged);
@@ -148,7 +148,7 @@ class LodCacheTest {
     /** Over the cap, the least recently used files go, down to 90% of it. */
     @Test
     void testCapEvictsLeastRecentlyUsed(@TempDir Path folder) throws IOException {
-        final List<LodMesh> sections = DagTest.terrain(2);
+        final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodStore store = built(sections, new LodCache(folder, NO_CAP));
         final List<Path> files = cellFiles(folder);
         long total = 0;

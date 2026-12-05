@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.ListClipper;
 import com.ikalagaming.graphics.gui.data.MultiSelectIO;
@@ -27,7 +26,6 @@ import com.ikalagaming.graphics.gui.flags.TypingSelectFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,10 +33,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Tests for multi-select, box-select, the selection storage helpers and typing-select. */
-class IkGuiMultiSelectTest {
+class IkGuiMultiSelectTest extends IkGuiHeadless {
     private static final int ITEM_COUNT = 10;
-
-    private Context context;
 
     /** The selection used by the list UI. */
     private SelectionBasicStorage selection;
@@ -53,11 +49,6 @@ class IkGuiMultiSelectTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configInputTrickleEventQueue = false;
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
         selection = new SelectionBasicStorage();
@@ -65,36 +56,6 @@ class IkGuiMultiSelectTest {
             itemMin[i] = new Vector2f();
             itemMax[i] = new Vector2f();
         }
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void press(Key key, Runnable ui, Key... modifiers) {
-        for (Key modifier : modifiers) {
-            context.io.addKeyEvent(modifier, true);
-        }
-        context.io.addKeyEvent(key, true);
-        frame(ui);
-        context.io.addKeyEvent(key, false);
-        for (Key modifier : modifiers) {
-            context.io.addKeyEvent(modifier, false);
-        }
-        frame(ui);
     }
 
     private void click(float x, float y, Runnable ui, Key... modifiers) {
@@ -653,7 +614,7 @@ class IkGuiMultiSelectTest {
         frame(() -> {});
         typeFrame("ch", TypingSelectFlags.NONE, -1);
         assertEquals("ch", context.typingSelectState.searchBuffer.toString());
-        context.frameStartTime -= 2000;
+        advanceTime(2000);
         assertEquals(1, typeFrame("b", TypingSelectFlags.NONE, -1));
         assertEquals("b", context.typingSelectState.searchBuffer.toString());
     }

@@ -41,7 +41,8 @@ class FidelityTest {
     /** Leaves are the input, so they match it exactly. */
     @Test
     void testLeavesAreExact() {
-        final Fidelity fidelity = Fidelity.measure(DagBuilder.build(DagTest.terrain(2), OPTIONS));
+        final Fidelity fidelity =
+                Fidelity.measure(DagBuilder.build(LodFixtures.terrain(2), OPTIONS));
         final Fidelity.Level leaves = fidelity.levels().get(0);
         assertEquals(0, leaves.mismatch());
         assertEquals(0, leaves.distance().outMax(), 1e-5);
@@ -50,7 +51,7 @@ class FidelityTest {
     /** Every level above the leaves is measured, and its groups are all counted. */
     @Test
     void testDistancesMeasured() {
-        final LodDag dag = DagBuilder.build(DagTest.terrain(2), OPTIONS);
+        final LodDag dag = DagBuilder.build(LodFixtures.terrain(2), OPTIONS);
         final Fidelity fidelity = Fidelity.measure(dag);
         int groups = 0;
         for (Fidelity.Level level : fidelity.levels()) {
@@ -129,7 +130,7 @@ class FidelityTest {
     /** Log the terrain's fidelity, for judging how materials are assigned. */
     @Test
     void testTerrainLogged() {
-        final LodDag dag = DagBuilder.build(DagTest.terrain(4), OPTIONS);
+        final LodDag dag = DagBuilder.build(LodFixtures.terrain(4), OPTIONS);
         final long start = System.nanoTime();
         final Fidelity fidelity = Fidelity.measure(dag);
         System.out.printf("Measured in %.0f ms%n", (System.nanoTime() - start) / 1e6);

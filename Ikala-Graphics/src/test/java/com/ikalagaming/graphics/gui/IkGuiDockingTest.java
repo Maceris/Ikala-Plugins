@@ -6,10 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DockNode;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkInt;
@@ -26,7 +25,6 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Hash;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -34,47 +32,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for docking. These run headless, without fonts loaded. */
-class IkGuiDockingTest {
+class IkGuiDockingTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
-
-    private Context context;
 
     /** Which windows had their contents visible during the last frame. */
     private final List<String> visibleWindows = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        // Don't read or write an .ini file
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
         // Process one input event per frame for each input, so we can be precise about timing
         context.io.configInputTrickleEventQueue = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private static void frame(Runnable ui) {
-        IkGui.newFrame();
-        ui.run();
-        IkGui.render();
-    }
-
-    private static void frames(int count, Runnable ui) {
-        for (int i = 0; i < count; ++i) {
-            frame(ui);
-        }
-    }
-
-    private void moveMouse(float x, float y) {
-        context.io.addMousePosEvent(x, y);
     }
 
     /**
@@ -526,8 +496,13 @@ class IkGuiDockingTest {
         assertNull(payload.dockNode);
     }
 
+    /**
+     * A dockspace shown again after KEEP_ALIVE_ONLY shows its windows again. The suite's
+     * docking_dockspace_keep_alive covers keeping them docked while hidden, and removing the
+     * dockspace.
+     */
     @Test
-    void keepAliveOnlyKeepsWindowsDocked() {
+    void keepAliveDockspaceShowsWindowsAgain() {
         final boolean[] showDockspace = {true};
         final int spaceID = Hash.getID("KeepAlive");
         final Runnable ui =
@@ -547,45 +522,15 @@ class IkGuiDockingTest {
                 };
         frames(5, ui);
         final Window docked = find("Docked");
-        assertNotNull(docked.dockNode);
-        assertTrue(docked.dockIsActive);
-
         showDockspace[0] = false;
         frames(3, ui);
-        assertNotNull(docked.dockNode);
-        assertEquals(spaceID, docked.dockID);
+        assertFalse(visibleWindows.contains("Docked"));
 
         showDockspace[0] = true;
         frames(3, ui);
         assertNotNull(docked.dockNode);
         assertTrue(docked.dockIsActive);
         assertTrue(visibleWindows.contains("Docked"));
-    }
-
-    @Test
-    void removingTheDockspaceUndocksWindows() {
-        final boolean[] showDockspace = {true};
-        final int spaceID = Hash.getID("Removed");
-        final Runnable ui =
-                () -> {
-                    IkGui.setNextWindowPos(0, 0, Condition.ALWAYS);
-                    IkGui.setNextWindowSize(800, 600, Condition.ALWAYS);
-                    IkGui.begin("Host", null, WindowFlags.NONE);
-                    if (showDockspace[0]) {
-                        IkGui.dockSpace(spaceID);
-                    }
-                    IkGui.end();
-                    IkGui.setNextWindowDockID(spaceID, Condition.FIRST_USE_EVER);
-                    window("Docked", -1, -1, null);
-                };
-        frames(5, ui);
-        final Window docked = find("Docked");
-        assertNotNull(docked.dockNode);
-
-        showDockspace[0] = false;
-        frames(3, ui);
-        assertNull(docked.dockNode);
-        assertFalse(docked.dockIsActive);
     }
 
     /** A node naming itself as its parent in the .ini must not hang finding its root. */
@@ -595,16 +540,16 @@ class IkGuiDockingTest {
                 "[Docking][Data]\n"
                         + "DockNode ID=0x00000001 Parent=0x00000001 SizeRef=100,100\n"
                         + "DockNode ID=0x00000002 Parent=0x00000001 SizeRef=100,100\n";
-        assertTimeoutPreemptively(
+        // On the test thread, so a hang can't leave another thread changing the global context
+        assertTimeout(
                 java.time.Duration.ofSeconds(10),
                 () -> {
                     IkGui.loadIniSettingsFromMemory(ini);
                     frames(2, () -> window("Plain", -1, -1, null));
                 });
-        final DockNode node = IkGuiInternal.dockBuilderGetNode(1);
-        if (node != null) {
-            assertNull(node.parentNode);
-        }
+        // No window uses the broken nodes, so they are pruned like any unused settings node
+        assertNull(IkGuiInternal.dockBuilderGetNode(1));
+        assertNull(IkGuiInternal.dockBuilderGetNode(2));
     }
 
     @Test
@@ -645,12 +590,8 @@ class IkGuiDockingTest {
         assertEquals(2, bottom.windows.size());
 
         // Load into a fresh context, the layout should be restored without the builder
-        IkGui.destroyContext();
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
+        recreateContext();
+        setUp();
         IkGui.loadIniSettingsFromMemory(ini);
         final Runnable reloaded =
                 () -> {

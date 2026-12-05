@@ -6,28 +6,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.scene.LightUnits;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** How far lights reach, and how they fade out. */
 class LightRangeTest {
 
-    @Test
-    void theDefaultRangeFollowsTheIntensity() {
-        // Intensity 1 reaches the 10 m every light used to
-        assertEquals(10, LightRange.defaultRange(LightUnits.physical(1)), 1e-5);
-        assertEquals(20, LightRange.defaultRange(LightUnits.physical(4)), 1e-5);
-        // A quarter of the brightness, half the reach
-        assertEquals(5, LightRange.defaultRange(LightUnits.physical(0.25f)), 1e-5);
+    /**
+     * The default range goes as the square root of the intensity: intensity 1 reaches the 10 m
+     * every light used to, and a quarter of the brightness reaches half as far.
+     *
+     * @param intensity The intensity, in the old units.
+     * @param range The range it reaches.
+     */
+    @ParameterizedTest(name = "Intensity {0} reaches {1} m")
+    @CsvSource({"1, 10", "4, 20", "0.25, 5"})
+    void theDefaultRangeFollowsTheIntensity(float intensity, float range) {
+        assertEquals(range, LightRange.defaultRange(LightUnits.physical(intensity)), 1e-5);
     }
 
     @Test
-    void rangesStayWithinTheLimits() {
+    void defaultRangesStayWithinTheLimits() {
         assertEquals(LightRange.MIN_RANGE, LightRange.defaultRange(0));
         assertEquals(LightRange.MIN_RANGE, LightRange.defaultRange(-3));
         assertEquals(LightRange.MAX_RANGE, LightRange.defaultRange(LightUnits.physical(1_000_000)));
-        assertEquals(LightRange.MIN_RANGE, LightRange.clamp(0.1f));
-        assertEquals(LightRange.MAX_RANGE, LightRange.clamp(500));
-        assertEquals(12, LightRange.clamp(12));
-        assertEquals(LightRange.MIN_RANGE, LightRange.clamp(Float.NaN));
+    }
+
+    /**
+     * A range given is clamped to the limits, and one that isn't a number is the least.
+     *
+     * @param given The range given.
+     * @param kept The range kept: a number, or MIN or MAX for a limit.
+     */
+    @ParameterizedTest(name = "{0} is kept as {1}")
+    @CsvSource({"0.1, MIN", "500, MAX", "12, 12", "NaN, MIN"})
+    void givenRangesStayWithinTheLimits(float given, String kept) {
+        final float expected =
+                switch (kept) {
+                    case "MIN" -> LightRange.MIN_RANGE;
+                    case "MAX" -> LightRange.MAX_RANGE;
+                    default -> Float.parseFloat(kept);
+                };
+        assertEquals(expected, LightRange.clamp(given));
     }
 
     @Test

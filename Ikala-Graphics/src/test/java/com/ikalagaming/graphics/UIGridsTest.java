@@ -8,10 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.flags.BackendFlags;
-import com.ikalagaming.graphics.gui.flags.ConfigFlags;
-import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Grid;
@@ -24,11 +20,12 @@ import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiFrame;
 import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.VirtualGrid;
+import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,6 +34,9 @@ import java.util.Set;
 
 /** Grids and virtual grids on a headless IkGui context. */
 class UIGridsTest {
+
+    /** A headless IkGui context and UI manager for each test. */
+    @RegisterExtension final HeadlessUi ui = HeadlessUi.create().navigation();
 
     /** A cell that counts how often it is submitted. */
     private static final class Counted extends Node<Counted> {
@@ -67,48 +67,9 @@ class UIGridsTest {
 
     @BeforeEach
     void setUp() {
-        context = IkGui.createContext();
-        context.io.iniFilename = null;
-        context.io.displaySize.set(1280, 720);
-        context.io.mouseInsideWindow = true;
-        context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD | ConfigFlags.NAV_ENABLE_GAMEPAD;
-        context.io.backendFlags |= BackendFlags.HAS_GAMEPAD;
-        manager = new UiManager();
-        owner = new GraphicsContext("Test-Plugin", null);
-    }
-
-    @AfterEach
-    void tearDown() {
-        IkGui.destroyContext();
-    }
-
-    private void frame() {
-        IkGui.newFrame();
-        manager.draw();
-        IkGui.render();
-        manager.dispatchEvents();
-    }
-
-    private void frames(int count) {
-        for (int i = 0; i < count; ++i) {
-            frame();
-        }
-    }
-
-    private void press(Key key) {
-        context.io.addKeyEvent(key, true);
-        frame();
-        context.io.addKeyEvent(key, false);
-        frame();
-    }
-
-    private void click(RectFloat rect) {
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame();
+        context = ui.context();
+        manager = ui.manager();
+        owner = ui.owner();
     }
 
     /** A 400 by 300 surface in the top left, holding some content. */
@@ -130,10 +91,10 @@ class UIGridsTest {
             grid.add(new Counted("cell" + i, submits));
         }
         show("cells", new Scroll("scroll").content(grid));
-        frames(3);
+        ui.frames(3);
 
         submits[0] = 0;
-        frame();
+        ui.frame();
         // 100 rows of 20 pixels, but only about 15 fit in the view
         assertTrue(submits[0] > 0, "Some cells are submitted");
         assertTrue(submits[0] <= 5 * 20, "Only the visible rows, was " + submits[0]);
@@ -161,15 +122,15 @@ class UIGridsTest {
     void gamepadNavigationReachesGridRowsThatWereClipped() {
         int[] clicked = {-1};
         List<Selectable> cells = selectableGrid(clicked);
-        frame();
-        IkGui.setWindowFocus("###ui/cells");
-        frames(2);
-        click(cells.getFirst().getRect());
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("cells"));
+        ui.frames(2);
+        ui.click(cells.getFirst().getRect());
 
         for (int i = 0; i < 25; ++i) {
-            press(Key.GAMEPAD_DPAD_DOWN);
+            ui.press(Key.GAMEPAD_DPAD_DOWN);
         }
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
 
         // Down moves a row, which is five cells
         assertEquals(125, clicked[0]);
@@ -206,7 +167,7 @@ class UIGridsTest {
         Set<Integer> live = new HashSet<>();
         int[] made = new int[1];
         VirtualGrid grid = virtualGrid(live, made, new int[] {-1});
-        frames(3);
+        ui.frames(3);
 
         assertNotNull(grid.getCell(0));
         assertNull(grid.getCell(99_999));
@@ -220,16 +181,16 @@ class UIGridsTest {
         Set<Integer> live = new HashSet<>();
         int[] made = new int[1];
         VirtualGrid grid = virtualGrid(live, made, new int[] {-1});
-        frames(3);
+        ui.frames(3);
         int madeBefore = made[0];
 
         context.io.addMousePosEvent(100, 100);
-        frame();
+        ui.frame();
         for (int i = 0; i < 10; ++i) {
             context.io.addMouseWheelEvent(0, -50);
-            frame();
+            ui.frame();
         }
-        frames(2);
+        ui.frames(2);
 
         assertTrue(made[0] > madeBefore, "Scrolling made new cells");
         assertNull(grid.getCell(0), "The first cell was released");
@@ -242,17 +203,17 @@ class UIGridsTest {
         Set<Integer> live = new HashSet<>();
         int[] clicked = {-1};
         VirtualGrid grid = virtualGrid(live, new int[1], clicked);
-        frame();
-        IkGui.setWindowFocus("###ui/virtual");
-        frames(2);
+        ui.frame();
+        IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("virtual"));
+        ui.frames(2);
         int columns = grid.getResolvedColumns();
         assertTrue(columns > 1);
-        click(grid.getCell(0).getRect());
+        ui.click(grid.getCell(0).getRect());
 
         for (int i = 0; i < 30; ++i) {
-            press(Key.GAMEPAD_DPAD_DOWN);
+            ui.press(Key.GAMEPAD_DPAD_DOWN);
         }
-        press(Key.GAMEPAD_FACE_DOWN);
+        ui.press(Key.GAMEPAD_FACE_DOWN);
 
         assertEquals(30 * columns, clicked[0]);
     }
@@ -262,18 +223,18 @@ class UIGridsTest {
         Set<Integer> live = new HashSet<>();
         int[] made = new int[1];
         VirtualGrid grid = virtualGrid(live, made, new int[] {-1});
-        frames(3);
+        ui.frames(3);
         Node<?> first = grid.getCell(0);
 
         grid.count(3);
         assertEquals(Set.of(0, 1, 2), live);
         assertEquals(first, grid.getCell(0));
-        frames(2);
+        ui.frames(2);
         assertEquals(3, grid.getMadeCount());
 
         grid.refresh();
         assertTrue(live.isEmpty());
-        frames(2);
+        ui.frames(2);
         assertTrue(grid.getCell(0) != first, "Refreshing makes the cells again");
     }
 }

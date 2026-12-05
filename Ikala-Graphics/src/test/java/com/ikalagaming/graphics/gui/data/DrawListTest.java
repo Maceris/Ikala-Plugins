@@ -24,7 +24,58 @@ class DrawListTest {
     private static final int VERTICES_PER_QUAD = 6;
 
     /** Bytes per vertex, x and y floats. */
-    private static final int BYTES_PER_VERTEX = 2 * Float.BYTES;
+    private static final int BYTES_PER_VERTEX = DrawData.SIZE_OF_VERTEX;
+
+    // Byte offsets of the fields in the buffers the shaders read, which DrawList writes. They are
+    // a contract with the shaders, so they are spelled out here rather than taken from main code.
+
+    /** The offset of the first point index in a draw command. */
+    private static final int COMMAND_POINT_INDEX = 0;
+
+    /** The offset of the first point detail index in a draw command. */
+    private static final int COMMAND_DETAIL_INDEX = Integer.BYTES;
+
+    /** The offset of the point count in a draw command. */
+    private static final int COMMAND_POINT_COUNT = 2 * Integer.BYTES;
+
+    /** The offset of the point detail count in a draw command. */
+    private static final int COMMAND_DETAIL_COUNT = 3 * Integer.BYTES;
+
+    /** The offset of the element type in a draw command. */
+    private static final int COMMAND_TYPE = 4 * Integer.BYTES;
+
+    /** The offset of the element style in a draw command. */
+    private static final int COMMAND_STYLE = 5 * Integer.BYTES;
+
+    /** The offset of the stroke width in a draw command. */
+    private static final int COMMAND_STROKE = 6 * Integer.BYTES;
+
+    /** The offset of the flags in a draw command. */
+    private static final int COMMAND_FLAGS = 6 * Integer.BYTES + Float.BYTES;
+
+    /** The offset of the x value of a point, the first of its four floats. */
+    private static final int POINT_X = 0;
+
+    /** The offset of the y value of a point. */
+    private static final int POINT_Y = Float.BYTES;
+
+    /** The offset of the a value of a point, the third float. */
+    private static final int POINT_A = 2 * Float.BYTES;
+
+    /** The offset of the b value of a point, the fourth float. */
+    private static final int POINT_B = 3 * Float.BYTES;
+
+    /** The offset of the edge fade in a point detail, after the radius. */
+    private static final int DETAIL_EDGE_FADE = Float.BYTES;
+
+    /** The offset of the color or texture index in a point detail. */
+    private static final int DETAIL_COLOR_OR_TEXTURE = 2 * Float.BYTES;
+
+    /** The offset of the tint in a point detail. */
+    private static final int DETAIL_TINT = 2 * Float.BYTES + Integer.BYTES;
+
+    /** The offset of the y position in a vertex. */
+    private static final int VERTEX_Y = Float.BYTES;
 
     /** A single command read back out of the command buffer. */
     private record Command(
@@ -42,6 +93,8 @@ class DrawListTest {
     @BeforeEach
     void setUp() {
         IkGui.createContext();
+        // Don't read or write an .ini file
+        IkGui.getIO().iniFilename = null;
         IkGui.getIO().displaySize.set(1000, 1000);
         drawList = new DrawList("Test");
     }
@@ -75,15 +128,16 @@ class DrawListTest {
             final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
             commands[i] =
                     new Command(
-                            drawList.commandBuffer.getInt(offset),
-                            drawList.commandBuffer.getInt(offset + 4),
-                            drawList.commandBuffer.getInt(offset + 8),
-                            drawList.commandBuffer.getInt(offset + 12),
-                            DrawList.ElementType.fromID(drawList.commandBuffer.getInt(offset + 16)),
+                            drawList.commandBuffer.getInt(offset + COMMAND_POINT_INDEX),
+                            drawList.commandBuffer.getInt(offset + COMMAND_DETAIL_INDEX),
+                            drawList.commandBuffer.getInt(offset + COMMAND_POINT_COUNT),
+                            drawList.commandBuffer.getInt(offset + COMMAND_DETAIL_COUNT),
+                            DrawList.ElementType.fromID(
+                                    drawList.commandBuffer.getInt(offset + COMMAND_TYPE)),
                             DrawList.ElementStyle.fromID(
-                                    drawList.commandBuffer.getInt(offset + 20)),
-                            drawList.commandBuffer.getFloat(offset + 24),
-                            drawList.commandBuffer.getInt(offset + 28));
+                                    drawList.commandBuffer.getInt(offset + COMMAND_STYLE)),
+                            drawList.commandBuffer.getFloat(offset + COMMAND_STROKE),
+                            drawList.commandBuffer.getInt(offset + COMMAND_FLAGS));
         }
         return commands;
     }
@@ -237,8 +291,8 @@ class DrawListTest {
 
         // The second point of a textured rect holds the texture coordinate range
         final int uvPoint = (commands[1].pointIndex() + 1) * DrawData.SIZE_OF_POINT;
-        assertEquals(0, drawList.pointBuffer.getFloat(uvPoint), 0.001f);
-        assertEquals(1, drawList.pointBuffer.getFloat(uvPoint + 8), 0.001f);
+        assertEquals(0, drawList.pointBuffer.getFloat(uvPoint + POINT_X), 0.001f);
+        assertEquals(1, drawList.pointBuffer.getFloat(uvPoint + POINT_A), 0.001f);
     }
 
     /**
@@ -249,8 +303,7 @@ class DrawListTest {
      */
     private int textureIndexOf(Command command) {
         final int offset = command.detailIndex() * DrawData.SIZE_OF_POINT_DETAIL;
-        // radius, edge fade, then color or texture ID
-        return drawList.pointDetailBuffer.getInt(offset + 2 * Float.BYTES);
+        return drawList.pointDetailBuffer.getInt(offset + DETAIL_COLOR_OR_TEXTURE);
     }
 
     /**
@@ -262,7 +315,7 @@ class DrawListTest {
      */
     private float edgeFadeOf(Command command, int detail) {
         final int offset = (command.detailIndex() + detail) * DrawData.SIZE_OF_POINT_DETAIL;
-        return drawList.pointDetailBuffer.getFloat(offset + Float.BYTES);
+        return drawList.pointDetailBuffer.getFloat(offset + DETAIL_EDGE_FADE);
     }
 
     @Test
@@ -380,7 +433,7 @@ class DrawListTest {
      */
     private int tintOf(Command command, int detail) {
         final int offset = (command.detailIndex() + detail) * DrawData.SIZE_OF_POINT_DETAIL;
-        return drawList.pointDetailBuffer.getInt(offset + 2 * Float.BYTES + Integer.BYTES);
+        return drawList.pointDetailBuffer.getInt(offset + DETAIL_TINT);
     }
 
     @Test
@@ -539,7 +592,7 @@ class DrawListTest {
         final int offset = vertex * BYTES_PER_VERTEX;
         return new Vector2f(
                 drawList.vertexBuffer.getFloat(offset),
-                drawList.vertexBuffer.getFloat(offset + Float.BYTES));
+                drawList.vertexBuffer.getFloat(offset + VERTEX_Y));
     }
 
     /**
@@ -551,10 +604,10 @@ class DrawListTest {
     private float[] point(int point) {
         final int offset = point * DrawData.SIZE_OF_POINT;
         return new float[] {
-            drawList.pointBuffer.getFloat(offset),
-            drawList.pointBuffer.getFloat(offset + 4),
-            drawList.pointBuffer.getFloat(offset + 8),
-            drawList.pointBuffer.getFloat(offset + 12)
+            drawList.pointBuffer.getFloat(offset + POINT_X),
+            drawList.pointBuffer.getFloat(offset + POINT_Y),
+            drawList.pointBuffer.getFloat(offset + POINT_A),
+            drawList.pointBuffer.getFloat(offset + POINT_B)
         };
     }
 
