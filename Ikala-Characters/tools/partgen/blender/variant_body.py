@@ -33,17 +33,17 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
-import fit_accessory as hat  # noqa: E402
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bake_body import dress_caps  # noqa: E402
 from bodies import body_meshes, merged, nearest, tree  # noqa: E402
 from fit_body import outer_seams, plan_forms, plan_slots, seam_plane, slot_radii  # noqa: E402
-from fit_layer import render  # noqa: E402
 from shape_body import (bridge, close_strays, form_of, mannequin_ring, mark_rings,  # noqa: E402
                         orient_out, slot_owners, trim)
 from shape_layer import bone_segments  # noqa: E402
-from variant_layer import carry, face_normals, import_garment, untangle  # noqa: E402
+from variant_layer import carry, import_garment, untangle  # noqa: E402
 from weight_body import PREFIX, skin_part  # noqa: E402
+import blend  # noqa: E402
+from blend import face_normals, render  # noqa: E402
 
 # Rounds of unfolding the faces the cage carry folds over, as variant_layer.py does
 UNTANGLE_PASSES = 8
@@ -188,7 +188,7 @@ def main():
     with open(os.path.join(args.preview, "variant.json"), "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
 
-    hat.select_only(part, armature, *caps)
+    blend.select_only(part, armature, *caps)
     options = {"filepath": os.path.abspath(args.out), "export_format": "GLB",
                "use_selection": True, "export_yup": True, "export_skins": True,
                "export_def_bones": False, "export_animations": False, "export_colors": False,

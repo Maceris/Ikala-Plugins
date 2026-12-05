@@ -7,7 +7,6 @@ partgen.py works out from their masks; the Zoom switch shows them whole.
 """
 import http.server
 import json
-import pathlib
 import urllib.parse
 
 MARKS = {"brief": ("keep", "drop", None), "mesh": ("keep", "drop", None),
@@ -146,7 +145,7 @@ function card(b) {
     div.append(n);
   }
   if (stage === "parts" && b.checks) {
-    // The fit checks (see partgen.py's check_fit), worst over its meshes
+    // The fit checks (see partgen_lib/fit.py's check_fit), worst over its meshes
     const all = Object.values(b.checks).flatMap(m => Object.values(m));
     if (all.length) {
       const most = k => Math.max(...all.map(c => c[k] || 0));

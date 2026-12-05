@@ -36,6 +36,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import load_body, nearest, normals, tree, world_vertices  # noqa: E402
+from blend import grown, import_figure, read_mask, render  # noqa: E402
 
 # How many vertices ICP fits with, and how many rounds at most
 SAMPLES = 20000
@@ -50,8 +51,6 @@ SKIN = 0.008
 MAX_TURN = 20
 # Garment pieces with fewer faces than this share of the biggest are dropped
 CRUMB = 0.05
-# Vertices this close together are one, in the figure's own units
-WELD = 1e-5
 # Vertices whose normal points this little toward or away from the camera (its share along the
 # view) face sideways, and are seen edge on: the painted outline runs a little inside the
 # figure's own there, so they take the painted area grown by SIDE_GROW pixels (about 2 cm),
@@ -123,29 +122,6 @@ def turn_degrees(m):
     return [round(math.degrees(a), 2) for a in angles]
 
 
-def import_figure(path):
-    """The figure's meshes from its glb, joined into one object."""
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
-    meshes = [o for o in set(bpy.data.objects) - before if o.type == "MESH"]
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in meshes:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = meshes[0]
-    if len(meshes) > 1:
-        bpy.ops.object.join()
-    figure = bpy.context.view_layer.objects.active
-    figure.name = "figure"
-    # TRELLIS splits its meshes at every texture seam; joined up again, pieces and pushes see
-    # the surface as one. The texture coordinates stay with each face's corners.
-    mesh = bmesh.new()
-    mesh.from_mesh(figure.data)
-    bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=WELD)
-    mesh.to_mesh(figure.data)
-    mesh.free()
-    return figure
-
-
 def color_by_distance(obj, signed):
     """A vertex color for each of a mesh's vertices by how far outside the body it is."""
     colors = np.empty((len(signed), 4), dtype=np.float32)
@@ -155,38 +131,6 @@ def color_by_distance(obj, signed):
     attribute = obj.data.color_attributes.new("distance", "FLOAT_COLOR", "POINT")
     attribute.data.foreach_set("color", colors.ravel())
     return attribute
-
-
-def render(path, view, color):
-    """A plain render of the scene from the front (0) or side (90)."""
-    scene = bpy.context.scene
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = color
-    scene.render.resolution_x, scene.render.resolution_y = 700, 900
-    camera = scene.camera
-    if camera is None:
-        camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-        scene.collection.objects.link(camera)
-        scene.camera = camera
-    camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 2.3
-    angle = math.radians(view)
-    target = Vector((0, 0, 1.02))
-    camera.location = target + Vector((math.sin(angle) * 6, -math.cos(angle) * 6, 0))
-    camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
-    scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-
-
-def read_mask(path):
-    """A black and white image as booleans, rows from the top."""
-    image = bpy.data.images.load(os.path.abspath(path))
-    width, height = image.size
-    pixels = np.empty(width * height * 4, dtype=np.float32)
-    image.pixels.foreach_get(pixels)
-    # Blender's images start at the bottom row
-    return np.flipud(pixels.reshape(height, width, 4)[..., 0] > 0.5)
 
 
 def guide_pixels(points, guide, size=None):
@@ -210,19 +154,6 @@ def on_painted(points, painted, guide):
     found = np.zeros(len(points), dtype=bool)
     found[inside] = painted[row[inside], column[inside]]
     return found
-
-
-def grown(mask, pixels):
-    """A mask grown outward by some pixels, square, by shifting it."""
-    out = mask.copy()
-    for _ in range(pixels):
-        step = out.copy()
-        step[1:] |= out[:-1]
-        step[:-1] |= out[1:]
-        step[:, 1:] |= out[:, :-1]
-        step[:, :-1] |= out[:, 1:]
-        out = step
-    return out
 
 
 def cut_garment(figure, keep):

@@ -20,8 +20,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import body_meshes, merged, nearest, tree, world_vertices  # noqa: E402
-from fit_layer import render  # noqa: E402
 from weight_layer import POSES, pose  # noqa: E402
+from blend import render  # noqa: E402
 
 # How far inside the body a vertex must be to count, in meters: less is a part resting on the
 # skin, which the fits leave a few millimeters off it

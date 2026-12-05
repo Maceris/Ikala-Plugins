@@ -43,12 +43,12 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fit_accessory as hat  # noqa: E402
 import sectors  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
-from fit_layer import render  # noqa: E402
 from shape_layer import hang_surface, shape  # noqa: E402
+import blend  # noqa: E402
+from blend import render  # noqa: E402
 
 # What the targets' names start with, then the slot (see GltfImporter.FORM_TARGET_PREFIX)
 TARGET_PREFIX = "form:"
@@ -169,7 +169,7 @@ def import_skinned(path):
         bpy.data.objects.remove(obj)
     if garment.data.shape_keys:
         garment.shape_key_clear()
-    hat.select_only(garment)
+    blend.select_only(garment)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     return garment
 
@@ -334,7 +334,7 @@ def main():
     garment.parent = armature
     skin = garment.modifiers.new("Armature", "ARMATURE")
     skin.object = armature
-    hat.export(args.out, garment, armature)
+    blend.export(args.out, garment, armature)
 
     wanted = [s for s in args.slots.split(",") if s]
     owner = np.array(list(shares.keys()))[np.argmax(np.stack(list(shares.values())), axis=0)]

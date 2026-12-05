@@ -32,10 +32,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
 import texels  # noqa: E402
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
-from fit_layer import render  # noqa: E402
 from shape_layer import (ARM_CHAINS, LIMBS, hang_surface, parse_cut, points_of, shape,  # noqa: E402
                          tucked_band)
 from weight_layer import transfer_weights, weight_source  # noqa: E402
+import blend  # noqa: E402
+from blend import face_normals, render  # noqa: E402
+import baking  # noqa: E402
 
 # How many times the share of a vertex the carried garment covers is averaged with its
 # neighbors', so the cut runs smoothly
@@ -86,7 +88,7 @@ def import_garment(path, name):
     garment.vertex_groups.clear()
     for obj in imported - {garment}:
         bpy.data.objects.remove(obj)
-    hat.select_only(garment)
+    blend.select_only(garment)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     garment.name = name
     garment.data.name = name
@@ -117,13 +119,6 @@ def carry(garment, from_cage, to_cage):
     garment.data.update()
     bpy.data.objects.remove(plain)
     bpy.data.objects.remove(start)
-
-
-def face_normals(obj):
-    obj.data.update()
-    normals = np.empty(len(obj.data.polygons) * 3)
-    obj.data.polygons.foreach_get("normal", normals)
-    return normals.reshape(-1, 3)
 
 
 def untangle(obj, start, start_normals):
@@ -231,15 +226,15 @@ def fill_missed(pixels, covered, sources):
 def bake_mask(carried, shell, source, name, covered, cage=None, sources=None):
     """Bake a tint mask image through the carried garment onto the shell, its color channels
     and then its alpha (the fourth tint group), as an RGBA image, its rays cast as the base
-    color's were (see fit_accessory.bake_into)."""
+    color's were (see baking.bake_into)."""
     size = int(round(np.sqrt(len(covered))))
     tree = shell.data.materials[0].node_tree
     active = tree.nodes.active
     channels = []
     for output in ("Color", "Alpha"):
-        hat.emit(carried, lambda t, bsdf, output=output: image_node(t, source).outputs[output])
-        image = hat.new_image("%s_mask_%s" % (name, output), size, "Non-Color")
-        node = hat.bake_into("EMIT", carried, shell, tree, image, cage)
+        baking.emit(carried, lambda t, bsdf, output=output: image_node(t, source).outputs[output])
+        image = blend.new_image("%s_mask_%s" % (name, output), size, "Non-Color")
+        node = baking.bake_into("EMIT", carried, shell, tree, image, cage)
         tree.nodes.remove(node)
         channels.append(texels.read(image).reshape(-1, 4))
     tree.nodes.active = active
@@ -304,9 +299,9 @@ def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None)
     for polygon in shell.data.polygons:
         polygon.use_smooth = True
 
-    hat.select_only(shell)
+    blend.select_only(shell)
     texels.unwrap(shell)
-    hat.BAKE_REACH = SHELL_BAKE_REACH
+    baking.BAKE_REACH = SHELL_BAKE_REACH
     # The part's material slot names the garment's material; the carried one has that name
     for slot in carried.material_slots:
         if slot.material is not None:
@@ -316,7 +311,7 @@ def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None)
     cage = shell_layer.HANG_CONFORM_REACH if hang_body is not None else None
     # By the garment's area on this body (see texels.texture_size)
     size = texels.texture_size(shell)
-    base, covered = hat.bake(carried, shell, args.name, size, bodies, cage)
+    base, covered = baking.bake(carried, shell, args.name, size, bodies, cage)
     # The bake's padding blends the missed texels' marker into those beside them: a garment's
     # recolorable base is near white, so a texel whose green falls well below its red and blue
     # took some of the marker
@@ -412,7 +407,7 @@ def main():
         report["limb_weights_fixed"] = transfer_weights(
             built, source, armature, [b for b in args.bare.split(",") if b], bodies, args.hang)
         bpy.data.objects.remove(source)
-        hat.export(args.out, built, armature)
+        blend.export(args.out, built, armature)
         _, end = nearest(world_vertices(built)[0], surface)
         report["min_gap_mm"] = round(float(end.min()) * 1000, 1)
         report["max_gap_mm"] = round(float(end.max()) * 1000, 1)
@@ -437,7 +432,7 @@ def main():
     limb_fixed = transfer_weights(garment, source, armature,
                                   [b for b in args.bare.split(",") if b], bodies, args.hang)
     bpy.data.objects.remove(source)
-    hat.export(args.out, garment, armature)
+    blend.export(args.out, garment, armature)
 
     report = {
         "inside_before_pct": round(float((before_push < 0).mean()) * 100, 2),

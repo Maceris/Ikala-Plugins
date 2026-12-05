@@ -1,7 +1,7 @@
 """Bake a weighted garment's textures (see weight_layer.py), and make its colors recolorable.
 
 The garment was rebuilt while being shaped, so it is unwrapped afresh and baked as hats are
-(fit_accessory.py's bake: base color through emission, normals, and an ORM map of occlusion with
+(baking.py's bake: base color through emission, normals, and an ORM map of occlusion with
 the mannequin left out, roughness and metalness), from the garment pushed out at full detail:
 shape_layer.py's pushed.glb lies where the rebuilt garment does, where the cut figure, which
 doesn't, gave blotchy, jagged normals. Only its faces facing the garment's way bake, and the
@@ -38,9 +38,11 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fit_accessory as hat  # noqa: E402
 import texels  # noqa: E402
-from fit_layer import import_figure, render  # noqa: E402
+import blend  # noqa: E402
+from blend import blurred, grown, import_figure, read_image, render  # noqa: E402
+import baking  # noqa: E402
+import tints  # noqa: E402
 
 # How much a texel must face the front camera to take the image's color, as the size of its
 # normal's share pointing at the camera; the image's color fades in up to FRONT_FULL
@@ -76,46 +78,10 @@ FLAP_MARGIN = 2
 FLAP_NEAR = 0.04
 
 
-def read_image(path):
-    """An image's colors as floats, rows from the top, sRGB."""
-    image = bpy.data.images.load(os.path.abspath(path))
-    width, height = image.size
-    pixels = np.empty(width * height * 4, dtype=np.float32)
-    image.pixels.foreach_get(pixels)
-    return np.flipud(pixels.reshape(height, width, 4)[..., :3])
-
-
-def blurred(rgb, radius):
-    """A box blur of an image, run twice, by running sums."""
-    out = rgb.astype(np.float64)
-    for _ in range(2):
-        for axis in (0, 1):
-            padded = np.concatenate([np.repeat(out.take([0], axis), radius + 1, axis), out,
-                                     np.repeat(out.take([-1], axis), radius, axis)], axis)
-            sums = np.cumsum(padded, axis)
-            upper = sums.take(range(2 * radius + 1, sums.shape[axis]), axis)
-            lower = sums.take(range(0, sums.shape[axis] - 2 * radius - 1), axis)
-            out = (upper - lower) / (2 * radius + 1)
-    return out
-
-
 def blurred_over(rgb, mask, radius):
     """A blur of an image counting only the pixels in a mask, so nothing outside it bleeds in."""
     weight = blurred(mask[..., None].astype(np.float64), radius)
     return blurred(rgb * mask[..., None], radius) / np.maximum(weight, 1e-6)
-
-
-def grown(mask, pixels):
-    """A mask grown outward by some pixels, square, by shifting it."""
-    out = mask.copy()
-    for _ in range(pixels):
-        step = out.copy()
-        step[1:] |= out[:-1]
-        step[:-1] |= out[1:]
-        step[:, 1:] |= out[:, :-1]
-        step[:, :-1] |= out[:, 1:]
-        out = step
-    return out
 
 
 # Each texel's place and normal on the garment, shared with bake_body and variant_layer
@@ -176,7 +142,7 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
         rest[unreached] = np.median(picked[colored], axis=0) if colored.any()             else pixels[covered, :3].mean(0)
     # Only the texels on the garment: the bake's padding round each island has no place on it,
     # and painted it came out black, a tint group of its own that bled into the islands' edges
-    # as black specks. The caller gives it the colors of the island beside it (hat.grow_baked)
+    # as black specks. The caller gives it the colors of the island beside it (baking.grow_baked)
     pixels[on_mesh, :3] = (exact * facing[:, None] + rest * (1 - facing[:, None]))[on_mesh]
     base_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     return int((facing > 0).sum()), int(on_image.sum())
@@ -209,8 +175,8 @@ def fill_normals(normal_image, covered, low, path, size):
     rebuilt = import_figure(path)
     tree = low.data.materials[0].node_tree
     active = tree.nodes.active
-    image = hat.new_image(normal_image.name + "_rebuilt", size, "Non-Color", hat.FLAT_NORMAL)
-    node = hat.bake_into("NORMAL", rebuilt, low, tree, image)
+    image = blend.new_image(normal_image.name + "_rebuilt", size, "Non-Color", baking.FLAT_NORMAL)
+    node = baking.bake_into("NORMAL", rebuilt, low, tree, image)
     tree.nodes.remove(node)
     tree.nodes.active = active
     pixels = texels.read(normal_image).reshape(-1, 4)
@@ -297,7 +263,7 @@ def flatten_flaps(low, normal_image):
         slack = FLAP_MARGIN / max(np.linalg.norm(b - a), np.linalg.norm(c - a), 1)
         inside = (w0 >= -slack) & (w1 >= -slack) & (1 - w0 - w1 >= -slack)
         flat[ys[inside].astype(int), xs[inside].astype(int)] = True
-    pixels[flat, :3] = hat.FLAT_NORMAL[:3]
+    pixels[flat, :3] = baking.FLAT_NORMAL[:3]
     normal_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     normal_image.pack()
     return int(flat.sum())
@@ -313,13 +279,13 @@ def cloth_orm(orm_image, low, hidden, size):
     Gives the mean occlusion over the garment's texels."""
     tree = low.data.materials[0].node_tree
     active = tree.nodes.active
-    image = hat.new_image(orm_image.name + "_low", size, "Non-Color", (1, 1, 1, 1))
+    image = blend.new_image(orm_image.name + "_low", size, "Non-Color", (1, 1, 1, 1))
     node = tree.nodes.new("ShaderNodeTexImage")
     node.image = image
     tree.nodes.active = node
     for obj in hidden:
         obj.hide_render = True
-    hat.select_only(low)
+    blend.select_only(low)
     texels.bake_settings(texels.OCCLUSION_SAMPLES)
     bpy.ops.object.bake(type="AO", margin=texels.BAKE_MARGIN)
     texels.bake_settings()
@@ -369,16 +335,16 @@ def main():
     bodies = [o for o in bpy.data.objects
               if o.type == "MESH" and o is not low and o.parent is armature]
     low.data.materials.clear()
-    hat.select_only(low)
+    blend.select_only(low)
     texels.unwrap(low)
 
     # A garment's surfaces lie close together, like a leg beside the other or an arm beside the
     # body, so bake rays reach only a little way, not the hat's share of the size
-    hat.BAKE_REACH = BAKE_REACH
+    baking.BAKE_REACH = BAKE_REACH
     high = import_figure(args.figure)
     inner = outer_faces(high, low)
     args.size = args.size or texels.texture_size(low)
-    base_image, covered = hat.bake(high, low, args.name, args.size, bodies)
+    base_image, covered = baking.bake(high, low, args.name, args.size, bodies)
     filled = 0
     if args.rebuilt:
         filled = fill_normals(bpy.data.images["%s_normal" % args.name], covered, low,
@@ -403,8 +369,8 @@ def main():
     # group spread over a robe's sleeves in black stripes
     # And the padding painted round them (see paint_from_image)
     painted_texels = np.linalg.norm(normal, axis=1) > 0.5
-    hat.grow_baked(base_image, painted_texels, args.size)
-    defaults, original = hat.tint_masks(base_image, painted_texels,
+    baking.grow_baked(base_image, painted_texels, args.size)
+    defaults, original = tints.tint_masks(base_image, painted_texels,
                                         out / (args.name + "_masks"), surface=(position, normal))
     base_image.pack()
     bpy.data.objects.remove(high)
@@ -415,7 +381,7 @@ def main():
     print("[bake_layer]", json.dumps(report))
     with open(out / "bake.json", "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
-    hat.export(str(out / "baked.glb"), low, armature)
+    blend.export(str(out / "baked.glb"), low, armature)
 
     # The exported base color is white where it is recolorable; preview the original colors
     base_image.pixels.foreach_set(original.ravel().astype(np.float32))

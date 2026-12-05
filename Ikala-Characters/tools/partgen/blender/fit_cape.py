@@ -39,6 +39,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
 import fit_extension  # noqa: E402
 import texels  # noqa: E402
+import blend  # noqa: E402
+import tints  # noqa: E402
 
 # The template's columns across and rows down unless the rule's "triangles" (counting both sides
 # of the thickened sheet) sets them, keeping this shape, and how many rows the collar takes
@@ -278,7 +280,7 @@ def main():
     plan_chain = next(c for c in plan["extensions"] if c["id"] == "cape")
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    added = fit_accessory.import_glb(args.mannequin)
+    added = blend.import_glb(args.mannequin)
     armature = next(obj for obj in added if obj.type == "ARMATURE")
     mannequin = [obj for obj in added if obj.type == "MESH"]
     bones, root, joints = fit_extension.chain_of(armature, plan_chain)
@@ -304,9 +306,9 @@ def main():
     project(cape, points, mask, box, picture.size)
     # The collar rests on the shoulders
     fit_extension.keep_clear(cape, body, rule.get("clear", CLEAR))
-    fit_accessory.apply_modifier(cape, "SOLIDIFY", thickness=THICKNESS, offset=0.0)
-    fit_accessory.apply_modifier(cape, "TRIANGULATE")
-    fit_accessory.select_only(cape)
+    blend.apply_modifier(cape, "SOLIDIFY", thickness=THICKNESS, offset=0.0)
+    blend.apply_modifier(cape, "TRIANGULATE")
+    blend.select_only(cape)
     bpy.ops.object.shade_smooth()
 
     # The picture is its texture: its cape's colors become tint groups
@@ -317,15 +319,15 @@ def main():
     image = bpy.data.images.new("%s_emit" % args.name, *picture.size, alpha=False)
     image.colorspace_settings.name = "sRGB"
     texels.write(image, texels.read(picture))
-    defaults, original = fit_accessory.tint_masks(
+    defaults, original = tints.tint_masks(
         image, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
-        fit_accessory.matched_tints(args.match_tints))
+        tints.matched_tints(args.match_tints))
     image.pack()
     material(cape, image, args.name)
     fit_extension.weight(cape, bones, root, scaled)
     fit_extension.attach(cape, armature)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fit_accessory.export(str(out), cape, armature)
+    blend.export(str(out), cape, armature)
     if args.tints:
         with open(args.tints, "w", encoding="utf8") as stream:
             json.dump(defaults, stream, indent=2)

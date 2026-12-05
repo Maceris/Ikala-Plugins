@@ -1,7 +1,7 @@
 """Bake a weighted body part's textures (see weight_body.py), and make its colors recolorable.
 
 The part was rebuilt as a solid while being shaped, so it is unwrapped afresh and baked as
-clothing is (bake_layer.py, after fit_accessory.py's bake: base color through emission, normals
+clothing is (bake_layer.py, after baking.py's bake: base color through emission, normals
 and an ORM map), from the part fit_body.py cut out of TRELLIS.2's figure, which lies where the
 solid does. Only that figure's faces looking the part's way bake, as TRELLIS's surfaces have an
 inner side. Unlike clothing, a body part is what the figure was made of, so TRELLIS's colors and
@@ -37,12 +37,14 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
-import fit_accessory as hat  # noqa: E402
 import texels  # noqa: E402
 from add_caps import CAP_INFIX  # noqa: E402
-from bake_layer import (FRONT_FULL, FRONT_START, face_out, outer_faces, read_image,  # noqa: E402
-                        surface_maps)
-from fit_layer import guide_pixels, import_figure, render  # noqa: E402
+from bake_layer import FRONT_FULL, FRONT_START, face_out, outer_faces, surface_maps  # noqa: E402
+from fit_layer import guide_pixels  # noqa: E402
+import blend  # noqa: E402
+from blend import import_figure, read_image, render  # noqa: E402
+import baking  # noqa: E402
+import tints  # noqa: E402
 
 # How far bake rays reach, as a share of the part's size: about 3 cm on a 50 cm forearm. Unlike a
 # garment, a body part isn't pushed onto the figure's surface, so the solid it was rebuilt into
@@ -92,7 +94,7 @@ def fill_missed(images, covered, position, normal):
     islands = texels.on_mesh(normal)
     color = texels.read(images[0])[:, :3]
     size = int(round(np.sqrt(len(color))))
-    covered &= np.linalg.norm(color - np.array(hat.UNBAKED[:3]), axis=1) > MARKER_BLEND
+    covered &= np.linalg.norm(color - np.array(baking.UNBAKED[:3]), axis=1) > MARKER_BLEND
     lean = np.minimum(color[:, 0], color[:, 2]) - color[:, 1]
     covered &= ~((lean > MARKER_LEAN) & near(islands & ~covered, size, MARKER_NEAR))
     missed = islands & ~covered
@@ -133,7 +135,7 @@ def tint_groups(defaults, mask_image, orm_image, covered):
     mask = texels.read(mask_image).reshape(-1, 4)
     orm = texels.read(orm_image).reshape(-1, 4)
     groups = {}
-    for k, channel in enumerate(hat.MASK_CHANNELS):
+    for k, channel in enumerate(tints.MASK_CHANNELS):
         members = (mask[:, k] > 0.5) & covered
         if channel not in defaults or not members.any():
             continue
@@ -213,16 +215,16 @@ def main():
     hidden = [o for o in bpy.data.objects
               if o.type == "MESH" and o is not low and o not in caps]
     low.data.materials.clear()
-    hat.select_only(low)
+    blend.select_only(low)
     texels.unwrap(low)
 
-    hat.BAKE_REACH = BAKE_REACH
+    baking.BAKE_REACH = BAKE_REACH
     high = import_figure(args.figure)
     inner = outer_faces(high, low)
     for cap in caps:
         cap.hide_render = True
     args.size = args.size or texels.texture_size(low)
-    base_image, covered = hat.bake(high, low, args.name, args.size, hidden)
+    base_image, covered = baking.bake(high, low, args.name, args.size, hidden)
     reversed_ = face_out(bpy.data.images["%s_normal" % args.name])
     position, normal = surface_maps(low, args.size)
     maps = [base_image, bpy.data.images["%s_normal" % args.name],
@@ -233,7 +235,7 @@ def main():
     picked = read_image(args.image)
     painted = read_image(args.painted)[..., 0] > 0.5
     front = paint_front(base_image, covered, position, normal, picked, painted, guide)
-    defaults, original = hat.tint_masks(base_image, covered, out / (args.name + "_masks"),
+    defaults, original = tints.tint_masks(base_image, covered, out / (args.name + "_masks"),
                                         surface=(position, normal))
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
@@ -248,7 +250,7 @@ def main():
     print("[bake_body]", json.dumps(report))
     with open(out / "bake.json", "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
-    hat.select_only(low, armature, *caps)
+    blend.select_only(low, armature, *caps)
     options = {"filepath": str(out / "baked.glb"), "export_format": "GLB",
                "use_selection": True, "export_yup": True, "export_skins": True,
                "export_def_bones": False, "export_animations": False, "export_colors": False,

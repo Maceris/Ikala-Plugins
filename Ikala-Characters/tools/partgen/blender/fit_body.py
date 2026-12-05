@@ -24,7 +24,7 @@ seen edge on, and bridge the gap between the legs.
 With --armor the mesh is a piece of armor worn over the slots, like a gauntlet: it is turned
 along them as an isolated part is, but sized and placed by its picture rather than fitted to
 their skin (see solve_armor), not slid to the seams, and nothing is cut off, so part.glb is the
-whole piece (see partgen.py's fit_armor).
+whole piece (see partgen_lib/fit.py's fit_armor).
 
 writes aligned.glb (the figure on the body, its limbs turned onto the mannequin's), part.glb (the
 part cut out of it), fit.json and renders preview_0.png and preview_1.png: the figure on the
@@ -44,9 +44,10 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import load_body, nearest, tree, world_vertices  # noqa: E402
 from fit_layer import (MAX_TURN, apply, cut_garment, first_guess, guide_pixels, icp,  # noqa: E402
-                       import_figure, render, turn_degrees)
+                       turn_degrees)
 from shape_layer import (bone_segments, match_limbs, owners, points_of, set_points,  # noqa: E402
                          surface_samples)
+from blend import import_figure, render  # noqa: E402
 
 # The body plan, for each slot's bones
 PLAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "main",

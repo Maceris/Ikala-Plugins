@@ -47,7 +47,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shape_layer as shaping  # noqa: E402
 from bodies import body_meshes, load_body, tree  # noqa: E402
-from fit_layer import import_figure, read_mask  # noqa: E402
+from blend import blurred, face_normals, import_figure, read_mask  # noqa: E402
 
 # How far out along the skin's normal the shell may move onto the TRELLIS garment, in meters
 CONFORM_REACH = 0.06
@@ -393,26 +393,6 @@ def push_faces(obj, surface, gap):
     return float(moved.max())
 
 
-def face_normals(obj):
-    obj.data.update()
-    normals = np.empty(len(obj.data.polygons) * 3)
-    obj.data.polygons.foreach_get("normal", normals)
-    return normals.reshape(-1, 3)
-
-
-def blurred(mask, radius):
-    """A mask as floats, box-blurred twice by some pixels."""
-    out = mask.astype(np.float64)
-    for _ in range(2):
-        for axis in (0, 1):
-            padded = np.concatenate([np.repeat(out.take([0], axis), radius + 1, axis), out,
-                                     np.repeat(out.take([-1], axis), radius, axis)], axis)
-            sums = np.cumsum(padded, axis)
-            out = (sums.take(range(2 * radius + 1, sums.shape[axis]), axis)
-                   - sums.take(range(0, sums.shape[axis] - 2 * radius - 1), axis)) / (2 * radius + 1)
-    return out
-
-
 def sample(image, points, guide):
     """An image's value at points seen straight on from the front, bilinear, 0 off it."""
     size = guide["size"]
@@ -498,8 +478,8 @@ def cut_limbs(shell, armature, painted, guide, chains=shaping.LIMBS):
             continue
         bone, point, direction, distance = hem
         beyond = shaping.with_beyond(armature, [bone])
-        cut = bmesh.ops.bisect_plane(mesh, geom=mesh.verts[:] + mesh.edges[:] + mesh.faces[:],
-                                     plane_co=Vector(point), plane_no=Vector(direction))
+        bmesh.ops.bisect_plane(mesh, geom=mesh.verts[:] + mesh.edges[:] + mesh.faces[:],
+                               plane_co=Vector(point), plane_no=Vector(direction))
         middles = np.array([f.calc_center_median() for f in mesh.faces]).reshape(-1, 3)
         owner = shaping.owners(middles, segments)
         past = ((middles - point) @ direction > 0) & np.isin(owner, list(beyond))

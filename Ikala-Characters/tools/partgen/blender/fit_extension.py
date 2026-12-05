@@ -49,6 +49,9 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory  # noqa: E402
 import texels  # noqa: E402
+import blend  # noqa: E402
+import baking  # noqa: E402
+import tints  # noqa: E402
 
 # Slices taken across the mesh's longest axis for its middle line
 SLICES = 32
@@ -217,7 +220,7 @@ def line_up(high, joints, rule, length):
     meters long. Gives the chain length scale and the middle line's fit, in meters."""
     # TRELLIS.2's glb comes in Blender's space: its +Y up is Blender's +Z, its +Z (toward the
     # viewer) Blender's -Y, and its +X stays
-    points = fit_accessory.vertices(high)
+    points = blend.vertices(high)
     centered = points - points.mean(0)
     axis = np.linalg.svd(centered, full_matrices=False)[2][0]
     # Blender's +Z is TRELLIS.2's up, the picture's, and its -Y TRELLIS.2's toward the viewer
@@ -283,7 +286,7 @@ def keep_one(high):
     """Keep only the biggest group of the mesh's loose pieces, by faces, where pieces whose boxes
     come within TOUCHING of each other group together: TRELLIS.2 sometimes makes a pair of wings
     from one, and a wing's feathers or plates are loose pieces of their own. Gives the mesh."""
-    fit_accessory.select_only(high)
+    blend.select_only(high)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.separate(type="LOOSE")
@@ -291,7 +294,7 @@ def keep_one(high):
     pieces = list(bpy.context.selected_objects)
     boxes = []
     for piece in pieces:
-        co = fit_accessory.vertices(piece)
+        co = blend.vertices(piece)
         boxes.append((co.min(0), co.max(0)))
     size = max(float((b[1] - b[0]).max()) for b in boxes)
     margin = size * TOUCHING
@@ -319,7 +322,7 @@ def keep_one(high):
             bpy.data.objects.remove(piece)
     print("[fit] kept %d of %d groups of loose pieces, %d of %d faces"
           % (1, len(faces), faces[best], sum(faces.values())))
-    fit_accessory.select_only(*kept)
+    blend.select_only(*kept)
     if len(kept) > 1:
         bpy.ops.object.join()
     whole = bpy.context.view_layer.objects.active
@@ -331,7 +334,7 @@ def keep_behind(high, chain, look, reach):
     """Drop faces further toward the front of the body than reach meters past the chain, like the
     front panels of a cloak TRELLIS.2 wrapped round a body it imagined: a cape hangs behind.
     Gives how many were dropped."""
-    points = fit_accessory.vertices(high)
+    points = blend.vertices(high)
     lengths = polyline_lengths(chain)
     _, nearest = project(chain, lengths, points)
     behind = (points - nearest) @ -np.asarray(look, dtype=float)
@@ -351,7 +354,7 @@ def keep_clear(high, mannequin, gap):
     """Push every vertex nearer the body than gap meters, or inside it, out to gap meters off
     its surface, like a cape's collar over the shoulders. Gives how many moved."""
     tree = fit_accessory.body_tree(mannequin)
-    points = fit_accessory.vertices(high)
+    points = blend.vertices(high)
     moved = 0
     for i, point in enumerate(points):
         found, normal, _, _ = tree.find_nearest(Vector(point.tolist()))
@@ -370,7 +373,7 @@ def keep_clear(high, mannequin, gap):
 def weight(low, bones, root, scaled):
     """Weight each vertex to the chain bone it lies along, blended with its neighbor near a
     joint, and with the root bone near the chain's start."""
-    points = fit_accessory.vertices(low)
+    points = blend.vertices(low)
     lengths = polyline_lengths(scaled)
     distance, _ = project(scaled, lengths, points)
     groups = {name: low.vertex_groups.new(name=name) for name in [root] + bones}
@@ -408,7 +411,7 @@ def mirrored_copy(low, name):
     bpy.context.scene.collection.objects.link(copy)
     copy.parent = None
     copy.modifiers.clear()
-    points = fit_accessory.vertices(copy)
+    points = blend.vertices(copy)
     points[:, 0] *= -1
     copy.data.vertices.foreach_set("co", points.ravel().astype(np.float32))
     mesh = bmesh.new()
@@ -457,7 +460,7 @@ def main():
         raise SystemExit("The plan has no chain " + args.chain)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    added = fit_accessory.import_glb(args.mannequin)
+    added = blend.import_glb(args.mannequin)
     armature = next(obj for obj in added if obj.type == "ARMATURE")
     mannequin = [obj for obj in added if obj.type == "MESH"]
     bones, root, joints = chain_of(armature, plan_chain)
@@ -484,24 +487,24 @@ def main():
         keep_clear(high, mannequin, rule["clear"])
     low = fit_accessory.low_poly(high, args.name, rule["triangles"],
                                  fit_accessory.body_tree(mannequin), args.simplifier, args.java)
-    base, covered = fit_accessory.bake(high, low, args.name, rule.get("texture") or texels.texture_size(low),
+    base, covered = baking.bake(high, low, args.name, rule.get("texture") or texels.texture_size(low),
                                        mannequin)
     out = pathlib.Path(args.out)
-    defaults, original = fit_accessory.tint_masks(
+    defaults, original = tints.tint_masks(
         base, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),
-        fit_accessory.matched_tints(args.match_tints),
+        tints.matched_tints(args.match_tints),
         texels.surface_maps(low, base.size[0]))
     base.pack()
     weight(low, bones, root, scaled)
     attach(low, armature)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fit_accessory.export(str(out), low, armature)
+    blend.export(str(out), low, armature)
     if args.mirror:
         other = mirrored_copy(low, args.mirror)
         attach(other, armature)
         # Named like --out with the other side's name, so each body's copy keeps its own file
         other_out = out.with_name(out.name.replace(args.name, args.mirror, 1))
-        fit_accessory.export(str(other_out), other, armature)
+        blend.export(str(other_out), other, armature)
         # Its tint masks are found beside its own file; mirroring kept the texture layout
         masks = out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX)
         shutil.copytree(masks, other_out.with_name(other_out.stem

@@ -27,7 +27,6 @@ mannequin from the front and side.
 
 import argparse
 import json
-import math
 import os
 import sys
 
@@ -42,8 +41,8 @@ from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bodies import load_body, merged, nearest, tree  # noqa: E402
 from fit_body import (clothed_slots, form_for, outer_seams, plan_forms, plan_slots,  # noqa: E402
                       seam_plane, slot_radii)
-from fit_layer import import_figure, render  # noqa: E402
 from shape_layer import bone_segments, points_of, reduce, set_points  # noqa: E402
+from blend import import_figure, render  # noqa: E402
 
 # The voxel size the part is rebuilt at, in meters, and the thickness its sheets are given first,
 # in voxels, so their thinnest parts survive

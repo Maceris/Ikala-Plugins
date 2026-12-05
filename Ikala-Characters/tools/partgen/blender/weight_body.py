@@ -34,10 +34,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
-from fit_layer import render  # noqa: E402
 from shape_body import SEAM_GROUP  # noqa: E402
 from shape_layer import bone_segments  # noqa: E402
 from weight_layer import POSES, pose  # noqa: E402
+from blend import render  # noqa: E402
 
 # How near the mannequin's skin a vertex must be, in meters, to take its weights
 REACH = 0.03

@@ -41,10 +41,10 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
-from fit_layer import import_figure, render  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
 from shape_layer import (ARM_CHAINS, LEG_CHAINS, LIMBS, bone_segments, owners,  # noqa: E402
                          with_beyond)
+from blend import import_figure, render  # noqa: E402
 
 # Bones each vertex may follow, as characters are drawn with
 INFLUENCES = 4

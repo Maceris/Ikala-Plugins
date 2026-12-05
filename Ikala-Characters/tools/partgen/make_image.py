@@ -32,7 +32,7 @@ import pathlib
 import re
 import types
 
-import partgen
+from partgen_lib import batch, comfy
 
 # The settings file written beside the images, which --more reads back
 SETTINGS = "prompt.json"
@@ -47,21 +47,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("prompt", nargs="?")
     parser.add_argument("--more", metavar="FOLDER")
-    parser.add_argument("--negative", default=partgen.NEGATIVE)
+    parser.add_argument("--negative", default=comfy.NEGATIVE)
     parser.add_argument("--style", action="store_true")
-    parser.add_argument("--seed", type=int, default=partgen.FIRST_SEED)
+    parser.add_argument("--seed", type=int, default=comfy.FIRST_SEED)
     parser.add_argument("--count", type=int, default=1)
-    parser.add_argument("--steps", type=int, default=partgen.SDXL_STEPS)
-    parser.add_argument("--cfg", type=float, default=partgen.SDXL_CFG)
+    parser.add_argument("--steps", type=int, default=batch.SDXL_STEPS)
+    parser.add_argument("--cfg", type=float, default=batch.SDXL_CFG)
     parser.add_argument("--sketch")
-    parser.add_argument("--sketch-strength", type=float, default=partgen.SKETCH_STRENGTH)
-    parser.add_argument("--sketch-end", type=float, default=partgen.SKETCH_END)
+    parser.add_argument("--sketch-strength", type=float, default=comfy.SKETCH_STRENGTH)
+    parser.add_argument("--sketch-end", type=float, default=comfy.SKETCH_END)
     parser.add_argument("--out")
     args = parser.parse_args()
     if (args.prompt is None) == (args.more is None):
         parser.error("give a prompt, or --more <folder> to carry on from earlier images")
 
-    config = partgen.load_config()
+    config = batch.load_config()
     if args.more:
         out = pathlib.Path(args.more)
         if not (out / SETTINGS).exists():
@@ -73,19 +73,19 @@ def main():
         # The saved prompt already has any style wrapped in
         prompt, negative = settings["prompt"], settings["negative"]
         steps, cfg = settings["steps"], settings["cfg"]
-        if settings.get("control") not in (None, partgen.SKETCH_MODE):
+        if settings.get("control") not in (None, comfy.SKETCH_MODE):
             parser.error("%s was painted over the mannequin's guide; partgen.py images --more "
                          "makes more of those" % out)
         sketch_file = settings.get("sketch")
         # Written as controlStrength and controlEnd, as partgen writes them; sketchStrength and
         # sketchEnd by older runs
         strength = setting(settings, "controlStrength", "sketchStrength",
-                           partgen.SKETCH_STRENGTH)
-        end = setting(settings, "controlEnd", "sketchEnd", partgen.SKETCH_END)
-        first = max(seeds_in(out), default=partgen.FIRST_SEED - 1) + 1
+                           comfy.SKETCH_STRENGTH)
+        end = setting(settings, "controlEnd", "sketchEnd", comfy.SKETCH_END)
+        first = max(seeds_in(out), default=comfy.FIRST_SEED - 1) + 1
     else:
         out = pathlib.Path(args.out or pathlib.Path(config["work"]) / "scratch" / "images")
-        prompt = partgen.STYLE.format(subject=args.prompt) if args.style else args.prompt
+        prompt = comfy.STYLE.format(subject=args.prompt) if args.style else args.prompt
         negative, steps, cfg = args.negative, args.steps, args.cfg
         sketch_file = str(pathlib.Path(args.sketch).resolve()) if args.sketch else None
         strength, end = args.sketch_strength, args.sketch_end
@@ -104,23 +104,23 @@ def main():
     sketch = None
     if sketch_file:
         # The batch code names the prepared sketch after a batch and brief
-        sketch = partgen.prepare_sketch(config, types.SimpleNamespace(name="scratch"),
-                                        {"id": "make_image", "sketch": sketch_file})
-    with partgen.Comfy(config) as comfy:
+        sketch = comfy.prepare_sketch(config, types.SimpleNamespace(name="scratch"),
+                                      {"id": "make_image", "sketch": sketch_file})
+    with comfy.Comfy(config) as server:
         for seed in seeds:
-            workflow = partgen.sdxl_workflow(config["checkpoint"], prompt, negative, seed,
-                                             "make_image")
+            workflow = comfy.sdxl_workflow(config["checkpoint"], prompt, negative, seed,
+                                           "make_image")
             workflow["5"]["inputs"].update(steps=steps, cfg=cfg)
             if sketch:
-                workflow = partgen.control_workflow(workflow, config, sketch,
-                                                    partgen.SKETCH_MODE, strength, end)
+                workflow = comfy.control_workflow(workflow, config, sketch,
+                                                  comfy.SKETCH_MODE, strength, end)
             path = out / ("%d.png" % seed)
-            path.write_bytes(comfy.run(workflow)[0])
+            path.write_bytes(server.run(workflow)[0])
             print("wrote", path)
     (out / SETTINGS).write_text(json.dumps(
         {"prompt": prompt, "negative": negative, "steps": steps, "cfg": cfg,
          "checkpoint": config["checkpoint"], "sketch": sketch_file,
-         "control": partgen.SKETCH_MODE if sketch else None,
+         "control": comfy.SKETCH_MODE if sketch else None,
          "controlStrength": strength if sketch else None,
          "controlEnd": end if sketch else None}, indent=2), encoding="utf8")
 

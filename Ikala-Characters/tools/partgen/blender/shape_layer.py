@@ -38,7 +38,6 @@ mannequin from the front and side, in a flat color until it is baked.
 
 import argparse
 import json
-import math
 import os
 import subprocess
 import sys
@@ -51,10 +50,9 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bodies import load_body, nearest, tree, world_vertices  # noqa: E402
-from fit_layer import (SIDE, SIDE_GROW, grown, import_figure, on_painted,  # noqa: E402
-                       read_mask, render)
-
+from bodies import load_body, nearest, tree  # noqa: E402
+from fit_layer import SIDE, SIDE_GROW, on_painted  # noqa: E402
+from blend import grown, import_figure, read_mask, render  # noqa: E402
 # How many times pushed vertices are smoothed and pushed again
 ROUNDS = 3
 # How strongly each smoothing pass pulls a vertex toward its neighbors
