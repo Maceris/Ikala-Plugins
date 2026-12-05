@@ -1,0 +1,37 @@
+// Designs made of the test parts
+[
+  {
+    "id": "test:design/mannequin_male",
+    "plan": "ikala:biped",
+    "variant": "male",
+    "parts": {"head": "test:part/mannequin/head", "torso": "test:part/mannequin/torso", "pelvis": "test:part/mannequin/pelvis", "upperArm.L": "test:part/mannequin/upperarm.l", "upperArm.R": "test:part/mannequin/upperarm.r", "lowerArm.L": "test:part/mannequin/lowerarm.l", "lowerArm.R": "test:part/mannequin/lowerarm.r", "hand.L": "test:part/mannequin/hand.l", "hand.R": "test:part/mannequin/hand.r", "upperLeg.L": "test:part/mannequin/upperleg.l", "upperLeg.R": "test:part/mannequin/upperleg.r", "lowerLeg.L": "test:part/mannequin/lowerleg.l", "lowerLeg.R": "test:part/mannequin/lowerleg.r", "foot.L": "test:part/mannequin/foot.l", "foot.R": "test:part/mannequin/foot.r"}
+  },
+  {
+    "id": "test:design/mannequin_female",
+    "plan": "ikala:biped",
+    "variant": "female",
+    "parts": {"head": "test:part/mannequin/head", "torso": "test:part/mannequin/torso", "pelvis": "test:part/mannequin/pelvis", "upperArm.L": "test:part/mannequin/upperarm.l", "upperArm.R": "test:part/mannequin/upperarm.r", "lowerArm.L": "test:part/mannequin/lowerarm.l", "lowerArm.R": "test:part/mannequin/lowerarm.r", "hand.L": "test:part/mannequin/hand.l", "hand.R": "test:part/mannequin/hand.r", "upperLeg.L": "test:part/mannequin/upperleg.l", "upperLeg.R": "test:part/mannequin/upperleg.r", "lowerLeg.L": "test:part/mannequin/lowerleg.l", "lowerLeg.R": "test:part/mannequin/lowerleg.r", "foot.L": "test:part/mannequin/foot.l", "foot.R": "test:part/mannequin/foot.r"}
+  },
+  {
+    "id": "test:design/fighter",
+    "plan": "ikala:biped",
+    "variant": "male",
+    "parts": {"head": "test:part/mannequin/head", "torso": "test:part/mannequin/torso", "pelvis": "test:part/mannequin/pelvis", "upperArm.L": "test:part/mannequin/upperarm.l", "upperArm.R": "test:part/mannequin/upperarm.r", "lowerArm.L": "test:part/mannequin/lowerarm.l", "lowerArm.R": "test:part/mannequin/lowerarm.r", "hand.L": "test:part/mannequin/hand.l", "hand.R": "test:part/mannequin/hand.r", "upperLeg.L": "test:part/mannequin/upperleg.l", "upperLeg.R": "test:part/mannequin/upperleg.r", "lowerLeg.L": "test:part/mannequin/lowerleg.l", "lowerLeg.R": "test:part/mannequin/lowerleg.r", "foot.L": "test:part/mannequin/foot.l", "foot.R": "test:part/mannequin/foot.r"},
+    "layers": {"shirt": "test:part/shirt/shirt"}
+  },
+  {
+    "id": "test:design/winged",
+    "plan": "ikala:biped",
+    "variant": "male",
+    "parts": {"head": "test:part/mannequin/head", "torso": "test:part/mannequin/torso", "pelvis": "test:part/mannequin/pelvis", "upperArm.L": "test:part/mannequin/upperarm.l", "upperArm.R": "test:part/mannequin/upperarm.r", "lowerArm.L": "test:part/mannequin/lowerarm.l", "lowerArm.R": "test:part/mannequin/lowerarm.r", "hand.L": "test:part/mannequin/hand.l", "hand.R": "test:part/mannequin/hand.r", "upperLeg.L": "test:part/mannequin/upperleg.l", "upperLeg.R": "test:part/mannequin/upperleg.r", "lowerLeg.L": "test:part/mannequin/lowerleg.l", "lowerLeg.R": "test:part/mannequin/lowerleg.r", "foot.L": "test:part/mannequin/foot.l", "foot.R": "test:part/mannequin/foot.r"},
+    "extensions": {"tail": "test:part/extension/tail", "wing.L": "test:part/extension/wing_l", "wing.R": "test:part/extension/wing_r"}
+  },
+  {
+    "id": "test:design/caped",
+    "plan": "ikala:biped",
+    "variant": "female",
+    "parts": {"head": "test:part/mannequin/head", "torso": "test:part/mannequin/torso", "pelvis": "test:part/mannequin/pelvis", "upperArm.L": "test:part/mannequin/upperarm.l", "upperArm.R": "test:part/mannequin/upperarm.r", "lowerArm.L": "test:part/mannequin/lowerarm.l", "lowerArm.R": "test:part/mannequin/lowerarm.r", "hand.L": "test:part/mannequin/hand.l", "hand.R": "test:part/mannequin/hand.r", "upperLeg.L": "test:part/mannequin/upperleg.l", "upperLeg.R": "test:part/mannequin/upperleg.r", "lowerLeg.L": "test:part/mannequin/lowerleg.l", "lowerLeg.R": "test:part/mannequin/lowerleg.r", "foot.L": "test:part/mannequin/foot.l", "foot.R": "test:part/mannequin/foot.r"},
+    "layers": {"cape": "test:part/extension/cape"},
+    "extensions": {"tail": "test:part/extension/tail"}
+  }
+]

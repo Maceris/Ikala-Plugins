@@ -1,0 +1,46 @@
+// Parts on extension chains: wings, a cape and a tail made on a longer chain than the rig's
+[
+  {
+    "id": "test:part/extension/tail",
+    "plan": "ikala:biped",
+    "kind": "accessory",
+    "extension": "tail",
+    "rigid": false,
+    "chainLength": [1.3],
+    "meshes": { "*": "extensions/extensions_male.glb#test_tail" },
+    "materialSlots": [ { "name": "test_tail_material", "template": "ikala:mat/standard" } ],
+    "tags": ["test"]
+  },
+  {
+    "id": "test:part/extension/wing_l",
+    "plan": "ikala:biped",
+    "kind": "accessory",
+    "extension": "wing.L",
+    "rigid": false,
+    "meshes": { "*": "extensions/extensions_male.glb#test_wing_l" },
+    "materialSlots": [ { "name": "test_wing_l_material", "template": "ikala:mat/standard" } ],
+    "tags": ["test", "backDetail"],
+    "pair": "test:part/extension/wing_r"
+  },
+  {
+    "id": "test:part/extension/wing_r",
+    "plan": "ikala:biped",
+    "kind": "accessory",
+    "extension": "wing.R",
+    "rigid": false,
+    "meshes": { "*": "extensions/extensions_male.glb#test_wing_r" },
+    "materialSlots": [ { "name": "test_wing_r_material", "template": "ikala:mat/standard" } ],
+    "tags": ["test", "backDetail"],
+    "pair": "test:part/extension/wing_l"
+  },
+  {
+    "id": "test:part/extension/cape",
+    "plan": "ikala:biped",
+    "kind": "layer",
+    "fills": ["cape"],
+    "extension": "cape",
+    "meshes": { "*": "extensions/extensions_male.glb#test_cape" },
+    "materialSlots": [ { "name": "test_cape_material", "template": "ikala:mat/standard" } ],
+    "tags": ["test", "cloth", "backDetail"]
+  }
+]

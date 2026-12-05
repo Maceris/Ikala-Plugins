@@ -1,0 +1,33 @@
+// Body parts over the mannequin: a bulky golem arm open at the shoulder, and a gauntlet whose
+// cuff covers the forearm
+[
+  {
+    "id": "test:part/body/golem_arm_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["upperArm.L", "lowerArm.L", "hand.L"],
+    "meshes": { "*": "body/golem_arm_l.glb#golem_arm_l" },
+    "materialSlots": [
+      { "name": "golem_arm", "template": "ikala:mat/standard", "channels": { "r": "primary" }, "defaults": { "r": "#64717d" } }
+    ],
+    "tags": ["armor", "golem"],
+    "seams": { "shoulder.L": "open" },
+    "form": "bulky",
+    "standoff": { "torso": 0.064, "upperArm.L": 0.399, "lowerArm.L": 0.374, "hand.L": 1.124 }
+  },
+  {
+    "id": "test:part/hand/gauntlet_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["hand.L"],
+    "meshes": { "*": "armor/gauntlet_l.glb#gauntlet_l" },
+    "materialSlots": [
+      { "name": "gauntlet_l", "template": "ikala:mat/standard", "channels": { "r": "secondary" }, "defaults": { "r": "#8c8682" } }
+    ],
+    "tags": ["armor", "plate"],
+    "covers": ["lowerArm.L"],
+    "order": 25,
+    "seams": { "wrist.L": "open" },
+    "standoff": { "lowerArm.L": 0.122 }
+  }
+]

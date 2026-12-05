@@ -5,6 +5,7 @@ import com.ikalagaming.characters.data.Id;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +22,9 @@ class TestEditorScripts {
             List.of(
                     List.of(Id.parse("gen:part/body/mech_arm_l"), Id.parse("gen:part/body/bone_l")),
                     List.of(Id.parse("gen:part/body/robot_leg_l")));
+
+    /** The field holding what script calls go to, which {@link EditorScripts#attach} sets. */
+    private static final String TARGET_FIELD = "target";
 
     /** The plugin name the poller tests own their thread as. */
     private static final String POLLER_OWNER = "TestEditorScripts";
@@ -41,13 +45,25 @@ class TestEditorScripts {
         Assertions.assertNull(PreparedDesign.findOption(OPTIONS, "part/body/bone_l"));
     }
 
-    /** Calls fail plainly, rather than hang, while the plugin isn't enabled. */
+    /**
+     * Calls fail plainly, rather than hang, while the plugin isn't enabled. What scripts were
+     * attached to before is put back after, so the test leaves the shared state as it found it.
+     *
+     * @throws ReflectiveOperationException If the attached target can't be read or put back.
+     */
     @Test
-    void callsFailWithoutEditor() {
-        EditorScripts.attach(null, null);
-        Assertions.assertThrows(IllegalStateException.class, EditorScripts::bare);
-        Assertions.assertThrows(
-                IllegalStateException.class, () -> EditorScripts.wear("gen:part/body/bone_l"));
+    void callsFailWithoutEditor() throws ReflectiveOperationException {
+        Field target = EditorScripts.class.getDeclaredField(TARGET_FIELD);
+        target.setAccessible(true);
+        Object before = target.get(null);
+        try {
+            EditorScripts.attach(null, null);
+            Assertions.assertThrows(IllegalStateException.class, EditorScripts::bare);
+            Assertions.assertThrows(
+                    IllegalStateException.class, () -> EditorScripts.wear("gen:part/body/bone_l"));
+        } finally {
+            target.set(null, before);
+        }
     }
 
     /**

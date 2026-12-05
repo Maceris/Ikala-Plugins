@@ -1,0 +1,15 @@
+// A shirt layer whose mesh has form targets, pushed out over bulky body parts
+[
+  {
+    "id": "test:part/shirt/shirt",
+    "plan": "ikala:biped",
+    "kind": "layer",
+    "fills": ["shirt"],
+    "meshes": { "*": "layer/shirt.glb#shirt" },
+    "materialSlots": [
+      { "name": "shirt", "template": "ikala:mat/standard", "channels": { "r": "primary" }, "defaults": { "r": "#c9c3ba" } }
+    ],
+    "tags": ["shirt"],
+    "standoff": { "torso": 0.051, "upperArm.L": 0.14, "upperArm.R": 0.135, "lowerArm.L": 0.164, "lowerArm.R": 0.169 }
+  }
+]

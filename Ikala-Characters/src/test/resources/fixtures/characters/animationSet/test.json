@@ -1,0 +1,16 @@
+// The biped's actions, from the mannequin's clips
+[
+  {
+    "id": "test:anim/biped",
+    "plan": "ikala:biped",
+    "actions": {
+      "idle": { "clips": [ { "clip": "mannequin/male.glb#idle" } ] },
+      "move": {
+        "clips": [
+          { "clip": "mannequin/male.glb#walk", "speed": 1.4,
+            "events": [ { "at": 0.0, "event": "foot.L.down" }, { "at": 0.5, "event": "foot.R.down" } ] }
+        ]
+      }
+    }
+  }
+]

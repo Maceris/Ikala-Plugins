@@ -1,8 +1,9 @@
 package com.ikalagaming.characters.view;
 
+import com.ikalagaming.characters.ArtFixtures;
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.DataFormat;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
@@ -11,68 +12,48 @@ import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
 import com.ikalagaming.characters.design.DesignCodec;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
-import com.ikalagaming.characters.registry.BuiltInContent;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
- * The test art's part and design definitions, from tools/test_content/make_definitions.py, load
- * cleanly and build characters. Skipped when the asset editor's test content isn't there.
+ * The test content's part and design definitions load cleanly and build characters.
  *
  * @author Ches Burks
  */
 class TestTestArt {
-    /** The test art's folder, relative to the plugin's folder. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
+    /** Where the test content is written. */
+    @TempDir static Path folder;
+
+    /** The built-in definitions and the test content's. */
+    private static CharacterRegistry registry;
 
     /**
-     * Load the built-in definitions and the test art's.
+     * Write and load the test content.
      *
-     * @return The registry.
-     * @throws Exception If the built-in definitions can't be read.
+     * @throws IOException If it can't be written or read.
      */
-    private static CharacterRegistry load() throws Exception {
-        Assumptions.assumeTrue(
-                Files.isDirectory(TEST_CONTENT.resolve("part")), "No test art definitions");
-        CharacterLoader.Result result =
-                BuiltInContent.loadWith(List.of(new ContentSource("test", TEST_CONTENT, "test")));
-        String errors =
-                result.problems().stream()
-                        .filter(p -> p.severity() == Problem.Severity.ERROR)
-                        .map(Problem::toString)
-                        .collect(Collectors.joining("\n"));
-        Assertions.assertEquals("", errors);
-        return result.registry();
+    @BeforeAll
+    static void load() throws IOException {
+        registry = TestContent.load(folder);
     }
 
     /** The designs are valid for players, and survive encoding. */
     @Test
     void testDesigns() throws Exception {
-        CharacterRegistry registry = load();
         List<Design> designs = registry.all(Design.class);
-        // The generated designs, plus any the editor saved there
         for (String name :
-                List.of(
-                        "mannequin_male",
-                        "mannequin_female",
-                        "fighter",
-                        "caster",
-                        "winged",
-                        "caped")) {
+                List.of("mannequin_male", "mannequin_female", "fighter", "winged", "caped")) {
             Assertions.assertNotNull(
                     registry.get(Design.class, Id.parse("test:design/" + name)), name);
         }
@@ -92,9 +73,6 @@ class TestTestArt {
     /** The fighter builds from the mannequin's parts, with skin masks taking the skin color. */
     @Test
     void testAssemble() throws Exception {
-        CharacterRegistry registry = load();
-        Assumptions.assumeTrue(
-                Files.exists(TEST_CONTENT.resolve("mannequin/male.glb")), "No mannequin");
         Design man = registry.get(Design.class, Id.parse("test:design/fighter"));
         BodyPlan biped = registry.get(BodyPlan.class, man.plan());
         Map<String, Id> worn = man.worn(biped, id -> registry.get(Part.class, id));
@@ -159,10 +137,6 @@ class TestTestArt {
      */
     @Test
     void testExtensions() throws Exception {
-        CharacterRegistry registry = load();
-        Assumptions.assumeTrue(
-                Files.exists(TEST_CONTENT.resolve("extensions/test_extensions_male.glb")),
-                "No extension parts");
         Design winged = registry.get(Design.class, Id.parse("test:design/winged"));
         BodyPlan biped = registry.get(BodyPlan.class, winged.plan());
         Map<String, Id> worn = winged.worn(biped, id -> registry.get(Part.class, id));
@@ -193,14 +167,14 @@ class TestTestArt {
         Assertions.assertEquals(biped.extension("tail").bones().size(), lengths.length);
         ImportedCharacter made =
                 com.ikalagaming.characters.gltf.GltfImporter.read(
-                                TEST_CONTENT.resolve("extensions/test_extensions_male.glb"))
+                                folder.resolve(ArtFixtures.EXTENSIONS))
                         .onRig(
                                 registry.get(
                                         com.ikalagaming.characters.definition.Rig.class,
                                         biped.rig()));
         ImportedCharacter.Part original =
                 made.parts().stream()
-                        .filter(p -> "test_tail".equals(p.name()))
+                        .filter(p -> ArtFixtures.TAIL.equals(p.name()))
                         .findFirst()
                         .orElseThrow();
         com.ikalagaming.characters.pose.Skeleton skeleton = made.skeleton();
@@ -254,12 +228,12 @@ class TestTestArt {
         Assertions.assertTrue(worst < 1e-4f, "Off by " + worst + " m");
     }
 
-    /** Every weapon item finds its mesh, drawn and sheathed, on the fighter's skeleton. */
+    /**
+     * Every held item is drawn into a grip, and finds its mesh, drawn and sheathed, on the
+     * fighter's skeleton.
+     */
     @Test
     void testWeapons() throws Exception {
-        CharacterRegistry registry = load();
-        Assumptions.assumeTrue(
-                Files.exists(TEST_CONTENT.resolve("weapons/weapons.glb")), "No weapons");
         Design man = registry.get(Design.class, Id.parse("test:design/fighter"));
         BodyPlan biped = registry.get(BodyPlan.class, man.plan());
         com.ikalagaming.characters.pose.Skeleton skeleton =
@@ -268,8 +242,11 @@ class TestTestArt {
         HeldItems held = new HeldItems();
         List<com.ikalagaming.characters.definition.Item> items =
                 registry.all(com.ikalagaming.characters.definition.Item.class);
-        Assertions.assertEquals(8, items.size());
+        Assertions.assertFalse(items.isEmpty());
         for (com.ikalagaming.characters.definition.Item item : items) {
+            String drawn = item.looks().get(biped.id().toString()).states().get("drawn");
+            Assertions.assertTrue(
+                    drawn != null && drawn.startsWith("grip"), item.id() + " is drawn to " + drawn);
             for (String state : List.of("drawn", "sheathed")) {
                 com.ikalagaming.characters.design.Equipment equipment =
                         new com.ikalagaming.characters.design.Equipment(

@@ -1,6 +1,8 @@
 package com.ikalagaming.characters.retarget;
 
+import com.ikalagaming.characters.ArtFixtures;
 import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.definition.RigMap;
 import com.ikalagaming.characters.gltf.GltfImporter;
@@ -17,11 +19,10 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -29,15 +30,11 @@ import java.util.Map;
 
 /**
  * Tests for {@link Retargeter}: a small rig whose bones point differently from the source's, and
- * the RPG kit's clips onto the biped when the test content is there.
+ * clips on a skeleton like the RPG kit's onto the biped.
  *
  * @author Ches Burks
  */
 class TestRetargeter {
-    /** Where the exported test art is, relative to the plugin's folder. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
-
     /** How close positions must be, in meters. */
     private static final float EPSILON = 1e-3f;
 
@@ -260,18 +257,21 @@ class TestRetargeter {
     }
 
     /**
-     * The RPG kit's clips on the biped move its hands, feet and head where the original does.
+     * Clips on a skeleton with the RPG kit's bones, which point along their parents rather than
+     * along the limbs, move the biped's hands, feet and head where the original does.
      *
-     * @throws Exception If the test art can't be read.
+     * @param folder Where the test art is written.
+     * @throws Exception If the test art can't be written or read.
      */
     @Test
-    void testRpgOntoBiped() throws Exception {
-        Path rpg = TEST_CONTENT.resolve("animations/rpg_clips.glb");
-        Path mannequin = TEST_CONTENT.resolve("mannequin/male.glb");
-        Assumptions.assumeTrue(
-                Files.exists(rpg) && Files.exists(mannequin), "No test art in the test content");
+    void testRpgOntoBiped(@TempDir Path folder) throws Exception {
         Rig biped = registry.get(Rig.class, Id.parse("ikala:rig/biped"));
         RigMap map = registry.get(RigMap.class, Id.parse("ikala:rig_map/modular_rpg_human"));
+        Path rpg = folder.resolve(ArtFixtures.CLIPS);
+        ArtFixtures.clips(map).write(rpg);
+        Path mannequin = folder.resolve(ArtFixtures.MALE);
+        ArtFixtures.mannequin(biped, registry.get(BodyPlan.class, Id.parse("ikala:biped")), 1)
+                .write(mannequin);
         ImportedCharacter source = GltfImporter.read(rpg);
         ImportedCharacter reference = GltfImporter.read(mannequin).onRig(biped);
         ImportedCharacter moved = Retargeter.retarget(source, map, biped, reference.rest());
@@ -305,7 +305,7 @@ class TestRetargeter {
                         "head", "head",
                         "pelvis", "hips",
                         "wep_pos_R", "socket.grip.R");
-        for (String clipName : new String[] {"run", "idle", "cast_two_handed_melee_2", "death"}) {
+        for (String clipName : ArtFixtures.CLIP_NAMES) {
             Clip from = source.clip(clipName).bind(sourceSkeleton);
             Clip to = moved.clip(clipName).bind(skeleton);
             for (float time : new float[] {0, from.getDuration() / 3, from.getDuration() * 0.8f}) {

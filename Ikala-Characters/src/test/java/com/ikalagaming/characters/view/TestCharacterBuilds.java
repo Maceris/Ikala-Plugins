@@ -1,29 +1,24 @@
 package com.ikalagaming.characters.view;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.anim.Animator;
 import com.ikalagaming.characters.anim.CharacterAnimations;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
-import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.Skeleton;
-import com.ikalagaming.characters.registry.BuiltInContent;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
-import org.joml.Quaternionf;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,64 +27,48 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Characters built for a game wear what the editor shows: only the worn parts, with layers pushed
- * out over bulky body parts as the editor pushes them. Skipped when the asset editor's test content
- * isn't there.
+ * out over bulky body parts as the editor pushes them. Built from the test content.
  *
  * @author Ches Burks
  */
 class TestCharacterBuilds {
-    /** The test art's folder, relative to the plugin's folder. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
-
-    /** The generated parts' folder, relative to the plugin's folder. */
-    private static final Path GEN_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters_gen");
-
     /** Floats per vertex. */
     private static final int STRIDE = 14;
 
     /** A bulky body part with standoffs. */
-    private static final Id GOLEM_ARM = Id.parse("gen:part/body/golem_arm_l");
+    private static final Id GOLEM_ARM = Id.parse("test:part/body/golem_arm_l");
 
     /** A layer with form targets. */
-    private static final Id SHIRT = Id.parse("gen:part/shirt/linen_shirt");
+    private static final Id SHIRT = Id.parse("test:part/shirt/shirt");
+
+    /** A body part in the hand slot whose cuff covers the forearm. */
+    private static final Id GAUNTLET = Id.parse("test:part/hand/gauntlet_l");
+
+    /** Where the test content is written. */
+    @TempDir static Path folder;
+
+    /** The built-in definitions and the test content's. */
+    private static CharacterRegistry registry;
 
     /**
-     * Load the built-in definitions, the test art's and the generated parts.
+     * Write and load the test content.
      *
-     * @return The registry.
-     * @throws IOException If the built-in definitions can't be read.
+     * @throws IOException If it can't be written or read.
      */
-    private static CharacterRegistry load() throws IOException {
-        Assumptions.assumeTrue(Files.isDirectory(TEST_CONTENT), "No test art");
-        Assumptions.assumeTrue(
-                Files.exists(GEN_CONTENT.resolve("part/golem_arm_l.json")), "No generated parts");
-        CharacterLoader.Result result =
-                BuiltInContent.loadWith(
-                        List.of(
-                                new ContentSource("test", TEST_CONTENT, "test"),
-                                new ContentSource("gen", GEN_CONTENT, "gen")));
-        String errors =
-                result.problems().stream()
-                        .filter(p -> p.severity() == Problem.Severity.ERROR)
-                        .map(Problem::toString)
-                        .collect(Collectors.joining("\n"));
-        Assertions.assertEquals("", errors);
-        return result.registry();
+    @BeforeAll
+    static void load() throws IOException {
+        registry = TestContent.load(folder);
     }
 
     /**
-     * The male mannequin with a golem arm and a linen shirt over it.
+     * The male mannequin with a golem arm and a shirt over it.
      *
-     * @param registry The loaded definitions.
      * @return The design.
      */
-    private static Design golemInShirt(CharacterRegistry registry) {
+    private static Design golemInShirt() {
         Design mannequin = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         Map<String, Id> parts = new LinkedHashMap<>(mannequin.parts());
         parts.remove("lowerArm.L");
@@ -141,38 +120,9 @@ class TestCharacterBuilds {
         return found;
     }
 
-    /**
-     * The biped rig's rest skeleton is the male mannequin's, which parts and clips from other rigs
-     * are moved onto; after the mannequin is rebuilt, writeRigRest copies its rest again.
-     */
-    @Test
-    void testRigRestIsTheMannequins() throws IOException {
-        CharacterRegistry registry = load();
-        Rig rig = registry.get(Rig.class, Id.parse("ikala:rig/biped"));
-        Assertions.assertTrue(rig.hasRest());
-        Map<String, Skeleton.Rest> mannequin =
-                CharacterFiles.read(TEST_CONTENT.resolve("mannequin/male.glb"), registry).rest();
-        rig.rest()
-                .forEach(
-                        (bone, rest) -> {
-                            Skeleton.Rest file = mannequin.get(bone);
-                            Assertions.assertNotNull(file, bone);
-                            float moved = rest.translation().distance(file.translation());
-                            Assertions.assertTrue(
-                                    moved < 1e-5f, bone + " moved: rerun writeRigRest");
-                            float turn =
-                                    new Quaternionf(rest.rotation())
-                                            .dot(new Quaternionf(file.rotation()));
-                            Assertions.assertTrue(
-                                    Math.abs(Math.abs(turn) - 1) < 1e-5f,
-                                    bone + " turned: rerun writeRigRest");
-                        });
-    }
-
     /** The head's parts are the head's meshes, and no other body part's. */
     @Test
     void testPartsOnSlot() throws IOException {
-        CharacterRegistry registry = load();
         Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
@@ -193,10 +143,8 @@ class TestCharacterBuilds {
      */
     @Test
     void testGauntletReplacesTheHand() throws IOException {
-        CharacterRegistry registry = load();
         Design mannequin = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
-        Id gauntlet = Id.parse("gen:part/hand/steel_gauntlet_l");
-        Assumptions.assumeTrue(registry.get(Part.class, gauntlet) != null, "No gauntlet part");
+        Id gauntlet = GAUNTLET;
         Map<String, Id> parts = new LinkedHashMap<>(mannequin.parts());
         parts.put("hand.L", gauntlet);
         Design gloved =
@@ -218,24 +166,28 @@ class TestCharacterBuilds {
                         gloved, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         Assertions.assertFalse(meshesOf(built, gauntlet).isEmpty());
         Assertions.assertTrue(meshesOf(built, Id.parse("test:part/mannequin/hand.l")).isEmpty());
-        // Some of the left forearm's triangles are in a region the cuff hides
+        // Some of the left forearm's triangles are in a region the cuff hides, and the part near
+        // the elbow, which the cuff doesn't reach, isn't
         long hidden = built.hiddenRegions();
         boolean forearmHidden = false;
+        boolean forearmShown = false;
         for (int p : meshesOf(built, Id.parse("test:part/mannequin/lowerarm.l"))) {
             for (int region : built.regions().get(p)) {
                 if (region >= 0 && region < 64 && ((hidden >>> region) & 1) != 0) {
                     forearmHidden = true;
+                } else {
+                    forearmShown = true;
                 }
             }
         }
         Assertions.assertTrue(forearmHidden, "The cuff hides the forearm under it");
+        Assertions.assertTrue(forearmShown, "The cuff hides all of the forearm");
     }
 
     /** Only the worn parts are built, all shown, with the covered body hidden. */
     @Test
     void testOnlyWornParts() throws IOException {
-        CharacterRegistry registry = load();
-        Design design = golemInShirt(registry);
+        Design design = golemInShirt();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         design, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
@@ -257,14 +209,9 @@ class TestCharacterBuilds {
      */
     @Test
     void testOnlyUsedMaterialsAndImages() throws IOException {
-        CharacterRegistry registry = load();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
-                        golemInShirt(registry),
-                        Equipment.NONE,
-                        registry,
-                        new HashMap<>(),
-                        new HeldItems());
+                        golemInShirt(), Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         ImportedCharacter character = built.character();
         Set<Integer> usedMaterials = new HashSet<>();
         for (ImportedCharacter.Part part : character.parts()) {
@@ -299,8 +246,7 @@ class TestCharacterBuilds {
      */
     @Test
     void testShirtPushedAsTheEditorPushesIt() throws IOException {
-        CharacterRegistry registry = load();
-        Design design = golemInShirt(registry);
+        Design design = golemInShirt();
         Map<Path, ImportedCharacter> files = new HashMap<>();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(design, Equipment.NONE, registry, files, new HeldItems());
@@ -353,8 +299,7 @@ class TestCharacterBuilds {
      */
     @Test
     void testBuiltCharacterAnimates() throws IOException {
-        CharacterRegistry registry = load();
-        Design design = golemInShirt(registry);
+        Design design = golemInShirt();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         design, Equipment.NONE, registry, new HashMap<>(), new HeldItems());

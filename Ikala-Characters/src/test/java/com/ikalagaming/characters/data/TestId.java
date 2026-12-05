@@ -2,6 +2,8 @@ package com.ikalagaming.characters.data;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for {@link Id IDs}.
@@ -19,23 +21,26 @@ class TestId {
         Assertions.assertEquals("ikala:part/biped/forearm_robot", id.toString());
     }
 
-    /** Malformed IDs are rejected. */
-    @Test
-    void testInvalid() {
-        String[] invalid = {
-            "biped",
-            "Ikala:biped",
-            "ikala:Biped",
-            "ikala:",
-            ":biped",
-            "ikala:a//b",
-            "ikala:/a",
-            "ikala:a/",
-            "ikala:a b"
-        };
-        for (String text : invalid) {
-            Assertions.assertThrows(IllegalArgumentException.class, () -> Id.parse(text), text);
-        }
+    /**
+     * Malformed IDs are rejected.
+     *
+     * @param text The ID's text.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "biped",
+                "Ikala:biped",
+                "ikala:Biped",
+                "ikala:",
+                ":biped",
+                "ikala:a//b",
+                "ikala:/a",
+                "ikala:a/",
+                "ikala:a b"
+            })
+    void testInvalid(String text) {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> Id.parse(text), text);
     }
 
     /** Patterns match exactly or by prefix. */

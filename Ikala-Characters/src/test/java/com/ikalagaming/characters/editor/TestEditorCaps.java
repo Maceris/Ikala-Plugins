@@ -1,69 +1,34 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
-import com.ikalagaming.characters.registry.BuiltInContent;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.view.PartAssembler;
 
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * The editor shows a seam cap only where the worn part across its seam is open, as a game's build
- * does, though it builds every part it offers. Skipped when the asset editor's test content isn't
- * there.
+ * does, though it builds every part it offers. Built from the test content.
  *
  * @author Ches Burks
  */
 class TestEditorCaps {
-    /** The test art's folder, relative to the plugin's folder. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
-
-    /** The generated parts' folder, relative to the plugin's folder. */
-    private static final Path GEN_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters_gen");
-
     /** A body part whose shoulder seam is open. */
-    private static final Id GOLEM_ARM = Id.parse("gen:part/body/golem_arm_l");
+    private static final Id GOLEM_ARM = Id.parse("test:part/body/golem_arm_l");
 
-    /**
-     * Load the built-in definitions, the test art's and the generated parts.
-     *
-     * @return The registry.
-     * @throws IOException If the built-in definitions can't be read.
-     */
-    private static CharacterRegistry load() throws IOException {
-        Assumptions.assumeTrue(Files.isDirectory(TEST_CONTENT), "No test art");
-        Assumptions.assumeTrue(
-                Files.exists(GEN_CONTENT.resolve("part/golem_arm_l.json")), "No generated parts");
-        CharacterLoader.Result result =
-                BuiltInContent.loadWith(
-                        List.of(
-                                new ContentSource("test", TEST_CONTENT, "test"),
-                                new ContentSource("gen", GEN_CONTENT, "gen")));
-        String errors =
-                result.problems().stream()
-                        .filter(p -> p.severity() == Problem.Severity.ERROR)
-                        .map(Problem::toString)
-                        .collect(Collectors.joining("\n"));
-        Assertions.assertEquals("", errors);
-        return result.registry();
-    }
+    /** Where the test content is written. */
+    @TempDir Path folder;
 
     /**
      * The names of the cap meshes a look shows.
@@ -84,7 +49,7 @@ class TestEditorCaps {
      */
     @Test
     void testCapsFollowWornParts() throws IOException {
-        CharacterRegistry registry = load();
+        CharacterRegistry registry = TestContent.load(folder);
         Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         Map<Path, ImportedCharacter> files = new HashMap<>();
         PreparedDesign built = PreparedDesign.build(design, registry, files);

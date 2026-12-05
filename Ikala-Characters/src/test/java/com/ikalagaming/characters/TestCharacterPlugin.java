@@ -45,9 +45,9 @@ class TestCharacterPlugin {
     /** Content folder entries split into a namespace and folder, and bad ones are rejected. */
     @Test
     void testParseSource() {
-        ContentSource source = CharacterPlugin.parseSource("goblinmod=D:/mods/goblin/characters");
+        ContentSource source = CharacterPlugin.parseSource("goblinmod=mods/goblin/characters");
         Assertions.assertEquals("goblinmod", source.namespace());
-        Assertions.assertEquals(Path.of("D:/mods/goblin/characters"), source.root());
+        Assertions.assertEquals(Path.of("mods/goblin/characters"), source.root());
         Assertions.assertNull(CharacterPlugin.parseSource("no-folder"));
         Assertions.assertNull(CharacterPlugin.parseSource("=folder"));
         Assertions.assertNull(CharacterPlugin.parseSource("namespace="));
@@ -56,7 +56,7 @@ class TestCharacterPlugin {
     /** Content folders written back to the config read the same as they were written. */
     @Test
     void testEntryRoundTrip() {
-        String written = "gen=D:/art/characters gen";
+        String written = "gen=art/characters gen";
         ContentSource source = CharacterPlugin.parseSource(written);
         Assertions.assertEquals(written, CharacterPlugin.entry(source));
     }

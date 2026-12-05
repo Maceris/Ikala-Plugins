@@ -2,6 +2,8 @@ package com.ikalagaming.characters.data;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@link ColorCode}.
@@ -25,14 +27,32 @@ class TestColorCode {
         }
     }
 
-    /** Known colors land on the expected steps, and codes fit in 16 bits. */
+    /**
+     * Known colors land on the expected steps.
+     *
+     * @param red The color's red, 0 to 1.
+     * @param green Its green.
+     * @param blue Its blue.
+     * @param hue The hue step it lands on.
+     * @param saturation The saturation step.
+     * @param value The value step.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "0, 0, 0, 0, 0, 0",
+        "1, 1, 1, 0, 0, 63",
+        "1, 0, 0, 0, 15, 63",
+        "0, 1, 0, 21, 15, 63",
+        "0, 0, 1, 43, 15, 63"
+    })
+    void testKnownColors(float red, float green, float blue, int hue, int saturation, int value) {
+        Assertions.assertEquals(
+                ColorCode.of(hue, saturation, value), ColorCode.encode(red, green, blue));
+    }
+
+    /** Codes turn back into colors and fit in 16 bits, and a skin tone snaps close to itself. */
     @Test
-    void testKnownColors() {
-        Assertions.assertEquals(ColorCode.of(0, 0, 0), ColorCode.encode(0, 0, 0));
-        Assertions.assertEquals(ColorCode.of(0, 0, 63), ColorCode.encode(1, 1, 1));
-        Assertions.assertEquals(ColorCode.of(0, 15, 63), ColorCode.encode(1, 0, 0));
-        Assertions.assertEquals(ColorCode.of(21, 15, 63), ColorCode.encode(0, 1, 0));
-        Assertions.assertEquals(ColorCode.of(43, 15, 63), ColorCode.encode(0, 0, 1));
+    void testToColor() {
         Assertions.assertEquals(new Color(255, 0, 0), ColorCode.toColor(ColorCode.of(0, 15, 63)));
         Assertions.assertEquals(0xFFFF, ColorCode.of(63, 15, 63));
 
@@ -44,11 +64,17 @@ class TestColorCode {
         Assertions.assertTrue(Math.abs(skin.blue() - snapped.blue()) <= 8, snapped.toString());
     }
 
-    /** Steps out of range are refused. */
-    @Test
-    void testRange() {
-        Assertions.assertThrows(IllegalArgumentException.class, () -> ColorCode.of(64, 0, 0));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> ColorCode.of(0, 16, 0));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> ColorCode.of(0, 0, -1));
+    /**
+     * Steps out of range are refused.
+     *
+     * @param hue The hue step.
+     * @param saturation The saturation step.
+     * @param value The value step.
+     */
+    @ParameterizedTest
+    @CsvSource({"64, 0, 0", "0, 16, 0", "0, 0, -1"})
+    void testRange(int hue, int saturation, int value) {
+        Assertions.assertThrows(
+                IllegalArgumentException.class, () -> ColorCode.of(hue, saturation, value));
     }
 }

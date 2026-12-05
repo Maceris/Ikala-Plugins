@@ -1,6 +1,10 @@
 package com.ikalagaming.characters.gltf;
 
+import com.ikalagaming.characters.ArtFixtures;
+import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Rig;
+import com.ikalagaming.characters.definition.RigMap;
 import com.ikalagaming.characters.pose.Clip;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.PoseSolver;
@@ -16,24 +20,24 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
- * Tests for reading characters from glTF: a small file built here, and the exported test art in the
- * asset editor's test content when it is there.
+ * Tests for reading characters from glTF, from small files built here.
  *
  * @author Ches Burks
  */
@@ -41,116 +45,8 @@ class TestGltfImporter {
     /** How close floats must be. */
     private static final float EPSILON = 1e-4f;
 
-    /** Where the exported test art is, relative to the plugin's folder. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
-
     /** Where the small file is written. */
     @TempDir Path temp;
-
-    /** Builds a binary glTF file. */
-    private static final class GlbBuilder {
-        /** The JSON. */
-        final JsonObject json = new JsonObject();
-
-        /** The binary chunk. */
-        final ByteArrayOutputStream binary = new ByteArrayOutputStream();
-
-        GlbBuilder() {
-            JsonObject asset = new JsonObject();
-            asset.addProperty("version", "2.0");
-            json.add("asset", asset);
-            for (String name :
-                    new String[] {
-                        "nodes", "meshes", "skins", "accessors", "bufferViews", "animations"
-                    }) {
-                json.add(name, new JsonArray());
-            }
-        }
-
-        /**
-         * Add a float accessor.
-         *
-         * @param type Its type, like "VEC3".
-         * @param values The values.
-         * @return Its index.
-         */
-        int floats(String type, float... values) {
-            ByteBuffer bytes =
-                    ByteBuffer.allocate(values.length * 4).order(ByteOrder.LITTLE_ENDIAN);
-            for (float value : values) {
-                bytes.putFloat(value);
-            }
-            return accessor(
-                    type, GltfFile.FLOAT, bytes.array(), values.length / GltfFile.components(type));
-        }
-
-        /**
-         * Add an unsigned short accessor.
-         *
-         * @param type Its type.
-         * @param values The values.
-         * @return Its index.
-         */
-        int shorts(String type, int... values) {
-            ByteBuffer bytes =
-                    ByteBuffer.allocate(values.length * 2).order(ByteOrder.LITTLE_ENDIAN);
-            for (int value : values) {
-                bytes.putShort((short) value);
-            }
-            return accessor(
-                    type,
-                    GltfFile.UNSIGNED_SHORT,
-                    bytes.array(),
-                    values.length / GltfFile.components(type));
-        }
-
-        private int accessor(String type, int componentType, byte[] bytes, int count) {
-            JsonObject view = new JsonObject();
-            view.addProperty("buffer", 0);
-            view.addProperty("byteOffset", binary.size());
-            view.addProperty("byteLength", bytes.length);
-            binary.writeBytes(bytes);
-            while (binary.size() % 4 != 0) {
-                binary.write(0);
-            }
-            json.getAsJsonArray("bufferViews").add(view);
-            JsonObject accessor = new JsonObject();
-            accessor.addProperty("bufferView", json.getAsJsonArray("bufferViews").size() - 1);
-            accessor.addProperty("componentType", componentType);
-            accessor.addProperty("count", count);
-            accessor.addProperty("type", type);
-            json.getAsJsonArray("accessors").add(accessor);
-            return json.getAsJsonArray("accessors").size() - 1;
-        }
-
-        /**
-         * Write the file.
-         *
-         * @param path Where.
-         * @throws IOException If it can't be written.
-         */
-        void write(Path path) throws IOException {
-            JsonArray buffers = new JsonArray();
-            JsonObject buffer = new JsonObject();
-            buffer.addProperty("byteLength", binary.size());
-            buffers.add(buffer);
-            json.add("buffers", buffers);
-            byte[] text = json.toString().getBytes(StandardCharsets.UTF_8);
-            int textLength = (text.length + 3) & ~3;
-            byte[] bin = binary.toByteArray();
-            ByteBuffer out =
-                    ByteBuffer.allocate(12 + 8 + textLength + 8 + bin.length)
-                            .order(ByteOrder.LITTLE_ENDIAN);
-            out.putInt(0x46546C67).putInt(2).putInt(out.capacity());
-            out.putInt(textLength).putInt(0x4E4F534A).put(text);
-            for (int i = text.length; i < textLength; ++i) {
-                out.put((byte) ' ');
-            }
-            out.putInt(bin.length).putInt(0x004E4942).put(bin);
-            Files.write(path, out.array());
-        }
-    }
 
     /**
      * A node.
@@ -700,71 +596,108 @@ class TestGltfImporter {
     }
 
     /**
-     * The male and female mannequin exports fit the built-in biped rig, stand their heights and
-     * play their clips.
+     * Mannequins written on the built-in biped rig's rest, at two sizes, fit the rig: a part for
+     * every slot, a pair of caps for every seam, one from each slot that shares it, their heights
+     * kept, and a walk that moves the root.
      *
-     * @throws Exception If something can't be read.
+     * @throws Exception If something can't be written or read.
      */
     @Test
     void testMannequins() throws Exception {
         CharacterRegistry registry = BuiltInContent.loadWith(List.of()).registry();
-        Rig biped =
-                registry.get(
-                        Rig.class, com.ikalagaming.characters.data.Id.parse("ikala:rig/biped"));
-        Map<String, Float> heights = Map.of("male", 2.0f, "female", 1.846f);
-        for (Map.Entry<String, Float> body : heights.entrySet()) {
-            Path file = TEST_CONTENT.resolve("mannequin/" + body.getKey() + ".glb");
-            Assumptions.assumeTrue(Files.exists(file), "No mannequin export in the test content");
+        Rig biped = registry.get(Rig.class, Id.parse("ikala:rig/biped"));
+        BodyPlan plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
+        for (float scale : new float[] {1, ArtFixtures.FEMALE_SCALE}) {
+            String body = "mannequin at " + scale;
+            Path file = temp.resolve("mannequin_" + scale + ".glb");
+            ArtFixtures.mannequin(biped, plan, scale).write(file);
             ImportedCharacter character = GltfImporter.read(file).onRig(biped);
-            // A part per slot, the head's eyes, which have their own material, and a cap per
-            // slot per seam (two per seam: one from each side)
-            long caps =
-                    character.parts().stream()
-                            .filter(p -> p.name().contains(PartAssembler.CAP_INFIX))
-                            .count();
-            Assertions.assertEquals(16, character.parts().size() - caps, body.getKey());
-            Assertions.assertEquals(28, caps, body.getKey());
-            Assertions.assertNotNull(character.clip("idle"));
-            ImportedCharacter.ClipData walk = character.clip("walk");
-            Assertions.assertEquals(1, walk.duration(), 0.05);
+
+            List<String> names =
+                    character.parts().stream().map(ImportedCharacter.Part::name).toList();
+            Map<String, Set<String>> capsBySeam = new HashMap<>();
+            Map<String, Set<String>> slotsBySeam = new HashMap<>();
+            for (BodyPlan.Slot slot : plan.slots()) {
+                String mesh = ArtFixtures.MESH_PREFIX + slot.id();
+                Assertions.assertTrue(
+                        names.stream().anyMatch(n -> n.equals(mesh) || n.startsWith(mesh + ".")),
+                        body + " has no part for " + slot.id());
+                for (String seam : slot.seams()) {
+                    slotsBySeam.computeIfAbsent(seam, s -> new TreeSet<>()).add(slot.id());
+                    if (names.contains(PartAssembler.capMesh(mesh, seam))) {
+                        capsBySeam.computeIfAbsent(seam, s -> new TreeSet<>()).add(slot.id());
+                    }
+                }
+            }
+            Assertions.assertEquals(slotsBySeam, capsBySeam, body);
+            slotsBySeam.forEach(
+                    (seam, slots) -> Assertions.assertEquals(2, slots.size(), seam + " " + slots));
+            // Every cap is one of those
+            long caps = names.stream().filter(n -> n.contains(PartAssembler.CAP_INFIX)).count();
+            Assertions.assertEquals(
+                    capsBySeam.values().stream().mapToInt(Set::size).sum(), caps, body);
+
+            Assertions.assertNotNull(character.clip(ArtFixtures.IDLE));
+            ImportedCharacter.ClipData walk = character.clip(ArtFixtures.WALK);
+            Assertions.assertEquals(ArtFixtures.WALK_DURATION, walk.duration(), 0.05);
             Assertions.assertEquals("root", walk.translations().get(0).bone());
 
             float top = Float.NEGATIVE_INFINITY;
             for (ImportedCharacter.Part part : character.parts()) {
                 top = Math.max(top, part.max().y);
             }
-            Assertions.assertEquals(body.getValue(), top, 0.01, body.getKey());
+            Assertions.assertEquals(ArtFixtures.HEIGHT * scale, top, 0.01, body);
             Skeleton skeleton = character.skeleton();
             Pose pose = new Pose(skeleton);
-            walk.bind(skeleton).sample(0.25f, pose);
+            walk.bind(skeleton).sample(ArtFixtures.WALK_DURATION / 4, pose);
             PoseSolver solver = new PoseSolver(skeleton);
             solver.solve(pose, Proportions.neutral(skeleton));
-            // A quarter of the way through the cycle, the root has walked about a quarter of
-            // 1.4 m; the keys are on whole frames, so not exactly
+            // A quarter of the way through the cycle, the root has walked a quarter of the way
             Vector3f root = solver.model(0).getTranslation(new Vector3f());
-            Assertions.assertEquals(0.35, root.length(), 0.03);
+            Assertions.assertEquals(
+                    ArtFixtures.WALK_SPEED * ArtFixtures.WALK_DURATION / 4,
+                    root.length(),
+                    0.01,
+                    body);
         }
     }
 
     /**
-     * The RPG kit's clips, kept without its characters, read with their own skeleton and every
-     * clip, and no meshes.
+     * A file of only a skeleton and clips, like the RPG kit's clips kept without its characters,
+     * reads with its own skeleton, root first, and every clip, each on the skeleton's bones, and no
+     * meshes or images. The run moves its root.
      *
-     * @throws Exception If something can't be read.
+     * @throws Exception If something can't be written or read.
      */
     @Test
-    void testRpgClips() throws Exception {
-        Path file = TEST_CONTENT.resolve("animations/rpg_clips.glb");
-        Assumptions.assumeTrue(Files.exists(file), "No RPG clips in the test content");
+    void testClipsOnly() throws Exception {
+        CharacterRegistry registry = BuiltInContent.loadWith(List.of()).registry();
+        RigMap map = registry.get(RigMap.class, Id.parse("ikala:rig_map/modular_rpg_human"));
+        Path file = temp.resolve("clips.glb");
+        ArtFixtures.clips(map).write(file);
         ImportedCharacter character = GltfImporter.read(file);
-        Assertions.assertEquals(43, character.rig().bones().size());
+        Assertions.assertEquals(map.bones().size(), character.rig().bones().size());
         Assertions.assertEquals("pelvis", character.rig().bones().get(0).name());
         Assertions.assertEquals(0, character.parts().size());
-        Assertions.assertEquals(47, character.clips().size());
         Assertions.assertTrue(character.images().isEmpty());
+        Assertions.assertEquals(
+                ArtFixtures.CLIP_NAMES,
+                character.clips().stream().map(ImportedCharacter.ClipData::name).toList());
         Skeleton skeleton = character.skeleton();
         for (ImportedCharacter.ClipData clip : character.clips()) {
             clip.bind(skeleton);
+            clip.rotations()
+                    .forEach(
+                            track ->
+                                    Assertions.assertTrue(
+                                            skeleton.index(track.bone()) >= 0, track.bone()));
+            clip.translations()
+                    .forEach(
+                            track ->
+                                    Assertions.assertTrue(
+                                            skeleton.index(track.bone()) >= 0, track.bone()));
         }
+        ImportedCharacter.ClipData run = character.clip(ArtFixtures.RUN);
+        Assertions.assertEquals("pelvis", run.translations().get(0).bone());
     }
 }

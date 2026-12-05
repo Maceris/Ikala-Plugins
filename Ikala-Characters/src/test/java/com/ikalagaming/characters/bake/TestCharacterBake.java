@@ -1,9 +1,9 @@
 package com.ikalagaming.characters.bake;
 
+import com.ikalagaming.characters.ArtFixtures;
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Clip;
-import com.ikalagaming.characters.registry.BuiltInContent;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.view.CharacterFiles;
@@ -12,7 +12,7 @@ import com.ikalagaming.graphics.asset.AssetMetadata;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,17 +29,26 @@ import java.util.Map;
  * @author Ches Burks
  */
 class TestCharacterBake {
-    /** The test art, which isn't in git. */
-    private static final Path TEST_CONTENT =
-            Path.of("../../Ikala-Asset-Editor/test_content/characters");
+    /** Where the test art is written. */
+    @TempDir static Path art;
 
     /** A body with meshes, materials and clips. */
-    private static final Path MANNEQUIN = TEST_CONTENT.resolve("mannequin/male.glb");
+    private static Path mannequin;
 
-    /** A generated hat with images and tint masks. */
-    private static final Path HAT =
-            Path.of(
-                    "../../Ikala-Asset-Editor/test_content/characters_gen/accessory/adventurer_hat.glb");
+    /** A hat with an image and a tint mask. */
+    private static Path hat;
+
+    /**
+     * Write the test art.
+     *
+     * @throws IOException If it can't be written.
+     */
+    @BeforeAll
+    static void writeArt() throws IOException {
+        TestContent.write(art);
+        mannequin = art.resolve(ArtFixtures.MALE);
+        hat = art.resolve(ArtFixtures.HAT);
+    }
 
     /** Builds go back to reading glTF files after each test. */
     @AfterEach
@@ -54,9 +63,7 @@ class TestCharacterBake {
      * @throws IOException If they can't be read.
      */
     private static CharacterRegistry builtIn() throws IOException {
-        Assumptions.assumeTrue(Files.exists(MANNEQUIN), "No mannequin");
-        CharacterLoader.Result result = BuiltInContent.loadWith(List.of());
-        return result.registry();
+        return TestContent.builtIn();
     }
 
     /**
@@ -175,13 +182,13 @@ class TestCharacterBake {
     @Test
     void testRoundTrip() throws IOException {
         CharacterRegistry registry = builtIn();
-        ImportedCharacter body = roundTrip(MANNEQUIN, registry);
+        ImportedCharacter body = roundTrip(mannequin, registry);
         Assertions.assertFalse(body.clips().isEmpty(), "The mannequin has clips");
-        Assumptions.assumeTrue(Files.exists(HAT), "No generated hat");
-        ImportedCharacter hat = roundTrip(HAT, registry);
-        Assertions.assertFalse(hat.images().isEmpty(), "The hat has images");
+        ImportedCharacter withMask = roundTrip(hat, registry);
+        Assertions.assertFalse(withMask.images().isEmpty(), "The hat has images");
         Assertions.assertTrue(
-                hat.materials().stream().anyMatch(m -> m.tintMask() >= 0), "The hat has a mask");
+                withMask.materials().stream().anyMatch(m -> m.tintMask() >= 0),
+                "The hat has a mask");
     }
 
     /**
@@ -193,7 +200,7 @@ class TestCharacterBake {
         CharacterRegistry registry = builtIn();
         Path source = folder.resolve("body/male.glb");
         Files.createDirectories(source.getParent());
-        Files.copy(MANNEQUIN, source);
+        Files.copy(mannequin, source);
         List<ContentSource> sources = List.of(new ContentSource("test", folder, "test"));
 
         CharacterBake.Result first = CharacterBake.bake(sources, registry, false);
@@ -222,7 +229,7 @@ class TestCharacterBake {
     void testStaleness(@TempDir Path folder) throws IOException {
         CharacterRegistry registry = builtIn();
         Path source = folder.resolve("male.glb");
-        Files.copy(MANNEQUIN, source);
+        Files.copy(mannequin, source);
         CharacterBake.bake(source, registry, false);
         Path baked = CharacterBake.bakedFile(source);
         Files.setLastModifiedTime(baked, FileTime.fromMillis(1_000_000));
@@ -256,7 +263,7 @@ class TestCharacterBake {
     void testUnbakedAndDamaged(@TempDir Path folder) throws IOException {
         CharacterRegistry registry = builtIn();
         Path source = folder.resolve("male.glb");
-        Files.copy(MANNEQUIN, source);
+        Files.copy(mannequin, source);
         CharacterFiles.setReadBaked(true);
         IOException unbaked =
                 Assertions.assertThrows(

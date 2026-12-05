@@ -1,0 +1,41 @@
+// Held items, each drawn into a grip and sheathed on the back or hip
+[
+  {
+    "id": "test:item/sword",
+    "slots": ["mainHand", "offHand"],
+    "category": "sword",
+    "looks": {
+      "ikala:biped": {
+        "mesh": "weapons/weapons.glb#sword",
+        "states": { "drawn": "grip.1h", "sheathed": "hip_back" },
+        "attach": { "hip_back": { "offset": [-0.2, 0.02, 0.1], "rotate": [-90, 0, -15] } }
+      }
+    },
+    "tags": ["weapon"]
+  },
+  {
+    "id": "test:item/two_handed_sword",
+    "slots": ["mainHand"],
+    "category": "two_handed_sword",
+    "looks": {
+      "ikala:biped": {
+        "mesh": "weapons/weapons.glb#two_handed_sword",
+        "states": { "drawn": "grip.R", "sheathed": "back" },
+        "attach": { "back": { "offset": [-0.12, 0.08, 0.25], "rotate": [-90, 0, -30] } }
+      }
+    },
+    "tags": ["weapon"]
+  },
+  {
+    "id": "test:item/shield",
+    "slots": ["offHand"],
+    "category": "shield",
+    "looks": {
+      "ikala:biped": {
+        "mesh": "weapons/weapons.glb#shield",
+        "states": { "drawn": "grip.L", "sheathed": "back" }
+      }
+    },
+    "tags": ["weapon"]
+  }
+]

@@ -1,9 +1,13 @@
 package com.ikalagaming.characters.registry;
 
+import com.ikalagaming.characters.ArtFixtures;
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
+import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Checks;
 import com.ikalagaming.characters.definition.Definition;
 import com.ikalagaming.characters.definition.Rig;
+import com.ikalagaming.characters.gltf.GltfImporter;
 import com.ikalagaming.characters.pose.Skeleton;
 
 import lombok.NonNull;
@@ -11,7 +15,11 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -135,5 +143,48 @@ class TestRigRests {
                         id,
                         List.of(new Rig.Bone("root", null, Rig.BoneKind.DEFORM, List.of(0f, 0f))));
         Assertions.assertEquals(1, errors(tooShort).size(), errors(tooShort).toString());
+    }
+
+    /**
+     * Writing a body's rest into the biped's rig file, as writeRigRest does after the mannequin is
+     * rebuilt, gives the rig the body's rest skeleton: here a mannequin a tenth smaller than the
+     * rig.
+     */
+    @Test
+    void testRestFromBody(@TempDir Path folder) throws IOException {
+        CharacterRegistry builtIn = TestContent.builtIn();
+        Rig biped = builtIn.get(Rig.class, Id.parse("ikala:rig/biped"));
+        BodyPlan plan = builtIn.get(BodyPlan.class, Id.parse("ikala:biped"));
+        Path body = folder.resolve("body.glb");
+        ArtFixtures.mannequin(biped, plan, 0.9f).write(body);
+        Path rigFile = folder.resolve("rig/biped.json");
+        Files.createDirectories(rigFile.getParent());
+        Files.copy(
+                TestContent.resource("/" + BuiltInContent.RESOURCE_FOLDER + "/rig/biped.json"),
+                rigFile);
+
+        RigRests.main(new String[] {rigFile.toString(), body.toString()});
+
+        CharacterLoader.Result result =
+                CharacterLoader.load(
+                        List.of(new ContentSource(BuiltInContent.NAMESPACE, folder, "test")));
+        Rig written = result.registry().get(Rig.class, biped.id());
+        Assertions.assertNotNull(written, result.problems().toString());
+        Map<String, Skeleton.Rest> file = GltfImporter.read(body).rest();
+        Assertions.assertEquals(file.keySet(), written.rest().keySet());
+        written.rest()
+                .forEach(
+                        (bone, rest) -> {
+                            Skeleton.Rest want = file.get(bone);
+                            float moved = rest.translation().distance(want.translation());
+                            Assertions.assertTrue(moved < 1e-5f, bone + " moved " + moved);
+                            float turn =
+                                    new Quaternionf(rest.rotation())
+                                            .dot(new Quaternionf(want.rotation()));
+                            Assertions.assertEquals(1, Math.abs(turn), 1e-5f, bone + " turned");
+                        });
+        // The body is smaller than the rig, so the rest did change
+        Assertions.assertNotEquals(
+                biped.rest().get("hips").translation(), written.rest().get("hips").translation());
     }
 }
