@@ -279,7 +279,9 @@ class TestDesign {
     void testRoundTrip() {
         Design knight = registry.get(Design.class, KNIGHT);
         byte[] bytes = DesignCodec.encode(knight, registry);
-        Assertions.assertTrue(bytes.length < 50, "The knight took " + bytes.length + " bytes");
+        Assertions.assertTrue(
+                bytes.length < 50 + DesignCodec.REGISTRY_BYTES,
+                "The knight took " + bytes.length + " bytes");
         Design back = DesignCodec.decode(bytes, KNIGHT, registry);
 
         Assertions.assertEquals(knight.plan(), back.plan());
@@ -328,9 +330,13 @@ class TestDesign {
         Assertions.assertEquals("chest", back.decal().place());
         Assertions.assertEquals(emblem.channels(), back.decal().channels());
 
-        // Format 1 had nothing after the effects
+        // Format 2 had no registry tag, and format 1 nothing after the effects either
         byte[] bytes = DesignCodec.encode(knight, registry);
-        byte[] old = java.util.Arrays.copyOf(bytes, bytes.length - 1);
+        byte[] untagged = untagged(bytes);
+        untagged[0] = (byte) DesignCodec.FORMAT_NO_REGISTRY;
+        Assertions.assertEquals(
+                knight.parts(), DesignCodec.decode(untagged, KNIGHT, registry).parts());
+        byte[] old = java.util.Arrays.copyOf(untagged, untagged.length - 1);
         old[0] = (byte) DesignCodec.FORMAT_NO_DECAL;
         Assertions.assertNull(DesignCodec.decode(old, KNIGHT, registry).decal());
 
@@ -369,5 +375,31 @@ class TestDesign {
         newer[0] = (byte) (DesignCodec.FORMAT + 1);
         Assertions.assertThrows(
                 IllegalArgumentException.class, () -> DesignCodec.decode(newer, KNIGHT, registry));
+        // Written against other definitions, it would name the wrong parts
+        byte[] elsewhere = bytes.clone();
+        elsewhere[1] ^= 1;
+        IllegalArgumentException other =
+                Assertions.assertThrows(
+                        IllegalArgumentException.class,
+                        () -> DesignCodec.decode(elsewhere, KNIGHT, registry));
+        Assertions.assertTrue(other.getMessage().contains("other definitions"), other.getMessage());
+    }
+
+    /**
+     * A design's bytes without the registry tag, as format 2 wrote them.
+     *
+     * @param bytes The encoded design.
+     * @return The bytes without the tag.
+     */
+    private static byte[] untagged(byte[] bytes) {
+        byte[] untagged = new byte[bytes.length - DesignCodec.REGISTRY_BYTES];
+        untagged[0] = bytes[0];
+        System.arraycopy(
+                bytes,
+                1 + DesignCodec.REGISTRY_BYTES,
+                untagged,
+                1,
+                bytes.length - 1 - DesignCodec.REGISTRY_BYTES);
+        return untagged;
     }
 }

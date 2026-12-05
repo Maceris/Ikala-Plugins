@@ -48,6 +48,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 import sys
 import time
+import types
 
 
 # The size of the grid outlines are compared on
@@ -169,6 +170,12 @@ def main():
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     sys.path.insert(0, args.trellis)
+    # nvdiffrast is under NVIDIA's non-commercial license, so nothing here may load it:
+    # glb_bake does the one step o_voxel used it for
+    sys.modules["nvdiffrast"] = None
+    sys.modules["nvdiffrast.torch"] = None
+    # o_voxel's package imports its postprocess, which imports nvdiffrast, so a stub stands in
+    sys.modules["o_voxel.postprocess"] = types.ModuleType("o_voxel.postprocess")
 
     import torch
     from PIL import Image
@@ -177,7 +184,7 @@ def main():
 
     original = rembg.BiRefNet
     rembg.BiRefNet = lambda **kwargs: original(model_name="ZhengPeng7/BiRefNet")
-    import o_voxel
+    import glb_bake
     from trellis2.models.sc_vaes import fdg_vae
 
     # Wait for the shape decoder before its voxels become a mesh; see the curtains above
@@ -202,7 +209,7 @@ def main():
     for image_path, out in zip(args.pairs[0::2], args.pairs[1::2]):
         # One mesh failing doesn't lose the rest: partgen records each whose report appears
         try:
-            make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, objects,
+            make_one(pipeline, glb_bake, torch, Image, args, image_path, out, figures, objects,
                      starts.get(os.path.abspath(image_path), args.seed))
         except Exception as error:  # noqa: BLE001 - any failure of one mesh
             failed.append(os.path.basename(image_path))
@@ -236,7 +243,7 @@ def mesh_checks(glb):
             "boxFill": round(float(own / whole), 3)}
 
 
-def make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, objects,
+def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, objects,
              first_seed):
     """Make one image's mesh, trying seeds from first_seed while it fails its check, and write
     it with its report: the seed kept, and the last one tried."""
@@ -250,8 +257,8 @@ def make_one(pipeline, o_voxel, torch, Image, args, image_path, out, figures, ob
     for seed in range(first_seed, first_seed + (args.tries if figure or thing else 1)):
         last = seed
         mesh = pipeline.run(Image.open(image_path), seed=seed, pipeline_type=args.type)[0]
-        mesh.simplify(16777216)  # nvdiffrast's limit
-        glb = o_voxel.postprocess.to_glb(
+        mesh.simplify(16777216)  # the face limit o_voxel kept for its rasterizer
+        glb = baker.to_glb(
             vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
             coords=mesh.coords, attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
             aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]], decimation_target=args.faces,

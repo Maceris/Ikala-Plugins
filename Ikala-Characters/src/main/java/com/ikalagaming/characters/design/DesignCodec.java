@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,15 +36,17 @@ import java.util.Map;
 
 /**
  * Writes designs as compact bytes for the network and reads them back, against a registry both ends
- * share (see {@link CharacterRegistry#getContentHash()}). Definitions go by their numeric IDs,
- * variants, slots, layers and channels by their position in the plan, slider values as signed
- * bytes, and colors as {@link ColorCode}s, so a design is a few dozen bytes. Clients can cache
- * designs by {@link #hash}.
+ * share (see {@link CharacterRegistry#getContentHash()}). The bytes carry the start of that hash,
+ * so a design written against other definitions is refused rather than read as the wrong parts.
+ * Definitions go by their numeric IDs, variants, slots, layers and channels by their position in
+ * the plan, slider values as signed bytes, and colors as {@link ColorCode}s, so a design is a few
+ * dozen bytes. Clients can cache designs by {@link #hash}.
  *
  * <p>The layout, version {@value #FORMAT}, with counts and IDs as unsigned varints:
  *
  * <pre>
  * format (byte)
+ * definitions ({@value #REGISTRY_BYTES} bytes: the start of the registry's content hash)
  * plan (numeric ID)   variant (index in the plan)   style (0 for none, else numeric ID + 1)
  * parts:   count, then (place index: slots, layers, then extension chains not named like a
  *          layer, in plan order; part numeric ID) each
@@ -73,10 +76,22 @@ import java.util.Map;
  */
 public final class DesignCodec {
     /** The encoding's version. */
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
 
-    /** The format before designs wore decals, which still decodes, with none. */
+    /**
+     * The format before designs named the definitions they were written against, which still
+     * decodes, unchecked.
+     */
+    public static final int FORMAT_NO_REGISTRY = 2;
+
+    /** The format before designs wore decals, which still decodes, unchecked and with none. */
     public static final int FORMAT_NO_DECAL = 1;
+
+    /**
+     * How many bytes of the registry's content hash a design carries: a chance of about one in four
+     * billion that other definitions pass for the same ones.
+     */
+    public static final int REGISTRY_BYTES = 4;
 
     /** Slider steps per unit: a signed byte covers -2 to 2, with 1 and 2 exactly on a step. */
     public static final float STEPS = 63;
@@ -123,6 +138,7 @@ public final class DesignCodec {
         }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(FORMAT);
+        out.writeBytes(registryTag(registry));
         writeVarint(out, numeric(registry, Kind.BODY_PLAN, design.plan()));
         int variant = plan.variants().indexOf(plan.variant(design.variant()));
         if (variant < 0) {
@@ -223,8 +239,16 @@ public final class DesignCodec {
         ByteBuffer in = ByteBuffer.wrap(bytes);
         try {
             int format = in.get() & 0xFF;
-            if (format != FORMAT && format != FORMAT_NO_DECAL) {
+            if (format != FORMAT && format != FORMAT_NO_REGISTRY && format != FORMAT_NO_DECAL) {
                 throw new IllegalArgumentException("Unknown design format " + format);
+            }
+            if (format == FORMAT) {
+                byte[] tag = new byte[REGISTRY_BYTES];
+                in.get(tag);
+                if (!Arrays.equals(tag, registryTag(registry))) {
+                    throw new IllegalArgumentException(
+                            "The design was written against other definitions");
+                }
             }
             BodyPlan plan = definition(registry, BodyPlan.class, readVarint(in));
             BodyPlan.Variant variant = element(plan.variants(), readVarint(in), "variant");
@@ -373,6 +397,16 @@ public final class DesignCodec {
             // Every Java platform is required to have SHA-256
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * The start of a registry's content hash, which designs carry.
+     *
+     * @param registry The loaded definitions.
+     * @return The first {@value #REGISTRY_BYTES} bytes of its hash.
+     */
+    static byte[] registryTag(CharacterRegistry registry) {
+        return Arrays.copyOf(HexFormat.of().parseHex(registry.getContentHash()), REGISTRY_BYTES);
     }
 
     /**
