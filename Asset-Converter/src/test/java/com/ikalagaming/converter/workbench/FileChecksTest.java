@@ -25,9 +25,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** The validation log's checks: schemas, references, texture graphs and containers. */
 class FileChecksTest {
@@ -230,12 +228,18 @@ class FileChecksTest {
     @Test
     void valuesReadAgainFromTheirEditsFindTheSameProblems() throws IOException {
         final ContentFixture fixture = ContentFixture.create(temp);
-        // Files with problems too, unknown fields, so there is something to find the same
+        // Files with problems too, so there is something to find the same: unknown fields
         write(fixture.data().resolve("blocks/odd.kvt"), "{hardness:2, tags:[T;\"solid\"]}");
         write(fixture.data().resolve("materials/odd.kvt"), "{shine:3}");
+        // and values that can't be used
+        write(
+                fixture.data().resolve("blocks/sideways.kvt"),
+                "{material:\"quartz\", collision:\"sideways\"}");
+        write(fixture.file("art/render_materials/block/shiny.material.yml"), "roughness: 7\n");
         final AssetIndex.Snapshot snapshot = fixture.scan();
         final List<Path> expected = new ArrayList<>();
         final List<Path> read = new ArrayList<>();
+        final List<Schema.Problem> found = new ArrayList<>();
         int problems = 0;
         for (AssetIndex.Entry entry : snapshot.entries()) {
             final String name = entry.file().getFileName().toString();
@@ -247,17 +251,16 @@ class FileChecksTest {
                 continue;
             }
             final Schema.Values loaded = format.read(entry.file());
-            // As the log checks a file edited in Details: its values, then what it doesn't know
-            final Map<String, Object> values = new LinkedHashMap<>(loaded.unknown());
-            values.putAll(loaded.given());
+            // As the log checks a file edited in Details, here with no edits yet
             assertEquals(
                     loaded.problems(),
-                    format.schema().read(values).problems(),
+                    format.schema().read(loaded.edited(loaded.given())).problems(),
                     entry.file() + " reads the same from its values");
             read.add(entry.file());
             problems += loaded.problems().size();
+            found.addAll(loaded.problems());
         }
         assertTrue(read.containsAll(expected), "Every content file and material: " + read);
-        assertEquals(2, problems, "The odd files' problems were read");
+        assertEquals(4, problems, "The odd files' problems were read: " + found);
     }
 }

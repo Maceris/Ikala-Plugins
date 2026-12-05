@@ -247,8 +247,7 @@ public final class ValidationLog implements AutoCloseable {
         for (DetailsPanel.Edited state : edited) {
             Live known = live.get(state.file());
             if (known == null || !known.values().equals(state.current())) {
-                final Map<String, Object> values = new LinkedHashMap<>(state.loaded().unknown());
-                values.putAll(state.current());
+                final Map<String, Object> values = state.loaded().edited(state.current());
                 final List<Finding> fresh = new ArrayList<>();
                 FileChecks.values(
                         state.file(), state.format().schema().read(values).problems(), fresh);
