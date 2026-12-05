@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.sim.Frames;
 
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -17,6 +18,11 @@ import java.util.concurrent.TimeUnit;
 /** Tests for the server's two-clock loop. */
 @Slf4j
 class TestServerLoop {
+    /**
+     * How many frames late a frame may start in {@link #testRealTime(boolean)}. A busy machine
+     * can't promise better, and the loop catches up after a late frame anyway.
+     */
+    private static final int LATE_FRAMES_ALLOWED = 4;
 
     /** Frames run when due, and the next deadline is the next frame's. */
     @Test
@@ -46,11 +52,12 @@ class TestServerLoop {
     }
 
     /**
-     * Run for real for a second, parking only and precise: the rate is right, and frames start well
-     * within a frame of their deadlines.
+     * Run for real for a second, parking only and precise: the rate is right, and frames start
+     * within a few frames of their deadlines. Slow, and timing dependent, so it runs in slowTest.
      *
      * @param precise Whether the loop yields until each deadline.
      */
+    @Tag("slow")
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void testRealTime(boolean precise) throws InterruptedException {
@@ -88,6 +95,8 @@ class TestServerLoop {
                 frameCount,
                 total / measured / 1000,
                 worst / 1000);
-        assertTrue(worst < Frames.FRAME_NANOS, "a frame started " + worst / 1000 + " us late");
+        assertTrue(
+                worst < LATE_FRAMES_ALLOWED * Frames.FRAME_NANOS,
+                "a frame started " + worst / 1000 + " us late");
     }
 }

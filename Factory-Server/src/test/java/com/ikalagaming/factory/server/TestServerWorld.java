@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
@@ -13,8 +12,11 @@ import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
+import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
+import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
@@ -27,17 +29,19 @@ import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 /** Tests for a world open on the server. */
 class TestServerWorld {
+    /** Where the world would save; worlds here never write to it. */
+    @TempDir Path saveFolder;
 
     /** An empty world: air everywhere. */
     static WorldGenerator emptyWorld() {
@@ -62,8 +66,7 @@ class TestServerWorld {
     void testChunksGenerateWithPlatform() throws Exception {
         WorldGenerator generator = emptyWorld();
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(Path.of("save"), "world", generator, spawn, 2, 0)) {
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", generator, spawn, 2, 0)) {
             ChunkPos below = ChunkPos.containing(0, 63, 0);
             Chunk chunk = world.chunk(below).get(30, TimeUnit.SECONDS);
 
@@ -80,43 +83,18 @@ class TestServerWorld {
             assertFalse(world.loadedChunk(below).isPresent());
             assertFalse(world.unload(below));
 
-            // The first world tick runs in the fourth world frame, 8 ticks in every 25
+            // The first world tick runs in the first world frame to end at or after one tick's
+            // time, one world frame to each frame at the normal rate
+            final int firstTickFrame =
+                    Math.ceilDiv(1000, WorldClock.NORMAL_RATE * Frames.FRAME_MILLIS);
             long time = world.getTime();
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 1; i < firstTickFrame; ++i) {
                 world.frame();
             }
             assertEquals(0, world.getTicks());
             world.frame();
             assertEquals(1, world.getTicks());
             assertEquals(time + 1, world.getTime());
-        }
-    }
-
-    /** Records what the server sends a client. */
-    private static final class Recorder implements Connection {
-        final List<Request> sent = new CopyOnWriteArrayList<>();
-
-        @Override
-        public void connect() {}
-
-        @Override
-        public void disconnect() {}
-
-        @Override
-        public boolean isLocal() {
-            return true;
-        }
-
-        @Override
-        public void receive(Request request) {}
-
-        @Override
-        public void send(Request request) {
-            sent.add(request);
-        }
-
-        long count(Class<?> type) {
-            return sent.stream().filter(type::isInstance).count();
         }
     }
 
@@ -136,8 +114,7 @@ class TestServerWorld {
     @Test
     void testStreamsNearestFirstAndDropsBehind() throws Exception {
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(Path.of("save"), "world", emptyWorld(), spawn, 4, 0)) {
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 4, 0)) {
             Recorder client = new Recorder();
             // A spectator hovers, so the player stays in the chunk they started in
             world.post(() -> world.setGameMode(world.join("Tester", client), GameMode.SPECTATOR));
@@ -216,8 +193,7 @@ class TestServerWorld {
     @Test
     void testOtherPlayersSent() throws Exception {
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(Path.of("save"), "world", emptyWorld(), spawn, 2, 0)) {
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 2, 0)) {
             Recorder first = new Recorder();
             Recorder second = new Recorder();
             final ServerPlayer[] players = new ServerPlayer[2];
@@ -266,8 +242,7 @@ class TestServerWorld {
     @Test
     void testBlockChangesStamped() throws Exception {
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(Path.of("save"), "world", emptyWorld(), spawn, 2, 0)) {
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 2, 0)) {
             Recorder client = new Recorder();
             world.post(() -> world.setGameMode(world.join("Tester", client), GameMode.SPECTATOR));
             ChunkPos below = ChunkPos.containing(0, 63, 0);

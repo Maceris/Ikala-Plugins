@@ -5,96 +5,37 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.chat.ChatText;
-import com.ikalagaming.factory.networking.base.Connection;
-import com.ikalagaming.factory.networking.base.Request;
-import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
-import com.ikalagaming.permissions.PermissionDefault;
-import com.ikalagaming.permissions.PermissionPlugin;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.yaml.snakeyaml.Yaml;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Tests for chat, commands and the permissions they need. */
 class TestChatCommands {
+    /** Where the world would save; worlds here never write to it. */
+    @TempDir Path saveFolder;
 
     /** Who declares the nodes in these tests. */
     private static final String OWNER = "TestChatCommands";
 
-    /** Records what a client is sent. */
-    private static final class Recorder implements Connection {
-        final List<Request> sent = new CopyOnWriteArrayList<>();
-
-        @Override
-        public void connect() {}
-
-        @Override
-        public void disconnect() {}
-
-        @Override
-        public boolean isLocal() {
-            return true;
-        }
-
-        @Override
-        public void receive(Request request) {}
-
-        @Override
-        public void send(Request request) {
-            sent.add(request);
-        }
-
-        /**
-         * The chat lines sent, as plain text.
-         *
-         * @return The lines.
-         */
-        List<String> chat() {
-            return sent.stream()
-                    .filter(ChatMessage.class::isInstance)
-                    .map(message -> ((ChatMessage) message).text().plain())
-                    .toList();
-        }
-
-        /**
-         * The last chat line sent.
-         *
-         * @return The line.
-         */
-        ChatText last() {
-            for (int i = sent.size() - 1; i >= 0; --i) {
-                if (sent.get(i) instanceof ChatMessage message) {
-                    return message.text();
-                }
-            }
-            throw new AssertionError("No chat sent");
-        }
-    }
-
     /** Declare the plugin's nodes, as it does when enabled. */
     @BeforeAll
     static void declare() throws Exception {
-        try (InputStream in = TestChatCommands.class.getResourceAsStream("/permissions.yml")) {
-            final Map<?, ?> nodes = new Yaml().load(in);
-            PermissionPlugin.getRegistry().registerAll(OWNER, nodes, PermissionDefault.OP);
-        }
+        ServerFixtures.declarePermissions(OWNER);
     }
 
     /** Forget the nodes. */
     @AfterAll
     static void forget() {
-        PermissionPlugin.getRegistry().removeAllOwnedBy(OWNER);
+        ServerFixtures.forgetPermissions(OWNER);
     }
 
     /** Chat reaches everyone; commands check permissions, change game modes and roles. */
@@ -102,8 +43,7 @@ class TestChatCommands {
     void testChatAndCommands() throws Exception {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
-                new ServerWorld(
-                        Path.of("save"), "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
+                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
             final Accounts accounts = world.getAccess().accounts();
             final Accounts.Account ownerAccount =
                     accounts.register(

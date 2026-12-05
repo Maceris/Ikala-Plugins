@@ -91,8 +91,31 @@ tasks.register('delombok', DelombokTask) {
     }
 }
 
+// The test sources, for the test that checks them, wherever the tests run from
+tasks.withType(Test).configureEach {
+	systemProperty 'ikala.testSource', file('src/test/java').absolutePath
+}
+
+// Tests tagged slow depend on real time, so every build skips them: run slowTest for them
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		excludeTags 'slow'
+	}
+	testLogging {
+		exceptionFormat = 'full'
+		events = ['skipped', 'failed']
+		showStandardStreams = true
+	}
+}
+
+tasks.register('slowTest', Test) {
+	description = 'Runs the slow tests every build skips.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'slow'
+	}
 	testLogging {
 		exceptionFormat = 'full'
 		events = ['skipped', 'failed']

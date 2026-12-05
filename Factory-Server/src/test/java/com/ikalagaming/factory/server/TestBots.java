@@ -3,11 +3,9 @@ package com.ikalagaming.factory.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.networking.base.Connection;
-import com.ikalagaming.factory.networking.base.Request;
-import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
@@ -15,78 +13,33 @@ import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
-import com.ikalagaming.permissions.PermissionDefault;
-import com.ikalagaming.permissions.PermissionPlugin;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.yaml.snakeyaml.Yaml;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Tests for fake players and the commands that steer them. */
 class TestBots {
+    /** Where the world would save; worlds here never write to it. */
+    @TempDir Path saveFolder;
 
     /** Who declares the nodes in these tests. */
     private static final String OWNER = "TestBots";
 
-    /** Records what a client is sent. */
-    private static final class Recorder implements Connection {
-        final List<Request> sent = new CopyOnWriteArrayList<>();
-
-        @Override
-        public void connect() {}
-
-        @Override
-        public void disconnect() {}
-
-        @Override
-        public boolean isLocal() {
-            return true;
-        }
-
-        @Override
-        public void receive(Request request) {}
-
-        @Override
-        public void send(Request request) {
-            sent.add(request);
-        }
-
-        /**
-         * The last chat line sent, as plain text.
-         *
-         * @return The line.
-         */
-        String last() {
-            for (int i = sent.size() - 1; i >= 0; --i) {
-                if (sent.get(i) instanceof ChatMessage message) {
-                    return message.text().plain();
-                }
-            }
-            throw new AssertionError("No chat sent");
-        }
-    }
-
     /** Declare the plugin's nodes, as it does when enabled. */
     @BeforeAll
     static void declare() throws Exception {
-        try (InputStream in = TestBots.class.getResourceAsStream("/permissions.yml")) {
-            final Map<?, ?> nodes = new Yaml().load(in);
-            PermissionPlugin.getRegistry().registerAll(OWNER, nodes, PermissionDefault.OP);
-        }
+        ServerFixtures.declarePermissions(OWNER);
     }
 
     /** Forget the nodes. */
     @AfterAll
     static void forget() {
-        PermissionPlugin.getRegistry().removeAllOwnedBy(OWNER);
+        ServerFixtures.forgetPermissions(OWNER);
     }
 
     /**
@@ -102,7 +55,7 @@ class TestBots {
             ServerWorld world, ServerPlayer player, String text, Recorder client) {
         world.post(() -> world.chat(player, text));
         world.frame();
-        return client.last();
+        return client.last().plain();
     }
 
     /**
@@ -134,8 +87,7 @@ class TestBots {
     void testBots() throws Exception {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
-                new ServerWorld(
-                        Path.of("save"), "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
+                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
             final Accounts.Account ownerAccount =
                     world.getAccess()
                             .accounts()
