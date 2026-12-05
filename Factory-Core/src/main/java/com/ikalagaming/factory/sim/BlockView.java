@@ -1,9 +1,11 @@
 package com.ikalagaming.factory.sim;
 
+import lombok.NonNull;
+
 /**
- * What movement sees of the blocks: whether each one stops a moving box. The server's view is the
- * chunks it has sent the player, and the client's the chunks it has received, so that blocks
- * outside them are solid on both sides and the two agree at the edge of the loaded area.
+ * What movement sees of the blocks: the shape of each one that stops a moving box. The server's
+ * view is the chunks it has sent the player, and the client's the chunks it has received, so that
+ * blocks outside them are full on both sides and the two agree at the edge of the loaded area.
  *
  * <p>A view must answer the same way for the same blocks every time it is asked within a frame, and
  * must not change the simulation.
@@ -12,18 +14,42 @@ package com.ikalagaming.factory.sim;
 public interface BlockView {
 
     /** Nothing is solid. */
-    BlockView EMPTY = (x, y, z) -> false;
+    BlockView EMPTY = (x, y, z) -> BlockShape.EMPTY;
 
     /** Everything is solid, as for a player with no chunks yet. */
-    BlockView SOLID = (x, y, z) -> true;
+    BlockView SOLID = (x, y, z) -> BlockShape.FULL;
+
+    /** Whether a whole block is solid, for views made of full and empty blocks only. */
+    @FunctionalInterface
+    interface SolidTest {
+        /**
+         * Whether a block is solid.
+         *
+         * @param x The block's x.
+         * @param y The block's y.
+         * @param z The block's z.
+         * @return True if the whole block is solid.
+         */
+        boolean solid(int x, int y, int z);
+    }
 
     /**
-     * Whether a block stops movement.
+     * A view where each block is full or empty.
+     *
+     * @param test Which blocks are full.
+     * @return The view.
+     */
+    static BlockView where(@NonNull SolidTest test) {
+        return (x, y, z) -> test.solid(x, y, z) ? BlockShape.FULL : BlockShape.EMPTY;
+    }
+
+    /**
+     * What of a block stops movement.
      *
      * @param x The block's x.
      * @param y The block's y.
      * @param z The block's z.
-     * @return True if it is solid, or missing.
+     * @return Its shape: {@link BlockShape#FULL} if it is missing.
      */
-    boolean solid(int x, int y, int z);
+    BlockShape shape(int x, int y, int z);
 }

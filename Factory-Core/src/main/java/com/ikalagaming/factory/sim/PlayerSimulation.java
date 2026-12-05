@@ -39,6 +39,12 @@ public final class PlayerSimulation {
     /** The player's height: 1.8 m. */
     public static final long HEIGHT = Fixed.ofMeters(18, 10);
 
+    /**
+     * The highest ledge walking climbs without a jump: half a block, so slabs and stairs are walked
+     * up.
+     */
+    public static final long STEP_HEIGHT = Fixed.ONE / 2;
+
     /** Walking speed: 4.3 m/s. */
     static final long WALK_SPEED = Fixed.perFrame(43, 10);
 
@@ -162,14 +168,33 @@ public final class PlayerSimulation {
         final long[] min = {before.x() - HALF_WIDTH, before.y(), before.z() - HALF_WIDTH};
         final long[] max = {before.x() + HALF_WIDTH, before.y() + HEIGHT, before.z() + HALF_WIDTH};
         final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
-        final boolean onGround = vy < 0 && dy != vy;
+        boolean onGround = vy < 0 && dy != vy;
         if (dy != vy) {
             vy = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.X, vx) != vx) {
+        final long[] stepMin = min.clone();
+        final long[] stepMax = max.clone();
+        long dx = slide(blocks, min, max, BoxSweep.X, vx);
+        long dz = slide(blocks, min, max, BoxSweep.Z, vz);
+        if ((dx != vx || dz != vz) && (before.onGround() || onGround)) {
+            // Blocked on the ground: try the same move from up to a step higher, then back down
+            final long up = slide(blocks, stepMin, stepMax, BoxSweep.Y, STEP_HEIGHT);
+            final long stepX = slide(blocks, stepMin, stepMax, BoxSweep.X, vx);
+            final long stepZ = slide(blocks, stepMin, stepMax, BoxSweep.Z, vz);
+            final long down = slide(blocks, stepMin, stepMax, BoxSweep.Y, -up);
+            if (stepX * stepX + stepZ * stepZ > dx * dx + dz * dz) {
+                System.arraycopy(stepMin, 0, min, 0, 3);
+                System.arraycopy(stepMax, 0, max, 0, 3);
+                dx = stepX;
+                dz = stepZ;
+                onGround = onGround || down != -up;
+                vy = 0;
+            }
+        }
+        if (dx != vx) {
             vx = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.Z, vz) != vz) {
+        if (dz != vz) {
             vz = 0;
         }
         return new Movement(

@@ -43,7 +43,7 @@ class TestNetcode {
     private static final Movement START = Movement.at(MoveMode.WALKING, 0, Fixed.ofMeters(64), 0);
 
     /** Solid ground below y = 64, so the player walks, falls and lands. */
-    private static final BlockView FLOOR = (x, y, z) -> y < 64;
+    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 64);
 
     /** How far ahead the server keeps inputs. */
     private static final int MAX_AHEAD = 32;

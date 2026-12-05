@@ -22,7 +22,7 @@ import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.server.events.ServerStopping;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
-import com.ikalagaming.factory.world.ChunkBlockView;
+import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
 import com.ikalagaming.factory.world.gen.WorldType;
@@ -245,7 +245,7 @@ public class Server {
                             spawn,
                             ServerWorld.defaultThreads(),
                             info.time(),
-                            ChunkBlockView.solidByName(loadedRegistries.getBlockRegistry()));
+                            BlockShapes.of(loadedRegistries.getBlockRegistry()));
             try {
                 opened.setAccess(
                         new ServerWorld.Access(

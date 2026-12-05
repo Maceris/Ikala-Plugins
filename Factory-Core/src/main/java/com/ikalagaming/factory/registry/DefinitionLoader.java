@@ -5,8 +5,9 @@ import com.ikalagaming.factory.item.ItemDefinition;
 import com.ikalagaming.factory.kvt.KvtSchemas;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.BlockDefinition;
-import com.ikalagaming.factory.world.Collision;
+import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -27,8 +28,11 @@ import java.util.*;
  *   <li>{@code tags/<name>.kvt}: {@code {parent:"cold"}}, or {@code {}} for a tag with no parent.
  *   <li>{@code materials/<name>.kvt}: {@code {parent:"metal"}} or {@code {tags:[T;"solid"]}}.
  *   <li>{@code blocks/<id>.kvt}: {@code {material:"wood", tags:[T;"solid"], item:true,
- *       collision:"full"}}, every key optional; {@code item} (default true) also registers the
- *       block's item, and {@code collision} is {@code full} (the default) or {@code none}.
+ *       collision:"full", medium:"air"}}, every key optional; {@code item} (default true) also
+ *       registers the block's item. {@code collision} is {@code full} (the default), {@code none},
+ *       or boxes on the 1/16 m grid as the block faces north, such as a slab's {@code
+ *       [N;{from:[I;0,0,0], to:[I;16,8,16]}]}. {@code medium} is {@code air} (the default), {@code
+ *       fluid} or {@code thick}.
  *   <li>{@code items/<id>.kvt}: {@code {material:"bronze", tags:[T;...]}}.
  * </ul>
  *
@@ -68,6 +72,21 @@ public class DefinitionLoader {
 
     /** The key of whether a block registers its item. */
     public static final String KEY_ITEM = "item";
+
+    /** The key of what fills the open part of a block's cell. */
+    public static final String KEY_MEDIUM = "medium";
+
+    /** The key of a collision box's low corner. */
+    public static final String KEY_FROM = "from";
+
+    /** The key of a collision box's high corner. */
+    public static final String KEY_TO = "to";
+
+    /** The collision of a whole block. */
+    public static final String COLLISION_FULL = "full";
+
+    /** The collision of a block nothing stops at. */
+    public static final String COLLISION_NONE = "none";
 
     /** The key of a block's collision. */
     public static final String KEY_COLLISION = "collision";
@@ -119,15 +138,15 @@ public class DefinitionLoader {
             try {
                 final String modName = id.substring(0, id.indexOf(':'));
                 final String name = id.substring(id.indexOf(':') + 1);
-                // An unknown collision only warns, and the block is full
+                // An unknown collision or medium only warns, and the block is full or air
                 final Schema.Values values =
-                        values(root.get(), ContentSchemas.BLOCK, id, KEY_COLLISION);
+                        values(root.get(), ContentSchemas.BLOCK, id, KEY_COLLISION, KEY_MEDIUM);
                 final String material = values.text(KEY_MATERIAL);
                 final List<String> tags = values.texts(KEY_TAGS);
-                final Collision collision =
-                        Collision.named(values.text(KEY_COLLISION)).orElse(Collision.FULL);
+                final BlockShape shape = shapeOf(values.get(KEY_COLLISION));
+                final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
                 blockRegistry.register(
-                        id, new BlockDefinition(modName, name, material, tags, collision));
+                        id, new BlockDefinition(modName, name, material, tags, shape, medium));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
@@ -349,6 +368,58 @@ public class DefinitionLoader {
             throw new IllegalArgumentException(String.join("; ", errors));
         }
         return values;
+    }
+
+    /**
+     * A block's shape from its collision value.
+     *
+     * @param collision The value as read: {@value #COLLISION_FULL} or {@value #COLLISION_NONE}, a
+     *     list of boxes each with a {@value #KEY_FROM} and a {@value #KEY_TO} corner, or null when
+     *     the file leaves it out or it is wrong.
+     * @return The shape; full when there is no value.
+     * @throws IllegalArgumentException If a box isn't whole grid steps within the block's cell.
+     */
+    static BlockShape shapeOf(Object collision) {
+        if (collision instanceof String name) {
+            return COLLISION_NONE.equals(name) ? BlockShape.EMPTY : BlockShape.FULL;
+        }
+        if (!(collision instanceof List<?> boxes)) {
+            return BlockShape.FULL;
+        }
+        final int[] numbers = new int[boxes.size() * BlockShape.BOX_SIZE];
+        for (int box = 0; box < boxes.size(); ++box) {
+            if (!(boxes.get(box) instanceof Map<?, ?> corners)) {
+                throw new IllegalArgumentException("Collision box " + box + " isn't an object");
+            }
+            final int at = box * BlockShape.BOX_SIZE;
+            corner(corners.get(KEY_FROM), numbers, at, box);
+            corner(corners.get(KEY_TO), numbers, at + BlockShape.MAX_X, box);
+        }
+        return BlockShape.of(numbers);
+    }
+
+    /**
+     * Read one corner of a collision box as whole grid steps.
+     *
+     * @param corner The corner as read: three numbers.
+     * @param into Where its x, y and z go.
+     * @param at Where in {@code into} the x goes.
+     * @param box Which box it is, for the message.
+     * @throws IllegalArgumentException If it isn't three whole numbers.
+     */
+    private static void corner(Object corner, int[] into, int at, int box) {
+        if (!(corner instanceof List<?> xyz) || xyz.size() != 3) {
+            throw new IllegalArgumentException(
+                    "Collision box " + box + " needs " + KEY_FROM + " and " + KEY_TO + " corners");
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!(xyz.get(axis) instanceof Number number)
+                    || number.doubleValue() != number.intValue()) {
+                throw new IllegalArgumentException(
+                        "Collision box " + box + " must be in whole 1/16 m steps");
+            }
+            into[at + axis] = number.intValue();
+        }
     }
 
     /** Private constructor so that this class is not instantiated. */

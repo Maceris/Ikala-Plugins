@@ -10,10 +10,10 @@ import lombok.NonNull;
  * the movement of frame F, so movement in frame F sees it only if it is stamped before F. See the
  * Command Frames design doc, "Blocks in Frames".
  *
- * <p>Only whether each block was solid before is kept, since that is all movement reads. Changes
- * live in primitive arrays used as a ring, oldest first, and a map from each block's packed
- * position to the oldest change with that key, chained to the later ones, so nothing is boxed and
- * adding and forgetting allocate nothing once the ring is big enough. One thread only.
+ * <p>Only each block's shape before is kept, since that is all movement reads. Changes live in
+ * primitive arrays used as a ring, oldest first, and a map from each block's packed position to the
+ * oldest change with that key, chained to the later ones, so nothing is boxed and adding and
+ * forgetting allocate nothing once the ring is big enough. One thread only.
  */
 public final class BlockHistory {
 
@@ -43,8 +43,8 @@ public final class BlockHistory {
     private int[] ys = new int[START_CAPACITY];
     private int[] zs = new int[START_CAPACITY];
 
-    /** Whether each changed block was solid before, by slot. */
-    private boolean[] wasSolid = new boolean[START_CAPACITY];
+    /** Each changed block's shape before, by slot. */
+    private BlockShape[] shapesBefore = new BlockShape[START_CAPACITY];
 
     /** The slot of the next change with the same key, or {@link #NONE}, by slot. */
     private int[] next = new int[START_CAPACITY];
@@ -90,9 +90,9 @@ public final class BlockHistory {
      * @param y The block's y.
      * @param z The block's z.
      * @param frame The command frame it happened in.
-     * @param solidBefore Whether the block was solid before.
+     * @param shapeBefore The block's shape before.
      */
-    public void record(int x, int y, int z, long frame, boolean solidBefore) {
+    public void record(int x, int y, int z, long frame, @NonNull BlockShape shapeBefore) {
         if (size == frames.length) {
             grow();
         }
@@ -101,7 +101,7 @@ public final class BlockHistory {
         xs[slot] = x;
         ys[slot] = y;
         zs[slot] = z;
-        wasSolid[slot] = solidBefore;
+        shapesBefore[slot] = shapeBefore;
         next[slot] = NONE;
         ++size;
         final long key = key(x, y, z);
@@ -128,7 +128,7 @@ public final class BlockHistory {
         final int[] oldXs = xs;
         final int[] oldYs = ys;
         final int[] oldZs = zs;
-        final boolean[] oldSolid = wasSolid;
+        final BlockShape[] oldShapes = shapesBefore;
         final int oldHead = head;
         final int count = size;
         final int capacity = oldFrames.length << 1;
@@ -136,14 +136,14 @@ public final class BlockHistory {
         xs = new int[capacity];
         ys = new int[capacity];
         zs = new int[capacity];
-        wasSolid = new boolean[capacity];
+        shapesBefore = new BlockShape[capacity];
         next = new int[capacity];
         oldest.clear();
         head = 0;
         size = 0;
         for (int i = 0; i < count; ++i) {
             final int from = (oldHead + i) & (oldFrames.length - 1);
-            record(oldXs[from], oldYs[from], oldZs[from], oldFrames[from], oldSolid[from]);
+            record(oldXs[from], oldYs[from], oldZs[from], oldFrames[from], oldShapes[from]);
         }
     }
 
@@ -161,6 +161,7 @@ public final class BlockHistory {
             } else {
                 oldest.put(key, next[head]);
             }
+            shapesBefore[head] = null;
             head = (head + 1) & (frames.length - 1);
             --size;
         }
@@ -192,27 +193,27 @@ public final class BlockHistory {
     }
 
     /**
-     * Whether a block was solid for movement in a frame, if a change since then says.
+     * A block's shape for movement in a frame, if a change since then says.
      *
      * @param x The block's x.
      * @param y The block's y.
      * @param z The block's z.
      * @param frame The command frame being stepped.
-     * @return 1 if solid, 0 if not, or -1 if no kept change is stamped at or after the frame, so
-     *     the blocks as they are now answer.
+     * @return The shape, or null if no kept change is stamped at or after the frame, so the blocks
+     *     as they are now answer.
      */
-    int solidAt(int x, int y, int z, long frame) {
+    BlockShape shapeAt(int x, int y, int z, long frame) {
         if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) {
-            return -1;
+            return null;
         }
         int at = oldest.get(key(x, y, z));
         while (at != LongIntMap.MISSING) {
             if (frames[at] >= frame && xs[at] == x && ys[at] == y && zs[at] == z) {
-                return wasSolid[at] ? 1 : 0;
+                return shapesBefore[at];
             }
             at = next[at];
         }
-        return -1;
+        return null;
     }
 
     /**
@@ -251,9 +252,9 @@ public final class BlockHistory {
         }
 
         @Override
-        public boolean solid(int x, int y, int z) {
-            final int then = history.solidAt(x, y, z, frame);
-            return then < 0 ? now.solid(x, y, z) : then == 1;
+        public BlockShape shape(int x, int y, int z) {
+            final BlockShape then = history.shapeAt(x, y, z, frame);
+            return then == null ? now.shape(x, y, z) : then;
         }
     }
 }

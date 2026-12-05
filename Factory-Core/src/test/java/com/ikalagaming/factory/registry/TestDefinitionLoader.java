@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.world.Collision;
+import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.gen.WorldgenFixtures;
 
 import org.junit.jupiter.api.Test;
@@ -75,15 +76,15 @@ class TestDefinitionLoader {
                 List.of("solid", "aaa_rock"),
                 registries.getBlockRegistry().find("test:stone").orElseThrow().tags());
         assertEquals(
-                Collision.FULL,
-                registries.getBlockRegistry().find("test:stone").orElseThrow().collision());
+                BlockShape.FULL,
+                registries.getBlockRegistry().find("test:stone").orElseThrow().shape());
         assertEquals(
-                Collision.NONE,
-                registries.getBlockRegistry().find("test:water").orElseThrow().collision());
+                BlockShape.EMPTY,
+                registries.getBlockRegistry().find("test:water").orElseThrow().shape());
         // A collision this doesn't know is full, so nothing unknown can be walked through
         assertEquals(
-                Collision.FULL,
-                registries.getBlockRegistry().find("test:odd").orElseThrow().collision());
+                BlockShape.FULL,
+                registries.getBlockRegistry().find("test:odd").orElseThrow().shape());
         // Stone registers its item by default, water doesn't, and gear is an item of its own
         assertTrue(registries.getItemRegistry().containsKey("test:stone"));
         assertFalse(registries.getItemRegistry().containsKey("test:water"));
@@ -116,6 +117,53 @@ class TestDefinitionLoader {
                 Set.of("game:stone", "mod2:ore"),
                 Set.copyOf(registries.getBlockRegistry().getNames()));
         assertFalse(registries.getItemRegistry().containsKey("game:stone"));
+    }
+
+    /**
+     * Collision boxes and media load; boxes that aren't whole steps inside the cell leave the block
+     * out, and a medium this doesn't know is air.
+     *
+     * @param base A temporary folder, holding the {@code Test} plugin's folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testShapesAndMedia(@TempDir Path base) throws IOException {
+        final Path folder = base.resolve("Test/data");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "stairs",
+                "{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
+                        + " {from:[I;0,8,0], to:[I;16,16,8]}]}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "water",
+                "{collision:\"none\", medium:\"fluid\"}");
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, "goo", "{medium:\"sticky\"}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "huge",
+                "{collision:[N;{from:[I;0,0,0], to:[I;16,32,16]}]}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "bits",
+                "{collision:[N;{from:[F;0.5,0,0], to:[I;16,8,16]}]}");
+        Registries registries = new Registries();
+        DefinitionLoader.loadAll(List.of(folder), registries);
+        final BlockRegistry blocks = registries.getBlockRegistry();
+
+        assertEquals(
+                BlockShape.of(0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8),
+                blocks.find("test:stairs").orElseThrow().shape());
+        assertEquals(Medium.AIR, blocks.find("test:stairs").orElseThrow().medium());
+        assertEquals(BlockShape.EMPTY, blocks.find("test:water").orElseThrow().shape());
+        assertEquals(Medium.FLUID, blocks.find("test:water").orElseThrow().medium());
+        assertEquals(Medium.AIR, blocks.find("test:goo").orElseThrow().medium());
+        assertFalse(blocks.containsKey("test:huge"));
+        assertFalse(blocks.containsKey("test:bits"));
     }
 
     /** The world generation fixture's blocks come from its own definitions. */

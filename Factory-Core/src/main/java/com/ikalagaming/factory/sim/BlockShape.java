@@ -1,0 +1,214 @@
+package com.ikalagaming.factory.sim;
+
+import lombok.NonNull;
+
+import java.util.Arrays;
+
+/**
+ * What of a block stops movement: boxes on the 1/16 m grid, inside the block's own cell. Shared
+ * data, not looks: the server and clients must agree on it, since movement is predicted.
+ *
+ * <p>A box is six numbers from 0 to {@value #CELL}: its low x, y and z, then its high x, y and z,
+ * each high past its low. A shape is immutable; {@link #EMPTY} and {@link #FULL} are the two most
+ * blocks use.
+ */
+public final class BlockShape {
+
+    /** How many grid steps a block is across. */
+    public static final int CELL = 16;
+
+    /** How many numbers a box takes. */
+    public static final int BOX_SIZE = 6;
+
+    /** The index of a box's low x within it. */
+    public static final int MIN_X = 0;
+
+    /** The index of a box's low y. */
+    public static final int MIN_Y = 1;
+
+    /** The index of a box's low z. */
+    public static final int MIN_Z = 2;
+
+    /** The index of a box's high x. */
+    public static final int MAX_X = 3;
+
+    /** The index of a box's high y. */
+    public static final int MAX_Y = 4;
+
+    /** The index of a box's high z. */
+    public static final int MAX_Z = 5;
+
+    /** Nothing stops at it, like air, tufts of grass and fluids. */
+    public static final BlockShape EMPTY = new BlockShape(new int[0]);
+
+    /** The whole block is solid. */
+    public static final BlockShape FULL = new BlockShape(new int[] {0, 0, 0, CELL, CELL, CELL});
+
+    /** How a shape stops movement, roughly, for things like navigation that only need a kind. */
+    public enum Kind {
+        /** Nothing in the cell stops movement. */
+        OPEN,
+        /** Some of the cell does, so a body passes where the boxes leave room. */
+        SHAPED,
+        /** The whole cell does. */
+        FULL
+    }
+
+    /** The boxes, {@link #BOX_SIZE} numbers each. */
+    private final int[] boxes;
+
+    /** Its kind, worked out once. */
+    private final Kind kind;
+
+    /**
+     * A shape from checked boxes.
+     *
+     * @param boxes The boxes, not shared with anything else.
+     */
+    private BlockShape(int[] boxes) {
+        this.boxes = boxes;
+        kind = boxes.length == 0 ? Kind.OPEN : coversCell(boxes) ? Kind.FULL : Kind.SHAPED;
+    }
+
+    /**
+     * A shape made of boxes.
+     *
+     * @param boxes The boxes, {@link #BOX_SIZE} numbers each: low x, y, z, then high x, y, z.
+     * @return The shape; {@link #EMPTY} or {@link #FULL} when it is one of those.
+     * @throws IllegalArgumentException If a box is outside the cell, has a high corner that isn't
+     *     past its low one, or the numbers aren't whole boxes.
+     */
+    public static BlockShape of(int @NonNull ... boxes) {
+        if (boxes.length % BOX_SIZE != 0) {
+            throw new IllegalArgumentException(
+                    "A shape needs " + BOX_SIZE + " numbers per box, not " + boxes.length);
+        }
+        for (int box = 0; box < boxes.length; box += BOX_SIZE) {
+            for (int axis = 0; axis < 3; ++axis) {
+                final int low = boxes[box + axis];
+                final int high = boxes[box + axis + 3];
+                if (low < 0 || high > CELL || high <= low) {
+                    throw new IllegalArgumentException(
+                            "Box "
+                                    + box / BOX_SIZE
+                                    + " must lie within 0 to "
+                                    + CELL
+                                    + " with each high past its low");
+                }
+            }
+        }
+        final BlockShape shape = new BlockShape(boxes.clone());
+        return switch (shape.kind) {
+            case OPEN -> EMPTY;
+            case FULL -> boxes.length == BOX_SIZE ? FULL : shape;
+            case SHAPED -> shape;
+        };
+    }
+
+    /**
+     * Whether some boxes fill the whole cell. Only a single box that is the whole cell counts, so a
+     * cell tiled by several boxes is shaped, which only costs a little speed.
+     *
+     * @param boxes The boxes.
+     * @return True if they do.
+     */
+    private static boolean coversCell(int[] boxes) {
+        for (int box = 0; box < boxes.length; box += BOX_SIZE) {
+            if (boxes[box + MIN_X] == 0
+                    && boxes[box + MIN_Y] == 0
+                    && boxes[box + MIN_Z] == 0
+                    && boxes[box + MAX_X] == CELL
+                    && boxes[box + MAX_Y] == CELL
+                    && boxes[box + MAX_Z] == CELL) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How it stops movement, roughly.
+     *
+     * @return The kind.
+     */
+    public Kind kind() {
+        return kind;
+    }
+
+    /**
+     * How many boxes it has.
+     *
+     * @return The count, 0 for {@link #EMPTY}.
+     */
+    public int boxCount() {
+        return boxes.length / BOX_SIZE;
+    }
+
+    /**
+     * One number of one box.
+     *
+     * @param box Which box, from 0.
+     * @param part Which number: {@link #MIN_X} to {@link #MAX_Z}.
+     * @return The number, in grid steps from 0 to {@value #CELL}.
+     */
+    public int get(int box, int part) {
+        return boxes[box * BOX_SIZE + part];
+    }
+
+    /**
+     * The shape turned clockwise, seen from above, by quarter turns about the cell's middle. North
+     * (-z) turns to east (+x), east to south, and so on.
+     *
+     * @param quarterTurns How many quarter turns; any whole number.
+     * @return The turned shape.
+     */
+    public BlockShape turned(int quarterTurns) {
+        final int turns = Math.floorMod(quarterTurns, 4);
+        if (turns == 0 || kind != Kind.SHAPED) {
+            return this;
+        }
+        int[] out = boxes.clone();
+        for (int turn = 0; turn < turns; ++turn) {
+            final int[] next = new int[out.length];
+            for (int box = 0; box < out.length; box += BOX_SIZE) {
+                // (x, z) to (CELL - z, x), which takes -z to +x
+                next[box + MIN_X] = CELL - out[box + MAX_Z];
+                next[box + MAX_X] = CELL - out[box + MIN_Z];
+                next[box + MIN_Z] = out[box + MIN_X];
+                next[box + MAX_Z] = out[box + MAX_X];
+                next[box + MIN_Y] = out[box + MIN_Y];
+                next[box + MAX_Y] = out[box + MAX_Y];
+            }
+            out = next;
+        }
+        return new BlockShape(out);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof BlockShape shape && Arrays.equals(boxes, shape.boxes);
+    }
+
+    @Override
+    public int hashCode() {
+        return Arrays.hashCode(boxes);
+    }
+
+    @Override
+    public String toString() {
+        return switch (kind) {
+            case OPEN -> "BlockShape[empty]";
+            case FULL -> boxes.length == BOX_SIZE ? "BlockShape[full]" : describe();
+            case SHAPED -> describe();
+        };
+    }
+
+    /**
+     * The boxes as text.
+     *
+     * @return The text.
+     */
+    private String describe() {
+        return "BlockShape" + Arrays.toString(boxes);
+    }
+}

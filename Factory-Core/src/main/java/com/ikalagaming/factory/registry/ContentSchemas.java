@@ -52,6 +52,18 @@ public final class ContentSchemas {
                             null,
                             "The material this one is a kind of, whose tags it has too"));
 
+    /**
+     * One box of a block's collision, in 1/16 m grid steps from the low corner of its cell, 0 to
+     * 16.
+     */
+    public static final Schema BOX =
+            Schema.of(
+                    "box",
+                    Field.numbers(DefinitionLoader.KEY_FROM, 3, "The low corner: x, y, z")
+                            .asRequired(),
+                    Field.numbers(DefinitionLoader.KEY_TO, 3, "The high corner: x, y, z")
+                            .asRequired());
+
     /** A block. */
     public static final Schema BLOCK =
             Schema.of(
@@ -65,12 +77,31 @@ public final class ContentSchemas {
                             DefinitionLoader.KEY_TAGS,
                             DefinitionLoader.TAGS_FOLDER,
                             "Its own tags, beside its material's"),
-                    Field.choice(
+                    Field.union(
                             DefinitionLoader.KEY_COLLISION,
-                            "full",
-                            "Whether things collide with it: full, a whole block, or none",
-                            "full",
-                            "none"),
+                            "What of it stops movement: full (the default), a whole block; none;"
+                                    + " or boxes on the 1/16 m grid, as it faces north",
+                            Field.choice(
+                                    "name",
+                                    DefinitionLoader.COLLISION_FULL,
+                                    "A whole block, or none",
+                                    DefinitionLoader.COLLISION_FULL,
+                                    DefinitionLoader.COLLISION_NONE),
+                            Field.list(
+                                    "boxes",
+                                    Field.object(
+                                            "box",
+                                            ContentSchemas.BOX,
+                                            "A box within the block's cell"),
+                                    "Boxes within the block's cell")),
+                    Field.choice(
+                            DefinitionLoader.KEY_MEDIUM,
+                            "air",
+                            "What fills the rest of its cell: air, a fluid to swim in, or thick,"
+                                    + " passable but slow like a cobweb",
+                            "air",
+                            "fluid",
+                            "thick"),
                     Field.flag(
                             DefinitionLoader.KEY_ITEM,
                             true,

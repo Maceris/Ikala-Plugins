@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
@@ -33,7 +34,7 @@ class TestPrediction {
             Movement.at(MoveMode.WALKING, Fixed.ofMeters(5), Fixed.ofMeters(70), 0);
 
     /** Solid ground below y = 60, so the player walks, falls and lands. */
-    private static final BlockView FLOOR = (x, y, z) -> y < 60;
+    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 60);
 
     /** The frame the server runs next when the player joins. */
     private static final long JOIN_FRAME = 1000;
@@ -221,7 +222,7 @@ class TestPrediction {
     @Test
     void testReplayAgainstOldBlocks() {
         final boolean[] removed = {false};
-        final BlockView floor = (x, y, z) -> y < 60 && !(removed[0] && y == 59);
+        final BlockView floor = BlockView.where((x, y, z) -> y < 60 && !(removed[0] && y == 59));
         final Prediction prediction = new Prediction(JOIN_FRAME, START, GameMode.SURVIVAL, floor);
         for (int i = 0; i < 120; ++i) {
             prediction.step(PlayerInput.NONE);
@@ -232,7 +233,7 @@ class TestPrediction {
         final long changed = now - 3;
         for (int x = 4; x <= 5; ++x) {
             for (int z = -1; z <= 0; ++z) {
-                prediction.blockChanged(x, 59, z, changed, true);
+                prediction.blockChanged(x, 59, z, changed, BlockShape.FULL);
             }
         }
         removed[0] = true;

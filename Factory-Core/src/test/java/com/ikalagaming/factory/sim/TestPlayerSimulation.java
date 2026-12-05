@@ -62,7 +62,7 @@ class TestPlayerSimulation {
         world.set(
                 PlayerSimulation.BLOCKS,
                 player,
-                (x, y, z) -> y < Math.floorMod(x * 7 + z * 3, 4) - 2);
+                BlockView.where((x, y, z) -> y < Math.floorMod(x * 7 + z * 3, 4) - 2));
         final List<Snapshot> out = new ArrayList<>();
         for (PlayerInput input : inputs) {
             world.set(PlayerSimulation.INPUT, player, input);

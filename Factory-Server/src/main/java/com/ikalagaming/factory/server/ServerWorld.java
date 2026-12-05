@@ -31,6 +31,7 @@ import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
@@ -158,7 +159,7 @@ public final class ServerWorld implements AutoCloseable {
     @Getter private final SpawnFinder.Spawn spawn;
 
     /** Whether each block, by name, stops movement. */
-    private final Map<String, Boolean> solidByName;
+    private final BlockShapes shapes;
 
     /** Chunks loaded or being generated. */
     private final Map<ChunkPos, CompletableFuture<Chunk>> chunks = new ConcurrentHashMap<>();
@@ -356,14 +357,7 @@ public final class ServerWorld implements AutoCloseable {
             @NonNull SpawnFinder.Spawn spawn,
             int threads,
             long time) {
-        this(
-                saveFolder,
-                worldFolder,
-                generator,
-                spawn,
-                threads,
-                time,
-                Map.of(com.ikalagaming.factory.world.World.AIR_NAME, false));
+        this(saveFolder, worldFolder, generator, spawn, threads, time, BlockShapes.of(Map.of()));
     }
 
     /**
@@ -375,8 +369,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param spawn Where new players start.
      * @param threads How many threads generate chunks.
      * @param time The world's clock, in ticks.
-     * @param solidByName Whether each block, by name, stops movement, from {@link
-     *     ChunkBlockView#solidByName}. Blocks it doesn't name are solid.
+     * @param shapes Each block's shape, for movement. Blocks it doesn't name are full.
      */
     public ServerWorld(
             @NonNull Path saveFolder,
@@ -385,8 +378,8 @@ public final class ServerWorld implements AutoCloseable {
             @NonNull SpawnFinder.Spawn spawn,
             int threads,
             long time,
-            @NonNull Map<String, Boolean> solidByName) {
-        this.solidByName = solidByName;
+            @NonNull BlockShapes shapes) {
+        this.shapes = shapes;
         this.time = new AtomicLong(time);
         worldEntity = sim.create();
         sim.set(WorldClock.COMPONENT, worldEntity, WorldClock.START);
@@ -624,14 +617,14 @@ public final class ServerWorld implements AutoCloseable {
      */
     public Optional<String> blockNamed(@NonNull String name) {
         final String wanted = name.strip().toLowerCase(java.util.Locale.ROOT);
-        if (solidByName.containsKey(wanted)) {
+        if (shapes.contains(wanted)) {
             return Optional.of(wanted);
         }
         if (wanted.contains(":")) {
             return Optional.empty();
         }
         final List<String> matches =
-                solidByName.keySet().stream()
+                shapes.names().stream()
                         .filter(full -> full.substring(full.indexOf(':') + 1).equals(wanted))
                         .toList();
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
@@ -899,7 +892,7 @@ public final class ServerWorld implements AutoCloseable {
         sim.set(
                 PlayerSimulation.BLOCKS,
                 entity,
-                new ChunkBlockView(pos -> sentChunk(player, pos), solidByName));
+                new ChunkBlockView(pos -> sentChunk(player, pos), shapes));
         players.put(player.getId(), player);
         playerCount.set(countPeople());
         connection.send(

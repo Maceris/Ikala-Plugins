@@ -441,7 +441,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
                 changed.put(pos, chunk);
             }
             if (prediction != null) {
-                prediction.blockChanged(x, y, z, request.getFrame(), before.solid(x, y, z));
+                prediction.blockChanged(x, y, z, request.getFrame(), before.shape(x, y, z));
             }
             chunk.setBlock(
                     Math.floorMod(x, World.CHUNK_SIZE),
@@ -458,8 +458,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The view.
      */
     private BlockView blocksNow() {
-        return new ChunkBlockView(
-                pos -> world.chunk(pos).orElse(null), BlockCollisions.solidByName());
+        return new ChunkBlockView(pos -> world.chunk(pos).orElse(null), BlockCollisions.shapes());
     }
 
     @Override

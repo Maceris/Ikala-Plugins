@@ -5,6 +5,7 @@ import com.ikalagaming.ecs.Snapshot;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.sim.BlockHistory;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.Movement;
@@ -141,10 +142,11 @@ public final class Prediction {
      * @param y The block's y.
      * @param z The block's z.
      * @param changedFrame The command frame it happened in.
-     * @param wasSolid Whether the block was solid before.
+     * @param shapeBefore The block's shape before.
      */
-    public void blockChanged(int x, int y, int z, long changedFrame, boolean wasSolid) {
-        blockHistory.record(x, y, z, changedFrame, wasSolid);
+    public void blockChanged(
+            int x, int y, int z, long changedFrame, @NonNull BlockShape shapeBefore) {
+        blockHistory.record(x, y, z, changedFrame, shapeBefore);
     }
 
     /**

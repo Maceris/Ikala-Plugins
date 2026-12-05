@@ -1,8 +1,6 @@
 package com.ikalagaming.factory.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,7 +8,7 @@ import org.junit.jupiter.api.Test;
 class TestBlockHistory {
 
     /** Everything is solid now. */
-    private static final BlockView NOW = (x, y, z) -> true;
+    private static final BlockView NOW = BlockView.SOLID;
 
     /**
      * A change stamped F happened after movement in F, so F still sees the old block and F + 1 the
@@ -19,18 +17,18 @@ class TestBlockHistory {
     @Test
     void testStamp() {
         final BlockHistory history = new BlockHistory();
-        history.record(1, 2, 3, 10, false);
+        history.record(1, 2, 3, 10, BlockShape.EMPTY);
         final BlockHistory.AtFrame view = new BlockHistory.AtFrame(NOW, history);
         view.setFrame(10);
-        assertFalse(view.solid(1, 2, 3));
+        assertEquals(BlockShape.EMPTY, view.shape(1, 2, 3));
         view.setFrame(11);
-        assertTrue(view.solid(1, 2, 3));
+        assertEquals(BlockShape.FULL, view.shape(1, 2, 3));
         // Other blocks are as they are now
         view.setFrame(10);
-        assertTrue(view.solid(1, 2, 4));
+        assertEquals(BlockShape.FULL, view.shape(1, 2, 4));
         history.forgetBefore(11);
         assertEquals(0, history.size());
-        assertTrue(view.solid(1, 2, 3));
+        assertEquals(BlockShape.FULL, view.shape(1, 2, 3));
     }
 
     /** With several changes to one block, a frame sees the block as it was before the next one. */
@@ -38,21 +36,21 @@ class TestBlockHistory {
     void testSeveralChanges() {
         final BlockHistory history = new BlockHistory();
         // Air until a block was placed at 5, which was broken again at 8
-        history.record(0, 0, 0, 5, false);
-        history.record(0, 0, 0, 8, true);
-        final BlockHistory.AtFrame view = new BlockHistory.AtFrame((x, y, z) -> false, history);
+        history.record(0, 0, 0, 5, BlockShape.EMPTY);
+        history.record(0, 0, 0, 8, BlockShape.FULL);
+        final BlockHistory.AtFrame view = new BlockHistory.AtFrame(BlockView.EMPTY, history);
         view.setFrame(4);
-        assertFalse(view.solid(0, 0, 0));
+        assertEquals(BlockShape.EMPTY, view.shape(0, 0, 0));
         view.setFrame(6);
-        assertTrue(view.solid(0, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(0, 0, 0));
         view.setFrame(8);
-        assertTrue(view.solid(0, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(0, 0, 0));
         view.setFrame(9);
-        assertFalse(view.solid(0, 0, 0));
+        assertEquals(BlockShape.EMPTY, view.shape(0, 0, 0));
         history.forgetBefore(6);
         assertEquals(1, history.size());
         view.setFrame(7);
-        assertTrue(view.solid(0, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(0, 0, 0));
     }
 
     /**
@@ -64,30 +62,30 @@ class TestBlockHistory {
         final BlockHistory history = new BlockHistory();
         final int far = 1 << 24;
         assertEquals(BlockHistory.key(3, 0, 0), BlockHistory.key(3 + far, 0, 0));
-        history.record(3, 0, 0, 1, false);
-        history.record(3 + far, 0, 0, 2, true);
+        history.record(3, 0, 0, 1, BlockShape.EMPTY);
+        history.record(3 + far, 0, 0, 2, BlockShape.FULL);
         final BlockHistory.AtFrame view = new BlockHistory.AtFrame(NOW, history);
         view.setFrame(1);
-        assertFalse(view.solid(3, 0, 0));
+        assertEquals(BlockShape.EMPTY, view.shape(3, 0, 0));
         // Only the change stamped 2 is about the far block
         view.setFrame(2);
-        assertTrue(view.solid(3, 0, 0));
-        assertTrue(view.solid(3 + far, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(3, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(3 + far, 0, 0));
         // Many more than the ring first holds
         for (int i = 0; i < 1000; ++i) {
-            history.record(i, 5, -i, 10 + i, false);
+            history.record(i, 5, -i, 10 + i, BlockShape.EMPTY);
         }
         assertEquals(1002, history.size());
         view.setFrame(500);
-        assertFalse(view.solid(490, 5, -490));
+        assertEquals(BlockShape.EMPTY, view.shape(490, 5, -490));
         view.setFrame(501);
-        assertTrue(view.solid(490, 5, -490));
-        assertFalse(view.solid(999, 5, -999));
+        assertEquals(BlockShape.FULL, view.shape(490, 5, -490));
+        assertEquals(BlockShape.EMPTY, view.shape(999, 5, -999));
         history.forgetBefore(800);
         assertEquals(210, history.size());
         view.setFrame(0);
-        assertTrue(view.solid(3, 0, 0));
-        assertTrue(view.solid(100, 5, -100));
-        assertFalse(view.solid(900, 5, -900));
+        assertEquals(BlockShape.FULL, view.shape(3, 0, 0));
+        assertEquals(BlockShape.FULL, view.shape(100, 5, -100));
+        assertEquals(BlockShape.EMPTY, view.shape(900, 5, -900));
     }
 }

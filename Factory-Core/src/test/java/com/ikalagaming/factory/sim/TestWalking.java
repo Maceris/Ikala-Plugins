@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
@@ -18,7 +19,7 @@ import java.util.Map;
 class TestWalking {
 
     /** Ground below y = 0. */
-    private static final BlockView FLOOR = (x, y, z) -> y < 0;
+    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 0);
 
     /** Standing on {@link #FLOOR} in the middle of a block. */
     private static final Movement STANDING =
@@ -124,7 +125,7 @@ class TestWalking {
     /** Walking into a wall stops with the box against its face. */
     @Test
     void testWall() {
-        final BlockView walled = (x, y, z) -> y < 0 || z == -3;
+        final BlockView walled = BlockView.where((x, y, z) -> y < 0 || z == -3);
         final Movement after = run(STANDING, FORWARD, 120, walled);
         assertEquals(-2 * Fixed.ONE + PlayerSimulation.HALF_WIDTH, after.z());
         assertEquals(0, after.vz());
@@ -135,7 +136,7 @@ class TestWalking {
     /** Walking and jumping at a step one block high ends up on top of it. */
     @Test
     void testJumpOntoBlock() {
-        final BlockView step = (x, y, z) -> y < 0 || (y == 0 && z <= -2);
+        final BlockView step = BlockView.where((x, y, z) -> y < 0 || (y == 0 && z <= -2));
         final Movement after =
                 run(
                         STANDING,
@@ -157,7 +158,7 @@ class TestWalking {
     /** A ceiling stops a jump at the head, and the fall starts from there. */
     @Test
     void testCeiling() {
-        final BlockView low = (x, y, z) -> y < 0 || y == 2;
+        final BlockView low = BlockView.where((x, y, z) -> y < 0 || y == 2);
         Movement movement = PlayerSimulation.step(STANDING, JUMP, low, GameMode.SURVIVAL);
         long highest = movement.y();
         boolean bumped = false;
@@ -182,7 +183,7 @@ class TestWalking {
         final Map<ChunkPos, Chunk> loaded =
                 Map.of(new ChunkPos(0, -1, 0), ground, new ChunkPos(0, 0, 0), air);
         final ChunkBlockView view =
-                new ChunkBlockView(loaded::get, Map.of(World.AIR_NAME, false, "t:stone", true));
+                new ChunkBlockView(loaded::get, BlockShapes.of(Map.of("t:stone", BlockShape.FULL)));
         final Movement start =
                 new Movement(
                         MoveMode.WALKING,
@@ -203,8 +204,8 @@ class TestWalking {
         final ChunkBlockView unknown =
                 new ChunkBlockView(
                         Map.of(new ChunkPos(0, 0, 0), new Chunk(stone, "t:plains"))::get,
-                        Map.of(World.AIR_NAME, false));
-        assertTrue(unknown.solid(3, 3, 3));
+                        BlockShapes.of(Map.of()));
+        assertEquals(BlockShape.FULL, unknown.shape(3, 3, 3));
     }
 
     /** Spectators fly through everything; back in survival they fall from rest. */
@@ -235,7 +236,7 @@ class TestWalking {
     /** Creative flight hovers, rises, stops at ceilings and walls, and lands on the floor. */
     @Test
     void testCreativeFlight() {
-        final BlockView room = (x, y, z) -> y < 0 || y >= 4 || z == -3;
+        final BlockView room = BlockView.where((x, y, z) -> y < 0 || y >= 4 || z == -3);
         final int fly = PlayerInput.FLY;
         Movement movement =
                 run(

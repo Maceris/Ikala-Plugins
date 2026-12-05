@@ -3,8 +3,7 @@ package com.ikalagaming.factory.client;
 import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
-import com.ikalagaming.factory.world.ChunkBlockView;
-import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.BlockShapes;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -12,7 +11,7 @@ import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Which blocks stop movement, for predicting it. Read from the client's own copy of the block
+ * Each block's shape, for predicting movement. Read from the client's own copy of the block
  * definitions, the same data the server reads, until the server sends its definitions when a player
  * joins.
  */
@@ -23,7 +22,7 @@ final class BlockCollisions {
     private static final ReentrantLock LOCK = new ReentrantLock();
 
     /** The table, once loaded. */
-    private static volatile Map<String, Boolean> loaded;
+    private static volatile BlockShapes loaded;
 
     /** Not made. */
     private BlockCollisions() {
@@ -31,12 +30,12 @@ final class BlockCollisions {
     }
 
     /**
-     * Whether each block, by name, is solid, loading the definitions the first time.
+     * Each block's shape, loading the definitions the first time.
      *
-     * @return The table; if the definitions can't be read, one where only air isn't solid.
+     * @return The table; if the definitions can't be read, one where only air isn't full.
      */
-    static Map<String, Boolean> solidByName() {
-        Map<String, Boolean> table = loaded;
+    static BlockShapes shapes() {
+        BlockShapes table = loaded;
         if (table != null) {
             return table;
         }
@@ -56,14 +55,14 @@ final class BlockCollisions {
      *
      * @return The table.
      */
-    private static Map<String, Boolean> load() {
+    private static BlockShapes load() {
         try {
             final Registries registries = new Registries();
             DefinitionLoader.loadAll(ContentFolders.installed(), registries);
-            return ChunkBlockView.solidByName(registries.getBlockRegistry());
+            return BlockShapes.of(registries.getBlockRegistry());
         } catch (RuntimeException e) {
             log.warn("Could not read the block definitions; every block will be solid", e);
-            return Map.of(World.AIR_NAME, false);
+            return BlockShapes.of(Map.of());
         }
     }
 }

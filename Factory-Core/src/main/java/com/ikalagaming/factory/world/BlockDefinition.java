@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.world;
 
+import com.ikalagaming.factory.sim.BlockShape;
+
 import lombok.NonNull;
 
 import java.util.List;
@@ -12,14 +14,17 @@ import java.util.List;
  * @param material The material that the block is primarily composed of. May be null if we don't
  *     care or can't reasonably define that.
  * @param tags The tags that are applied to the block by default.
- * @param collision How the block stops movement.
+ * @param shape What of it stops movement, as it is facing north; see {@link BlockShapes} for other
+ *     facings.
+ * @param medium What fills the rest of its cell.
  */
 public record BlockDefinition(
         @NonNull String modName,
         @NonNull String blockName,
         String material,
         @NonNull List<String> tags,
-        @NonNull Collision collision) {
+        @NonNull BlockShape shape,
+        @NonNull Medium medium) {
 
     /**
      * Defines a solid block.
@@ -34,6 +39,6 @@ public record BlockDefinition(
             @NonNull String blockName,
             String material,
             @NonNull List<String> tags) {
-        this(modName, blockName, material, tags, Collision.FULL);
+        this(modName, blockName, material, tags, BlockShape.FULL, Medium.AIR);
     }
 }
