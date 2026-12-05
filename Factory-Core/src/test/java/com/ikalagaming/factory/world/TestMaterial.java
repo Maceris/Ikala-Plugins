@@ -1,15 +1,15 @@
 package com.ikalagaming.factory.world;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Tests for tags.
+ * Tests for materials.
  *
  * @author Ches Burks
  */
@@ -25,29 +25,23 @@ class TestMaterial {
     }
 
     @Test
-    void testConstructionWithModifiableList() {
+    void testChangingTheGivenListLaterDoesNotChangeTheMaterial() {
         List<Tag> list = new ArrayList<>();
         list.add(childTag);
-        var name = "Sample";
 
-        var material = new Material(name, list);
-
-        assertEquals(list, material.tags());
-        assertEquals(1, material.tags().size());
-
+        var material = new Material("Sample", list);
         list.add(new Tag("unrelated"));
-        assertEquals(2, material.tags().size());
+
+        assertEquals(List.of(childTag), material.tags());
     }
 
     @Test
-    void testConstructionWithUnmodifiableList() {
-        List<Tag> list = List.of(childTag);
-        var name = "Sample";
+    void testUnmodifiableListInputWorks() {
+        var material = new Material("Sample", List.of(childTag));
 
-        var material = new Material(name, list);
-
-        assertEquals(list, material.tags());
-        assertEquals(1, material.tags().size());
+        assertEquals(List.of(childTag), material.tags());
+        material.tags().add(parentTag);
+        assertEquals(List.of(childTag, parentTag), material.tags(), "The material's own tags");
     }
 
     @Test
@@ -56,7 +50,7 @@ class TestMaterial {
 
         assertEquals(2, material.tags().size());
         material.deduplicateTags();
-        assertEquals(1, material.tags().size());
+        assertEquals(List.of(childTag), material.tags());
     }
 
     @Test
@@ -77,5 +71,52 @@ class TestMaterial {
         assertNotEquals(material4, material1);
         assertNotEquals(material3, material4);
         assertNotEquals(material4, material3);
+    }
+
+    /** Check that materials compare by name only. */
+    @Test
+    void testComparison() {
+        Material parent1 = new Material("parent1");
+        Material parent2 = new Material("parent2");
+
+        Material first = new Material("same_name", parent1);
+        Material second = new Material("same_name", parent2);
+        Material third = new Material("same_name");
+        Material fourth = new Material("same_name", List.of(new Tag("test")));
+        Material fifth = new Material("same_name", new ArrayList<>(), parent2);
+
+        assertAll(
+                () -> assertNotEquals(parent1, parent2),
+                () -> assertEquals(first, second),
+                () -> assertEquals(second, first),
+                () -> assertEquals(first, third),
+                () -> assertEquals(first, fourth),
+                () -> assertEquals(first, fifth));
+    }
+
+    /** Check for the runtime errors from material constructors. */
+    @Test
+    void testMaterialConstructorExceptions() {
+        Material parent = new Material("parent");
+        final String nullName = null;
+        final List<Tag> nullList = null;
+        final List<Tag> normalList = new ArrayList<>();
+
+        assertThrows(NullPointerException.class, () -> new Material(nullName, normalList, parent));
+        assertThrows(NullPointerException.class, () -> new Material("Sample", nullList, parent));
+        assertThrows(NullPointerException.class, () -> new Material("Sample", nullList));
+        assertThrows(NullPointerException.class, () -> new Material(nullName));
+    }
+
+    /** Test the creation of materials. */
+    @Test
+    void testMaterialCreation() {
+        Material parent = new Material("parent");
+        assertAll(
+                () -> assertEquals(List.of(), new Material("Sample1").tags()),
+                () -> assertEquals(List.of(), new Material("Sample2", new ArrayList<>()).tags()),
+                () -> assertSame(parent, new Material("Sample3", parent).parent()),
+                () -> assertNull(new Material("Sample5", new ArrayList<>(), null).parent()),
+                () -> assertSame(parent, new Material("Sample6", List.of(), parent).parent()));
     }
 }

@@ -1,0 +1,2 @@
+/* A constant needs its value */
+{type:"add", args:[N;{type:"constant", value:2.0}, {type:"constant", valu:1.0}]}

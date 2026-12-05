@@ -1,0 +1,2 @@
+/* Placement is a list of steps */
+{feature:"test:tuft", biomes:[T;"test:plains"], placement:"everywhere"}

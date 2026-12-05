@@ -1,0 +1,3 @@
+{type:"max", args:[N;
+  {type:"min", args:[N;{type:"ref", id:"test:ground"}, {type:"constant", value:2.0}]},
+  {type:"noise", noise:"test:hills"}]}

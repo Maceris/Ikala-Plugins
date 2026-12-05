@@ -2,21 +2,14 @@ package com.ikalagaming.factory.registry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.world.Material;
-import com.ikalagaming.localization.Localization;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
-import org.mockito.Mockito;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.ResourceBundle;
 
 /**
  * Tests for tags.
@@ -24,26 +17,6 @@ import java.util.ResourceBundle;
  * @author Ches Burks
  */
 class TestMaterialRegistry {
-
-    private static MockedStatic<FactoryPlugin> fakePlugin;
-
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        var bundle =
-                ResourceBundle.getBundle(
-                        "com.ikalagaming.factory.strings", Localization.getLocale());
-
-        fakePlugin = Mockito.mockStatic(FactoryPlugin.class);
-        fakePlugin.when(FactoryPlugin::getResourceBundle).thenReturn(bundle);
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        fakePlugin.close();
-    }
-
     private TagRegistry tagRegistry;
 
     private MaterialRegistry materialRegistry;
@@ -57,7 +30,6 @@ class TestMaterialRegistry {
     /** Test that we can retrieve materials. */
     @Test
     void testFetchMaterial() {
-
         assertTrue(tagRegistry.addTag("solid"));
         assertTrue(tagRegistry.addTag("powder", "solid"));
 
@@ -79,7 +51,6 @@ class TestMaterialRegistry {
     /** Test the creation of materials. */
     @Test
     void testMaterialCreation() {
-
         assertDoesNotThrow(() -> materialRegistry.addMaterial("simple"));
 
         assertTrue(tagRegistry.addTag("normal_tag"));
@@ -125,7 +96,6 @@ class TestMaterialRegistry {
     /** Test that tags are de-duplicated when we inherit from parent materials. */
     @Test
     void testTagDeduplication() {
-
         assertTrue(tagRegistry.addTag("solid"));
         assertTrue(tagRegistry.addTag("metal", "solid"));
         assertTrue(tagRegistry.addTag("rare_metal", "metal"));
@@ -146,7 +116,6 @@ class TestMaterialRegistry {
 
     @Test
     void testTagDeduplicationSharedParentMaterial() {
-
         assertTrue(tagRegistry.addTag("container"));
         assertTrue(tagRegistry.addTag("liquid_container", "container"));
         assertTrue(tagRegistry.addTag("gas_container", "container"));
@@ -170,7 +139,6 @@ class TestMaterialRegistry {
 
     @Test
     void testTagDeduplicationSharedParentTag() {
-
         assertTrue(tagRegistry.addTag("container"));
         assertTrue(tagRegistry.addTag("liquid_container", "container"));
         assertTrue(tagRegistry.addTag("gas_container", "container"));
@@ -188,7 +156,6 @@ class TestMaterialRegistry {
 
     @Test
     void testTagDeduplicationTagAndParentTag() {
-
         assertTrue(tagRegistry.addTag("container"));
         assertTrue(tagRegistry.addTag("liquid_container", "container"));
 

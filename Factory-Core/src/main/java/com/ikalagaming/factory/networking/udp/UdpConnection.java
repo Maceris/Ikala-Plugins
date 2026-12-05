@@ -61,7 +61,7 @@ public final class UdpConnection implements Connection {
     private final FrameCodec frames = new FrameCodec();
 
     /** Decides which packets to drop. Network thread only. */
-    private final SplittableRandom random = new SplittableRandom();
+    private final SplittableRandom random;
 
     /** Told once when the connection closes, from the network thread. */
     private final Consumer<UdpConnection> onClose;
@@ -102,6 +102,7 @@ public final class UdpConnection implements Connection {
      * @param endpoint The reliability layer, with the connection's id.
      * @param outgoing Which way requests sent through this go.
      * @param dropShare The share of outgoing packets to drop, for testing; 0 normally.
+     * @param dropSeed Decides which packets are dropped, or null for a random choice.
      * @param onClose Told once when the connection closes.
      */
     UdpConnection(
@@ -110,6 +111,7 @@ public final class UdpConnection implements Connection {
             @NonNull PacketEndpoint endpoint,
             @NonNull RequestDirection outgoing,
             double dropShare,
+            Long dropSeed,
             @NonNull Consumer<UdpConnection> onClose) {
         this.channel = channel;
         this.remote = remote;
@@ -120,6 +122,7 @@ public final class UdpConnection implements Connection {
                         ? RequestDirection.CLIENT_BOUND
                         : RequestDirection.SERVER_BOUND;
         this.dropShare = dropShare;
+        random = dropSeed == null ? new SplittableRandom() : new SplittableRandom(dropSeed);
         this.onClose = onClose;
     }
 

@@ -2,12 +2,6 @@ package com.ikalagaming.factory.kvt;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.event.EventManager;
-import com.ikalagaming.factory.FactoryPlugin;
-import com.ikalagaming.plugins.PluginManager;
-
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,29 +14,6 @@ import java.util.stream.Stream;
  * @author Ches Burks
  */
 class TestNodes {
-
-    private static FactoryPlugin plugin;
-
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        EventManager.getInstance();
-        PluginManager.getInstance();
-        TestNodes.plugin = new FactoryPlugin();
-        TestNodes.plugin.onLoad();
-        TestNodes.plugin.onEnable();
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        TestNodes.plugin.onDisable();
-        TestNodes.plugin.onUnload();
-        TestNodes.plugin = null;
-        PluginManager.destroyInstance();
-        EventManager.destroyInstance();
-    }
-
     /** Check if we can store regular values. */
     @SuppressWarnings("unchecked")
     @Test

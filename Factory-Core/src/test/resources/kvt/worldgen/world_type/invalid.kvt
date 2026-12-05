@@ -1,0 +1,3 @@
+/* Parameters are a list */
+{density:"test:terrain", default_block:"test:stone", parameters:"test:temperature",
+ biomes:[T;"test:plains"], fallback_biome:"test:plains"}

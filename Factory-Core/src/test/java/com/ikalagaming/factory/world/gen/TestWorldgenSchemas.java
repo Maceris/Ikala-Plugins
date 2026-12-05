@@ -1,9 +1,10 @@
 package com.ikalagaming.factory.world.gen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.factory.kvt.KvtFixtures;
 import com.ikalagaming.factory.kvt.KvtSchemas;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.TreeStringSerialization;
@@ -14,18 +15,29 @@ import com.ikalagaming.factory.world.gen.data.WorldgenTypes;
 import com.ikalagaming.util.schema.Schema;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
-/** World generation's schemas: every type has one, and Lotomation's files read through them. */
+/** World generation's schemas: every type has one, and every kind's files read through them. */
 class TestWorldgenSchemas {
-    /** Lotomation's content folder, beside Ikala-Plugins. */
-    private static final Path LOTOMATION =
-            Path.of("../../Lotomation/plugins/Lotomation/data").toAbsolutePath().normalize();
+    /**
+     * Read a kind's fixture through its schema.
+     *
+     * @param kind The kind.
+     * @param file {@link KvtFixtures#VALID} or {@link KvtFixtures#INVALID}.
+     * @return The values read.
+     * @throws IOException If the fixture can't be read.
+     */
+    private static Schema.Values readFixture(Kind kind, String file) throws IOException {
+        WorldgenTypes.ensureRegistered();
+        final Node root = KvtFixtures.read(KvtFixtures.WORLDGEN + "/" + kind.getFolder(), file);
+        return Schema.of("file", WorldgenSchemas.root(kind))
+                .read(Map.of(kind.getFolder(), KvtSchemas.raw(root)));
+    }
 
     @Test
     void everyRegisteredTypeHasASchema() {
@@ -59,29 +71,28 @@ class TestWorldgenSchemas {
                 values.problems().toString());
     }
 
-    @Test
-    void lotomationsWorldgenReadsThroughTheSchemasWithoutProblems() throws Exception {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        WorldgenTypes.ensureRegistered();
-        int read = 0;
-        for (Kind kind : Kind.values()) {
-            final Path folder = LOTOMATION.resolve("worldgen").resolve(kind.getFolder());
-            if (!Files.isDirectory(folder)) {
-                continue;
-            }
-            final Schema file = Schema.of("file", WorldgenSchemas.root(kind));
-            try (Stream<Path> files = Files.walk(folder)) {
-                for (Path path : files.filter(f -> f.toString().endsWith(".kvt")).toList()) {
-                    final Node root =
-                            TreeStringSerialization.fromString(Files.readString(path))
-                                    .orElseThrow();
-                    final Schema.Values values =
-                            file.read(Map.of(kind.getFolder(), KvtSchemas.raw(root)));
-                    assertEquals(List.of(), values.problems(), path.toString());
-                    ++read;
-                }
-            }
-        }
-        assertTrue(read > 30, "Read " + read);
+    /**
+     * A valid example of every kind reads through its schema without problems.
+     *
+     * @param kind The kind.
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void validExampleReadsWithoutProblems(Kind kind) throws IOException {
+        final Schema.Values values = readFixture(kind, KvtFixtures.VALID);
+        assertEquals(List.of(), values.problems(), kind.getFolder());
+        assertFalse(values.given().isEmpty(), "The example sets fields");
+    }
+
+    /**
+     * An invalid example of every kind has its errors reported.
+     *
+     * @param kind The kind.
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void invalidExampleReportsErrors(Kind kind) throws IOException {
+        final Schema.Values values = readFixture(kind, KvtFixtures.INVALID);
+        assertFalse(values.errors().isEmpty(), kind.getFolder() + ": " + values.problems());
     }
 }

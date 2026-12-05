@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.networking;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,44 +77,51 @@ class TestSimulatedLink {
         sink.expected = new CountDownLatch(count);
         final SimulatedLink link =
                 new SimulatedLink(sink, new SimulatedLink.Settings(20, 15, 0.5), 1);
-        for (int i = 0; i < count; ++i) {
-            link.send(new Numbered(i, true, System.nanoTime()));
+        try {
+            for (int i = 0; i < count; ++i) {
+                link.send(new Numbered(i, true, System.nanoTime()));
+            }
+            assertTrue(sink.expected.await(5, TimeUnit.SECONDS), "not all arrived");
+            for (int i = 0; i < count; ++i) {
+                final Numbered got = sink.arrived.get(i);
+                assertEquals(i, got.number());
+                assertTrue(
+                        sink.arrivedNanos.get(i) - got.sentNanos()
+                                >= TimeUnit.MILLISECONDS.toNanos(20),
+                        "arrived early");
+            }
+            assertEquals(0, link.getLost());
+        } finally {
+            link.disconnect();
         }
-        assertTrue(sink.expected.await(5, TimeUnit.SECONDS), "not all arrived");
-        for (int i = 0; i < count; ++i) {
-            final Numbered got = sink.arrived.get(i);
-            assertEquals(i, got.number());
-            assertTrue(
-                    sink.arrivedNanos.get(i) - got.sentNanos() >= TimeUnit.MILLISECONDS.toNanos(20),
-                    "arrived early");
-        }
-        assertEquals(0, link.getLost());
-        link.disconnect();
     }
 
-    /** About the set share of unreliable requests is lost, and the rest arrive. */
+    /**
+     * About the set share of unreliable requests is lost, and the rest arrive, each once. Which are
+     * lost follows from the seed; whether jitter reorders them depends on when each was sent, so
+     * that isn't checked.
+     */
     @Test
-    void testUnreliable() throws InterruptedException {
+    void testUnreliable() {
         final Sink sink = new Sink();
         final int count = 2000;
         final SimulatedLink link =
                 new SimulatedLink(sink, new SimulatedLink.Settings(1, 4, 0.25), 2);
-        for (int i = 0; i < count; ++i) {
-            link.send(new Numbered(i, false, System.nanoTime()));
+        try {
+            for (int i = 0; i < count; ++i) {
+                link.send(new Numbered(i, false, System.nanoTime()));
+            }
+            final long lost = link.getLost();
+            assertTrue(lost > count * 0.2 && lost < count * 0.3, lost + " lost");
+            await().atMost(5, TimeUnit.SECONDS).until(() -> sink.arrived.size() >= count - lost);
+            assertEquals(count - lost, sink.arrived.size());
+            assertEquals(
+                    count - lost,
+                    sink.arrived.stream().mapToInt(Numbered::number).distinct().count(),
+                    "something arrived twice");
+        } finally {
+            link.disconnect();
         }
-        final long lost = link.getLost();
-        assertTrue(lost > count * 0.2 && lost < count * 0.3, lost + " lost");
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (sink.arrived.size() < count - lost && System.nanoTime() < deadline) {
-            TimeUnit.MILLISECONDS.sleep(10);
-        }
-        assertEquals(count - lost, sink.arrived.size());
-        boolean reordered = false;
-        for (int i = 1; i < sink.arrived.size(); ++i) {
-            reordered |= sink.arrived.get(i).number() < sink.arrived.get(i - 1).number();
-        }
-        assertTrue(reordered, "jitter never reordered anything");
-        link.disconnect();
     }
 
     /** Settings are checked, and a perfect link is not active. */

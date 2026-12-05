@@ -1,0 +1,2 @@
+/* A wavelength is a number */
+{type:"simplex", dimensions:2, wavelength:"far"}

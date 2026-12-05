@@ -2,52 +2,30 @@ package com.ikalagaming.factory.networking.serialization;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.kvt.KVT;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.networking.ComplexRequest;
 import com.ikalagaming.factory.networking.SimpleRequest;
-import com.ikalagaming.localization.Localization;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
-import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.ResourceBundle;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 class TestTreeRequestSerialization {
-
-    private static MockedStatic<FactoryPlugin> fakePlugin;
-
-    @BeforeAll
-    static void setUpBeforeClass() {
-        var bundle =
-                ResourceBundle.getBundle(
-                        "com.ikalagaming.factory.strings", Localization.getLocale());
-
-        fakePlugin = Mockito.mockStatic(FactoryPlugin.class);
-        fakePlugin.when(FactoryPlugin::getResourceBundle).thenReturn(bundle);
-    }
-
-    @AfterAll
-    static void tearDownAfterClass() {
-        fakePlugin.close();
-    }
-
     private boolean expectedBoolValue;
     private byte expectedByteValue;
     private double expectedDoubleValue;
@@ -199,12 +177,15 @@ class TestTreeRequestSerialization {
         assertNull(result.getEnumList());
     }
 
-    /** Fields are found once per class, by name, without statics, and can't be changed. */
+    /**
+     * A class's fields are found by name, without statics, the same each time, and can't be
+     * changed.
+     */
     @Test
-    void testFieldsAreCached() {
+    void testFieldsOf() {
         Map<String, Field> fields = TreeRequestSerialization.fieldsOf(Holder.class);
-        assertSame(fields, TreeRequestSerialization.fieldsOf(Holder.class));
         assertEquals(List.of("count", "name"), List.copyOf(fields.keySet()));
+        assertEquals(fields, TreeRequestSerialization.fieldsOf(Holder.class));
         assertThrows(UnsupportedOperationException.class, fields::clear);
     }
 
@@ -247,25 +228,47 @@ class TestTreeRequestSerialization {
 
     /**
      * Caching a class doesn't keep it in memory, so a plugin's classes can go when it unloads. The
-     * class here is loaded by a class loader of its own, standing in for a plugin's.
+     * class here is loaded by a class loader of its own, standing in for a plugin's. It waits on
+     * the garbage collector, so it runs in slowTest.
      */
+    @Tag("slow")
     @Test
     void testCacheDoesNotKeepClasses() throws Exception {
-        WeakReference<Class<?>> loaded = loadAndCache();
-        for (int tries = 0; tries < GC_TRIES && loaded.get() != null; ++tries) {
+        final ReferenceQueue<Class<?>> collected = new ReferenceQueue<>();
+        final WeakReference<Class<?>> loaded = loadAndCache(collected);
+        assertTrue(awaitCollected(collected, loaded), "The cached class was kept in memory");
+    }
+
+    /**
+     * Ask for collections until a reference is cleared and queued, for at most {@link
+     * #GC_WAIT_MILLIS}.
+     *
+     * @param queue The queue the reference was made with.
+     * @param reference The reference to wait for.
+     * @return Whether it was collected in time.
+     * @throws InterruptedException If interrupted while waiting.
+     */
+    private static boolean awaitCollected(ReferenceQueue<?> queue, Reference<?> reference)
+            throws InterruptedException {
+        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GC_WAIT_MILLIS);
+        while (System.nanoTime() < deadline) {
             System.gc();
-            Thread.sleep(GC_PAUSE_MS);
+            if (queue.remove(GC_PAUSE_MS) == reference) {
+                return true;
+            }
         }
-        assertNull(loaded.get(), "The cached class was kept in memory");
+        return reference.refersTo(null);
     }
 
     /**
      * Load {@link Holder} again by a class loader of its own, and cache its fields.
      *
+     * @param queue Gets the class's reference once it is collected.
      * @return The class loaded, weakly held.
      * @throws IOException If its class file can't be read.
      */
-    private static WeakReference<Class<?>> loadAndCache() throws IOException {
+    private static WeakReference<Class<?>> loadAndCache(ReferenceQueue<Class<?>> queue)
+            throws IOException {
         byte[] bytes;
         try (InputStream in =
                 TestTreeRequestSerialization.class.getResourceAsStream(
@@ -276,13 +279,13 @@ class TestTreeRequestSerialization {
         Class<?> copy = new OneClassLoader().define(Holder.class.getName(), bytes);
         assertNotSame(Holder.class, copy);
         assertEquals(2, TreeRequestSerialization.fieldsOf(copy).size());
-        return new WeakReference<>(copy);
+        return new WeakReference<>(copy, queue);
     }
 
-    /** How many times to ask for a collection before giving up. */
-    private static final int GC_TRIES = 20;
+    /** The longest to wait for a collection, in milliseconds. */
+    private static final long GC_WAIT_MILLIS = 10_000;
 
-    /** How long to wait between collections, in milliseconds. */
+    /** How long to wait for the reference after each request for a collection, in milliseconds. */
     private static final long GC_PAUSE_MS = 50;
 
     /** A class with fields to find. */

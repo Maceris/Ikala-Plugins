@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.ChunkPos;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -129,6 +130,15 @@ class TestDeterminism {
         return lines;
     }
 
+    /** Every chunk's hash, generated once in the fixed order, shared by the tests. */
+    private static Map<Key, Long> inOrder;
+
+    /** Hash every chunk once, in the fixed order: the slow part, which every test compares to. */
+    @BeforeAll
+    static void hashOnce() {
+        inOrder = hashInOrder(keys());
+    }
+
     /**
      * The hashes match the golden file.
      *
@@ -136,7 +146,7 @@ class TestDeterminism {
      */
     @Test
     void testGoldenHashes() throws IOException {
-        final List<String> actual = lines(hashInOrder(keys()));
+        final List<String> actual = lines(inOrder);
         if (Boolean.getBoolean("worldgen.updateGolden")) {
             Files.createDirectories(GOLDEN_SOURCE.getParent());
             List<String> file = new ArrayList<>();
@@ -168,7 +178,6 @@ class TestDeterminism {
     @Test
     void testOrderAndThreadsDontMatter() throws Exception {
         final List<Key> keys = keys();
-        final Map<Key, Long> inOrder = hashInOrder(keys);
 
         List<Key> shuffled = new ArrayList<>(keys);
         Collections.shuffle(shuffled, new Random(WorldgenFixtures.SEED));
@@ -200,5 +209,15 @@ class TestDeterminism {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** The seed matters: no two seeds make the same chunks. */
+    @Test
+    void testSeedsDiffer() {
+        final Set<List<Long>> worlds = new HashSet<>();
+        for (long seed : SEEDS) {
+            worlds.add(chunks().stream().map(pos -> inOrder.get(new Key(seed, pos))).toList());
+        }
+        assertEquals(SEEDS.length, worlds.size(), "Two seeds made the same chunks");
     }
 }

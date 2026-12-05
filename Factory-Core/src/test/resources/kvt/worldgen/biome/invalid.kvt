@@ -1,0 +1,2 @@
+/* The climate holds ranges */
+{climate:"cold", block_rules:"test:grassy"}

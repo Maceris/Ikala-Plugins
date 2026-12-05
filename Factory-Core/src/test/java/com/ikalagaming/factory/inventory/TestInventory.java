@@ -1,19 +1,17 @@
 package com.ikalagaming.factory.inventory;
 
-import com.ikalagaming.event.EventManager;
-import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
-import com.ikalagaming.plugins.PluginManager;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Tests for the inventory class.
@@ -22,24 +20,11 @@ import java.util.*;
  */
 @Slf4j
 class TestInventory {
-    private Item getUniqueItem() {
-        int id = Math.round(((float) Math.random()) * Integer.MAX_VALUE);
-        return Item.builder().name("lotomation:spare_part_" + id).build();
-    }
+    /** Numbers the items {@link #getUniqueItem()} makes, so no two share a name. */
+    private static final AtomicInteger NEXT_ID = new AtomicInteger();
 
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        EventManager.getInstance();
-        PluginManager.getInstance();
-        new FactoryPlugin().onLoad();
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        PluginManager.destroyInstance();
-        EventManager.destroyInstance();
+    private static Item getUniqueItem() {
+        return Item.builder().name("lotomation:spare_part_" + NEXT_ID.getAndIncrement()).build();
     }
 
     /**
@@ -118,25 +103,42 @@ class TestInventory {
     }
 
     /** Test the stack comparisons. */
-    @Test
-    void testIsSameType() {
+    @ParameterizedTest(name = "slots {0} and {1} of an empty inventory: {2}")
+    @CsvSource({
+        // Out of range defaults to false; really this watches for exceptions
+        "-1, 0, false",
+        "-1, -1, false",
+        "-1, 5, false",
+        "0, -1, false",
+        "0, 5, false",
+        "5, 5, false",
+        // Empty slots are equal
+        "0, 0, true",
+        "0, 1, true"
+    })
+    void testIsSameTypeEmpty(int first, int second, boolean expected) {
         Inventory inventory = new Inventory(5);
 
-        /*
-         * Edge cases, we do default to false but are really watching for
-         * exceptions here.
-         */
-        Assertions.assertFalse(inventory.isSameType(-1, 0));
-        Assertions.assertFalse(inventory.isSameType(-1, -1));
-        Assertions.assertFalse(inventory.isSameType(-1, 5));
-        Assertions.assertFalse(inventory.isSameType(0, -1));
-        Assertions.assertFalse(inventory.isSameType(0, 5));
-        Assertions.assertFalse(inventory.isSameType(5, 5));
+        Assertions.assertEquals(expected, inventory.isSameType(first, second));
+    }
 
-        // Empty slots are equal
-        Assertions.assertTrue(inventory.isSameType(0, 0));
-        Assertions.assertTrue(inventory.isSameType(0, 1));
-
+    /**
+     * Slots 0 to 3 hold item 1, item 2 (written over item 1), item 2 again and item 3; slot 4 is
+     * empty.
+     */
+    @ParameterizedTest(name = "slots {0} and {1}: {2}")
+    @CsvSource({
+        "0, 1, false",
+        "1, 2, true",
+        "2, 1, true",
+        "1, 1, true",
+        "1, 0, false",
+        "0, 4, false",
+        "1, 3, false",
+        "4, 4, true"
+    })
+    void testIsSameType(int first, int second, boolean expected) {
+        Inventory inventory = new Inventory(5);
         Item item1 = getUniqueItem();
         Item item2 = getUniqueItem();
 
@@ -144,20 +146,10 @@ class TestInventory {
         inventory.setItem(1, item1, 1);
         // overwrite slot 1 to be tricky
         inventory.setItem(1, item2, 1);
-
-        Assertions.assertFalse(inventory.isSameType(0, 1));
         inventory.setItem(2, item2, 3);
+        inventory.setItem(3, getUniqueItem(), 3);
 
-        Assertions.assertTrue(inventory.isSameType(1, 2));
-        Assertions.assertTrue(inventory.isSameType(2, 1));
-        Assertions.assertTrue(inventory.isSameType(1, 1));
-        Assertions.assertFalse(inventory.isSameType(0, 1));
-        Assertions.assertFalse(inventory.isSameType(1, 0));
-        Assertions.assertFalse(inventory.isSameType(0, 4));
-
-        Item stackable2 = getUniqueItem();
-        inventory.setItem(3, stackable2, 3);
-        Assertions.assertFalse(inventory.isSameType(1, 3));
+        Assertions.assertEquals(expected, inventory.isSameType(first, second));
     }
 
     /** Test whether we can fit items when checking if we can add a single one. */

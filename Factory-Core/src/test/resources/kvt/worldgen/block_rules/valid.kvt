@@ -1,0 +1,4 @@
+{rules:[N;
+  {if:{type:"fluid", adjacent:true}, then:{block:"test:sand"}},
+  {if:{type:"air_above", max:1}, then:{block:"test:grass"}},
+  {then:{rules:"test:rocky"}}]}

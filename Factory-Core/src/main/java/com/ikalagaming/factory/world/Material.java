@@ -23,22 +23,14 @@ public record Material(@NonNull String name, @NonNull List<Tag> tags, Material p
      * Create a new material record. This won't automatically de-deduplicate tags.
      *
      * @param name The name of the material.
-     * @param tags The tags that apply to this material. If this is not a modifiable list, we will
-     *     create a new list with a copy of the provided elements instead of using the provided one.
+     * @param tags The tags that apply to this material. The material keeps its own modifiable copy,
+     *     so later changes to the given list don't change the material.
      * @param parent The parent material, null if this is a root material.
      * @see #deduplicateTags()
      */
     public Material(@NonNull String name, @NonNull List<Tag> tags, Material parent) {
-
-        boolean tagsModifiable = true;
-        try {
-            tags.addAll(Collections.emptyList());
-        } catch (UnsupportedOperationException ignored) {
-            tagsModifiable = false;
-        }
-
         this.name = name;
-        this.tags = tagsModifiable ? tags : new ArrayList<>(tags);
+        this.tags = new ArrayList<>(tags);
         this.parent = parent;
     }
 
@@ -46,8 +38,8 @@ public record Material(@NonNull String name, @NonNull List<Tag> tags, Material p
      * Create a new material record without a parent. This won't automatically de-deduplicate tags.
      *
      * @param name The name of the material.
-     * @param tags The tags that apply to this material. If this is not a modifiable list, we will
-     *     create a new list with a copy of the provided elements instead of using the provided one.
+     * @param tags The tags that apply to this material. The material keeps its own modifiable copy,
+     *     so later changes to the given list don't change the material.
      * @see #deduplicateTags()
      */
     public Material(@NonNull String name, @NonNull List<Tag> tags) {

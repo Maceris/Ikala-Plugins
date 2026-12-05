@@ -1,0 +1,2 @@
+/* A height is a range */
+{type:"broadleaf", trunk:"test:oak_log", leaves:"test:oak_leaves", height:"tall"}

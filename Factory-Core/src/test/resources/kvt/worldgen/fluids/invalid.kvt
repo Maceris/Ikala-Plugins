@@ -1,0 +1,2 @@
+/* A fluid is a block name, not a number */
+{type:"level", level:0.0, fluid:5}

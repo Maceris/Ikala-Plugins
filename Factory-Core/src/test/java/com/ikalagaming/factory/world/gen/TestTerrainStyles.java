@@ -16,8 +16,12 @@ import com.ikalagaming.factory.world.gen.density.Interval;
 import com.ikalagaming.factory.world.gen.density.Styles;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.Random;
+import java.util.stream.Stream;
 
 /**
  * Tests for terrain styles: blending shapes, overlays, style weights as parameters, the checks on
@@ -321,59 +325,72 @@ class TestTerrainStyles {
         assertEquals(3, at(type, 0), EPSILON);
     }
 
-    /** Problems with style data are reported. */
-    @Test
-    void testStyleErrors() {
-        // A weight that reads terrain
-        assertTrue(
-                reports(
+    /**
+     * Data for {@link #testStyleErrors(String, WorldgenFixtures.Text, String)}: each problem, the
+     * data that has it, and the code it is reported with.
+     *
+     * @return The cases.
+     */
+    static Stream<Arguments> styleErrors() {
+        return Stream.of(
+                Arguments.of(
+                        "a weight that reads terrain",
                         world("styles:[T;\"t:a\",\"t:b\"], fallback_style:\"t:a\"")
                                 .add(
                                         Kind.DENSITY,
                                         "t:shape",
-                                        "{type:\"neg\", arg:{type:\"axis\"," + " axis:\"y\"}}")
+                                        "{type:\"neg\", arg:{type:\"axis\", axis:\"y\"}}")
                                 .add(Kind.TERRAIN_STYLE, "t:a", shape("1.0", "\"t:shape\""))
                                 .add(Kind.TERRAIN_STYLE, "t:b", shape("\"t:shape\"", "0.0")),
-                        "WORLDGEN_STYLE_WEIGHT_READS_TERRAIN"));
-        // Overlay-only fields on a shape
-        assertTrue(
-                reports(
+                        "WORLDGEN_STYLE_WEIGHT_READS_TERRAIN"),
+                Arguments.of(
+                        "overlay-only fields on a shape",
                         new WorldgenFixtures.Text()
                                 .add(
                                         Kind.TERRAIN_STYLE,
                                         "t:a",
                                         "{kind:\"shape\", weight:1.0, density:0.0,"
                                                 + " interpolation:[I;1,1,1]}"),
-                        "WORLDGEN_OVERLAY_ONLY"));
-        // A fallback that isn't a shape
-        assertTrue(
-                reports(
+                        "WORLDGEN_OVERLAY_ONLY"),
+                Arguments.of(
+                        "a fallback that isn't a shape",
                         world("styles:[T;\"t:a\"], fallback_style:\"t:a\"")
                                 .add(Kind.TERRAIN_STYLE, "t:a", overlay("union", 0, "1.0", "1.0")),
-                        "WORLDGEN_FALLBACK_NOT_SHAPE"));
-        // Bad kind and op
-        assertTrue(
-                reports(
+                        "WORLDGEN_FALLBACK_NOT_SHAPE"),
+                Arguments.of(
+                        "a bad kind",
                         new WorldgenFixtures.Text()
                                 .add(
                                         Kind.TERRAIN_STYLE,
                                         "t:a",
-                                        "{kind:\"blob\", weight:1.0," + " density:0.0}"),
-                        "WORLDGEN_BAD_STYLE_KIND"));
-        assertTrue(
-                reports(
+                                        "{kind:\"blob\", weight:1.0, density:0.0}"),
+                        "WORLDGEN_BAD_STYLE_KIND"),
+                Arguments.of(
+                        "a bad op",
                         new WorldgenFixtures.Text()
                                 .add(Kind.TERRAIN_STYLE, "t:a", overlay("paint", 0, "1.0", "0.0")),
-                        "WORLDGEN_BAD_STYLE_OP"));
-        // A weight that reads its own weight
-        assertTrue(
-                reports(
+                        "WORLDGEN_BAD_STYLE_OP"),
+                Arguments.of(
+                        "a weight that reads its own weight",
                         new WorldgenFixtures.Text()
                                 .add(
                                         Kind.TERRAIN_STYLE,
                                         "t:a",
                                         shape("{type:\"parameter\", id:\"style:t:a\"}", "0.0")),
                         "WORLDGEN_REFERENCE_CYCLE"));
+    }
+
+    /**
+     * Problems with style data are reported.
+     *
+     * @param problem What is wrong.
+     * @param text The data.
+     * @param code The code it is reported with.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("styleErrors")
+    void testStyleErrors(String problem, WorldgenFixtures.Text text, String code) {
+        assertTrue(reports(text, code), problem + " isn't reported as " + code);
     }
 
     /**

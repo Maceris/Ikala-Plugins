@@ -1,0 +1,6 @@
+{feature:{type:"tree", species:"test:oak"},
+ biomes:[T;"test:plains"],
+ layer:"large",
+ placement:[N;
+  {type:"cells", size:[I;48,32,48], candidates:1, spacing:{min:24.0, max:24.0}},
+  {type:"condition", if:{type:"below", blocks:[T;"test:grass"]}}]}

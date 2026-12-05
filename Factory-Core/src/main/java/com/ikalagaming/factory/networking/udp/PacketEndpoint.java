@@ -33,14 +33,51 @@ import java.util.concurrent.TimeUnit;
 public final class PacketEndpoint {
 
     /**
-     * How fast reliable traffic may go.
+     * How fast reliable traffic may go, and how a connection over it is made and tested.
      *
      * @param bytesPerSecond The rate the budget refills at.
      * @param burstBytes The most the budget holds.
+     * @param connectTimeoutMillis How long a client's handshake may take, in milliseconds.
+     * @param dropSeed The seed that decides which packets are dropped when testing with packet
+     *     loss, so a test sees the same losses each run, or null to pick one at random.
      */
-    public record Settings(long bytesPerSecond, long burstBytes) {
+    public record Settings(
+            long bytesPerSecond, long burstBytes, long connectTimeoutMillis, Long dropSeed) {
+        /** How long a handshake may take by default, in milliseconds. */
+        public static final long DEFAULT_CONNECT_TIMEOUT_MILLIS = 10_000;
+
         /** 4 MB/s, in bursts of up to 64 KB. */
         public static final Settings DEFAULT = new Settings(4_000_000, 64 * 1024);
+
+        /**
+         * Settings with the default handshake timeout and unseeded packet loss.
+         *
+         * @param bytesPerSecond The rate the budget refills at.
+         * @param burstBytes The most the budget holds.
+         */
+        public Settings(long bytesPerSecond, long burstBytes) {
+            this(bytesPerSecond, burstBytes, DEFAULT_CONNECT_TIMEOUT_MILLIS, null);
+        }
+
+        /**
+         * These settings with another handshake timeout.
+         *
+         * @param millis How long a client's handshake may take, in milliseconds.
+         * @return The settings.
+         */
+        public Settings withConnectTimeoutMillis(long millis) {
+            return new Settings(bytesPerSecond, burstBytes, millis, dropSeed);
+        }
+
+        /**
+         * These settings with packet loss decided by a seed.
+         *
+         * @param seed The seed.
+         * @return The settings.
+         */
+        public Settings withDropSeed(long seed) {
+            return new Settings(bytesPerSecond, burstBytes, connectTimeoutMillis, seed);
+        }
     }
 
     /**

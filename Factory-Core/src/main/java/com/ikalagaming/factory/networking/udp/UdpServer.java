@@ -330,6 +330,7 @@ public final class UdpServer implements AutoCloseable {
                             new PacketEndpoint(id, settings, now),
                             RequestDirection.CLIENT_BOUND,
                             dropShare,
+                            settings.dropSeed(),
                             UdpServer.this::closed);
             connection.setLocal(acceptor.apply(connection));
             connections.put(from, connection);

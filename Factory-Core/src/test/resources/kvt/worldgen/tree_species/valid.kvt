@@ -1,0 +1,2 @@
+{type:"broadleaf", trunk:"test:oak_log", leaves:"test:oak_leaves",
+ height:[D;7.0,16.0], crown_start:[D;0.3,0.5], crown_radius:[D;2.5,6.0], leaf_radius:[D;1.5,2.5]}

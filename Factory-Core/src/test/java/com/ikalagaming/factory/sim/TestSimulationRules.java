@@ -1,9 +1,13 @@
 package com.ikalagaming.factory.sim;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,8 +26,14 @@ import java.util.stream.Stream;
  */
 class TestSimulationRules {
 
-    /** Where the simulation's source is, from the project folder tests run in. */
-    private static final Path SOURCE = Path.of("src/main/java/com/ikalagaming/factory/sim");
+    /**
+     * The system property naming the module's main source folder, which the build sets, so the test
+     * doesn't depend on the folder it runs in.
+     */
+    public static final String MAIN_SOURCE_PROPERTY = "ikala.mainSource";
+
+    /** The simulation's package, under the main source folder. */
+    private static final String SIM_PACKAGE = "com/ikalagaming/factory/sim";
 
     /** Comments, string literals and character literals, which may say anything. */
     private static final Pattern NOT_CODE =
@@ -111,15 +121,18 @@ class TestSimulationRules {
     /** The simulation's source follows the rules. */
     @Test
     void testSource() throws IOException {
-        assertTrue(Files.isDirectory(SOURCE), () -> SOURCE.toAbsolutePath() + " is missing");
+        final String mainSource = System.getProperty(MAIN_SOURCE_PROPERTY);
+        assertNotNull(mainSource, MAIN_SOURCE_PROPERTY + " isn't set; the build sets it");
+        final Path source = Path.of(mainSource).resolve(SIM_PACKAGE);
+        assertTrue(Files.isDirectory(source), () -> source.toAbsolutePath() + " is missing");
         final List<String> found = new ArrayList<>();
         int files = 0;
-        try (Stream<Path> paths = Files.walk(SOURCE)) {
+        try (Stream<Path> paths = Files.walk(source)) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
                 ++files;
                 found.addAll(
                         breaks(
-                                SOURCE.relativize(path).toString(),
+                                source.relativize(path).toString(),
                                 Files.readString(path, StandardCharsets.UTF_8)));
             }
         }
@@ -127,15 +140,33 @@ class TestSimulationRules {
         assertTrue(found.isEmpty(), () -> String.join("\n", found));
     }
 
-    /** The guard catches what it should and ignores comments and strings. */
-    @Test
-    void testGuard() {
-        assertFalse(breaks("a", "double x = 1;").isEmpty());
-        assertFalse(breaks("a", "long t = System.nanoTime();").isEmpty());
-        assertFalse(breaks("a", "var r = new Random();").isEmpty());
-        assertFalse(breaks("a", "long r = (long) Math.sqrt(4);").isEmpty());
-        assertTrue(breaks("a", "long a = Math.floorDiv(1, 2); // a double").isEmpty());
-        assertTrue(breaks("a", "/** A double, from Random. */\nString s = \"double\";").isEmpty());
-        assertTrue(breaks("a", "var r = new SplittableRandom(4);").isEmpty());
+    /**
+     * The guard catches what it should and ignores comments and strings.
+     *
+     * @param code The code to check.
+     * @param broken Whether it breaks a rule.
+     */
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("guardCases")
+    void testGuard(String code, boolean broken) {
+        final List<String> found = breaks("a", code);
+        assertEquals(broken, !found.isEmpty(), found::toString);
+    }
+
+    /**
+     * Code for {@link #testGuard(String, boolean)}, and whether it breaks a rule.
+     *
+     * @return The cases.
+     */
+    static Stream<Arguments> guardCases() {
+        return Stream.of(
+                Arguments.of("double x = 1;", true),
+                Arguments.of("long t = System.nanoTime();", true),
+                Arguments.of("var r = new Random();", true),
+                Arguments.of("long r = (long) Math.sqrt(4);", true),
+                Arguments.of("var m = new HashMap<String, Long>();", true),
+                Arguments.of("long a = Math.floorDiv(1, 2); // a double", false),
+                Arguments.of("/** A double, from Random. */\nString s = \"double\";", false),
+                Arguments.of("var r = new SplittableRandom(4);", false));
     }
 }

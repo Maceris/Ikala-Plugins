@@ -1,7 +1,6 @@
 package com.ikalagaming.factory.world.gen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -167,20 +166,6 @@ class TestGenerate {
         assertTrue(beyond.isUniform());
         assertEquals(World.AIR, beyond.getBlock(0, 0, 0));
         assertEquals(1, generator.getStats().outsideBorder.get());
-    }
-
-    /** The same chunk always comes out the same, and different chunks differ. */
-    @Test
-    void testRepeatable() {
-        final ChunkPos pos = new ChunkPos(5, 0, -7);
-        final long first =
-                WorldgenFixtures.generator(WorldgenFixtures.SEED).generate(pos).contentHash();
-        final long second =
-                WorldgenFixtures.generator(WorldgenFixtures.SEED).generate(pos).contentHash();
-        assertEquals(first, second);
-        assertNotEquals(
-                first,
-                WorldgenFixtures.generator(WorldgenFixtures.SEED + 1).generate(pos).contentHash());
     }
 
     /** Biome ranking is stable and puts containing biomes first. */

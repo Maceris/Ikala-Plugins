@@ -1,0 +1,2 @@
+/* Collision is full or none */
+{material:"test:stone", collision:"sideways"}

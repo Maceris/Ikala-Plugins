@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** Editing KVT files in place: only what changed is written. */
 class TestKvtEdit {
-    /** Lotomation's surface height, laid out by hand over several lines. */
+    /** A surface height, laid out by hand over several lines. */
     private static final String HEIGHT =
             """
             /* The surface height in blocks */

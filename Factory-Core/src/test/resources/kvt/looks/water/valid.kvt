@@ -1,0 +1,2 @@
+/* Clear coastal water, a little green and silty */
+{chlorophyll:0.5F, cdom:0.03F, sediment:1.0F, fetch:500.0F}

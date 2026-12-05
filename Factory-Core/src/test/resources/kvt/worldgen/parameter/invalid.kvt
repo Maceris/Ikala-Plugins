@@ -1,0 +1,2 @@
+/* A display range is two numbers */
+{density:{type:"noise", noise:"test:erosion"}, display_range:"wide"}

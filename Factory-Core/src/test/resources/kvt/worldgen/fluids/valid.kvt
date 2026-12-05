@@ -1,0 +1,2 @@
+/* Open space below y = 0 fills with water */
+{type:"level", level:0.0, fluid:"test:water"}

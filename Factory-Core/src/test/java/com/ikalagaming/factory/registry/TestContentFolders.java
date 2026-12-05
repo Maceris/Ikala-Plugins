@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,17 +18,18 @@ import java.util.Optional;
 /** Tests for finding content in plugins' data folders. */
 class TestContentFolders {
 
-    /** A folder's namespace is its plugin folder's name in lower case, if that is valid. */
-    @Test
-    void testNamespace() {
+    /**
+     * A folder's namespace is its plugin folder's name in lower case, if that is valid.
+     *
+     * @param plugin The plugin folder's name.
+     * @param namespace The namespace expected, or empty for none.
+     */
+    @ParameterizedTest(name = "{0} -> \"{1}\"")
+    @CsvSource({"Game, game", "Ores-2, ores-2", "2Fast, ''", "Dotted.Name, ''"})
+    void testNamespace(String plugin, String namespace) {
         assertEquals(
-                Optional.of("lotomation"),
-                ContentFolders.namespace(Path.of("plugins", "Lotomation", "data")));
-        assertEquals(
-                Optional.of("ores-2"),
-                ContentFolders.namespace(Path.of("plugins", "Ores-2", "data")));
-        assertTrue(ContentFolders.namespace(Path.of("plugins", "2Fast", "data")).isEmpty());
-        assertTrue(ContentFolders.namespace(Path.of("plugins", "Dotted.Name", "data")).isEmpty());
+                Optional.of(namespace).filter(name -> !name.isEmpty()),
+                ContentFolders.namespace(Path.of("plugins", plugin, "data")));
     }
 
     /** Only plugins that build on the base are content, each after what it depends on. */
@@ -37,11 +40,11 @@ class TestContentFolders {
                         "Factory-Core", List.of(),
                         "Ikala-Graphics", List.of(),
                         "Factory-Client", List.of("Factory-Core", "Ikala-Graphics"),
-                        "Lotomation", List.of("Factory-Core"),
+                        "Game", List.of("Factory-Core"),
                         "Addon", List.of("Zebra"),
-                        "Zebra", List.of("Lotomation"));
+                        "Zebra", List.of("Game"));
         assertEquals(
-                List.of("Lotomation", "Zebra", "Addon", "Factory-Client"),
+                List.of("Game", "Zebra", "Addon", "Factory-Client"),
                 ContentFolders.order(dependencies, "Factory-Core"));
     }
 

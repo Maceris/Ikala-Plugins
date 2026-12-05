@@ -2,51 +2,19 @@ package com.ikalagaming.factory.registry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.crafting.InputItem;
 import com.ikalagaming.factory.crafting.OutputItem;
 import com.ikalagaming.factory.crafting.Recipe;
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
-import com.ikalagaming.localization.Localization;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.MockedStatic;
-import org.mockito.Mockito;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.ResourceBundle;
 
-@ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
 class TestRecipeRegistry {
-    private static MockedStatic<FactoryPlugin> fakePlugin;
-
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        var bundle =
-                ResourceBundle.getBundle(
-                        "com.ikalagaming.factory.strings", Localization.getLocale());
-
-        fakePlugin = Mockito.mockStatic(FactoryPlugin.class);
-        fakePlugin.when(FactoryPlugin::getResourceBundle).thenReturn(bundle);
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        fakePlugin.close();
-    }
-
     private RecipeRegistry registry;
 
     private Recipe expectedRecipe;

@@ -1,15 +1,10 @@
 package com.ikalagaming.factory.registry;
 
-import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.world.Tag;
-import com.ikalagaming.localization.Localization;
 
 import org.junit.jupiter.api.*;
-import org.mockito.MockedStatic;
-import org.mockito.Mockito;
 
 import java.util.Optional;
-import java.util.ResourceBundle;
 
 /**
  * Tests for the world.
@@ -17,26 +12,6 @@ import java.util.ResourceBundle;
  * @author Ches Burks
  */
 class TestTagRegistry {
-
-    private static MockedStatic<FactoryPlugin> fakePlugin;
-
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        var bundle =
-                ResourceBundle.getBundle(
-                        "com.ikalagaming.factory.strings", Localization.getLocale());
-
-        fakePlugin = Mockito.mockStatic(FactoryPlugin.class);
-        fakePlugin.when(FactoryPlugin::getResourceBundle).thenReturn(bundle);
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        fakePlugin.close();
-    }
-
     private TagRegistry tagRegistry;
 
     @BeforeEach
@@ -47,7 +22,6 @@ class TestTagRegistry {
     /** Test adding new tags. */
     @Test
     void testAddingTags() {
-
         Assertions.assertTrue(tagRegistry.addTag("testing_tag_001"));
         Assertions.assertTrue(tagRegistry.addTag("testing_tag_001_variant", "testing_tag_001"));
         Assertions.assertFalse(tagRegistry.addTag("testing_tag_001"));
@@ -62,7 +36,6 @@ class TestTagRegistry {
     /** Test that we can retrieve tags. */
     @Test
     void testFetchTag() {
-
         final String parentName = "liquid";
         Assertions.assertTrue(tagRegistry.addTag(parentName));
         Assertions.assertTrue(tagRegistry.containsKey(parentName));

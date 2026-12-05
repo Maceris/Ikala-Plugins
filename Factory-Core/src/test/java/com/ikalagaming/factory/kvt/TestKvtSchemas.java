@@ -1,52 +1,64 @@
 package com.ikalagaming.factory.kvt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.ikalagaming.factory.registry.ContentSchemas;
+import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.util.schema.Schema;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 /** Content files read through their schemas, and written back with only what differs. */
 class TestKvtSchemas {
-    /** Lotomation's content folder, beside Ikala-Plugins. */
-    private static final Path LOTOMATION =
-            Path.of("../../Lotomation/plugins/Lotomation/data").toAbsolutePath().normalize();
+    /** Every kind folder of flat content that has a schema. */
+    static final List<String> FOLDERS =
+            List.of(
+                    DefinitionLoader.TAGS_FOLDER,
+                    DefinitionLoader.MATERIALS_FOLDER,
+                    DefinitionLoader.BLOCKS_FOLDER,
+                    DefinitionLoader.ITEMS_FOLDER,
+                    ContentSchemas.LOOKS_FOLDER,
+                    ContentSchemas.WATER_LOOKS_FOLDER);
 
     private static Schema.Values read(String text, Schema schema) {
         return KvtSchemas.read(TreeStringSerialization.fromString(text).orElseThrow(), schema);
     }
 
-    @Test
-    void lotomationsFlatContentReadsWithoutProblems() throws Exception {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        int read = 0;
-        for (String folder :
-                List.of(
-                        "tags",
-                        "materials",
-                        "blocks",
-                        ContentSchemas.LOOKS_FOLDER,
-                        ContentSchemas.WATER_LOOKS_FOLDER)) {
-            final Schema schema = ContentSchemas.forFolder(folder).orElseThrow();
-            try (Stream<Path> files = Files.walk(LOTOMATION.resolve(folder))) {
-                for (Path file : files.filter(f -> f.toString().endsWith(".kvt")).toList()) {
-                    final Schema.Values values = read(Files.readString(file), schema);
-                    assertEquals(List.of(), values.problems(), file.toString());
-                    ++read;
-                }
-            }
-        }
-        assertTrue(read > 50, "Read " + read);
+    /**
+     * A valid example of each kind reads without problems.
+     *
+     * @param folder The kind folder.
+     */
+    @ParameterizedTest
+    @FieldSource("FOLDERS")
+    void validExampleReadsWithoutProblems(String folder) throws IOException {
+        final Schema schema = ContentSchemas.forFolder(folder).orElseThrow();
+        final Schema.Values values =
+                KvtSchemas.read(KvtFixtures.read(folder, KvtFixtures.VALID), schema);
+        assertEquals(List.of(), values.problems(), folder);
+        assertFalse(values.given().isEmpty(), "The example sets fields");
+    }
+
+    /**
+     * An invalid example of each kind has its errors reported.
+     *
+     * @param folder The kind folder.
+     */
+    @ParameterizedTest
+    @FieldSource("FOLDERS")
+    void invalidExampleReportsErrors(String folder) throws IOException {
+        final Schema schema = ContentSchemas.forFolder(folder).orElseThrow();
+        final Schema.Values values =
+                KvtSchemas.read(KvtFixtures.read(folder, KvtFixtures.INVALID), schema);
+        assertFalse(values.errors().isEmpty(), folder + ": " + values.problems());
     }
 
     @Test

@@ -35,9 +35,6 @@ public final class UdpClient {
     /** How often the handshake is sent again until answered. */
     private static final long RETRY_MILLIS = 250;
 
-    /** How long the handshake may take. */
-    static final long CONNECT_TIMEOUT_MILLIS = 10_000;
-
     /** Runs the socket and the connection. */
     private final EventLoopGroup group = new NioEventLoopGroup(1, UdpClient::thread);
 
@@ -102,7 +99,7 @@ public final class UdpClient {
      * @param server The server's address.
      * @param local Handles the requests the server sends, from the network thread.
      * @param onClose Told when the connection closes, from the network thread.
-     * @param settings How fast reliable traffic may go.
+     * @param settings How fast reliable traffic may go, and how long the handshake may take.
      * @param dropShare The share of outgoing packets to drop, for testing; 0 normally.
      * @return Completes with the connection once the server accepts it, or fails if it doesn't
      *     answer in time.
@@ -158,9 +155,10 @@ public final class UdpClient {
                                                             new TimeoutException(
                                                                     server
                                                                             + " didn't answer in "
-                                                                            + CONNECT_TIMEOUT_MILLIS
+                                                                            + settings
+                                                                                    .connectTimeoutMillis()
                                                                             + " ms")),
-                                            CONNECT_TIMEOUT_MILLIS,
+                                            settings.connectTimeoutMillis(),
                                             TimeUnit.MILLISECONDS);
                         });
     }
@@ -260,6 +258,7 @@ public final class UdpClient {
                                 new PacketEndpoint(value, settings, now),
                                 RequestDirection.SERVER_BOUND,
                                 dropShare,
+                                settings.dropSeed(),
                                 UdpClient.this::closed);
                 connection.setLocal(local);
                 channel.eventLoop()

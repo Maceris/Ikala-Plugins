@@ -1,13 +1,9 @@
 package com.ikalagaming.factory.inventory;
 
-import com.ikalagaming.event.EventManager;
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
-import com.ikalagaming.plugins.PluginManager;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -16,21 +12,6 @@ import org.junit.jupiter.api.Test;
  * @author Ches Burks
  */
 class TestInventorySlot {
-
-    /** Set up before all the tests. */
-    @BeforeAll
-    static void setUpBeforeClass() {
-        EventManager.getInstance();
-        PluginManager.getInstance();
-    }
-
-    /** Tear down after all the tests. */
-    @AfterAll
-    static void tearDownAfterClass() {
-        PluginManager.destroyInstance();
-        EventManager.destroyInstance();
-    }
-
     /**
      * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we can
      * transfer a whole stack.
