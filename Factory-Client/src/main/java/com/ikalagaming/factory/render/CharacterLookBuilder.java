@@ -39,7 +39,8 @@ import java.util.function.Supplier;
 /**
  * Builds characters' looks with Ikala-Characters, the way its editor builds them: only the worn
  * parts, pushed out and dressed as the editor shows them, with an animator for the design's plan
- * and styles. Files read are kept for later builds. Safe from any thread.
+ * and styles. Files read are kept for later builds, and so are the last few looks built, so a crowd
+ * in one look is built once and shares its loaded meshes and textures. Safe from any thread.
  *
  * @author Ches Burks
  */
@@ -67,6 +68,12 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
      */
     private static final String[] EYE_BONES = {"eye.L", "eye.R"};
 
+    /**
+     * How many built looks are kept for characters shown in them later. Each holds its decoded
+     * images, tens of megabytes for a detailed look, so only a few.
+     */
+    static final int KEPT_LOOKS = 8;
+
     /** The bone a character without eyes sees from. */
     private static final String HEAD_BONE = "head";
 
@@ -81,6 +88,10 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
 
     /** Files read before, shared by builds. */
     private final Map<Path, ImportedCharacter> files = Collections.synchronizedMap(new HashMap<>());
+
+    /** The last looks built, by appearance, dropped when the definitions are reloaded. */
+    private final BuildCache<Appearance, CharacterBuilds.Built> built =
+            new BuildCache<>(KEPT_LOOKS);
 
     /** Reads held items' meshes. */
     private final HeldItems heldItems = new HeldItems();
@@ -179,9 +190,16 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
         }
     }
 
-    @Override
-    public CompletableFuture<Supplier<CharacterLooks.Look>> build(@NonNull Appearance appearance) {
-        final CharacterRegistry definitions = registry.get();
+    /**
+     * Build a look off the render thread: its design read against the definitions, its worn parts
+     * assembled and its images decoded.
+     *
+     * @param appearance The appearance.
+     * @param definitions The loaded definitions.
+     * @return The build.
+     */
+    private CompletableFuture<CharacterBuilds.Built> buildLook(
+            Appearance appearance, CharacterRegistry definitions) {
         return CompletableFuture.supplyAsync(
                 () -> {
                     Design design = playerDesign(appearance, definitions);
@@ -191,44 +209,68 @@ public final class CharacterLookBuilder implements CharacterLooks.Builder, AutoC
                     if (design == null) {
                         throw new IllegalArgumentException("No design " + appearance.design());
                     }
-                    CharacterBuilds.Built built =
-                            CharacterBuilds.build(
-                                    design, equipment(appearance), definitions, files, heldItems);
-                    final List<Integer> head =
-                            CharacterBuilds.partsOnSlot(built, FIRST_PERSON_SLOT);
-                    // Read on this thread, which is already off the render thread
-                    Animator animator =
-                            animations
-                                    .animator(
-                                            definitions,
-                                            built.plan(),
-                                            design.variant(),
-                                            built.look().styles(),
-                                            built.character().skeleton(),
-                                            Runnable::run)
-                                    .join();
-                    return () -> {
-                        ShownCharacter shown =
-                                CharacterBuilds.show(
-                                        built, plugin, new Vector3d(), new Quaternionf());
-                        shown.setAnimator(animator);
-                        shown.setScale(scaleToEyes(shown));
-                        if (!built.fx().isEmpty()) {
-                            // Effects on bones and sockets, as the editor places them
-                            shown.setFx(
-                                    new CharacterFx(
-                                            built.fx(),
-                                            built.worn(),
-                                            built.plan(),
-                                            shown.getSkeleton(),
-                                            built.colors(),
-                                            definitions,
-                                            effects));
-                        }
-                        return new ShownLook(shown, animator, head);
-                    };
+                    return CharacterBuilds.build(
+                            design, equipment(appearance), definitions, files, heldItems);
                 },
                 buildOn);
+    }
+
+    @Override
+    public CompletableFuture<Supplier<CharacterLooks.Look>> build(@NonNull Appearance appearance) {
+        final CharacterRegistry definitions = registry.get();
+        return built.get(appearance, definitions, () -> buildLook(appearance, definitions))
+                .thenApplyAsync(
+                        look -> {
+                            final List<Integer> head =
+                                    CharacterBuilds.partsOnSlot(look, FIRST_PERSON_SLOT);
+                            // Each character has its own animator, as its actions are its own;
+                            // read on this thread, which is already off the render thread
+                            Animator animator =
+                                    animations
+                                            .animator(
+                                                    definitions,
+                                                    look.plan(),
+                                                    look.design().variant(),
+                                                    look.look().styles(),
+                                                    look.character().skeleton(),
+                                                    Runnable::run)
+                                            .join();
+                            return () -> show(look, definitions, animator, head);
+                        },
+                        buildOn);
+    }
+
+    /**
+     * Put a built look in the world, on the render thread.
+     *
+     * @param look The built look.
+     * @param definitions The definitions it was built against.
+     * @param animator Its animator, or null.
+     * @param head Its head's parts and what is worn on the head, by index.
+     * @return The look shown.
+     */
+    private CharacterLooks.Look show(
+            CharacterBuilds.Built look,
+            CharacterRegistry definitions,
+            Animator animator,
+            List<Integer> head) {
+        ShownCharacter shown =
+                CharacterBuilds.show(look, plugin, new Vector3d(), new Quaternionf());
+        shown.setAnimator(animator);
+        shown.setScale(scaleToEyes(shown));
+        if (!look.fx().isEmpty()) {
+            // Effects on bones and sockets, as the editor places them
+            shown.setFx(
+                    new CharacterFx(
+                            look.fx(),
+                            look.worn(),
+                            look.plan(),
+                            shown.getSkeleton(),
+                            look.colors(),
+                            definitions,
+                            effects));
+        }
+        return new ShownLook(shown, animator, head);
     }
 
     /** Unload the effects characters wore. Close every look first. */

@@ -1,0 +1,201 @@
+package com.ikalagaming.characters.view;
+
+import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.graphics.Format;
+import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.SkinnedMeshHandle;
+import com.ikalagaming.graphics.SkinnedPart;
+import com.ikalagaming.graphics.Skins;
+import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.TextureWrap;
+import com.ikalagaming.graphics.graph.Material;
+
+import lombok.NonNull;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * A character's parts loaded into graphics: its images as textures, its materials in the scene's
+ * cache, and a mesh for each part, with what each part is drawn with. Every {@link ShownCharacter}
+ * shown from one build uses the same ones (see {@link SharedParts}), so fifty characters in one
+ * outfit load it once; instances, poses, tints, held items and decals stay each character's own.
+ *
+ * @author Ches Burks
+ */
+final class LoadedParts {
+    /** The plugin whose graphics context holds them. */
+    final String plugin;
+
+    /** Each part's mesh, by the part's index. */
+    final List<SkinnedMeshHandle> meshes;
+
+    /** Each part's material, by the part's index, or null. */
+    final List<Material> partMaterials;
+
+    /** Each part's tint mask, by the part's index, or null. */
+    final List<TextureHandle> partMasks;
+
+    /** Which tint slot each part's mask channels take, packed, by the part's index. */
+    final List<Integer> partSlots;
+
+    /**
+     * Each part's colors for its tint mask channels while their palette channels are uncolored, see
+     * {@link SkinnedPart#fallbacks}.
+     */
+    final List<int[]> partFallbacks;
+
+    /** The loaded textures. */
+    private final List<TextureHandle> textures;
+
+    /** The materials added to the scene's cache. */
+    private final List<Material> materials;
+
+    private LoadedParts(
+            String plugin,
+            List<SkinnedMeshHandle> meshes,
+            List<Material> partMaterials,
+            List<TextureHandle> partMasks,
+            List<Integer> partSlots,
+            List<int[]> partFallbacks,
+            List<TextureHandle> textures,
+            List<Material> materials) {
+        this.plugin = plugin;
+        this.meshes = Collections.unmodifiableList(meshes);
+        this.partMaterials = Collections.unmodifiableList(partMaterials);
+        this.partMasks = Collections.unmodifiableList(partMasks);
+        this.partSlots = Collections.unmodifiableList(partSlots);
+        this.partFallbacks = Collections.unmodifiableList(partFallbacks);
+        this.textures = textures;
+        this.materials = materials;
+    }
+
+    /**
+     * Load a character's images, materials and meshes. If loading throws, what was loaded is
+     * released first.
+     *
+     * @param plugin The plugin whose graphics context holds them.
+     * @param character The character.
+     * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
+     *     no regions at all.
+     * @param channels For each part, the tint slot each tint mask channel takes, or null.
+     * @param fallbacks For each part, the color each tint mask channel shows unset, or null.
+     * @param decoded The character's images decoded, by index, or null to decode them here.
+     * @return The loaded parts.
+     */
+    static LoadedParts load(
+            @NonNull String plugin,
+            @NonNull ImportedCharacter character,
+            List<int[]> regions,
+            List<int[]> channels,
+            List<int[]> fallbacks,
+            List<ShownCharacter.DecodedImage> decoded) {
+        GraphicsContext graphics = GraphicsManager.forPlugin(plugin);
+        Skins skins = graphics.skins();
+        List<SkinnedMeshHandle> meshes = new ArrayList<>();
+        List<Material> partMaterials = new ArrayList<>();
+        List<TextureHandle> partMasks = new ArrayList<>();
+        List<Integer> partSlots = new ArrayList<>();
+        List<int[]> partFallbacks = new ArrayList<>();
+        List<TextureHandle> textures = new ArrayList<>();
+        List<Material> materials = new ArrayList<>();
+        LoadedParts loaded =
+                new LoadedParts(
+                        plugin,
+                        meshes,
+                        partMaterials,
+                        partMasks,
+                        partSlots,
+                        partFallbacks,
+                        textures,
+                        materials);
+        try {
+            // Tint masks, normal maps and ORM images hold data, not colors, so they load linear
+            Set<Integer> linearImages = new HashSet<>();
+            for (ImportedCharacter.MaterialData data : character.materials()) {
+                linearImages.addAll(data.linearImages());
+            }
+            List<TextureHandle> imageTextures = new ArrayList<>();
+            for (int i = 0; i < character.images().size(); ++i) {
+                ImportedCharacter.ImageData image = character.images().get(i);
+                ShownCharacter.DecodedImage pixels =
+                        decoded != null && i < decoded.size()
+                                ? decoded.get(i)
+                                : ShownCharacter.decodePixels(image);
+                TextureHandle texture =
+                        ShownCharacter.load(
+                                graphics.textures(),
+                                pixels,
+                                linearImages.contains(i)
+                                        ? Format.R8G8B8A8_UNORM
+                                        : Format.R8G8B8A8_SRGB,
+                                TextureWrap.REPEAT);
+                imageTextures.add(texture);
+                if (texture != null) {
+                    textures.add(texture);
+                }
+            }
+            // Parts share their file's materials; colors come from each instance's tints
+            List<Material> byIndex = new ArrayList<>();
+            for (ImportedCharacter.MaterialData data : character.materials()) {
+                Material material = ShownCharacter.material(data, imageTextures);
+                GraphicsManager.getScene().getMaterialCache().addMaterial(material);
+                materials.add(material);
+                byIndex.add(material);
+            }
+            for (int p = 0; p < character.parts().size(); ++p) {
+                ImportedCharacter.Part part = character.parts().get(p);
+                meshes.add(
+                        skins.registerMesh(
+                                part.vertices(),
+                                part.joints(),
+                                part.weights(),
+                                regions == null ? null : regions.get(p),
+                                part.indices(),
+                                part.min(),
+                                part.max()));
+                boolean known = part.material() >= 0 && part.material() < byIndex.size();
+                Material material = known ? byIndex.get(part.material()) : null;
+                int maskImage = known ? character.materials().get(part.material()).tintMask() : -1;
+                TextureHandle mask =
+                        maskImage >= 0 && maskImage < imageTextures.size()
+                                ? imageTextures.get(maskImage)
+                                : null;
+                partMaterials.add(material);
+                partMasks.add(mask);
+                boolean textured = material != null && material.getTexture() != null;
+                int[] mapped = channels == null ? null : channels.get(p);
+                partSlots.add(ShownCharacter.tintSlots(mapped, mask != null, textured));
+                partFallbacks.add(
+                        fallbacks == null || fallbacks.get(p) == null
+                                ? new int[] {
+                                    SkinnedPart.WHITE,
+                                    SkinnedPart.WHITE,
+                                    SkinnedPart.WHITE,
+                                    SkinnedPart.WHITE
+                                }
+                                : fallbacks.get(p));
+            }
+        } catch (RuntimeException e) {
+            // Nothing else holds what was made, so release it before passing the failure on
+            loaded.release();
+            throw e;
+        }
+        return loaded;
+    }
+
+    /** Release the meshes, textures and materials, unless graphics has closed already. */
+    void release() {
+        GraphicsContext graphics = GraphicsManager.forPlugin(plugin);
+        if (graphics.isClosed()) {
+            return;
+        }
+        meshes.forEach(graphics.skins()::releaseMesh);
+        textures.forEach(graphics.textures()::release);
+        materials.forEach(GraphicsManager.getScene().getMaterialCache()::removeMaterial);
+    }
+}

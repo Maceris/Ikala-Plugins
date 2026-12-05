@@ -108,6 +108,8 @@ public final class CharacterBuilds {
      * @param decal Its decal, or null for none.
      * @param held Its held items' meshes on their sockets.
      * @param images The character's images decoded, by index, so showing it only loads them.
+     * @param share Shares the meshes, textures and materials loaded for it between every character
+     *     shown from it, so a crowd in one outfit loads them once.
      */
     public record Built(
             @NonNull Design design,
@@ -126,7 +128,8 @@ public final class CharacterBuilds {
             @NonNull List<FxUse> fx,
             ShownDecal decal,
             @NonNull List<ShownCharacter.HeldMesh> held,
-            @NonNull List<ShownCharacter.DecodedImage> images) {
+            @NonNull List<ShownCharacter.DecodedImage> images,
+            @NonNull SharedParts share) {
         /**
          * The parts to show: all of them, since only worn parts are built.
          *
@@ -260,7 +263,8 @@ public final class CharacterBuilds {
                 fx,
                 decal(plan, look.decal(), registry, skeleton, definitions),
                 heldItems.meshes(look.held(), wornNow, plan, skeleton, registry),
-                ShownCharacter.decodeImages(character));
+                ShownCharacter.decodeImages(character),
+                new SharedParts());
     }
 
     /**
@@ -285,6 +289,7 @@ public final class CharacterBuilds {
                         built.channels(),
                         built.fallbacks(),
                         built.images(),
+                        built.share(),
                         position,
                         facing,
                         built.shown());
