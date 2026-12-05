@@ -553,6 +553,33 @@ class IkGuiDockingTest extends IkGuiHeadless {
     }
 
     @Test
+    void settingsWithSelfParentAndDockedWindowDoNotCrash() {
+        // The window docked into the child keeps the child's root alive through pruning
+        final String ini =
+                "[Window][Docked]\n"
+                        + "Pos=10,10\n"
+                        + "Size=300,200\n"
+                        + "Collapsed=0\n"
+                        + "DockId=0x00000002,0\n"
+                        + "\n"
+                        + "[Docking][Data]\n"
+                        + "DockNode ID=0x00000001 Parent=0x00000001 SizeRef=100,100\n"
+                        + "DockNode ID=0x00000002 Parent=0x00000001 SizeRef=100,100\n";
+        assertTimeout(
+                java.time.Duration.ofSeconds(10),
+                () -> {
+                    IkGui.loadIniSettingsFromMemory(ini);
+                    frames(3, () -> window("Docked", -1, -1, null));
+                });
+        assertTrue(visibleWindows.contains("Docked"));
+        final DockNode node = IkGuiInternal.dockBuilderGetNode(1);
+        if (node != null) {
+            assertNull(node.parentNode);
+            assertFalse(node.isSplitNode());
+        }
+    }
+
+    @Test
     void settingsRoundTrip() {
         final int spaceID = Hash.getID("SavedSpace");
         final IkInt left = new IkInt();

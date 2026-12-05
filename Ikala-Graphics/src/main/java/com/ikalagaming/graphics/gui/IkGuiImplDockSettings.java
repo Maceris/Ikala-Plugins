@@ -245,7 +245,9 @@ class IkGuiImplDockSettings {
         node.id = id;
         if (values.containsKey("Parent")) {
             final Integer parent = parseHex(values.get("Parent"));
-            if (parent == null || parent == 0) {
+            // A node can't be its own parent. ImGui doesn't check this and would loop forever
+            // walking to the root, so drop the line like an invalid Parent=0.
+            if (parent == null || parent == 0 || parent == node.id) {
                 return;
             }
             node.parentNodeID = parent;
