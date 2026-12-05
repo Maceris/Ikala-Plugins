@@ -5,6 +5,8 @@ include ':Factory-Server'
 project(':Factory-Server').projectDir = new File('../Factory-Server')
 include ':Ikala-Core'
 project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Characters'
+project(':Ikala-Characters').projectDir = new File('../Ikala-Characters')
 include ':Ikala-Graphics'
 project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')
 include ':Random'
