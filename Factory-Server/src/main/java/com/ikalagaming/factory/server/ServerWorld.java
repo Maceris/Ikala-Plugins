@@ -256,6 +256,22 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * The first listener of a type, such as navigation.
+     *
+     * @param type The listener's type.
+     * @param <T> The type.
+     * @return The listener, or empty if none was added.
+     */
+    public <T extends ChunkListener> Optional<T> listener(@NonNull Class<T> type) {
+        for (ChunkListener listener : listeners) {
+            if (type.isInstance(listener)) {
+                return Optional.of(type.cast(listener));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * A chunk as it is now, that the world won't change.
      *
      * @param pos The chunk.

@@ -23,6 +23,9 @@ public class Registries {
     /** Stores all the crafting recipes. */
     private final RecipeRegistry recipeRegistry;
 
+    /** Stores how creatures move, for navigation. */
+    private final MovementRegistry movementRegistry;
+
     public Registries() {
         tagRegistry = new TagRegistry();
         materialRegistry = new MaterialRegistry(tagRegistry);
@@ -30,5 +33,6 @@ public class Registries {
         blockRegistry = new BlockRegistry(tagRegistry, materialRegistry);
         machineRegistry = new MachineRegistry();
         recipeRegistry = new RecipeRegistry();
+        movementRegistry = new MovementRegistry();
     }
 }

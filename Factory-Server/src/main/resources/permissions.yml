@@ -35,6 +35,9 @@ lotomation.command.setblock:
 lotomation.command.bot:
   description: Add and steer fake players
   default: op
+lotomation.command.nav:
+  description: Show what navigation knows
+  default: op
 lotomation.admin:
   description: Everything an operator can do
   default: op
@@ -49,3 +52,4 @@ lotomation.admin:
     lotomation.command.tick: true
     lotomation.command.setblock: true
     lotomation.command.bot: true
+    lotomation.command.nav: true

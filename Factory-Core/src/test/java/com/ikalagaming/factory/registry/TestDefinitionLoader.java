@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.gen.WorldgenFixtures;
 
 import org.junit.jupiter.api.Test;
@@ -164,6 +166,33 @@ class TestDefinitionLoader {
         assertEquals(Medium.AIR, blocks.find("test:goo").orElseThrow().medium());
         assertFalse(blocks.containsKey("test:huge"));
         assertFalse(blocks.containsKey("test:bits"));
+    }
+
+    /**
+     * Movement profiles load with defaults for what they leave out, and a bad size is skipped.
+     *
+     * @param base A temporary folder, holding the {@code Test} plugin's folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testMovement(@TempDir Path base) throws IOException {
+        final Path folder = base.resolve("Test/data");
+        write(
+                folder,
+                DefinitionLoader.MOVEMENT_FOLDER,
+                "spider",
+                "{size:\"small\", jump_height:2.5, gap:4}");
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "blob", "{size:\"enormous\"}");
+        final Registries registries = new Registries();
+        DefinitionLoader.loadAll(List.of(folder), registries);
+        final MovementRegistry movement = registries.getMovementRegistry();
+
+        final MovementProfile spider = movement.find("test:spider").orElseThrow();
+        assertEquals(SizeClass.SMALL, spider.size());
+        assertEquals(2.5, spider.jumpHeight());
+        assertEquals(4, spider.gap());
+        assertTrue(spider.walkSpeed() > 0);
+        assertFalse(movement.containsKey("test:blob"));
     }
 
     /** The world generation fixture's blocks come from its own definitions. */

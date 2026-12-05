@@ -8,6 +8,8 @@ import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -61,6 +63,33 @@ public class DefinitionLoader {
     /** The extension of definition files. */
     public static final String EXTENSION = ".kvt";
 
+    /** The folder movement profiles are in. */
+    public static final String MOVEMENT_FOLDER = "movement";
+
+    /** A movement profile's size class. */
+    public static final String KEY_SIZE = "size";
+
+    /** A movement profile's walking speed. */
+    public static final String KEY_WALK_SPEED = "walk_speed";
+
+    /** A movement profile's sprinting speed. */
+    public static final String KEY_SPRINT_SPEED = "sprint_speed";
+
+    /** How high a movement profile jumps. */
+    public static final String KEY_JUMP_HEIGHT = "jump_height";
+
+    /** The widest gap a movement profile jumps. */
+    public static final String KEY_GAP = "gap";
+
+    /** The highest drop that doesn't hurt. */
+    public static final String KEY_SAFE_DROP = "safe_drop";
+
+    /** The highest drop taken at all. */
+    public static final String KEY_MAX_DROP = "max_drop";
+
+    /** What a meter of hurting drop costs. */
+    public static final String KEY_HURT_COST = "hurt_cost";
+
     /** The key of a tag's or material's parent. */
     public static final String KEY_PARENT = "parent";
 
@@ -102,6 +131,49 @@ public class DefinitionLoader {
         loadMaterials(folders, registries.getMaterialRegistry());
         loadBlocks(folders, registries.getBlockRegistry(), registries.getItemRegistry());
         loadItems(folders, registries.getItemRegistry());
+        loadMovement(folders, registries.getMovementRegistry());
+    }
+
+    /**
+     * Load and register movement profiles. A bad profile is skipped with a warning.
+     *
+     * @param folders The content folders, in load order.
+     * @param movementRegistry Where to register them.
+     */
+    public static void loadMovement(
+            @NonNull List<Path> folders, @NonNull MovementRegistry movementRegistry) {
+        final ContentFolders.Listing listing =
+                ContentFolders.files(folders, MOVEMENT_FOLDER, EXTENSION);
+        warnSkipped(listing);
+        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
+            final String id = entry.getKey();
+            final Optional<Node> root = read(entry.getValue());
+            if (root.isEmpty()) {
+                continue;
+            }
+            try {
+                final Schema.Values values = values(root.get(), ContentSchemas.MOVEMENT, id);
+                final SizeClass size =
+                        SizeClass.named(values.text(KEY_SIZE))
+                                .orElseThrow(
+                                        () ->
+                                                new IllegalArgumentException(
+                                                        "No size " + values.text(KEY_SIZE)));
+                movementRegistry.register(
+                        new MovementProfile(
+                                id,
+                                size,
+                                values.number(KEY_WALK_SPEED),
+                                values.number(KEY_SPRINT_SPEED),
+                                values.number(KEY_JUMP_HEIGHT),
+                                (int) values.number(KEY_GAP),
+                                values.number(KEY_SAFE_DROP),
+                                values.number(KEY_MAX_DROP),
+                                values.number(KEY_HURT_COST)));
+            } catch (IllegalArgumentException e) {
+                log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
+            }
+        }
     }
 
     /**

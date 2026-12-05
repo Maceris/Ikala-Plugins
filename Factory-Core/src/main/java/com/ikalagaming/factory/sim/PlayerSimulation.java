@@ -46,10 +46,10 @@ public final class PlayerSimulation {
     public static final long STEP_HEIGHT = Fixed.ONE / 2;
 
     /** Walking speed: 4.3 m/s. */
-    static final long WALK_SPEED = Fixed.perFrame(43, 10);
+    public static final long WALK_SPEED = Fixed.perFrame(43, 10);
 
     /** Sprinting speed: 5.6 m/s. */
-    static final long SPRINT_SPEED = Fixed.perFrame(56, 10);
+    public static final long SPRINT_SPEED = Fixed.perFrame(56, 10);
 
     /** How much of the gap to the wanted speed closes each frame on the ground. */
     static final long GROUND_CONTROL = Fixed.ONE / 4;
@@ -58,13 +58,13 @@ public final class PlayerSimulation {
     static final long AIR_CONTROL = Fixed.ONE / 32;
 
     /** Gravity: 25 m/s^2. */
-    static final long GRAVITY = Fixed.perFrameSquared(25, 1);
+    public static final long GRAVITY = Fixed.perFrameSquared(25, 1);
 
     /** The fastest fall: 60 m/s. */
     static final long TERMINAL_SPEED = Fixed.perFrame(60, 1);
 
     /** The speed a jump starts with: 8.3 m/s, which rises a little over 1.3 m. */
-    static final long JUMP_SPEED = Fixed.perFrame(83, 10);
+    public static final long JUMP_SPEED = Fixed.perFrame(83, 10);
 
     /** Flying speed: 10 m/s. */
     static final long FLY_SPEED = Fixed.perFrame(10, 1);

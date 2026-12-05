@@ -65,6 +65,15 @@ public final class NavBlocks {
     }
 
     /**
+     * Each block's shape, as movement sees it.
+     *
+     * @return The shapes.
+     */
+    public BlockShapes shapes() {
+        return shapes;
+    }
+
+    /**
      * A block state's cell.
      *
      * @param block The block, with its state.

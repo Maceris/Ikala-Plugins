@@ -1,0 +1,265 @@
+package com.ikalagaming.factory.server.nav;
+
+import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.SizeClass;
+import com.ikalagaming.factory.world.World;
+
+import lombok.NonNull;
+
+import java.util.OptionalLong;
+import java.util.function.Function;
+
+/**
+ * Nav chunks seen as one world, in block coordinates. Cells in chunks without a nav chunk are
+ * solid and have no places, so searches stay inside the area navigation covers. Heights are in
+ * 1/16 m grid steps from y = 0. Not thread safe: each search makes its own.
+ */
+public final class NavView {
+
+    /** No place: what {@link #feet} gives for a cell that isn't one. */
+    public static final int NO_PLACE = Integer.MIN_VALUE;
+
+    /** Packs a coordinate into 21 bits. */
+    private static final int BITS = 21;
+
+    /** The 21 low bits. */
+    private static final long MASK = (1L << BITS) - 1;
+
+    /** Finds a chunk's summary, or gives null. */
+    private final Function<ChunkPos, NavChunk> chunks;
+
+    /** The chunk last looked up, to skip the map for neighbors. */
+    private NavChunk last;
+
+    /** Where {@link #last} is, in chunks. */
+    private int lastX;
+
+    /** Where {@link #last} is, in chunks. */
+    private int lastY;
+
+    /** Where {@link #last} is, in chunks. */
+    private int lastZ;
+
+    /** Whether {@link #last} was looked up at all, since it may be null. */
+    private boolean looked;
+
+    /**
+     * A view.
+     *
+     * @param chunks Finds a chunk's summary, or gives null when it has none.
+     */
+    public NavView(@NonNull Function<ChunkPos, NavChunk> chunks) {
+        this.chunks = chunks;
+    }
+
+    /**
+     * Pack a cell's coordinates into one number, each within about a million blocks of 0.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The packed cell.
+     */
+    public static long pack(int x, int y, int z) {
+        return (x & MASK) | (y & MASK) << BITS | (z & MASK) << (2 * BITS);
+    }
+
+    /**
+     * A packed cell's x.
+     *
+     * @param packed The packed cell.
+     * @return Its x.
+     */
+    public static int unpackX(long packed) {
+        return (int) (packed << (64 - BITS) >> (64 - BITS));
+    }
+
+    /**
+     * A packed cell's y.
+     *
+     * @param packed The packed cell.
+     * @return Its y.
+     */
+    public static int unpackY(long packed) {
+        return (int) (packed << (64 - 2 * BITS) >> (64 - BITS));
+    }
+
+    /**
+     * A packed cell's z.
+     *
+     * @param packed The packed cell.
+     * @return Its z.
+     */
+    public static int unpackZ(long packed) {
+        return (int) (packed << (64 - 3 * BITS) >> (64 - BITS));
+    }
+
+    /**
+     * The summary of the chunk a cell is in.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The summary, or null if there is none.
+     */
+    private NavChunk chunkAt(int x, int y, int z) {
+        final int cx = x >> World.CHUNK_SHIFT;
+        final int cy = y >> World.CHUNK_SHIFT;
+        final int cz = z >> World.CHUNK_SHIFT;
+        if (!looked || cx != lastX || cy != lastY || cz != lastZ) {
+            last = chunks.apply(new ChunkPos(cx, cy, cz));
+            lastX = cx;
+            lastY = cy;
+            lastZ = cz;
+            looked = true;
+        }
+        return last;
+    }
+
+    /**
+     * What navigation knows of a cell.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The cell, or {@link NavCell#FULL} outside the covered area.
+     */
+    public NavCell cell(int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return NavCell.FULL;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        return chunk.cell(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * Where a body's feet are at a place.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The feet's height in grid steps, or {@link #NO_PLACE} if the cell isn't a place.
+     */
+    public int feet(int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return NO_PLACE;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        final int floor = chunk.floor(x & mask, y & mask, z & mask);
+        return floor < 0 ? NO_PLACE : y * BlockShape.CELL + floor;
+    }
+
+    /**
+     * Whether a body of a class stands at a place.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if the cell is a place where the class fits.
+     */
+    public boolean fits(@NonNull SizeClass size, int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return false;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        final SizeClass clearance = chunk.clearance(x & mask, y & mask, z & mask);
+        return clearance != null && clearance.ordinal() >= size.ordinal();
+    }
+
+    /**
+     * Whether a class's box, standing in a column, touches nothing between two heights.
+     *
+     * @param size The class, for the box's footprint.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param low The bottom of the span, in grid steps.
+     * @param high The top of the span, in grid steps.
+     * @return True if no block's boxes overlap the span.
+     */
+    public boolean clear(@NonNull SizeClass size, int x, int z, int low, int high) {
+        final int minX = x * BlockShape.CELL + size.low();
+        final int maxX = x * BlockShape.CELL + size.high();
+        final int minZ = z * BlockShape.CELL + size.low();
+        final int maxZ = z * BlockShape.CELL + size.high();
+        for (int cy = Math.floorDiv(low, BlockShape.CELL);
+                cy <= Math.floorDiv(high - 1, BlockShape.CELL);
+                ++cy) {
+            for (int cz = Math.floorDiv(minZ, BlockShape.CELL);
+                    cz <= Math.floorDiv(maxZ - 1, BlockShape.CELL);
+                    ++cz) {
+                for (int cx = Math.floorDiv(minX, BlockShape.CELL);
+                        cx <= Math.floorDiv(maxX - 1, BlockShape.CELL);
+                        ++cx) {
+                    final NavCell cell = cell(cx, cy, cz);
+                    if (cell.kind() == BlockShape.Kind.FULL) {
+                        return false;
+                    }
+                    if (cell.kind() == BlockShape.Kind.SHAPED
+                            && NavBuilder.overlaps(
+                                    cell.shape(),
+                                    cx * BlockShape.CELL,
+                                    cy * BlockShape.CELL,
+                                    cz * BlockShape.CELL,
+                                    minX,
+                                    low,
+                                    minZ,
+                                    maxX,
+                                    high,
+                                    maxZ)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The place a body stands at, from where its feet are: the place in the cell its feet are in,
+     * or the one below when its feet are on that cell's top, or failing those a neighbor's, for a
+     * body hanging over an edge.
+     *
+     * @param size The body's class.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @return The packed place, or empty if none is near.
+     */
+    public OptionalLong placeAt(@NonNull SizeClass size, long x, long y, long z) {
+        final int cellX = (int) Math.floorDiv(x, Fixed.ONE);
+        final int cellZ = (int) Math.floorDiv(z, Fixed.ONE);
+        final int grid = (int) Math.floorDiv(y * BlockShape.CELL, Fixed.ONE);
+        final int cellY = Math.floorDiv(grid, BlockShape.CELL);
+        long best = -1;
+        int bestScore = Integer.MAX_VALUE;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                for (int dy = -1; dy <= 1; ++dy) {
+                    final int px = cellX + dx;
+                    final int py = cellY + dy;
+                    final int pz = cellZ + dz;
+                    if (!fits(size, px, py, pz)) {
+                        continue;
+                    }
+                    final int off = Math.abs(feet(px, py, pz) - grid);
+                    if (off > BlockShape.CELL / 2) {
+                        continue;
+                    }
+                    // Nearest column first, then nearest height
+                    final int score = (Math.abs(dx) + Math.abs(dz)) * BlockShape.CELL * 4 + off;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = pack(px, py, pz);
+                    }
+                }
+            }
+        }
+        return best < 0 ? OptionalLong.empty() : OptionalLong.of(best);
+    }
+}

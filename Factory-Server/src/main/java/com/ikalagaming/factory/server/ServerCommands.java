@@ -1,12 +1,19 @@
 package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.chat.ChatText;
+import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.server.nav.GoTo;
+import com.ikalagaming.factory.server.nav.NavDebug;
+import com.ikalagaming.factory.server.nav.NavPath;
+import com.ikalagaming.factory.server.nav.Navigation;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.MovementProfile;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +49,16 @@ public final class ServerCommands {
     public static final String TICK = "lotomation.command.tick";
     public static final String SETBLOCK = "lotomation.command.setblock";
     public static final String BOT = "lotomation.command.bot";
+    public static final String NAV = "lotomation.command.nav";
+
+    /** The nav command's name. */
+    private static final String NAV_COMMAND = "nav";
+
+    /** How far out {@code /nav places} looks unless told, in blocks. */
+    private static final int PLACES_RADIUS = 6;
+
+    /** The furthest out {@code /nav places} looks, in blocks. */
+    private static final int MAX_PLACES_RADIUS = 16;
 
     /** The bot command's name and its words. */
     private static final String BOT_COMMAND = "bot";
@@ -157,10 +174,17 @@ public final class ServerCommands {
                         BOT,
                         "/bot <add <name> [design|me] | remove <name|all> | equip <name> <slot> [item]"
                                 + " | do <name> <idle | walk <forward|back|left|right> | circle"
-                                + " <radius> | follow [player] | replay <recording>> | record"
-                                + " <recording|stop> | list>",
+                                + " <radius> | follow [player] | goto <x> <y> <z> | replay"
+                                + " <recording>> | record <recording|stop> | list>",
                         "Add and steer fake players, for testing",
                         this::bot));
+        add(
+                new Command(
+                        NAV_COMMAND,
+                        NAV,
+                        "/nav <path <x> <y> <z> | places [radius] | clear>",
+                        "Show what navigation knows around you",
+                        this::nav));
     }
 
     /**
@@ -521,11 +545,8 @@ public final class ServerCommands {
             usage(sender, "setblock");
             return;
         }
-        final ServerPlayer player = sender.player();
-        final OptionalLong x = coordinate(args.get(0), player == null ? null : player.getX());
-        final OptionalLong y = coordinate(args.get(1), player == null ? null : player.getY());
-        final OptionalLong z = coordinate(args.get(2), player == null ? null : player.getZ());
-        if (x.isEmpty() || y.isEmpty() || z.isEmpty()) {
+        final int[] cell = cell(sender, args.subList(0, 3));
+        if (cell == null) {
             usage(sender, "setblock");
             return;
         }
@@ -534,11 +555,7 @@ public final class ServerCommands {
             sender.reply(ChatText.of("There's no block named " + args.get(3) + ".", ChatText.RED));
             return;
         }
-        if (!world.setBlock(
-                (int) x.getAsLong(),
-                (int) y.getAsLong(),
-                (int) z.getAsLong(),
-                new Block(block.get(), null))) {
+        if (!world.setBlock(cell[0], cell[1], cell[2], new Block(block.get(), null))) {
             sender.reply(ChatText.of("That block isn't loaded.", ChatText.RED));
             return;
         }
@@ -547,10 +564,188 @@ public final class ServerCommands {
                         String.format(
                                 Locale.ROOT,
                                 "Set %d, %d, %d to %s.",
-                                x.getAsLong(),
-                                y.getAsLong(),
-                                z.getAsLong(),
+                                cell[0],
+                                cell[1],
+                                cell[2],
                                 block.get()),
+                        ChatText.GREY));
+    }
+
+    /**
+     * A block from three coordinates, each a whole number or {@code ~} with an optional offset.
+     *
+     * @param sender Who typed them, for {@code ~}.
+     * @param args The x, y and z.
+     * @return The block's x, y and z, or null if they aren't coordinates.
+     */
+    private static int[] cell(@NonNull CommandSender sender, @NonNull List<String> args) {
+        final ServerPlayer player = sender.player();
+        final OptionalLong x = coordinate(args.get(0), player == null ? null : player.getX());
+        final OptionalLong y = coordinate(args.get(1), player == null ? null : player.getY());
+        final OptionalLong z = coordinate(args.get(2), player == null ? null : player.getZ());
+        if (x.isEmpty() || y.isEmpty() || z.isEmpty()) {
+            return null;
+        }
+        return new int[] {(int) x.getAsLong(), (int) y.getAsLong(), (int) z.getAsLong()};
+    }
+
+    /**
+     * The world's navigation, or tell the sender there is none.
+     *
+     * @param sender Who asked.
+     * @return The navigation, or null.
+     */
+    private Navigation navigation(@NonNull CommandSender sender) {
+        final Optional<Navigation> navigation = world.listener(Navigation.class);
+        if (navigation.isEmpty()) {
+            sender.reply(ChatText.of("This world has no navigation.", ChatText.RED));
+            return null;
+        }
+        return navigation.get();
+    }
+
+    /**
+     * Show a path, or the places nearby, or clear them: lines only the sender sees.
+     *
+     * @param sender Who asked, who must be a player.
+     * @param args What to show and its words.
+     */
+    private void nav(@NonNull CommandSender sender, @NonNull List<String> args) {
+        final ServerPlayer player = sender.player();
+        if (player == null) {
+            sender.reply(ChatText.of("Only a player can see navigation.", ChatText.RED));
+            return;
+        }
+        if (args.isEmpty()) {
+            usage(sender, NAV_COMMAND);
+            return;
+        }
+        final Navigation navigation = navigation(sender);
+        if (navigation == null) {
+            return;
+        }
+        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+            case "path" -> navPath(sender, player, navigation, args.subList(1, args.size()));
+            case "places" -> navPlaces(sender, player, navigation, args.subList(1, args.size()));
+            case "clear" -> {
+                if (args.size() != 1) {
+                    usage(sender, NAV_COMMAND);
+                    return;
+                }
+                player.getConnection().send(new DebugLines(NavDebug.PATH_CHANNEL));
+                player.getConnection().send(new DebugLines(NavDebug.PLACES_CHANNEL));
+                sender.reply(ChatText.of("Cleared the navigation lines.", ChatText.GREY));
+            }
+            default -> usage(sender, NAV_COMMAND);
+        }
+    }
+
+    /**
+     * Find a path from the player to a block on a worker thread, and draw it when it is found.
+     *
+     * @param sender Who asked.
+     * @param player The player, where the path starts.
+     * @param navigation The world's navigation.
+     * @param args The goal's x, y and z.
+     */
+    private void navPath(
+            @NonNull CommandSender sender,
+            @NonNull ServerPlayer player,
+            @NonNull Navigation navigation,
+            @NonNull List<String> args) {
+        if (args.size() != 3) {
+            usage(sender, NAV_COMMAND);
+            return;
+        }
+        final int[] goal = cell(sender, args);
+        if (goal == null) {
+            usage(sender, NAV_COMMAND);
+            return;
+        }
+        navigation
+                .findPath(
+                        MovementProfile.PLAYER,
+                        Math.round(player.getX() * Fixed.ONE),
+                        Math.round(player.getY() * Fixed.ONE),
+                        Math.round(player.getZ() * Fixed.ONE),
+                        goal[0],
+                        goal[1],
+                        goal[2])
+                .thenAccept(
+                        path ->
+                                world.post(
+                                        () -> {
+                                            if (path.moves().isEmpty()) {
+                                                sender.reply(
+                                                        ChatText.of(
+                                                                "You aren't standing anywhere"
+                                                                        + " navigation knows.",
+                                                                ChatText.RED));
+                                                return;
+                                            }
+                                            player.getConnection()
+                                                    .send(
+                                                            NavDebug.path(
+                                                                    path, goal[0], goal[1],
+                                                                    goal[2]));
+                                            sender.reply(ChatText.of(describe(path), ChatText.GREY));
+                                        }));
+    }
+
+    /**
+     * A path in a few words.
+     *
+     * @param path The path.
+     * @return The words.
+     */
+    private static String describe(@NonNull NavPath path) {
+        return String.format(
+                Locale.ROOT,
+                "%s: %d moves, %.1f s, %d places searched.",
+                path.reached() ? "Found a path" : "No path; this gets nearest",
+                path.moves().size() - 1,
+                path.cost() / 1000.0,
+                path.expanded());
+    }
+
+    /**
+     * Draw the places around the player.
+     *
+     * @param sender Who asked.
+     * @param player The player, in the middle.
+     * @param navigation The world's navigation.
+     * @param args The radius, if given.
+     */
+    private void navPlaces(
+            @NonNull CommandSender sender,
+            @NonNull ServerPlayer player,
+            @NonNull Navigation navigation,
+            @NonNull List<String> args) {
+        if (args.size() > 1) {
+            usage(sender, NAV_COMMAND);
+            return;
+        }
+        final OptionalLong radius =
+                args.isEmpty() ? OptionalLong.of(PLACES_RADIUS) : whole(args.get(0));
+        if (radius.isEmpty() || radius.getAsLong() < 0 || radius.getAsLong() > MAX_PLACES_RADIUS) {
+            sender.reply(
+                    ChatText.of(
+                            "The radius is a whole number from 0 to " + MAX_PLACES_RADIUS + ".",
+                            ChatText.RED));
+            return;
+        }
+        final DebugLines lines =
+                NavDebug.places(
+                        navigation.view(),
+                        MovementProfile.PLAYER.size(),
+                        (int) Math.floor(player.getX()),
+                        (int) Math.floor(player.getY()),
+                        (int) Math.floor(player.getZ()),
+                        (int) radius.getAsLong());
+        player.getConnection().send(lines);
+        sender.reply(
+                ChatText.of(
+                        "Showing " + lines.size() + " lines for the places nearby.",
                         ChatText.GREY));
     }
 
@@ -846,6 +1041,20 @@ public final class ServerCommands {
                 }
                 return BotBehavior.follow(
                         args.size() == 2 ? args.get(1) : sender.player().getName());
+            }
+            case "goto" -> {
+                if (args.size() != 4) {
+                    return badBot(sender);
+                }
+                final int[] goal = cell(sender, args.subList(1, 4));
+                if (goal == null) {
+                    return badBot(sender);
+                }
+                final Navigation navigation = navigation(sender);
+                if (navigation == null) {
+                    return null;
+                }
+                return new GoTo(navigation, MovementProfile.PLAYER, goal[0], goal[1], goal[2]);
             }
             case "replay" -> {
                 if (args.size() != 2) {

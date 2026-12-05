@@ -1,6 +1,11 @@
-package com.ikalagaming.factory.server.nav;
+package com.ikalagaming.factory.world;
 
 import com.ikalagaming.factory.sim.BlockShape;
+
+import lombok.NonNull;
+
+import java.util.Locale;
+import java.util.Optional;
 
 /**
  * The body sizes navigation plans for. A creature plans with its class's box, not its own, so one
@@ -94,6 +99,22 @@ public enum SizeClass {
      */
     public static SizeClass of(int ordinal) {
         return ALL[ordinal];
+    }
+
+    /**
+     * The class a definition names, by its lowercase name.
+     *
+     * @param name The name, like {@code "medium"}.
+     * @return The class, or empty if the name isn't one.
+     */
+    public static Optional<SizeClass> named(@NonNull String name) {
+        final String wanted = name.trim().toUpperCase(Locale.ROOT);
+        for (SizeClass size : ALL) {
+            if (size.name().equals(wanted)) {
+                return Optional.of(size);
+            }
+        }
+        return Optional.empty();
     }
 
     /**

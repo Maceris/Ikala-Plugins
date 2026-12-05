@@ -1,0 +1,272 @@
+package com.ikalagaming.factory.server.nav;
+
+import com.ikalagaming.factory.server.BotBehavior;
+import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.Frames;
+import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.world.MovementProfile;
+
+import lombok.NonNull;
+
+import java.util.List;
+
+/**
+ * Turns a path into the input a player would give, a frame at a time: where to look, when to walk
+ * and when to jump. It never moves the body itself, so creatures follow the same movement rules as
+ * players. It lives outside {@code sim} and needn't be deterministic; its input is where the
+ * simulation starts. See the Navigation design doc, "Following a Path".
+ *
+ * <p>It heads for the middle of each move's end place in turn, slowing before ledges it jumps
+ * onto and edges it drops off, so the jump clears the ledge and the fall doesn't carry it past
+ * the place below.
+ */
+public final class PathFollower {
+
+    /** How the following is going. */
+    public enum Status {
+        /** On the way. */
+        FOLLOWING,
+        /** At the end of the path. */
+        ARRIVED,
+        /** No nearer to the next place for a while: the path needs replacing. */
+        STUCK
+    }
+
+    /** Frames without getting nearer before it counts as stuck: a second. */
+    static final int STUCK_FRAMES = 1000 / Frames.FRAME_MILLIS;
+
+    /** How much nearer counts as progress, in meters. */
+    private static final double PROGRESS = 0.05;
+
+    /** How near the middle of the last place counts as there, in meters. */
+    private static final double ARRIVE = 0.3;
+
+    /** How far off a place's floor the feet may be and still be at it, in meters. */
+    private static final double FEET_SLACK = 0.6;
+
+    /** How slowly it walks up to a ledge it will jump onto, or an edge it will drop off, in m/s. */
+    private static final double CAREFUL_SPEED = 1.1;
+
+    /** How far from a ledge or edge it slows down, in meters from the middle of its body. */
+    private static final double CAREFUL_DISTANCE = 1.2;
+
+    /** How far from a ledge's face it jumps, in meters from the middle of its body. */
+    private static final double JUMP_UP_DISTANCE = 0.55;
+
+    /** How far past the edge the middle of its body is when it jumps a gap, in meters. */
+    private static final double GAP_TAKEOFF = 0.1;
+
+    /** How much slower or faster than wanted it may go before it brakes, in m/s. */
+    private static final double SPEED_SLACK = 1;
+
+    /** How fast it closes on a place it stops at, per meter away, in m/s. */
+    private static final double ARRIVE_RATE = 3;
+
+    /** Meters per second in a {@link Fixed} unit per frame. */
+    private static final double SPEED_UNIT = 1000.0 / Frames.FRAME_MILLIS / Fixed.ONE;
+
+    /** The moves. */
+    private final List<Move> moves;
+
+    /** How the body moves. */
+    private final MovementProfile profile;
+
+    /** The move being made: its index in {@link #moves}. */
+    private int next = 1;
+
+    /** The nearest it has been to the next place, in meters. */
+    private double nearest = Double.MAX_VALUE;
+
+    /** Frames since it last got nearer. */
+    private int idle;
+
+    /** How it is going. */
+    private Status status;
+
+    /**
+     * Follow a path.
+     *
+     * @param path The path.
+     * @param profile How the body moves.
+     */
+    public PathFollower(@NonNull NavPath path, @NonNull MovementProfile profile) {
+        moves = path.moves();
+        this.profile = profile;
+        status = path.isEmpty() ? Status.ARRIVED : Status.FOLLOWING;
+    }
+
+    /**
+     * How the following is going.
+     *
+     * @return The status.
+     */
+    public Status status() {
+        return status;
+    }
+
+    /**
+     * Which move it is making.
+     *
+     * @return The index of the move in the path, past the end once it arrived.
+     */
+    public int moveIndex() {
+        return next;
+    }
+
+    /**
+     * The input for a frame.
+     *
+     * @param self Where the body is after the frame before.
+     * @return The input.
+     */
+    public PlayerInput input(@NonNull Movement self) {
+        final double x = (double) self.x() / Fixed.ONE;
+        final double y = (double) self.y() / Fixed.ONE;
+        final double z = (double) self.z() / Fixed.ONE;
+        while (status == Status.FOLLOWING && reached(moves.get(next), self, x, y, z)) {
+            ++next;
+            nearest = Double.MAX_VALUE;
+            idle = 0;
+            if (next >= moves.size()) {
+                status = Status.ARRIVED;
+            }
+        }
+        if (status != Status.FOLLOWING) {
+            return new PlayerInput(0, self.yaw(), 0);
+        }
+        final Move move = moves.get(next);
+        final Move from = moves.get(next - 1);
+        final double tx = move.x() + 0.5;
+        final double tz = move.z() + 0.5;
+        final double ty = (double) move.feet() / BlockShape.CELL;
+        final double dx = tx - x;
+        final double dz = tz - z;
+        final double distance = Math.hypot(dx, dz);
+        trackProgress(distance + Math.abs(ty - y));
+        if (status == Status.STUCK) {
+            return new PlayerInput(0, self.yaw(), 0);
+        }
+        // How fast it goes toward the place now, and how far its middle is from the face of the
+        // cell it is leaving, along the move
+        final double vx = self.vx() * SPEED_UNIT;
+        final double vz = self.vz() * SPEED_UNIT;
+        final double toward = distance > 1e-6 ? (vx * dx + vz * dz) / distance : 0;
+        final double face = toFace(from, move, x, z);
+        double wanted = profile.walkSpeed();
+        boolean jump = false;
+        switch (move.kind()) {
+            case JUMP_UP -> {
+                if (face < CAREFUL_DISTANCE) {
+                    wanted = CAREFUL_SPEED;
+                }
+                jump = self.onGround() && face <= JUMP_UP_DISTANCE;
+            }
+            case DROP -> {
+                if (self.onGround() && face < CAREFUL_DISTANCE) {
+                    wanted = CAREFUL_SPEED;
+                }
+            }
+            case GAP -> {
+                final double across = Math.hypot(move.x() - from.x(), move.z() - from.z());
+                final double air = profile.airMillis(ty - (double) from.feet() / BlockShape.CELL);
+                wanted =
+                        Math.clamp(
+                                (across - 0.5 - GAP_TAKEOFF) / (air / 1000),
+                                CAREFUL_SPEED,
+                                profile.walkSpeed());
+                jump = self.onGround() && face <= -GAP_TAKEOFF;
+            }
+            default -> {
+                // Walk on
+            }
+        }
+        if (next == moves.size() - 1 && (self.onGround() || move.kind() != Move.Kind.GAP)) {
+            wanted = Math.min(wanted, ARRIVE_RATE * distance);
+        }
+        if (!self.onGround()) {
+            // In the air only a little steering is left: aim for the place
+            wanted = Math.min(profile.walkSpeed(), ARRIVE_RATE * distance);
+        }
+        int buttons = 0;
+        if (toward < wanted) {
+            buttons |= PlayerInput.FORWARD;
+        } else if (toward > wanted + SPEED_SLACK) {
+            buttons |= PlayerInput.BACK;
+        }
+        if (jump) {
+            buttons |= PlayerInput.UP;
+        }
+        final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
+        return new PlayerInput(buttons, yaw, 0);
+    }
+
+    /**
+     * Whether the body is at a move's end place: its middle over the place's cell and its feet at
+     * the floor, on the ground unless it is walking, and near the middle at the path's end.
+     *
+     * @param move The move.
+     * @param self The body's movement.
+     * @param x The body's x, in meters.
+     * @param y The body's feet, in meters.
+     * @param z The body's z, in meters.
+     * @return True if it is there.
+     */
+    private boolean reached(Move move, Movement self, double x, double y, double z) {
+        if ((int) Math.floor(x) != move.x() || (int) Math.floor(z) != move.z()) {
+            return false;
+        }
+        if (Math.abs(y - (double) move.feet() / BlockShape.CELL) > FEET_SLACK) {
+            return false;
+        }
+        if (move.kind() != Move.Kind.WALK && !self.onGround()) {
+            return false;
+        }
+        if (move == moves.getLast()) {
+            return self.onGround() && Math.hypot(move.x() + 0.5 - x, move.z() + 0.5 - z) < ARRIVE;
+        }
+        return true;
+    }
+
+    /**
+     * Count frames without getting nearer, and call it stuck after a second of them.
+     *
+     * @param distance How far from the next place, in meters.
+     */
+    private void trackProgress(double distance) {
+        if (distance < nearest - PROGRESS) {
+            nearest = distance;
+            idle = 0;
+            return;
+        }
+        if (++idle >= STUCK_FRAMES) {
+            status = Status.STUCK;
+        }
+    }
+
+    /**
+     * How far the body's middle is from the face of the cell a move leaves, measured along the
+     * move: positive before it, negative past it.
+     *
+     * @param from Where the move starts.
+     * @param move The move.
+     * @param x The body's x, in meters.
+     * @param z The body's z, in meters.
+     * @return The distance, in meters.
+     */
+    private static double toFace(Move from, Move move, double x, double z) {
+        final int sx = Integer.signum(move.x() - from.x());
+        final int sz = Integer.signum(move.z() - from.z());
+        double face = Double.MAX_VALUE;
+        if (sx != 0) {
+            final double edge = sx > 0 ? from.x() + 1 : from.x();
+            face = Math.min(face, (edge - x) * sx);
+        }
+        if (sz != 0) {
+            final double edge = sz > 0 ? from.z() + 1 : from.z();
+            face = Math.min(face, (edge - z) * sz);
+        }
+        return face == Double.MAX_VALUE ? 0 : face;
+    }
+}

@@ -12,6 +12,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.ClientBoundRequestHandler;
+import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
@@ -43,10 +44,12 @@ import lombok.extern.slf4j.Slf4j;
 import java.security.KeyPair;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -84,6 +87,9 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The players.
      */
     @Getter private final OtherPlayers others = new OtherPlayers();
+
+    /** Lines the server sent for debugging, by channel. */
+    private final Map<String, DebugLines> debugLines = new ConcurrentHashMap<>();
 
     /** Runs work on the main thread. */
     private final Executor mainThread;
@@ -412,6 +418,29 @@ public final class ClientSession implements ClientBoundRequestHandler {
             others.onLook(request.getEntity(), request.appearance());
         } catch (IllegalArgumentException e) {
             log.warn("The server sent a player look this can't read", e);
+        }
+    }
+
+    /**
+     * The lines the server sent for debugging, on every channel. Any thread.
+     *
+     * @return The lines, which nothing changes once sent.
+     */
+    public Collection<DebugLines> debugLines() {
+        return debugLines.values();
+    }
+
+    @Override
+    public void handle(@NonNull DebugLines request) {
+        if (request.getChannel() == null
+                || request.getPoints().size() != request.size() * DebugLines.NUMBERS_PER_LINE) {
+            log.warn("The server sent debug lines this can't read");
+            return;
+        }
+        if (request.size() == 0) {
+            debugLines.remove(request.getChannel());
+        } else {
+            debugLines.put(request.getChannel(), request);
         }
     }
 

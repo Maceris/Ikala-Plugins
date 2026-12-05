@@ -166,6 +166,65 @@ public final class ContentSchemas {
                             "How far the wind has blown over the water, in meters; waves grow with"
                                     + " it, without limit by default"));
 
+    /** How a kind of creature moves, for navigation. */
+    public static final Schema MOVEMENT =
+            Schema.of(
+                    "movement",
+                    Field.choice(
+                            DefinitionLoader.KEY_SIZE,
+                            "medium",
+                            "The box it plans with: tiny (half a block), small (one block),"
+                                    + " medium (1 x 2 x 1), large (2), huge (3) or gargantuan (4)",
+                            "tiny",
+                            "small",
+                            "medium",
+                            "large",
+                            "huge",
+                            "gargantuan"),
+                    Field.number(
+                            DefinitionLoader.KEY_WALK_SPEED,
+                            4.3,
+                            0.1,
+                            100,
+                            "How fast it walks, in m/s"),
+                    Field.number(
+                            DefinitionLoader.KEY_SPRINT_SPEED,
+                            5.6,
+                            0.1,
+                            100,
+                            "How fast it sprints, in m/s"),
+                    Field.number(
+                            DefinitionLoader.KEY_JUMP_HEIGHT,
+                            1.25,
+                            0,
+                            16,
+                            "How high its feet rise in a jump, in meters; it jumps onto ledges up"
+                                    + " to this high"),
+                    Field.integer(
+                            DefinitionLoader.KEY_GAP,
+                            2,
+                            0,
+                            16,
+                            "The most empty blocks in a row it jumps across"),
+                    Field.number(
+                            DefinitionLoader.KEY_SAFE_DROP,
+                            3,
+                            0,
+                            256,
+                            "The highest drop that doesn't hurt it, in meters"),
+                    Field.number(
+                            DefinitionLoader.KEY_MAX_DROP,
+                            12,
+                            0,
+                            256,
+                            "The highest drop it takes at all, in meters"),
+                    Field.number(
+                            DefinitionLoader.KEY_HURT_COST,
+                            500,
+                            0,
+                            1_000_000,
+                            "What each meter of drop beyond the safe one costs, in milliseconds"));
+
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =
             Map.of(
@@ -180,7 +239,9 @@ public final class ContentSchemas {
                     LOOKS_FOLDER,
                     LOOK,
                     WATER_LOOKS_FOLDER,
-                    WATER_LOOK);
+                    WATER_LOOK,
+                    DefinitionLoader.MOVEMENT_FOLDER,
+                    MOVEMENT);
 
     /** Not made. */
     private ContentSchemas() {

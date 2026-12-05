@@ -7,6 +7,7 @@ import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.lab.LabTool;
+import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.render.WorldRenderer;
 import com.ikalagaming.factory.sim.Angle;
@@ -35,6 +36,7 @@ import com.ikalagaming.plugins.PluginManager;
 import lombok.NonNull;
 import org.joml.Vector3d;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -414,15 +416,22 @@ public final class GameOverlay {
 
     /** Draw the lines that are switched on, for the next frame. */
     private void drawLines() {
-        if (graphics.isClosed() || (!chunkBorders && !entityBoxes)) {
+        if (graphics.isClosed()) {
             return;
         }
         final ClientSession session = SinglePlayerGame.getSession();
-        final Prediction prediction = session == null ? null : session.getPrediction();
-        if (prediction == null) {
+        if (session == null) {
             return;
         }
         final DebugDraw draw = graphics.debug();
+        // Lines the server sent, such as /nav paths, show until it clears them
+        for (DebugLines lines : session.debugLines()) {
+            drawServerLines(draw, lines);
+        }
+        final Prediction prediction = session.getPrediction();
+        if (prediction == null || (!chunkBorders && !entityBoxes)) {
+            return;
+        }
         final Movement movement = prediction.movement(prediction.getFrame());
         if (chunkBorders) {
             drawChunks(draw, movement);
@@ -540,6 +549,35 @@ public final class GameOverlay {
      * @param z1 End z.
      * @param color The color.
      */
+    /**
+     * Draw lines the server sent.
+     *
+     * @param draw Draws.
+     * @param lines The lines, with their ends in 1/16 m and colors as 0xRRGGBBAA.
+     */
+    private static void drawServerLines(@NonNull DebugDraw draw, @NonNull DebugLines lines) {
+        final List<Integer> points = lines.getPoints();
+        final List<Integer> colors = lines.getColors();
+        final double scale = 1.0 / DebugLines.UNITS_PER_METER;
+        for (int i = 0; i < colors.size(); ++i) {
+            final int at = i * DebugLines.NUMBERS_PER_LINE;
+            final int color = colors.get(i);
+            line(
+                    draw,
+                    points.get(at) * scale,
+                    points.get(at + 1) * scale,
+                    points.get(at + 2) * scale,
+                    points.get(at + 3) * scale,
+                    points.get(at + 4) * scale,
+                    points.get(at + 5) * scale,
+                    Color.rgba(
+                            color >>> 24,
+                            color >>> 16 & 0xFF,
+                            color >>> 8 & 0xFF,
+                            color & 0xFF));
+        }
+    }
+
     private static void line(
             @NonNull DebugDraw draw,
             double x0,

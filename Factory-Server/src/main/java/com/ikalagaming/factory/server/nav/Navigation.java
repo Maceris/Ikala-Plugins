@@ -1,8 +1,10 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.ServerWorld;
+import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.World;
 
 import lombok.NonNull;
@@ -13,7 +15,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -41,6 +45,9 @@ public final class Navigation implements ServerWorld.ChunkListener {
 
     /** How many chunks a build reads: the chunk and its 26 neighbors. */
     private static final int NEIGHBORHOOD = 27;
+
+    /** The cells tried, by height from the one asked for, when a goal cell isn't a place. */
+    private static final int[] GOAL_NUDGE = {0, -1, 1, -2};
 
     /** Each block's cell. */
     private final NavBlocks blocks;
@@ -136,6 +143,104 @@ public final class Navigation implements ServerWorld.ChunkListener {
      */
     public Optional<NavChunk> chunk(@NonNull ChunkPos pos) {
         return Optional.ofNullable(built.get(pos));
+    }
+
+    /**
+     * A view of the summaries finished so far, for one search on one thread.
+     *
+     * @return The view.
+     */
+    public NavView view() {
+        return new NavView(built::get);
+    }
+
+    /**
+     * Search for a path on this thread, from where a body's feet are to the place nearest a cell.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param goalX The goal cell's x.
+     * @param goalY The goal cell's y.
+     * @param goalZ The goal cell's z.
+     * @param limit The most places to expand.
+     * @return The path, or one to the reachable place nearest the goal, or an empty one if the
+     *     body isn't at a place.
+     */
+    public NavPath search(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            int goalX,
+            int goalY,
+            int goalZ,
+            int limit) {
+        final NavView view = view();
+        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        if (start.isEmpty()) {
+            return NavPath.none();
+        }
+        // A goal cell that isn't a place: the one under or over it that is, else the cell itself
+        long goal = NavView.pack(goalX, goalY, goalZ);
+        for (int dy : GOAL_NUDGE) {
+            if (view.fits(profile.size(), goalX, goalY + dy, goalZ)) {
+                goal = NavView.pack(goalX, goalY + dy, goalZ);
+                break;
+            }
+        }
+        return PathSearch.search(view, profile, start.getAsLong(), goal, limit);
+    }
+
+    /**
+     * Search for a path on a worker thread. See {@link #search}.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param goalX The goal cell's x.
+     * @param goalY The goal cell's y.
+     * @param goalZ The goal cell's z.
+     * @return The path, when the search is done.
+     */
+    public CompletableFuture<NavPath> findPath(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            int goalX,
+            int goalY,
+            int goalZ) {
+        try {
+            return CompletableFuture.supplyAsync(
+                    () -> {
+                        try {
+                            return search(
+                                    profile,
+                                    x,
+                                    y,
+                                    z,
+                                    goalX,
+                                    goalY,
+                                    goalZ,
+                                    PathSearch.DEFAULT_LIMIT);
+                        } catch (RuntimeException e) {
+                            log.warn(
+                                    "The path to {} {} {} couldn't be found",
+                                    goalX,
+                                    goalY,
+                                    goalZ,
+                                    e);
+                            return NavPath.none();
+                        }
+                    },
+                    workers);
+        } catch (RejectedExecutionException e) {
+            // Closing
+            return CompletableFuture.completedFuture(NavPath.none());
+        }
     }
 
     /**

@@ -200,4 +200,15 @@ final class NavFixtures {
     static NavChunk build(Map<ChunkPos, Chunk> chunks) {
         return NavBuilder.build(new ChunkPos(0, 0, 0), 1, chunks::get, BLOCKS);
     }
+
+    /**
+     * A view of the origin chunk's summary alone: every other chunk is solid to it.
+     *
+     * @param chunks The chunks.
+     * @return The view.
+     */
+    static NavView view(Map<ChunkPos, Chunk> chunks) {
+        final NavChunk origin = build(chunks);
+        return new NavView(pos -> pos.equals(origin.pos()) ? origin : null);
+    }
 }

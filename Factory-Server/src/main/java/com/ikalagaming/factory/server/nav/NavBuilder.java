@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
@@ -327,7 +328,7 @@ public final class NavBuilder {
      * @return True if they overlap.
      */
     @SuppressWarnings("java:S107") // A box and a shape's place are nine numbers
-    private static boolean overlaps(
+    static boolean overlaps(
             BlockShape shape,
             int baseX,
             int baseY,

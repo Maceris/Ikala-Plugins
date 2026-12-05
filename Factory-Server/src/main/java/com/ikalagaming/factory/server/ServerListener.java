@@ -30,6 +30,8 @@ public class ServerListener implements Listener {
     public void handleLoadingItems(LoadingItems event) {
         DefinitionLoader.loadItems(
                 ContentFolders.installed(), server.getRegistries().getItemRegistry());
+        DefinitionLoader.loadMovement(
+                ContentFolders.installed(), server.getRegistries().getMovementRegistry());
         new LoadingItemsCompleted().fire();
         new ServerLoaded().fire();
     }

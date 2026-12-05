@@ -80,4 +80,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull PlayerLook request);
+
+    /**
+     * Lines to draw for debugging.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull DebugLines request);
 }
