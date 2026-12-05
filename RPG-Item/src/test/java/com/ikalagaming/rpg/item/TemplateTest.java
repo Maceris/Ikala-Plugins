@@ -7,7 +7,13 @@ import com.ikalagaming.rpg.item.testing.ItemGenerator;
 
 import com.google.gson.Gson;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Tests for the item template classes.
@@ -16,51 +22,50 @@ import org.junit.jupiter.api.Test;
  */
 class TemplateTest {
 
+    /** The seed for the generated templates, which failure messages include. */
+    private static final long SEED = 0x7E3D_5EEDL;
+
+    /** Converts templates to and from JSON. */
+    private static final Gson GSON = new Gson();
+
     /**
-     * Generate a random accessory template, then convert to and from json to make sure it can be
-     * stored in the database properly.
+     * Every template kind: how to generate one, and the class to parse it back as.
+     *
+     * @return The generator, named after the kind, and the class.
      */
-    @Test
-    void testAccessoryTemplatePersistence() {
-        Gson gson = new Gson();
-        AccessoryTemplate template = ItemGenerator.getAccessoryTemplate();
-        AccessoryTemplate parsed = gson.fromJson(gson.toJson(template), AccessoryTemplate.class);
-        Assertions.assertEquals(template, parsed);
+    static Stream<Arguments> templates() {
+        return Stream.of(
+                template("accessory", ItemGenerator::getAccessoryTemplate, AccessoryTemplate.class),
+                template("armor", ItemGenerator::getArmorTemplate, ArmorTemplate.class),
+                template("weapon", ItemGenerator::getWeaponTemplate, WeaponTemplate.class));
     }
 
     /**
-     * Generate a random armor template, then convert to and from json to make sure it can be stored
-     * in the database properly.
+     * One case for {@link #testTemplatePersistence(Supplier, Class)}.
+     *
+     * @param name The kind of template, for the test name.
+     * @param generator Generates the template.
+     * @param type The class to parse it back as.
+     * @return The arguments.
      */
-    @Test
-    void testArmorTemplatePersistence() {
-        Gson gson = new Gson();
-        ArmorTemplate template = ItemGenerator.getArmorTemplate();
-        ArmorTemplate parsed = gson.fromJson(gson.toJson(template), ArmorTemplate.class);
-        Assertions.assertEquals(template, parsed);
+    private static Arguments template(
+            String name, Supplier<? extends Item> generator, Class<?> type) {
+        return Arguments.of(Named.of(name, generator), type);
     }
 
     /**
-     * Generate a random component template, then convert to and from json to make sure it can be
-     * stored in the database properly.
+     * Generate a random template, then convert to and from JSON to make sure it can be stored in
+     * the database properly.
+     *
+     * @param generator Generates the template.
+     * @param type The class to parse it back as.
      */
-    @Test
-    void testComponentTemplatePersistence() {
-        Gson gson = new Gson();
-        ArmorTemplate template = ItemGenerator.getArmorTemplate();
-        ArmorTemplate parsed = gson.fromJson(gson.toJson(template), ArmorTemplate.class);
-        Assertions.assertEquals(template, parsed);
-    }
-
-    /**
-     * Generate a random weapon template, then convert to and from json to make sure it can be
-     * stored in the database properly.
-     */
-    @Test
-    void testWeaponTemplatePersistence() {
-        Gson gson = new Gson();
-        WeaponTemplate template = ItemGenerator.getWeaponTemplate();
-        WeaponTemplate parsed = gson.fromJson(gson.toJson(template), WeaponTemplate.class);
-        Assertions.assertEquals(template, parsed);
+    @ParameterizedTest
+    @MethodSource("templates")
+    void testTemplatePersistence(Supplier<? extends Item> generator, Class<?> type) {
+        ItemGenerator.setSeed(TemplateTest.SEED);
+        Item template = generator.get();
+        Object parsed = TemplateTest.GSON.fromJson(TemplateTest.GSON.toJson(template), type);
+        Assertions.assertEquals(template, parsed, () -> "Seed " + TemplateTest.SEED);
     }
 }

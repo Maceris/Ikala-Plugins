@@ -1,7 +1,5 @@
 package com.ikalagaming.rpg.inventory;
 
-import com.ikalagaming.event.EventManager;
-import com.ikalagaming.plugins.PluginManager;
 import com.ikalagaming.rpg.inventory.Inventory.EquipmentSlot;
 import com.ikalagaming.rpg.item.Accessory;
 import com.ikalagaming.rpg.item.Armor;
@@ -19,12 +17,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Tests for the inventory class.
@@ -35,26 +33,23 @@ import java.util.Map;
 class TestInventory {
 
     /**
-     * Set up before all the tests.
+     * A piece of equipment and the slot it should end up in.
      *
-     * @throws Exception If something goes wrong.
+     * @param item The equipment.
+     * @param slot The slot.
      */
+    private record Placement(Equipment item, EquipmentSlot slot) {}
+
+    /** Load the plugin's strings, which the inventory uses for error messages. */
     @BeforeAll
-    static void setUpBeforeClass() throws Exception {
-        EventManager.getInstance();
-        PluginManager.getInstance();
+    static void setUpBeforeClass() {
         new InventoryPlugin().onLoad();
     }
 
-    /**
-     * Tear down after all the tests.
-     *
-     * @throws Exception If something goes wrong.
-     */
+    /** Drop the strings again, so they don't leak into other test classes. */
     @AfterAll
-    static void tearDownAfterClass() throws Exception {
-        PluginManager.destroyInstance();
-        EventManager.destroyInstance();
+    static void tearDownAfterClass() {
+        InventoryPlugin.setResourceBundle(null);
     }
 
     /**
@@ -134,25 +129,24 @@ class TestInventory {
         Assertions.assertTrue(inventory.isEmpty(1));
     }
 
+    /**
+     * Slots that are out of range, or empty, are never the same type. Out of range slots must not
+     * throw either.
+     *
+     * @param first The first slot.
+     * @param second The second slot.
+     */
+    @ParameterizedTest
+    @CsvSource({"-1, 0", "-1, -1", "-1, 5", "0, -1", "0, 5", "5, 5", "0, 0", "0, 1"})
+    void testAreSameTypeInvalidOrEmpty(int first, int second) {
+        Inventory inventory = new Inventory(5);
+        Assertions.assertFalse(inventory.areSameType(first, second));
+    }
+
     /** Test the stack comparisons. */
     @Test
     void testAreSameType() {
         Inventory inventory = new Inventory(5);
-
-        /*
-         * Edge cases, we do default to false but are really watching for
-         * exceptions here.
-         */
-        Assertions.assertFalse(inventory.areSameType(-1, 0));
-        Assertions.assertFalse(inventory.areSameType(-1, -1));
-        Assertions.assertFalse(inventory.areSameType(-1, 5));
-        Assertions.assertFalse(inventory.areSameType(0, -1));
-        Assertions.assertFalse(inventory.areSameType(0, 5));
-        Assertions.assertFalse(inventory.areSameType(5, 5));
-
-        // not stackable items, since they are empty, therefore false.
-        Assertions.assertFalse(inventory.areSameType(0, 0));
-        Assertions.assertFalse(inventory.areSameType(0, 1));
 
         Equipment equipment1 = ItemGenerator.getArmor();
 
@@ -410,93 +404,90 @@ class TestInventory {
     /** Test adding and removing equipment. */
     @Test
     void testEquipment() {
-        Map<Equipment, Inventory.EquipmentSlot> equipment = new HashMap<>();
+        // In equip order: the first ring goes on the right hand and the second on the left
+        List<Placement> equipment = new ArrayList<>();
 
         Accessory amulet = ItemGenerator.getAccessory();
         amulet.setAccessoryType(AccessoryType.AMULET);
-        equipment.put(amulet, EquipmentSlot.AMULET);
+        equipment.add(new Placement(amulet, EquipmentSlot.AMULET));
 
         Accessory belt = ItemGenerator.getAccessory();
         belt.setAccessoryType(AccessoryType.BELT);
-        equipment.put(belt, EquipmentSlot.BELT);
+        equipment.add(new Placement(belt, EquipmentSlot.BELT));
 
         Accessory cape = ItemGenerator.getAccessory();
         cape.setAccessoryType(AccessoryType.CAPE);
-        equipment.put(cape, EquipmentSlot.CAPE);
+        equipment.add(new Placement(cape, EquipmentSlot.CAPE));
 
         Accessory ring1 = ItemGenerator.getAccessory();
         ring1.setAccessoryType(AccessoryType.RING);
-        equipment.put(ring1, EquipmentSlot.RING_RIGHT);
+        equipment.add(new Placement(ring1, EquipmentSlot.RING_RIGHT));
 
         Accessory ring2 = ItemGenerator.getAccessory();
         ring2.setAccessoryType(AccessoryType.RING);
-        equipment.put(ring2, EquipmentSlot.RING_RIGHT);
+        equipment.add(new Placement(ring2, EquipmentSlot.RING_LEFT));
 
         Accessory trinket = ItemGenerator.getAccessory();
         trinket.setAccessoryType(AccessoryType.TRINKET);
-        equipment.put(trinket, EquipmentSlot.TRINKET);
+        equipment.add(new Placement(trinket, EquipmentSlot.TRINKET));
 
         Armor chest = ItemGenerator.getArmor();
         chest.setArmorType(ArmorType.CHEST);
-        equipment.put(chest, EquipmentSlot.CHEST);
+        equipment.add(new Placement(chest, EquipmentSlot.CHEST));
 
         Armor feet = ItemGenerator.getArmor();
         feet.setArmorType(ArmorType.FEET);
-        equipment.put(feet, EquipmentSlot.FEET);
+        equipment.add(new Placement(feet, EquipmentSlot.FEET));
 
         Armor hands = ItemGenerator.getArmor();
         hands.setArmorType(ArmorType.HANDS);
-        equipment.put(hands, EquipmentSlot.HANDS);
+        equipment.add(new Placement(hands, EquipmentSlot.HANDS));
 
         Armor head = ItemGenerator.getArmor();
         head.setArmorType(ArmorType.HEAD);
-        equipment.put(head, EquipmentSlot.HEAD);
+        equipment.add(new Placement(head, EquipmentSlot.HEAD));
 
         Armor legs = ItemGenerator.getArmor();
         legs.setArmorType(ArmorType.LEGS);
-        equipment.put(legs, EquipmentSlot.LEGS);
+        equipment.add(new Placement(legs, EquipmentSlot.LEGS));
 
         Armor shoulders = ItemGenerator.getArmor();
         shoulders.setArmorType(ArmorType.SHOULDERS);
-        equipment.put(shoulders, EquipmentSlot.SHOULDERS);
+        equipment.add(new Placement(shoulders, EquipmentSlot.SHOULDERS));
 
         Armor wrist = ItemGenerator.getArmor();
         wrist.setArmorType(ArmorType.WRIST);
-        equipment.put(wrist, EquipmentSlot.WRIST);
+        equipment.add(new Placement(wrist, EquipmentSlot.WRIST));
 
         Weapon mainHand = ItemGenerator.getWeapon();
         mainHand.setWeaponType(WeaponType.ONE_HANDED_MELEE);
-        equipment.put(mainHand, EquipmentSlot.MAIN_HAND);
+        equipment.add(new Placement(mainHand, EquipmentSlot.MAIN_HAND));
 
         Weapon offHand = ItemGenerator.getWeapon();
         offHand.setWeaponType(WeaponType.SHIELD);
-        equipment.put(offHand, EquipmentSlot.OFF_HAND);
+        equipment.add(new Placement(offHand, EquipmentSlot.OFF_HAND));
 
-        boolean placedRing = false;
         Inventory inventory = new Inventory(1, true);
 
-        for (var entry : equipment.entrySet()) {
-            EquipmentSlot slot = entry.getValue();
-            if (EquipmentSlot.RING_RIGHT.equals(slot)) {
-                // HashMap randomizes items, we don't know which is first
-                if (placedRing) {
-                    slot = EquipmentSlot.RING_LEFT;
-                }
-                placedRing = true;
-            }
+        for (Placement placement : equipment) {
+            EquipmentSlot slot = placement.slot();
             log.info("Adding item to slot {}", slot);
             Assertions.assertTrue(inventory.isEmpty(slot), "Slot should start empty for " + slot);
             Assertions.assertFalse(
                     inventory.hasItem(slot), "Slot should start without item for " + slot);
             Assertions.assertTrue(
-                    inventory.canEquip(entry.getKey()), "We should be able to equip " + slot);
+                    inventory.canEquip(placement.item()), "We should be able to equip " + slot);
             Assertions.assertTrue(
-                    inventory.equip(entry.getKey()), "We should successfully equip " + slot);
+                    inventory.equip(placement.item()), "We should successfully equip " + slot);
 
             Assertions.assertFalse(
                     inventory.isEmpty(slot), "Slot should not be empty after equiping " + slot);
             Assertions.assertTrue(
-                    inventory.hasItem(slot), "Slot should not have item after equiping " + slot);
+                    inventory.hasItem(slot), "Slot should have item after equiping " + slot);
+            Assertions.assertSame(
+                    placement.item(),
+                    inventory.getItem(slot).orElse(null),
+                    "The item should be in " + slot);
         }
 
         for (EquipmentSlot slot : EquipmentSlot.values()) {
@@ -504,29 +495,21 @@ class TestInventory {
                     inventory.hasItem(slot), "Inventory should have an item in the slot " + slot);
         }
 
-        for (var entry : equipment.entrySet()) {
+        for (Placement placement : equipment) {
             Assertions.assertFalse(
-                    inventory.canEquip(entry.getKey()),
-                    "Full equipment inventory should not be able to equip " + entry.getValue());
+                    inventory.canEquip(placement.item()),
+                    "Full equipment inventory should not be able to equip " + placement.slot());
         }
 
-        placedRing = false;
-        for (var entry : equipment.entrySet()) {
-            EquipmentSlot slot = entry.getValue();
-            if (EquipmentSlot.RING_RIGHT.equals(slot)) {
-                // HashMap randomizes items, we don't know which is first
-                if (placedRing) {
-                    slot = EquipmentSlot.RING_LEFT;
-                }
-                placedRing = true;
-            }
+        for (Placement placement : equipment) {
+            EquipmentSlot slot = placement.slot();
             inventory.clearSlot(slot);
             Assertions.assertTrue(
                     inventory.isEmpty(slot), "cleared slot should be empty for " + slot);
             Assertions.assertFalse(
                     inventory.hasItem(slot), "cleared slot should not have an item for " + slot);
             Assertions.assertTrue(
-                    inventory.canEquip(entry.getKey()),
+                    inventory.canEquip(placement.item()),
                     "cleared slot should be free to eqiup a " + slot);
         }
 

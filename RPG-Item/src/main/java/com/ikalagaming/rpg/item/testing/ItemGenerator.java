@@ -2,7 +2,6 @@ package com.ikalagaming.rpg.item.testing;
 
 import com.ikalagaming.attributes.Attribute;
 import com.ikalagaming.attributes.DamageType;
-import com.ikalagaming.random.RandomGen;
 import com.ikalagaming.rpg.item.Accessory;
 import com.ikalagaming.rpg.item.Affix;
 import com.ikalagaming.rpg.item.Armor;
@@ -46,8 +45,30 @@ import java.util.concurrent.atomic.AtomicInteger;
  * @author Ches Burks
  */
 public class ItemGenerator {
-    private static Random rand = new Random();
-    private static AtomicInteger nextID = new AtomicInteger();
+    private static final Random rand = new Random();
+    private static final AtomicInteger nextID = new AtomicInteger();
+
+    /**
+     * Seed the generator, so the items generated after this are the same every time. Every random
+     * choice, enum values included, comes from this one generator.
+     *
+     * @param seed The seed.
+     */
+    public static void setSeed(long seed) {
+        ItemGenerator.rand.setSeed(seed);
+    }
+
+    /**
+     * Select a value at random from the specified enum class, using the seedable generator.
+     *
+     * @param <T> The enum we are selecting from.
+     * @param enumClass The enum class we want to select values from.
+     * @return The randomly selected value.
+     */
+    private static <T extends Enum<T>> T selectEnumValue(Class<T> enumClass) {
+        final T[] values = enumClass.getEnumConstants();
+        return values[ItemGenerator.rand.nextInt(values.length)];
+    }
 
     /**
      * Generate a random accessory.
@@ -59,8 +80,8 @@ public class ItemGenerator {
 
         accessory.setItemType(ItemType.ACCESSORY);
         accessory.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        accessory.setQuality(RandomGen.selectEnumValue(Quality.class));
-        accessory.setAccessoryType(RandomGen.selectEnumValue(AccessoryType.class));
+        accessory.setQuality(ItemGenerator.selectEnumValue(Quality.class));
+        accessory.setAccessoryType(ItemGenerator.selectEnumValue(AccessoryType.class));
         accessory.setID(
                 accessory.getItemType().getPrefix()
                         + accessory.getAccessoryType().getPrefix()
@@ -79,8 +100,8 @@ public class ItemGenerator {
 
         accessory.setItemType(ItemType.ACCESSORY);
         accessory.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        accessory.setQuality(RandomGen.selectEnumValue(Quality.class));
-        accessory.setAccessoryType(RandomGen.selectEnumValue(AccessoryType.class));
+        accessory.setQuality(ItemGenerator.selectEnumValue(Quality.class));
+        accessory.setAccessoryType(ItemGenerator.selectEnumValue(AccessoryType.class));
         accessory.setID(
                 accessory.getItemType().getPrefix()
                         + accessory.getAccessoryType().getPrefix()
@@ -96,11 +117,11 @@ public class ItemGenerator {
      */
     public static Affix getAffix() {
         Affix affix = new Affix();
-        affix.setAffixType(RandomGen.selectEnumValue(AffixType.class));
+        affix.setAffixType(ItemGenerator.selectEnumValue(AffixType.class));
         affix.setID("Affix_" + ItemGenerator.nextID.getAndIncrement());
         affix.setItemCriteria(ItemGenerator.getItemCriteria());
         affix.setItemStats(ItemGenerator.getItemStats());
-        affix.setQuality(RandomGen.selectEnumValue(Quality.class));
+        affix.setQuality(ItemGenerator.selectEnumValue(Quality.class));
         affix.setLevelRequirement(ItemGenerator.rand.nextInt(100));
         return affix;
     }
@@ -115,8 +136,8 @@ public class ItemGenerator {
 
         armor.setItemType(ItemType.ARMOR);
         armor.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        armor.setQuality(RandomGen.selectEnumValue(Quality.class));
-        armor.setArmorType(RandomGen.selectEnumValue(ArmorType.class));
+        armor.setQuality(ItemGenerator.selectEnumValue(Quality.class));
+        armor.setArmorType(ItemGenerator.selectEnumValue(ArmorType.class));
         armor.setID(
                 armor.getItemType().getPrefix()
                         + armor.getArmorType().getPrefix()
@@ -135,8 +156,8 @@ public class ItemGenerator {
 
         armor.setItemType(ItemType.ARMOR);
         armor.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        armor.setQuality(RandomGen.selectEnumValue(Quality.class));
-        armor.setArmorType(RandomGen.selectEnumValue(ArmorType.class));
+        armor.setQuality(ItemGenerator.selectEnumValue(Quality.class));
+        armor.setArmorType(ItemGenerator.selectEnumValue(ArmorType.class));
         armor.setID(
                 armor.getItemType().getPrefix()
                         + armor.getArmorType().getPrefix()
@@ -152,8 +173,8 @@ public class ItemGenerator {
      */
     private static AttributeModifier getAttributeModifier() {
         AttributeModifier attribute = new AttributeModifier();
-        attribute.setAttribute(RandomGen.selectEnumValue(Attribute.class));
-        attribute.setType(RandomGen.selectEnumValue(ModifierType.class));
+        attribute.setAttribute(ItemGenerator.selectEnumValue(Attribute.class));
+        attribute.setType(ItemGenerator.selectEnumValue(ModifierType.class));
         attribute.setAmount(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
         return attribute;
     }
@@ -165,8 +186,8 @@ public class ItemGenerator {
      */
     private static AttributeModifierTemplate getAttributeModifierTemplate() {
         AttributeModifierTemplate attribute = new AttributeModifierTemplate();
-        attribute.setAttribute(RandomGen.selectEnumValue(Attribute.class));
-        attribute.setType(RandomGen.selectEnumValue(ModifierType.class));
+        attribute.setAttribute(ItemGenerator.selectEnumValue(Attribute.class));
+        attribute.setType(ItemGenerator.selectEnumValue(ModifierType.class));
         attribute.setAmount(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
         attribute.setVariance(ItemGenerator.rand.nextInt(attribute.getAmount()));
         return attribute;
@@ -182,8 +203,8 @@ public class ItemGenerator {
 
         component.setItemType(ItemType.COMPONENT);
         component.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        component.setQuality(RandomGen.selectEnumValue(Quality.class));
-        component.setComponentType(RandomGen.selectEnumValue(ComponentType.class));
+        component.setQuality(ItemGenerator.selectEnumValue(Quality.class));
+        component.setComponentType(ItemGenerator.selectEnumValue(ComponentType.class));
         component.setID(
                 component.getItemType().getPrefix()
                         + component.getComponentType().getPrefix()
@@ -202,9 +223,9 @@ public class ItemGenerator {
     public static Consumable getConsumable() {
         Consumable consumable = new Consumable();
         consumable.setItemType(ItemType.CONSUMABLE);
-        consumable.setConsumableType(RandomGen.selectEnumValue(ConsumableType.class));
+        consumable.setConsumableType(ItemGenerator.selectEnumValue(ConsumableType.class));
         consumable.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        consumable.setQuality(RandomGen.selectEnumValue(Quality.class));
+        consumable.setQuality(ItemGenerator.selectEnumValue(Quality.class));
         consumable.setID(
                 consumable.getItemType().getPrefix()
                         + consumable.getConsumableType().getPrefix()
@@ -220,8 +241,8 @@ public class ItemGenerator {
     private static DamageModifier getDamageModifier() {
         DamageModifier damage = new DamageModifier();
         damage.setAmount(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        damage.setDamageType(RandomGen.selectEnumValue(DamageType.class));
-        damage.setType(RandomGen.selectEnumValue(ModifierType.class));
+        damage.setDamageType(ItemGenerator.selectEnumValue(DamageType.class));
+        damage.setType(ItemGenerator.selectEnumValue(ModifierType.class));
         return damage;
     }
 
@@ -233,8 +254,8 @@ public class ItemGenerator {
     private static DamageModifierTemplate getDamageModifierTemplate() {
         DamageModifierTemplate damage = new DamageModifierTemplate();
         damage.setAmount(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        damage.setDamageType(RandomGen.selectEnumValue(DamageType.class));
-        damage.setType(RandomGen.selectEnumValue(ModifierType.class));
+        damage.setDamageType(ItemGenerator.selectEnumValue(DamageType.class));
+        damage.setType(ItemGenerator.selectEnumValue(ModifierType.class));
         damage.setVariance(ItemGenerator.rand.nextInt(damage.getAmount()));
         return damage;
     }
@@ -253,14 +274,14 @@ public class ItemGenerator {
                 itemTypes.add(ItemType.ACCESSORY);
                 itemCriteria.setItemTypes(itemTypes);
                 List<AccessoryType> accessoryTypes = new ArrayList<>();
-                accessoryTypes.add(RandomGen.selectEnumValue(AccessoryType.class));
+                accessoryTypes.add(ItemGenerator.selectEnumValue(AccessoryType.class));
                 itemCriteria.setAccessoryTypes(accessoryTypes);
                 break;
             case 1:
                 itemTypes.add(ItemType.ARMOR);
                 itemCriteria.setItemTypes(itemTypes);
                 List<ArmorType> armorTypes = new ArrayList<>();
-                armorTypes.add(RandomGen.selectEnumValue(ArmorType.class));
+                armorTypes.add(ItemGenerator.selectEnumValue(ArmorType.class));
                 itemCriteria.setArmorTypes(armorTypes);
                 break;
             case 2:
@@ -268,7 +289,7 @@ public class ItemGenerator {
                 itemTypes.add(ItemType.WEAPON);
                 itemCriteria.setItemTypes(itemTypes);
                 List<WeaponType> weaponTypes = new ArrayList<>();
-                weaponTypes.add(RandomGen.selectEnumValue(WeaponType.class));
+                weaponTypes.add(ItemGenerator.selectEnumValue(WeaponType.class));
                 itemCriteria.setWeaponTypes(weaponTypes);
                 break;
         }
@@ -368,7 +389,7 @@ public class ItemGenerator {
      * @return The random item.
      */
     public static Item getRandomItem() {
-        switch (RandomGen.selectEnumValue(ItemType.class)) {
+        switch (ItemGenerator.selectEnumValue(ItemType.class)) {
             case ACCESSORY:
                 return ItemGenerator.getAccessory();
             case ARMOR:
@@ -400,8 +421,8 @@ public class ItemGenerator {
         // Item traits, plus weapon type so we can name it properly
         weapon.setItemType(ItemType.WEAPON);
         weapon.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        weapon.setWeaponType(RandomGen.selectEnumValue(WeaponType.class));
-        weapon.setQuality(RandomGen.selectEnumValue(Quality.class));
+        weapon.setWeaponType(ItemGenerator.selectEnumValue(WeaponType.class));
+        weapon.setQuality(ItemGenerator.selectEnumValue(Quality.class));
         weapon.setID(
                 weapon.getItemType().getPrefix()
                         + weapon.getWeaponType().getPrefix()
@@ -427,8 +448,8 @@ public class ItemGenerator {
         // Item traits, plus weapon type so we can name it properly
         weapon.setItemType(ItemType.WEAPON);
         weapon.setItemLevel(Math.abs(ItemGenerator.rand.nextInt(99)) + 1);
-        weapon.setWeaponType(RandomGen.selectEnumValue(WeaponType.class));
-        weapon.setQuality(RandomGen.selectEnumValue(Quality.class));
+        weapon.setWeaponType(ItemGenerator.selectEnumValue(WeaponType.class));
+        weapon.setQuality(ItemGenerator.selectEnumValue(Quality.class));
         weapon.setID(
                 weapon.getItemType().getPrefix()
                         + weapon.getWeaponType().getPrefix()

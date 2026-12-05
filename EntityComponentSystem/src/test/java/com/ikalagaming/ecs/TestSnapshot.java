@@ -6,9 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.ecs.TestWorld.Position;
-import com.ikalagaming.ecs.TestWorld.Velocity;
-
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -18,21 +15,30 @@ import java.util.SplittableRandom;
 /** Tests for snapshots: keeping, comparing, restoring and replaying. */
 class TestSnapshot {
 
-    /** The position type. */
-    private static final ComponentType<Position> POSITION = TestWorld.POSITION;
+    /** Where something is. */
+    record Position(long x, long y) {}
+
+    /** How fast something moves. */
+    record Velocity(long dx, long dy) {}
+
+    /** The position type, separate from the one {@link TestWorld} uses. */
+    private static final ComponentType<Position> POSITION =
+            ComponentType.simulated("snapshot-test:position", Position.class);
 
     /** The velocity type. */
-    private static final ComponentType<Velocity> VELOCITY = TestWorld.VELOCITY;
+    private static final ComponentType<Velocity> VELOCITY =
+            ComponentType.simulated("snapshot-test:velocity", Velocity.class);
 
     /** The local label type. */
-    private static final ComponentType<StringBuilder> LABEL = TestWorld.LABEL;
+    private static final ComponentType<StringBuilder> LABEL =
+            ComponentType.local("snapshot-test:label", StringBuilder.class);
 
     /** One frame's input: a push for every moving entity. */
     record Push(long dx, long dy) {}
 
     /** The input type, a resource. */
     private static final ComponentType<Push> PUSH =
-            ComponentType.simulated("test:push", Push.class);
+            ComponentType.simulated("snapshot-test:push", Push.class);
 
     /** Things that move. */
     private static final Query MOVING = Query.of(POSITION, VELOCITY);

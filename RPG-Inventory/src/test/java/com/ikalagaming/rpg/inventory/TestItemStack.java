@@ -1,14 +1,10 @@
 package com.ikalagaming.rpg.inventory;
 
-import com.ikalagaming.event.EventManager;
-import com.ikalagaming.plugins.PluginManager;
 import com.ikalagaming.rpg.item.Consumable;
 import com.ikalagaming.rpg.item.Item;
 import com.ikalagaming.rpg.item.enums.ItemType;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -17,28 +13,6 @@ import org.junit.jupiter.api.Test;
  * @author Ches Burks
  */
 class TestItemStack {
-
-    /**
-     * Set up before all the tests.
-     *
-     * @throws Exception If something goes wrong.
-     */
-    @BeforeAll
-    static void setUpBeforeClass() throws Exception {
-        EventManager.getInstance();
-        PluginManager.getInstance();
-    }
-
-    /**
-     * Tear down after all the tests.
-     *
-     * @throws Exception If something goes wrong.
-     */
-    @AfterAll
-    static void tearDownAfterClass() throws Exception {
-        PluginManager.destroyInstance();
-        EventManager.destroyInstance();
-    }
 
     /** Test the type comparison. */
     @Test

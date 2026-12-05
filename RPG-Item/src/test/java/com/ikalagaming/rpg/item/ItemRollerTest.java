@@ -11,6 +11,7 @@ import com.ikalagaming.rpg.item.testing.ItemGenerator;
 
 import com.google.gson.Gson;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -22,7 +23,17 @@ import java.util.List;
  */
 class ItemRollerTest {
 
-    private static Gson gson = new Gson();
+    /** Shows templates and items in failure messages. */
+    private static final Gson GSON = new Gson();
+
+    /** The seed for the generated templates. */
+    private static final long SEED = 0x2011_5EEDL;
+
+    /** Seed the generator, so every run rolls from the same templates. */
+    @BeforeEach
+    void seed() {
+        ItemGenerator.setSeed(ItemRollerTest.SEED);
+    }
 
     /**
      * Check if the given attribute might have been generated from the template.
@@ -103,9 +114,9 @@ class ItemRollerTest {
                                                                                 expectedAttribute,
                                                                                 actualAttribute))),
                 "Expected everything in "
-                        + ItemRollerTest.gson.toJson(template)
+                        + ItemRollerTest.GSON.toJson(template)
                         + " to be in "
-                        + ItemRollerTest.gson.toJson(actual));
+                        + ItemRollerTest.GSON.toJson(actual));
         // For each attribute, there exists a template that could generate it
         Assertions.assertTrue(
                 actual.stream()
@@ -119,9 +130,9 @@ class ItemRollerTest {
                                                                                 expectedAttribute,
                                                                                 actualAttribute))),
                 "Expected everything in "
-                        + ItemRollerTest.gson.toJson(actual)
+                        + ItemRollerTest.GSON.toJson(actual)
                         + " to be in "
-                        + ItemRollerTest.gson.toJson(template));
+                        + ItemRollerTest.GSON.toJson(template));
     }
 
     /**
