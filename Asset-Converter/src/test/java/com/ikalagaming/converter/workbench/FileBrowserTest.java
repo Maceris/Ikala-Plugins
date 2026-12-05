@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,15 +20,24 @@ class FileBrowserTest {
     /** The folder browsed. */
     @TempDir Path folder;
 
-    @Test
-    void testKinds() {
-        assertEquals(AssetKind.IMAGE, AssetKind.of(Path.of("a", "Brick.PNG")));
-        assertEquals(AssetKind.IMAGE, AssetKind.of(Path.of("sky.hdr")));
-        assertEquals(AssetKind.CONTAINER, AssetKind.of(Path.of("stone.IKA")));
-        assertEquals(AssetKind.MATERIAL, AssetKind.of(Path.of("stone.Material.yml")));
-        assertEquals(AssetKind.UNKNOWN, AssetKind.of(Path.of("settings.yml")));
-        assertEquals(AssetKind.UNKNOWN, AssetKind.of(Path.of("notes.txt")));
-        assertEquals(AssetKind.UNKNOWN, AssetKind.of(Path.of("README")));
+    /**
+     * A file's kind comes from its ending, whatever its case.
+     *
+     * @param file The file's path, under the folder browsed.
+     * @param kind Its kind.
+     */
+    @ParameterizedTest(name = "{0} is {1}")
+    @CsvSource({
+        "a/Brick.PNG, IMAGE",
+        "sky.hdr, IMAGE",
+        "stone.IKA, CONTAINER",
+        "stone.Material.yml, MATERIAL",
+        "settings.yml, UNKNOWN",
+        "notes.txt, UNKNOWN",
+        "README, UNKNOWN"
+    })
+    void testKinds(String file, AssetKind kind) {
+        assertEquals(kind, AssetKind.of(folder.resolve(file)), file);
     }
 
     @Test

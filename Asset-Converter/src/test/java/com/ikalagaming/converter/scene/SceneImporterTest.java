@@ -50,6 +50,14 @@ class SceneImporterTest {
         final String data = Base64.getEncoder().encodeToString(buffer.array());
         Files.createDirectory(folder.resolve("Textures"));
         Files.write(folder.resolve("Textures").resolve("Brick_BaseColor.PNG"), new byte[] {1});
+        // The image is named by an absolute path where it was exported, which doesn't exist here,
+        // so it is found by its file name
+        final String elsewhere =
+                folder.resolve("exported")
+                        .resolve("brick_basecolor.png")
+                        .toAbsolutePath()
+                        .toString()
+                        .replace('\\', '/');
         final String gltf =
                         """
                 {
@@ -74,7 +82,7 @@ class SceneImporterTest {
                     "baseColorFactor": [0.5, 0.25, 1, 1], "roughnessFactor": 0.75,
                     "baseColorTexture": {"index": 0}}}],
                   "textures": [{"source": 0}],
-                  "images": [{"uri": "C:/somewhere/else/brick_basecolor.png"}],
+                  "images": [{"uri": "%s"}],
                   "buffers": [{"byteLength": 44,
                     "uri": "data:application/octet-stream;base64,%s"}],
                   "bufferViews": [
@@ -88,7 +96,7 @@ class SceneImporterTest {
                   ]
                 }
                 """
-                        .formatted(data);
+                        .formatted(elsewhere, data);
         Path file = folder.resolve("scene.gltf");
         Files.writeString(file, gltf);
         return file;

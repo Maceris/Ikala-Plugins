@@ -1,0 +1,3 @@
+{rules:[N;
+  {if:{type:"air_above", max:1}, then:{block:"fixture:grass"}},
+  {if:{type:"air_above", max:4}, then:{block:"fixture:stone"}}]}

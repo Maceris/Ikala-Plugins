@@ -1,0 +1,2 @@
+/* The surface height in blocks */
+{type:"constant", value:4.0}

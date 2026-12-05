@@ -5,7 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.ikalagaming.converter.ContentFixture;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,104 +14,139 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /** The asset index: types, references both ways, overrides and missing references. */
 class AssetIndexTest {
-    /** Lotomation's content folder, beside Ikala-Plugins. */
-    private static final Path LOTOMATION =
-            Path.of("../../Lotomation/plugins/Lotomation/data").toAbsolutePath().normalize();
-
-    /** Lotomation's art sources. */
-    private static final Path ART = Path.of("../../Lotomation/art").toAbsolutePath().normalize();
-
     private static AssetIndex index() {
-        final List<AssetType> types = new ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types);
+        return ContentFixture.index();
     }
 
     @Test
-    void whatUsesEachMaterialAndTextureMatchesASearchOfTheLooks() throws Exception {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        final AssetIndex.Snapshot snapshot =
-                index().scan(
-                                List.of(AssetIndex.Root.of(LOTOMATION), AssetIndex.Root.of(ART)),
-                                null);
-        final List<Path> looks;
-        try (Stream<Path> files = Files.walk(LOTOMATION.resolve("looks"))) {
-            looks = files.filter(f -> f.toString().endsWith(".kvt")).toList();
-        }
-        int checked = 0;
-        for (AssetIndex.Entry entry : snapshot.entries()) {
-            final String key =
-                    switch (entry.type()) {
-                        case EditorTypes.RENDER_MATERIAL -> "material:";
-                        case EditorTypes.TEXTURE -> "texture:";
-                        default -> null;
-                    };
-            if (key == null) {
-                continue;
-            }
-            // The grep: looks whose text names the ID
-            final Set<Path> grep = new TreeSet<>();
-            for (Path look : looks) {
-                final String text = Files.readString(look);
-                if (text.contains(key + "\"" + entry.id() + "\"")
-                        || text.contains(key + "\"" + entry.id() + "#")) {
-                    grep.add(look.toAbsolutePath().normalize());
-                }
-            }
-            final Set<Path> users =
-                    snapshot.usedBy(entry.file()).stream()
-                            .filter(link -> link.file().toString().endsWith(".kvt"))
-                            .map(AssetIndex.Link::file)
-                            .collect(Collectors.toCollection(TreeSet::new));
-            assertEquals(grep, users, entry.id());
-            ++checked;
-        }
-        assertTrue(checked >= 20, "Every material and texture: " + checked);
-        assertEquals(List.of(), snapshot.problems(), "Lotomation's references all resolve");
+    void whatUsesEachMaterialAndTextureIsTheLooksThatNameThem(@TempDir Path temp) throws Exception {
+        final ContentFixture fixture = ContentFixture.create(temp);
+        final AssetIndex.Snapshot snapshot = fixture.scan();
+        final Path data = fixture.data().toAbsolutePath().normalize();
+        final Path stoneLook = data.resolve("looks/block/stone.kvt");
+        final Path grassLook = data.resolve("looks/block/grass.kvt");
+        assertEquals(
+                Set.of(stoneLook, grassLook),
+                looksUsing(snapshot, data.resolve("textures/block/stone.ika")),
+                "Both looks show the stone texture");
+        assertEquals(
+                Set.of(stoneLook),
+                looksUsing(snapshot, data.resolve("render_materials/block/stone.ika")),
+                "Only stone's look names the stone material");
+        assertEquals(List.of(), snapshot.problems(), "The fixture's references all resolve");
 
-        // A block's material, its look, and a graph's shipped texture
-        final AssetIndex.Entry stone = snapshot.entry(LOTOMATION.resolve("blocks/stone.kvt"));
-        assertNotNull(stone);
-        assertTrue(
-                snapshot.uses(stone.file()).stream()
-                        .anyMatch(l -> "look".equals(l.label()) && l.file() != null));
-        final Path graph = ART.resolve("textures/block/stone.texgraph.yml");
-        assertTrue(
-                snapshot.uses(graph).stream()
-                        .anyMatch(
-                                l ->
-                                        "makes".equals(l.label())
-                                                && LOTOMATION
-                                                        .resolve("textures/block/stone.ika")
-                                                        .equals(l.file())),
+        // A block's look, a graph's model and the texture it makes, and a material's source
+        final Path stone = data.resolve("blocks/stone.kvt");
+        assertEquals(stoneLook, linked(snapshot.uses(stone), GameTypes.LOOK));
+        final Path graph = fixture.file("art/textures/block/stone.texgraph.yml");
+        assertEquals(
+                data.resolve("textures/block/stone.ika"),
+                linked(snapshot.uses(graph), "makes"),
                 snapshot.uses(graph).toString());
+        assertEquals(
+                data.resolve("models/block/cube_all.ika"),
+                linked(snapshot.uses(graph), EditorTypes.MODEL));
+        final Path material = fixture.file("art/render_materials/block/stone.material.yml");
+        assertEquals(
+                data.resolve("render_materials/block/stone.ika"),
+                linked(snapshot.uses(material), "makes"));
 
-        // What schemas declare: a block's tags, and world generation files naming each other
-        final AssetIndex.Entry solid = snapshot.entry(LOTOMATION.resolve("tags/solid.kvt"));
-        assertNotNull(solid);
-        assertTrue(
-                snapshot.usedBy(solid.file()).stream()
-                        .anyMatch(l -> l.label().startsWith("tags[") && l.file() != null),
-                snapshot.usedBy(solid.file()).toString());
-        final long worldgen =
-                snapshot.entries().stream()
-                        .filter(e -> e.file().toString().contains("worldgen"))
-                        .filter(e -> !snapshot.usedBy(e.file()).isEmpty())
-                        .count();
-        assertTrue(worldgen >= 10, worldgen + " world generation files are used by others");
+        // What schemas declare: blocks' tags and materials, and world generation files naming
+        // each other
+        assertEquals(
+                Set.of(
+                        stone,
+                        data.resolve("blocks/grass.kvt"),
+                        data.resolve("materials/quartz.kvt")),
+                contentUsing(snapshot, data.resolve("tags/solid.kvt")));
+        assertEquals(Set.of(stone), contentUsing(snapshot, data.resolve("materials/quartz.kvt")));
+        assertEquals(
+                Set.of(data.resolve("worldgen/density/base.kvt")),
+                contentUsing(snapshot, data.resolve("worldgen/density/height.kvt")));
+        assertEquals(
+                Set.of(data.resolve("worldgen/block_rules/surface.kvt")),
+                contentUsing(snapshot, data.resolve("blocks/grass.kvt")));
+    }
+
+    /**
+     * The content files other than looks that use a file.
+     *
+     * @param snapshot The index.
+     * @param file The file.
+     * @return The files naming it.
+     */
+    private static Set<Path> contentUsing(AssetIndex.Snapshot snapshot, Path file) {
+        return snapshot.usedBy(file).stream()
+                .map(AssetIndex.Link::file)
+                .filter(f -> f.toString().endsWith(".kvt") && !isLook(f))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /**
+     * The looks that use a file.
+     *
+     * @param snapshot The index.
+     * @param file The file.
+     * @return The looks naming it.
+     */
+    private static Set<Path> looksUsing(AssetIndex.Snapshot snapshot, Path file) {
+        return snapshot.usedBy(file).stream()
+                .map(AssetIndex.Link::file)
+                .filter(AssetIndexTest::isLook)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /**
+     * Whether a file is a block look.
+     *
+     * @param file The file.
+     * @return True if it is under a looks folder.
+     */
+    private static boolean isLook(Path file) {
+        return file.toString().replace('\\', '/').contains("/looks/");
+    }
+
+    /**
+     * The file a link of some label resolves to.
+     *
+     * @param links The links.
+     * @param label The label.
+     * @return The file, or null if no such link resolves.
+     */
+    private static Path linked(List<AssetIndex.Link> links, String label) {
+        return links.stream()
+                .filter(l -> label.equals(l.label()) && l.file() != null)
+                .map(AssetIndex.Link::file)
+                .findFirst()
+                .orElse(null);
     }
 
     @Test
-    void missingReferencesAreProblemsAndLaterFoldersWin(@TempDir Path temp) throws Exception {
+    void aMissingReferenceIsAProblemOfItsFile(@TempDir Path temp) throws Exception {
+        final Path base = temp.resolve("plugins/Base/data");
+        write(base.resolve("models/block/cube.ika"), "ika");
+        write(
+                base.resolve("looks/block/odd.kvt"),
+                "{model:\"base:block/cube\", texture:\"base:block/nothing\"}");
+        final AssetIndex.Snapshot snapshot = index().scan(List.of(AssetIndex.Root.of(base)), null);
+
+        assertEquals(1, snapshot.problems().size(), snapshot.problems().toString());
+        final AssetIndex.Problem problem = snapshot.problems().getFirst();
+        assertEquals(
+                base.resolve("looks/block/odd.kvt").toAbsolutePath().normalize(), problem.file());
+        assertEquals("texture", problem.label());
+        assertEquals("base:block/nothing", problem.name());
+    }
+
+    @Test
+    void laterFoldersWin(@TempDir Path temp) throws Exception {
         final Path base = temp.resolve("plugins/Base/data");
         final Path mod = temp.resolve("plugins/Mod/data");
         write(base.resolve("textures/block/rock.png"), "png");
@@ -118,20 +154,12 @@ class AssetIndexTest {
         write(
                 base.resolve("looks/block/rock.kvt"),
                 "{model:\"base:block/cube\", texture:\"base:block/rock\"}");
-        write(
-                base.resolve("looks/block/odd.kvt"),
-                "{model:\"base:block/cube\", texture:\"base:block/nothing\"}");
         write(mod.resolve("overrides/base/textures/block/rock.png"), "a better png");
         final AssetIndex index = index();
         final List<AssetIndex.Root> roots =
                 List.of(AssetIndex.Root.of(base), AssetIndex.Root.of(mod));
         final AssetIndex.Snapshot snapshot = index.scan(roots, null);
-
-        assertEquals(1, snapshot.problems().size(), snapshot.problems().toString());
-        final AssetIndex.Problem problem = snapshot.problems().getFirst();
-        assertEquals(
-                base.resolve("looks/block/odd.kvt").toAbsolutePath().normalize(), problem.file());
-        assertEquals("base:block/nothing", problem.name());
+        assertEquals(List.of(), snapshot.problems());
 
         final Path override =
                 mod.resolve("overrides/base/textures/block/rock.png").toAbsolutePath();

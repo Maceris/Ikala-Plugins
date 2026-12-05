@@ -2,11 +2,11 @@ package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
@@ -56,9 +56,8 @@ class SubgraphMakerTest {
                 renamed);
     }
 
-    /** The editor's starter graphs, beside Ikala-Plugins. */
-    private static final Path STARTERS =
-            Path.of("../../Ikala-Asset-Editor/plugins/Asset-Converter/data/starters");
+    /** Starter graphs, copied from the converter's starter set into the test resources. */
+    private static final Path STARTERS = ContentFixture.resource(ContentFixture.STARTERS);
 
     @TempDir Path folder;
 
@@ -69,12 +68,11 @@ class SubgraphMakerTest {
 
     @Test
     void everyStarterMakesTheSamePixelsWithHalfOfItAsASubgraph() throws Exception {
-        assumeTrue(Files.isDirectory(STARTERS), "The editor repo isn't beside Ikala-Plugins");
         final List<Path> files;
         try (Stream<Path> list = Files.list(STARTERS)) {
             files = list.filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).sorted().toList();
         }
-        assertTrue(files.size() >= 12, "The whole starter set");
+        assertFalse(files.isEmpty(), "The starters are in the test resources");
         for (Path starter : files) {
             final String name = starter.getFileName().toString();
             final Path file = folder.resolve(name);

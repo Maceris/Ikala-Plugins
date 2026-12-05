@@ -4,56 +4,47 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.converter.index.AssetType;
 import com.ikalagaming.converter.index.AssetValues;
-import com.ikalagaming.converter.index.EditorTypes;
-import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.inspector.AssetSamples;
 import com.ikalagaming.converter.workbench.FileChecks.Finding;
+import com.ikalagaming.graphics.asset.AssetMetadata;
+import com.ikalagaming.graphics.asset.AssetWriter;
+import com.ikalagaming.graphics.asset.KnownSections;
+import com.ikalagaming.graphics.asset.SectionTag;
 import com.ikalagaming.util.schema.Schema;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /** The validation log's checks: schemas, references, texture graphs and containers. */
 class FileChecksTest {
-    /** Lotomation's content folder, beside Ikala-Plugins. */
-    private static final Path LOTOMATION =
-            Path.of("../../Lotomation/plugins/Lotomation/data").toAbsolutePath().normalize();
+    /** The made-up plugin that registers a section in the container test. */
+    private static final String PLUGIN = "Fixture-Plugin";
 
-    /** Lotomation's art sources. */
-    private static final Path ART = Path.of("../../Lotomation/art").toAbsolutePath().normalize();
+    /** The tag of the made-up plugin's section. */
+    private static final int PLUGIN_SECTION = SectionTag.of("FXTR");
+
+    /** The fixture's texture graph, under its tree. */
+    private static final String GRAPH = "art/textures/block/stone.texgraph.yml";
 
     @TempDir Path temp;
 
-    @BeforeAll
-    static void registerPlugins() {
-        LotomationPlugins.register();
-    }
-
-    @AfterAll
-    static void unregisterPlugins() {
-        LotomationPlugins.unregister();
-    }
-
-    private static AssetIndex index() {
-        final List<AssetType> types = new ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types);
+    @AfterEach
+    void unregisterPlugin() {
+        KnownSections.unregister(PLUGIN);
     }
 
     private static void write(Path file, String text) throws IOException {
@@ -67,12 +58,33 @@ class FileChecksTest {
      * @param snapshot The index.
      * @return The findings.
      */
-    private static List<Finding> all(AssetIndex.Snapshot snapshot) {
+    static List<Finding> all(AssetIndex.Snapshot snapshot) {
         final List<Finding> found = new ArrayList<>(FileChecks.ofIndex(snapshot));
         for (AssetIndex.Entry entry : snapshot.entries()) {
             found.addAll(FileChecks.check(entry, snapshot, true));
         }
         return found;
+    }
+
+    /**
+     * Findings as lines, for a readable failure.
+     *
+     * @param found The findings.
+     * @return One line each.
+     */
+    static List<String> listed(List<Finding> found) {
+        return found.stream()
+                .map(
+                        f ->
+                                (f.error() ? "E " : "W ")
+                                        + f.check()
+                                        + " "
+                                        + f.file()
+                                        + " "
+                                        + f.field()
+                                        + ": "
+                                        + f.message())
+                .toList();
     }
 
     private List<Finding> of(List<Finding> found, String file) {
@@ -91,7 +103,8 @@ class FileChecksTest {
                 "texture graph: 1\nnodes:\n  a1:\n    type: nope/nothing\n    version: 1\n");
         AssetSamples.write(temp.resolve("art/samples"));
         final AssetIndex.Snapshot snapshot =
-                index().scan(
+                ContentFixture.index()
+                        .scan(
                                 List.of(
                                         AssetIndex.Root.of(temp.resolve("art")),
                                         AssetIndex.Root.of(data)),
@@ -134,18 +147,22 @@ class FileChecksTest {
         write(
                 data.resolve("looks/block/odd.kvt"),
                 "{model:\"base:block/cube\", texture:\"base:block/nothing\"}");
-        final AssetIndex.Snapshot snapshot = index().scan(List.of(AssetIndex.Root.of(data)), null);
+        final AssetIndex.Snapshot snapshot =
+                ContentFixture.index().scan(List.of(AssetIndex.Root.of(data)), null);
+        // The index's problem itself is AssetIndexTest's; this is how the log shows it
         final List<Finding> found = FileChecks.ofIndex(snapshot);
         assertEquals(1, found.size(), found.toString());
-        assertEquals(FileChecks.REFERENCE, found.getFirst().check());
-        assertTrue(found.getFirst().error());
-        assertTrue(found.getFirst().message().contains("base:block/nothing"));
+        final Finding finding = found.getFirst();
+        assertEquals(FileChecks.REFERENCE, finding.check());
+        assertTrue(finding.error());
+        assertEquals("texture", finding.field());
+        assertTrue(finding.message().contains("base:block/nothing"), finding.message());
     }
 
     @Test
     void theSignatureChangesWithAnyFile() throws IOException {
         write(temp.resolve("art/a.material.yml"), "roughness: 0.4\n");
-        final AssetIndex index = index();
+        final AssetIndex index = ContentFixture.index();
         final List<AssetIndex.Root> roots = List.of(AssetIndex.Root.of(temp.resolve("art")));
         final AssetIndex.Snapshot first = index.scan(roots, null);
         assertEquals(
@@ -156,79 +173,75 @@ class FileChecksTest {
     }
 
     @Test
-    void lotomationChecksOut() {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
+    void theFixtureChecksOut() throws IOException {
+        final ContentFixture fixture = ContentFixture.create(temp);
+        assertEquals(List.of(), listed(all(fixture.scan())), "Every check passes on the fixture");
+    }
+
+    @Test
+    void aContainerSectionIsKnownOnceItsPluginRegistersIt() throws IOException {
+        final Path data = temp.resolve("plugins/Base/data");
+        final Path file = data.resolve("models/block/plugin.ika").toAbsolutePath().normalize();
+        Files.createDirectories(file.getParent());
+        new AssetWriter()
+                .metadata(AssetMetadata.of("Test", "1"))
+                .section(PLUGIN_SECTION, 1, true, ByteBuffer.wrap(new byte[] {1, 2, 3, 4}))
+                .write(file);
         final AssetIndex.Snapshot snapshot =
-                index().scan(
-                                List.of(AssetIndex.Root.of(LOTOMATION), AssetIndex.Root.of(ART)),
-                                null);
-        final List<Finding> found = all(snapshot);
-        final String listed =
-                found.stream()
-                        .map(
-                                f ->
-                                        (f.error() ? "E " : "W ")
-                                                + f.check()
-                                                + " "
-                                                + f.file()
-                                                + " "
-                                                + f.field()
-                                                + ": "
-                                                + f.message())
-                        .collect(Collectors.joining("\n"));
-        assertTrue(found.stream().noneMatch(Finding::error), listed);
+                ContentFixture.index().scan(List.of(AssetIndex.Root.of(data)), null);
+        final AssetIndex.Entry entry = snapshot.entry(file);
+
+        // Its plugin not loaded, the section may well be fine, but the log can't tell
+        final List<Finding> unregistered = FileChecks.check(entry, snapshot, true);
+        assertEquals(1, unregistered.size(), unregistered.toString());
+        assertEquals(FileChecks.CONTAINER, unregistered.getFirst().check());
+        assertFalse(unregistered.getFirst().error(), "An unknown section only warns");
+
+        KnownSections.register(PLUGIN, KnownSections.graphics().with(PLUGIN_SECTION, 1));
+        assertEquals(List.of(), FileChecks.check(entry, snapshot, true), "Registered, it is known");
+
+        KnownSections.register(PLUGIN, KnownSections.graphics().with(PLUGIN_SECTION, 2));
+        final List<Finding> newer = FileChecks.check(entry, snapshot, true);
+        assertTrue(
+                newer.stream().anyMatch(f -> FileChecks.CONTAINER.equals(f.check()) && f.error()),
+                "A version its plugin can't read is an error: " + newer);
     }
 
     @Test
     void aGraphChangedSinceItsTextureShippedIsFound() throws IOException {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        final Path data = temp.resolve("plugins/Base/data");
-        copy(LOTOMATION.resolve("models"), data.resolve("models"));
-        copy(LOTOMATION.resolve("textures/block"), data.resolve("textures/block"));
-        final String text =
-                Files.readString(ART.resolve("textures/block/stone.texgraph.yml"))
-                        .replace(
-                                "'../../../plugins/Lotomation/data'",
-                                "'" + data.toString().replace('\\', '/') + "'");
-        final Path graph = temp.resolve("art/textures/block/stone.texgraph.yml");
-        write(graph, text);
-        assertEquals(List.of(), graphFindings(graph), "The graph builds what ships");
+        final ContentFixture fixture = ContentFixture.create(temp);
+        final Path graph = fixture.file(GRAPH);
+        final String text = Files.readString(graph);
+        assertEquals(List.of(), graphFindings(fixture, graph), "The graph builds what ships");
 
-        write(graph, text.replace("seed: 3", "seed: 4"));
-        final List<Finding> changed = graphFindings(graph);
+        assertTrue(text.contains("seed: 3"), text);
+        Files.writeString(graph, text.replace("seed: 3", "seed: 4"));
+        final List<Finding> changed = graphFindings(fixture, graph);
         assertEquals(1, changed.size(), changed.toString());
         assertFalse(changed.getFirst().error(), "Out of date is a warning");
         assertTrue(changed.getFirst().message().contains("bin/buildTextures"));
     }
 
-    private List<Finding> graphFindings(Path graph) {
-        final AssetIndex.Snapshot snapshot =
-                index().scan(List.of(AssetIndex.Root.of(temp.resolve("art"))), null);
-        return FileChecks.check(snapshot.entry(graph.toAbsolutePath().normalize()), snapshot, true);
-    }
-
-    private static void copy(Path from, Path to) throws IOException {
-        try (var files = Files.walk(from)) {
-            for (Path file : files.toList()) {
-                final Path target = to.resolve(from.relativize(file).toString());
-                if (Files.isDirectory(file)) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.copy(file, target);
-                }
-            }
-        }
+    private static List<Finding> graphFindings(ContentFixture fixture, Path graph) {
+        final AssetIndex.Snapshot snapshot = fixture.scan();
+        return FileChecks.check(snapshot.entry(graph), snapshot, true);
     }
 
     @Test
     void valuesReadAgainFromTheirEditsFindTheSameProblems() throws IOException {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        final AssetIndex.Snapshot snapshot =
-                index().scan(
-                                List.of(AssetIndex.Root.of(LOTOMATION), AssetIndex.Root.of(ART)),
-                                null);
-        int read = 0;
+        final ContentFixture fixture = ContentFixture.create(temp);
+        // Files with problems too, unknown fields, so there is something to find the same
+        write(fixture.data().resolve("blocks/odd.kvt"), "{hardness:2, tags:[T;\"solid\"]}");
+        write(fixture.data().resolve("materials/odd.kvt"), "{shine:3}");
+        final AssetIndex.Snapshot snapshot = fixture.scan();
+        final List<Path> expected = new ArrayList<>();
+        final List<Path> read = new ArrayList<>();
+        int problems = 0;
         for (AssetIndex.Entry entry : snapshot.entries()) {
+            final String name = entry.file().getFileName().toString();
+            if (name.endsWith(".kvt") || name.endsWith(".material.yml")) {
+                expected.add(entry.file());
+            }
             final AssetValues format = DetailsPanel.valuesOf(entry, snapshot, true).orElse(null);
             if (format == null) {
                 continue;
@@ -241,8 +254,10 @@ class FileChecksTest {
                     loaded.problems(),
                     format.schema().read(values).problems(),
                     entry.file() + " reads the same from its values");
-            ++read;
+            read.add(entry.file());
+            problems += loaded.problems().size();
         }
-        assertTrue(read > 50, read + " files with values");
+        assertTrue(read.containsAll(expected), "Every content file and material: " + read);
+        assertEquals(2, problems, "The odd files' problems were read");
     }
 }

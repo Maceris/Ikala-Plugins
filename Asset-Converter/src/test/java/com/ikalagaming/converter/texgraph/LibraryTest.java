@@ -1,16 +1,18 @@
 package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
@@ -25,9 +27,8 @@ import javax.imageio.ImageIO;
 
 /** The node library: every node runs, the tricky ones are right, and the starter graphs bake. */
 class LibraryTest {
-    /** The editor's starter graphs, when the editor repo is checked out beside Ikala-Plugins. */
-    private static final Path STARTERS =
-            Path.of("../../Ikala-Asset-Editor/plugins/Asset-Converter/data/starters");
+    /** Starter graphs, copied from the converter's starter set into the test resources. */
+    private static final Path STARTERS = ContentFixture.resource(ContentFixture.STARTERS);
 
     private final TextureLibrary library = TextureLibraries.standard();
 
@@ -183,13 +184,12 @@ class LibraryTest {
     }
 
     @Test
-    void starterGraphsBakeFromNodesAlone() throws Exception {
-        assumeTrue(Files.isDirectory(STARTERS), "The editor repo isn't beside Ikala-Plugins");
+    void starterGraphsBakeFromNodesAlone(@TempDir Path temp) throws Exception {
         final List<Path> files;
         try (Stream<Path> list = Files.list(STARTERS)) {
             files = list.filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).sorted().toList();
         }
-        assertTrue(files.size() >= 12, "The whole starter set");
+        assertFalse(files.isEmpty(), "The starters are in the test resources");
         final BufferedImage sheet =
                 new BufferedImage(16 * 3, 16 * files.size(), BufferedImage.TYPE_INT_ARGB);
         for (int row = 0; row < files.size(); ++row) {
@@ -213,8 +213,9 @@ class LibraryTest {
                 }
             }
         }
-        final Path out = Path.of("build/starter-sheet.png");
-        Files.createDirectories(out.getParent());
-        ImageIO.write(sheet, "png", out.toFile());
+        // The sheet, every starter side by side, as the editor's starter picker shows them
+        final Path out = temp.resolve("starter-sheet.png");
+        assertTrue(ImageIO.write(sheet, "png", out.toFile()));
+        assertEquals(sheet.getHeight(), ImageIO.read(out.toFile()).getHeight());
     }
 }

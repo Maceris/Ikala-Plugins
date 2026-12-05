@@ -1,0 +1,55 @@
+texture graph: 1
+size: [16, 16]
+seed: 3
+data: '../../../plugins/Fixture/data'
+maps: '..'
+texture: 'block/stone'
+model: 'block/cube_all'
+nodes:
+  all1:
+    type: output/all
+    version: 1
+    at: [720, 0]
+  color1:
+    type: input/color
+    version: 1
+    at: [240, 240]
+    set:
+      color: '#61615e'
+  blend1:
+    type: ops/blend
+    version: 1
+    at: [480, 0]
+  gradient_map1:
+    type: color/gradient_map
+    version: 1
+    at: [240, 0]
+    set:
+      stops: '0:#757572 1:#8a8a86'
+  luminance1:
+    type: channels/luminance
+    version: 1
+    at: [480, 240]
+  threshold1:
+    type: ops/threshold
+    version: 1
+    at: [240, 480]
+    set:
+      level: '0.2'
+  white1:
+    type: noise/white
+    version: 1
+    at: [0, 0]
+  white2:
+    type: noise/white
+    version: 1
+    at: [0, 480]
+links:
+  - blend1.color > all1.color
+  - blend1.color > luminance1.color
+  - color1.color > blend1.base
+  - gradient_map1.color > blend1.top
+  - luminance1.value > all1.height
+  - threshold1.result > blend1.mask
+  - white1.value > gradient_map1.value
+  - white2.value > threshold1.value

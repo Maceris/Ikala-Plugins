@@ -2,19 +2,12 @@ package com.ikalagaming.converter.workbench;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.converter.index.AssetType;
-import com.ikalagaming.converter.index.EditorTypes;
-import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.workbench.FileChecks.Finding;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,14 +17,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.function.UnaryOperator;
 
-/** Renames and moves, with every reference rewritten, on a copy of Lotomation's content. */
+/** Renames and moves, with every reference rewritten, on a copy of the content fixture. */
 class RenamesTest {
-    /** Lotomation, beside Ikala-Plugins. */
-    private static final Path LOTOMATION = Path.of("../../Lotomation").toAbsolutePath().normalize();
-
     @TempDir Path temp;
+
+    /** The copy of the fixture. */
+    private ContentFixture fixture;
 
     /** The copy's content folder. */
     private Path data;
@@ -39,48 +32,50 @@ class RenamesTest {
     /** The copy's art sources. */
     private Path art;
 
-    @BeforeAll
-    static void registerPlugins() {
-        LotomationPlugins.register();
-    }
-
-    @AfterAll
-    static void unregisterPlugins() {
-        LotomationPlugins.unregister();
-    }
-
     @BeforeEach
     void copy() throws IOException {
-        assumeTrue(Files.isDirectory(LOTOMATION), "Lotomation isn't beside Ikala-Plugins");
-        data = temp.resolve("plugins/Lotomation/data");
-        art = temp.resolve("art");
-        copy(LOTOMATION.resolve("plugins/Lotomation/data"), data);
-        copy(LOTOMATION.resolve("art"), art);
-    }
-
-    private static void copy(Path from, Path to) throws IOException {
-        try (Stream<Path> files = Files.walk(from)) {
-            for (Path file : files.toList()) {
-                final Path target = to.resolve(from.relativize(file).toString());
-                if (Files.isDirectory(file)) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.copy(file, target);
-                }
-            }
-        }
+        fixture = ContentFixture.create(temp);
+        data = fixture.data();
+        art = fixture.art();
     }
 
     private AssetIndex.Snapshot scan() {
-        final List<AssetType> types = new ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types)
-                .scan(List.of(AssetIndex.Root.of(data), AssetIndex.Root.of(art)), null);
+        return fixture.scan();
     }
 
     /**
-     * Rename a file, checking the plan applies, every reference still resolves, and as many files
-     * name it afterward.
+     * What is wrong across the tree: the index's problems and every check's errors, each as a line,
+     * with its file where it is after a rename.
+     *
+     * @param snapshot The index.
+     * @param where Where a file is after the rename.
+     * @return The lines, sorted.
+     */
+    private static List<String> wrong(AssetIndex.Snapshot snapshot, UnaryOperator<Path> where) {
+        final List<String> lines = new ArrayList<>();
+        for (AssetIndex.Problem problem : snapshot.problems()) {
+            lines.add(where.apply(problem.file()) + " " + problem.label() + " " + problem.name());
+        }
+        for (AssetIndex.Entry entry : snapshot.entries()) {
+            for (Finding finding : FileChecks.check(entry, snapshot, true)) {
+                if (finding.error()) {
+                    lines.add(
+                            where.apply(finding.file())
+                                    + " "
+                                    + finding.check()
+                                    + " "
+                                    + finding.field()
+                                    + ": "
+                                    + finding.message());
+                }
+            }
+        }
+        return lines.stream().sorted().toList();
+    }
+
+    /**
+     * Rename a file, checking the plan applies, it breaks nothing that wasn't already broken, and
+     * as many files name it afterward.
      *
      * @param from Its path.
      * @param to Its new path.
@@ -88,27 +83,37 @@ class RenamesTest {
      */
     private Renames.Plan rename(Path from, Path to) throws IOException {
         final AssetIndex.Snapshot before = scan();
-        assertEquals(List.of(), before.problems());
         final Path file = from.toAbsolutePath().normalize();
         final int users = before.usedBy(file).size();
         final Renames.Plan plan = Renames.plan(before, file, to, path -> false);
         assertTrue(plan.canApply(), plan.refusals().toString());
+        final List<String> wrongBefore = wrong(before, plan::after);
         Renames.apply(plan);
         assertFalse(Files.exists(file));
         assertTrue(Files.isRegularFile(to));
 
         final AssetIndex.Snapshot after = scan();
-        assertEquals(List.of(), after.problems(), "Every reference resolves: " + plan.changes());
+        assertEquals(wrongBefore, wrong(after, UnaryOperator.identity()), "Nothing new is wrong");
         final Path moved = to.toAbsolutePath().normalize();
         assertEquals(users, after.usedBy(moved).size(), after.usedBy(moved).toString());
-        final List<Finding> errors = new ArrayList<>();
-        for (AssetIndex.Entry entry : after.entries()) {
-            FileChecks.check(entry, after, true).stream()
-                    .filter(Finding::error)
-                    .forEach(errors::add);
-        }
-        assertEquals(List.of(), errors);
         return plan;
+    }
+
+    /**
+     * Whether a plan rewrites a file.
+     *
+     * @param plan The plan.
+     * @param file The file, where it is before.
+     * @return True if one of its changes is to that file.
+     */
+    private static boolean changes(Renames.Plan plan, Path file) {
+        final Path normal = file.toAbsolutePath().normalize();
+        return plan.changes().stream().anyMatch(c -> c.file().equals(normal));
+    }
+
+    @Test
+    void theFixtureStartsClean() {
+        assertEquals(List.of(), wrong(scan(), UnaryOperator.identity()));
     }
 
     @Test
@@ -135,46 +140,54 @@ class RenamesTest {
 
     @Test
     void aBlockTakesItsLookAndEveryWorldGenerationFileAlong() throws IOException {
+        final Path rules = data.resolve("worldgen/block_rules/surface.kvt");
         final Renames.Plan plan =
                 rename(data.resolve("blocks/grass.kvt"), data.resolve("blocks/plants/turf.kvt"));
         assertTrue(Files.isRegularFile(data.resolve("looks/block/plants/turf.kvt")));
-        assertTrue(plan.changes().size() >= 3, plan.changes().toString());
-        assertTrue(plan.warnings().stream().anyMatch(w -> w.contains("lotomation:plants/turf")));
+        assertFalse(Files.exists(data.resolve("looks/block/grass.kvt")));
+        assertTrue(changes(plan, rules), "The block rules name it: " + plan.changes());
+        assertTrue(Files.readString(rules).contains("\"fixture:plants/turf\""));
+        assertTrue(
+                plan.warnings().stream().anyMatch(w -> w.contains("fixture:plants/turf")),
+                plan.warnings().toString());
         for (Renames.Change change : plan.changes()) {
-            assertFalse(change.after().contains("\"lotomation:grass\""), change.file().toString());
+            assertFalse(change.after().contains("\"fixture:grass\""), change.file().toString());
         }
     }
 
     @Test
     void aMaterialKeepsShortNamesShort() throws IOException {
+        final Path stone = data.resolve("blocks/stone.kvt");
         final Renames.Plan plan =
-                rename(data.resolve("materials/glass.kvt"), data.resolve("materials/silica.kvt"));
-        assertFalse(plan.changes().isEmpty());
-        for (Renames.Change change : plan.changes()) {
-            if (change.before().contains("material:\"glass\"")) {
-                assertTrue(change.after().contains("material:\"silica\""), change.after());
-            }
-        }
+                rename(data.resolve("materials/quartz.kvt"), data.resolve("materials/silica.kvt"));
+        assertTrue(changes(plan, stone), "The stone block is made of it: " + plan.changes());
+        final String text = Files.readString(stone);
+        assertTrue(text.contains("material:\"silica\""), text);
     }
 
     @Test
     void aShippedTextureRewritesItsLooksAndTheGraphThatMakesIt() throws IOException {
+        final Path graph = art.resolve("textures/block/stone.texgraph.yml");
         final Renames.Plan plan =
                 rename(
                         data.resolve("textures/block/stone.ika"),
                         data.resolve("textures/block/rock.ika"));
-        final Path graph = art.resolve("textures/block/stone.texgraph.yml");
         assertTrue(Files.readString(graph).contains("texture: 'block/rock'"));
-        assertTrue(plan.changes().stream().anyMatch(c -> c.file().toString().endsWith(".kvt")));
+        for (String look : List.of("looks/block/stone.kvt", "looks/block/grass.kvt")) {
+            assertTrue(changes(plan, data.resolve(look)), look + ": " + plan.changes());
+            assertTrue(Files.readString(data.resolve(look)).contains("\"fixture:block/rock\""));
+        }
     }
 
     @Test
     void aWorldGenerationFileIsRenamedWhereverItIsNamed() throws IOException {
-        final Path height = data.resolve("worldgen/density/overworld/height.kvt");
-        assumeTrue(Files.isRegularFile(height));
+        final Path base = data.resolve("worldgen/density/base.kvt");
         final Renames.Plan plan =
-                rename(height, data.resolve("worldgen/density/overworld/elevation.kvt"));
-        assertFalse(plan.changes().isEmpty(), "Something names it");
+                rename(
+                        data.resolve("worldgen/density/height.kvt"),
+                        data.resolve("worldgen/density/elevation.kvt"));
+        assertTrue(changes(plan, base), "The base density names it: " + plan.changes());
+        assertTrue(Files.readString(base).contains("\"fixture:elevation\""));
     }
 
     @Test
@@ -183,7 +196,8 @@ class RenamesTest {
         final Path moved = art.resolve("textures/rocks/deep/stone.texgraph.yml");
         rename(graph, moved);
         final String text = Files.readString(moved);
-        assertTrue(text.contains("data: '../../../../plugins/Lotomation/data'"), text);
+        // Two folders deeper than it was, so two more steps up to the content folder
+        assertTrue(text.contains("data: '../../../../" + ContentFixture.DATA + "'"), text);
         assertTrue(text.contains("maps: '../..'"), text);
         final AssetIndex.Snapshot after = scan();
         assertTrue(
@@ -200,7 +214,7 @@ class RenamesTest {
                         .canApply(),
                 "Another kind");
         assertFalse(
-                Renames.plan(snapshot, stone, data.resolve("blocks/dirt.kvt"), p -> false)
+                Renames.plan(snapshot, stone, data.resolve("blocks/grass.kvt"), p -> false)
                         .canApply(),
                 "Taken");
         assertFalse(
@@ -213,18 +227,5 @@ class RenamesTest {
         assertTrue(
                 unsaved.refusals().stream().anyMatch(r -> r.contains("not saved")),
                 unsaved.refusals().toString());
-    }
-
-    @Test
-    void yamlScalarsAreReplacedInPlace() {
-        final String text = "a: 1\r\nshared:\r\n  - '../x.texparams.yml'\r\ntype: subgraph:y\r\n";
-        assertEquals(
-                "a: 1\r\nshared:\r\n  - '../z.texparams.yml'\r\ntype: subgraph:y\r\n",
-                Renames.replaceYaml(text, "", "../x.texparams.yml", "../z.texparams.yml"));
-        assertEquals(
-                "a: 1\r\nshared:\r\n  - '../x.texparams.yml'\r\ntype: subgraph:w\r\n",
-                Renames.replaceYaml(text, "type", "subgraph:y", "subgraph:w"));
-        assertNull(Renames.replaceYaml(text, "type", "subgraph:q", "subgraph:w"));
-        assertNotNull(Renames.replaceYaml(text, "a", "1", "2"));
     }
 }

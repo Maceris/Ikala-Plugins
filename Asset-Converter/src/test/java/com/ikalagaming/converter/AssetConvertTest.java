@@ -8,6 +8,9 @@ import com.ikalagaming.graphics.asset.MaterialSection;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Tests for converting assets between binary and text. */
 class AssetConvertTest {
@@ -54,19 +58,61 @@ class AssetConvertTest {
         assertEquals(written, Files.readString(back));
     }
 
-    /** Files with other endings, bad text and wrong arguments fail without stopping the rest. */
-    @Test
-    void testFailures(@TempDir Path folder) throws IOException {
-        final Path bad = folder.resolve("bad.material.yml");
-        Files.writeString(bad, "rough: 1\n");
+    /**
+     * A file that fails, by its name and text, given before a good one.
+     *
+     * @return The cases: what is wrong, the file's name, and its text.
+     */
+    static Stream<Arguments> badFiles() {
+        return Stream.of(
+                Arguments.of("bad text", "bad.material.yml", "rough: 1\n"),
+                Arguments.of("another ending", "x.png", "roughness: 1\n"));
+    }
+
+    /**
+     * A file with another ending or bad text fails without stopping the rest.
+     *
+     * @param why What is wrong with it.
+     * @param name Its name.
+     * @param text Its text.
+     * @param folder Where the files are.
+     * @throws IOException If a file can't be written.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("badFiles")
+    void testFailuresDontStopTheRest(String why, String name, String text, @TempDir Path folder)
+            throws IOException {
+        final Path bad = folder.resolve(name);
+        Files.writeString(bad, text);
         final Path good = folder.resolve("good.material.yml");
         Files.writeString(good, "metallic: 1\n");
         final PrintStream quiet = new PrintStream(new ByteArrayOutputStream());
         assertEquals(
-                1,
-                AssetConvert.run(List.of(bad.toString(), "x.png", good.toString()), quiet, quiet));
-        assertTrue(Files.exists(folder.resolve("good.ika")));
-        assertEquals(2, AssetConvert.run(List.of(), quiet, quiet));
-        assertEquals(2, AssetConvert.run(List.of("a.ika", "b.ika", "-o", "c"), quiet, quiet));
+                1, AssetConvert.run(List.of(bad.toString(), good.toString()), quiet, quiet), why);
+        assertTrue(Files.exists(folder.resolve("good.ika")), "The good file still converts");
+    }
+
+    /**
+     * Wrong arguments are a usage error, and nothing is converted.
+     *
+     * @param why What is wrong.
+     * @param args The arguments.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("usageErrors")
+    void testWrongArgumentsAreUsageErrors(String why, List<String> args) {
+        final PrintStream quiet = new PrintStream(new ByteArrayOutputStream());
+        assertEquals(2, AssetConvert.run(args, quiet, quiet), why);
+    }
+
+    /**
+     * Arguments that are a usage error.
+     *
+     * @return The cases: what is wrong, and the arguments.
+     */
+    static Stream<Arguments> usageErrors() {
+        return Stream.of(
+                Arguments.of("no files", List.of()),
+                Arguments.of("one output for two inputs", List.of("a.ika", "b.ika", "-o", "c")));
     }
 }

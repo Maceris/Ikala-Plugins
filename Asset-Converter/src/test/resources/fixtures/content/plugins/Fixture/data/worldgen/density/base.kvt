@@ -1,0 +1,2 @@
+/* Solid below the surface height */
+{type:"add", args:[N;{type:"ref", id:"fixture:height"}, {type:"neg", arg:{type:"axis", axis:"y"}}]}
