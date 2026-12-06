@@ -1,5 +1,6 @@
 package com.ikalagaming.graphics;
 
+import com.ikalagaming.graphics.vulkan.SkinnedPacker;
 import com.ikalagaming.graphics.vulkan.SkinnedRegistry;
 import com.ikalagaming.graphics.vulkan.SkinnedRenderer;
 import com.ikalagaming.graphics.vulkan.VulkanInstance;
@@ -298,6 +299,29 @@ public final class Skins {
         if (registry != null && !registry.remove(owner(), instance)) {
             ignored(registry, instance, "remove");
         }
+    }
+
+    /**
+     * What the skinned renderer drew in a frame, every plugin's instances together.
+     *
+     * @param instances The instances packed.
+     * @param sceneDraws The parts drawn into the scene, after culling against the view.
+     * @param shadowDraws The parts drawn into the shadow maps.
+     */
+    public record Drawn(int instances, int sceneDraws, int shadowDraws) {}
+
+    /**
+     * What the skinned renderer drew in the last frame it packed, for measuring.
+     *
+     * @return The counts, all 0 if the renderer isn't running.
+     */
+    public Drawn drawn() {
+        SkinnedRenderer skins = skinsOrNull();
+        if (skins == null) {
+            return new Drawn(0, 0, 0);
+        }
+        SkinnedPacker.Counts counts = skins.getLastCounts();
+        return new Drawn(counts.instances(), counts.sceneCommands(), counts.shadowCommands());
     }
 
     /**

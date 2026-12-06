@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.demo.CharacterCrowd;
 import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.plugins.PluginThreads;
@@ -475,6 +476,70 @@ public final class EditorScripts {
             throw new IllegalStateException(
                     "Can't frame " + (partId == null ? "the character" : partId));
         }
+    }
+
+    /**
+     * Show a crowd of characters walking in place in front of the camera, to measure what they
+     * cost, in place of any crowd shown before; see {@link CharacterCrowd}. The looks are built on
+     * the script's thread, as a game builds them, which takes a while. Read the cost with {@link
+     * #crowdReport()} once a few seconds have passed.
+     *
+     * @param designs The looks, comma separated, each worn by every so many characters: a design's
+     *     ID, with parts to put on over it after a "+" each, like
+     *     "test:design/fighter+gen:part/pants/blue_jeans".
+     * @param count How many characters, 0 to take the crowd away.
+     * @throws IllegalStateException If the editor is closed, or a design isn't loaded or doesn't
+     *     build.
+     */
+    public static void crowd(@NonNull String designs, double count) {
+        final Target to = target;
+        if (to == null) {
+            throw new IllegalStateException(NOT_LOADED);
+        }
+        final int characters = (int) count;
+        if (characters <= 0) {
+            call(
+                    editor -> {
+                        editor.crowd().clear();
+                        return true;
+                    });
+            return;
+        }
+        final CharacterCrowd.Prepared prepared;
+        try {
+            prepared =
+                    to.editor()
+                            .crowd()
+                            .prepare(
+                                    List.of(designs.split(",")).stream()
+                                            .map(String::trim)
+                                            .filter(s -> !s.isEmpty())
+                                            .toList(),
+                                    characters);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        call(
+                editor -> {
+                    editor.crowd().show(prepared);
+                    return true;
+                });
+    }
+
+    /**
+     * What the crowd shown by {@link #crowd} costs now: its size and triangles, the pose thread's
+     * time per update, the skinned draws, and each part of the frame's GPU and CPU time over the
+     * last couple of seconds.
+     *
+     * @return The report, a line each.
+     * @throws IllegalStateException If the editor is closed.
+     */
+    public static String crowdReport() {
+        final Target to = target;
+        if (to == null) {
+            throw new IllegalStateException(NOT_LOADED);
+        }
+        return to.editor().crowd().report();
     }
 
     /**

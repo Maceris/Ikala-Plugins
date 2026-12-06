@@ -7,6 +7,7 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
+import com.ikalagaming.characters.demo.CharacterCrowd;
 import com.ikalagaming.characters.demo.CharacterPreview;
 import com.ikalagaming.characters.design.DesignCodec;
 import com.ikalagaming.characters.design.Equipment;
@@ -218,6 +219,9 @@ public final class CharacterEditor {
     /** The stage. */
     private final CharacterStage stage;
 
+    /** A crowd shown for measuring, from scripts; see {@link EditorScripts#crowd}. */
+    private final CharacterCrowd crowd;
+
     /** Turns the camera. */
     private final OrbitCamera orbit = new OrbitCamera();
 
@@ -362,6 +366,7 @@ public final class CharacterEditor {
         this.registry = registry;
         this.settings = settings;
         stage = new CharacterStage(graphics);
+        crowd = new CharacterCrowd(plugin, graphics, registry);
         sync = new ShownSync(registry, motion);
         controls =
                 new MotionControls(
@@ -974,6 +979,15 @@ public final class CharacterEditor {
         orbit.glide(camera, io.deltaTime / MILLISECONDS);
     }
 
+    /**
+     * The crowd scripts show for measuring.
+     *
+     * @return The crowd.
+     */
+    CharacterCrowd crowd() {
+        return crowd;
+    }
+
     /** Close the editor, putting back what it changed, and go back to what opened it. */
     public void close() {
         if (back == null) {
@@ -992,6 +1006,7 @@ public final class CharacterEditor {
             session = null;
         }
         motion.detach();
+        crowd.clear();
         readFiles.clear();
         graphics.particles().setHotReload(false);
         fxEffects.close();
@@ -1027,6 +1042,8 @@ public final class CharacterEditor {
             session = null;
         }
         motion.detach();
+        // Stops their timers, and skips releasing graphics once they are closed
+        crowd.clear();
         readFiles.clear();
         if (fxEffects != null) {
             // Skips unloading effects once graphics are closed

@@ -43,6 +43,15 @@ final class PoseScheduler {
     /** The updates, in the order they were added. */
     private final List<Runnable> updates = new CopyOnWriteArrayList<>();
 
+    /** How much each tick moves {@link #tickMillis} toward its own time. */
+    private static final double TICK_SMOOTHING = 0.05;
+
+    /** Nanoseconds in a millisecond. */
+    private static final double NANOS_PER_MILLI = 1e6;
+
+    /** How long a tick takes, in milliseconds, smoothed over the last few dozen ticks. */
+    private volatile double tickMillis;
+
     /**
      * Start a plugin's thread.
      *
@@ -114,8 +123,26 @@ final class PoseScheduler {
         }
     }
 
+    /**
+     * How long a plugin's thread takes to run all its updates once, for measuring.
+     *
+     * @param plugin The plugin.
+     * @return The time in milliseconds, smoothed over the last few dozen ticks; 0 if it has no
+     *     thread.
+     */
+    static double tickMillis(@NonNull String plugin) {
+        LOCK.lock();
+        try {
+            PoseScheduler scheduler = BY_PLUGIN.get(plugin);
+            return scheduler == null ? 0 : scheduler.tickMillis;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
     /** Run every update once. */
     private void tick() {
+        long start = System.nanoTime();
         for (Runnable update : updates) {
             try {
                 update.run();
@@ -124,5 +151,7 @@ final class PoseScheduler {
                 updates.remove(update);
             }
         }
+        double took = (System.nanoTime() - start) / NANOS_PER_MILLI;
+        tickMillis += (took - tickMillis) * TICK_SMOOTHING;
     }
 }

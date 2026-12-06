@@ -61,6 +61,9 @@ public final class SkinnedRenderer {
     /** What each frame packed. */
     private final SkinnedPacker.Counts[] counts;
 
+    /** What the frame packed last did, for measuring; read from any thread. */
+    @Getter private volatile SkinnedPacker.Counts lastCounts = SkinnedPacker.Counts.NONE;
+
     /** Scratch for the observer's frustum planes. */
     private final float[] planes = new float[FrustumPlanes.FLOATS];
 
@@ -157,6 +160,7 @@ public final class SkinnedRenderer {
         if (registry.isEmpty()) {
             // Nothing to pack, and no callbacks made for it
             counts[frame] = SkinnedPacker.Counts.NONE;
+            lastCounts = SkinnedPacker.Counts.NONE;
             return;
         }
         observer.getProjectionMatrix().mul(observer.getViewMatrix(), projectionView);
@@ -186,6 +190,7 @@ public final class SkinnedRenderer {
                                 return mapped(commands[frame], bytes, state);
                             }
                         });
+        lastCounts = counts[frame];
     }
 
     /**

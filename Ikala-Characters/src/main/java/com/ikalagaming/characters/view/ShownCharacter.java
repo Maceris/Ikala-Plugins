@@ -402,6 +402,17 @@ public final class ShownCharacter implements AutoCloseable {
     }
 
     /**
+     * How long posing all of a plugin's shown characters once takes on their thread, for measuring.
+     *
+     * @param plugin The plugin.
+     * @return The time in milliseconds, smoothed over the last few dozen updates; 0 if none are
+     *     shown.
+     */
+    public static double poseMillis(@NonNull String plugin) {
+        return PoseScheduler.tickMillis(plugin);
+    }
+
+    /**
      * Show only some parts.
      *
      * @param shown The indices of the parts to show.

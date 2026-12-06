@@ -4,6 +4,8 @@ import com.ikalagaming.graphics.input.InputAction;
 import com.ikalagaming.graphics.overlay.DebugSection;
 import com.ikalagaming.graphics.scene.debug.DebugLabel;
 import com.ikalagaming.graphics.scene.debug.DebugShape;
+import com.ikalagaming.graphics.vulkan.FrameTimings;
+import com.ikalagaming.graphics.vulkan.VulkanInstance;
 import com.ikalagaming.plugins.Plugin;
 
 import lombok.Getter;
@@ -261,6 +263,23 @@ public final class GraphicsContext {
     public Skins skins() {
         checkOpen();
         return skins;
+    }
+
+    /**
+     * How long each part of a frame took over the last {@link FrameTimings#WINDOW} frames, as
+     * Graphics Debug shows them, for measuring. Safe from any thread.
+     *
+     * @return The GPU total, CPU and frame interval first, then each GPU stage, in milliseconds;
+     *     none if the renderer isn't running.
+     * @throws IllegalStateException If the plugin was unloaded.
+     */
+    public List<FrameTimings.Timing> frameTimings() {
+        checkOpen();
+        VulkanInstance renderer = GraphicsManager.getRenderInstance();
+        if (renderer == null || renderer.getState().frameTimings == null) {
+            return List.of();
+        }
+        return renderer.getState().frameTimings.snapshot();
     }
 
     /**
