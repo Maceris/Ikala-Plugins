@@ -269,6 +269,9 @@ public final class SyntheticTerrain {
      */
     @Getter @Setter private volatile boolean glassTest;
 
+    /** The highest roof laid with {@link #addRoof}, or the lowest int without any. */
+    private volatile int roofTop = Integer.MIN_VALUE;
+
     /**
      * Whether the lakes are left to water tiles, see {@link #lakeBottom}: open cells at or below
      * the water level are air rather than water blocks. Set before any blocks are read.
@@ -362,6 +365,15 @@ public final class SyntheticTerrain {
      * @return The highest block y that may hold anything.
      */
     public int maxY() {
+        return Math.max(recipeTop(), roofTop);
+    }
+
+    /**
+     * The highest the recipe's own ground goes, without roofs.
+     *
+     * @return The highest block y the recipe may fill.
+     */
+    private int recipeTop() {
         return switch (recipe) {
             case TERRAIN, HILLS, JUMBLE -> 48;
             case CHECKERBOARD -> SECTION - 1;
@@ -515,6 +527,33 @@ public final class SyntheticTerrain {
      */
     public void setBlock(int x, int y, int z, byte block) {
         edits.put(editKey(x, y, z), block);
+    }
+
+    /**
+     * Lay a square plank roof, one block thick, on plank pillars at its corners down to the ground,
+     * raising {@link #maxY()} to it. Before any blocks are read for sections.
+     *
+     * @param x The roof's middle's x.
+     * @param y The roof's block y.
+     * @param z The roof's middle's z.
+     * @param half How many blocks it reaches from its middle each way.
+     */
+    public void addRoof(int x, int y, int z, int half) {
+        for (int dz = -half; dz <= half; ++dz) {
+            for (int dx = -half; dx <= half; ++dx) {
+                setBlock(x + dx, y, z + dz, PLANKS);
+            }
+        }
+        for (int corner = 0; corner < 4; ++corner) {
+            final int pillarX = x + ((corner & 1) == 0 ? -half : half);
+            final int pillarZ = z + ((corner & 2) == 0 ? -half : half);
+            for (int below = y - 1;
+                    below >= minY() && block(pillarX, below, pillarZ) == AIR;
+                    --below) {
+                setBlock(pillarX, below, pillarZ, PLANKS);
+            }
+        }
+        roofTop = Math.max(roofTop, y);
     }
 
     /**

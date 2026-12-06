@@ -159,4 +159,25 @@ class SyntheticTerrainTest {
             assertEquals(0, mask);
         }
     }
+
+    @Test
+    void aRoofStandsOnPillarsAndRaisesTheTop() {
+        SyntheticTerrain huts = terrain(SyntheticTerrain.Recipe.HUTS, 7);
+        final int[] hut = huts.hutNear(0, 0, 1);
+        // Between four huts, clear of their walls
+        final int x = hut[0] + 6;
+        final int z = hut[2] + 6;
+        final int half = 3;
+        huts.addRoof(x, 16, z, half);
+        assertEquals(16, huts.maxY());
+        assertEquals(SyntheticTerrain.PLANKS, huts.block(x, 16, z));
+        assertEquals(SyntheticTerrain.PLANKS, huts.block(x + half, 16, z - half));
+        assertEquals(SyntheticTerrain.AIR, huts.block(x + half + 1, 16, z));
+        // Pillars at the corners down to the ground, open under the middle
+        assertEquals(SyntheticTerrain.PLANKS, huts.block(x - half, 1, z + half));
+        assertEquals(SyntheticTerrain.PLANKS, huts.block(x - half, 15, z + half));
+        assertEquals(SyntheticTerrain.GRASS, huts.block(x - half, 0, z + half));
+        assertEquals(SyntheticTerrain.AIR, huts.block(x, 1, z));
+        assertEquals(16, huts.top(x, z));
+    }
 }

@@ -631,6 +631,7 @@ public final class GateBenchmark {
             final SyntheticTerrain terrain = new SyntheticTerrain(recipe, SEED, sources);
             terrain.setFountain(options.get("fountain") != null);
             terrain.setGlassTest(options.get("glassTest") != null);
+            GateStamps.addRoof(options, terrain);
             terrain.setWaterTiles(terrain.hasLakes());
             this.terrain = terrain;
             water.layOutLakes(terrain);
@@ -874,7 +875,11 @@ public final class GateBenchmark {
             }
             final int x = (int) Math.floor(position.x);
             final int z = (int) Math.floor(position.z);
-            position.y = Math.max(position.y, world.top(x, z) + 1 + WALK_CLEARANCE);
+            final int ground = world.top(x, z) + 1;
+            position.y = Math.max(position.y, ground + WALK_CLEARANCE);
+            if (seconds > 0) {
+                stamps.walk(position.x, position.z, ground);
+            }
         }
         scene.getCamera().setPosition(position.x, position.y, position.z);
         // The .still option keeps facing one way, for measuring a camera at rest

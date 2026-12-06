@@ -112,17 +112,38 @@ already run this way.
   their neighbors hide (worked out with `Faces`), to be baked into a HLOD. Bakes run on workers,
   and a rebaked section keeps drawing its old bake until the new one is ready.
 - **Soft surfaces:** a section can carry a `SurfaceLayer`, a height field over its columns for
-  snow, sand or ash: each column's top and depth in the game's height steps and a material, plus a
-  ring of the neighbors' tops. It bakes into the section as flat tops with short side faces where
-  a surface stands above its neighbor, so far levels of detail show it too. A surface belongs to
-  the section of the block under it, so its top may stand past the section's top.
+  snow, sand or ash: each column's top and depth in the game's height steps, a material, an
+  optional refill rate and whether stamps may press it, plus a ring of the neighbors' tops. It bakes
+  into the section as flat tops with short side faces where a surface stands above its neighbor, so
+  far levels of detail show it too. A surface belongs to the section of the block under it, so its
+  top may stand past the section's top. A section holds one surface a column; a roof and the ground
+  under it each have their own only when they are in different sections. Graphics knows nothing of
+  snow: the game decides which columns hold a surface, how deep, and when it grows.
 - **Prints:** `surfaces().stamp(SurfaceStamp.ellipse(...))` (or `capsule`, `box`, with an optional
-  rim) presses a shape into the surfaces under it for a frame, into a deformation field of 3 cm
-  texels over 64 m around the camera that scrolls with it. A stamp presses only a surface whose
-  span its height is within a quarter meter of, so a roof and the ground under it keep their own
-  prints, never deeper than the surface; the deepest press stays. Prints fill back in at
-  `setRefillRate(material, metersPerSecond)` or a column's own rate. Nothing reads the field yet
-  (drawing prints comes next); `.deformShot` saves it as a picture.
+  rim from `withRim`) presses a shape into the surfaces under it for a frame. The game sends its
+  feet, bodies and wheels every frame they touch a surface; stamps aren't saved. Prints show only
+  within about 32 m of the camera, where surfaces are drawn as displaced patches; farther out, and
+  in far levels of detail and cached shadows, a surface is undisturbed, and prints that leave the
+  64 m window around the camera are lost. A stamp presses only a surface whose span its height is
+  within a quarter meter of, so a roof and the ground under it keep their own prints, never deeper
+  than the surface; the deepest press stays, so where prints on a roof and under it share a column,
+  only the deeper shows. Prints fill back in at `setRefillRate(material, metersPerSecond)` or a
+  column's own rate, and none do until given one.
+- **Rising surfaces:** when a column's top changes, `setBlendTime(material, seconds)` eases the
+  drawn top to its new height, with prints rising in it at the same depth. Each change is a rebake
+  of the section, so the game should batch its steps: one step over a region every few tens of
+  seconds while it snows, not every column every few seconds.
+- **Surface looks:** a `Material`'s `pressedTint`, `pressedSmoothing` and `pressedDepth` give
+  packed snow its darker, bluer and smoother look, blended in by how deep a print is, and `glint`
+  and `glintDensity` (facets a square meter) make the sun sparkle on it. Material YAML files and the
+  material editor set them.
+
+  ```java
+  graphics.surfaces().setRefillRate(snow, 0.002f);
+  graphics.surfaces().setBlendTime(snow, 4);
+  graphics.surfaces().stamp(SurfaceStamp.ellipse(x, top, z, 0.14f, 0.06f, heading, 0.12f)
+          .withRim(0.04f, 0.015f));
+  ```
 - **Level of detail:** `lods().fromSections()` makes a live LOD world that the plugin's sections
   feed as they bake. Far away, a section's opaque regions are drawn from simplified clusters instead
   of its own meshes. Built cells are cached on disk in the application's cache folder (see
@@ -400,6 +421,24 @@ What the renderer does and the work it builds on.
   only water out in the rain gets rings: procedural rings spreading at 0.23 m/s near the camera,
   and roughness where they are too small for a pixel.
 
+**Soft surfaces**
+
+- Stamps press into a field of 2048 by 2048 texels over 64 m around the camera, 3 cm each, in a
+  storage buffer that scrolls with the camera and clears only what comes into view. A texel keeps
+  its press depth and the height of the surface it pressed, written with `atomicMax`, so the deepest
+  press wins whatever the order. A compute pass refills every pressed texel at its surface's rate
+  from a column table the sections feed, and skips everything until something is pressed.
+- Near the camera, pressable tops are drawn as patches without vertex buffers, in rings of 32, 16
+  and 8 quads a column, each edge following its coarser neighbor so nothing cracks, displaced by
+  the field and lit with normals from its bilinear slope. The flat baked tops they replace are
+  hidden there, and the near sun cascade draws the patches, so prints shade themselves.
+- A top easing to a new height keeps its offset in the column table, which patches and baked tops
+  share at column corners.
+- Glints are part of the sun's highlight: each world-fixed cell about a pixel wide holds a random
+  count of facets facing the half vector, drawn from the material's facet density, divided by the
+  count expected, so they average out to the smooth highlight. Background: Zirr and Kaplanyan,
+  *Real-time Rendering of Procedural Multiscale Materials* (I3D 2016).
+
 **Planned**: stochastic lightcuts for light visibility (Yuksel 2019).
 
 ## Graphics Manager
@@ -501,7 +540,10 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.mixedWater=ocean\|green\|muddy` | none | Every other tile of the `ISLAND` sea holds this water instead, a checkerboard, to see waters blend where they meet. |
 | `-Dikala.benchmark.mixedWind=<m/s>[,<degrees>[,<fetch>]]` | none | Every other tile of the `ISLAND` sea in this wind instead, a checkerboard, to see winds meet. |
 | `-Dikala.benchmark.surface=<meters>` | none | Snow that deep on every full block with an empty cell above, the highest in each section's columns, as a soft surface layer. |
-| `-Dikala.benchmark.stampTest=<x>,<y>,<z>` | none | Presses prints into the surfaces around a point at the height they meet it: a walker's feet on a 4 m circle, a sled's track on a 7 m one, and a crate in the middle. `.refill=<m/s>` (0.002) sets how fast they fill back in. |
+| `-Dikala.benchmark.stampTest=<x>,<y>,<z>[;<x>,<y>,<z>...]` | none | Presses prints into the surfaces around each point at the height they meet it: a walker's feet on a 4 m circle, a sled's track on a 7 m one, and a crate in the middle. `.refill=<m/s>` (0.002) sets how fast they fill back in. |
+| `-Dikala.benchmark.walkFeet=true` | `false` | With `.walk` and `.surface`, a walker's feet press into the surface under the walking camera, a stride apart on alternating sides of its way. |
+| `-Dikala.benchmark.roofTest=<x>,<y>,<z>` | none | Lays a plank roof at block y, 13 blocks square about x and z, on pillars at its corners. A roof a section above the ground has its own snow over the ground's, to test stacked surfaces with `.stampTest` points on it and under it. |
+| `-Dikala.benchmark.snowRise=<s>[,<blend s>[,<steps>]]` | none | That many seconds after every section is drawn, the `.surface` snow grows that many steps deeper (one), easing up over the blend time. |
 | `-Dikala.benchmark.deformShot=<file.png>` | none | Saves the deformation field when the run finishes: red for press depth, green for rims, blue for which surface was pressed. |
 | `-Dikala.benchmark.seaReach=<meters>` | the view distance | How far the `ISLAND` sea reaches from the middle, past the land's view distance. |
 | `-Dikala.benchmark.coastWater=ocean\|green\|muddy` | none | The `ISLAND` sea's tiles touching the island, and those around them, hold this water. |
