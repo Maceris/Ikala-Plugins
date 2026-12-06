@@ -316,6 +316,23 @@ public final class Skins {
     }
 
     /**
+     * How much of the view one of this plugin's instances took up the last frame it was drawn, for
+     * choosing its level of detail.
+     *
+     * @param instance The instance.
+     * @return The share of the view's height its posed bounds' sphere spans, 1 or more when it
+     *     fills the view; NaN if it hasn't been drawn yet, the renderer isn't running, or the
+     *     handle is null, stale or someone else's.
+     */
+    public float screenSize(SkinnedInstanceHandle instance) {
+        SkinnedRenderer renderer = skinsOrNull();
+        SkinnedRegistry registry = registryOrNull();
+        return renderer == null || registry == null
+                ? Float.NaN
+                : registry.screenSize(owner(), instance, renderer.getProjectionScale());
+    }
+
+    /**
      * Whether the camera could see one of this plugin's instances the last frame it was drawn. One
      * it can't see may still cast a shadow it sees.
      *

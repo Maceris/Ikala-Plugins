@@ -27,6 +27,7 @@ import org.joml.Vector3f;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -93,6 +94,9 @@ public final class CharacterCrowd {
 
     /** Seeds who walks, how fast and from where, so every run shows the same crowd. */
     private static final long SEED = 20261205L;
+
+    /** Levels of detail the report counts characters at, the last taking any coarser. */
+    private static final int MOST_LEVELS = 4;
 
     /** The plugin whose graphics context owns the crowd. */
     private final String plugin;
@@ -324,15 +328,18 @@ public final class CharacterCrowd {
     }
 
     /**
-     * What the crowd costs now: its size, the pose thread's time, the skinned draws, and how long
-     * frames take, over the last couple of seconds. Safe from any thread.
+     * What the crowd costs now: its size, the triangles drawn at the levels of detail its
+     * characters are at, the pose thread's time, the skinned draws, and how long frames take, over
+     * the last couple of seconds. Safe from any thread.
      *
      * @return The report, a line each.
      */
     public String report() {
         int count;
         long triangles = 0;
+        long drawnTriangles = 0;
         int parts = 0;
+        int[] atLevel = new int[MOST_LEVELS];
         lock.lock();
         try {
             count = shown.size();
@@ -343,6 +350,14 @@ public final class CharacterCrowd {
                     triangles += part.indices().length / 3;
                 }
                 parts += look.character().parts().size();
+                final int level = shown.get(c).level();
+                ++atLevel[Math.min(level, MOST_LEVELS - 1)];
+                for (ImportedCharacter.Part part :
+                        level == 0
+                                ? look.character().parts()
+                                : look.levels().get(level - 1).parts()) {
+                    drawnTriangles += part.indices().length / 3;
+                }
             }
         } finally {
             lock.unlock();
@@ -355,6 +370,12 @@ public final class CharacterCrowd {
                         count,
                         parts,
                         triangles));
+        text.append(
+                String.format(
+                        Locale.ROOT,
+                        "levels %s, %d triangles drawn%n",
+                        Arrays.toString(atLevel),
+                        drawnTriangles));
         text.append(
                 String.format(
                         Locale.ROOT,

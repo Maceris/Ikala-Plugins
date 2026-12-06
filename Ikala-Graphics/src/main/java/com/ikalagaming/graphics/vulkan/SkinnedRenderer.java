@@ -77,6 +77,12 @@ public final class SkinnedRenderer {
     /** How many shadow commands the frame packed last drew into all its maps, for measuring. */
     @Getter private volatile int lastMapCommands;
 
+    /**
+     * The y scale of the projection last packed with, one over the tangent of half the vertical
+     * field of view, for working out how much of the view an instance takes up.
+     */
+    @Getter private volatile float projectionScale = 1;
+
     /** Scratch for each shadow map's frustum planes. */
     private final float[][] mapPlanes = new float[SkinnedPacker.SHADOW_MAPS][FrustumPlanes.FLOATS];
 
@@ -183,6 +189,7 @@ public final class SkinnedRenderer {
             return;
         }
         observer.getProjectionMatrix().mul(observer.getViewMatrix(), projectionView);
+        projectionScale = Math.abs(observer.getProjectionMatrix().m11());
         FrustumPlanes.extract(projectionView, observer.getPosition(), camera, planes);
         final MeshRegistry meshes = arena.getRegistry();
         counts[frame] =

@@ -34,6 +34,15 @@ final class LoadedParts {
     /** Each part's mesh, by the part's index. */
     final List<SkinnedMeshHandle> meshes;
 
+    /**
+     * Each reduced level's meshes, finest first, by the part's index; a part not reduced shares its
+     * full mesh.
+     */
+    final List<List<SkinnedMeshHandle>> levelMeshes;
+
+    /** The reduced levels' own meshes, released with the rest. */
+    private final List<SkinnedMeshHandle> reducedMeshes;
+
     /** Each part's material, by the part's index, or null. */
     final List<Material> partMaterials;
 
@@ -58,6 +67,8 @@ final class LoadedParts {
     private LoadedParts(
             String plugin,
             List<SkinnedMeshHandle> meshes,
+            List<List<SkinnedMeshHandle>> levelMeshes,
+            List<SkinnedMeshHandle> reducedMeshes,
             List<Material> partMaterials,
             List<TextureHandle> partMasks,
             List<Integer> partSlots,
@@ -66,6 +77,8 @@ final class LoadedParts {
             List<Material> materials) {
         this.plugin = plugin;
         this.meshes = Collections.unmodifiableList(meshes);
+        this.levelMeshes = Collections.unmodifiableList(levelMeshes);
+        this.reducedMeshes = reducedMeshes;
         this.partMaterials = Collections.unmodifiableList(partMaterials);
         this.partMasks = Collections.unmodifiableList(partMasks);
         this.partSlots = Collections.unmodifiableList(partSlots);
@@ -85,6 +98,7 @@ final class LoadedParts {
      * @param channels For each part, the tint slot each tint mask channel takes, or null.
      * @param fallbacks For each part, the color each tint mask channel shows unset, or null.
      * @param decoded The character's images decoded, by index, or null to decode them here.
+     * @param levels Its reduced levels, finest first, or none.
      * @return The loaded parts.
      */
     static LoadedParts load(
@@ -93,10 +107,13 @@ final class LoadedParts {
             List<int[]> regions,
             List<int[]> channels,
             List<int[]> fallbacks,
-            List<ShownCharacter.DecodedImage> decoded) {
+            List<ShownCharacter.DecodedImage> decoded,
+            @NonNull List<CharacterLevels.Level> levels) {
         GraphicsContext graphics = GraphicsManager.forPlugin(plugin);
         Skins skins = graphics.skins();
         List<SkinnedMeshHandle> meshes = new ArrayList<>();
+        List<List<SkinnedMeshHandle>> levelMeshes = new ArrayList<>();
+        List<SkinnedMeshHandle> reducedMeshes = new ArrayList<>();
         List<Material> partMaterials = new ArrayList<>();
         List<TextureHandle> partMasks = new ArrayList<>();
         List<Integer> partSlots = new ArrayList<>();
@@ -107,6 +124,8 @@ final class LoadedParts {
                 new LoadedParts(
                         plugin,
                         meshes,
+                        levelMeshes,
+                        reducedMeshes,
                         partMaterials,
                         partMasks,
                         partSlots,
@@ -180,6 +199,28 @@ final class LoadedParts {
                                 }
                                 : fallbacks.get(p));
             }
+            for (CharacterLevels.Level level : levels) {
+                List<SkinnedMeshHandle> handles = new ArrayList<>();
+                for (int p = 0; p < level.parts().size(); ++p) {
+                    ImportedCharacter.Part part = level.parts().get(p);
+                    if (part == character.parts().get(p)) {
+                        handles.add(meshes.get(p));
+                        continue;
+                    }
+                    SkinnedMeshHandle handle =
+                            skins.registerMesh(
+                                    part.vertices(),
+                                    part.joints(),
+                                    part.weights(),
+                                    level.regions() == null ? null : level.regions().get(p),
+                                    part.indices(),
+                                    part.min(),
+                                    part.max());
+                    reducedMeshes.add(handle);
+                    handles.add(handle);
+                }
+                levelMeshes.add(Collections.unmodifiableList(handles));
+            }
         } catch (RuntimeException e) {
             // Nothing else holds what was made, so release it before passing the failure on
             loaded.release();
@@ -195,6 +236,7 @@ final class LoadedParts {
             return;
         }
         meshes.forEach(graphics.skins()::releaseMesh);
+        reducedMeshes.forEach(graphics.skins()::releaseMesh);
         textures.forEach(graphics.textures()::release);
         materials.forEach(GraphicsManager.getScene().getMaterialCache()::removeMaterial);
     }

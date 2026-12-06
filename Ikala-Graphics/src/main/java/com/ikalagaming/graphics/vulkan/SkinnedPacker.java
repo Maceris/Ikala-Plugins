@@ -254,6 +254,7 @@ public final class SkinnedPacker {
             // For its owner to pick how often to pose it; the registry's lock is held
             entry.seen = seen[i];
             entry.viewDistance = center.length();
+            entry.viewRadius = extents.length();
             if (!seen[i] && !entry.castsShadows) {
                 continue;
             }

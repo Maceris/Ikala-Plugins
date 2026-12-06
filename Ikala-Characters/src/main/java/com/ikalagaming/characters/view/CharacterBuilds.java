@@ -100,6 +100,7 @@ public final class CharacterBuilds {
      *     whose meshes were all hidden.
      * @param regions Each part's mask region per vertex; see {@link PartRegions}. None of the
      *     vertices left is in a hidden region.
+     * @param levels Its reduced levels of detail, finest first; see {@link CharacterLevels}.
      * @param channels For each part, the palette channel each tint mask channel takes.
      * @param fallbacks For each part, each tint mask channel's color while its channel is unset.
      * @param hiddenRegions The body's regions the worn parts cover, one bit each.
@@ -124,6 +125,7 @@ public final class CharacterBuilds {
             @NonNull List<Part> partDefinitions,
             @NonNull Set<Part> wornParts,
             @NonNull List<int[]> regions,
+            @NonNull List<CharacterLevels.Level> levels,
             @NonNull List<int[]> channels,
             @NonNull List<int[]> fallbacks,
             long hiddenRegions,
@@ -270,6 +272,7 @@ public final class CharacterBuilds {
                 definitions,
                 Collections.unmodifiableSet(new LinkedHashSet<>(allDefinitions)),
                 trimmed.regions(),
+                levels(design, character, trimmed.regions()),
                 channels,
                 fallbacks,
                 hidden,
@@ -282,6 +285,25 @@ public final class CharacterBuilds {
                 heldItems.meshes(look.held(), wornNow, plan, skeleton, registry),
                 ShownCharacter.decodeImages(character),
                 new SharedParts());
+    }
+
+    /**
+     * Make a built character's reduced levels of detail, logging how long they took.
+     *
+     * @param design The design, for the log.
+     * @param character The character as built.
+     * @param regions Its parts' regions.
+     * @return The levels.
+     */
+    private static List<CharacterLevels.Level> levels(
+            Design design, ImportedCharacter character, List<int[]> regions) {
+        final long start = System.nanoTime();
+        List<CharacterLevels.Level> levels = CharacterLevels.make(character, regions);
+        log.debug(
+                "Made {}'s levels of detail in {} ms",
+                design.id(),
+                (System.nanoTime() - start) / 1_000_000);
+        return levels;
     }
 
     /**
@@ -307,6 +329,7 @@ public final class CharacterBuilds {
                         built.fallbacks(),
                         built.images(),
                         built.share(),
+                        built.levels(),
                         position,
                         facing,
                         built.shown());

@@ -242,6 +242,35 @@ class TestCharacterBuilds {
     }
 
     /**
+     * Each reduced level has every part, none with more triangles than the finer level's, a part
+     * too small to reduce kept as it is, and regions for every vertex where the build has them.
+     */
+    @Test
+    void testLevels() throws IOException {
+        CharacterBuilds.Built built =
+                CharacterBuilds.build(
+                        golemInShirt(), Equipment.NONE, registry, new HashMap<>(), new HeldItems());
+        Assertions.assertEquals(CharacterLevels.SHARES.length, built.levels().size());
+        List<ImportedCharacter.Part> full = built.character().parts();
+        List<ImportedCharacter.Part> finer = full;
+        for (CharacterLevels.Level level : built.levels()) {
+            Assertions.assertEquals(finer.size(), level.parts().size());
+            for (int p = 0; p < finer.size(); ++p) {
+                ImportedCharacter.Part part = level.parts().get(p);
+                Assertions.assertTrue(part.indices().length <= finer.get(p).indices().length);
+                if (full.get(p).indices().length / 3 < CharacterLevels.MIN_TRIANGLES) {
+                    Assertions.assertSame(full.get(p), part);
+                }
+                int[] regions = level.regions().get(p);
+                if (regions != null) {
+                    Assertions.assertEquals(part.vertices().length / 14, regions.length);
+                }
+            }
+            finer = level.parts();
+        }
+    }
+
+    /**
      * Only the materials the built meshes use are merged, and only the images those materials use,
      * each decoded already for showing.
      */

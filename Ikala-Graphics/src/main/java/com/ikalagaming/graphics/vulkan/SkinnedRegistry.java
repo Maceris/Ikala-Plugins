@@ -90,6 +90,9 @@ public final class SkinnedRegistry {
         /** Whether the camera could see it when last packed. */
         boolean seen;
 
+        /** Half its posed bounds' diagonal, in meters, when last packed. */
+        float viewRadius;
+
         /**
          * Its world position.
          *
@@ -283,6 +286,33 @@ public final class SkinnedRegistry {
         try {
             Entry entry = find(owner, handle);
             return entry == null ? Float.NaN : entry.viewDistance;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * How much of the view an instance took up the last time it was packed.
+     *
+     * @param owner The plugin asking.
+     * @param handle The handle.
+     * @param projectionScale The projection's y scale, one over the tangent of half the vertical
+     *     field of view.
+     * @return The share of the view's height its bounds' sphere spans, NaN if it hasn't been packed
+     *     or the handle is null, stale or someone else's.
+     */
+    public float screenSize(
+            @NonNull String owner, SkinnedInstanceHandle handle, float projectionScale) {
+        lock.lock();
+        try {
+            Entry entry = find(owner, handle);
+            if (entry == null || Float.isNaN(entry.viewDistance)) {
+                return Float.NaN;
+            }
+            // A camera inside its bounds sees it fill the view
+            return entry.viewDistance <= entry.viewRadius
+                    ? 1
+                    : entry.viewRadius * projectionScale / entry.viewDistance;
         } finally {
             lock.unlock();
         }

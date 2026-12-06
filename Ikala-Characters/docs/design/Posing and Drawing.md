@@ -68,6 +68,15 @@ be fetched, skinned and clipped in every pass, and a body part a shirt covers wh
 mesh and a draw. Dropping them took a fifth of a dressed crowd's triangles and a third of its draws. The editor
 keeps the mask, since it puts parts on and takes them off without building again.
 
+A game build also makes two reduced levels of detail of each part (`CharacterLevels`), on the build thread, from the
+meshes left after hidden triangles are dropped and layers pushed out: those differ from the baked files, so levels
+made offline per part wouldn't fit them, and making them per build covers every part, generated or hand-made. They are
+simplified with Ikala-Graphics' `SkinnedSimplifier`, which keeps open borders put so a part's levels still meet the
+next part's. A character is drawn at the level its size on screen calls for, with a margin so it doesn't flicker
+between levels; Graphics reports the size and only swaps the instance's meshes. The editor has no levels, as it
+changes parts live. `-Dikala.characters.level=N` draws every game character at one level, to check how a level looks
+up close.
+
 Animators are built the same way for both (`CharacterAnimations`): a plan's clips are read once, off the calling
 thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
 clip files per character.

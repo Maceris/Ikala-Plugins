@@ -122,6 +122,9 @@ public final class ShownCharacter implements AutoCloseable {
     /** Each part's mesh as drawn, by the part's index: the loaded one or its replacement. */
     private final List<SkinnedMeshHandle> meshes;
 
+    /** The level of detail it is drawn at: 0 for full, more for each of the loaded levels. */
+    private int level;
+
     /** Each part's mask region per vertex, or null; null for no regions at all. */
     private final List<int[]> partRegions;
 
@@ -374,6 +377,44 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Vector3d position,
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
+        this(
+                plugin, character, regions, channels, fallbacks, decoded, share, List.of(),
+                position, facing, shown);
+    }
+
+    /**
+     * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List, List,
+     * SharedParts, Vector3d, Quaternionf, Collection)} does, with reduced levels of detail it is
+     * drawn at when small on screen (see {@link CharacterLevels}).
+     *
+     * @param plugin The plugin whose graphics context owns it.
+     * @param character The character.
+     * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
+     *     no regions at all.
+     * @param channels For each part, the tint slot each tint mask channel takes, or -1 for none;
+     *     null for no tinting.
+     * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
+     *     unset; null for white.
+     * @param decoded The character's images decoded, by index; null to decode them here.
+     * @param share Shares the loaded parts between characters made from the same arguments, or null
+     *     to load them for this one alone.
+     * @param levels Its reduced levels, finest first, or none to always draw it in full.
+     * @param position Where its root stands.
+     * @param facing Which way it faces; characters face +Z.
+     * @param shown The indices of the parts to show.
+     */
+    public ShownCharacter(
+            @NonNull String plugin,
+            @NonNull ImportedCharacter character,
+            List<int[]> regions,
+            List<int[]> channels,
+            List<int[]> fallbacks,
+            List<DecodedImage> decoded,
+            SharedParts share,
+            @NonNull List<CharacterLevels.Level> levels,
+            @NonNull Vector3d position,
+            @NonNull Quaternionf facing,
+            @NonNull Collection<Integer> shown) {
         this.plugin = plugin;
         this.character = character;
         drawnParts = new ArrayList<>(character.parts());
@@ -387,13 +428,14 @@ public final class ShownCharacter implements AutoCloseable {
         this.share = share;
         loaded =
                 share == null
-                        ? LoadedParts.load(plugin, character, regions, channels, fallbacks, decoded)
+                        ? LoadedParts.load(
+                                plugin, character, regions, channels, fallbacks, decoded, levels)
                         : share.acquire(
                                 plugin,
                                 () ->
                                         LoadedParts.load(
                                                 plugin, character, regions, channels, fallbacks,
-                                                decoded));
+                                                decoded, levels));
         meshes = new ArrayList<>(loaded.meshes);
         instance = skins.place(skeleton.size(), position, facing, 1);
         try {
@@ -453,13 +495,51 @@ public final class ShownCharacter implements AutoCloseable {
         }
     }
 
+    /**
+     * Draw it at another level of detail.
+     *
+     * @param newLevel The level, 0 for full detail, up to how many reduced levels it has.
+     */
+    private void setLevel(int newLevel) {
+        partsLock.lock();
+        try {
+            if (newLevel != level) {
+                level = newLevel;
+                sendParts();
+            }
+        } finally {
+            partsLock.unlock();
+        }
+    }
+
+    /**
+     * The level of detail it is drawn at, for measuring.
+     *
+     * @return 0 for full detail, more for each reduced level.
+     */
+    public int level() {
+        partsLock.lock();
+        try {
+            return level;
+        } finally {
+            partsLock.unlock();
+        }
+    }
+
     /** Give graphics the shown parts and the held items. */
     private void sendParts() {
         List<SkinnedPart> parts = new ArrayList<>();
+        // A part replaced since loading has no reduced levels of its own, so it stays in full
+        final List<SkinnedMeshHandle> levelMeshes =
+                level == 0 ? meshes : loaded.levelMeshes.get(level - 1);
         for (int index : shownParts) {
+            final SkinnedMeshHandle mesh =
+                    ownedMeshes.contains(meshes.get(index))
+                            ? meshes.get(index)
+                            : levelMeshes.get(index);
             parts.add(
                     new SkinnedPart(
-                            meshes.get(index),
+                            mesh,
                             loaded.partMaterials.get(index),
                             loaded.partMasks.get(index),
                             loaded.partSlots.get(index),
@@ -1089,6 +1169,12 @@ public final class ShownCharacter implements AutoCloseable {
                     final float distance = skins.viewDistance(instance);
                     ticks = PoseDetail.ticks(seen, distance);
                     swing = PoseDetail.springs(seen, distance);
+                    final int levels = loaded.levelMeshes.size();
+                    if (levels > 0) {
+                        setLevel(
+                                CharacterLevels.choose(
+                                        level(), skins.screenSize(instance), levels));
+                    }
                 }
             } catch (RuntimeException e) {
                 log.warn("The shown character {} stopped updating", character.name(), e);
