@@ -31,7 +31,9 @@ public final class KnownSections {
                             MaterialSection.TAG,
                             Set.of(MaterialSection.VERSION),
                             TextureSection.TAG,
-                            Set.of(TextureSection.VERSION)));
+                            Set.of(TextureSection.VERSION),
+                            SlotSection.TAG,
+                            Set.of(SlotSection.VERSION)));
 
     /** Guards {@link #REGISTERED}. */
     private static final ReentrantLock LOCK = new ReentrantLock();

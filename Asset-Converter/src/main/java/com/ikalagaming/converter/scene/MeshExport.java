@@ -155,7 +155,7 @@ public final class MeshExport {
      * @param value The coordinate, in meters.
      * @return True if it is within the tolerance of a grid line.
      */
-    static boolean onGrid(float value) {
+    public static boolean onGrid(float value) {
         final double steps = value * (double) GRID_STEPS;
         return Math.abs(steps - Math.rint(steps)) <= GRID_TOLERANCE;
     }
