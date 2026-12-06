@@ -84,6 +84,21 @@ falls too far outside the garment's outline take the colors of the nearest texel
 3D. One typical color for all of them made a flat, lighter patch with speckled edges on the back of a blazer's
 shoulder, which projects onto the neck in the picture.
 
+## Backs come from a back picture
+
+The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,
+and front detail like a belt's tassel printed through. When a garment has a picture from behind, its back is colored
+from that the way its front is from the front picture, and the sides blend the two. The back picture is the
+mannequin's back render edited to wear the garment, with the front picture as a second reference, so it lines up with
+the back camera as the front does with the front one and goes straight onto the part. A multi-view model painting six
+views from the part's geometry (MV-Adapter) was tried first: it sharpened fronts but made backs up, a robe orange in
+front and cream behind, gray patches where it imagined the body showing through, and different on every seed. The
+edited backs matched their fronts in color and kind for all six garments tried. The back picture's cut-out only
+reaches as far as the front's painted area seen from behind, so a back that dressed more of the mannequin, like a
+collar on a skirt's bare neck, adds nothing. A back picture is made from the pick after review rather than for every
+picture, since only the fitted one needs a back, and the fit stage makes any a garment lacks, so a fit never falls
+back to the front's blur only because a step was skipped.
+
 ## Tints match across bodies
 
 Tint groups are found per mesh by color, so the same hat on two bodies could put its band on different palette

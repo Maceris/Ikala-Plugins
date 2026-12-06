@@ -63,6 +63,13 @@ BARE_OPEN = 9
 # The painted pixels a garment's colors come from, beside painted.png: not the bare mannequin, nor
 # this many pixels round it (odd, for the image filters), its soft edge (see painted_area)
 COLORED_MASK = "colored.png"
+# A back picture at the back guide's size, its painted area and the part of it the garment's colors come from (see back_area)
+BACK_PICTURE = "back_picture.png"
+BACK_PAINTED = "back_painted.png"
+BACK_COLORED = "back_colored.png"
+# How far past the front's painted area, seen from behind, a back picture's garment may reach,
+# in pixels (an odd filter size): a jacket's back hangs a little lower than its front
+BACK_REACH = 41
 BARE_EDGE = 5
 # The most color (max channel minus min, of 255) the mannequin's bare skin shows in an image
 NEUTRAL_CHROMA = 7
@@ -542,6 +549,49 @@ def painted_area(config, brief, out):
         back = Image.fromarray(np.where(gap, 0, np.asarray(back)).astype(np.uint8))
     back.save(out / "painted_back.png")
     return path
+
+
+def back_area(config, brief, out, picture):
+    """Where a back picture (the mannequin's back render with the garment painted on, see
+    backs.py) shows the garment, as painted_area finds it on the front: pixels that
+    differ from the render and aren't the bare gray mannequin, with gaps closed. Only within reach
+    of where the front was painted, seen from behind (painted_back.png turned round), so a back
+    picture that dressed more of the mannequin than the front does adds nothing. Writes the
+    picture (BACK_PICTURE), BACK_PAINTED and BACK_COLORED in out, at the back guide's size, and
+    gives their paths."""
+    from PIL import Image, ImageFilter
+    import numpy as np
+    layer, _ = rule_of(brief)
+    gray = np.asarray(Image.open(guides(config, layer, "back") / "gray.png").convert("RGB"),
+                      dtype=float)
+    image = Image.open(picture).convert("RGB")
+    if image.size != (gray.shape[1], gray.shape[0]):
+        image = image.resize((gray.shape[1], gray.shape[0]), Image.LANCZOS)
+    image.save(out / BACK_PICTURE)
+    image = np.asarray(image, dtype=float)
+    distance = np.sqrt(((image - gray) ** 2).sum(-1))
+    chroma = image.max(-1) - image.min(-1)
+    garment = distance > GARMENT_SURE
+    colored = garment.any() and np.median(chroma[garment]) >= COLORED
+    bare = chroma < BARE_CHROMA
+    if not colored:
+        bare &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
+    differs = distance > PAINTED
+    if colored:
+        differs |= ~bare
+    differs &= ~bare
+    # The front's painted area seen from behind: the back camera's columns run the other way
+    front = Image.open(out / "painted_back.png").convert("L").transpose(
+        Image.Transpose.FLIP_LEFT_RIGHT).resize((gray.shape[1], gray.shape[0]))
+    differs &= np.asarray(front.filter(ImageFilter.MaxFilter(BACK_REACH))) > 127
+    mask = Image.fromarray(differs.astype(np.uint8) * 255).filter(ImageFilter.MedianFilter(5))
+    mask = mask.filter(ImageFilter.MaxFilter(PAINT_CLOSE)).filter(ImageFilter.MinFilter(PAINT_CLOSE))
+    painted = np.asarray(mask) > 127
+    skin = Image.fromarray(bare.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(BARE_EDGE))
+    Image.fromarray(painted.astype(np.uint8) * 255).save(out / BACK_PAINTED)
+    Image.fromarray((painted & ~(np.asarray(skin) > 127)).astype(np.uint8) * 255).save(
+        out / BACK_COLORED)
+    return out / BACK_PICTURE, out / BACK_PAINTED, out / BACK_COLORED
 
 
 def paint_mask(config, folder, brief, number):

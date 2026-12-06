@@ -14,11 +14,14 @@ exactly as it was generated, and the sides and back with the image's color at th
 blurred over the garment alone so buttons and pockets don't print through to the back and the
 background and the mannequin's skin don't bleed in. Wrinkles still come from the baked normals. Texels the
 image doesn't reach take the colors of the nearest texels it does, on the garment, as TRELLIS's
-are often dark there. The base color is then split into tint groups.
+are often dark there. A picture of the garment from behind (partgen_lib/backs.py), when
+the fit has one, colors what faces the back camera the same way, so the back is no longer the
+front's blur. The base color is then split into tint groups.
 
     blender -b --python bake_layer.py -- --weighted <weighted.blend> --figure <garment.glb>
         --image <picked.png> --painted <painted.png> --guide <guide.json> --out <folder>
-        --name <id> [--size 1024]
+        --name <id> [--size 1024] [--back-image <png> --back-painted <png>
+        --back-colored <png> --back-guide <guide.json>]
 
 writes baked.glb (the garment with its textures, skinned to the rig), <id>_masks/ with the tint
 mask, bake.json (the tint groups' default colors) and renders preview_8.png and preview_9.png:
@@ -88,18 +91,14 @@ def blurred_over(rgb, mask, radius):
 surface_maps = texels.surface_maps
 
 
-def paint_from_image(base_image, covered, position, normal, picked, painted, guide,
-                     colored=None):
-    """Color the baked base color from the picked image: what faced the front camera exactly,
-    the rest with the image blurred over the garment. The colors come from the colored pixels
-    only (by default the painted ones): painted texels outside them, like a robe's cuffs over
-    the bare hands, take the blur of the colored ones round them. Gives how many texels took the
-    image exactly, and how many took it at all."""
-    colored = painted if colored is None else colored
-    pixels = texels.read(base_image).reshape(-1, 4)
+def picture_colors(picked, painted, colored, guide, position):
+    """What a picture painted over a guide gives each texel: whether its place in the picture is
+    near enough the painted area for the picture to color it, whether it is inside the colored
+    pixels, the picture's color there exactly, and blurred over the colored pixels."""
     size = guide["size"]
-    column = np.floor(((position[:, 0] - guide.get("middleX", 0.0)) / guide["view"] + 0.5)
-                      * size).astype(int)
+    right = np.array(guide.get("right", (1, 0, 0)), dtype=float)
+    along = position @ right - guide.get("middleX", 0.0) * right[0]
+    column = np.floor((along / guide["view"] + 0.5) * size).astype(int)
     row = np.floor(((guide["middleHeight"] - position[:, 2]) / guide["view"] + 0.5) * size)
     row = row.astype(int)
     # Texels the bake from pushed.glb missed still have their place, baked from the garment itself
@@ -112,16 +111,54 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
     on_image[on_image] &= reached[row[on_image], column[on_image]] > COLORED_LEAST
     inside = np.zeros_like(on_image)
     inside[on_image] = colored[row[on_image], column[on_image]]
-    exact = np.zeros_like(pixels[:, :3])
-    soft = np.zeros_like(pixels[:, :3])
+    exact = np.zeros((len(position), 3))
+    soft = np.zeros((len(position), 3))
     exact[on_image] = picked[row[on_image], column[on_image]]
     # Blurred wide enough to reach past the outline, so texels just outside take the garment's
     soft[on_image] = blurred_over(picked, colored, max(BLUR, REACH))[row[on_image],
                                                                      column[on_image]]
+    return on_image, inside, exact, soft
 
+
+def facing_share(toward):
+    """How much of a picture's exact color a texel takes, from its normal's share pointing at the
+    picture's camera (see FRONT_START)."""
+    return np.clip((toward - FRONT_START) / (FRONT_FULL - FRONT_START), 0, 1)
+
+
+def paint_from_image(base_image, covered, position, normal, picked, painted, guide,
+                     colored=None, back=None):
+    """Color the baked base color from the picked image: what faced the front camera exactly,
+    the rest with the image blurred over the garment. The colors come from the colored pixels
+    only (by default the painted ones): painted texels outside them, like a robe's cuffs over
+    the bare hands, take the blur of the colored ones round them. With a back picture (its
+    image, painted and colored pixels and guide, see partgen_lib/backs.py), what faces the back
+    camera takes it exactly in the same way, and the sides blend the two pictures' blurs by which
+    way they face, rather than the front's blur standing in for the back. Gives how many texels
+    took a picture exactly (the front, then the back), and how many took one at all."""
+    colored = painted if colored is None else colored
+    pixels = texels.read(base_image).reshape(-1, 4)
+    on_image, inside, exact, soft = picture_colors(picked, painted, colored, guide, position)
     # The body faces -Y, toward the front camera
-    facing = np.clip((-normal[:, 1] - FRONT_START) / (FRONT_FULL - FRONT_START), 0, 1)
+    facing = facing_share(-normal[:, 1])
     facing[~inside] = 0
+    back_facing = np.zeros_like(facing)
+    back_exact = np.zeros_like(exact)
+    if back is not None:
+        back_picked, back_painted, back_colored, back_guide = back
+        back_on, back_inside, back_exact, back_soft = picture_colors(
+            back_picked, back_painted, back_colored, back_guide, position)
+        back_facing = facing_share(normal[:, 1])
+        back_facing[~back_inside] = 0
+        # Each picture's blur counts as much as the texel faces its camera, from all of it facing
+        # one to all of it facing the other
+        front_share = np.where(on_image, (1 - normal[:, 1]) / 2, 0)
+        back_share = np.where(back_on, (1 + normal[:, 1]) / 2, 0)
+        both = front_share + back_share
+        either = both > 1e-6
+        soft[either] = ((soft * front_share[:, None] + back_soft * back_share[:, None])[either]
+                        / both[either, None])
+        on_image = on_image | back_on
     # Texels too far outside the outline for the image to reach take the colors of the nearest
     # texels it does reach rather than the bake's, which is TRELLIS's and often dark there, or
     # missing. One typical color for them all left a flat, lighter patch with speckled edges
@@ -139,13 +176,17 @@ def paint_from_image(base_image, covered, position, normal, picked, painted, gui
             near = tree.find_n(position[texel].tolist(), FILL_NEIGHBORS)
             rest[texel] = soft[reached[[i for _, i, _ in near]]].mean(0)
     elif len(unreached):
-        rest[unreached] = np.median(picked[colored], axis=0) if colored.any()             else pixels[covered, :3].mean(0)
+        rest[unreached] = np.median(picked[colored], axis=0) if colored.any() \
+            else pixels[covered, :3].mean(0)
     # Only the texels on the garment: the bake's padding round each island has no place on it,
     # and painted it came out black, a tint group of its own that bled into the islands' edges
     # as black specks. The caller gives it the colors of the island beside it (baking.grow_baked)
-    pixels[on_mesh, :3] = (exact * facing[:, None] + rest * (1 - facing[:, None]))[on_mesh]
+    # A texel faces one camera or the other, never both (FRONT_START is above 0)
+    color = (exact * facing[:, None] + back_exact * back_facing[:, None]
+             + rest * (1 - facing - back_facing)[:, None])
+    pixels[on_mesh, :3] = color[on_mesh]
     base_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
-    return int((facing > 0).sum()), int(on_image.sum())
+    return int((facing > 0).sum()), int((back_facing > 0).sum()), int(on_image.sum())
 
 
 def face_out(normal_image, max_lean=MAX_LEAN):
@@ -316,6 +357,11 @@ def main():
                         "(see paint_from_image); by default all of them.")
     parser.add_argument("--rebuilt", help="The rebuilt garment (shape_layer.py's rebuilt.glb), "
                         "for normals where the figure has none.")
+    parser.add_argument("--back-image", help="A picture of the garment from behind, painted over "
+                        "--back-guide's render (see paint_from_image).")
+    for name in ("--back-painted", "--back-colored", "--back-guide"):
+        parser.add_argument(name, help="With --back-image: its painted and colored pixels "
+                            "(partgen_lib.masks.back_area) and its guide.json.")
     parser.add_argument("--size", type=int, default=None,
                         help="Texture size; by default from the garment's area (see "
                         "texels.texture_size)")
@@ -361,8 +407,14 @@ def main():
     colored = read_image(args.colored)[..., 0] > 0.5 if args.colored else None
     if colored is not None and not colored.any():
         colored = None
-    front, replaced = paint_from_image(base_image, covered, position, normal, picked,
-                                          painted, guide, colored)
+    back = None
+    if args.back_image:
+        with open(args.back_guide, encoding="utf-8") as file:
+            back_guide = json.load(file)
+        back = (read_image(args.back_image), read_image(args.back_painted)[..., 0] > 0.5,
+                read_image(args.back_colored)[..., 0] > 0.5, back_guide)
+    front, back_texels, replaced = paint_from_image(base_image, covered, position, normal,
+                                                    picked, painted, guide, colored, back)
     # Every texel on the garment now has the image's color, not only those the bake reached:
     # a shell's bake reaches about a third of them. Left out of the tint groups, the rest took
     # the group of the texel before them in memory, often on another island, and a dark fold's
@@ -375,7 +427,7 @@ def main():
     base_image.pack()
     bpy.data.objects.remove(high)
 
-    report = {"front_texels": front, "image_texels": replaced, "reversed_normals": reversed_,
+    report = {"front_texels": front, "back_texels": back_texels, "image_texels": replaced, "reversed_normals": reversed_,
               "inner_faces": inner, "flap_texels": flattened, "rebuilt_normal_texels": filled, "baked_pct": round(float(covered.mean()) * 100, 1),
               "occlusion": round(occlusion, 2), "defaults": defaults, "size": args.size}
     print("[bake_layer]", json.dumps(report))

@@ -11,6 +11,10 @@ between stages, so expensive steps only run on what was kept:
         A page for keeping briefs, picking images, and keeping meshes and parts.
     python partgen.py images <batch> [--count 4] [--more]
         Concept images from SDXL through ComfyUI, for kept briefs that have none (or more).
+    python partgen.py backs <batch> [--redo]
+        Back pictures for picked clothing: the mannequin's back render dressed by
+        Qwen-Image-Edit 2511 like the picked picture, which colors the garment's back when it is
+        baked. fit makes any a garment lacks; --redo makes another for each.
     python partgen.py meshes <batch> [--type 512]
         Meshes through TRELLIS.2 from picked images, and renders of them for review.
     python partgen.py fit <batch> [--forms] [--standoff]
@@ -126,6 +130,7 @@ from partgen_lib.rules import check_brief, check_rules, rule_of
 from partgen_lib.batch import Batch, load_config
 from partgen_lib.masks import zoom_boxes
 from partgen_lib.comfy import command_images
+from partgen_lib.backs import command_backs
 from partgen_lib.meshes import DEFAULT_MESH_TYPE, command_meshes
 from partgen_lib.fit import command_fit
 from partgen_lib.capture import command_capture
@@ -208,6 +213,9 @@ def main():
     images = stage("images", "Concept images for kept briefs.")
     images.add_argument("--count", type=int, default=4)
     images.add_argument("--more", action="store_true", help="Add images to briefs that have some.")
+    backs = stage("backs", "Back pictures for picked clothing.")
+    backs.add_argument("--redo", action="store_true",
+                       help="Make another for briefs that have one from their pick.")
     meshes = stage("meshes", "Meshes from picked images.")
     meshes.add_argument("--type", choices=["512", "1024", "1024_cascade"],
                         help="The TRELLIS.2 pipeline; given, briefs made with another are made "
@@ -232,7 +240,8 @@ def main():
     config = load_config()
     batch = Batch(config, args.batch)
     {"new": command_new, "review": command_review, "images": command_images,
-     "meshes": command_meshes, "fit": command_fit, "capture": command_capture,
+     "backs": command_backs, "meshes": command_meshes, "fit": command_fit,
+     "capture": command_capture,
      "status": command_status}[args.command](
         config, batch, args)
 

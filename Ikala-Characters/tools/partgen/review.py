@@ -197,6 +197,18 @@ function card(b) {
       cell.onclick = () => mark(b.id, "pick", b.review.pick === seed ? null : seed);
       grid.append(cell);
     }
+    // The back picture made from the pick (partgen backs), zoomed on the front's box turned round
+    const back = (b.backs || {})[b.review.pick];
+    if (back !== undefined) {
+      const cell = document.createElement("div");
+      const img = image(`${b.id}/images/back_${back}.png`, "");
+      const z = zooms[b.id];
+      cell.append(zoomed && z ? cropped(img, [1 - z[2], z[1], 1 - z[0], z[3]]) : img);
+      const caption = document.createElement("div"); caption.className = "note";
+      caption.textContent = `back ${back}, from ${b.review.pick}`;
+      cell.append(caption);
+      grid.append(cell);
+    }
     div.append(grid);
   } else if (stage === "meshes" || stage === "parts") {
     const grid = document.createElement("div"); grid.className = "imgs views";

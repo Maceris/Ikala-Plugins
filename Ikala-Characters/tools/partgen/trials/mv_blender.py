@@ -48,6 +48,14 @@ SEEN_WITHIN = 0.008
 FACING_POWER = 4
 WEIGHTS = (1.0, 1.0, 1.0, 1.0, 0.5, 0.5)
 COND = "cond.npz"
+GUIDES = "guides.npz"
+# A picture's cut-out, beside it: white where the picture shows the part
+CUT_SUFFIX = "_cut.png"
+# Pictures painted over the guides count this many times a view where both see a texel alike,
+# and see a texel when the part's surface rendered from the guide's camera lies this near it, in
+# meters
+PICTURE_WEIGHT = 50.0
+PICTURE_SEEN_WITHIN = 0.01
 TRANSFORM = "transform.json"
 VIEW_IMAGE = "view_%d.png"
 BASE = "base.png"
@@ -187,6 +195,72 @@ def views(args):
                         normal=normal.astype(np.float32), mask=maps["mask"],
                         surface=maps["Position"].astype(np.float32))
     print("[mv] views rendered, scale %.4f" % scale)
+    if args.guides:
+        guide_maps(args, meshes, camera)
+
+
+def guide_ray(guide, column, row):
+    """Where a guide picture's pixel looks from, in Blender space (see guide.json's "pixel")."""
+    size, view, roll = guide["size"], guide["view"], math.radians(guide["roll"])
+    across = ((column + 0.5) / size - 0.5) * view
+    up = (0.5 - (row + 0.5) / size) * view
+    right = np.array(guide["right"], dtype=float)
+    return (right * (guide["middleX"] * right[0] + across * math.cos(roll) + up * math.sin(roll))
+            + np.array([0, 0, guide["middleHeight"] - across * math.sin(roll)
+                        + up * math.cos(roll)]))
+
+
+def guide_pixels(guide, points):
+    """The guide picture's column and row (fractional, pixel centers at .5) each point lands on."""
+    size, view = guide["size"], guide["view"]
+    roll = math.radians(guide["roll"])
+    right = np.array(guide["right"], dtype=float)
+    along = points @ right - guide["middleX"] * right[0]
+    height = points[:, 2] - guide["middleHeight"]
+    across = along * math.cos(roll) - height * math.sin(roll)
+    up = along * math.sin(roll) + height * math.cos(roll)
+    return (across / view + 0.5) * size, (0.5 - up / view) * size
+
+
+def guide_maps(args, meshes, camera):
+    """The part's surface as each guide camera sees it (world positions and where it is), for
+    taking the pictures painted over those guides back onto it."""
+    scene = bpy.context.scene
+    material = emit_material(Vector((0, 0, 0)), 1.0, "Position")
+    for obj in meshes:
+        obj.data.materials.clear()
+        obj.data.materials.append(material)
+    maps = {}
+    for folder in args.guides.split(","):
+        with open(os.path.join(folder, "guide.json")) as f:
+            guide = json.load(f)
+        size = guide["size"]
+        look = np.array(guide["look"], dtype=float)
+        camera.data.ortho_scale = guide["view"]
+        camera.data.clip_start = 0.01
+        camera.data.clip_end = 100
+        middle = guide_ray(guide, size / 2 - 0.5, size / 2 - 0.5)
+        camera.location = Vector((middle - look * 10).tolist())
+        camera.rotation_euler = Vector(look.tolist()).to_track_quat("-Z", "Y").to_euler()
+        scene.render.resolution_x = scene.render.resolution_y = size
+        path = os.path.join(args.out, "guide_%s.exr" % guide["from"])
+        scene.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        image = bpy.data.images.load(path)
+        pixels = texels.read(image).reshape(size, size, 4)[::-1]
+        bpy.data.images.remove(image)
+        os.remove(path)
+        maps[guide["from"] + "_surface"] = pixels[..., :3].astype(np.float32)
+        maps[guide["from"] + "_mask"] = pixels[..., 3] > 0.5
+        maps[guide["from"] + "_guide"] = np.array(json.dumps(guide))
+        # The render's own pixel for the middle of the part must be where guide_pixels puts it
+        rows, columns = np.where(maps[guide["from"] + "_mask"])
+        k = len(rows) // 2
+        found = guide_pixels(guide, pixels[rows[k], columns[k], :3][None])
+        print("[mv] %s guide: %d pixels, check (%.1f, %.1f) against (%d, %d)"
+              % (guide["from"], len(rows), found[0][0] - 0.5, found[1][0] - 0.5, columns[k],
+                 rows[k]))
+    np.savez_compressed(os.path.join(args.out, GUIDES), **maps)
 
 
 def base_image(obj):
@@ -246,6 +320,8 @@ def project(args):
         total += color * w[:, None]
         weight += w
         print("[mv] view %d sees %d texels" % (k, int(seen.sum())))
+    if args.pictures:
+        pictures(args, position, unit, on, total, weight)
     covered = weight > 1e-4
     colors = np.ones((size * size, 4))
     colors[covered, :3] = total[covered] / weight[covered, None]
@@ -261,6 +337,49 @@ def project(args):
 
     shown = tinted(baked, args.masks, json.loads(args.tints)) if args.masks else baked
     previews(args.out, meshes, node, shown, painted_image)
+
+
+def load_pixels(path, colorspace="Non-Color"):
+    image = bpy.data.images.load(path)
+    image.colorspace_settings.name = colorspace
+    width, height = image.size
+    pixels = texels.read(image).reshape(height, width, -1)[::-1]
+    bpy.data.images.remove(image)
+    return pixels
+
+
+def pictures(args, position, unit, on, total, weight):
+    """Adds the pictures painted over the guides (the picked front, a back) to the views' colors:
+    each texel a picture's camera sees, inside the picture's cut-out, takes it at PICTURE_WEIGHT
+    times a view's weight, so where a picture sees the part well the views only fill in."""
+    maps = np.load(os.path.join(args.out, GUIDES))
+    for item in args.pictures.split(","):
+        side, path = item.split("=", 1)
+        guide = json.loads(str(maps[side + "_guide"]))
+        surface, mask = maps[side + "_surface"], maps[side + "_mask"]
+        size = guide["size"]
+        painted = load_pixels(path)[..., :3]
+        cut = load_pixels(os.path.splitext(path)[0] + CUT_SUFFIX)[..., 0] > 0.5
+        if painted.shape[0] != size:
+            raise SystemExit("%s is %d pixels, its guide %d" % (path, painted.shape[0], size))
+        x, y = guide_pixels(guide, position)
+        inside = on & (x >= 0) & (x < size - 1) & (y >= 0) & (y < size - 1)
+        column, row = np.clip(x.astype(int), 0, size - 1), np.clip(y.astype(int), 0, size - 1)
+        seen = (inside & mask[row, column] & cut[row, column]
+                & (np.linalg.norm(surface[row, column] - position, axis=1)
+                   < PICTURE_SEEN_WITHIN))
+        facing = np.clip(unit @ -np.array(guide["look"], dtype=float), 0, 1) ** FACING_POWER
+        w = np.where(seen, facing * PICTURE_WEIGHT, 0)
+        c0 = np.clip(np.floor(x - 0.5).astype(int), 0, size - 2)
+        r0 = np.clip(np.floor(y - 0.5).astype(int), 0, size - 2)
+        fx, fy = (x - 0.5 - c0).clip(0, 1), (y - 0.5 - r0).clip(0, 1)
+        color = (painted[r0, c0] * ((1 - fx) * (1 - fy))[:, None]
+                 + painted[r0, c0 + 1] * (fx * (1 - fy))[:, None]
+                 + painted[r0 + 1, c0] * ((1 - fx) * fy)[:, None]
+                 + painted[r0 + 1, c0 + 1] * (fx * fy)[:, None])
+        total += color * w[:, None]
+        weight += w
+        print("[mv] %s picture sees %d texels" % (side, int(seen.sum())))
 
 
 def tinted(baked, masks, tints):
@@ -330,6 +449,10 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--masks", help="The part's tint mask, for the baked previews.")
     parser.add_argument("--tints", default="{}", help="Its default tints, as JSON.")
+    parser.add_argument("--guides", help="views: guide folders (comma separated) whose cameras "
+                        "the part is also rendered from.")
+    parser.add_argument("--pictures", help="project: pictures painted over those guides, as "
+                        "<from>=<png>,..., each beside a <png stem>_cut.png of where it is the part.")
     args = parser.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     (views if args.step == "views" else project)(args)

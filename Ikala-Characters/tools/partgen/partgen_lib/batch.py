@@ -15,6 +15,11 @@ from partgen_lib.rules import TOOLS, check_brief, check_rules
 
 
 MANIFEST = "manifest.json"
+# Back pictures made from a brief's pictures (see backs.py), in its images folder, and how each
+# was made, by seed; its manifest entry keeps the newest under BACKS, by front picture number
+BACK_RECORD = "back.json"
+BACK_PICTURE = "back_%d.png"
+BACKS = "backs"
 # What each stage was run with is kept in a brief's manifest entry under ENV, by stage, so the
 # final regeneration round can make a part again: tool versions, model files and their hashes
 # (see file_hash, cached in the work folder's HASHES), and the stage's settings. Each picture's own
@@ -349,3 +354,11 @@ def fit_number(brief):
 def fit_image(folder, brief):
     """The picture a brief's part is fitted with (see fit_number)."""
     return folder / "images" / ("%d.png" % fit_number(brief))
+
+
+def back_image(folder, brief):
+    """The newest back picture (see backs.py) made from the picture a brief's part is fitted
+    with, or None."""
+    seed = brief.get(BACKS, {}).get(str(fit_number(brief)))
+    path = folder / "images" / (BACK_PICTURE % seed) if seed is not None else None
+    return path if path is not None and path.exists() else None

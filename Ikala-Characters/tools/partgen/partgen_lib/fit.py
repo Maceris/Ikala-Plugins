@@ -7,10 +7,11 @@ import subprocess
 from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body_of, extension_of,
     is_armor, layer_forms, layer_limits, layer_of, layers_of, load_json_with_comments, other_side,
     plan_radii, rule_of, shell_slots, side_of, socket_of, templated, thickest_form)
-from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, entry_env, environment, fit_image,
-    fresh, kept, ready, run_blender, simplifier_args)
-from partgen_lib.masks import (COLORED_MASK, GUIDE_VARIANT, bare_ends, guide_key, guides,
-    painted_area, painted_on)
+from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
+    fit_image, fresh, kept, ready, run_blender, simplifier_args)
+from partgen_lib.masks import (COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends, guide_key,
+    guides, painted_area, painted_on)
+from partgen_lib.backs import make_backs
 from partgen_lib.meshes import cut_out
 
 
@@ -191,6 +192,14 @@ def fit_layer(config, batch, brief):
         return
     report["poses"] = json.loads((out / "weights.json").read_text(encoding="utf8"))["poses"]
     image = fit_image(folder, brief)
+    # A picture of the garment from behind colors its back, when there is one
+    back = back_image(folder, brief)
+    back_args = []
+    if back is not None:
+        picture, back_painted, back_colored = back_area(config, brief, out, back)
+        back_args = ["--back-image", picture, "--back-painted", back_painted,
+                     "--back-colored", back_colored,
+                     "--back-guide", guides(config, layer_of(brief)[0], "back") / "guide.json"]
     baked = run_blender(config, "bake_layer.py", folder / "bake.log",
                         "--weighted", out / "weighted.blend", "--figure", out / "pushed.glb",
                         "--rebuilt", out / "rebuilt.glb",
@@ -200,7 +209,7 @@ def fit_layer(config, batch, brief):
                         *(["--colored", out / COLORED_MASK]
                           if (out / COLORED_MASK).exists() else []),
                         "--guide", guides(config) / "guide.json", "--out", out,
-                        "--name", brief["id"])
+                        "--name", brief["id"], *back_args)
     if not baked or not (out / "bake.json").exists():
         print("Baking failed for %s; see %s" % (brief["id"], folder / "bake.log"))
         return
@@ -598,6 +607,11 @@ def command_fit(config, batch, args):
                                                   if templated(b) else
                                                   b["mesh"] is not None and kept(b, "mesh", args))
                    and (args.redo or b["part"] is None))
+    # Clothing is colored from a back picture too; ones it lacks are made first, while ComfyUI
+    # runs, and the briefs read again to name them
+    if make_backs(config, batch, briefs):
+        ids = {b["id"] for b in briefs}
+        briefs = [b for b in batch.load()["briefs"] if b["id"] in ids]
     for brief in briefs:
         if brief["kind"] == "layer" and not is_armor(brief) \
                 and layer_of(brief)[1].get("view", "front") != "front":

@@ -20,6 +20,8 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from partgen_lib.batch import Batch, environment, file_hash, load_config  # noqa: E402
+from partgen_lib.backs import (CFG, LIGHTNING_CFG, LIGHTNING_STEPS, STEPS, UNET,  # noqa: E402
+    edit_workflow)
 from partgen_lib.comfy import IMAGE_SETTINGS, Comfy  # noqa: E402
 from partgen_lib.masks import PAINTED_GUIDES, guide_inputs, guide_key, guides  # noqa: E402
 from partgen_lib.rules import rule_of  # noqa: E402
@@ -27,16 +29,6 @@ from partgen_lib.rules import rule_of  # noqa: E402
 TRIAL = "pictures_trial"
 # Trial pictures are numbered from here, after any the briefs have today
 EDIT_SEED = 5000
-UNET = "qwen_image_edit_2511_fp8mixed.safetensors"
-CLIP = "qwen_2.5_vl_7b_fp8_scaled.safetensors"
-VAE = "qwen_image_vae.safetensors"
-LIGHTNING = "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
-# The template's settings: 40 steps at CFG 4, or 4 at CFG 1 with the Lightning LoRA
-STEPS, CFG = 40, 4.0
-LIGHTNING_STEPS, LIGHTNING_CFG = 4, 1.0
-SHIFT = 3.1
-# How the input picture's latent joins the model's, as the template sets it
-REFERENCE = "index_timestep_zero"
 
 DRESS = ("Dress the gray mannequin in {description}. Keep the mannequin's body, pose, size and "
          "place in the picture exactly as they are, keep its head, hands and feet bare and gray, "
@@ -54,42 +46,6 @@ PARTS = {
                   "ears. Keep the mannequin, its pose and the background exactly as they are.",
                   "ram horns"),
 }
-
-
-def edit_workflow(image, prompt, seed, steps, cfg, lightning):
-    """Qwen-Image-Edit 2511 on one picture in ComfyUI's input folder, as the template does it."""
-    workflow = {
-        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": UNET, "weight_dtype": "default"}},
-        "2": {"class_type": "CLIPLoader",
-              "inputs": {"clip_name": CLIP, "type": "qwen_image", "device": "default"}},
-        "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
-        "4": {"class_type": "LoadImage", "inputs": {"image": image}},
-        "5": {"class_type": "FluxKontextImageScale", "inputs": {"image": ["4", 0]}},
-        "6": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": SHIFT}},
-        "7": {"class_type": "CFGNorm", "inputs": {"model": ["6", 0], "strength": 1.0}},
-        "8": {"class_type": "TextEncodeQwenImageEditPlus",
-              "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": prompt}},
-        "9": {"class_type": "TextEncodeQwenImageEditPlus",
-              "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": ""}},
-        "10": {"class_type": "FluxKontextMultiReferenceLatentMethod",
-               "inputs": {"conditioning": ["8", 0], "reference_latents_method": REFERENCE}},
-        "11": {"class_type": "FluxKontextMultiReferenceLatentMethod",
-               "inputs": {"conditioning": ["9", 0], "reference_latents_method": REFERENCE}},
-        "12": {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}},
-        "13": {"class_type": "KSampler",
-               "inputs": {"model": ["7", 0], "positive": ["10", 0], "negative": ["11", 0],
-                          "latent_image": ["12", 0], "seed": seed, "steps": steps, "cfg": cfg,
-                          "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
-        "14": {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}},
-        "15": {"class_type": "SaveImage",
-               "inputs": {"images": ["14", 0], "filename_prefix": "partgen/edit_trial"}},
-    }
-    if lightning:
-        workflow["16"] = {"class_type": "LoraLoaderModelOnly",
-                          "inputs": {"model": ["7", 0], "lora_name": LIGHTNING,
-                                     "strength_model": 1.0}}
-        workflow["13"]["inputs"]["model"] = ["16", 0]
-    return workflow
 
 
 def to_input(config, source, name):
