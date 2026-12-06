@@ -251,6 +251,9 @@ public final class SkinnedPacker {
         for (int i = 0; i < entries.size(); ++i) {
             SkinnedRegistry.Entry entry = entries.get(i);
             seen[i] = inView(entry, camera, scenePlanes);
+            // For its owner to pick how often to pose it; the registry's lock is held
+            entry.seen = seen[i];
+            entry.viewDistance = center.length();
             if (!seen[i] && !entry.castsShadows) {
                 continue;
             }

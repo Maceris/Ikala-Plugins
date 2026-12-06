@@ -22,6 +22,13 @@ Hair, capes, tails and wings swing on spring chains (stiffness, damping, gravity
 simulation was set aside: springs cover the parts made so far, and cloth would only be needed if robes and long hair
 show they fall short.
 
+Characters are posed less often the farther they stand (`PoseDetail`): every tick up close, every second and fourth
+tick farther out, and every eighth when the camera can't see them, from how the renderer last saw each one. Unseen
+characters are still posed, since their shadows may show and they shouldn't come back into view in an old pose.
+Springs stop past a distance and for unseen characters, and start over when they swing again. Ticks are staggered
+per character, so a crowd posed every fourth tick doesn't land on one tick. In a crowd of two hundred this took
+posing down by about a third; skipping finger and face bones was left out, since nothing but the clips moves them.
+
 ## Skinned meshes have their own render path
 
 Ikala-Graphics' standard instances are culled and drawn on the GPU from one instance table, and its older compute

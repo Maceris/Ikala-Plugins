@@ -82,6 +82,15 @@ public final class SkinnedRegistry {
         SkinnedDecal decal;
 
         /**
+         * How far its bounds' center was from the camera when last packed, in meters; NaN until it
+         * is packed.
+         */
+        float viewDistance = Float.NaN;
+
+        /** Whether the camera could see it when last packed. */
+        boolean seen;
+
+        /**
          * Its world position.
          *
          * @return The position, which must not be changed.
@@ -259,6 +268,42 @@ public final class SkinnedRegistry {
      */
     public boolean isValid(SkinnedInstanceHandle handle) {
         return ownerOf(handle) != null;
+    }
+
+    /**
+     * How far an instance was from the camera the last time it was packed.
+     *
+     * @param owner The plugin asking.
+     * @param handle The handle.
+     * @return The distance from the camera to its bounds' center in meters, NaN if it hasn't been
+     *     packed or the handle is null, stale or someone else's.
+     */
+    public float viewDistance(@NonNull String owner, SkinnedInstanceHandle handle) {
+        lock.lock();
+        try {
+            Entry entry = find(owner, handle);
+            return entry == null ? Float.NaN : entry.viewDistance;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Whether the camera could see an instance the last time it was packed.
+     *
+     * @param owner The plugin asking.
+     * @param handle The handle.
+     * @return False if it was outside the view, hasn't been packed, or the handle is null, stale or
+     *     someone else's.
+     */
+    public boolean isSeen(@NonNull String owner, SkinnedInstanceHandle handle) {
+        lock.lock();
+        try {
+            Entry entry = find(owner, handle);
+            return entry != null && entry.seen;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**

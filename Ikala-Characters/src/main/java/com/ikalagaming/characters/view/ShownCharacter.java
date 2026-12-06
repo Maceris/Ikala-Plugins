@@ -46,6 +46,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -73,6 +74,12 @@ public final class ShownCharacter implements AutoCloseable {
 
     /** How much room to leave around the bones for the skin, in meters. */
     private static final float BOUNDS_MARGIN = 0.4f;
+
+    /**
+     * Hands out each character's place in the ticks it is posed on, so characters posed every few
+     * ticks don't all land on the same one.
+     */
+    private static final AtomicInteger PHASES = new AtomicInteger();
 
     /** The plugin whose graphics context owns what is shown. */
     private final String plugin;
@@ -1026,6 +1033,21 @@ public final class ShownCharacter implements AutoCloseable {
         /** Scratch for a bone's y axis. */
         private final Vector3f axis = new Vector3f();
 
+        /** Its place in the ticks, see {@link #PHASES}. */
+        private final int phase = PHASES.getAndIncrement();
+
+        /** Ticks run so far. */
+        private int ticked;
+
+        /** How many ticks apart it is posed, from how the camera last saw it. */
+        private int ticks = 1;
+
+        /** Whether its springs swing, from how the camera last saw it. */
+        private boolean swing = true;
+
+        /** Whether its springs swung last pose, so they start over when they swing again. */
+        private boolean swung = true;
+
         /**
          * Set up the updates.
          *
@@ -1061,8 +1083,12 @@ public final class ShownCharacter implements AutoCloseable {
         public void run() {
             updateLock.lock();
             try {
-                if (!closed) {
+                if (!closed && Math.floorMod(ticked++ + phase, ticks) == 0) {
                     update();
+                    final boolean seen = skins.isSeen(instance);
+                    final float distance = skins.viewDistance(instance);
+                    ticks = PoseDetail.ticks(seen, distance);
+                    swing = PoseDetail.springs(seen, distance);
                 }
             } catch (RuntimeException e) {
                 log.warn("The shown character {} stopped updating", character.name(), e);
@@ -1105,9 +1131,14 @@ public final class ShownCharacter implements AutoCloseable {
                 flapping.update(passed, solver);
             }
             final SpringChains swinging = springs;
-            if (swinging != null) {
+            if (swinging != null && swing) {
+                if (!swung) {
+                    // Their last places are from before they stopped
+                    swinging.reset();
+                }
                 swinging.update(passed, solver, actions == null ? 0 : actions.speed());
             }
+            swung = swing;
             publishBones();
             solver.writePalette(current, palette, 0);
             for (Map.Entry<Integer, Matrix4fc> entry : adjustments.entrySet()) {

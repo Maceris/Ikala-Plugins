@@ -302,6 +302,33 @@ public final class Skins {
     }
 
     /**
+     * How far one of this plugin's instances was from the camera the last frame it was drawn, for
+     * choosing how often to pose it.
+     *
+     * @param instance The instance.
+     * @return The distance from the camera to its posed bounds' center in meters, NaN if it hasn't
+     *     been drawn yet, the renderer isn't running, or the handle is null, stale or someone
+     *     else's.
+     */
+    public float viewDistance(SkinnedInstanceHandle instance) {
+        SkinnedRegistry registry = registryOrNull();
+        return registry == null ? Float.NaN : registry.viewDistance(owner(), instance);
+    }
+
+    /**
+     * Whether the camera could see one of this plugin's instances the last frame it was drawn. One
+     * it can't see may still cast a shadow it sees.
+     *
+     * @param instance The instance.
+     * @return False if it was outside the view, hasn't been drawn yet, the renderer isn't running,
+     *     or the handle is null, stale or someone else's.
+     */
+    public boolean isSeen(SkinnedInstanceHandle instance) {
+        SkinnedRegistry registry = registryOrNull();
+        return registry != null && registry.isSeen(owner(), instance);
+    }
+
+    /**
      * What the skinned renderer drew in a frame, every plugin's instances together.
      *
      * @param instances The instances packed.
