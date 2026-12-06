@@ -422,6 +422,13 @@ public class LightRender implements RenderStage {
         uniformData.putInt(
                 ShaderBindings.Light.OCCUPANCY_RAY_VIEW_OFFSET,
                 scene.getDebugVisualizers().isOccupancyRayView() ? 1 : 0);
+        // Only the world's frames work it out; previews go without
+        uniformData.putInt(
+                ShaderBindings.Light.CONTACT_AO_INDEX_OFFSET,
+                !preview && frameData.contactAoWritten ? frameData.contactAo.bindlessIndex : -1);
+        uniformData.putInt(
+                ShaderBindings.Light.CONTACT_AO_VIEW_OFFSET,
+                scene.getDebugVisualizers().isContactAoView() ? 1 : 0);
         uniformData.putInt(
                 ShaderBindings.Light.OCCUPANCY_RAYS_OFFSET,
                 GraphicsManager.getSettings().occupancyLightRays

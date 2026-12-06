@@ -43,6 +43,7 @@ public interface RenderStage {
         GUI,
         INSTANCES,
         LIGHT,
+        CONTACT_AO,
         LIGHT_CULL,
         SCENE,
         SCENE_BAKED,

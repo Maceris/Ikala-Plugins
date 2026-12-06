@@ -401,6 +401,7 @@ class ShaderBindingsTest {
                         end("oit_cull_depth.frag"),
                         true),
                 pushConstants("OIT resolve", ShaderBindings.OitResolve.class, "oit_resolve.frag"),
+                pushConstants("Contact AO", ShaderBindings.ContactAo.class, "contact_ao.frag"),
                 new Block(
                         "GUI push constants",
                         ShaderBindings.GUI.class,

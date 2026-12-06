@@ -222,6 +222,14 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "aoView")) {
             debug.setOccupancyAoView(true);
         }
+        // Off, no contact ambient occlusion; the view shows it in gray
+        final String contactAo = System.getProperty(prefix + "contactAo");
+        if (contactAo != null) {
+            settings.contactAo = Boolean.parseBoolean(contactAo);
+        }
+        if (Boolean.getBoolean(prefix + "contactAoView")) {
+            debug.setContactAoView(true);
+        }
         if (Boolean.getBoolean(prefix + "rayView")) {
             debug.setOccupancyRayView(true);
         }

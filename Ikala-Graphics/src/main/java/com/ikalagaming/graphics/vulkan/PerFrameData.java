@@ -306,6 +306,16 @@ public class PerFrameData {
     public boolean taaApplied;
 
     /**
+     * How much of the hemisphere over each surface the depth buffer leaves open nearby, at half
+     * resolution, see {@code contact_ao.frag}: written by the contact occlusion stage and read by
+     * the light stage. Registered in the bindless array.
+     */
+    public TextureInfoVulkan contactAo;
+
+    /** Whether the contact occlusion stage wrote {@link #contactAo} this frame. */
+    public boolean contactAoWritten;
+
+    /**
      * The translucent layers' lit color times opacity times weight, and opacity times weight, added
      * up by the transparent stage and read by the resolve. Registered in the bindless array.
      */

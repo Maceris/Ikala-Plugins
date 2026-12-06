@@ -159,6 +159,16 @@ public class DebugVisualizers {
     private volatile boolean occupancyRayView;
 
     /**
+     * Show how much light from all around the contact ambient occlusion lets reach each pixel, in
+     * gray, instead of the lit color. Drawn by the light stage, so {@link #anyEnabled()} ignores
+     * it.
+     *
+     * @param contactAoView Whether to show it.
+     * @return Whether it is shown.
+     */
+    private volatile boolean contactAoView;
+
+    /**
      * Show how many frames of history temporal anti-aliasing holds at each pixel, in gray, red
      * where it started over this frame, instead of the lit color. Drawn by the anti-aliasing stage,
      * so {@link #anyEnabled()} ignores it.

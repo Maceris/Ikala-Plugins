@@ -1008,6 +1008,17 @@ public class GraphicsDebug extends GuiWindow {
             visualizers.setOccupancyAoView(!visualizers.isOccupancyAoView());
         }
         IkGui.setItemTooltip("Show how much ambient light the volume lets through, in gray.");
+        if (IkGui.checkbox("Contact AO", settings.contactAo)) {
+            settings.contactAo = !settings.contactAo;
+        }
+        IkGui.setItemTooltip(
+                "Dim light from all around in creases, from the depth buffer within about a"
+                        + " meter.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Contact AO view", visualizers.isContactAoView())) {
+            visualizers.setContactAoView(!visualizers.isContactAoView());
+        }
+        IkGui.setItemTooltip("Show how much light from all around the contact AO lets through.");
         AO_REACH[0] = (float) settings.occupancyAoReach;
         if (IkGui.sliderFloat("AO reach", AO_REACH, MIN_AO_REACH, MAX_AO_REACH)) {
             settings.occupancyAoReach = AO_REACH[0];

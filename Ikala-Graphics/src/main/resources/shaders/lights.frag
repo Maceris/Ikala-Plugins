@@ -50,6 +50,59 @@ vec3 smootherStep(vec3 center, vec3 before, vec3 after)
     return abs(forward.z) < abs(backward.z) ? forward : backward;
 }
 
+// The relative difference in depth over which a half resolution contact occlusion texel stops
+// counting for a pixel, so occlusion doesn't bleed across edges
+const float CONTACT_DEPTH_SHARPNESS = 0.05;
+
+// How far a depth buffer value is in front of the camera, in meters
+float viewDistance(float depth)
+{
+    vec4 viewW = invProjectionMatrix * vec4(0.0, 0.0, depth, 1.0);
+    return -viewW.z / viewW.w;
+}
+
+// The contact ambient occlusion at a pixel, from the half resolution texels around it, each standing
+// for the pixel at twice its coordinates, weighted by how near their depth is to this pixel's
+float contactVisibility(ivec2 pixel, float depth)
+{
+    if (contactAoIndex < 0) {
+        return 1.0;
+    }
+    ivec2 halfSize = textureSize(bindlessTextures[nonuniformEXT(contactAoIndex)], 0);
+    vec2 at = (vec2(pixel) + 0.5) * 0.5 - 0.5;
+    ivec2 base = ivec2(floor(at));
+    vec2 t = at - vec2(base);
+    float distance = viewDistance(depth);
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int j = 0; j < 2; ++j) {
+        for (int i = 0; i < 2; ++i) {
+            ivec2 texel = clamp(base + ivec2(i, j), ivec2(0), halfSize - 1);
+            float texelDepth = texelFetch(
+                bindlessTextures[nonuniformEXT(depthSamplerIndex)], texel * 2, 0).x;
+            float near = abs(viewDistance(texelDepth) - distance)
+                / (CONTACT_DEPTH_SHARPNESS * distance);
+            float weight = (i == 0 ? 1.0 - t.x : t.x) * (j == 0 ? 1.0 - t.y : t.y)
+                * exp(-near * near) + 1e-5;
+            sum += weight
+                * texelFetch(bindlessTextures[nonuniformEXT(contactAoIndex)], texel, 0).r;
+            weights += weight;
+        }
+    }
+    return sum / weights;
+}
+
+// Occlusion as light that bounces between nearby surfaces leaves it, so bright surfaces darken less:
+// Jimenez et al.'s 2016 fit, for the surface's albedo
+float multiBounce(float visible, vec3 albedo)
+{
+    vec3 a = 2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c = 2.7552 * albedo + 0.6903;
+    vec3 bounced = max(vec3(visible), ((visible * a + b) * visible + c) * visible);
+    return dot(bounced, vec3(1.0 / 3.0));
+}
+
 void main()
 {
     // The g-buffer can be larger than the screen, but we draw 1:1 with it, so read by pixel
@@ -86,6 +139,9 @@ void main()
         discard;
     }
     vec3 viewPosition = viewPositionAt(pixel, outTextCoord);
+    // What is close around the surface hides some of the light from all around, never direct light
+    float contact = contactVisibility(pixel, depth);
+    material.occlusion *= multiBounce(contact, sRGBToLinear(baseColor.rgb));
     // The surface's own normal, from the positions at the pixels around it, taking the side of
     // each axis that stays on this surface. Where it still disagrees with the g-buffer's normal,
     // which normal maps tilt, the g-buffer's is used instead.
@@ -133,6 +189,9 @@ void main()
     if (occupancyRayView != 0) {
         // Gray for how much of the marched lights' light gets through, blue where none reaches
         finalColor = lastRayVisibility < 0.0 ? vec3(0.0, 0.0, 0.25) : vec3(lastRayVisibility);
+    }
+    if (contactAoView != 0) {
+        finalColor = vec3(contact);
     }
     if (skyOcclusionView != 0) {
         vec3 renderNormal = normalize((invViewMatrix * vec4(normal, 0)).xyz);

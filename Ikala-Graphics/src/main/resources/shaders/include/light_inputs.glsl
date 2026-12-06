@@ -129,6 +129,10 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // (xyz), for patterns fixed to the world like glints
     ivec4 cameraCell;
     vec4 cameraFraction;
+    // The contact ambient occlusion at half resolution, see contact_ao.frag, its bindless index or
+    // -1 for none, and nonzero to show it in gray
+    int contactAoIndex;
+    int contactAoView;
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

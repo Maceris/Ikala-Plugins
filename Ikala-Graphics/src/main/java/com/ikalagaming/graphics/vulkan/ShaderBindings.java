@@ -852,6 +852,39 @@ public class ShaderBindings {
         }
     }
 
+    /** Contact ambient occlusion shader variables, see {@code contact_ao.frag}. */
+    public static class ContactAo {
+        /** The inverse of the jittered projection, a mat4. */
+        public static final int PUSH_CONSTANT_INV_PROJECTION_OFFSET = 0;
+
+        /** The bindless slot of the g-buffer's depth. */
+        public static final int PUSH_CONSTANT_DEPTH_INDEX_OFFSET = 16 * Float.BYTES;
+
+        /** The bindless slot of the g-buffer's normals. */
+        public static final int PUSH_CONSTANT_NORMAL_INDEX_OFFSET =
+                PUSH_CONSTANT_DEPTH_INDEX_OFFSET + Integer.BYTES;
+
+        /** The full resolution area drawn, an ivec2. */
+        public static final int PUSH_CONSTANT_SIZE_OFFSET =
+                PUSH_CONSTANT_NORMAL_INDEX_OFFSET + Integer.BYTES;
+
+        /** How far occlusion is looked for, in meters. */
+        public static final int PUSH_CONSTANT_RADIUS_OFFSET =
+                PUSH_CONSTANT_SIZE_OFFSET + 2 * Integer.BYTES;
+
+        /** A count that goes up every frame, to turn the slices. */
+        public static final int PUSH_CONSTANT_FRAME_OFFSET =
+                PUSH_CONSTANT_RADIUS_OFFSET + Float.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
+
+        /** Private constructor so this class is not instantiated. */
+        private ContactAo() {
+            cutItOut();
+        }
+    }
+
     /** Transparency resolve shader variables, see {@code oit_resolve.frag}. */
     public static class OitResolve {
         /** The bindless slot of the accumulated color and weight. */
@@ -1526,9 +1559,17 @@ public class ShaderBindings {
          */
         public static final int CAMERA_FRACTION_OFFSET = CAMERA_CELL_OFFSET + 4 * Integer.BYTES;
 
-        /** The size of the uniforms buffer, padded out to 16 bytes under std140 rules. */
-        public static final int UNIFORMS_BUFFER_SIZE =
-                (int) SharedBuffer.align(CAMERA_FRACTION_OFFSET + 4 * Float.BYTES);
+        /**
+         * The offset into the uniforms for the contact ambient occlusion's bindless index, or -1
+         * for none, see {@code contact_ao.frag}.
+         */
+        public static final int CONTACT_AO_INDEX_OFFSET = CAMERA_FRACTION_OFFSET + 4 * Float.BYTES;
+
+        /** The offset into the uniforms for whether to show the contact occlusion in gray. */
+        public static final int CONTACT_AO_VIEW_OFFSET = CONTACT_AO_INDEX_OFFSET + Integer.BYTES;
+
+        /** The size of the uniforms buffer: where its last member ends. */
+        public static final int UNIFORMS_BUFFER_SIZE = CONTACT_AO_VIEW_OFFSET + Integer.BYTES;
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;

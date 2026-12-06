@@ -261,6 +261,15 @@ public class GraphicsSettings {
     public double occupancyAoReach = 8;
 
     /**
+     * Whether light from all around (sky, environment and ambient) is dimmed where the depth buffer
+     * shows something close by, in creases and where a block's top meets the side above it.
+     */
+    public boolean contactAo = true;
+
+    /** How far contact ambient occlusion looks for something in the way, in meters. */
+    public double contactAoRadius = 1;
+
+    /**
      * Whether lights without a shadow map are kept from shining through what the occupancy volume
      * holds, by marching a ray from each surface toward them. Needs {@link #occupancy}.
      */

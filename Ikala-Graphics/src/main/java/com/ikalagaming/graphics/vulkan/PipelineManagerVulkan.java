@@ -82,6 +82,9 @@ public class PipelineManagerVulkan {
      */
     public static final int OIT_EXTINCTION_FORMAT = VK_FORMAT_R16G16_SFLOAT;
 
+    /** The format contact ambient occlusion is kept in: how much is open, 0 to 1. */
+    public static final int CONTACT_AO_FORMAT = VK_FORMAT_R8_UNORM;
+
     /** The texture we store the font atlas on. */
     private TextureHandle fontAtlas;
 
@@ -147,6 +150,9 @@ public class PipelineManagerVulkan {
 
     /** Composites the transparency targets over the scene color. */
     private final OitResolve stageOitResolve;
+
+    /** Contact ambient occlusion, before the light stage. */
+    private final ContactAo stageContactAo;
 
     /** Adds translucent surfaces' extinction into the transparency volume. */
     private final OitSplat stageOitSplat;
@@ -382,6 +388,8 @@ public class PipelineManagerVulkan {
         stageVolumeColor.initialize(state);
         stageOitResolve = new OitResolve(shaders.getShader(RenderStage.Type.OIT_RESOLVE), quadMesh);
         stageOitResolve.initialize(state);
+        stageContactAo = new ContactAo(shaders.getShader(RenderStage.Type.CONTACT_AO), quadMesh);
+        stageContactAo.initialize(state);
         final List<RenderStage> chain =
                 List.of(
                         stageOitSplat,
@@ -518,6 +526,8 @@ public class PipelineManagerVulkan {
             stages.add(stageSceneRender.getLate());
             stages.add(stageLightCull);
             stages.add(stageEnvironmentUpdate);
+            // What is close around each surface, for the light from all around
+            stages.add(stageContactAo);
             stages.add(stageLightRender);
             // The sky the world is lit by, behind it
             stages.add(stageSkyboxRender);
@@ -1117,6 +1127,18 @@ public class PipelineManagerVulkan {
         // Read through the bindless array by the transparency resolve
         state.bindlessTextures.register(state, data.oitAccum);
         state.bindlessTextures.register(state, data.oitExtinction);
+        // Half the size, rounded up, read through the bindless array by the light stage
+        data.contactAo =
+                createRenderTarget(
+                        state,
+                        (imageExtent.width() + 1) / 2,
+                        (imageExtent.height() + 1) / 2,
+                        CONTACT_AO_FORMAT,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_FILTER_NEAREST,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        state.bindlessTextures.register(state, data.contactAo);
         data.oitCullDepth =
                 createRenderTarget(
                         state,
@@ -1184,6 +1206,7 @@ public class PipelineManagerVulkan {
         stageToneMap.cleanup(state);
         stageTaa.cleanup(state);
         stageOitResolve.cleanup(state);
+        stageContactAo.cleanup(state);
         stageTranslucentRender.cleanup(state);
         stageOitSplat.cleanup(state);
         stageParticleUpdate.cleanup(state);
@@ -1285,6 +1308,11 @@ public class PipelineManagerVulkan {
         if (data.oitCullDepth != null) {
             data.oitCullDepth.destroy(state);
             data.oitCullDepth = null;
+        }
+        if (data.contactAo != null) {
+            state.bindlessTextures.release(state, data.contactAo);
+            data.contactAo.destroy(state);
+            data.contactAo = null;
         }
         if (data.sceneColor != null) {
             state.bindlessTextures.release(state, data.sceneColor);
