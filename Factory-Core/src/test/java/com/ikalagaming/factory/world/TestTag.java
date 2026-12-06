@@ -42,6 +42,11 @@ class TestTag {
         assertEquals(Optional.of(parent), Tag.findTag(parent, list));
         assertEquals(Optional.of(child), Tag.findTag(child, list));
         assertTrue(Tag.findTag(unrelated, list).isEmpty());
+        // A child tag in the list counts as its ancestors, and it is the one returned
+        assertEquals(Optional.of(child), Tag.findTag(parent, List.of(child)));
+        assertEquals(Optional.of(child), Tag.findTag(parent, List.of(unrelated, child)));
+        // An ancestor in the list doesn't count as its descendants
+        assertTrue(Tag.findTag(child, List.of(parent)).isEmpty());
         assertTrue(Tag.findTag(parent, List.of()).isEmpty());
         assertTrue(Tag.findTag(parent, null).isEmpty());
     }

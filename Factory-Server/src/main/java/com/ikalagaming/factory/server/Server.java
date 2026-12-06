@@ -23,7 +23,6 @@ import com.ikalagaming.factory.server.events.ServerStopping;
 import com.ikalagaming.factory.server.nav.NavBlocks;
 import com.ikalagaming.factory.server.nav.Navigation;
 import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
@@ -607,12 +606,7 @@ public class Server {
             }
 
             private boolean hasTag(Block block, String tag) {
-                return registries
-                        .getBlockRegistry()
-                        .find(block.getName())
-                        .map(BlockDefinition::tags)
-                        .map(tags -> tags.contains(tag))
-                        .orElse(false);
+                return registries.getBlockRegistry().blockHasTag(block.getName(), tag);
             }
         };
     }

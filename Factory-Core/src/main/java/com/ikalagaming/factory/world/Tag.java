@@ -94,7 +94,7 @@ public record Tag(@NonNull String name, Tag parent) {
                 return Optional.of(potential);
             }
             // Check all parent tags too
-            Tag parent = tag.parent();
+            Tag parent = potential.parent();
             while (parent != null) {
                 if (tag.name().equals(parent.name())) {
                     return Optional.of(potential);
