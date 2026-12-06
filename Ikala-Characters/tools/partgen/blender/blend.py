@@ -53,7 +53,16 @@ def apply_modifier(obj, kind, **settings):
     bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
+# What an image already holding a new image's name is renamed to (see new_image)
+PRIOR_SUFFIX = "_prior"
+
+
 def new_image(name, size, color, fill=(0, 0, 0, 1)):
+    """A new image that takes the name: later steps find bakes by name, and an image already
+    holding it, such as one the carried garment brought in, would be found in its place."""
+    held = bpy.data.images.get(name)
+    if held is not None:
+        held.name = name + PRIOR_SUFFIX
     image = bpy.data.images.new(name, size, size, alpha=False)
     image.colorspace_settings.name = color
     image.generated_color = fill
