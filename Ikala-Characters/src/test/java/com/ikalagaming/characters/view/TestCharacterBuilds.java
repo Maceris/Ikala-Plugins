@@ -250,10 +250,10 @@ class TestCharacterBuilds {
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         golemInShirt(), Equipment.NONE, registry, new HashMap<>(), new HeldItems());
-        Assertions.assertEquals(CharacterLevels.SHARES.length, built.levels().size());
+        Assertions.assertEquals(CharacterLevels.SHARES.length, built.levels().reduced().size());
         List<ImportedCharacter.Part> full = built.character().parts();
         List<ImportedCharacter.Part> finer = full;
-        for (CharacterLevels.Level level : built.levels()) {
+        for (CharacterLevels.Level level : built.levels().reduced()) {
             Assertions.assertEquals(finer.size(), level.parts().size());
             for (int p = 0; p < finer.size(); ++p) {
                 ImportedCharacter.Part part = level.parts().get(p);
@@ -268,6 +268,24 @@ class TestCharacterBuilds {
             }
             finer = level.parts();
         }
+        // The far level: one mesh, each part's vertices at the middle of its palette texel
+        CharacterLevels.Far far = built.levels().far();
+        Assertions.assertNotNull(far);
+        Assertions.assertEquals(full.size(), far.colors().width());
+        Assertions.assertEquals(full.size(), far.looks().width());
+        Assertions.assertEquals(1, far.colors().height());
+        float[] vertices = far.mesh().vertices();
+        java.util.Set<Float> palette = new java.util.HashSet<>();
+        for (int v = 0; v < vertices.length; v += 14) {
+            palette.add(vertices[v + 12]);
+            Assertions.assertEquals(0.5f, vertices[v + 13]);
+        }
+        Assertions.assertTrue(palette.size() <= full.size());
+        for (float u : palette) {
+            float texel = u * full.size() - 0.5f;
+            Assertions.assertEquals(Math.round(texel), texel, 1e-4);
+        }
+        Assertions.assertEquals(2, built.levels().count() - 1);
     }
 
     /**

@@ -77,6 +77,14 @@ between levels; Graphics reports the size and only swaps the instance's meshes. 
 changes parts live. `-Dikala.characters.level=N` draws every game character at one level, to check how a level looks
 up close.
 
+Past those, a character is one mesh in one material, so one draw: its parts reduced further and merged, each colored by
+its average look with the look's tints applied, rather than impostors, which would need drawing again for every pose
+and look. The averages are texels of two small palette images, color and roughness with metalness, and every vertex of
+a part sits at the middle of its texel. Its texture coordinates then don't change across a triangle, so the GPU always
+reads the full-size image and never a mip level that blends neighboring parts. This needs nothing new from the
+skinned shaders, which have no vertex colors. The tints are the build's, so a character tinted on its own after
+building shows the build's colors at this level. Held items and decals are left off.
+
 Animators are built the same way for both (`CharacterAnimations`): a plan's clips are read once, off the calling
 thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
 clip files per character.

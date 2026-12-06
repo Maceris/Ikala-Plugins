@@ -352,10 +352,15 @@ public final class CharacterCrowd {
                 parts += look.character().parts().size();
                 final int level = shown.get(c).level();
                 ++atLevel[Math.min(level, MOST_LEVELS - 1)];
-                for (ImportedCharacter.Part part :
-                        level == 0
-                                ? look.character().parts()
-                                : look.levels().get(level - 1).parts()) {
+                final List<ImportedCharacter.Part> drawn;
+                if (level == 0) {
+                    drawn = look.character().parts();
+                } else if (level <= look.levels().reduced().size()) {
+                    drawn = look.levels().reduced().get(level - 1).parts();
+                } else {
+                    drawn = List.of(look.levels().far().mesh());
+                }
+                for (ImportedCharacter.Part part : drawn) {
                     drawnTriangles += part.indices().length / 3;
                 }
             }

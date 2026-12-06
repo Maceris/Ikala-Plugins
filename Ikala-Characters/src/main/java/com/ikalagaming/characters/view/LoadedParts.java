@@ -40,6 +40,12 @@ final class LoadedParts {
      */
     final List<List<SkinnedMeshHandle>> levelMeshes;
 
+    /**
+     * The far level's one part, or null for none; see {@link CharacterLevels.Far}. Set while
+     * loading, before anything else sees it.
+     */
+    SkinnedPart far;
+
     /** The reduced levels' own meshes, released with the rest. */
     private final List<SkinnedMeshHandle> reducedMeshes;
 
@@ -98,7 +104,7 @@ final class LoadedParts {
      * @param channels For each part, the tint slot each tint mask channel takes, or null.
      * @param fallbacks For each part, the color each tint mask channel shows unset, or null.
      * @param decoded The character's images decoded, by index, or null to decode them here.
-     * @param levels Its reduced levels, finest first, or none.
+     * @param levels Its levels of detail.
      * @return The loaded parts.
      */
     static LoadedParts load(
@@ -108,7 +114,7 @@ final class LoadedParts {
             List<int[]> channels,
             List<int[]> fallbacks,
             List<ShownCharacter.DecodedImage> decoded,
-            @NonNull List<CharacterLevels.Level> levels) {
+            CharacterLevels.@NonNull Levels levels) {
         GraphicsContext graphics = GraphicsManager.forPlugin(plugin);
         Skins skins = graphics.skins();
         List<SkinnedMeshHandle> meshes = new ArrayList<>();
@@ -199,7 +205,7 @@ final class LoadedParts {
                                 }
                                 : fallbacks.get(p));
             }
-            for (CharacterLevels.Level level : levels) {
+            for (CharacterLevels.Level level : levels.reduced()) {
                 List<SkinnedMeshHandle> handles = new ArrayList<>();
                 for (int p = 0; p < level.parts().size(); ++p) {
                     ImportedCharacter.Part part = level.parts().get(p);
@@ -221,12 +227,78 @@ final class LoadedParts {
                 }
                 levelMeshes.add(Collections.unmodifiableList(handles));
             }
+            if (levels.far() != null) {
+                loaded.far = loadFar(graphics, levels.far(), reducedMeshes, textures, materials);
+            }
         } catch (RuntimeException e) {
             // Nothing else holds what was made, so release it before passing the failure on
             loaded.release();
             throw e;
         }
         return loaded;
+    }
+
+    /**
+     * Load the far level: its mesh, its palettes and a material drawing with them.
+     *
+     * @param graphics The graphics context.
+     * @param far The far level.
+     * @param meshes Where its mesh goes, to be released.
+     * @param textures Where its textures go, to be released.
+     * @param materials Where its material goes, to be removed.
+     * @return Its part.
+     */
+    private static SkinnedPart loadFar(
+            GraphicsContext graphics,
+            CharacterLevels.Far far,
+            List<SkinnedMeshHandle> meshes,
+            List<TextureHandle> textures,
+            List<Material> materials) {
+        ImportedCharacter.Part mesh = far.mesh();
+        SkinnedMeshHandle handle =
+                graphics.skins()
+                        .registerMesh(
+                                mesh.vertices(),
+                                mesh.joints(),
+                                mesh.weights(),
+                                null,
+                                mesh.indices(),
+                                mesh.min(),
+                                mesh.max());
+        meshes.add(handle);
+        // Clamped, so the texels at the ends aren't blended with the other end's
+        TextureHandle colors =
+                ShownCharacter.load(
+                        graphics.textures(), far.colors(), Format.R8G8B8A8_SRGB, TextureWrap.CLAMP);
+        textures.add(colors);
+        TextureHandle looks =
+                ShownCharacter.load(
+                        graphics.textures(), far.looks(), Format.R8G8B8A8_UNORM, TextureWrap.CLAMP);
+        textures.add(looks);
+        Material material = new Material();
+        material.setTexture(colors);
+        material.setOcclusionRoughnessMetal(looks);
+        GraphicsManager.getScene().getMaterialCache().addMaterial(material);
+        materials.add(material);
+        return new SkinnedPart(
+                handle,
+                material,
+                null,
+                SkinnedPart.NO_TINT,
+                new int[] {
+                    SkinnedPart.WHITE, SkinnedPart.WHITE, SkinnedPart.WHITE, SkinnedPart.WHITE
+                },
+                false,
+                false);
+    }
+
+    /**
+     * How many levels past full detail it has, the far level included.
+     *
+     * @return The count.
+     */
+    int levelCount() {
+        return levelMeshes.size() + (far == null ? 0 : 1);
     }
 
     /** Release the meshes, textures and materials, unless graphics has closed already. */

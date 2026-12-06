@@ -378,8 +378,17 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
         this(
-                plugin, character, regions, channels, fallbacks, decoded, share, List.of(),
-                position, facing, shown);
+                plugin,
+                character,
+                regions,
+                channels,
+                fallbacks,
+                decoded,
+                share,
+                CharacterLevels.Levels.NONE,
+                position,
+                facing,
+                shown);
     }
 
     /**
@@ -398,7 +407,8 @@ public final class ShownCharacter implements AutoCloseable {
      * @param decoded The character's images decoded, by index; null to decode them here.
      * @param share Shares the loaded parts between characters made from the same arguments, or null
      *     to load them for this one alone.
-     * @param levels Its reduced levels, finest first, or none to always draw it in full.
+     * @param levels Its levels of detail, {@link CharacterLevels.Levels#NONE} to always draw it in
+     *     full.
      * @param position Where its root stands.
      * @param facing Which way it faces; characters face +Z.
      * @param shown The indices of the parts to show.
@@ -411,7 +421,7 @@ public final class ShownCharacter implements AutoCloseable {
             List<int[]> fallbacks,
             List<DecodedImage> decoded,
             SharedParts share,
-            @NonNull List<CharacterLevels.Level> levels,
+            CharacterLevels.@NonNull Levels levels,
             @NonNull Vector3d position,
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
@@ -498,7 +508,8 @@ public final class ShownCharacter implements AutoCloseable {
     /**
      * Draw it at another level of detail.
      *
-     * @param newLevel The level, 0 for full detail, up to how many reduced levels it has.
+     * @param newLevel The level, 0 for full detail, up to how many levels it has; the far level
+     *     last.
      */
     private void setLevel(int newLevel) {
         partsLock.lock();
@@ -515,7 +526,7 @@ public final class ShownCharacter implements AutoCloseable {
     /**
      * The level of detail it is drawn at, for measuring.
      *
-     * @return 0 for full detail, more for each reduced level.
+     * @return 0 for full detail, more for each coarser level, the far level last.
      */
     public int level() {
         partsLock.lock();
@@ -526,9 +537,15 @@ public final class ShownCharacter implements AutoCloseable {
         }
     }
 
-    /** Give graphics the shown parts and the held items. */
+    /** Give graphics the shown parts and the held items, or at the far level its one mesh. */
     private void sendParts() {
         List<SkinnedPart> parts = new ArrayList<>();
+        if (loaded.far != null && level > loaded.levelMeshes.size()) {
+            // One draw: no held items or decals this small
+            parts.add(loaded.far);
+            GraphicsManager.forPlugin(plugin).skins().setParts(instance, parts);
+            return;
+        }
         // A part replaced since loading has no reduced levels of its own, so it stays in full
         final List<SkinnedMeshHandle> levelMeshes =
                 level == 0 ? meshes : loaded.levelMeshes.get(level - 1);
@@ -1169,7 +1186,7 @@ public final class ShownCharacter implements AutoCloseable {
                     final float distance = skins.viewDistance(instance);
                     ticks = PoseDetail.ticks(seen, distance);
                     swing = PoseDetail.springs(seen, distance);
-                    final int levels = loaded.levelMeshes.size();
+                    final int levels = loaded.levelCount();
                     if (levels > 0) {
                         setLevel(
                                 CharacterLevels.choose(

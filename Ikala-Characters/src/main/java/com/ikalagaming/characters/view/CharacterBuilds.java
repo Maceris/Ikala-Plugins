@@ -125,7 +125,7 @@ public final class CharacterBuilds {
             @NonNull List<Part> partDefinitions,
             @NonNull Set<Part> wornParts,
             @NonNull List<int[]> regions,
-            @NonNull List<CharacterLevels.Level> levels,
+            CharacterLevels.@NonNull Levels levels,
             @NonNull List<int[]> channels,
             @NonNull List<int[]> fallbacks,
             long hiddenRegions,
@@ -264,6 +264,8 @@ public final class CharacterBuilds {
         fx.addAll(look.fx());
 
         List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
+        float[] tints = tints(plan.allChannels(), codes::get);
+        List<ShownCharacter.DecodedImage> images = ShownCharacter.decodeImages(character);
         return new Built(
                 design,
                 plan,
@@ -272,18 +274,23 @@ public final class CharacterBuilds {
                 definitions,
                 Collections.unmodifiableSet(new LinkedHashSet<>(allDefinitions)),
                 trimmed.regions(),
-                levels(design, character, trimmed.regions()),
+                levels(
+                        design,
+                        character,
+                        trimmed.regions(),
+                        new CharacterLevels.Look(
+                                character.materials(), images, channels, fallbacks, tints)),
                 channels,
                 fallbacks,
                 hidden,
                 standoffs,
                 proportions,
-                tints(plan.allChannels(), codes::get),
+                tints,
                 colors,
                 fx,
                 decal(plan, look.decal(), registry, skeleton, definitions),
                 heldItems.meshes(look.held(), wornNow, plan, skeleton, registry),
-                ShownCharacter.decodeImages(character),
+                images,
                 new SharedParts());
     }
 
@@ -293,12 +300,16 @@ public final class CharacterBuilds {
      * @param design The design, for the log.
      * @param character The character as built.
      * @param regions Its parts' regions.
+     * @param look What its parts look like.
      * @return The levels.
      */
-    private static List<CharacterLevels.Level> levels(
-            Design design, ImportedCharacter character, List<int[]> regions) {
+    private static CharacterLevels.Levels levels(
+            Design design,
+            ImportedCharacter character,
+            List<int[]> regions,
+            CharacterLevels.Look look) {
         final long start = System.nanoTime();
-        List<CharacterLevels.Level> levels = CharacterLevels.make(character, regions);
+        CharacterLevels.Levels levels = CharacterLevels.make(character, regions, look);
         log.debug(
                 "Made {}'s levels of detail in {} ms",
                 design.id(),
