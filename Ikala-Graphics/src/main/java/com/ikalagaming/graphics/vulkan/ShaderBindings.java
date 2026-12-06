@@ -1513,9 +1513,22 @@ public class ShaderBindings {
         public static final int ENVIRONMENT_GLOW_OFFSET =
                 (int) SharedBuffer.align(WATER_MAP_OFFSET + Long.BYTES);
 
+        /**
+         * The offset into the uniforms for the camera's world position in whole meters, an ivec4
+         * with w unused, which with {@link #CAMERA_FRACTION_OFFSET} places render space in the
+         * world, for patterns fixed to the world like glints.
+         */
+        public static final int CAMERA_CELL_OFFSET = ENVIRONMENT_GLOW_OFFSET + 4 * Float.BYTES;
+
+        /**
+         * The offset into the uniforms for where in its whole meter the camera is, a vec4 with w
+         * unused.
+         */
+        public static final int CAMERA_FRACTION_OFFSET = CAMERA_CELL_OFFSET + 4 * Integer.BYTES;
+
         /** The size of the uniforms buffer, padded out to 16 bytes under std140 rules. */
         public static final int UNIFORMS_BUFFER_SIZE =
-                (int) SharedBuffer.align(ENVIRONMENT_GLOW_OFFSET + 4 * Float.BYTES);
+                (int) SharedBuffer.align(CAMERA_FRACTION_OFFSET + 4 * Float.BYTES);
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;
@@ -1667,8 +1680,23 @@ public class ShaderBindings {
              */
             public static final int AVERAGE = AVERAGE_METALLIC + Float.BYTES;
 
+            /** Offset in bytes to the pressed look's tint, a linear vec3. */
+            public static final int PRESSED_TINT = AVERAGE + 4 * Float.BYTES;
+
+            /** Offset in bytes to how much smoother the pressed look is. */
+            public static final int PRESSED_SMOOTHING = PRESSED_TINT + 3 * Float.BYTES;
+
+            /** Offset in bytes to how deep a press reaches the full pressed look, in meters. */
+            public static final int PRESSED_DEPTH = PRESSED_SMOOTHING + Float.BYTES;
+
+            /** Offset in bytes to how much of the sun's highlight comes as glints. */
+            public static final int GLINT = PRESSED_DEPTH + Float.BYTES;
+
+            /** Offset in bytes to how many glinting facets a square meter holds. */
+            public static final int GLINT_DENSITY = GLINT + Float.BYTES;
+
             /** Total size of the struct in bytes, padded to 16 bytes. */
-            public static final int SIZEOF = AVERAGE + 4 * Float.BYTES;
+            public static final int SIZEOF = (int) SharedBuffer.align(GLINT_DENSITY + Float.BYTES);
 
             /** Private constructor so this class is not instantiated. */
             private Material() {

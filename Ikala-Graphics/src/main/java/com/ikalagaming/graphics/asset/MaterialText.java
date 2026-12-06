@@ -38,6 +38,11 @@ import java.util.Set;
  * normalGreenDown: false    # the normal map's green points down, as DirectX has it
  * packedOcclusion: false    # the packed map's red is occlusion
  * triplanar: false          # level of detail projects the texture along each axis
+ * pressedTint: [1, 1, 1]    # linear multiplier on the base color where a soft surface is pressed
+ * pressedSmoothing: 0       # how much smoother it is pressed: 0 none to 1 a mirror
+ * pressedDepth: 0.05        # how deep a press reaches the full pressed look, in meters
+ * glint: 0                  # how much of the sun's highlight comes as glints off facets
+ * glintDensity: 100000      # how many glinting facets a square meter holds
  * textures:                 # names, as the loader resolves them; leave one out for none
  *   baseColor: stone.png
  *   normal: stone.normal.png
@@ -95,6 +100,21 @@ public final class MaterialText {
     /** The key for triplanar level of detail. */
     public static final String KEY_TRIPLANAR = "triplanar";
 
+    /** The key for the pressed look's tint. */
+    public static final String KEY_PRESSED_TINT = "pressedTint";
+
+    /** The key for how much smoother the pressed look is. */
+    public static final String KEY_PRESSED_SMOOTHING = "pressedSmoothing";
+
+    /** The key for how deep a press reaches the full pressed look. */
+    public static final String KEY_PRESSED_DEPTH = "pressedDepth";
+
+    /** The key for how much of the sun's highlight comes as glints. */
+    public static final String KEY_GLINT = "glint";
+
+    /** The key for how many glinting facets a square meter holds. */
+    public static final String KEY_GLINT_DENSITY = "glintDensity";
+
     /** The key for the texture names. */
     public static final String KEY_TEXTURES = "textures";
 
@@ -115,6 +135,12 @@ public final class MaterialText {
 
     /** Specular when a file doesn't say: 4% head on, as most non-metals reflect. */
     public static final float DEFAULT_SPECULAR = 0.5f;
+
+    /** The shallowest a press may reach the full pressed look at, in meters. */
+    public static final float MIN_PRESSED_DEPTH = 0.001f;
+
+    /** The most glinting facets a square meter may hold. */
+    public static final float MAX_GLINT_DENSITY = 10_000_000f;
 
     /** Clearcoat gloss when a file doesn't say: as glossy as varnish. */
     public static final float DEFAULT_CLEARCOAT_GLOSS = 1f;
@@ -138,6 +164,11 @@ public final class MaterialText {
                     KEY_NORMAL_GREEN_DOWN,
                     KEY_PACKED_OCCLUSION,
                     KEY_TRIPLANAR,
+                    KEY_PRESSED_TINT,
+                    KEY_PRESSED_SMOOTHING,
+                    KEY_PRESSED_DEPTH,
+                    KEY_GLINT,
+                    KEY_GLINT_DENSITY,
                     KEY_TEXTURES);
 
     /** Every key the textures may have. */
@@ -210,6 +241,15 @@ public final class MaterialText {
         material.setNormalGreenDown(flag(map, KEY_NORMAL_GREEN_DOWN));
         material.setPackedOcclusion(flag(map, KEY_PACKED_OCCLUSION));
         material.setTriplanar(flag(map, KEY_TRIPLANAR));
+        final float[] pressedTint = numbers(map, KEY_PRESSED_TINT, 3);
+        if (pressedTint != null) {
+            material.getPressedTint().set(pressedTint[0], pressedTint[1], pressedTint[2]);
+        }
+        material.setPressedSmoothing(
+                number(map, KEY_PRESSED_SMOOTHING, material.getPressedSmoothing()));
+        material.setPressedDepth(number(map, KEY_PRESSED_DEPTH, material.getPressedDepth()));
+        material.setGlint(number(map, KEY_GLINT, material.getGlint()));
+        material.setGlintDensity(number(map, KEY_GLINT_DENSITY, material.getGlintDensity()));
         MaterialSection.Textures textures = MaterialSection.Textures.NONE;
         if (map.containsKey(KEY_TEXTURES) && map.get(KEY_TEXTURES) != null) {
             final Map<?, ?> named = asMap(map.get(KEY_TEXTURES), KEY_TEXTURES);
@@ -279,7 +319,35 @@ public final class MaterialText {
                     Field.flag(
                             KEY_TRIPLANAR,
                             false,
-                            "Level of detail projects the texture along each axis"));
+                            "Level of detail projects the texture along each axis"),
+                    Field.numbers(
+                            KEY_PRESSED_TINT,
+                            List.of(1.0, 1.0, 1.0),
+                            "Linear multiplier on the base color where a soft surface is pressed"),
+                    Field.number(
+                            KEY_PRESSED_SMOOTHING,
+                            0,
+                            0,
+                            1,
+                            "How much smoother it is pressed: 0 none to 1 a mirror"),
+                    Field.number(
+                            KEY_PRESSED_DEPTH,
+                            Material.DEFAULT_PRESSED_DEPTH,
+                            MIN_PRESSED_DEPTH,
+                            1,
+                            "How deep a press reaches the full pressed look, in meters"),
+                    Field.number(
+                            KEY_GLINT,
+                            0,
+                            0,
+                            1,
+                            "How much of the sun's highlight comes as glints off facets"),
+                    Field.number(
+                            KEY_GLINT_DENSITY,
+                            Material.DEFAULT_GLINT_DENSITY,
+                            1,
+                            MAX_GLINT_DENSITY,
+                            "How many glinting facets a square meter holds"));
 
     /**
      * A material's values as {@link #SCHEMA} has them.
@@ -316,6 +384,16 @@ public final class MaterialText {
         values.put(KEY_NORMAL_GREEN_DOWN, material.isNormalGreenDown());
         values.put(KEY_PACKED_OCCLUSION, material.isPackedOcclusion());
         values.put(KEY_TRIPLANAR, material.isTriplanar());
+        values.put(
+                KEY_PRESSED_TINT,
+                List.of(
+                        (double) material.getPressedTint().x,
+                        (double) material.getPressedTint().y,
+                        (double) material.getPressedTint().z));
+        values.put(KEY_PRESSED_SMOOTHING, (double) material.getPressedSmoothing());
+        values.put(KEY_PRESSED_DEPTH, (double) material.getPressedDepth());
+        values.put(KEY_GLINT, (double) material.getGlint());
+        values.put(KEY_GLINT_DENSITY, (double) material.getGlintDensity());
         return values;
     }
 
@@ -349,6 +427,13 @@ public final class MaterialText {
         material.setNormalGreenDown(read.flag(KEY_NORMAL_GREEN_DOWN));
         material.setPackedOcclusion(read.flag(KEY_PACKED_OCCLUSION));
         material.setTriplanar(read.flag(KEY_TRIPLANAR));
+        final List<?> pressedTint = (List<?>) read.get(KEY_PRESSED_TINT);
+        material.getPressedTint()
+                .set(number(pressedTint, 0), number(pressedTint, 1), number(pressedTint, 2));
+        material.setPressedSmoothing((float) read.number(KEY_PRESSED_SMOOTHING));
+        material.setPressedDepth((float) read.number(KEY_PRESSED_DEPTH));
+        material.setGlint((float) read.number(KEY_GLINT));
+        material.setGlintDensity((float) read.number(KEY_GLINT_DENSITY));
         return material;
     }
 
@@ -426,6 +511,17 @@ public final class MaterialText {
         line(text, KEY_NORMAL_GREEN_DOWN, Boolean.toString(material.isNormalGreenDown()));
         line(text, KEY_PACKED_OCCLUSION, Boolean.toString(material.isPackedOcclusion()));
         line(text, KEY_TRIPLANAR, Boolean.toString(material.isTriplanar()));
+        line(
+                text,
+                KEY_PRESSED_TINT,
+                list(
+                        material.getPressedTint().x,
+                        material.getPressedTint().y,
+                        material.getPressedTint().z));
+        line(text, KEY_PRESSED_SMOOTHING, number(material.getPressedSmoothing()));
+        line(text, KEY_PRESSED_DEPTH, number(material.getPressedDepth()));
+        line(text, KEY_GLINT, number(material.getGlint()));
+        line(text, KEY_GLINT_DENSITY, number(material.getGlintDensity()));
         final String[] keys = {
             TEXTURE_BASE_COLOR, TEXTURE_NORMAL, TEXTURE_PACKED, TEXTURE_EMISSIVE
         };

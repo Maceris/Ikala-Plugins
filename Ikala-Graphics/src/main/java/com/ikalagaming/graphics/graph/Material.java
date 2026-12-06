@@ -18,6 +18,12 @@ public class Material {
     /** The default color to use when unspecified. */
     public static final Vector4f DEFAULT_COLOR = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
 
+    /** How deep, in meters, a press reaches the full pressed look unless set. */
+    public static final float DEFAULT_PRESSED_DEPTH = 0.05f;
+
+    /** How many glinting facets a square meter holds unless set. */
+    public static final float DEFAULT_GLINT_DENSITY = 100_000f;
+
     /** The surface color of the material, usually this would be a texture. */
     private final Vector4f baseColor;
 
@@ -162,6 +168,32 @@ public class Material {
      */
     private Material bottom;
 
+    /**
+     * What the base color is multiplied by, linear red, green and blue, where a deformable surface
+     * of this material is pressed in fully, as packed snow is darker. White leaves it as it is.
+     */
+    private final Vector3f pressedTint;
+
+    /**
+     * How much smoother a deformable surface of this material is where pressed in fully, 0 for no
+     * change to 1 for a mirror: its roughness is multiplied by one less this.
+     */
+    private float pressedSmoothing;
+
+    /**
+     * How deep a press reaches the full pressed look, in meters; shallower ones blend toward it.
+     */
+    private float pressedDepth;
+
+    /**
+     * How much of the sun's highlight comes as glints off separate facets, like snow crystals or
+     * mica, 0 for a smooth highlight to 1 for only glints. Glints average out to the same light.
+     */
+    private float glint;
+
+    /** How many facets that glint a square meter holds. */
+    private float glintDensity;
+
     /** Create a default material with no texture. */
     public Material() {
         baseColor = new Vector4f(Material.DEFAULT_COLOR);
@@ -184,6 +216,11 @@ public class Material {
         transparency = Transparency.OPAQUE;
         top = null;
         bottom = null;
+        pressedTint = new Vector3f(1, 1, 1);
+        pressedSmoothing = 0;
+        pressedDepth = DEFAULT_PRESSED_DEPTH;
+        glint = 0;
+        glintDensity = DEFAULT_GLINT_DENSITY;
     }
 
     /**
@@ -211,6 +248,11 @@ public class Material {
         normalGreenDown = source.normalGreenDown;
         packedOcclusion = source.packedOcclusion;
         triplanar = source.triplanar;
+        pressedTint.set(source.pressedTint);
+        pressedSmoothing = source.pressedSmoothing;
+        pressedDepth = source.pressedDepth;
+        glint = source.glint;
+        glintDensity = source.glintDensity;
         return this;
     }
 

@@ -222,6 +222,11 @@ public class MaterialEditor {
         material.getEmissive().set(source.getEmissive());
         material.setNormalGreenDown(source.isNormalGreenDown());
         material.setTransparency(source.getTransparency());
+        material.getPressedTint().set(source.getPressedTint());
+        material.setPressedSmoothing(source.getPressedSmoothing());
+        material.setPressedDepth(source.getPressedDepth());
+        material.setGlint(source.getGlint());
+        material.setGlintDensity(source.getGlintDensity());
         return material;
     }
 
@@ -376,6 +381,9 @@ public class MaterialEditor {
             slider("Anisotropic", material.getAnisotropic(), material::setAnisotropic);
             slider("Subsurface", material.getSubsurface(), material::setSubsurface);
         }
+        if (IkGui.collapsingHeader("Pressed look and glints###pressed")) {
+            drawPressedAndGlints(material);
+        }
 
         drawEmission(material);
         if (IkGui.checkbox(
@@ -384,6 +392,44 @@ public class MaterialEditor {
         }
         if (IkGui.checkbox("Packed map's red is occlusion", material.isPackedOcclusion())) {
             material.setPackedOcclusion(!material.isPackedOcclusion());
+        }
+    }
+
+    /**
+     * Draw how a deformable surface of the material looks pressed in, and its glints.
+     *
+     * @param material The material.
+     */
+    private void drawPressedAndGlints(Material material) {
+        final Vector3f tint = material.getPressedTint();
+        color3[0] = tint.x;
+        color3[1] = tint.y;
+        color3[2] = tint.z;
+        if (IkGui.colorEdit3("Pressed tint", color3)) {
+            tint.set(color3[0], color3[1], color3[2]);
+        }
+        slider("Pressed smoothing", material.getPressedSmoothing(), material::setPressedSmoothing);
+        value[0] = material.getPressedDepth();
+        if (IkGui.sliderFloat(
+                "Pressed depth (m)",
+                value,
+                MaterialText.MIN_PRESSED_DEPTH,
+                1,
+                "%.3f",
+                SliderFlags.LOGARITHMIC)) {
+            material.setPressedDepth(value[0]);
+        }
+        slider("Glint", material.getGlint(), material::setGlint);
+        value[0] = material.getGlintDensity();
+        // Logarithmic, since coarse sand has thousands of facets a square meter and snow millions
+        if (IkGui.sliderFloat(
+                "Glint facets per m^2",
+                value,
+                1,
+                MaterialText.MAX_GLINT_DENSITY,
+                "%.0f",
+                SliderFlags.LOGARITHMIC)) {
+            material.setGlintDensity(value[0]);
         }
     }
 

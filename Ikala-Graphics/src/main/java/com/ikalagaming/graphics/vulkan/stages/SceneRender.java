@@ -196,6 +196,16 @@ public class SceneRender implements RenderStage {
                 packed != null
                         ? packed[PACKED_ROUGHNESS]
                         : packedUnknown ? UNKNOWN : material.getRoughness());
+        final Vector3f pressedTint = material.getPressedTint();
+        materialData.putFloat(pressedTint.x);
+        materialData.putFloat(pressedTint.y);
+        materialData.putFloat(pressedTint.z);
+        materialData.putFloat(material.getPressedSmoothing());
+        materialData.putFloat(material.getPressedDepth());
+        materialData.putFloat(material.getGlint());
+        materialData.putFloat(material.getGlintDensity());
+        // Padding to the struct's size
+        materialData.putFloat(0);
     }
 
     /**

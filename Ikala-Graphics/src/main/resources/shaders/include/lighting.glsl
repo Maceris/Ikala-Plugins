@@ -79,6 +79,11 @@ float schlickFresnel(float angle) {
     return m2 * m2 * m;// pow(m, 5)
 }
 
+// The sun's solid angle, in steradians, which sets how many facets of a surface catch it at once
+const float SUN_SOLID_ANGLE = 6.8e-5;
+// The most a glint brightens the highlight over its average, short of a half float's range
+const float MAX_GLINT_SCALE = 10000.0;
+
 // The color a surface reflects specularly head on: a dielectric reflects a little, tinted toward its
 // base color by its specular tint, and a metal reflects its base color
 vec3 specularColor(vec3 baseLinear, Material material) {
@@ -88,6 +93,67 @@ vec3 specularColor(vec3 baseLinear, Material material) {
         material.specular * DIELECTRIC_SPECULAR_SCALE * mix(vec3(1), baseTint, material.specularTint),
         baseLinear, material.metallic
     );
+}
+
+// The specular lobe of disneyBRDF alone, for a light toward toLightDirection: the microfacets'
+// distribution, Fresnel and shadowing, from the color reflected head on
+vec3 disneySpecular(vec3 colorSpecular0, Material material, vec3 toViewDirection,
+    vec3 toLightDirection, vec3 normal, vec3 x, vec3 y)
+{
+    float angleLight = dot(normal, toLightDirection);
+    float angleView = dot(normal, toViewDirection);
+    vec3 halfVector = normalize(toLightDirection + toViewDirection);
+    float angleHalf = dot(normal, halfVector);
+    float aspect = sqrt(1 - material.anisotropic * 0.9);
+    float aspectX = max(0.001, sqr(material.roughness) / aspect);
+    float aspectY = max(0.001, sqr(material.roughness) * aspect);
+    float specularDistribution = generalizedTrowbridgeReitzAnisotropic(
+        angleHalf, dot(halfVector, x), dot(halfVector, y), aspectX, aspectY
+    );
+    // Fresnel goes by the angle between the light and the microfacet normal, L.H, not N.H
+    float fresnelHalf = schlickFresnel(dot(toLightDirection, halfVector));
+    vec3 specularFresnel = mix(colorSpecular0, vec3(1), fresnelHalf);
+    float specularShadowing = smithGGXAnisotropic(angleLight, dot(toLightDirection, x), dot(toLightDirection, y), aspectX, aspectY);
+    specularShadowing *= smithGGXAnisotropic(angleView, dot(toViewDirection, x), dot(toViewDirection, y), aspectX, aspectY);
+    return specularDistribution * specularFresnel * specularShadowing;
+}
+
+// A cell of the world at a level of size, 2^level meters a side, from a point in render space.
+// Cells finer than a meter count from the camera's whole meters times how many fit in one, so they
+// keep their precision far from the world's origin.
+ivec3 glintCell(vec3 renderPosition, int level) {
+    vec3 local = renderPosition + cameraFraction.xyz;
+    if (level < 0) {
+        int per = 1 << -level;
+        return ivec3(floor(local * float(per))) + cameraCell.xyz * per;
+    }
+    return (ivec3(floor(local)) + cameraCell.xyz) >> level;
+}
+
+// A well mixed hash of a glint cell and its level, after Jarzynski and Olano's pcg3d
+uint glintHash(ivec3 cell, int level) {
+    uvec3 v = uvec3(cell) * 1664525u + 1013904223u + uint(level) * 0x9E3779B9u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v.x ^ v.y ^ v.z;
+}
+
+// How many facets of a cell catch the sun, drawn from its hash, for a count expected on average:
+// below one, one or none with that chance; above, a normal draw around it, which is how the
+// binomial count looks there
+float glintCount(float expected, uint hash) {
+    float u = (float(hash & 0xFFFFu) + 0.5) / 65536.0;
+    if (expected < 1.0) {
+        return u < expected ? 1.0 : 0.0;
+    }
+    float v = (float(hash >> 16u) + 0.5) / 65536.0;
+    float z = sqrt(-2.0 * log(u)) * cos(2.0 * PI * v);
+    return max(0.0, floor(expected + sqrt(expected) * z + 0.5));
 }
 
 vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 toLightDirection, vec3 normal,
@@ -124,17 +190,9 @@ vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 to
     // 1.25 scale to preserve albedo
     float subsurfaceScaled = 1.25 * (subsurfaceFresnel * (1 / (angleLight + angleView) - 0.5) + 0.5);
 
-    float aspect = sqrt(1 - material.anisotropic * 0.9);
-    float aspectX = max(0.001, sqr(material.roughness) / aspect);
-    float aspectY = max(0.001, sqr(material.roughness) * aspect);
-    float specularDistribution = generalizedTrowbridgeReitzAnisotropic(
-        angleHalf, dot(halfVector, x), dot(halfVector, y), aspectX, aspectY
-    );
-    // Fresnel goes by the angle between the light and the microfacet normal, L.H, not N.H
+    vec3 specular = disneySpecular(colorSpecular0, material, toViewDirection, toLightDirection,
+        normal, x, y);
     float fresnelHalf = schlickFresnel(angleDifference);
-    vec3 specularFresnel = mix(colorSpecular0, vec3(1), fresnelHalf);
-    float specularShadowing = smithGGXAnisotropic(angleLight, dot(toLightDirection, x), dot(toLightDirection, y), aspectX, aspectY);
-    specularShadowing *= smithGGXAnisotropic(angleView, dot(toViewDirection, x), dot(toViewDirection, y), aspectX, aspectY);
 
     vec3 sheen = fresnelHalf * material.sheen * colorSheen;
 
@@ -148,8 +206,40 @@ vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 to
 
     return ((1/PI) * mix(diffuseFresnel, subsurfaceScaled, material.subsurface) * baseLinear + sheen)
         * (1 - material.metallic)
-        + specularDistribution * specularFresnel * specularShadowing
+        + specular
         + clearcoat;
+}
+
+// How bright the sun's highlight is at a point against its average, from the facets facing halfway
+// between the sun and the eye. The surface holds glintDensity facets a square meter, mirrors
+// turned as the material's roughness spreads them. In a cell of the world as wide as a pixel, and
+// at least a facet's spacing, how many catch the sun is drawn from the cell's hash, over how many
+// are expected, so it averages to 1. A cell no wider than a pixel keeps a glint a point where the
+// surface is seen edge on, as a facet is. Cells of the two sizes around the patch's
+// blend, so nothing pops as the eye moves away. The directions are in any one space.
+float glintScale(Material material, vec3 renderPosition, float pixel, vec3 normal, vec3 toView,
+    vec3 toLight)
+{
+    vec3 halfVector = normalize(toLight + toView);
+    float nDotH = max(dot(normal, halfVector), 0.0);
+    float vDotH = max(dot(toView, halfVector), 1e-4);
+    float a2 = sqr(max(0.001, sqr(material.roughness)));
+    float distribution = a2 / (PI * sqr(nDotH * nDotH * (a2 - 1.0) + 1.0));
+    // The share of the facets, by area, that turn the sun's disk toward the eye
+    float catching = distribution * nDotH * SUN_SOLID_ANGLE / (4.0 * vDotH);
+    float spacing = inversesqrt(max(material.glintDensity, 1.0));
+    float level = log2(max(pixel, spacing));
+    int low = int(floor(level));
+    float blend = level - float(low);
+    float scale = 0.0;
+    for (int i = 0; i < 2; ++i) {
+        float size = exp2(float(low + i));
+        float expected = max(material.glintDensity * size * size * catching, 1e-12);
+        uint hash = glintHash(glintCell(renderPosition, low + i), low + i);
+        scale += (i == 0 ? 1.0 - blend : blend)
+            * min(glintCount(expected, hash) / expected, MAX_GLINT_SCALE);
+    }
+    return scale;
 }
 
 // Inverse square, windowed to reach exactly zero at the light's range. Matches LightRange.falloff.
@@ -555,8 +645,25 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     if (-viewPosition.z >= -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance) {
         sunVisible = min(sunVisible, sky);
     }
-    vec3 color = calcDirLight(baseColor.xyz, material, directionalLight, viewPosition, normal, tangent, bitangent)
-        * sunVisible;
+    vec3 sun = calcDirLight(baseColor.xyz, material, directionalLight, viewPosition, normal, tangent,
+        bitangent);
+    if (material.glint > 0.0 && sunVisible > 0.0) {
+        // Part of the highlight comes as glints: brighter where facets catch the sun, none where
+        // they don't, the same on average
+        vec3 toLight = normalize(-directionalLight.direction);
+        float lit = dot(normal, toLight);
+        if (lit > 0.0) {
+            vec3 specular = disneySpecular(specularColor(sRGBToLinear(baseColor.rgb), material),
+                material, toView, toLight, normal, tangent, bitangent);
+            // How wide a pixel is at this distance, a meter in front of the eye scaled out
+            float pixel = -viewPosition.z * 2.0 * abs(invProjectionMatrix[1][1])
+                / float(textureSize(bindlessTextures[nonuniformEXT(depthSamplerIndex)], 0).y);
+            float scale = glintScale(material, renderPosition, pixel, normal, toView, toLight);
+            sun += material.glint * (scale - 1.0) * specular * directionalLight.color
+                * directionalLight.intensity * lit;
+        }
+    }
+    vec3 color = sun * sunVisible;
     if (sunVisible > 0.0) {
         color *= sunTransmittance(viewPosition, renderPosition, renderNormal);
     }

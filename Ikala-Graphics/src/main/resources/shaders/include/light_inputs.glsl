@@ -125,6 +125,10 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // every direction above the horizon and not scaled by the sun; in w the albedo of the ground
     // below the horizon, which sends some of it back up
     vec4 environmentGlow;
+    // Where render space is in the world: the camera's whole meters (xyz) and where in them it is
+    // (xyz), for patterns fixed to the world like glints
+    ivec4 cameraCell;
+    vec4 cameraFraction;
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

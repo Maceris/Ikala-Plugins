@@ -538,6 +538,22 @@ public class LightRender implements RenderStage {
                     (ground.x + ground.y + ground.z) / 3);
         }
         environmentGlow.get(ShaderBindings.Light.ENVIRONMENT_GLOW_OFFSET, uniformData);
+        // Where render space is in the world, split so the fraction keeps its precision
+        final double cellX = Math.floor(camera.x());
+        final double cellY = Math.floor(camera.y());
+        final double cellZ = Math.floor(camera.z());
+        uniformData.putInt(ShaderBindings.Light.CAMERA_CELL_OFFSET, (int) cellX);
+        uniformData.putInt(ShaderBindings.Light.CAMERA_CELL_OFFSET + Integer.BYTES, (int) cellY);
+        uniformData.putInt(
+                ShaderBindings.Light.CAMERA_CELL_OFFSET + 2 * Integer.BYTES, (int) cellZ);
+        uniformData.putFloat(
+                ShaderBindings.Light.CAMERA_FRACTION_OFFSET, (float) (camera.x() - cellX));
+        uniformData.putFloat(
+                ShaderBindings.Light.CAMERA_FRACTION_OFFSET + Float.BYTES,
+                (float) (camera.y() - cellY));
+        uniformData.putFloat(
+                ShaderBindings.Light.CAMERA_FRACTION_OFFSET + 2 * Float.BYTES,
+                (float) (camera.z() - cellZ));
         uniformData.putInt(
                 ShaderBindings.Light.ENVIRONMENT_OCCLUSION_OFFSET,
                 GraphicsManager.getSettings().environmentOcclusion ? 1 : 0);

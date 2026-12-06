@@ -21,7 +21,10 @@ import java.nio.charset.StandardCharsets;
  *       translucent), flags (int, {@link #FLAG_NORMAL_GREEN_DOWN}, {@link #FLAG_PACKED_OCCLUSION},
  *       {@link #FLAG_TRIPLANAR}), the base color (4 floats, sRGB, alpha), the emission (3 floats,
  *       linear), then anisotropic, clearcoat, clearcoat gloss, metallic, roughness, sheen, sheen
- *       tint, specular, specular tint and subsurface (10 floats).
+ *       tint, specular, specular tint and subsurface (10 floats), then the pressed tint (3 floats,
+ *       linear), pressed smoothing, pressed depth, glint and glint density (4 floats). Records
+ *       written before the pressed look and glints end after subsurface, and read with their
+ *       defaults.
  *   <li>The texture names, for base color, normal, packed occlusion/roughness/metal and emission in
  *       that order: each a byte length (int), 0 for none, then that many bytes of UTF-8.
  * </ol>
@@ -46,8 +49,11 @@ public final class MaterialSection {
     /** Level of detail projects the texture along each triangle's main axis. */
     public static final int FLAG_TRIPLANAR = 4;
 
+    /** The size of the fixed record before the pressed look and glints were added. */
+    static final int FIRST_RECORD_SIZE = 3 * Integer.BYTES + 17 * Float.BYTES;
+
     /** The size of the fixed record this version writes. */
-    static final int RECORD_SIZE = 3 * Integer.BYTES + 17 * Float.BYTES;
+    static final int RECORD_SIZE = FIRST_RECORD_SIZE + 7 * Float.BYTES;
 
     /** The longest texture name, in bytes. */
     static final int MAX_NAME = 4096;
@@ -137,6 +143,13 @@ public final class MaterialSection {
                 .putFloat(material.getSpecular())
                 .putFloat(material.getSpecularTint())
                 .putFloat(material.getSubsurface());
+        out.putFloat(material.getPressedTint().x)
+                .putFloat(material.getPressedTint().y)
+                .putFloat(material.getPressedTint().z)
+                .putFloat(material.getPressedSmoothing())
+                .putFloat(material.getPressedDepth())
+                .putFloat(material.getGlint())
+                .putFloat(material.getGlintDensity());
         for (byte[] name : bytes) {
             out.putInt(name.length).put(name);
         }
@@ -160,12 +173,12 @@ public final class MaterialSection {
             throw new AssetFormatException("Unsupported MATL version " + section.version());
         }
         final ByteBuffer in = section.data();
-        if (in.remaining() < RECORD_SIZE) {
+        if (in.remaining() < FIRST_RECORD_SIZE) {
             throw new AssetFormatException("The MATL record is cut short");
         }
         final int start = in.position();
         final int recordSize = in.getInt();
-        if (recordSize < RECORD_SIZE || recordSize > in.limit() - start) {
+        if (recordSize < FIRST_RECORD_SIZE || recordSize > in.limit() - start) {
             throw new AssetFormatException("Bad MATL record size " + recordSize);
         }
         final Material material = new Material();
@@ -195,6 +208,13 @@ public final class MaterialSection {
         material.setSpecular(in.getFloat());
         material.setSpecularTint(in.getFloat());
         material.setSubsurface(in.getFloat());
+        if (recordSize >= RECORD_SIZE) {
+            material.getPressedTint().set(in.getFloat(), in.getFloat(), in.getFloat());
+            material.setPressedSmoothing(in.getFloat());
+            material.setPressedDepth(in.getFloat());
+            material.setGlint(in.getFloat());
+            material.setGlintDensity(in.getFloat());
+        }
         in.position(start + recordSize);
         final String[] names = new String[4];
         for (int i = 0; i < names.length; ++i) {

@@ -12,7 +12,9 @@
 // the deformation field only as finely as their level of detail allows, so each pixel takes its
 // normal from the field itself: the slope of the field's bilinear height a texel either way, which
 // blends the texels' own slopes smoothly. Where a pixel covers more than a texel, the slope is
-// taken that far apart instead, so far prints don't shimmer.
+// taken that far apart instead, so far prints don't shimmer. Pressed in, the surface takes on its
+// material's pressed look, by how deep it is pressed: tinted, and smoother through the g-buffer's
+// override of the material's look.
 
 layout(location = 0) in vec2 inLocal;
 layout(location = 1) flat in uvec2 inFrame;
@@ -41,8 +43,11 @@ layout(std430, set = 0, binding = 2) readonly buffer Materials {
 // stand, see lights.frag
 const float NO_OVERRIDE = -1.0;
 // What the g-buffer tangent's w holds then to say the normal is the surface's own shape, which
-// lights.frag uses in place of one rebuilt from depth, where the grid's facets would show
+// lights.frag uses in place of one rebuilt from depth, where the grid's facets would show; with the
+// look overridden, the metalness is added to it
 const float OWN_SHAPE = 2.0;
+// The shallowest a press reaches the full pressed look at, in meters
+const float MIN_PRESSED_DEPTH = 1e-3;
 
 void main() {
     PatchFrame frame = PatchFrame(inFrame);
@@ -75,9 +80,23 @@ void main() {
         normal = normalize(mat3(tangent, bitangent, normal) * normalFromMap(texel, material));
     }
 
+    // How far toward the pressed look, by how deep the middle of the four heights is pressed
+    float height = 0.25 * (east + west + north + south);
+    float pressed = clamp((inTop - height) / max(material.pressedDepth, MIN_PRESSED_DEPTH),
+        0.0, 1.0);
+    baseColor.rgb = linearToSRGB(sRGBToLinear(baseColor.rgb)
+        * mix(vec3(1.0), material.pressedTint, pressed));
+
     buffBaseColor = baseColor;
     buffNormal = vec4(normal, NO_OVERRIDE);
     buffTangent = vec4(tangent, OWN_SHAPE);
+    if (material.pressedSmoothing > 0.0) {
+        // The material's look overridden: roughness in the normal's w, metalness with the shape
+        // flag, specular in the base color's alpha, see lights.frag
+        buffNormal.w = material.roughness * (1.0 - material.pressedSmoothing * pressed);
+        buffTangent.w = OWN_SHAPE + material.metallic;
+        buffBaseColor.a = material.specular;
+    }
     buffMaterial = inMaterial;
     buffEmission = vec4(material.emissive, 1.0);
 }

@@ -192,6 +192,10 @@ final class GateWorld {
             blockMeshes = blocks.meshes();
             blocks.materials().forEach(scene.getMaterialCache()::addMaterial);
         }
+        // Its layers name the snow's material, which needs an index of its own
+        if (surfaces != null) {
+            scene.getMaterialCache().addMaterial(surfaces.material());
+        }
         final BakeSource[] sources = new BakeSource[blockMeshes.length];
         for (int block = 1; block < blockMeshes.length; ++block) {
             meshes[block] =

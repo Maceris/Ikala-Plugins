@@ -26,6 +26,9 @@ const float GEOMETRIC_NORMAL_AGREEMENT = 0.5;
 // normal is the surface's own shape, finer than its triangles: displaced surface patches, see
 // surface_patch.frag. Their triangles' facets would show in the normal rebuilt from depth.
 const float OWN_SHAPE = 1.5;
+// Where the material's look is overridden too, the tangent's w holds the metalness past this for a
+// surface's own shape
+const float OWN_SHAPE_BASE = 2.0;
 
 // The view space position of the surface at a pixel, from depth, which is already [0, 1] like
 // Vulkan clip space. The scene is drawn with OpenGL style y up, but this quad isn't flipped, so y
@@ -64,7 +67,8 @@ void main()
     bool ownShape = false;
     if (override >= 0.0) {
         material.roughness = override;
-        material.metallic = tangentTexel.w;
+        ownShape = tangentTexel.w > OWN_SHAPE;
+        material.metallic = ownShape ? tangentTexel.w - OWN_SHAPE_BASE : tangentTexel.w;
         material.specular = baseColor.a;
         baseColor.a = 1.0;
     } else {

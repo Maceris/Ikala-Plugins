@@ -36,6 +36,16 @@ struct Material
     // texture's average, worked out on the CPU, else its base color, in linear light, and in alpha
     // its roughness, its packed texture's average if it has one
     vec4 average;
+    // How a deformable surface of it looks pressed in, see surface_patch.frag: what its base color
+    // is multiplied by, linear, where pressed in fully; how much smoother it is there, 0 to 1; and
+    // how deep a press reaches that look, in meters
+    vec3 pressedTint;
+    float pressedSmoothing;
+    float pressedDepth;
+    // How much of the sun's highlight comes as glints off separate facets, 0 to 1, and how many
+    // facets a square meter holds, see glintScale in lighting.glsl
+    float glint;
+    float glintDensity;
 };
 
 // The normal map's green channel points down the texture, as in DirectX

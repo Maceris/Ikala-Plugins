@@ -41,6 +41,11 @@ class MaterialSectionTest {
         material.setSubsurface(0.2f);
         material.setNormalGreenDown(true);
         material.setTriplanar(true);
+        material.getPressedTint().set(0.21f, 0.22f, 0.23f);
+        material.setPressedSmoothing(0.24f);
+        material.setPressedDepth(0.25f);
+        material.setGlint(0.26f);
+        material.setGlintDensity(27_000f);
         return material;
     }
 
@@ -71,6 +76,11 @@ class MaterialSectionTest {
         assertEquals(expected.isNormalGreenDown(), actual.isNormalGreenDown());
         assertEquals(expected.isPackedOcclusion(), actual.isPackedOcclusion());
         assertEquals(expected.isTriplanar(), actual.isTriplanar());
+        assertEquals(expected.getPressedTint(), actual.getPressedTint());
+        assertEquals(expected.getPressedSmoothing(), actual.getPressedSmoothing());
+        assertEquals(expected.getPressedDepth(), actual.getPressedDepth());
+        assertEquals(expected.getGlint(), actual.getGlint());
+        assertEquals(expected.getGlintDensity(), actual.getGlintDensity());
     }
 
     /** Every value and name comes back from a file as it went in. */
@@ -158,6 +168,34 @@ class MaterialSectionTest {
                         new Section(
                                 MaterialSection.TAG, MaterialSection.VERSION, 1, longer.flip()));
         assertSame(everything(), read.material());
+        assertEquals(NAMES, read.textures());
+    }
+
+    /**
+     * A record written before the pressed look and glints, which ends after subsurface, reads with
+     * their defaults.
+     */
+    @Test
+    void testFirstRecord() {
+        final ByteBuffer encoded = MaterialSection.encode(everything(), NAMES);
+        final int names = encoded.limit() - MaterialSection.RECORD_SIZE;
+        final ByteBuffer first =
+                ByteBuffer.allocate(MaterialSection.FIRST_RECORD_SIZE + names)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        first.putInt(MaterialSection.FIRST_RECORD_SIZE);
+        first.put(encoded.slice(4, MaterialSection.FIRST_RECORD_SIZE - 4));
+        first.put(encoded.slice(MaterialSection.RECORD_SIZE, names));
+        final MaterialSection.Stored read =
+                MaterialSection.decode(
+                        new Section(MaterialSection.TAG, MaterialSection.VERSION, 1, first.flip()));
+        final Material expected = everything();
+        final Material plain = new Material();
+        expected.getPressedTint().set(plain.getPressedTint());
+        expected.setPressedSmoothing(plain.getPressedSmoothing());
+        expected.setPressedDepth(plain.getPressedDepth());
+        expected.setGlint(plain.getGlint());
+        expected.setGlintDensity(plain.getGlintDensity());
+        assertSame(expected, read.material());
         assertEquals(NAMES, read.textures());
     }
 

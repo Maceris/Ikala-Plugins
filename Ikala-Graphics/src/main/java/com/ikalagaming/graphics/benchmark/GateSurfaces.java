@@ -24,6 +24,22 @@ final class GateSurfaces {
 
     private static final float SNOW_ROUGHNESS = 0.6f;
 
+    /** What packed snow's base color is multiplied by, linear. */
+    private static final float PRESSED_TINT_RED = 0.72f;
+
+    private static final float PRESSED_TINT_GREEN = 0.78f;
+
+    private static final float PRESSED_TINT_BLUE = 0.88f;
+
+    /** How much smoother packed snow is. */
+    private static final float PRESSED_SMOOTHING = 0.4f;
+
+    /** How much of the sun's highlight on snow comes as glints. */
+    private static final float SNOW_GLINT = 0.8f;
+
+    /** How many glinting facets a square meter of snow holds: grains about a millimeter across. */
+    private static final float SNOW_GLINT_DENSITY = 1_000_000f;
+
     /** The snow's look. */
     private final Material snow;
 
@@ -42,6 +58,11 @@ final class GateSurfaces {
         snow.setRoughness(SNOW_ROUGHNESS);
         snow.setTransparency(Material.Transparency.OPAQUE);
         snow.setTriplanar(true);
+        // Packed snow is darker, a little blue, and smoother; fresh snow sparkles
+        snow.getPressedTint().set(PRESSED_TINT_RED, PRESSED_TINT_GREEN, PRESSED_TINT_BLUE);
+        snow.setPressedSmoothing(PRESSED_SMOOTHING);
+        snow.setGlint(SNOW_GLINT);
+        snow.setGlintDensity(SNOW_GLINT_DENSITY);
     }
 
     /**
