@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -92,9 +93,13 @@ public final class CharacterBuilds {
      * @param plan Its plan.
      * @param look What it shows: the design with its equipment on top.
      * @param character The worn parts' meshes, merged, with base parts split along the regions'
-     *     borders.
+     *     borders and the triangles their hidden regions hold taken out; parts left with none are
+     *     dropped.
      * @param partDefinitions The part definition each of the character's parts comes from.
-     * @param regions Each part's mask region per vertex; see {@link PartRegions}.
+     * @param wornParts Every part worn, once each, in the order their meshes come, including any
+     *     whose meshes were all hidden.
+     * @param regions Each part's mask region per vertex; see {@link PartRegions}. None of the
+     *     vertices left is in a hidden region.
      * @param channels For each part, the palette channel each tint mask channel takes.
      * @param fallbacks For each part, each tint mask channel's color while its channel is unset.
      * @param hiddenRegions The body's regions the worn parts cover, one bit each.
@@ -117,6 +122,7 @@ public final class CharacterBuilds {
             LookStack.@NonNull Shown look,
             @NonNull ImportedCharacter character,
             @NonNull List<Part> partDefinitions,
+            @NonNull Set<Part> wornParts,
             @NonNull List<int[]> regions,
             @NonNull List<int[]> channels,
             @NonNull List<int[]> fallbacks,
@@ -146,10 +152,11 @@ public final class CharacterBuilds {
         /**
          * The part definitions worn.
          *
-         * @return Each worn part once, in the order their meshes come.
+         * @return Each worn part once, in the order their meshes come, including any whose meshes
+         *     were all hidden.
          */
         public Set<Part> worn() {
-            return new LinkedHashSet<>(partDefinitions);
+            return wornParts;
         }
 
         /**
@@ -158,7 +165,7 @@ public final class CharacterBuilds {
          * @return The chains' names.
          */
         public Set<String> chains() {
-            return chainsOf(partDefinitions);
+            return chainsOf(wornParts);
         }
     }
 
@@ -205,13 +212,21 @@ public final class CharacterBuilds {
             throw new IllegalArgumentException("None of " + design.id() + "'s parts loaded");
         }
         PartRegions regions = regionsOf(assembled, registry, plan);
-        ImportedCharacter character = regions.character();
-        List<Part> definitions =
+        List<Part> allDefinitions =
                 assembled.partIds().stream().map(id -> registry.get(Part.class, id)).toList();
         List<Integer> all = new ArrayList<>();
-        for (int p = 0; p < character.parts().size(); ++p) {
+        for (int p = 0; p < regions.character().parts().size(); ++p) {
             all.add(p);
         }
+        long hidden = regions.hidden(all);
+        // A game's worn parts don't change, so what they hide is taken out for good rather than
+        // hidden in the shader: it is never fetched, skinned or set up, and a body part left with
+        // nothing isn't registered at all
+        PartRegions.Trimmed trimmed = regions.withoutHidden(hidden);
+        ImportedCharacter character = trimmed.character();
+        List<Part> definitions = trimmed.kept().stream().map(allDefinitions::get).toList();
+        List<int[]> channels = trimmed.kept().stream().map(assembled.channels()::get).toList();
+        List<int[]> fallbacks = trimmed.kept().stream().map(assembled.fallbacks()::get).toList();
 
         Skeleton skeleton = character.skeleton();
         List<Slider> sliders = sliders(plan, registry);
@@ -223,16 +238,17 @@ public final class CharacterBuilds {
                             plan,
                             sliders,
                             sliderValues(plan, design, sliders),
-                            new LinkedHashSet<>(definitions));
+                            new LinkedHashSet<>(allDefinitions));
         } catch (IllegalArgumentException e) {
             log.warn("The sliders don't fit {}: {}", design.id(), e.getMessage());
             proportions =
                     Proportions.neutral(skeleton)
-                            .withChains(plan, Proportions.chainLengths(plan, definitions));
+                            .withChains(plan, Proportions.chainLengths(plan, allDefinitions));
         }
 
         Map<String, Integer> codes = colorCodes(design, registry);
-        Map<String, Integer> withParts = new HashMap<>(partColors(definitions));
+        // Every worn part's colors and effects, including those of parts hidden whole
+        Map<String, Integer> withParts = new HashMap<>(partColors(allDefinitions));
         withParts.putAll(codes);
         Map<String, Color> colors = new LinkedHashMap<>();
         for (String channel : plan.allChannels()) {
@@ -242,20 +258,21 @@ public final class CharacterBuilds {
             }
         }
         List<FxUse> fx = new ArrayList<>();
-        new LinkedHashSet<>(definitions).forEach(part -> fx.addAll(part.fx()));
+        new LinkedHashSet<>(allDefinitions).forEach(part -> fx.addAll(part.fx()));
         fx.addAll(look.fx());
 
-        List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(definitions));
+        List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
         return new Built(
                 design,
                 plan,
                 look,
                 character,
                 definitions,
-                regions.regions(),
-                assembled.channels(),
-                assembled.fallbacks(),
-                regions.hidden(all),
+                Collections.unmodifiableSet(new LinkedHashSet<>(allDefinitions)),
+                trimmed.regions(),
+                channels,
+                fallbacks,
+                hidden,
                 standoffs,
                 proportions,
                 tints(plan.allChannels(), codes::get),

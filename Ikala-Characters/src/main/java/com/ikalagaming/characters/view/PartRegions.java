@@ -6,6 +6,7 @@ import lombok.NonNull;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
@@ -259,6 +260,161 @@ public record PartRegions(
             mask |= hides[part];
         }
         return mask;
+    }
+
+    /**
+     * A character with its hidden triangles taken out; see {@link #withoutHidden}.
+     *
+     * @param character The character, with only the parts that have triangles left.
+     * @param regions Each part's region per vertex, or null for parts that are never hidden.
+     * @param kept Each part's index among the parts before.
+     */
+    public record Trimmed(
+            @NonNull ImportedCharacter character,
+            @NonNull List<int[]> regions,
+            @NonNull List<Integer> kept) {}
+
+    /**
+     * Take out the triangles in hidden regions for good, as a game does for a character whose worn
+     * parts don't change, so they are never fetched, skinned or set up. Vertices only those
+     * triangles used go too, and parts left with none are dropped, so they are never registered at
+     * all. Parts that keep triangles are shrunk to bounds round what is left.
+     *
+     * @param hidden The hidden regions, one bit each; see {@link #hidden}.
+     * @return The trimmed character.
+     */
+    public Trimmed withoutHidden(long hidden) {
+        List<ImportedCharacter.Part> parts = character.parts();
+        List<ImportedCharacter.Part> keptParts = new ArrayList<>();
+        List<int[]> keptRegions = new ArrayList<>();
+        List<Integer> kept = new ArrayList<>();
+        for (int p = 0; p < parts.size(); ++p) {
+            ImportedCharacter.Part part = parts.get(p);
+            int[] region = regions.get(p);
+            if (region == null || hidden == 0) {
+                keptParts.add(part);
+                keptRegions.add(region);
+                kept.add(p);
+                continue;
+            }
+            int[] indices = part.indices();
+            boolean[] shows = new boolean[indices.length / 3];
+            int showing = 0;
+            for (int t = 0; t < shows.length; ++t) {
+                // Each triangle's corners share its region, since vertices were split along
+                // region borders
+                shows[t] = !isHidden(region[indices[3 * t]], hidden);
+                showing += shows[t] ? 1 : 0;
+            }
+            if (showing == shows.length) {
+                keptParts.add(part);
+                keptRegions.add(region);
+                kept.add(p);
+            } else if (showing > 0) {
+                Split trimmed = keep(part, region, shows);
+                keptParts.add(trimmed.part());
+                keptRegions.add(trimmed.regions());
+                kept.add(p);
+            }
+        }
+        return new Trimmed(
+                new ImportedCharacter(
+                        character.name(),
+                        character.rig(),
+                        character.rest(),
+                        keptParts,
+                        character.clips(),
+                        character.materials(),
+                        character.images()),
+                keptRegions,
+                kept);
+    }
+
+    /**
+     * Whether a region is hidden.
+     *
+     * @param region The region.
+     * @param hidden The hidden regions, one bit each.
+     * @return True if so; never for {@link #NEVER_HIDDEN}.
+     */
+    static boolean isHidden(int region, long hidden) {
+        return region < MAX_REGIONS && (hidden & (1L << region)) != 0;
+    }
+
+    /**
+     * A part with only some of its triangles, and only the vertices they use, in the order they
+     * first come, with bounds round them.
+     *
+     * @param part The part.
+     * @param regions Each of its vertices' region.
+     * @param keep Whether to keep each triangle.
+     * @return The part and its vertices' regions.
+     */
+    private static Split keep(ImportedCharacter.Part part, int[] regions, boolean[] keep) {
+        int[] indices = part.indices();
+        int[] newIndex = new int[part.vertices().length / STRIDE];
+        Arrays.fill(newIndex, -1);
+        List<Integer> sources = new ArrayList<>();
+        int kept = 0;
+        for (boolean k : keep) {
+            kept += k ? 1 : 0;
+        }
+        int[] newIndices = new int[kept * 3];
+        int at = 0;
+        for (int t = 0; t < keep.length; ++t) {
+            if (!keep[t]) {
+                continue;
+            }
+            for (int corner = 0; corner < 3; ++corner) {
+                int vertex = indices[3 * t + corner];
+                if (newIndex[vertex] < 0) {
+                    newIndex[vertex] = sources.size();
+                    sources.add(vertex);
+                }
+                newIndices[at++] = newIndex[vertex];
+            }
+        }
+        int count = sources.size();
+        float[] vertices = new float[count * STRIDE];
+        int[] joints = new int[count * INFLUENCES];
+        float[] weights = new float[count * INFLUENCES];
+        int[] keptRegions = new int[count];
+        Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+        Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+        Vector3f position = new Vector3f();
+        for (int v = 0; v < count; ++v) {
+            int from = sources.get(v);
+            System.arraycopy(part.vertices(), from * STRIDE, vertices, v * STRIDE, STRIDE);
+            System.arraycopy(part.joints(), from * INFLUENCES, joints, v * INFLUENCES, INFLUENCES);
+            System.arraycopy(
+                    part.weights(), from * INFLUENCES, weights, v * INFLUENCES, INFLUENCES);
+            keptRegions[v] = regions[from];
+            position.set(vertices[v * STRIDE], vertices[v * STRIDE + 1], vertices[v * STRIDE + 2]);
+            min.min(position);
+            max.max(position);
+        }
+        Map<String, float[]> targets = new LinkedHashMap<>();
+        part.formTargets()
+                .forEach(
+                        (slot, deltas) -> {
+                            float[] copied = new float[count * 3];
+                            for (int v = 0; v < count; ++v) {
+                                System.arraycopy(deltas, sources.get(v) * 3, copied, v * 3, 3);
+                            }
+                            targets.put(slot, copied);
+                        });
+        return new Split(
+                new ImportedCharacter.Part(
+                        part.name(),
+                        vertices,
+                        joints,
+                        weights,
+                        newIndices,
+                        part.material(),
+                        min,
+                        max,
+                        targets),
+                keptRegions);
     }
 
     /**

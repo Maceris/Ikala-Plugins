@@ -49,6 +49,12 @@ static helpers both call, rather than share a code path; a test checks a layer t
 lands vertex for vertex where the editor puts it. A layer worn in a form it has no mesh of its own for shows the
 thickest thinner form's mesh, or its plain one, in both.
 
+What a game character's worn parts hide is taken out of its meshes when it is built, rather than hidden by the
+region mask in the vertex shader as the editor does. Its worn parts never change, so the hidden triangles would only
+be fetched, skinned and clipped in every pass, and a body part a shirt covers whole, like the torso, would still be a
+mesh and a draw. Dropping them took a fifth of a dressed crowd's triangles and a third of its draws. The editor
+keeps the mask, since it puts parts on and takes them off without building again.
+
 Animators are built the same way for both (`CharacterAnimations`): a plan's clips are read once, off the calling
 thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
 clip files per character.

@@ -139,7 +139,7 @@ class TestCharacterBuilds {
 
     /**
      * A gauntlet in a design's hand slot replaces the mannequin's hand, and its cuff, covering the
-     * forearm, hides the forearm's skin inside it.
+     * forearm, takes the forearm's skin inside it out of the build, keeping the rest.
      */
     @Test
     void testGauntletReplacesTheHand() throws IOException {
@@ -166,22 +166,59 @@ class TestCharacterBuilds {
                         gloved, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
         Assertions.assertFalse(meshesOf(built, gauntlet).isEmpty());
         Assertions.assertTrue(meshesOf(built, Id.parse("test:part/mannequin/hand.l")).isEmpty());
-        // Some of the left forearm's triangles are in a region the cuff hides, and the part near
-        // the elbow, which the cuff doesn't reach, isn't
+        Assertions.assertNotEquals(0, built.hiddenRegions(), "The cuff hides the forearm under it");
+        // The left forearm keeps the part near the elbow, which the cuff doesn't reach, and loses
+        // what is inside the cuff; none of what it keeps is in a hidden region
+        Id forearm = Id.parse("test:part/mannequin/lowerarm.l");
+        CharacterBuilds.Built bare =
+                CharacterBuilds.build(
+                        mannequin, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
+        int kept = triangles(built, forearm);
+        Assertions.assertTrue(kept > 0, "The cuff hides all of the forearm");
+        Assertions.assertTrue(
+                kept < triangles(bare, forearm), "The cuff hides none of the forearm");
+        assertNothingHidden(built);
+    }
+
+    /**
+     * How many triangles a part definition's meshes have in a built character.
+     *
+     * @param built The built character.
+     * @param part The part definition.
+     * @return The count.
+     */
+    private static int triangles(CharacterBuilds.Built built, Id part) {
+        int count = 0;
+        for (int p : meshesOf(built, part)) {
+            count += built.character().parts().get(p).indices().length / 3;
+        }
+        return count;
+    }
+
+    /**
+     * Check a built character has none of the triangles its worn parts hide, and no empty parts.
+     *
+     * @param built The built character.
+     */
+    private static void assertNothingHidden(CharacterBuilds.Built built) {
         long hidden = built.hiddenRegions();
-        boolean forearmHidden = false;
-        boolean forearmShown = false;
-        for (int p : meshesOf(built, Id.parse("test:part/mannequin/lowerarm.l"))) {
-            for (int region : built.regions().get(p)) {
-                if (region >= 0 && region < 64 && ((hidden >>> region) & 1) != 0) {
-                    forearmHidden = true;
-                } else {
-                    forearmShown = true;
-                }
+        for (int p = 0; p < built.character().parts().size(); ++p) {
+            ImportedCharacter.Part part = built.character().parts().get(p);
+            Assertions.assertTrue(part.indices().length > 0, part.name() + " is empty");
+            int[] regions = built.regions().get(p);
+            if (regions == null) {
+                continue;
+            }
+            for (int region : regions) {
+                Assertions.assertFalse(
+                        PartRegions.isHidden(region, hidden),
+                        part.name() + " keeps a vertex in hidden region " + region);
             }
         }
-        Assertions.assertTrue(forearmHidden, "The cuff hides the forearm under it");
-        Assertions.assertTrue(forearmShown, "The cuff hides all of the forearm");
+        Assertions.assertEquals(built.character().parts().size(), built.partDefinitions().size());
+        Assertions.assertEquals(built.character().parts().size(), built.regions().size());
+        Assertions.assertEquals(built.character().parts().size(), built.channels().size());
+        Assertions.assertEquals(built.character().parts().size(), built.fallbacks().size());
     }
 
     /** Only the worn parts are built, all shown, with the covered body hidden. */
@@ -198,6 +235,7 @@ class TestCharacterBuilds {
         Assertions.assertFalse(meshesOf(built, GOLEM_ARM).isEmpty());
         Assertions.assertFalse(meshesOf(built, SHIRT).isEmpty());
         Assertions.assertNotEquals(0, built.hiddenRegions(), "The shirt covers the torso");
+        assertNothingHidden(built);
         Assertions.assertTrue(
                 built.slotStandoffs().keySet().stream().anyMatch(key -> key.startsWith("upper")),
                 built.slotStandoffs().toString());

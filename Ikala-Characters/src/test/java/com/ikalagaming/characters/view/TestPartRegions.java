@@ -8,6 +8,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -126,6 +127,45 @@ class TestPartRegions {
                                 new Rig.Bone("a", null, Rig.BoneKind.DEFORM),
                                 new Rig.Bone("b", "a", Rig.BoneKind.DEFORM)));
         return new ImportedCharacter("test", rig, Map.of(), parts, List.of(), List.of(), List.of());
+    }
+
+    /**
+     * Taking hidden triangles out keeps the shown ones as they were, with only the vertices they
+     * use and bounds round them, drops parts left with none, and leaves parts that are never hidden
+     * alone.
+     */
+    @Test
+    void testWithoutHidden() {
+        // Two squares in regions 0 and 1, one square all in region 0, and one never hidden
+        ImportedCharacter.Part half = squares("half", 0, 0, -2, -1, 1, 2);
+        ImportedCharacter.Part whole = square("whole", 1, -1, 1, 0);
+        ImportedCharacter.Part never = square("never", 2, -1, 1, 0);
+        PartRegions regions =
+                new PartRegions(
+                        character(List.of(half, whole, never)),
+                        Arrays.asList(
+                                new int[] {0, 0, 0, 0, 1, 1, 1, 1}, new int[] {0, 0, 0, 0}, null),
+                        new long[] {0, 0, 0});
+
+        PartRegions.Trimmed trimmed = regions.withoutHidden(1L);
+
+        Assertions.assertEquals(List.of(0, 2), trimmed.kept());
+        ImportedCharacter.Part left = trimmed.character().parts().get(0);
+        Assertions.assertArrayEquals(new int[] {0, 1, 2, 0, 2, 3}, left.indices());
+        Assertions.assertEquals(4 * 14, left.vertices().length);
+        Assertions.assertEquals(4 * 4, left.joints().length);
+        Assertions.assertArrayEquals(new int[] {1, 1, 1, 1}, trimmed.regions().get(0));
+        // The second square's corners, in the order its triangles use them
+        Assertions.assertEquals(1f, left.vertices()[0]);
+        Assertions.assertEquals(new Vector3f(1, 0, -BODY_DEPTH), left.min());
+        Assertions.assertEquals(new Vector3f(2, 0, BODY_DEPTH), left.max());
+        Assertions.assertSame(never, trimmed.character().parts().get(1));
+        Assertions.assertNull(trimmed.regions().get(1));
+
+        // Nothing hidden takes nothing out
+        PartRegions.Trimmed untouched = regions.withoutHidden(0);
+        Assertions.assertEquals(List.of(0, 1, 2), untouched.kept());
+        Assertions.assertSame(half, untouched.character().parts().get(0));
     }
 
     /** A wearable part just outside a base region hides it; one far away hides nothing. */
