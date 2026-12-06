@@ -38,10 +38,11 @@ import java.util.stream.Stream;
 
 /**
  * Builds block meshes from model recipes, as {@code bin/buildModels} and the editor's {@code
- * buildModels} task run it: every recipe ({@code *.model.yml}) under a folder of recipes makes one
- * {@code .ika} per variant in the shipped folder, at the same relative place. A file whose mesh and
- * slots wouldn't change is left alone, even if the converter's version did, so building again
- * changes only what an edit changed.
+ * buildModels} task run it: every recipe ({@code *.model.yml}) or model graph saved by the node
+ * editor ({@code *.modelgraph.yml}) under a folder of recipes makes one {@code .ika} per variant in
+ * the shipped folder, at the same relative place. A file whose mesh and slots wouldn't change is
+ * left alone, even if the converter's version did, so building again changes only what an edit
+ * changed.
  *
  * <pre>
  * buildModels [--check] [--budget triangles] &lt;recipes&gt; &lt;shipped&gt; [recipe names]
@@ -130,7 +131,7 @@ public final class BuildModels {
         final List<Path> files;
         try (Stream<Path> walk = Files.walk(recipes)) {
             files =
-                    walk.filter(f -> f.getFileName().toString().endsWith(RecipeCompiler.SUFFIX))
+                    walk.filter(BuildModels::isSource)
                             .filter(Files::isRegularFile)
                             .sorted()
                             .toList();
@@ -146,8 +147,7 @@ public final class BuildModels {
         int unchanged = 0;
         for (Path file : files) {
             final String fileName = file.getFileName().toString();
-            final String stem =
-                    fileName.substring(0, fileName.length() - RecipeCompiler.SUFFIX.length());
+            final String stem = ModelGraphFile.stem(fileName);
             if (!names.isEmpty() && !names.contains(stem)) {
                 continue;
             }
@@ -210,6 +210,17 @@ public final class BuildModels {
     }
 
     /**
+     * Whether a file is one the build reads: a text recipe or a model graph.
+     *
+     * @param file The file.
+     * @return True for a recipe or a graph.
+     */
+    static boolean isSource(@NonNull Path file) {
+        final String name = file.getFileName().toString();
+        return name.endsWith(RecipeCompiler.SUFFIX) || name.endsWith(ModelGraphFile.SUFFIX);
+    }
+
+    /**
      * How a run builds.
      *
      * @param library The node types.
@@ -246,20 +257,27 @@ public final class BuildModels {
         final RecipeCompiler.Compiled compiled;
         try {
             compiled =
-                    RecipeCompiler.compile(
-                            settings.library(),
-                            text,
-                            file.getFileName().toString(),
-                            name -> {
-                                try {
-                                    return Files.readString(
-                                            file.resolveSibling(name), StandardCharsets.UTF_8);
-                                } catch (IOException e) {
-                                    throw new UncheckedIOException(e);
-                                }
-                            });
+                    file.getFileName().toString().endsWith(ModelGraphFile.SUFFIX)
+                            ? ModelGraphFile.compile(
+                                    settings.library(), text, file.getFileName().toString())
+                            : RecipeCompiler.compile(
+                                    settings.library(),
+                                    text,
+                                    file.getFileName().toString(),
+                                    name -> {
+                                        try {
+                                            return Files.readString(
+                                                    file.resolveSibling(name),
+                                                    StandardCharsets.UTF_8);
+                                        } catch (IOException e) {
+                                            throw new UncheckedIOException(e);
+                                        }
+                                    });
         } catch (RecipeCompiler.RecipeException e) {
             throw new Failure(where + ":" + e.line() + ": " + e.getMessage());
+        } catch (IllegalArgumentException e) {
+            // A model graph that can't be read, which has no lines to name
+            throw new Failure(where + ":1: " + e.getMessage());
         }
         final List<ModelEvaluator.Model> models;
         try {

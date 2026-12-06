@@ -1,6 +1,8 @@
 package com.ikalagaming.converter;
 
 import com.ikalagaming.converter.gui.window.MainMenu;
+import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
+import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.scene.ImportedScene;
 import com.ikalagaming.converter.scene.MeshExport;
 import com.ikalagaming.converter.scene.SceneImporter;
@@ -11,6 +13,7 @@ import com.ikalagaming.converter.workbench.DetailsPanel;
 import com.ikalagaming.converter.workbench.FileChecks;
 import com.ikalagaming.converter.workbench.GraphTool;
 import com.ikalagaming.converter.workbench.LookEditor;
+import com.ikalagaming.converter.workbench.ModelGraphTool;
 import com.ikalagaming.converter.workbench.PreviewHost;
 import com.ikalagaming.converter.workbench.ReferenceViewer;
 import com.ikalagaming.converter.workbench.RenameDialog;
@@ -923,6 +926,96 @@ public final class ConverterScripts {
                         default -> log.warn("Script: no graph command {}", words[0]);
                     }
                 });
+    }
+
+    /**
+     * Drive the workbench's model graph panel, logging "Script: Model graph ..." with what it did:
+     * "new"; "open path"; "set node param value", where the value is the rest; "variant n", the
+     * variant shown, from 0; "look slot file|none", a slot's preview, relative to the graph's file;
+     * "sketches on|off"; "save path"; "undo"; "redo"; "log", which draws every node's picture and
+     * logs the graph, its errors, the models, the mesh shown and how many were built, the pictures
+     * and the looks.
+     *
+     * @param command The command and its words, separated by spaces.
+     */
+    public static void modelGraph(String command) {
+        modelGraphIn(null, command);
+    }
+
+    /**
+     * Drive the workbench's model graph panel as {@link #modelGraph(String)} does, with the files
+     * "open" and "save" name taken in a folder, as scripts can't join text.
+     *
+     * @param folder The folder, or null for paths as given.
+     * @param command The command and its words, separated by spaces.
+     */
+    public static void modelGraphIn(String folder, String command) {
+        onWorkbench(
+                workbench -> {
+                    showMenu(false);
+                    workbench.setVisible(true);
+                    final ModelGraphTool tool = workbench.getModelGraphTool();
+                    final GraphEditor editor = tool.getEditor();
+                    final String[] words = command.trim().split("\\s+");
+                    switch (words[0]) {
+                        case "new" -> tool.newGraph();
+                        case "open" -> workbench.open(inFolder(folder, rest(words, 1)));
+                        case "set" -> editor.setParam(words[1], words[2], rest(words, 3));
+                        case "variant" -> tool.showVariant(Integer.parseInt(words[1]));
+                        case "look" ->
+                                tool.pickLook(words[1], "none".equals(words[2]) ? null : words[2]);
+                        case "sketches" -> tool.setSketches("on".equals(words[1]));
+                        case "save" ->
+                                log.info(
+                                        "Script: Model graph saved {}: {}",
+                                        rest(words, 1),
+                                        tool.save(inFolder(folder, rest(words, 1))));
+                        case "undo" -> workbench.undo();
+                        case "redo" -> workbench.redo();
+                        case "log" -> {
+                            final var graph = tool.getHistory().getGraph();
+                            final BuiltMesh mesh = tool.getMesh();
+                            log.info(
+                                    "Script: Model graph has nodes {}, {} links, errors {}, models"
+                                            + " {}, variant {}, mesh {} triangles, {} built,"
+                                            + " pictures {}, looks {}, problem '{}', looks problem"
+                                            + " '{}', dirty {}",
+                                    graph.nodes().stream().map(Graph.Node::getId).toList(),
+                                    graph.links().size(),
+                                    graph.nodes().stream()
+                                            .filter(node -> editor.errorOf(node.getId()) != null)
+                                            .map(
+                                                    node ->
+                                                            node.getId()
+                                                                    + ": "
+                                                                    + editor.errorOf(node.getId()))
+                                            .toList(),
+                                    tool.getModels().stream()
+                                            .map(ModelEvaluator.Model::name)
+                                            .toList(),
+                                    tool.getVariant(),
+                                    mesh == null ? -1 : mesh.triangles(),
+                                    tool.getMeshBuilds(),
+                                    tool.drawAllSketches(),
+                                    tool.lookPicks(),
+                                    tool.getProblem(),
+                                    tool.lookProblem(),
+                                    tool.getHistory().isDirty());
+                        }
+                        default -> log.warn("Script: no model graph command {}", words[0]);
+                    }
+                });
+    }
+
+    /**
+     * A path in a folder.
+     *
+     * @param folder The folder, or null for the path as given.
+     * @param path The path.
+     * @return The path.
+     */
+    private static Path inFolder(String folder, String path) {
+        return folder == null ? Path.of(path) : Path.of(folder, path);
     }
 
     /**

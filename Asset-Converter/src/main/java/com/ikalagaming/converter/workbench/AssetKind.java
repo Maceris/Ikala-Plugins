@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.workbench;
 
+import com.ikalagaming.converter.modelgraph.ModelGraphFile;
+import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.converter.texgraph.TextureInstance;
 
@@ -30,6 +32,10 @@ public enum AssetKind {
     /** A texture graph for the graph panel, named *.texgraph.yml. */
     GRAPH(Set.of()),
     INSTANCE(Set.of()),
+    /** A model graph the node editor saved, {@code *.modelgraph.yml}. */
+    MODEL_GRAPH(Set.of()),
+    /** A text model recipe, {@code *.model.yml}, which opens as a model graph. */
+    MODEL_RECIPE(Set.of()),
     /** A game content definition, like a block's look, as KVT text. */
     LOOK(Set.of("kvt")),
     /** Anything else. */
@@ -76,6 +82,12 @@ public enum AssetKind {
         }
         if (text.toLowerCase(Locale.ROOT).endsWith(INSTANCE_SUFFIX)) {
             return INSTANCE;
+        }
+        if (text.toLowerCase(Locale.ROOT).endsWith(ModelGraphFile.SUFFIX)) {
+            return MODEL_GRAPH;
+        }
+        if (text.toLowerCase(Locale.ROOT).endsWith(RecipeCompiler.SUFFIX)) {
+            return MODEL_RECIPE;
         }
         final int dot = text.lastIndexOf('.');
         if (dot < 0) {

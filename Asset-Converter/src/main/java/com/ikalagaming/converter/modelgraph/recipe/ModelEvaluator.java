@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.annotation.Nullable;
 
 /**
  * Evaluates model graphs: finds the model output, works out each variant's values, and evaluates
@@ -115,6 +116,22 @@ public final class ModelEvaluator {
      * @throws GridException If the output's settings are bad or two variants share a name.
      */
     public List<Model> evaluate(@NonNull Graph graph, @NonNull String defaultName) {
+        return evaluate(graph, defaultName, -1);
+    }
+
+    /**
+     * Evaluate a graph, the given variant last, so what {@link #cached} gives each node is that
+     * variant's, as the node editor shows.
+     *
+     * @param graph The graph.
+     * @param defaultName The mesh's name when the output names none, as the recipe's file name.
+     * @param last The variant to evaluate last, by its place in the list; out of range for the last
+     *     one.
+     * @return The models, in variant order.
+     * @throws NodeFailure If a node can't be evaluated.
+     * @throws GridException If the output's settings are bad or two variants share a name.
+     */
+    public List<Model> evaluate(@NonNull Graph graph, @NonNull String defaultName, int last) {
         Graph.Node output = null;
         for (Graph.Node node : graph.nodes()) {
             if (ModelLibrary.OUTPUT.equals(node.getType())) {
@@ -147,28 +164,57 @@ public final class ModelEvaluator {
                 throw new GridException(
                         "the recipe has variants, so its name needs a {key} to tell them apart");
             }
-            final List<Model> models = new ArrayList<>();
             final Map<String, Map<String, Value>> names = new LinkedHashMap<>();
+            final List<String> made = new ArrayList<>();
             for (Map<String, Value> variant : variants) {
-                final Map<String, Value> values = new LinkedHashMap<>(variant);
-                parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
                 final String name = name(pattern.isEmpty() ? defaultName : pattern, variant);
                 final Map<String, Value> clash = names.put(name, variant);
                 if (clash != null) {
                     throw new GridException(
                             "variants " + clash + " and " + variant + " both make " + name);
                 }
+                made.add(name);
+            }
+            final List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < variants.size(); ++i) {
+                order.add(i);
+            }
+            if (last >= 0 && last < variants.size()) {
+                order.remove(Integer.valueOf(last));
+                order.add(last);
+            }
+            final Model[] models = new Model[variants.size()];
+            for (int i : order) {
+                final Map<String, Value> variant = variants.get(i);
+                final Map<String, Value> values = new LinkedHashMap<>(variant);
+                parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
                 final List<Part> parts = run(graph, id, values, slots).parts();
                 final PartList list = new PartList(footprint);
                 for (Part part : parts) {
                     list.add(part);
                 }
-                models.add(new Model(name, Map.copyOf(variant), slots, list, budget));
+                models[i] = new Model(made.get(i), Map.copyOf(variant), slots, list, budget);
             }
-            return models;
+            return List.of(models);
         } catch (IntExpression.ExpressionException | ArithmeticException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
+    }
+
+    /**
+     * The parts a node made the last time it was evaluated, for the node editor's previews.
+     *
+     * @param node The node's ID.
+     * @return Its parts, or null if it hasn't been evaluated. A node that failed keeps its last.
+     */
+    public @Nullable List<Part> cached(@NonNull String node) {
+        final Cached cached = cache.get(node);
+        return cached == null ? null : cached.parts();
+    }
+
+    /** Forget every node's parts, as when another graph is opened. */
+    public void clear() {
+        cache.clear();
     }
 
     /**

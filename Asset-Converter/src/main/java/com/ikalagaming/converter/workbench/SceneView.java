@@ -432,6 +432,45 @@ public class SceneView implements Viewer {
         return false;
     }
 
+    /**
+     * Put a material on the shown scene's meshes of one name, as a model graph's slot meshes are
+     * named after their slots. Render thread, with a scene shown.
+     *
+     * @param meshName The meshes' name.
+     * @param material The material, added to the scene under the mesh's name if it isn't in it.
+     * @return True if a mesh took it.
+     */
+    public boolean wearOnMesh(@NonNull String meshName, @NonNull Material material) {
+        final ScenePlacement shown = placement;
+        if (shown == null) {
+            return false;
+        }
+        if (!shown.getMaterials().contains(material)) {
+            shown.addMaterial(meshName, material);
+        }
+        boolean worn = false;
+        for (Node node : shown.getImported().root().children()) {
+            for (int mesh : node.meshes()) {
+                if (meshName.equals(shown.getImported().meshes().get(mesh).name())) {
+                    shown.assign(node, mesh, material);
+                    worn = true;
+                }
+            }
+        }
+        return worn;
+    }
+
+    /**
+     * Open a material file into the shown scene, without putting it on anything.
+     *
+     * @param file The material, binary or text.
+     * @return The material, or null if there is no scene or the file can't be read.
+     */
+    public @Nullable Material openMaterial(@NonNull Path file) {
+        final ScenePlacement shown = placement;
+        return shown == null ? null : materials.open(shown, file);
+    }
+
     /** The material a texture graph's maps were last put on, kept to change in place. */
     private @Nullable Material graphMaterial;
 

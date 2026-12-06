@@ -1,0 +1,149 @@
+# Model graphs
+
+Model graphs (`com.ikalagaming.converter.modelgraph`) build block meshes from recipes: short YAML files, or graphs
+saved by the workbench's Model Graph panel, that say which boxes, planes and voxels a block is made of. They build
+to ordinary `.ika` meshes with a `MESH` section and, for meshes with more than one material, a `SLOT` section, so the
+game reads them like any other mesh. Lotomation keeps its recipes in `art/models/block` and the built meshes in
+`plugins/Lotomation/data/models/block`.
+
+## One grid, in sixteenths of a meter
+
+Recipe numbers are steps of 1/16 m, the size of a texel on a 16x16 block texture, so every edge of a mesh falls on a
+pixel boundary of its texture. The origin cell runs 0 to 16 on each axis from its low corner, the same frame as
+collision boxes, and a recipe describes the block facing north (-z); the game turns placed blocks. A recipe may set
+`cells: [x, y, z]` for a footprint bigger than one cell (a chair is `[1, 2, 1]`): parts must stay inside it, and
+faces are split at cell boundaries so the game can cull each cell's outside faces as it does for whole blocks.
+
+Inside, the library counts in quarter steps (1/64 m). Voxel, lathe, cluster and field parts may set `resolution: 2`
+or `4` for 1/32 m or 1/64 m voxels, and their own numbers may then be halves or quarters; anything finer is an
+error. Because every part is on the one 1/64 m grid, a fine part and a coarse one hide and merge each other's faces
+like any two parts. A fine part's UVs are scaled by its resolution so one texel still covers one voxel face, and
+`uv: meters` keeps 16 texels per meter instead.
+
+## Recipes
+
+```yaml
+block model: 1                       # format version
+include: furniture.parts.yml         # optional shared parts beside the recipe
+slots: [frame, cushion]              # material slots, in order; default [main]
+cells: [1, 2, 1]                     # optional footprint in cells
+parameters:                          # whole numbers, usable in any number below
+  seat: 7
+variants:                            # optional: each combination is its own mesh
+  stage: [0, 1, 2, 3]
+name: berry_bush_{stage}             # optional; the file name when there are no variants
+budget: 2000                         # optional triangle budget the report warns past
+parts:
+  - name: leg
+    box: {from: [2, 0, 2], to: [4, seat, 4]}
+    slot: frame
+    mirror: [x, z]
+```
+
+- **Numbers** are whole numbers or quoted expressions of parameters: `+ - * /`, `min`, `max`, comparisons, `and`,
+  `or`, `not` and `test ? a : b`, which can also pick a slot name. Division that isn't exact is an error rather than
+  a silent step off the grid.
+- **Variants** are a list of values, each set as a parameter, or a map from a value's name to the top-level keys it
+  overrides (`shape: {straight: {}, inner: {parts: [...]}}`). Several keys give every combination, and `{key}` in
+  `name` is replaced by the value. Variants are for shapes; which one a placed block shows is the game's choice.
+- **Errors** name the file, line and part, as in `chair.model.yml:14: part leg: ...`.
+
+### Shapes
+
+| Key | What it makes |
+|---|---|
+| `box` | `from` and `to` corners; six faces, any of which `faces` can leave out |
+| `plane` | one axis-aligned rectangle (`axis`, `at`, `from`, `to`), `facing` +, - or both |
+| `diagonal` | a vertical plane between two ground points (`start`, `end`) from one height to another |
+| `cross` | two diagonal planes through the footprint's diagonals, like a grass tuft |
+| `voxels` | a list of `boxes` filled into a voxel grid |
+| `spots` | boxes of one `size` at `count` of a list of places, picked by `seed` |
+| `lathe` | stacked rings around a `center` (`layers` of from, to and radius), solid or with a `wall` |
+| `cluster` | `count` boxes of one `size` scattered by `seed` in a box (`in`), as voxels, for leaves |
+| `field` | voxels in a box (`in`) wherever a formula reaches its `threshold`; see below |
+| `frame` | four bars of a `width` around a rectangle, open along an `axis` |
+| `panel` | a box flush to a `face` of the origin cell, standing out by its `depth` |
+| `steps` | a box cut into `count` steps climbing `toward` a side |
+| `group` | a list of parts, so one copy setting copies them all |
+| `union`, `subtract`, `intersect` | two or more parts combined into one voxel part |
+
+Planes are parts like any other, not a special case, so a hanging sign or a sprout needs nothing extra. Combined
+parts are voxels, because voxel sets combine exactly where boxes would need clipping.
+
+### Parts
+
+Every part has a `name`, unique in the recipe, which report lines and errors use. Besides its shape it may set:
+
+- `slot`, the material slot its faces belong to, and `slots` per face (`{+y: top, -y: top}` gives a log's ends
+  their own). One part per region that may take its own material.
+- `uv: part` to start its texture at its own low corner, so a cushion doesn't look cut from the seat's planks.
+- `hides: false` so it doesn't hide the faces of parts it touches, as leaves need. Boxes and voxels hide by
+  default; planes don't.
+- `if`, an expression; the part is left out when it is false (growth stages, variant shapes).
+- `mirror: [x, z]`, `repeat: {count, step}` and `turn` (one of the 24 cube rotations) to copy it. Copies are named
+  `leg.x`, `leg.z`, `leg.xz`, `rung.1` and so on, so the report still names each.
+
+A `.parts.yml` file (`model parts: 1`) holds parameters and parts several recipes share. `include` reads it, and
+`use: leg` takes one of its parts, with any keys given beside `use` replacing the shared part's.
+
+### Fields
+
+A field part fills each voxel of its box where `value`, sampled at the voxel's middle, reaches `threshold`. It makes
+chunky organic shapes, rocks, rubble, canopies, snow piles, while every vertex stays on the grid. Values use the
+texture graphs' formula language, since they are per-voxel floats, not whole numbers: x, y and z in meters from
+the model's origin, px, py and pz in steps, the parameters, the slot names, and named fields declared at the top
+(`fields: {lump: {noise: gradient, size: 6, octaves: 2, seed: 3}}`), which are 3D value, gradient, simplex,
+ridged or white noise, or `cells` (Worley) noise. `paint` may pick a slot per voxel (`py > 10 ? snow : stone`).
+`keep` is `grounded` (the default, pieces touching the floor), `largest` or `all`, and voxels hanging on by an edge
+or corner are dropped. Values come from hashing lattice points with the seed, so a field gives the same voxels
+every run; fields don't wrap, since a rock doesn't tile.
+
+## Meshing
+
+The mesher emits every face as a rectangle in its plane, hides the parts of faces that touch a part that hides,
+merges what is left per plane, direction and cell into as few rectangles as it can among faces of the same slot and
+UV origin, and splits edges where another rectangle's corner meets them so no T-junction is left. Meshes come out
+closed where the parts are closed, which the tests check edge by edge. Triangles are sorted by slot, and the `SLOT`
+section gives each slot's name and triangle range; a look gives each slot a material.
+
+UVs are positions: a face's UV is where it is, in meters, along the axes block textures already use, measured from
+the model's origin or the part's corner. A material texture therefore tiles once per meter, parts next to each other
+continue one pattern like blocks in a wall, and an oak chair and the oak planks block share one texture.
+
+## Building
+
+`./gradlew buildModels` in Ikala-Asset-Editor, or `bin/buildModels <recipes> <meshes>` without gradle, builds every
+`*.model.yml` and `*.modelgraph.yml` under the first folder to an `.ika` per variant at the same place under the
+second. Files whose bytes wouldn't change are left alone, so a build commits nothing new unless a mesh changed.
+
+- `--check` writes nothing, and fails listing every mesh that is missing or out of date.
+- Names after the two folders build only those recipes.
+- The report gives each mesh's vertices, triangles, slots, finest grid step, triangles per part, and the collision
+  boxes its cells would have, and warns past a budget.
+
+Built meshes are committed (in LFS) like every `.ika`; the game's build doesn't run recipes.
+
+## The node editor
+
+A recipe compiles into the same graph the node editor edits: each part is a shape node, copies are mirror, repeat
+and turn nodes, `if` is a condition node, and every part feeds one Model output. The evaluator only ever runs
+graphs, so a text recipe and a graph saved from the editor can't build differently; each example recipe, opened as
+a graph and saved, builds byte for byte the meshes its text did. The evaluator caches each node's parts by its type,
+settings and inputs, so a change runs again only the nodes below it.
+
+The workbench's Model Graph panel opens either kind of file from the file browser. A recipe opens as a graph to be
+saved as `<name>.modelgraph.yml` beside it; the panel doesn't write recipes back, since a graph can hold what no
+recipe text would. Saving refuses to overwrite a file it couldn't read whole. B, M and R add a box, a mirror and a
+repeat; the properties panel edits the selected node, or with nothing selected shows the model and its slots.
+
+- **3D preview.** The model shows in the 3D view, each slot as its own mesh, and a change shows within a frame or
+  two for a model the size of a chair, keeping the camera while the model's name stays the same. The variant list
+  picks which variant shows; it is evaluated last, so its nodes' pictures are the ones kept.
+- **Node pictures.** With Pictures on, each node shows a small picture of its parts, drawn on the CPU from above the
+  front right corner at the footprint's scale, so every node's picture is at the same size and shows where its
+  parts sit in the block. A few are drawn a frame, and only for nodes whose parts changed.
+- **Slot looks.** Each slot can be shown with a texture graph or a material file, picked in the properties panel.
+  A texture graph's first face is made in memory in the background, and made again when its file changes, with the
+  new pixels going into the same textures: editing the texture in the Graph panel and saving it updates the model
+  without building the mesh again. The picks are saved in the graph file under `preview:`, as paths relative to it;
+  the build ignores them. Saving them as a game look waits on per-slot looks in the game.

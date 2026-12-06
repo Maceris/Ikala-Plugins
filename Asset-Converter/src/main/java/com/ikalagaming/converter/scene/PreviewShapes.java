@@ -3,6 +3,7 @@ package com.ikalagaming.converter.scene;
 import com.ikalagaming.converter.scene.ImportedScene.ImportedMaterial;
 import com.ikalagaming.converter.scene.ImportedScene.Mesh;
 import com.ikalagaming.converter.scene.ImportedScene.Node;
+import com.ikalagaming.graphics.asset.SlotSection;
 import com.ikalagaming.graphics.graph.MeshData;
 
 import lombok.NonNull;
@@ -207,6 +208,122 @@ public final class PreviewShapes {
         root.addChild(new Node("Floor", identity, root, root.world(), new int[] {1}));
         return new ImportedScene(
                 Path.of(name), meshes, materials, root, List.of(), 1, 1, List.of(), 0);
+    }
+
+    /** Each slot's preview color, sRGB, by its place in the model's list, wrapping round. */
+    private static final float[][] SLOT_COLORS = {
+        {0.8f, 0.8f, 0.8f}, {0.75f, 0.55f, 0.35f}, {0.45f, 0.65f, 0.4f}, {0.45f, 0.55f, 0.75f},
+        {0.75f, 0.45f, 0.45f}, {0.7f, 0.65f, 0.4f}, {0.6f, 0.5f, 0.7f}, {0.4f, 0.65f, 0.65f}
+    };
+
+    /**
+     * Make a scene of a block model with material slots, standing on a floor with its origin cell's
+     * middle over the origin: one mesh per slot with triangles, named after its slot, each in a
+     * plain material of its own color, all on one node.
+     *
+     * @param name What the model is called.
+     * @param data The whole mesh, its triangles in slot order.
+     * @param slots Each slot's run of triangles.
+     * @return The scene, named after the model.
+     */
+    public static ImportedScene slotScene(
+            @NonNull String name, @NonNull MeshData data, @NonNull List<SlotSection.Slot> slots) {
+        final List<Mesh> meshes = new ArrayList<>();
+        final List<ImportedMaterial> materials = new ArrayList<>();
+        final List<Integer> modelMeshes = new ArrayList<>();
+        for (int i = 0; i < slots.size(); ++i) {
+            final SlotSection.Slot slot = slots.get(i);
+            if (slot.triangleCount() == 0) {
+                continue;
+            }
+            final float[] color = SLOT_COLORS[i % SLOT_COLORS.length];
+            materials.add(
+                    new ImportedMaterial(
+                            slot.name(),
+                            new Vector4f(color[0], color[1], color[2], 1),
+                            0.6f,
+                            0,
+                            new Vector3f(),
+                            Map.of()));
+            modelMeshes.add(meshes.size());
+            meshes.add(
+                    new Mesh(
+                            slot.name(),
+                            triangles(data, slot.firstTriangle(), slot.triangleCount()),
+                            materials.size() - 1));
+        }
+        meshes.add(new Mesh("Floor", plane(FLOOR_HALF, 0), materials.size()));
+        materials.add(
+                new ImportedMaterial(
+                        "Floor",
+                        new Vector4f(0.35f, 0.35f, 0.35f, 1),
+                        0.8f,
+                        0,
+                        new Vector3f(),
+                        Map.of()));
+        final Matrix4d identity = new Matrix4d();
+        final Node root = new Node(name, identity, null, identity, new int[0]);
+        // The origin cell's middle over the origin, so the model stays put as it is edited
+        final Matrix4d place = new Matrix4d().translation(-0.5, 0, -0.5);
+        root.addChild(
+                new Node(
+                        name,
+                        place,
+                        root,
+                        root.world(),
+                        modelMeshes.stream().mapToInt(Integer::intValue).toArray()));
+        root.addChild(
+                new Node("Floor", identity, root, root.world(), new int[] {meshes.size() - 1}));
+        return new ImportedScene(
+                Path.of(name), meshes, materials, root, List.of(), 1, 1, List.of(), 0);
+    }
+
+    /**
+     * A run of a mesh's triangles as a mesh of its own, keeping only the vertices they use.
+     *
+     * @param data The mesh.
+     * @param first The first triangle.
+     * @param count How many triangles.
+     * @return The smaller mesh.
+     */
+    public static MeshData triangles(@NonNull MeshData data, int first, int count) {
+        final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
+        final float[] from = data.getVertexData();
+        final int[] indices = data.getIndices();
+        final Map<Integer, Integer> kept = new java.util.HashMap<>();
+        final int[] newIndices = new int[count * 3];
+        final List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < newIndices.length; ++i) {
+            final int old = indices[first * 3 + i];
+            Integer index = kept.get(old);
+            if (index == null) {
+                index = order.size();
+                kept.put(old, index);
+                order.add(old);
+            }
+            newIndices[i] = index;
+        }
+        final float[] vertices = new float[order.size() * stride];
+        final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+        final Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+        for (int v = 0; v < order.size(); ++v) {
+            System.arraycopy(from, order.get(v) * stride, vertices, v * stride, stride);
+            min.min(
+                    new Vector3f(
+                            vertices[v * stride],
+                            vertices[v * stride + 1],
+                            vertices[v * stride + 2]));
+            max.max(
+                    new Vector3f(
+                            vertices[v * stride],
+                            vertices[v * stride + 1],
+                            vertices[v * stride + 2]));
+        }
+        if (order.isEmpty()) {
+            min.zero();
+            max.zero();
+        }
+        return new MeshData(min, max, order.size(), vertices, newIndices, 0, new byte[0]);
     }
 
     /**

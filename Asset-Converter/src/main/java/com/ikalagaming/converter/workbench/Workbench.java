@@ -67,6 +67,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -113,6 +114,9 @@ public class Workbench {
     /** The ID of the graph panel. */
     static final String GRAPH_ID = "converter/workbench-graph";
 
+    /** The ID of the model graph panel. */
+    static final String MODEL_GRAPH_ID = "converter/workbench-model-graph";
+
     /** The ID of the asset browser panel. */
     static final String ASSETS_ID = "converter/workbench-assets";
 
@@ -143,6 +147,7 @@ public class Workbench {
                     VIEWER_ID,
                     SCENE_ID,
                     GRAPH_ID,
+                    MODEL_GRAPH_ID,
                     PREVIEWS_ID,
                     VALIDATION_ID,
                     ASSETS_ID,
@@ -162,7 +167,13 @@ public class Workbench {
                     .splitPrevious(DockLayout.Side.BOTTOM, 0.35f, OUTLINER_ID, VALIDATION_ID)
                     .split(DockLayout.Side.RIGHT, 0.25f, PROPERTIES_ID, DETAILS_ID)
                     .split(DockLayout.Side.BOTTOM, 0.3f, ASSETS_ID)
-                    .center(VIEWER_ID, SCENE_ID, GRAPH_ID, REFERENCES_ID, PREVIEWS_ID);
+                    .center(
+                            VIEWER_ID,
+                            SCENE_ID,
+                            GRAPH_ID,
+                            MODEL_GRAPH_ID,
+                            REFERENCES_ID,
+                            PREVIEWS_ID);
 
     /** The dock space the panels dock into. */
     private final DockSpace dockSpace = new DockSpace("dock", LAYOUT);
@@ -184,7 +195,9 @@ public class Workbench {
         /** The scene. */
         SCENE,
         /** The graph. */
-        GRAPH
+        GRAPH,
+        /** The model graph. */
+        MODEL_GRAPH
     }
 
     /** The plugin's graphics context, which owns the textures. */
@@ -352,6 +365,22 @@ public class Workbench {
 
     /** The panel the graph tool is in. */
     private Panel graphPanel;
+
+    /**
+     * The model graph panel's logic. -- GETTER -- The model graph tool.
+     *
+     * @return The tool.
+     */
+    @Getter private final ModelGraphTool modelGraphTool;
+
+    /** The panel the model graph tool is in. */
+    private Panel modelGraphPanel;
+
+    /** The frame the model graph panel last drew in. */
+    private int modelGraphDrawn = -2;
+
+    /** The load request that showed the model graph's model, or -1. */
+    private int modelScene = -1;
 
     /** Reads files off the render thread, one at a time. */
     private final ExecutorService loader =
@@ -523,6 +552,38 @@ public class Workbench {
         graphTool.setIndex(assets::getSnapshot);
         graphTool.setBeforeReplacing(this::replacingGraph);
         sceneView.setPinned(hold -> graphTool.getPreviews().setHolding(hold));
+        modelGraphTool =
+                new ModelGraphTool(
+                        ui,
+                        graphics.textures(),
+                        loader,
+                        status::text,
+                        new ModelGraphTool.Host() {
+                            @Override
+                            public void showModel(
+                                    @NonNull Supplier<ImportedScene> make,
+                                    boolean keepView,
+                                    Runnable then) {
+                                showModelScene(make, keepView, then);
+                            }
+
+                            @Override
+                            public SceneView sceneView() {
+                                return sceneView;
+                            }
+
+                            @Override
+                            public boolean showsModel() {
+                                return modelScene == requests.get();
+                            }
+
+                            @Override
+                            public void showModelGraph() {
+                                showModelGraphPanel();
+                            }
+                        });
+        modelGraphTool.useHistory(editHistory);
+        modelGraphTool.setBeforeReplacing(this::replacingModelGraph);
         refresh();
     }
 
@@ -666,6 +727,16 @@ public class Workbench {
                                         new Immediate("graph-seen", this::noteGraphDrawn)
                                                 .height(Sizing.fixed(0)),
                                         graphTool.content()));
+        modelGraphPanel =
+                panel(
+                        MODEL_GRAPH_ID,
+                        "Model Graph",
+                        new Column("model-graph-panel")
+                                .align(Align.STRETCH)
+                                .add(
+                                        new Immediate("model-graph-seen", this::noteModelGraphDrawn)
+                                                .height(Sizing.fixed(0)),
+                                        modelGraphTool.content()));
         referencesPanel = panel(REFERENCES_ID, "References", referenceViewer.content());
         detailsPanelNode =
                 panel(
@@ -730,6 +801,96 @@ public class Workbench {
                 && IkGui.isMouseClicked(MouseButton.LEFT)) {
             mode = Mode.GRAPH;
         }
+    }
+
+    /**
+     * Note that the model graph panel shows, and that a click in it makes the properties its.
+     *
+     * @param frame The current frame.
+     */
+    private void noteModelGraphDrawn(UiFrame frame) {
+        modelGraphDrawn = IkGui.getFrameCount();
+        if (IkGui.isWindowHovered(HoveredFlags.ROOT_AND_CHILD_WINDOWS)
+                && IkGui.isMouseClicked(MouseButton.LEFT)) {
+            mode = Mode.MODEL_GRAPH;
+        }
+    }
+
+    /**
+     * Whether the properties are the model graph's: when its panel shows and was clicked last, or
+     * nothing else that has properties shows.
+     *
+     * @return True for the model graph's properties.
+     */
+    private boolean propertiesForModelGraph() {
+        final int now = IkGui.getFrameCount();
+        if (now - modelGraphDrawn > 1) {
+            return false;
+        }
+        final boolean othersShow =
+                now - graphDrawn <= 1 || now - sceneDrawn <= 1 || now - viewerDrawn <= 1;
+        return !othersShow || mode == Mode.MODEL_GRAPH;
+    }
+
+    /** Bring the model graph panel to the front. */
+    private void showModelGraphPanel() {
+        mode = Mode.MODEL_GRAPH;
+        if (modelGraphPanel != null) {
+            modelGraphPanel.bringToFront();
+        }
+    }
+
+    /**
+     * Show a model graph's model in the 3D view: make and prepare its scene on the loader thread,
+     * then show it, keeping the camera if asked, and run what follows.
+     *
+     * @param make Makes the scene.
+     * @param keepView Whether to keep the camera and lighting.
+     * @param then Run once it shows.
+     */
+    private void showModelScene(Supplier<ImportedScene> make, boolean keepView, Runnable then) {
+        final int request = requests.incrementAndGet();
+        modelScene = request;
+        loader.execute(
+                () -> {
+                    try {
+                        final ScenePlacement placement =
+                                ScenePlacement.prepare(graphics, make.get());
+                        post(
+                                () -> {
+                                    if (request != requests.get()) {
+                                        return;
+                                    }
+                                    if (keepView) {
+                                        sceneView.keepViewOnNextShow();
+                                    }
+                                    afterScene = then;
+                                    sceneLoaded(request, placement);
+                                });
+                    } catch (RuntimeException e) {
+                        log.warn("Could not show the model", e);
+                        final String message = "Can't show the model: " + e.getMessage();
+                        post(() -> failed(request, message));
+                    }
+                });
+    }
+
+    /**
+     * Run an open that replaces the model graph, first asking what to do with its edits.
+     *
+     * @param go The open.
+     */
+    void replacingModelGraph(@NonNull Runnable go) {
+        if (!modelGraphTool.getHistory().isDirty()) {
+            go.run();
+            return;
+        }
+        final Path edited = modelGraphTool.getFile();
+        replacing =
+                new Replacing(
+                        edited == null ? "The new model graph" : edited.getFileName().toString(),
+                        modelGraphTool::saveInPlace,
+                        go);
     }
 
     /**
@@ -924,10 +1085,13 @@ public class Workbench {
         final Path graph = graphTool.editedFile();
         final List<Path> shared = graphTool.getParameterPanel().unsavedSharedFiles();
         // Asked every frame, and mostly nothing is unsaved
+        final Path modelGraph = modelGraphTool.getFile();
+        final boolean modelGraphDirty = modelGraph != null && modelGraphTool.getHistory().isDirty();
         if (details.isEmpty()
                 && shared.isEmpty()
                 && !(lookEditor.isDirty() && lookEditor.getFile() != null)
-                && !(graph != null && graphTool.getHistory().isDirty())) {
+                && !(graph != null && graphTool.getHistory().isDirty())
+                && !modelGraphDirty) {
             return List.of();
         }
         final java.util.Set<Path> files = new java.util.LinkedHashSet<>(details);
@@ -936,6 +1100,9 @@ public class Workbench {
         }
         if (graph != null && graphTool.getHistory().isDirty()) {
             files.add(graph.toAbsolutePath().normalize());
+        }
+        if (modelGraphDirty) {
+            files.add(modelGraph);
         }
         files.addAll(shared);
         return List.copyOf(files);
@@ -947,7 +1114,8 @@ public class Workbench {
      * @return True if so.
      */
     private boolean newGraphUnsaved() {
-        return graphTool.editedFile() == null && graphTool.getHistory().isDirty();
+        return graphTool.editedFile() == null && graphTool.getHistory().isDirty()
+                || modelGraphTool.getFile() == null && modelGraphTool.getHistory().isDirty();
     }
 
     /**
@@ -975,6 +1143,9 @@ public class Workbench {
             ok &= graphTool.saveInPlace();
         }
         ok &= graphTool.getParameterPanel().saveShared();
+        if (modelGraphTool.getFile() != null && modelGraphTool.getHistory().isDirty()) {
+            ok &= modelGraphTool.saveInPlace();
+        }
         if (ok) {
             showStatus(
                     newGraphUnsaved()
@@ -994,6 +1165,9 @@ public class Workbench {
             graphTool.discard();
         }
         graphTool.getParameterPanel().forgetShared();
+        if (modelGraphTool.getHistory().isDirty()) {
+            modelGraphTool.discard();
+        }
         showStatus("Dropped the edits not saved");
     }
 
@@ -1032,6 +1206,8 @@ public class Workbench {
         }
         // Checked whether or not the log's panel is in front, so it is ready when shown
         validationLog.update();
+        // The model is watched in the 3D view while the properties panel edits it
+        modelGraphTool.update();
         renameDialog.draw(frame);
         final com.ikalagaming.graphics.gui.data.IkIO io = IkGui.getIO();
         if (io.keyCtrl && !io.wantTextInput) {
@@ -1528,6 +1704,10 @@ public class Workbench {
      * @param frame The current frame.
      */
     private void drawFileProperties(UiFrame frame) {
+        if (propertiesForModelGraph()) {
+            modelGraphTool.drawProperties(frame);
+            return;
+        }
         if (propertiesForGraph()) {
             graphTool.drawProperties(frame);
             return;
@@ -1628,6 +1808,29 @@ public class Workbench {
                             + absolute.getFileName()
                             + ", it isn't an image, model, container, material, look, graph"
                             + " or particle effect");
+            return;
+        }
+        if (kind == AssetKind.MODEL_GRAPH || kind == AssetKind.MODEL_RECIPE) {
+            final Path open = modelGraphTool.getFile();
+            final boolean same = open != null && open.equals(absolute);
+            final Runnable go =
+                    () -> {
+                        openFile = absolute;
+                        final Path folder = absolute.getParent();
+                        if (folder != null && !folder.equals(browser.getDirectory())) {
+                            browser.navigate(folder);
+                        }
+                        refresh();
+                        if (!same) {
+                            modelGraphTool.open(absolute);
+                        }
+                        showModelGraphPanel();
+                    };
+            if (same) {
+                go.run();
+            } else {
+                replacingModelGraph(go);
+            }
             return;
         }
         if (kind == AssetKind.INSTANCE || kind == AssetKind.GRAPH) {
