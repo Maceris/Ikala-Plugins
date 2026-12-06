@@ -50,20 +50,26 @@ final class NavFixtures {
     static final String STAIRS = "t:stairs";
 
     /** Stairs as they face north: a slab and the north half of the top. */
-    static final BlockShape STAIRS_SHAPE =
-            BlockShape.of(0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8);
+    static final BlockShape STAIRS_SHAPE = BlockShape.of(0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8);
 
     /** The test blocks' cells. */
     static final NavBlocks BLOCKS =
             NavBlocks.of(
                     Map.of(
-                            STONE.getName(), BlockShape.FULL,
-                            SLAB.getName(), BlockShape.of(0, 0, 0, 16, 8, 16),
-                            UPPER_SLAB.getName(), BlockShape.of(0, 8, 0, 16, 16, 16),
-                            LOW_CEILING.getName(), BlockShape.of(0, 7, 0, 16, 16, 16),
-                            WATER.getName(), BlockShape.EMPTY,
-                            COBWEB.getName(), BlockShape.EMPTY,
-                            STAIRS, STAIRS_SHAPE),
+                            STONE.getName(),
+                            BlockShape.FULL,
+                            SLAB.getName(),
+                            BlockShape.of(0, 0, 0, 16, 8, 16),
+                            UPPER_SLAB.getName(),
+                            BlockShape.of(0, 8, 0, 16, 16, 16),
+                            LOW_CEILING.getName(),
+                            BlockShape.of(0, 7, 0, 16, 16, 16),
+                            WATER.getName(),
+                            BlockShape.EMPTY,
+                            COBWEB.getName(),
+                            BlockShape.EMPTY,
+                            STAIRS,
+                            STAIRS_SHAPE),
                     Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK));
 
     /** Every test block, for random worlds. */

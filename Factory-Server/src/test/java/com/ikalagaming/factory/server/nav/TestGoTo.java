@@ -31,7 +31,8 @@ class TestGoTo {
     private final Map<ChunkPos, Chunk> world = NavFixtures.world("moves.txt");
 
     /** Navigation over it, its builds and searches run at once on this thread. */
-    private final Navigation navigation = new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
+    private final Navigation navigation =
+            new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
 
     /** The blocks, for movement. */
     private final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
@@ -111,8 +112,7 @@ class TestGoTo {
     void testNowhereToStart() {
         final GoTo goTo = new GoTo(navigation, MovementProfile.PLAYER, 4, 2, 8);
         final Movement outside =
-                new Movement(
-                        MoveMode.WALKING, -40 * Fixed.ONE, 0, 0, 0, 0, 0, 0, 0, true);
+                new Movement(MoveMode.WALKING, -40 * Fixed.ONE, 0, 0, 0, 0, 0, 0, 0, true);
         int frames = 0;
         while (goTo.status() != GoTo.Status.GAVE_UP && frames < FRAMES) {
             goTo.input(frames++, outside, name -> null);
@@ -122,7 +122,9 @@ class TestGoTo {
         assertEquals(null, goTo.path());
     }
 
-    /** A path's debug lines: one a move, colored by kind, and one on to a goal it stops short of. */
+    /**
+     * A path's debug lines: one a move, colored by kind, and one on to a goal it stops short of.
+     */
     @Test
     void testPathLines() {
         final NavPath path =
@@ -145,7 +147,8 @@ class TestGoTo {
         }
         assertEquals(NavDebug.SHORT_COLOR, (int) lines.getColors().getLast());
 
-        final DebugLines places = NavDebug.places(navigation.view(), MovementProfile.PLAYER.size(), 4, 1, 4, 1);
+        final DebugLines places =
+                NavDebug.places(navigation.view(), MovementProfile.PLAYER.size(), 4, 1, 4, 1);
         assertTrue(places.size() > 0);
     }
 }

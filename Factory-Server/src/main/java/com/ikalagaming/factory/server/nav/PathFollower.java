@@ -18,9 +18,9 @@ import java.util.List;
  * players. It lives outside {@code sim} and needn't be deterministic; its input is where the
  * simulation starts. See the Navigation design doc, "Following a Path".
  *
- * <p>It heads for the middle of each move's end place in turn, slowing before ledges it jumps
- * onto and edges it drops off, so the jump clears the ledge and the fall doesn't carry it past
- * the place below.
+ * <p>It heads for the middle of each move's end place in turn, slowing before ledges it jumps onto
+ * and edges it drops off, so the jump clears the ledge and the fall doesn't carry it past the place
+ * below.
  */
 public final class PathFollower {
 

@@ -12,9 +12,9 @@ import java.util.OptionalLong;
 import java.util.function.Function;
 
 /**
- * Nav chunks seen as one world, in block coordinates. Cells in chunks without a nav chunk are
- * solid and have no places, so searches stay inside the area navigation covers. Heights are in
- * 1/16 m grid steps from y = 0. Not thread safe: each search makes its own.
+ * Nav chunks seen as one world, in block coordinates. Cells in chunks without a nav chunk are solid
+ * and have no places, so searches stay inside the area navigation covers. Heights are in 1/16 m
+ * grid steps from y = 0. Not thread safe: each search makes its own.
  */
 public final class NavView {
 

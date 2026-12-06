@@ -84,7 +84,6 @@ public final class NavBlocks {
                 block,
                 key ->
                         NavCell.of(
-                                shapes.shape(key),
-                                media.getOrDefault(key.getName(), Medium.AIR)));
+                                shapes.shape(key), media.getOrDefault(key.getName(), Medium.AIR)));
     }
 }

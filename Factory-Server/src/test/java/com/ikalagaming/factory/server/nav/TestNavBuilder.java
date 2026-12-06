@@ -5,10 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,9 @@ class TestNavBuilder {
         assertEquals(Medium.THICK, nav.cell(5, 1, 3).medium());
     }
 
-    /** Ceilings limit the classes that fit, to the 1/16 m, and wide bodies stand to the high side. */
+    /**
+     * Ceilings limit the classes that fit, to the 1/16 m, and wide bodies stand to the high side.
+     */
     @Test
     void testCeilingsAndWidths() {
         final NavChunk nav = NavFixtures.build(NavFixtures.world("ceilings.txt"));
@@ -116,7 +118,8 @@ class TestNavBuilder {
         NavFixtures.set(world, 0, 1, 0, NavFixtures.STONE);
         assertFalse(first.sameAs(NavFixtures.build(world)));
         final NavChunk sky =
-                NavBuilder.build(new ChunkPos(0, 5, 0), 1, pos -> NavFixtures.air(), NavFixtures.BLOCKS);
+                NavBuilder.build(
+                        new ChunkPos(0, 5, 0), 1, pos -> NavFixtures.air(), NavFixtures.BLOCKS);
         assertEquals(0, sky.placeCount());
         assertEquals(NavCell.AIR, sky.cell(3, 3, 3));
     }

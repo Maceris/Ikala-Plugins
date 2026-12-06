@@ -7,8 +7,8 @@ import com.ikalagaming.factory.sim.PlayerSimulation;
 import lombok.NonNull;
 
 /**
- * How a kind of creature moves, for navigation to plan with: its body's size class and what it
- * can do on foot. Data, like everything else a creature is, in {@code movement/<name>.kvt}. See the
+ * How a kind of creature moves, for navigation to plan with: its body's size class and what it can
+ * do on foot. Data, like everything else a creature is, in {@code movement/<name>.kvt}. See the
  * Navigation design doc, "Movement Profiles".
  *
  * @param name The profile's full name.
@@ -41,8 +41,8 @@ public record MovementProfile(
     public static final String PLAYER_NAME = "player";
 
     /**
-     * How a player moves, from the movement code's numbers: medium sized, jumping as high as a
-     * jump rises less a little, and across two blocks at a walk.
+     * How a player moves, from the movement code's numbers: medium sized, jumping as high as a jump
+     * rises less a little, and across two blocks at a walk.
      */
     public static final MovementProfile PLAYER =
             new MovementProfile(
@@ -63,13 +63,14 @@ public record MovementProfile(
      *     negative, or the safe drop is above the highest.
      */
     public MovementProfile {
-        if (!(walkSpeed > 0) || !(sprintSpeed > 0)) {
+        if (walkSpeed <= 0 || sprintSpeed <= 0) {
             throw new IllegalArgumentException("Speeds must be above 0");
         }
-        if (!(jumpHeight >= 0) || gap < 0 || !(safeDrop >= 0) || !(hurtCost >= 0)) {
-            throw new IllegalArgumentException("Heights, the gap and the hurt cost can't be negative");
+        if (jumpHeight < 0 || gap < 0 || safeDrop < 0 || hurtCost < 0) {
+            throw new IllegalArgumentException(
+                    "Heights, the gap and the hurt cost can't be negative");
         }
-        if (!(maxDrop >= safeDrop)) {
+        if (maxDrop < safeDrop) {
             throw new IllegalArgumentException("The highest drop can't be below the safe one");
         }
     }

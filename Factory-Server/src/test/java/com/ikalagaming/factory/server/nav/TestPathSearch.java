@@ -95,7 +95,8 @@ class TestPathSearch {
         for (int i = 1; i < path.moves().size(); ++i) {
             final Move before = path.moves().get(i - 1);
             final Move move = path.moves().get(i);
-            assertTrue(Math.abs(move.x() - before.x()) <= 3 && Math.abs(move.z() - before.z()) <= 3);
+            assertTrue(
+                    Math.abs(move.x() - before.x()) <= 3 && Math.abs(move.z() - before.z()) <= 3);
             cost += move.cost();
         }
         assertEquals(cost, path.cost());
@@ -125,7 +126,9 @@ class TestPathSearch {
 
         // A start that isn't a place has no path at all
         assertTrue(
-                PathSearch.search(view, PLAYER, NavView.pack(4, 1, 4), start, 100).moves().isEmpty());
+                PathSearch.search(view, PLAYER, NavView.pack(4, 1, 4), start, 100)
+                        .moves()
+                        .isEmpty());
     }
 
     /** On random pairs, A* finds a path exactly when Dijkstra does, at the same cost. */
@@ -146,7 +149,8 @@ class TestPathSearch {
         for (int i = 0; i < 200; ++i) {
             final long start = places.get(random.nextInt(places.size()));
             final long goal = places.get(random.nextInt(places.size()));
-            final NavPath path = PathSearch.search(view, PLAYER, start, goal, PathSearch.DEFAULT_LIMIT);
+            final NavPath path =
+                    PathSearch.search(view, PLAYER, start, goal, PathSearch.DEFAULT_LIMIT);
             final long best = dijkstra(view, start, goal);
             assertEquals(best >= 0, path.reached(), i + ": " + path.moves().getLast());
             if (best >= 0) {

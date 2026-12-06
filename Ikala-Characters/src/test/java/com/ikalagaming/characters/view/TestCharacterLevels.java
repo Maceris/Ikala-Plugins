@@ -59,7 +59,8 @@ class TestCharacterLevels {
                         new Vector3f(),
                         new Vector3f(1, 1, 0));
         ImportedCharacter.MaterialData material =
-                new ImportedCharacter.MaterialData("plain", new float[] {0.5f, 0.25f, 1, 1}, -1, 0, 0.7f);
+                new ImportedCharacter.MaterialData(
+                        "plain", new float[] {0.5f, 0.25f, 1, 1}, -1, 0, 0.7f);
         float[] average = new float[4];
         CharacterLevels.averageLook(
                 part,

@@ -571,10 +571,7 @@ public final class GameOverlay {
                     points.get(at + 4) * scale,
                     points.get(at + 5) * scale,
                     Color.rgba(
-                            color >>> 24,
-                            color >>> 16 & 0xFF,
-                            color >>> 8 & 0xFF,
-                            color & 0xFF));
+                            color >>> 24, color >>> 16 & 0xFF, color >>> 8 & 0xFF, color & 0xFF));
         }
     }
 

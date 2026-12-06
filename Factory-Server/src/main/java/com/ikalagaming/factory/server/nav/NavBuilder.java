@@ -1,10 +1,10 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.sim.BlockShape;
-import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
 import lombok.NonNull;

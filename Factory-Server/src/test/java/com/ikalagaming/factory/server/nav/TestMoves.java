@@ -129,8 +129,7 @@ class TestMoves {
                     if (!view.fits(MovementProfile.PLAYER.size(), x, y, z)) {
                         continue;
                     }
-                    final Move start =
-                            new Move(Move.Kind.START, x, y, z, view.feet(x, y, z), 0);
+                    final Move start = new Move(Move.Kind.START, x, y, z, view.feet(x, y, z), 0);
                     for (Move move : movesFrom(view, x, y, z)) {
                         counts.merge(move.kind(), 1, Integer::sum);
                         final String result = replay(blocks, start, move);
