@@ -10,6 +10,7 @@ import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
+import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
@@ -22,8 +23,11 @@ import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.save.Registration;
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -38,6 +42,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.SpawnPlatform;
@@ -416,6 +421,9 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Every item's full name. */
     private volatile Set<String> items = Set.of();
+
+    /** Where placed blocks go, and which items place them. */
+    private volatile Placing placing = new Placing(Set.of(), Set.of());
 
     /** The game mode new players start in. */
     private volatile GameMode defaultGameMode = GameMode.SURVIVAL;
@@ -833,6 +841,16 @@ public final class ServerWorld implements AutoCloseable {
      */
     public void setItems(@NonNull Collection<String> names) {
         items = Set.copyOf(names);
+    }
+
+    /**
+     * Set the rules for placing blocks: which items place them and what they replace. Before anyone
+     * joins; until then nothing can be placed.
+     *
+     * @param rules The rules.
+     */
+    public void setPlacing(@NonNull Placing rules) {
+        placing = rules;
     }
 
     /**
@@ -1430,6 +1448,13 @@ public final class ServerWorld implements AutoCloseable {
         }
         schedule.run(sim);
         blockStamp = frame;
+        for (ServerPlayer player : players.values()) {
+            final PlayerInput input = sim.get(PlayerSimulation.INPUT, player.getEntity());
+            if (input.held(PlayerInput.PLACE)) {
+                place(player, input, frame);
+                player.blockActions = !player.isBot();
+            }
+        }
         runWorld();
         if (WorldClock.ticksBy(frame + 1) > WorldClock.ticksBy(frame)) {
             upkeep();
@@ -1456,8 +1481,82 @@ public final class ServerWorld implements AutoCloseable {
             sendLooks(player, state.getOthers());
             player.getConnection().send(state);
             sendInventory(player);
+            if (player.blockActions) {
+                // After the frame's block changes, which are sent in order before it
+                player.blockActions = false;
+                player.getConnection().send(new BlockActionsAnswered(frame));
+            }
         }
         frames.incrementAndGet();
+    }
+
+    /**
+     * Place a block for a player from the hotbar slot their input selects, at what they aim at
+     * after this frame's movement, as their client predicted it. Refused, leaving everything as it
+     * was, for spectators, places closer together than {@link Placing#REPEAT_FRAMES}, items that
+     * aren't blocks or that a survival player has none of, nothing in reach, nowhere to put it, or
+     * a block that would overlap a player. In survival it takes one of the item. Tick thread only.
+     *
+     * @param player The player.
+     * @param input Their input for the frame.
+     * @param frame The frame.
+     */
+    private void place(@NonNull ServerPlayer player, @NonNull PlayerInput input, long frame) {
+        final GameMode mode = gameMode(player);
+        if (mode == GameMode.SPECTATOR || frame - player.lastPlaceFrame < Placing.REPEAT_FRAMES) {
+            return;
+        }
+        player.lastPlaceFrame = frame;
+        final String item = player.hotbars.get(input.slot());
+        final boolean survival = mode == GameMode.SURVIVAL;
+        if (!placing.placeable(item) || (survival && player.inventory.count(item) < 1)) {
+            return;
+        }
+        final long entity = player.getEntity();
+        final BlockView view =
+                sim.has(PlayerSimulation.BLOCKS, entity)
+                        ? sim.get(PlayerSimulation.BLOCKS, entity)
+                        : BlockView.SOLID;
+        final Aim.Hit hit = Aim.from(view, sim.get(PlayerSimulation.MOVEMENT, entity), mode);
+        if (hit == null) {
+            return;
+        }
+        final Placing.Target target =
+                placing.target(hit, (x, y, z) -> sentBlockName(player, x, y, z));
+        if (target == null) {
+            return;
+        }
+        final Block block = new Block(item, null);
+        final BlockShape shape = shapes.shape(block);
+        for (ServerPlayer other : players.values()) {
+            if (Placing.overlaps(
+                    shape, target, sim.get(PlayerSimulation.MOVEMENT, other.getEntity()))) {
+                return;
+            }
+        }
+        if (setBlock(target.x(), target.y(), target.z(), block) && survival) {
+            player.inventory.take(item, 1);
+        }
+    }
+
+    /**
+     * The block at a position as a player has been sent it. Tick thread only.
+     *
+     * @param player The player.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The block's full name, or null if they haven't been sent its chunk.
+     */
+    private String sentBlockName(@NonNull ServerPlayer player, int x, int y, int z) {
+        final Chunk chunk = sentChunk(player, ChunkPos.containing(x, y, z));
+        return chunk == null
+                ? null
+                : chunk.getBlock(
+                                Math.floorMod(x, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                                Math.floorMod(y, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                                Math.floorMod(z, com.ikalagaming.factory.world.World.CHUNK_SIZE))
+                        .getName();
     }
 
     /**

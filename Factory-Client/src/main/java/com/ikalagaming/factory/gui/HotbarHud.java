@@ -50,6 +50,18 @@ public final class HotbarHud {
     /** How long the selected item's name shows, in milliseconds, fading over the last half. */
     static final long NAME_MILLIS = 2000;
 
+    /** Half the crosshair's width, in pixels at {@link #CROSSHAIR_FONT} font size. */
+    private static final float CROSSHAIR = 8;
+
+    /** The font size the crosshair's size is for; it grows with the font. */
+    private static final float CROSSHAIR_FONT = 16;
+
+    /** The crosshair's color. */
+    private static final int CROSSHAIR_COLOR = Color.rgba(240, 240, 240, 230);
+
+    /** The crosshair's outline. */
+    private static final int CROSSHAIR_SHADOW = Color.rgba(0, 0, 0, 140);
+
     /** Whether the surface is shown. */
     private boolean shown;
 
@@ -148,6 +160,24 @@ public final class HotbarHud {
             x += size + gap;
         }
         drawSelectedName(held.selectedItem(), origin.x, origin.y, width);
+        drawCrosshair();
+    }
+
+    /**
+     * Draw a small cross in the middle of the screen, where the player aims. It shows with the
+     * hotbar, so not in spectator mode, where nothing is aimed at.
+     */
+    private void drawCrosshair() {
+        final Vector2f center = IkGui.getMainViewport().getCenter(new Vector2f());
+        final float arm = Math.round(CROSSHAIR * IkGui.getFontSize() / CROSSHAIR_FONT);
+        final DrawList draw = IkGui.getForegroundDrawList();
+        // A dark outline under a light cross, so it shows against sky and ground alike
+        draw.addLine(
+                center.x - arm - 1, center.y, center.x + arm + 1, center.y, CROSSHAIR_SHADOW, 4);
+        draw.addLine(
+                center.x, center.y - arm - 1, center.x, center.y + arm + 1, CROSSHAIR_SHADOW, 4);
+        draw.addLine(center.x - arm, center.y, center.x + arm, center.y, CROSSHAIR_COLOR, 2);
+        draw.addLine(center.x, center.y - arm, center.x, center.y + arm, CROSSHAIR_COLOR, 2);
     }
 
     /**

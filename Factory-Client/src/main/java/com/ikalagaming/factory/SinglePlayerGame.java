@@ -6,13 +6,16 @@ import com.ikalagaming.factory.client.Definitions;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.GameControls;
 import com.ikalagaming.factory.client.OtherPlayers;
+import com.ikalagaming.factory.client.PlacePresses;
 import com.ikalagaming.factory.client.Prediction;
+import com.ikalagaming.factory.gui.AimOutline;
 import com.ikalagaming.factory.gui.ChatBox;
 import com.ikalagaming.factory.gui.GameMenus;
 import com.ikalagaming.factory.gui.HotbarHud;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.gui.InventorySettings;
 import com.ikalagaming.factory.gui.ItemCatalog;
+import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
@@ -121,6 +124,9 @@ public final class SinglePlayerGame {
 
     /** Whether jump was down when the last input was sampled, to see presses. */
     private static boolean jumpWasDown;
+
+    /** When holding the place button places. Main thread only. */
+    private static final PlacePresses placePresses = new PlacePresses();
 
     /** The command frame jump was last pressed on, to see double taps. */
     private static long lastJumpPress = Long.MIN_VALUE / 2;
@@ -487,6 +493,7 @@ public final class SinglePlayerGame {
             final GraphicsContext graphics =
                     GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME);
             hotbar = new HotbarHud(graphics, () -> session == null ? null : session.getInventory());
+            new AimOutline(graphics, () -> session);
             inventoryScreen =
                     new InventoryScreen(
                             graphics,
@@ -611,7 +618,9 @@ public final class SinglePlayerGame {
         }
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
         for (int i = 0; i < due; ++i) {
-            final long frame = prediction.step(inMenu ? stillInput() : sampleInput());
+            final PlayerInput input = inMenu ? stillInput() : sampleInput();
+            final long frame = prediction.step(input);
+            playing.predictPlace(frame, input);
             splash(playing, prediction.movement(frame - 1), prediction.movement(frame));
         }
         if (due > 0) {
@@ -876,6 +885,11 @@ public final class SinglePlayerGame {
             buttons |= controls.isDown(GameControls.SNEAK) ? PlayerInput.DOWN : 0;
             buttons |= controls.isDown(GameControls.SPRINT) ? PlayerInput.SPRINT : 0;
             updateFlight(controls.isDown(GameControls.JUMP));
+            final boolean place =
+                    controls.isDown(GameControls.PLACE)
+                            && !controls.isDown(GameControls.FREE_MOUSE)
+                            && !IkGui.getIO().wantCaptureMouse;
+            buttons |= placePresses.press(place, nextFrame()) ? PlayerInput.PLACE : 0;
         }
         buttons |= flying ? PlayerInput.FLY : 0;
         return sampleLook(buttons);
@@ -915,6 +929,16 @@ public final class SinglePlayerGame {
      * @param buttons The buttons held.
      * @return The input.
      */
+    /**
+     * The frame the input being sampled is for.
+     *
+     * @return The frame, or 0 before joining.
+     */
+    private static long nextFrame() {
+        final Prediction prediction = session == null ? null : session.getPrediction();
+        return prediction == null ? 0 : prediction.getFrame() + 1;
+    }
+
     private static PlayerInput sampleLook(int buttons) {
         final Camera camera = GraphicsManager.getScene().getCamera();
         final int yaw = Angle.wrap(Math.round(camera.getRotation().y / TURN_RADIANS * Angle.TURN));
@@ -924,7 +948,12 @@ public final class SinglePlayerGame {
                                 Math.round(camera.getRotation().x / TURN_RADIANS * Angle.TURN),
                                 -Angle.QUARTER,
                                 Angle.QUARTER);
-        return new PlayerInput(buttons, yaw, pitch);
+        final ClientInventory inventory = session == null ? null : session.getInventory();
+        final int slot =
+                inventory == null
+                        ? 0
+                        : inventory.getShownBar() * Hotbars.SLOTS + inventory.getSelectedSlot();
+        return new PlayerInput(buttons, yaw, pitch, slot);
     }
 
     /**

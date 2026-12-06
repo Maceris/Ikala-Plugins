@@ -1,0 +1,172 @@
+package com.ikalagaming.factory.sim;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import org.junit.jupiter.api.Test;
+
+/** Tests for {@link Aim}. */
+class TestAim {
+
+    /** Ground at y below 0, nothing above. */
+    private static final BlockView GROUND = BlockView.where((x, y, z) -> y < 0);
+
+    /** Looking straight down from 1.62 m above the ground hits the block below, on its top. */
+    @Test
+    void testDown() {
+        final Aim.Hit hit =
+                Aim.from(
+                        GROUND,
+                        new Movement(
+                                MoveMode.WALKING,
+                                Fixed.ONE / 2,
+                                0,
+                                Fixed.ONE / 2,
+                                0,
+                                0,
+                                0,
+                                0,
+                                Angle.QUARTER,
+                                true),
+                        GameMode.SURVIVAL);
+        assertNotNull(hit);
+        assertEquals(0, hit.x());
+        assertEquals(-1, hit.y());
+        assertEquals(0, hit.z());
+        assertEquals(Aim.UP, hit.face());
+        assertEquals(Aim.EYE_HEIGHT, hit.distance());
+        assertEquals(0, hit.besideY());
+    }
+
+    /** Yaw 0 looks north, toward -z, and a quarter turn looks east, toward +x. */
+    @Test
+    void testCompass() {
+        final BlockView wall = BlockView.where((x, y, z) -> z == -3 || x == 2);
+        final Aim.Hit north =
+                Aim.cast(
+                        wall,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Aim.CREATIVE_REACH);
+        assertNotNull(north);
+        assertEquals(-3, north.z());
+        assertEquals(Aim.SOUTH, north.face());
+        assertEquals(-2, north.besideZ());
+        final Aim.Hit east =
+                Aim.cast(
+                        wall,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        Angle.QUARTER,
+                        0,
+                        Aim.CREATIVE_REACH);
+        assertNotNull(east);
+        assertEquals(2, east.x());
+        assertEquals(Aim.WEST, east.face());
+        assertEquals(1, east.besideX());
+    }
+
+    /** A block just past the reach isn't aimed at; the same block in reach is. */
+    @Test
+    void testReach() {
+        final BlockView far = BlockView.where((x, y, z) -> z == -5);
+        // Its face is 4.5 m from the eye
+        assertNull(Aim.cast(far, 0, 0, Fixed.ONE / 2, 0, 0, Aim.SURVIVAL_REACH - 1));
+        assertNotNull(Aim.cast(far, 0, 0, Fixed.ONE / 2, 0, 0, Aim.SURVIVAL_REACH));
+        assertNull(Aim.from(far, Movement.at(MoveMode.WALKING, 0, 0, 0), GameMode.SPECTATOR));
+    }
+
+    /** A ray meets the boxes of a shaped block, not its cell, and passes over a bottom slab. */
+    @Test
+    void testShapes() {
+        final BlockShape slab = BlockShape.of(0, 0, 0, 16, 8, 16);
+        final BlockView slabs = (x, y, z) -> z == -2 && y == 0 ? slab : BlockShape.EMPTY;
+        // Level at 0.75 m high passes over the slab, which is 0.5 m high
+        assertNull(
+                Aim.cast(
+                        slabs,
+                        Fixed.ONE / 2,
+                        Fixed.ONE * 3 / 4,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Fixed.ONE * 4));
+        final Aim.Hit low =
+                Aim.cast(slabs, Fixed.ONE / 2, Fixed.ONE / 4, Fixed.ONE / 2, 0, 0, Fixed.ONE * 4);
+        assertNotNull(low);
+        assertEquals(Aim.SOUTH, low.face());
+        assertEquals(Fixed.ONE * 3 / 2, low.distance());
+        // From above, the slab's top is half a block down into its cell
+        final Aim.Hit top =
+                Aim.cast(
+                        slabs,
+                        Fixed.ONE / 2,
+                        Fixed.ONE * 2,
+                        -Fixed.ONE * 3 / 2,
+                        0,
+                        Angle.QUARTER,
+                        Fixed.ONE * 4);
+        assertNotNull(top);
+        assertEquals(Aim.UP, top.face());
+        assertEquals(Fixed.ONE * 3 / 2, top.distance());
+    }
+
+    /** A block the eyes are inside is looked through. */
+    @Test
+    void testInside() {
+        final BlockView here =
+                BlockView.where((x, y, z) -> (x == 0 && y == 0 && z == 0) || z == -2);
+        final Aim.Hit hit =
+                Aim.cast(
+                        here,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Aim.CREATIVE_REACH);
+        assertNotNull(hit);
+        assertEquals(-2, hit.z());
+    }
+
+    /** Diagonal rays find the same block from both sides of a corner, in any octant. */
+    @Test
+    void testDiagonals() {
+        final BlockView one = BlockView.where((x, y, z) -> x == 2 && y == 1 && z == -2);
+        for (int yaw = Angle.QUARTER / 4; yaw < Angle.QUARTER; yaw += Angle.QUARTER / 8) {
+            for (int pitch = -Angle.QUARTER / 2; pitch < 0; pitch += Angle.QUARTER / 16) {
+                final Aim.Hit hit =
+                        Aim.cast(
+                                one,
+                                Fixed.ONE / 2,
+                                Fixed.ONE / 2,
+                                Fixed.ONE / 2,
+                                yaw,
+                                pitch,
+                                Fixed.ONE * 8);
+                if (hit != null) {
+                    assertEquals(2, hit.x());
+                    assertEquals(1, hit.y());
+                    assertEquals(-2, hit.z());
+                }
+            }
+        }
+        // Aimed right at its middle
+        final Aim.Hit middle =
+                Aim.cast(
+                        one,
+                        Fixed.ONE * 5 / 2,
+                        Fixed.ONE * 3 / 2,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Fixed.ONE * 8);
+        assertNotNull(middle);
+        assertEquals(Aim.SOUTH, middle.face());
+    }
+}

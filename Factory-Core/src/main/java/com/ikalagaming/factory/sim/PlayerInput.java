@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.sim;
 
+import com.ikalagaming.factory.inventory.Hotbars;
+
 /**
  * What a player did in one command frame: which buttons were held, and where they looked. This is
  * all the server takes from a client; everything else comes from the simulation.
@@ -8,8 +10,10 @@ package com.ikalagaming.factory.sim;
  * @param yaw The turn about the vertical axis, a 16-bit angle (see {@link Angle}).
  * @param pitch The tilt up or down, a 16-bit angle from -{@link Angle#QUARTER} to {@link
  *     Angle#QUARTER}.
+ * @param slot The selected hotbar slot, numbered across every hotbar, which {@link #PLACE} places
+ *     from.
  */
-public record PlayerInput(int buttons, int yaw, int pitch) {
+public record PlayerInput(int buttons, int yaw, int pitch, int slot) {
 
     /** Move forward. */
     public static final int FORWARD = 1;
@@ -38,11 +42,36 @@ public record PlayerInput(int buttons, int yaw, int pitch) {
      */
     public static final int FLY = 1 << 7;
 
+    /**
+     * Place a block from the selected hotbar slot. Unlike the other buttons this is a press, held
+     * only in the frames where a place happens: the client sets it when the button goes down and
+     * again every {@code Placing.REPEAT_FRAMES} while it stays down, and the server doesn't repeat
+     * it into frames whose input was lost.
+     */
+    public static final int PLACE = 1 << 8;
+
     /** Every button there is. */
-    public static final int ALL_BUTTONS = (1 << 8) - 1;
+    public static final int ALL_BUTTONS = (1 << 9) - 1;
+
+    /** Buttons that are presses rather than held, which a lost input mustn't repeat. */
+    public static final int PRESSES = PLACE;
+
+    /** How many hotbar slots there are to select, across every hotbar. */
+    public static final int SLOTS = Hotbars.TOTAL;
 
     /** Nothing held, looking straight ahead along yaw 0. */
     public static final PlayerInput NONE = new PlayerInput(0, 0, 0);
+
+    /**
+     * An input with the first hotbar slot selected.
+     *
+     * @param buttons The buttons held.
+     * @param yaw The yaw.
+     * @param pitch The pitch.
+     */
+    public PlayerInput(int buttons, int yaw, int pitch) {
+        this(buttons, yaw, pitch, 0);
+    }
 
     /**
      * Whether a button is held.
@@ -55,8 +84,9 @@ public record PlayerInput(int buttons, int yaw, int pitch) {
     }
 
     /**
-     * This input with anything out of range brought in: unknown buttons dropped, the yaw wrapped
-     * and the pitch clamped. The server does this to everything a client sends.
+     * This input with anything out of range brought in: unknown buttons dropped, the yaw wrapped,
+     * the pitch clamped and a slot that doesn't exist made the first. The server does this to
+     * everything a client sends.
      *
      * @return An input in range, this one if it already was.
      */
@@ -64,9 +94,24 @@ public record PlayerInput(int buttons, int yaw, int pitch) {
         final int cleanButtons = buttons & ALL_BUTTONS;
         final int cleanYaw = Angle.wrap(yaw);
         final int cleanPitch = Math.clamp(pitch, -Angle.QUARTER, Angle.QUARTER);
-        if (cleanButtons == buttons && cleanYaw == yaw && cleanPitch == pitch) {
+        final int cleanSlot = slot >= 0 && slot < SLOTS ? slot : 0;
+        if (cleanButtons == buttons
+                && cleanYaw == yaw
+                && cleanPitch == pitch
+                && cleanSlot == slot) {
             return this;
         }
-        return new PlayerInput(cleanButtons, cleanYaw, cleanPitch);
+        return new PlayerInput(cleanButtons, cleanYaw, cleanPitch, cleanSlot);
+    }
+
+    /**
+     * This input with the presses let go, for a frame whose own input never came.
+     *
+     * @return The input, this one if it has no presses.
+     */
+    public PlayerInput withoutPresses() {
+        return (buttons & PRESSES) == 0
+                ? this
+                : new PlayerInput(buttons & ~PRESSES, yaw, pitch, slot);
     }
 }

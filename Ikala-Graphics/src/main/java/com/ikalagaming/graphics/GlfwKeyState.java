@@ -71,6 +71,11 @@ final class GlfwKeyState implements KeyState {
      * @return True if it is down.
      */
     private static boolean mouseDown(@NonNull MouseButton button) {
+        final Window held = GraphicsManager.getSceneWindow();
+        if (held != null && held.isMouseButtonHeld(button.index)) {
+            // Held by automation
+            return true;
+        }
         if (IkGui.getContext() == null) {
             return false;
         }

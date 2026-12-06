@@ -38,6 +38,9 @@ public class Window {
     /** Keys held by automation, as GLFW key codes. Main thread only. */
     private final Set<Integer> heldKeys = new HashSet<>();
 
+    /** Mouse buttons held by {@link #holdMouseButton}, for automation. Main thread only. */
+    private final Set<Integer> heldMouseButtons = new HashSet<>();
+
     /**
      * Set up the window hints.
      *
@@ -227,7 +230,38 @@ public class Window {
      * @return True if held.
      */
     public boolean isMouseButtonPressed(int button) {
-        return glfwGetMouseButton(windowHandle, button) == GLFW_PRESS;
+        return heldMouseButtons.contains(button)
+                || glfwGetMouseButton(windowHandle, button) == GLFW_PRESS;
+    }
+
+    /**
+     * Whether {@link #holdMouseButton} holds a mouse button.
+     *
+     * @param button The GLFW button.
+     * @return True if held.
+     */
+    public boolean isMouseButtonHeld(int button) {
+        return heldMouseButtons.contains(button);
+    }
+
+    /**
+     * Hold a mouse button down as far as the game's controls are concerned, until {@link
+     * #releaseMouseButton}. For automation, which has no real mouse to press; the GUI doesn't see
+     * it. Main thread only.
+     *
+     * @param button The GLFW button, like {@code GLFW_MOUSE_BUTTON_RIGHT}.
+     */
+    public void holdMouseButton(int button) {
+        heldMouseButtons.add(button);
+    }
+
+    /**
+     * Stop holding a mouse button that {@link #holdMouseButton} held. Main thread only.
+     *
+     * @param button The GLFW button.
+     */
+    public void releaseMouseButton(int button) {
+        heldMouseButtons.remove(button);
     }
 
     /**

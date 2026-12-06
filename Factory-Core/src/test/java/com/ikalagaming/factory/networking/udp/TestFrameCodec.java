@@ -85,7 +85,8 @@ class TestFrameCodec {
                     new PlayerInput(
                             i % 3 == 0 ? PlayerInput.ALL_BUTTONS : i % 5,
                             i < 10 ? Angle.TURN - 1 - i : i,
-                            i % 2 == 0 ? -Angle.QUARTER : Angle.QUARTER));
+                            i % 2 == 0 ? -Angle.QUARTER : Angle.QUARTER,
+                            i * 11 % PlayerInput.SLOTS));
         }
         final PlayerInputs message = PlayerInputs.of(123_456_789_012L, inputs);
         message.setSentNanos(NOW);

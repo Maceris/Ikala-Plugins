@@ -43,6 +43,9 @@ public class PlayerInputs implements Request {
     /** Each run's pitch. */
     private int[] pitches;
 
+    /** Each run's selected hotbar slot. */
+    private int[] slots;
+
     /**
      * When the client sent this, from its {@link System#nanoTime()}, which the server echoes so the
      * client can measure the round trip. 0 if not set.
@@ -66,6 +69,7 @@ public class PlayerInputs implements Request {
         final int[] buttons = new int[inputs.size()];
         final int[] yaws = new int[inputs.size()];
         final int[] pitches = new int[inputs.size()];
+        final int[] slots = new int[inputs.size()];
         int runs = 0;
         PlayerInput previous = null;
         for (PlayerInput input : inputs) {
@@ -77,6 +81,7 @@ public class PlayerInputs implements Request {
             buttons[runs] = input.buttons();
             yaws[runs] = input.yaw();
             pitches[runs] = input.pitch();
+            slots[runs] = input.slot();
             ++runs;
             previous = input;
         }
@@ -86,6 +91,7 @@ public class PlayerInputs implements Request {
                 Arrays.copyOf(buttons, runs),
                 Arrays.copyOf(yaws, runs),
                 Arrays.copyOf(pitches, runs),
+                Arrays.copyOf(slots, runs),
                 0);
     }
 
@@ -101,9 +107,11 @@ public class PlayerInputs implements Request {
                 || buttons == null
                 || yaws == null
                 || pitches == null
+                || slots == null
                 || buttons.length != counts.length
                 || yaws.length != counts.length
-                || pitches.length != counts.length) {
+                || pitches.length != counts.length
+                || slots.length != counts.length) {
             return List.of();
         }
         long total = 0;
@@ -119,7 +127,8 @@ public class PlayerInputs implements Request {
         final PlayerInput[] out = new PlayerInput[(int) total];
         int at = 0;
         for (int run = 0; run < counts.length; ++run) {
-            final PlayerInput input = new PlayerInput(buttons[run], yaws[run], pitches[run]);
+            final PlayerInput input =
+                    new PlayerInput(buttons[run], yaws[run], pitches[run], slots[run]);
             Arrays.fill(out, at, at + counts[run], input);
             at += counts[run];
         }

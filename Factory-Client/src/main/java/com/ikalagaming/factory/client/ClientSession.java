@@ -7,6 +7,7 @@ import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
+import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
@@ -28,16 +29,21 @@ import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
 import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
+import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
 
 import lombok.Getter;
@@ -50,6 +56,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -100,6 +107,15 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /** Lines the server sent for debugging, by channel. */
     private final Map<String, DebugLines> debugLines = new ConcurrentHashMap<>();
+
+    /** Blocks changed ahead of the server, waiting for its answer. Main thread only. */
+    private final PredictedBlocks predicted = new PredictedBlocks();
+
+    /** Each block's shape, read from the definitions when first needed. */
+    private BlockShapes shapes;
+
+    /** The rules for placing blocks, read from the definitions when first needed. */
+    private Placing placing;
 
     /** Runs work on the main thread. */
     private final Executor mainThread;
@@ -512,6 +528,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
             if (prediction != null) {
                 prediction.blockChanged(x, y, z, request.getFrame(), before.shape(x, y, z));
             }
+            predicted.serverChanged(x, y, z, request.getBlocks().get(i));
             chunk.setBlock(
                     Math.floorMod(x, World.CHUNK_SIZE),
                     Math.floorMod(y, World.CHUNK_SIZE),
@@ -521,13 +538,184 @@ public final class ClientSession implements ClientBoundRequestHandler {
         changed.forEach(world::put);
     }
 
+    @Override
+    public void handle(@NonNull BlockActionsAnswered request) {
+        settle(predicted.answered(request.getFrame()), request.getFrame());
+    }
+
+    /**
+     * Place a block as the server will for an input that presses place, so it shows at once: the
+     * same rules, from the predicted movement after the input's frame. The server's answer for the
+     * frame keeps it or puts back what was there.
+     *
+     * @param frame The frame just stepped.
+     * @param input Its input.
+     * @return Where the block went, or null if this frame places nothing.
+     */
+    public Placing.Target predictPlace(long frame, @NonNull PlayerInput input) {
+        if (prediction == null) {
+            return null;
+        }
+        // Changes whose answer never came, such as those of a lost input, go back to the server's
+        settle(predicted.expire(frame - Prediction.RING), frame);
+        if (!input.held(PlayerInput.PLACE)) {
+            return null;
+        }
+        final GameMode mode = prediction.gameMode();
+        final String item = inventory.hotbarItem(input.slot());
+        final Placing rules = placingRules();
+        if (!rules.placeable(item) || (mode == GameMode.SURVIVAL && inventory.count(item) < 1)) {
+            return null;
+        }
+        final Movement movement = prediction.movement(frame);
+        final Aim.Hit hit = Aim.from(blocksNow(), movement, mode);
+        if (hit == null) {
+            return null;
+        }
+        final Placing.Target target = rules.target(hit, this::knownBlock);
+        final Block block = new Block(item, null);
+        if (target == null || Placing.overlaps(blockShapes().shape(block), target, movement)) {
+            return null;
+        }
+        final String before = knownBlock(target.x(), target.y(), target.z());
+        changeLocally(target.x(), target.y(), target.z(), block, frame);
+        predicted.predicted(target.x(), target.y(), target.z(), frame, before);
+        return target;
+    }
+
+    /**
+     * What the player aims at after the latest predicted frame, as placing would see it.
+     *
+     * @return The block, or null if none is in reach or before joining.
+     */
+    public Aim.Hit aimed() {
+        if (prediction == null) {
+            return null;
+        }
+        return Aim.from(
+                blocksNow(), prediction.movement(prediction.getFrame()), prediction.gameMode());
+    }
+
+    /**
+     * A block's shape, as movement and aiming see it.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The shape; full where the chunk isn't here.
+     */
+    public BlockShape shapeAt(int x, int y, int z) {
+        return blocksNow().shape(x, y, z);
+    }
+
+    /**
+     * How many block changes are waiting for the server's answer.
+     *
+     * @return The count.
+     */
+    public int waitingBlockChanges() {
+        return predicted.size();
+    }
+
+    /**
+     * Use other block shapes and placing rules than the definitions', for tests.
+     *
+     * @param blockShapes The shapes.
+     * @param rules The placing rules.
+     */
+    void useRules(@NonNull BlockShapes blockShapes, @NonNull Placing rules) {
+        shapes = blockShapes;
+        placing = rules;
+    }
+
+    /**
+     * Each block's shape, read from the definitions the first time.
+     *
+     * @return The shapes.
+     */
+    private BlockShapes blockShapes() {
+        if (shapes == null) {
+            shapes = BlockCollisions.shapes();
+        }
+        return shapes;
+    }
+
+    /**
+     * The rules for placing, read from the definitions the first time.
+     *
+     * @return The rules.
+     */
+    private Placing placingRules() {
+        if (placing == null) {
+            placing = BlockCollisions.placing();
+        }
+        return placing;
+    }
+
+    /**
+     * A block the client has.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return Its full name, or null if its chunk isn't here.
+     */
+    private String knownBlock(int x, int y, int z) {
+        return world.blockName(x, y, z);
+    }
+
+    /**
+     * Put back blocks the server has answered for where they differ from what it has.
+     *
+     * @param settled The blocks, as the server has them.
+     * @param frame The frame the client's movement first sees them in, less one.
+     */
+    private void settle(@NonNull List<PredictedBlocks.Settled> settled, long frame) {
+        for (PredictedBlocks.Settled block : settled) {
+            final String now = knownBlock(block.x(), block.y(), block.z());
+            if (now != null && !now.equals(block.block())) {
+                changeLocally(
+                        block.x(), block.y(), block.z(), new Block(block.block(), null), frame);
+            }
+        }
+    }
+
+    /**
+     * Change a block here, ahead of or back from the server, keeping the block before for replaying
+     * earlier frames.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param block The new block.
+     * @param frame The command frame it changed in; movement sees it from the next one.
+     */
+    private void changeLocally(int x, int y, int z, @NonNull Block block, long frame) {
+        final ChunkPos pos = ChunkPos.containing(x, y, z);
+        final Optional<Chunk> held = world.chunk(pos);
+        if (held.isEmpty()) {
+            return;
+        }
+        if (prediction != null) {
+            prediction.blockChanged(x, y, z, frame, blocksNow().shape(x, y, z));
+        }
+        // A copy, since the renderer may be reading the one it has
+        final Chunk chunk = held.get().copy();
+        chunk.setBlock(
+                Math.floorMod(x, World.CHUNK_SIZE),
+                Math.floorMod(y, World.CHUNK_SIZE),
+                Math.floorMod(z, World.CHUNK_SIZE),
+                block);
+        world.put(pos, chunk);
+    }
+
     /**
      * Movement's view of the blocks this client has now.
      *
      * @return The view.
      */
     private BlockView blocksNow() {
-        return new ChunkBlockView(pos -> world.chunk(pos).orElse(null), BlockCollisions.shapes());
+        return new ChunkBlockView(pos -> world.chunk(pos).orElse(null), blockShapes());
     }
 
     @Override
@@ -554,5 +742,6 @@ public final class ClientSession implements ClientBoundRequestHandler {
         playerId = null;
         prediction = null;
         frameClock = null;
+        predicted.clear();
     }
 }

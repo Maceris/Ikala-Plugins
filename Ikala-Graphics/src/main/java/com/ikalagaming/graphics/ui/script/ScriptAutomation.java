@@ -576,15 +576,25 @@ public final class ScriptAutomation {
      * text), until {@link #releaseKey}. Takes effect from the next frame.
      *
      * @param name The key's GLFW name without {@code GLFW_KEY_}, like {@code "w"}, {@code "space"}
-     *     or {@code "left_shift"}.
+     *     or {@code "left_shift"}, or a mouse button for the game's controls: {@code "mouse_left"},
+     *     {@code "mouse_right"}, {@code "mouse_middle"}, {@code "mouse_back"} or {@code
+     *     "mouse_forward"}. The GUI doesn't see held mouse buttons; click it with the mouse steps
+     *     instead.
      * @throws IllegalArgumentException If the key isn't known.
      */
     public void holdKey(@NonNull String name) {
-        final int code = glfwKey(name);
+        final int button = mouseButton(name);
+        final int code = button >= 0 ? -1 : glfwKey(name);
         GraphicsManager.runOnMainThread(
                 () -> {
-                    if (GraphicsManager.getSceneWindow() != null) {
-                        GraphicsManager.getSceneWindow().holdKey(code);
+                    final var window = GraphicsManager.getSceneWindow();
+                    if (window == null) {
+                        return;
+                    }
+                    if (button >= 0) {
+                        window.holdMouseButton(button);
+                    } else {
+                        window.holdKey(code);
                     }
                 });
     }
@@ -596,13 +606,37 @@ public final class ScriptAutomation {
      * @throws IllegalArgumentException If the key isn't known.
      */
     public void releaseKey(@NonNull String name) {
-        final int code = glfwKey(name);
+        final int button = mouseButton(name);
+        final int code = button >= 0 ? -1 : glfwKey(name);
         GraphicsManager.runOnMainThread(
                 () -> {
-                    if (GraphicsManager.getSceneWindow() != null) {
-                        GraphicsManager.getSceneWindow().releaseKey(code);
+                    final var window = GraphicsManager.getSceneWindow();
+                    if (window == null) {
+                        return;
+                    }
+                    if (button >= 0) {
+                        window.releaseMouseButton(button);
+                    } else {
+                        window.releaseKey(code);
                     }
                 });
+    }
+
+    /**
+     * A mouse button's GLFW number by the name {@link #holdKey} takes.
+     *
+     * @param name The name, in any case.
+     * @return The button, or -1 if the name isn't a mouse button's.
+     */
+    private static int mouseButton(String name) {
+        return switch (name.trim().toLowerCase(Locale.ROOT)) {
+            case "mouse_left" -> MouseButton.LEFT.index;
+            case "mouse_right" -> MouseButton.RIGHT.index;
+            case "mouse_middle" -> MouseButton.MIDDLE.index;
+            case "mouse_back" -> MouseButton.BACK.index;
+            case "mouse_forward" -> MouseButton.FORWARD.index;
+            default -> -1;
+        };
     }
 
     /**

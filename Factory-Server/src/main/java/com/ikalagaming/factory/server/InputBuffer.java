@@ -79,8 +79,12 @@ final class InputBuffer {
             last = inputs[slot];
             frames[slot] = EMPTY;
             inputs[slot] = null;
-        } else if (started) {
-            ++misses;
+        } else {
+            if (started) {
+                ++misses;
+            }
+            // Held buttons carry on, but a press happens only in the frame it was sent for
+            last = last.withoutPresses();
         }
         return last;
     }

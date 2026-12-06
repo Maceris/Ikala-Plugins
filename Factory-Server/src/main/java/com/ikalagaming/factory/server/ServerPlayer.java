@@ -121,6 +121,18 @@ public final class ServerPlayer {
     /** Whether the hotbars changed since the client was last sent them. Tick thread only. */
     boolean hotbarsChanged;
 
+    /**
+     * The command frame of the player's last place, refused or not, so places come no faster than
+     * {@link com.ikalagaming.factory.world.Placing#REPEAT_FRAMES} apart. Tick thread only.
+     */
+    long lastPlaceFrame = Long.MIN_VALUE / 2;
+
+    /**
+     * Whether the player did something to blocks this frame, which they are told was answered once
+     * its changes are sent. Tick thread only.
+     */
+    boolean blockActions;
+
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();
 

@@ -33,6 +33,16 @@ class TestInputBuffer {
         assertEquals(0, buffer.buffered(3));
     }
 
+    /** A missing input repeats the held buttons but not a press, which happens only once. */
+    @Test
+    void testPressesDontRepeat() {
+        final InputBuffer buffer = new InputBuffer();
+        assertTrue(buffer.offer(0, 0, input(PlayerInput.FORWARD | PlayerInput.PLACE)));
+        assertEquals(input(PlayerInput.FORWARD | PlayerInput.PLACE), buffer.take(0));
+        assertEquals(input(PlayerInput.FORWARD), buffer.take(1));
+        assertEquals(1, buffer.misses());
+    }
+
     /** Late inputs and inputs too far ahead are dropped. */
     @Test
     void testLateAndEarly() {

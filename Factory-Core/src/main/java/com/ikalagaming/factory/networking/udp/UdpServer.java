@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.crypto.Mac;
@@ -54,6 +55,9 @@ public final class UdpServer implements AutoCloseable {
 
     /** Runs the socket and every connection. */
     private final EventLoopGroup group;
+
+    /** Set once {@link #close()} has run, so closing again does nothing. */
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     /** The socket. */
     private final Channel channel;
@@ -170,9 +174,14 @@ public final class UdpServer implements AutoCloseable {
         return ((InetSocketAddress) channel.localAddress()).getPort();
     }
 
-    /** Close every connection, telling the clients, and stop listening. */
+    /**
+     * Close every connection, telling the clients, and stop listening. Closing again does nothing.
+     */
     @Override
     public void close() {
+        if (closed.getAndSet(true)) {
+            return;
+        }
         try {
             channel.eventLoop()
                     .submit(

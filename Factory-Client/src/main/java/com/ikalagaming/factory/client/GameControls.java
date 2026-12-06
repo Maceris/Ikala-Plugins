@@ -27,6 +27,9 @@ public final class GameControls {
 
     private static final String HOTBAR = "HOTBAR";
 
+    /** The category of doing things to the world. */
+    private static final String ACTIONS = "ACTIONS";
+
     public static final String FORWARD = NAMESPACE + "forward";
     public static final String BACK = NAMESPACE + "back";
     public static final String LEFT = NAMESPACE + "left";
@@ -40,6 +43,7 @@ public final class GameControls {
     public static final String COMMAND = NAMESPACE + "command";
     public static final String FREE_MOUSE = NAMESPACE + "free_mouse";
     public static final String INVENTORY = NAMESPACE + "inventory";
+    public static final String PLACE = NAMESPACE + "place";
 
     /** The keys of the hotbar slots and of showing each hotbar, in order: 1 to 9, then 0. */
     private static final List<String> NUMBER_KEYS =
@@ -76,7 +80,8 @@ public final class GameControls {
                     new Definition(CHAT_ALTERNATE, INTERFACE, "enter"),
                     new Definition(COMMAND, INTERFACE, "forward_slash"),
                     new Definition(FREE_MOUSE, INTERFACE, "left_alt"),
-                    new Definition(INVENTORY, INTERFACE, "e"));
+                    new Definition(INVENTORY, INTERFACE, "e"),
+                    new Definition(PLACE, ACTIONS, "mouse_right"));
 
     /**
      * The hotbar actions: a number key for each slot, and Ctrl with it to show each hotbar.

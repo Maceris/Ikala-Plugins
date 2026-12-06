@@ -9,6 +9,7 @@ import com.ikalagaming.factory.save.NewGame;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.saves.SaveUtil;
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.world.gen.data.Kind;
@@ -453,6 +454,23 @@ public final class GameScripts {
     }
 
     /**
+     * Point a hotbar slot at an item, as pressing its number key over the item in the inventory
+     * screen does.
+     *
+     * @param slot The slot, numbered across every hotbar from 0.
+     * @param item The item's full name.
+     */
+    public static void pointSlot(int slot, String item) {
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    if (session != null && Hotbars.isSlot(slot)) {
+                        session.sendHotbarSlot(slot, item);
+                    }
+                });
+    }
+
+    /**
      * The item the selected slot of the shown hotbar points at.
      *
      * @return The item's full name, or empty for none or outside a game.
@@ -604,6 +622,71 @@ public final class GameScripts {
                     return inventory == null ? "" : String.join(",", inventory.recent());
                 },
                 "");
+    }
+
+    /**
+     * A block as the client has it, placed blocks it predicted included.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The block's full name, or empty if its chunk isn't here or outside a game.
+     */
+    public static String blockAt(int x, int y, int z) {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    final String name =
+                            session == null ? null : session.getWorld().blockName(x, y, z);
+                    return name == null ? "" : name;
+                },
+                "");
+    }
+
+    /**
+     * Wait until a block is one named.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param block The block's full name.
+     * @param seconds The most to wait.
+     * @return Whether it was in time.
+     */
+    public static boolean waitForBlock(int x, int y, int z, String block, int seconds) {
+        return waitFor(() -> block.equals(blockAt(x, y, z)), seconds);
+    }
+
+    /**
+     * The block the player aims at, the one placing builds against.
+     *
+     * @return Its x, y and z and the face aimed at (0 to 5: west, east, down, up, north, south),
+     *     separated by spaces, or empty if none is in reach or outside a game.
+     */
+    public static String aimed() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    final Aim.Hit hit = session == null ? null : session.aimed();
+                    return hit == null
+                            ? ""
+                            : hit.x() + " " + hit.y() + " " + hit.z() + " " + hit.face();
+                },
+                "");
+    }
+
+    /**
+     * How many blocks the client changed ahead of the server and is waiting to hear about.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int waitingBlocks() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null ? -1 : session.waitingBlockChanges();
+                },
+                -1);
     }
 
     /**

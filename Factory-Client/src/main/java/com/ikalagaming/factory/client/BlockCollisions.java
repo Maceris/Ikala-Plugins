@@ -1,16 +1,18 @@
 package com.ikalagaming.factory.client;
 
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.Placing;
 
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Each block's shape, for predicting movement. Read from the client's own copy of the block
- * definitions, the same data the server reads, until the server sends its definitions when a player
- * joins.
+ * Each block's shape, for predicting movement, and the rules for placing blocks, for predicting
+ * that. Read from the client's own copy of the block definitions, the same data the server reads,
+ * until the server sends its definitions when a player joins.
  */
 @Slf4j
 final class BlockCollisions {
@@ -20,6 +22,9 @@ final class BlockCollisions {
 
     /** The table, once loaded. */
     private static volatile BlockShapes loaded;
+
+    /** The placing rules, once loaded. */
+    private static volatile Placing placingLoaded;
 
     /** Not made. */
     private BlockCollisions() {
@@ -44,6 +49,41 @@ final class BlockCollisions {
             return loaded;
         } finally {
             LOCK.unlock();
+        }
+    }
+
+    /**
+     * The rules for placing blocks, loading the definitions the first time.
+     *
+     * @return The rules; if the definitions can't be read, ones where nothing can be placed.
+     */
+    static Placing placing() {
+        Placing rules = placingLoaded;
+        if (rules != null) {
+            return rules;
+        }
+        LOCK.lock();
+        try {
+            if (placingLoaded == null) {
+                placingLoaded = loadPlacing();
+            }
+            return placingLoaded;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    /**
+     * Read the placing rules from the definitions.
+     *
+     * @return The rules.
+     */
+    private static Placing loadPlacing() {
+        try {
+            return Placing.of(Definitions.registries());
+        } catch (RuntimeException e) {
+            log.warn("Could not read the block definitions; nothing can be placed", e);
+            return new Placing(Set.of(), Set.of());
         }
     }
 

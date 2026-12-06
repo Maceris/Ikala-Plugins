@@ -94,4 +94,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull InventoryUpdate request);
+
+    /**
+     * The player's block actions have been answered up to a frame.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull BlockActionsAnswered request);
 }

@@ -21,7 +21,8 @@ import java.util.Optional;
  * <ul>
  *   <li><b>Inputs</b> carry the first frame, the low 32 bits of the send time, the newest state the
  *       client holds (as an offset from the first frame), then each run's count, buttons, and the
- *       change of yaw and pitch from the run before.
+ *       change of yaw and pitch from the run before. The count's top bit says the selected hotbar
+ *       slot changed too, and its change follows.
  *   <li><b>States</b> are written as changes from one the client said it holds (its baseline), or
  *       from nothing when the server has none of those left: a mask of which fields changed, then
  *       each change. The echo is the low 32 bits of the client's send time, and the hold time is in
@@ -81,6 +82,9 @@ final class FrameCodec {
 
     /** Nanoseconds a microsecond. */
     private static final long NANOS_PER_MICRO = 1000;
+
+    /** The bit of an input run's count that says the selected hotbar slot changed. */
+    private static final int SLOT_CHANGED = 0x80;
 
     /** Server: the frame of each state sent, by frame modulo {@link #HISTORY}; -1 for none. */
     private final long[] sentFrames = new long[HISTORY];
@@ -190,7 +194,7 @@ final class FrameCodec {
         final int runs = inputs.getCounts() == null ? 0 : inputs.getCounts().length;
         final ByteBuffer out =
                 ByteBuffer.allocate(
-                        1 + 3 * MAX_VARINT + Integer.BYTES + runs * (2 + 2 * MAX_VARINT));
+                        1 + 3 * MAX_VARINT + Integer.BYTES + runs * (1 + 4 * MAX_VARINT));
         out.put(MessageCodec.INPUTS);
         putVarLong(out, inputs.getFirstFrame());
         out.putInt((int) inputs.getSentNanos());
@@ -199,12 +203,19 @@ final class FrameCodec {
         putVarLong(out, runs);
         int yaw = 0;
         int pitch = 0;
+        int slot = 0;
         for (int i = 0; i < runs; ++i) {
-            out.put((byte) inputs.getCounts()[i]).put((byte) inputs.getButtons()[i]);
+            final boolean slotChanged = inputs.getSlots()[i] != slot;
+            out.put((byte) (inputs.getCounts()[i] | (slotChanged ? SLOT_CHANGED : 0)));
+            putVarLong(out, Integer.toUnsignedLong(inputs.getButtons()[i]));
             putVarLong(out, zigzag((short) (inputs.getYaws()[i] - yaw)));
             putVarLong(out, zigzag(inputs.getPitches()[i] - (long) pitch));
+            if (slotChanged) {
+                putVarLong(out, zigzag(inputs.getSlots()[i] - (long) slot));
+            }
             yaw = inputs.getYaws()[i];
             pitch = inputs.getPitches()[i];
+            slot = inputs.getSlots()[i];
         }
         return Arrays.copyOf(out.array(), out.position());
     }
@@ -233,17 +244,25 @@ final class FrameCodec {
         final int[] buttons = new int[(int) runs];
         final int[] yaws = new int[(int) runs];
         final int[] pitches = new int[(int) runs];
+        final int[] slots = new int[(int) runs];
         int yaw = 0;
         int pitch = 0;
+        int slot = 0;
         for (int i = 0; i < runs; ++i) {
-            counts[i] = Byte.toUnsignedInt(in.get());
-            buttons[i] = Byte.toUnsignedInt(in.get());
+            final int count = Byte.toUnsignedInt(in.get());
+            counts[i] = count & ~SLOT_CHANGED;
+            buttons[i] = (int) getVarLong(in);
             yaw = (yaw + (int) unzigzag(getVarLong(in))) & 0xFFFF;
             pitch = (int) (pitch + unzigzag(getVarLong(in)));
+            if ((count & SLOT_CHANGED) != 0) {
+                slot = (int) (slot + unzigzag(getVarLong(in)));
+            }
             yaws[i] = yaw;
             pitches[i] = pitch;
+            slots[i] = slot;
         }
-        return new PlayerInputs(firstFrame, counts, buttons, yaws, pitches, widenSent(sentLow));
+        return new PlayerInputs(
+                firstFrame, counts, buttons, yaws, pitches, slots, widenSent(sentLow));
     }
 
     /**
