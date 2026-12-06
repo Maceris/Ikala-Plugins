@@ -64,6 +64,28 @@ public final class Surfaces {
     }
 
     /**
+     * Set how long a material's tops take to ease to a new height, so snow building up a step rises
+     * smoothly rather than at once; prints in it rise with it. Tops of materials never given a time
+     * change at once.
+     *
+     * @param material The material.
+     * @param seconds How long, in seconds.
+     */
+    public void setBlendTime(@NonNull Material material, float seconds) {
+        context.checkOpen();
+        final VulkanInstance renderer = GraphicsManager.getRenderInstance();
+        if (renderer == null || renderer.getState().sections == null) {
+            throw new IllegalStateException("The renderer is not running");
+        }
+        renderer.getState()
+                .sections
+                .surfaces
+                .setBlendTime(
+                        GraphicsManager.getScene().getMaterialCache().getMaterialIndex(material),
+                        seconds);
+    }
+
+    /**
      * The running renderer's deformation field.
      *
      * @return The field, or null if the renderer isn't running.

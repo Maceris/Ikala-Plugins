@@ -127,6 +127,22 @@ public final class DeformMath {
     }
 
     /**
+     * How far a top easing to a new height still is from it, as a share of where it started: all of
+     * it at first, easing out smoothly to none once the blend time has passed.
+     *
+     * @param elapsed How long it has eased, in seconds.
+     * @param duration How long easing takes, in seconds.
+     * @return The share left, 1 to 0.
+     */
+    public static double easeLeft(double elapsed, double duration) {
+        if (duration <= 0 || elapsed >= duration) {
+            return 0;
+        }
+        final double t = Math.max(0, elapsed / duration);
+        return 1 - t * t * (3 - 2 * t);
+    }
+
+    /**
      * How deep a footprint presses at a point, by its shape's distance: full depth over its inner
      * part, easing to nothing at its edge, then a raised rim easing up and back down across {@code
      * rimWidth} past it.

@@ -288,6 +288,32 @@ final class GateWorld {
     }
 
     /**
+     * Bake again every section with snow, as after it built up. Render thread.
+     *
+     * @return How many sections.
+     */
+    int rebakeSurfaces() {
+        final SyntheticTerrain world = surfaceWorld;
+        if (surfaces == null || world == null) {
+            return 0;
+        }
+        final List<LodStore.SectionPos> positions;
+        lock.lock();
+        try {
+            positions = new ArrayList<>(sectionAt.keySet());
+        } finally {
+            lock.unlock();
+        }
+        int count = 0;
+        for (LodStore.SectionPos position : positions) {
+            if (surfaces.layer(world, position) != null && rebake(world, position) != null) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /**
      * Bake a section again from the edited world, or compose it if it had nothing before. Render
      * thread.
      *

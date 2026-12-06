@@ -58,6 +58,65 @@ class DeformMathTest {
         assertEquals(0, DeformMath.wallEdge(0.6, 0.05), 1e-9);
     }
 
+    /** An easing top starts all the way from its new height and eases out to it smoothly. */
+    @Test
+    void testEaseLeft() {
+        assertEquals(1, DeformMath.easeLeft(0, 2), 1e-9);
+        assertEquals(0.5, DeformMath.easeLeft(1, 2), 1e-9);
+        assertEquals(0, DeformMath.easeLeft(2, 2), 1e-9);
+        assertEquals(0, DeformMath.easeLeft(0, 0), 1e-9);
+        // Slow at both ends
+        assertTrue(1 - DeformMath.easeLeft(0.1, 2) < 0.1 / 2);
+    }
+
+    /**
+     * Replacing a section's layer notes the columns whose top moved on the same bottom, and a
+     * surface new to a column as rising from its bottom; one standing on something new, a first
+     * layer, or one that didn't change, notes nothing.
+     */
+    @Test
+    void testRegistryChanges() {
+        final SurfaceRegistry registry = new SurfaceRegistry();
+        final Vector3d origin = new Vector3d(16, 32, -16);
+        registry.put(1, "a", origin, layer(new int[][] {{2, 3, 20, 4}, {5, 3, 18, 2}}));
+        final List<SurfaceRegistry.Change> changes = new ArrayList<>();
+        registry.drainChanges(changes);
+        assertTrue(changes.isEmpty());
+        // (2, 3) a step deeper; (5, 3) on a new bottom; (7, 7) new; (9, 9) gone
+        registry.put(
+                1, "a", origin, layer(new int[][] {{2, 3, 21, 5}, {5, 3, 19, 2}, {7, 7, 17, 1}}));
+        registry.drainChanges(changes);
+        assertEquals(
+                List.of(
+                        new SurfaceRegistry.Change(18, -13, 33.0f, 33.25f, 33.3125f, 0),
+                        new SurfaceRegistry.Change(23, -9, 33.0f, 33.0f, 33.0625f, 0)),
+                changes);
+        changes.clear();
+        registry.drainChanges(changes);
+        assertTrue(changes.isEmpty());
+        registry.setBlendTime(4, 2.5f);
+        assertEquals(2.5f, registry.blendTime(4));
+        assertEquals(0, registry.blendTime(5));
+    }
+
+    /**
+     * A layer with the given columns.
+     *
+     * @param columns Each column's x, z, top and depth, in sixteenths.
+     * @return The layer.
+     */
+    private static SurfaceColumns layer(int[][] columns) {
+        final short[] tops = new short[SurfaceColumns.COLUMNS];
+        Arrays.fill(tops, SurfaceColumns.NONE);
+        final short[] depths = new short[SurfaceColumns.COLUMNS];
+        for (int[] column : columns) {
+            final int index = SurfaceColumns.index(column[0], column[1]);
+            tops[index] = (short) column[2];
+            depths[index] = (short) column[3];
+        }
+        return new SurfaceColumns(16, tops, depths, new int[SurfaceColumns.COLUMNS]);
+    }
+
     /** A footprint is flat in its middle, eases to nothing at its edge, then rises in a rim. */
     @Test
     void testProfile() {

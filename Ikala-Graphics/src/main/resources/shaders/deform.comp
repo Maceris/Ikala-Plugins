@@ -1,12 +1,14 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
-// Keeps the deformation field, see DeformationField and DeformUpdate, in three modes: clearing the
+// Keeps the deformation field, see DeformationField and DeformUpdate, in four modes: clearing the
 // texels newly in the window, a thread a texel of a rectangle; filling prints back in, a thread a
 // texel of the window, each at the rate of the surface it was pressed into, cleared at once where
 // that surface is gone; and pressing the stamps, a workgroup of 8 by 8 texels of a stamp's box,
-// each texel taking the deepest press with atomicMax.
+// each texel taking the deepest press with atomicMax; and moving the prints of a column whose top
+// changed to the new top, before filling back in would clear them, a thread a texel of the column.
 
 #include "deform.glsl"
 
@@ -27,15 +29,21 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer St
     Stamp stamps[];
 };
 
+// Columns whose prints move to a new top, DeformationField.REKEY_SIZE: the column, its old top's
+// key and its new top's, passed where the stamps go
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RekeyList {
+    ivec4 rekeys[];
+};
+
 layout(push_constant) uniform Constants {
     DeformField field;
     DeformTable table;
     StampList stampList;
     // The window's first world texel
     ivec2 origin;
-    // 0 clear, 1 refill, 2 stamp
+    // 0 clear, 1 refill, 2 stamp, 3 rekey
     uint mode;
-    // How many stamps
+    // How many stamps, or columns to rekey
     uint stampCount;
     // How long to fill back in over, in seconds
     float seconds;
@@ -47,6 +55,7 @@ layout(push_constant) uniform Constants {
 const uint MODE_CLEAR = 0u;
 const uint MODE_REFILL = 1u;
 const uint MODE_STAMP = 2u;
+const uint MODE_REKEY = 3u;
 
 const uint SHAPE_ELLIPSE = 0u;
 const uint SHAPE_CAPSULE = 1u;
@@ -213,11 +222,34 @@ void stampTexel() {
     }
 }
 
+// Move a texel of a column from its old top to the new: the same depth, below the new top, as if
+// the snow that fell filled the print as much as it built up around it
+void rekeyTexel() {
+    uint groupsPerColumn = uint(DEFORM_TEXELS_PER_METER / 8.0) * uint(DEFORM_TEXELS_PER_METER / 8.0);
+    uint group = gl_WorkGroupID.x;
+    ivec4 rekey = RekeyList(uvec2(stampList)).rekeys[group / groupsPerColumn];
+    uint inColumn = group % groupsPerColumn;
+    uint across = uint(DEFORM_TEXELS_PER_METER / 8.0);
+    ivec2 local = ivec2((inColumn % across) * 8u, (inColumn / across) * 8u)
+        + ivec2(gl_LocalInvocationID.xy);
+    ivec2 texel = rekey.xy * int(DEFORM_TEXELS_PER_METER) + local;
+    if (any(lessThan(texel, origin)) || any(greaterThanEqual(texel, origin + DEFORM_SIZE))) {
+        return;
+    }
+    int index = deformIndex(texel);
+    uint value = field.texels[index];
+    if (value != 0u && (value & 0xFFFFu) == uint(rekey.z)) {
+        field.texels[index] = (value & 0xFFFF0000u) | uint(rekey.w);
+    }
+}
+
 void main() {
     if (mode == MODE_CLEAR) {
         clearTexel();
     } else if (mode == MODE_REFILL) {
         refillTexel();
+    } else if (mode == MODE_REKEY) {
+        rekeyTexel();
     } else {
         stampTexel();
     }

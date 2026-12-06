@@ -69,6 +69,9 @@ const uint FLAG_SHADOW_ONLY = 16u;
 const uint FLAG_SURFACE_TOP = 2u;
 const uint FLAG_CORNER_X = 4u;
 const uint FLAG_CORNER_Z = 8u;
+// Set on a surface's tops and sides, which move while their columns ease to a new height, see
+// BakedVertex.FLAG_EASED
+const uint FLAG_EASED = 32u;
 
 // The frame's patches, pushed before baked draws where level of detail's draws put their tables
 layout(push_constant) uniform BakedConstants {
@@ -82,6 +85,14 @@ bool patchCovers(vec3 position, uint flags) {
     // The column's middle, from the camera's column
     ivec2 offset = ivec2(floor(position.xz + (0.5 - corner) + patches.cameraFraction));
     return max(abs(offset.x), abs(offset.y)) <= patches.radius;
+}
+
+// How far a surface's vertex, in render space, is drawn from where it was baked while its columns
+// ease to a new height: it stands on a corner of the columns, at a surface's top there
+float easedOffset(vec3 position) {
+    ivec2 point = ivec2(round(position.xz + patches.cameraFraction)) + patches.cameraColumn;
+    uint key = deformHeightKey(position.y + patches.cameraY);
+    return patchOffsetAt(patches, point, key);
 }
 #endif
 
@@ -116,6 +127,11 @@ void main()
     mat4 modelMatrix = modelMatrices[instance.x];
     mat4 modelViewMatrix = viewMatrix * modelMatrix;
     outWorldPosition = modelMatrix * vec4(vec3(position.xyz), 1.0);
+#ifndef SCENE_TRANSPARENT
+    if ((materialFlags.y & FLAG_EASED) != 0u && patches.easing != 0) {
+        outWorldPosition.y += easedOffset(outWorldPosition.xyz);
+    }
+#endif
     outViewPosition  = viewMatrix * outWorldPosition;
     gl_Position   = projectionMatrix * outViewPosition;
     // The section's scale is uniform, so normalizing undoes it

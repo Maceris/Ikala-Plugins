@@ -26,8 +26,9 @@ import java.nio.LongBuffer;
 
 /**
  * Keeps the deformation field, see {@link DeformationField}: each frame it moves the window to the
- * camera and clears what newly comes into it, fills prints back in, and presses the stamps queued,
- * with barriers between, so the passes after read this frame's prints.
+ * camera and clears what newly comes into it, moves the prints of surfaces whose top changed to the
+ * new top, fills prints back in, and presses the stamps queued, with barriers between, so the
+ * passes after read this frame's prints.
  */
 @Slf4j
 public class DeformUpdate implements RenderStage {
@@ -52,6 +53,12 @@ public class DeformUpdate implements RenderStage {
     private static final int MODE_REFILL = 1;
 
     private static final int MODE_STAMP = 2;
+
+    private static final int MODE_REKEY = 3;
+
+    /** Workgroups that cover one column's texels when its prints move. */
+    private static final int REKEY_GROUPS =
+            (DeformMath.TEXELS_PER_METER / 8) * (DeformMath.TEXELS_PER_METER / 8);
 
     /** Texels a workgroup covers along each axis. */
     private static final int GROUP = 8;
@@ -144,6 +151,18 @@ public class DeformUpdate implements RenderStage {
                 vkCmdDispatch(commandBuffer, groups(clear.width()), groups(clear.depth()), 1);
             }
             if (!work.clears().isEmpty()) {
+                barrier(commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+            }
+            if (work.rekeys() > 0) {
+                // The columns go where the stamps do, for this pass only
+                constants.putInt(MODE_OFFSET, MODE_REKEY);
+                constants.putLong(2 * Long.BYTES, work.rekeyAddress());
+                constants.putInt(COUNT_OFFSET, work.rekeys());
+                vkCmdPushConstants(
+                        commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                vkCmdDispatch(commandBuffer, work.rekeys() * REKEY_GROUPS, 1, 1);
+                constants.putLong(2 * Long.BYTES, work.stampAddress());
+                constants.putInt(COUNT_OFFSET, work.stamps());
                 barrier(commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
             }
             if (work.refill()) {

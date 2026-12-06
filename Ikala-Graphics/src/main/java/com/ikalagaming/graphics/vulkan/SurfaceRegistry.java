@@ -74,6 +74,20 @@ public final class SurfaceRegistry {
             int @NonNull [] materials) {}
 
     /**
+     * A column whose surface changed height when its section's layer was replaced, so the drawn top
+     * can ease from the old height to the new, see {@link DeformationField}. A surface new to the
+     * column rises from its bottom.
+     *
+     * @param x The world column along x.
+     * @param z The world column along z.
+     * @param bottom Its bottom, in meters, the same before and after.
+     * @param oldTop Its top before, in meters.
+     * @param newTop Its top now.
+     * @param material Its material index.
+     */
+    public record Change(int x, int z, float bottom, float oldTop, float newTop, int material) {}
+
+    /**
      * A section's layer.
      *
      * @param owner Its owner's key.
@@ -97,6 +111,12 @@ public final class SurfaceRegistry {
     /** How fast each material fills back in, by material index, in meters a second. */
     private final Map<Integer, Float> refillRates = new HashMap<>();
 
+    /** How long each material's tops take to ease to a new height, by material index, seconds. */
+    private final Map<Integer, Float> blendTimes = new HashMap<>();
+
+    /** Columns whose height changed since {@link #drainChanges} last took them. */
+    private final List<Change> changes = new ArrayList<>();
+
     /** Counts every change, so the table is built again only when something changed. */
     private long version;
 
@@ -112,7 +132,7 @@ public final class SurfaceRegistry {
             long id, @NonNull String owner, @NonNull Vector3dc origin, SurfaceColumns columns) {
         lock.lock();
         try {
-            removeLocked(id);
+            final Entry old = removeLocked(id);
             if (columns != null) {
                 final Entry entry =
                         new Entry(
@@ -124,6 +144,9 @@ public final class SurfaceRegistry {
                 byId.put(id, entry);
                 for (long key : chunks(entry)) {
                     byChunk.computeIfAbsent(key, k -> new ArrayList<>()).add(entry);
+                }
+                if (old != null) {
+                    addChanges(old, entry);
                 }
             }
             ++version;
@@ -140,7 +163,7 @@ public final class SurfaceRegistry {
     public void remove(long id) {
         lock.lock();
         try {
-            if (removeLocked(id)) {
+            if (removeLocked(id) != null) {
                 ++version;
             }
         } finally {
@@ -185,6 +208,54 @@ public final class SurfaceRegistry {
         try {
             refillRates.put(material, Math.max(0, metersPerSecond));
             ++version;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Set how long a material's tops take to ease to a new height, as when snow builds up a step.
+     * Zero, as for materials never given one, changes them at once.
+     *
+     * @param material The material's index.
+     * @param seconds How long.
+     */
+    public void setBlendTime(int material, float seconds) {
+        lock.lock();
+        try {
+            blendTimes.put(material, Math.max(0, seconds));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * How long a material's tops take to ease to a new height.
+     *
+     * @param material The material's index.
+     * @return The time, in seconds, 0 for at once.
+     */
+    public float blendTime(int material) {
+        lock.lock();
+        try {
+            return blendTimes.getOrDefault(material, 0f);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Take the columns whose height changed since last asked.
+     *
+     * @param into Where they go, added to the end.
+     */
+    public void drainChanges(@NonNull List<Change> into) {
+        lock.lock();
+        try {
+            if (!changes.isEmpty()) {
+                into.addAll(changes);
+                changes.clear();
+            }
         } finally {
             lock.unlock();
         }
@@ -245,10 +316,8 @@ public final class SurfaceRegistry {
                         if (top == SurfaceColumns.NONE) {
                             continue;
                         }
-                        final float steps = columns.stepsPerMeter();
-                        final float topMeters = (float) (entry.y() + top / steps);
-                        final float bottomMeters =
-                                (float) (entry.y() + (top - columns.depths()[column]) / steps);
+                        final float topMeters = meters(entry, top);
+                        final float bottomMeters = meters(entry, top - columns.depths()[column]);
                         float rate =
                                 columns.refillRates() == null
                                         ? Float.NaN
@@ -339,15 +408,72 @@ public final class SurfaceRegistry {
     }
 
     /**
+     * A height in a section's layer in world meters, the same way for every use, so a column's
+     * bottom matches from one layer to the next.
+     *
+     * @param entry The section's layer.
+     * @param steps The height, in the layer's steps from the section's origin.
+     * @return The height, in meters.
+     */
+    private static float meters(@NonNull Entry entry, int steps) {
+        return (float) (entry.y() + steps / entry.columns().stepsPerMeter());
+    }
+
+    /**
+     * Note the columns whose surface changed height from a section's old layer to its new one: the
+     * same bottom with another top, or a surface where there was none, which rises from its bottom.
+     * A surface standing on something new, or gone, changes at once. Under the lock.
+     *
+     * @param old The old layer.
+     * @param now The new one.
+     */
+    private void addChanges(@NonNull Entry old, @NonNull Entry now) {
+        if (old.x() != now.x() || old.y() != now.y() || old.z() != now.z()) {
+            return;
+        }
+        final SurfaceColumns before = old.columns();
+        final SurfaceColumns after = now.columns();
+        for (int z = 0; z < SurfaceColumns.SECTION; ++z) {
+            for (int x = 0; x < SurfaceColumns.SECTION; ++x) {
+                final int column = SurfaceColumns.index(x, z);
+                final short top = after.tops()[column];
+                if (top == SurfaceColumns.NONE) {
+                    continue;
+                }
+                final float newTop = meters(now, top);
+                final float bottom = meters(now, top - after.depths()[column]);
+                final short oldSteps = before.tops()[column];
+                float oldTop = bottom;
+                if (oldSteps != SurfaceColumns.NONE) {
+                    oldTop = meters(old, oldSteps);
+                    if (meters(old, oldSteps - before.depths()[column]) != bottom) {
+                        continue;
+                    }
+                }
+                if (oldTop != newTop) {
+                    changes.add(
+                            new Change(
+                                    now.x() + x,
+                                    now.z() + z,
+                                    bottom,
+                                    oldTop,
+                                    newTop,
+                                    after.materials()[column]));
+                }
+            }
+        }
+    }
+
+    /**
      * Forget a section's layer, under the lock.
      *
      * @param id The section.
-     * @return Whether it had one.
+     * @return Its layer, or null if it had none.
      */
-    private boolean removeLocked(long id) {
+    private Entry removeLocked(long id) {
         final Entry old = byId.remove(id);
         if (old == null) {
-            return false;
+            return null;
         }
         for (long key : chunks(old)) {
             final List<Entry> entries = byChunk.get(key);
@@ -358,7 +484,7 @@ public final class SurfaceRegistry {
                 }
             }
         }
-        return true;
+        return old;
     }
 
     /**

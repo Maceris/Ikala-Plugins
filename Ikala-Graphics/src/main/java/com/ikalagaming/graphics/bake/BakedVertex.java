@@ -76,6 +76,13 @@ public final class BakedVertex {
      */
     public static final int FLAG_SHADOW_ONLY = 16;
 
+    /**
+     * Set on a surface's top and side faces as the scene pass draws them: while a column eases to a
+     * new height, each such vertex moves with the columns around its corner whose top is at its
+     * height, see {@code patchOffsetAt} in surface_patch.glsl.
+     */
+    public static final int FLAG_EASED = 32;
+
     /** The largest material index that fits. */
     public static final int MAX_MATERIAL = 0xFFFF;
 

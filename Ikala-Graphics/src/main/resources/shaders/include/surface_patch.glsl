@@ -11,6 +11,10 @@
 // lie on its line, and where the neighbor isn't a patch of the same surface (no surface, another
 // height, or past the window), the edge stays at the top, so it meets the flat top or side face
 // there.
+//
+// While a surface eases to a new height, its drawn top is its top plus the table's offset: a
+// patch's own inside it, the larger of two neighbors' along an edge they share, and at corners,
+// and along edges no patch shares, what the baked faces there use, see patchOffsetAt.
 
 #include "deform.glsl"
 
@@ -25,7 +29,8 @@ const vec4 PATCH_HIDDEN = vec4(2.0, 2.0, 2.0, 1.0);
 
 // A frame's patches, written by DeformationField: the field and column table, the camera's column
 // and where in it the camera is, its height, and how many columns out patches reach, -1 for none
-// (nothing pressed yet, so the flat tops stay). Then each patch: its world column, slot and level.
+// (nothing pressed yet, so the flat tops stay), and whether any top is easing, 0 for none. Then
+// each patch: its world column, slot and level.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PatchFrame {
     DeformField field;
     DeformTable table;
@@ -33,8 +38,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Pa
     vec2 cameraFraction;
     float cameraY;
     int radius;
+    int easing;
     int pad0;
-    int pad1;
     ivec4 instances[];
 };
 
@@ -44,22 +49,51 @@ int patchLevel(ivec2 offset) {
     return distance <= PATCH_REACH_0 ? 0 : (distance <= PATCH_REACH_1 ? 1 : 2);
 }
 
-// Whether a column of the window has a pressable surface of this top, which is drawn as a patch
-bool patchJoins(PatchFrame frame, ivec2 column, uint key) {
+// The slot of a column of the window with a pressable surface of this top, which is drawn as a
+// patch, or -1
+int patchSlot(PatchFrame frame, ivec2 column, uint key) {
     ivec2 offset = column - frame.cameraColumn;
     if (max(abs(offset.x), abs(offset.y)) > frame.radius) {
-        return false;
+        return -1;
     }
     for (int slot = 0; slot < DEFORM_SLOTS; ++slot) {
         DeformSurface surface = frame.table.surfaces[deformSlot(column, slot)];
         if (surface.column != column || (surface.flags & DEFORM_PRESENT) == 0u) {
-            return false;
+            return -1;
         }
         if ((surface.flags & DEFORM_PRESSABLE) != 0u && deformHeightKey(surface.top) == key) {
-            return true;
+            return slot;
         }
     }
-    return false;
+    return -1;
+}
+
+// How far a corner of the columns, in world meters, is drawn from where its surfaces' tops are
+// baked: of the columns around it with a surface whose top is at this key, the one easing least,
+// so neighbors meet and a top already there never dips for one easing up beside it. 0 where none.
+float patchOffsetAt(PatchFrame frame, ivec2 point, uint key) {
+    float offset = 0.0;
+    bool found = false;
+    for (int c = 0; c < 4; ++c) {
+        ivec2 column = point - ivec2(1 - (c & 1), 1 - (c >> 1));
+        for (int slot = 0; slot < DEFORM_SLOTS; ++slot) {
+            DeformSurface surface = frame.table.surfaces[deformSlot(column, slot)];
+            if (surface.column != column || (surface.flags & DEFORM_PRESENT) == 0u) {
+                break;
+            }
+            if (deformHeightKey(surface.top) == key) {
+                offset = found ? max(offset, surface.offset) : surface.offset;
+                found = true;
+                break;
+            }
+        }
+    }
+    return offset;
+}
+
+// Whether a column of the window has a pressable surface of this top, which is drawn as a patch
+bool patchJoins(PatchFrame frame, ivec2 column, uint key) {
+    return patchSlot(frame, column, key) >= 0;
 }
 
 // How deep a world texel is pressed into the surface with this key; texels pressed into another
@@ -100,12 +134,39 @@ ivec2 patchSide(ivec2 vertex, int quads) {
                  vertex.y == 0 ? -1 : (vertex.y == quads ? 1 : 0));
 }
 
+// The drawn top at a vertex of a patch whose surface's top is target and offset own: see the top
+// of this file
+float patchTop(PatchFrame frame, ivec2 column, ivec2 vertex, int quads, uint key, float target,
+        float own) {
+    ivec2 side = patchSide(vertex, quads);
+    if (side == ivec2(0)) {
+        return target + own;
+    }
+    if (side.x != 0 && side.y != 0) {
+        return target + patchOffsetAt(frame, column + max(side, ivec2(0)), key);
+    }
+    ivec2 neighbor = column + side;
+    int theirs = patchSlot(frame, neighbor, key);
+    if (theirs >= 0) {
+        return target + max(own, frame.table.surfaces[deformSlot(neighbor, theirs)].offset);
+    }
+    // Straight between the edge's corners, as a baked face's edge there runs
+    bool alongZ = side.x != 0;
+    ivec2 start = column + (alongZ ? ivec2(max(side.x, 0), 0) : ivec2(0, max(side.y, 0)));
+    ivec2 end = start + (alongZ ? ivec2(0, 1) : ivec2(1, 0));
+    float t = float(alongZ ? vertex.y : vertex.x) / float(quads);
+    return target + mix(patchOffsetAt(frame, start, key),
+        patchOffsetAt(frame, end, key), t);
+}
+
 // A vertex's height, with its edge kept on the neighbor's: see the top of this file. The ends of
 // a coarser neighbor's segment are corners, or vertices it shares, so no end needs this again.
-float patchVertexHeight(PatchFrame frame, ivec2 column, int level, ivec2 vertex, uint key, float top) {
+float patchVertexHeight(PatchFrame frame, ivec2 column, int level, ivec2 vertex, uint key,
+        float target, float own) {
     int quads = PATCH_QUADS >> level;
     ivec2 side = patchSide(vertex, quads);
     vec2 local = vec2(vertex) / float(quads);
+    float top = patchTop(frame, column, vertex, quads, key, target, own);
     if (side.x != 0 && side.y != 0) {
         return patchCornerHeight(frame, column, side, local, key, top);
     }
@@ -134,9 +195,10 @@ float patchVertexHeight(PatchFrame frame, ivec2 column, int level, ivec2 vertex,
         ivec2 endVertex = alongZ ? ivec2(vertex.x, at) : ivec2(at, vertex.y);
         ivec2 endSide = patchSide(endVertex, quads);
         vec2 endLocal = vec2(endVertex) / float(quads);
+        float endTop = patchTop(frame, column, endVertex, quads, key, target, own);
         heights[end] = endSide.x != 0 && endSide.y != 0
-            ? patchCornerHeight(frame, column, endSide, endLocal, key, top)
-            : patchHeight(frame, column, endLocal, key, top);
+            ? patchCornerHeight(frame, column, endSide, endLocal, key, endTop)
+            : patchHeight(frame, column, endLocal, key, endTop);
     }
     return mix(heights[0], heights[1], float(past) / float(span));
 }
@@ -173,10 +235,12 @@ PatchVertex patchVertex(PatchFrame frame, int instance, int vertexIndex) {
     int corner = vertexIndex % 6;
     ivec2 first = ivec2(quad % quads, quad / quads);
 
-    float h00 = patchVertexHeight(frame, column, level, first, key, surface.top);
-    float h10 = patchVertexHeight(frame, column, level, first + ivec2(1, 0), key, surface.top);
-    float h01 = patchVertexHeight(frame, column, level, first + ivec2(0, 1), key, surface.top);
-    float h11 = patchVertexHeight(frame, column, level, first + ivec2(1, 1), key, surface.top);
+    float target = surface.top;
+    float own = surface.offset;
+    float h00 = patchVertexHeight(frame, column, level, first, key, target, own);
+    float h10 = patchVertexHeight(frame, column, level, first + ivec2(1, 0), key, target, own);
+    float h01 = patchVertexHeight(frame, column, level, first + ivec2(0, 1), key, target, own);
+    float h11 = patchVertexHeight(frame, column, level, first + ivec2(1, 1), key, target, own);
     bool along = abs(h00 - h11) <= abs(h10 - h01);
     ivec2 offset = along ? PATCH_SPLIT_ALONG[corner] : PATCH_SPLIT_ACROSS[corner];
     ivec2 vertex = first + offset;

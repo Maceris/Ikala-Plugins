@@ -199,6 +199,7 @@ public class SectionManager {
      * @param brick For a section on the section grid, the volume brick of its cut out and
      *     translucent blocks, or null if it has none; otherwise null.
      * @param materialsVersion Which snapshot of the materials the brick was voxelized with.
+     * @param surfaces The soft surface layer it was baked with, or null for none.
      */
     private record Baked(
             long id,
@@ -206,7 +207,8 @@ public class SectionManager {
             @NonNull Vector3dc origin,
             @NonNull SectionBaker.Result result,
             VolumeVoxelizer.Brick brick,
-            int materialsVersion) {}
+            int materialsVersion,
+            @Nullable SurfaceColumns surfaces) {}
 
     /**
      * One bake of a section in the GPU's buffers.
@@ -230,6 +232,8 @@ public class SectionManager {
      * @param brickMissing Whether its brick met a material the snapshot didn't have yet, so it is
      *     voxelized again once one does.
      * @param materialsVersion Which snapshot of the materials its brick was voxelized with.
+     * @param surfaces The soft surface layer it was baked with, or null for none, which goes to
+     *     {@link #surfaces} as the bake swaps in, so the column table matches what is drawn.
      */
     private record Version(
             long generation,
@@ -243,7 +247,8 @@ public class SectionManager {
             int triangles,
             int nearTriangles,
             boolean brickMissing,
-            int materialsVersion) {}
+            int materialsVersion,
+            @Nullable SurfaceColumns surfaces) {}
 
     /** A section's state. Guarded by {@link #lock}. */
     private static final class Section {
@@ -766,7 +771,6 @@ public class SectionManager {
         } finally {
             lock.unlock();
         }
-        surfaces.put(id, owner, request.origin(), request.surfaces());
         schedule(id, owner, request);
         return id;
     }
@@ -789,7 +793,6 @@ public class SectionManager {
         } finally {
             lock.unlock();
         }
-        surfaces.put(id, owner, request.origin(), request.surfaces());
         schedule(id, owner, request);
         return true;
     }
@@ -880,7 +883,8 @@ public class SectionManager {
                             new Vector3d(request.origin()),
                             result,
                             position == null ? null : voxelize(result, table),
-                            table.version()));
+                            table.version(),
+                            request.surfaces()));
         } catch (RuntimeException e) {
             log.error("Baking section {} failed", id, e);
             if (feeds != null) {
@@ -1468,7 +1472,8 @@ public class SectionManager {
                         done.result().triangleCount(),
                         nearTriangles,
                         done.brick() != null && done.brick().missingMaterial(),
-                        done.materialsVersion());
+                        done.materialsVersion(),
+                        done.surfaces());
         lock.lock();
         try {
             Section section = sections.get(done.id());
@@ -1602,6 +1607,8 @@ public class SectionManager {
                 residentTriangles += pending.triangles();
                 section.current = pending;
                 section.pending = null;
+                // Its surfaces as this bake draws them, so tops ease from what was drawn
+                surfaces.put(section.id, section.owner, pending.origin(), pending.surfaces());
                 updateStandIn(section);
                 waiting.remove();
                 section.pendingBrick = null;
@@ -2645,7 +2652,8 @@ public class SectionManager {
                             current.triangles(),
                             current.nearTriangles(),
                             back.brick() != null && back.brick().missingMaterial(),
-                            back.materialsVersion());
+                            back.materialsVersion(),
+                            current.surfaces());
             section.rebricking = false;
         } finally {
             lock.unlock();

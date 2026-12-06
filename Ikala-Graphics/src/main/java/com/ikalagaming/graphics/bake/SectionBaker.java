@@ -503,6 +503,14 @@ public final class SectionBaker {
     /** The four ways a side face can point, x then z. */
     private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
+    /** The flags of a surface's top or side as the scene pass draws it, on each of its corners. */
+    private static final int[] EASED = {
+        BakedVertex.FLAG_EASED,
+        BakedVertex.FLAG_EASED,
+        BakedVertex.FLAG_EASED,
+        BakedVertex.FLAG_EASED
+    };
+
     /** The flags of a side turned inward for shadow maps, on each of its corners. */
     private static final int[] SHADOW_BACK = {
         BakedVertex.FLAG_SHADOW_ONLY,
@@ -516,10 +524,13 @@ public final class SectionBaker {
      * of the column each is, so a shader can find the column from any of them.
      */
     private static final int[] TOP_CORNERS = {
-        BakedVertex.FLAG_SURFACE_TOP,
-        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_Z,
-        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_X | BakedVertex.FLAG_CORNER_Z,
-        BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_X
+        BakedVertex.FLAG_EASED | BakedVertex.FLAG_SURFACE_TOP,
+        BakedVertex.FLAG_EASED | BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_Z,
+        BakedVertex.FLAG_EASED
+                | BakedVertex.FLAG_SURFACE_TOP
+                | BakedVertex.FLAG_CORNER_X
+                | BakedVertex.FLAG_CORNER_Z,
+        BakedVertex.FLAG_EASED | BakedVertex.FLAG_SURFACE_TOP | BakedVertex.FLAG_CORNER_X
     };
 
     /**
@@ -566,7 +577,7 @@ public final class SectionBaker {
                 uvs[2][1] = 1;
                 uvs[3][0] = 1;
                 uvs[3][1] = 0;
-                quad(builder, corners, uvs, up, alongX, material, pressable ? TOP_CORNERS : null);
+                quad(builder, corners, uvs, up, alongX, material, pressable ? TOP_CORNERS : EASED);
                 for (int[] side : SIDES) {
                     final short theirs =
                             surfaces.tops()[SurfaceColumns.index(x + side[0], z + side[1])];
@@ -641,7 +652,7 @@ public final class SectionBaker {
         uvs[3][0] = 0;
         uvs[3][1] = cellTop - high;
         if (!inward) {
-            quad(builder, corners, uvs, normal, right, material, null);
+            quad(builder, corners, uvs, normal, right, material, EASED);
             return;
         }
         // The other way around: corners in the other order, normal and tangent turned

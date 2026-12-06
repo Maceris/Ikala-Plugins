@@ -27,8 +27,8 @@ final class GateSurfaces {
     /** The snow's look. */
     private final Material snow;
 
-    /** How deep the snow is, in steps. */
-    private final short depth;
+    /** How deep the snow is, in steps; sections composed after a rise read the new depth. */
+    private volatile short depth;
 
     /**
      * Make snow of a depth.
@@ -42,6 +42,24 @@ final class GateSurfaces {
         snow.setRoughness(SNOW_ROUGHNESS);
         snow.setTransparency(Material.Transparency.OPAQUE);
         snow.setTriplanar(true);
+    }
+
+    /**
+     * Make the snow deeper, up to a block, for sections composed from now on.
+     *
+     * @param steps How many steps deeper.
+     */
+    void raise(int steps) {
+        depth = (short) Math.clamp(depth + steps, 1, STEPS_PER_METER);
+    }
+
+    /**
+     * How deep the snow is.
+     *
+     * @return The depth, in meters.
+     */
+    float depthMeters() {
+        return (float) depth / STEPS_PER_METER;
     }
 
     /**
@@ -73,6 +91,7 @@ final class GateSurfaces {
      */
     @Nullable SurfaceLayer layer(@NonNull SyntheticTerrain world, LodStore.@NonNull SectionPos position) {
         final int size = SyntheticTerrain.SECTION;
+        final short deep = depth;
         final SurfaceLayer layer = SurfaceLayer.empty(STEPS_PER_METER, snow);
         boolean any = false;
         for (int z = -1; z <= size; ++z) {
@@ -85,8 +104,8 @@ final class GateSurfaces {
                     if (world.block(worldX, worldY, worldZ) == SyntheticTerrain.AIR
                             && supports(world.block(worldX, worldY - 1, worldZ))) {
                         final int column = SurfaceLayer.index(x, z);
-                        layer.tops()[column] = (short) (y * STEPS_PER_METER + depth);
-                        layer.depths()[column] = depth;
+                        layer.tops()[column] = (short) (y * STEPS_PER_METER + deep);
+                        layer.depths()[column] = deep;
                         any |= x >= 0 && x < size && z >= 0 && z < size;
                         break;
                     }

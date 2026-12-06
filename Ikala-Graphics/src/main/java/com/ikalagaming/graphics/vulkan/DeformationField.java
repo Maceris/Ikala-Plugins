@@ -21,7 +21,9 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.imageio.ImageIO;
 
@@ -36,6 +38,11 @@ import javax.imageio.ImageIO;
  * world column modulo that, each column's surfaces tagged with the column, so only the columns
  * newly covered are written as the camera moves, and all of them when the layers change. It is kept
  * on the CPU and copied to each frame in flight's buffer when it changed.
+ *
+ * <p>When a surface's top changes height, as snow builds up a step, the drawn top eases there over
+ * its material's blend time: the table entry holds how far the drawn top still is from the new one,
+ * written each frame while it eases, and prints pressed into the old top move to the new one, so
+ * they rise with the surface at the same depth.
  */
 @Slf4j
 public final class DeformationField {
@@ -48,6 +55,15 @@ public final class DeformationField {
 
     /** Where a table entry's material index is. */
     static final int MATERIAL_OFFSET = 6 * Integer.BYTES;
+
+    /** Where a table entry's eased offset is: how far the drawn top is from its top, in meters. */
+    static final int EASE_OFFSET = 7 * Integer.BYTES;
+
+    /** A column whose prints move to its surface's new top: its column, old key and new key. */
+    public static final int REKEY_SIZE = 4 * Integer.BYTES;
+
+    /** The most columns whose prints move in a frame; past it, prints there are lost. */
+    private static final int MAX_REKEYS = 4096;
 
     /** The size of a stamp in the stamp buffer: four vec4s, see {@code deform.comp}. */
     public static final int STAMP_SIZE = 16 * Float.BYTES;
@@ -157,6 +173,69 @@ public final class DeformationField {
     /** How many patches each frame has at each level. */
     private final int[][] patchCounts = new int[GraphicsManager.MAX_FRAMES_IN_FLIGHT][PATCH_LEVELS];
 
+    /** Each frame in flight's columns whose prints move to a new top, see {@link #REKEY_SIZE}. */
+    private final SharedBuffer[] rekeyBuffers =
+            new SharedBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
+
+    /** Columns whose prints move next frame: column x, z, old key and new key, four ints each. */
+    private final int[] rekeys = new int[MAX_REKEYS * 4];
+
+    /** How many of {@link #rekeys} are filled. */
+    private int rekeyCount;
+
+    /** The registry's changes, taken each frame. */
+    private final List<SurfaceRegistry.Change> changes = new ArrayList<>();
+
+    /** The tops easing to a new height, in no order, and by column and bottom. */
+    private final List<Blend> blends = new ArrayList<>();
+
+    private final Map<BlendKey, Blend> blendsByKey = new HashMap<>();
+
+    /**
+     * A surface by its column and bottom, which stays as its top changes.
+     *
+     * @param x The world column along x.
+     * @param z The world column along z.
+     * @param bottom Its bottom, in meters.
+     */
+    private record BlendKey(int x, int z, float bottom) {}
+
+    /** A top easing to a new height. */
+    private static final class Blend {
+        /** Which surface. */
+        final BlendKey key;
+
+        /** How far the drawn top started from the new top, in meters. */
+        float from;
+
+        /** When it started, from {@link System#nanoTime()}, and how long it takes, in seconds. */
+        long start;
+
+        float duration;
+
+        /** Frames written since it finished, so every frame in flight's table is back at zero. */
+        int finishedFrames;
+
+        /**
+         * Start one.
+         *
+         * @param key Which surface.
+         */
+        Blend(@NonNull BlendKey key) {
+            this.key = key;
+        }
+
+        /**
+         * How far the drawn top is from the new top now.
+         *
+         * @param now The time, from {@link System#nanoTime()}.
+         * @return The offset, in meters.
+         */
+        float offset(long now) {
+            return (float) (from * DeformMath.easeLeft((now - start) / 1e9, duration));
+        }
+    }
+
     /**
      * Make the field, cleared.
      *
@@ -191,13 +270,24 @@ public final class DeformationField {
             patchBuffers[i] =
                     SharedBuffer.allocate(patchBytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             // No patches until the first frame says otherwise
-            patchBuffers[i].mapped(PATCH_HEADER_SIZE).putInt(RADIUS_OFFSET, -1);
+            patchBuffers[i]
+                    .mapped(PATCH_HEADER_SIZE)
+                    .putInt(RADIUS_OFFSET, -1)
+                    .putInt(EASING_OFFSET, 0);
             patchKeys[i][2] = -1;
+            rekeyBuffers[i] =
+                    SharedBuffer.allocate(
+                            (long) MAX_REKEYS * REKEY_SIZE,
+                            state,
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
     }
 
     /** Where the window radius is in the patch header, -1 while no patches are drawn. */
     private static final int RADIUS_OFFSET = 36;
+
+    /** Where the patch header says whether any top is easing, 0 for none, 1 otherwise. */
+    private static final int EASING_OFFSET = 40;
 
     /**
      * How many quads a patch has along a side at a level.
@@ -257,6 +347,9 @@ public final class DeformationField {
      * @param stampGroups How many workgroups pressing them takes.
      * @param table The column table's address.
      * @param stampAddress The stamps' address.
+     * @param rekeys How many columns' prints move to a new top, before filling back in, which
+     *     clears prints whose top is gone.
+     * @param rekeyAddress Those columns' address, see {@link #REKEY_SIZE}.
      */
     public record Frame(
             @NonNull List<Clear> clears,
@@ -265,7 +358,9 @@ public final class DeformationField {
             int stamps,
             int stampGroups,
             long table,
-            long stampAddress) {}
+            long stampAddress,
+            int rekeys,
+            long rekeyAddress) {}
 
     /**
      * Get a frame ready: move the window to the camera, bring the column table up to date, and
@@ -284,6 +379,12 @@ public final class DeformationField {
             @NonNull SurfaceRegistry registry) {
         final List<Clear> clears = follow(camera);
         updateTable(camera, registry);
+        final long now = System.nanoTime();
+        changes.clear();
+        registry.drainChanges(changes);
+        for (int i = 0; i < changes.size(); ++i) {
+            startBlend(changes.get(i), registry, now);
+        }
         if (tableVersions[frame] != tableVersion) {
             MemoryUtil.memCopy(
                     MemoryUtil.memAddress(table),
@@ -291,7 +392,16 @@ public final class DeformationField {
                     table.capacity());
             tableVersions[frame] = tableVersion;
         }
-        final long now = System.nanoTime();
+        writeBlends(frame, now);
+        // Prints move only if there are any; either way the list starts again
+        final int moved = pressed ? rekeyCount : 0;
+        if (moved > 0) {
+            final long rekeyAddress = rekeyBuffers[frame].allocationInfo.pMappedData();
+            for (int i = 0; i < moved * 4; ++i) {
+                MemoryUtil.memPutInt(rekeyAddress + (long) i * Integer.BYTES, rekeys[i]);
+            }
+        }
+        rekeyCount = 0;
         final double seconds = lastNanos == 0 ? 0 : Math.min(MAX_STEP, (now - lastNanos) / 1e9);
         lastNanos = now;
         final long address = stampBuffers[frame].allocationInfo.pMappedData();
@@ -315,7 +425,86 @@ public final class DeformationField {
                 stamps,
                 groups,
                 tables[frame].deviceAddress,
-                stampBuffers[frame].deviceAddress);
+                stampBuffers[frame].deviceAddress,
+                moved,
+                rekeyBuffers[frame].deviceAddress);
+    }
+
+    /**
+     * Start a top easing from where it is drawn to its new height, and move the prints pressed into
+     * its old top to the new one.
+     *
+     * @param change The column that changed.
+     * @param registry The surfaces, for the material's blend time.
+     * @param now The time, from {@link System#nanoTime()}.
+     */
+    private void startBlend(
+            SurfaceRegistry.@NonNull Change change, @NonNull SurfaceRegistry registry, long now) {
+        final BlendKey key = new BlendKey(change.x(), change.z(), change.bottom());
+        Blend blend = blendsByKey.get(key);
+        // From where it is drawn now, which may be partway through an earlier change
+        final float drawn = change.oldTop() + (blend == null ? 0 : blend.offset(now));
+        final float duration = registry.blendTime(change.material());
+        final float from = drawn - change.newTop();
+        // Without a blend under way, one starts only if there is somewhere to ease from
+        if (blend != null || (duration > 0 && from != 0)) {
+            if (blend == null) {
+                blend = new Blend(key);
+                blends.add(blend);
+                blendsByKey.put(key, blend);
+            }
+            blend.from = duration <= 0 ? 0 : from;
+            blend.start = now;
+            blend.duration = duration;
+            blend.finishedFrames = 0;
+        }
+        // A surface that was there had prints keyed to its old top
+        final int oldKey = DeformMath.heightKey(change.oldTop());
+        final int newKey = DeformMath.heightKey(change.newTop());
+        if (change.oldTop() != change.bottom() && oldKey != newKey && rekeyCount < MAX_REKEYS) {
+            final int at = rekeyCount * 4;
+            rekeys[at] = change.x();
+            rekeys[at + 1] = change.z();
+            rekeys[at + 2] = oldKey;
+            rekeys[at + 3] = newKey;
+            ++rekeyCount;
+        }
+    }
+
+    /**
+     * Write each easing top's offset into the table and this frame's copy of it, and forget those
+     * finished once every frame in flight's copy is back at zero.
+     *
+     * @param frame The frame in flight.
+     * @param now The time, from {@link System#nanoTime()}.
+     */
+    private void writeBlends(int frame, long now) {
+        final long mapped = tables[frame].allocationInfo.pMappedData();
+        for (int i = blends.size() - 1; i >= 0; --i) {
+            final Blend blend = blends.get(i);
+            final float offset = blend.offset(now);
+            if (offset == 0 && ++blend.finishedFrames > GraphicsManager.MAX_FRAMES_IN_FLIGHT) {
+                final int last = blends.size() - 1;
+                blends.set(i, blends.get(last));
+                blends.remove(last);
+                blendsByKey.remove(blend.key);
+                continue;
+            }
+            final BlendKey key = blend.key;
+            for (int slot = 0; slot < DeformMath.SLOTS; ++slot) {
+                final int at = entry(key.x(), key.z(), slot);
+                if (table.getInt(at) != key.x()
+                        || table.getInt(at + Integer.BYTES) != key.z()
+                        || (table.getInt(at + 5 * Integer.BYTES) & SurfaceRegistry.PRESENT) == 0) {
+                    break;
+                }
+                if (table.getFloat(at + 3 * Integer.BYTES) == key.bottom()) {
+                    table.putFloat(at + EASE_OFFSET, offset);
+                    MemoryUtil.memPutFloat(mapped + at + EASE_OFFSET, offset);
+                    break;
+                }
+            }
+        }
     }
 
     /**
@@ -340,6 +529,8 @@ public final class DeformationField {
         out.putFloat(2 * Long.BYTES + 3 * Integer.BYTES, (float) (camera.z() - cameraZ));
         out.putFloat(2 * Long.BYTES + 4 * Integer.BYTES, (float) camera.y());
         out.putInt(RADIUS_OFFSET, pressed ? PATCH_RADIUS : -1);
+        // Baked tops look their offsets up only while some are easing
+        out.putInt(EASING_OFFSET, blends.isEmpty() ? 0 : 1);
         final int[] counts = patchCounts[frame];
         if (!pressed) {
             Arrays.fill(counts, 0);
@@ -513,6 +704,8 @@ public final class DeformationField {
                     table.putFloat(at + 4 * Integer.BYTES, refill);
                     table.putInt(at + 5 * Integer.BYTES, flags);
                     table.putInt(at + MATERIAL_OFFSET, material);
+                    // Easing tops are written again each frame, see writeBlends
+                    table.putFloat(at + EASE_OFFSET, 0);
                 });
     }
 
@@ -648,6 +841,7 @@ public final class DeformationField {
         for (int i = 0; i < tables.length; ++i) {
             SharedBuffer.free(tables[i], state);
             SharedBuffer.free(stampBuffers[i], state);
+            SharedBuffer.free(rekeyBuffers[i], state);
         }
     }
 }

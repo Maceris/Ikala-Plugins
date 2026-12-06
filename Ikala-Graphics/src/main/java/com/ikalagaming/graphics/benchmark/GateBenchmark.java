@@ -152,6 +152,9 @@ public final class GateBenchmark {
     /** The prints the stampTest option presses into the world's surfaces. */
     private final GateStamps stamps;
 
+    /** The snow building up a step, from the snowRise option. */
+    private final GateSnowRise snowRise;
+
     /** The run's sections, torches and meshes, and its live level of detail world. */
     private final GateWorld gateWorld;
 
@@ -295,6 +298,7 @@ public final class GateBenchmark {
         this.water = new GateWater(graphics, options, radius);
         this.gateWorld = new GateWorld(graphics, options, radius, lightCount);
         this.stamps = new GateStamps(graphics, options, gateWorld::getSurfaces);
+        this.snowRise = new GateSnowRise(graphics, options, gateWorld);
         this.digs = new GateDigs(gateWorld, () -> terrain);
         this.stream = new GateStream(graphics, gateWorld, water, radius);
         this.lodGate = new LodGate(graphics, gateWorld, digs, () -> terrain, radius);
@@ -684,6 +688,7 @@ public final class GateBenchmark {
             water.step();
             effects.step();
             stamps.step();
+            snowRise.step(phase.compareTo(Phase.SETTLING) >= 0);
             stream.step(scene, phase == Phase.MEASURING);
         }
         switch (phase) {
