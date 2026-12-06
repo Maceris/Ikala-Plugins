@@ -75,6 +75,30 @@ class AssetIndexTest {
                 contentUsing(snapshot, data.resolve("blocks/grass.kvt")));
     }
 
+    /** Model recipes and graphs are indexed, each making the mesh of its path. */
+    @Test
+    void modelRecipesAndGraphsMakeTheirMeshes(@TempDir Path temp) throws Exception {
+        final ContentFixture fixture = ContentFixture.create(temp);
+        final Path graph = fixture.file("art/models/block/cube_all.modelgraph.yml");
+        final Path recipe = fixture.file("art/models/block/cube_all.model.yml");
+        final Path parts = fixture.file("art/models/block/shared.parts.yml");
+        Files.createDirectories(graph.getParent());
+        Files.writeString(graph, "model graph: 1");
+        Files.writeString(recipe, "block model: 1");
+        Files.writeString(parts, "model parts: 1");
+        final AssetIndex.Snapshot snapshot = fixture.scan();
+        final Path mesh =
+                fixture.data().toAbsolutePath().normalize().resolve("models/block/cube_all.ika");
+        for (Path file : List.of(graph, recipe)) {
+            final AssetIndex.Entry entry = snapshot.entry(file);
+            assertNotNull(entry, file + " isn't indexed");
+            assertEquals(EditorTypes.MODEL_RECIPE, entry.type());
+            assertEquals(
+                    mesh, linked(snapshot.uses(file), "makes"), snapshot.uses(file).toString());
+        }
+        assertEquals(EditorTypes.MODEL_PARTS, snapshot.entry(parts).type());
+    }
+
     /**
      * The content files other than looks that use a file.
      *

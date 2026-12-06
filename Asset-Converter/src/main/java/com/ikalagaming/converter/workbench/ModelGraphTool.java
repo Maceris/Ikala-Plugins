@@ -258,7 +258,7 @@ public final class ModelGraphTool {
                 .bindKey('B', ModelLibrary.BOX)
                 .bindKey('M', ModelLibrary.MIRROR)
                 .bindKey('R', ModelLibrary.REPEAT);
-        history = new GraphHistory(starter());
+        history = new GraphHistory(starter(library));
         editor =
                 new GraphEditor("model-graph-canvas", history)
                         .validator(this::validate)
@@ -269,9 +269,10 @@ public final class ModelGraphTool {
     /**
      * The graph a new model starts as: an output with one box feeding it.
      *
+     * @param library The node types.
      * @return The graph.
      */
-    private Graph starter() {
+    static Graph starter(@NonNull ModelLibrary library) {
         final Graph graph = library.newGraph();
         final Graph.Node output = graph.add(ModelLibrary.OUTPUT, 320, 0);
         final Graph.Node box = graph.add(ModelLibrary.BOX, 0, 0);
@@ -788,7 +789,7 @@ public final class ModelGraphTool {
         recipe = null;
         leftOut = 0;
         looks.pickAll(Map.of());
-        replace(starter());
+        replace(starter(library));
         status = "";
     }
 

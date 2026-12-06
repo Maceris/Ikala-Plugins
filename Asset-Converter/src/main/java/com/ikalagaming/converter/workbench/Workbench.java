@@ -38,6 +38,7 @@ import com.ikalagaming.graphics.ui.Insets;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Layer;
 import com.ikalagaming.graphics.ui.Length;
+import com.ikalagaming.graphics.ui.MenuItem;
 import com.ikalagaming.graphics.ui.Node;
 import com.ikalagaming.graphics.ui.Panel;
 import com.ikalagaming.graphics.ui.Row;
@@ -264,6 +265,16 @@ public class Workbench {
 
     /** The dialog a rename or move asks in. */
     @Getter private final RenameDialog renameDialog;
+
+    /**
+     * The dialog the Files panel asks a new file's name in. -- GETTER -- The new file dialog.
+     *
+     * @return The dialog.
+     */
+    @Getter private final NewFileDialog newFileDialog = new NewFileDialog(this::madeFile);
+
+    /** The index the folder was last listed for, to list it again when the index changes. */
+    private com.ikalagaming.converter.index.AssetIndex.Snapshot listedFor;
 
     /** The panel the Details panel's state draws in. */
     private Panel detailsPanelNode;
@@ -667,6 +678,11 @@ public class Workbench {
                         .gap(4)
                         .add(
                                 filter,
+                                new Button("refresh", "Refresh")
+                                        .tooltip(
+                                                "List the folder again, and read the asset roots"
+                                                        + " again")
+                                        .onClick(this::reload),
                                 new Button("samples", "Write samples")
                                         .tooltip(
                                                 "Write sample .ika containers, good and broken,"
@@ -882,6 +898,11 @@ public class Workbench {
                                     // The graph panel stays in front while it is edited
                                     sceneLoaded(request, placement, false);
                                 });
+                    } catch (com.ikalagaming.converter.modelgraph.grid.GridException e) {
+                        // The model's own problem, like having no faces yet: said in the status
+                        log.debug("Could not show the model: {}", e.getMessage());
+                        final String message = "Can't show the model: " + e.getMessage();
+                        post(() -> failed(request, message));
                     } catch (RuntimeException e) {
                         log.warn("Could not show the model", e);
                         final String message = "Can't show the model: " + e.getMessage();
@@ -1368,6 +1389,13 @@ public class Workbench {
      */
     private void drawAssetRoots(UiFrame frame) {
         assets.start();
+        // A file saved or made under a root shows without a refresh; the index watches them
+        final com.ikalagaming.converter.index.AssetIndex.Snapshot indexed = assets.getSnapshot();
+        if (indexed != listedFor) {
+            listedFor = indexed;
+            frame.fire(this::relist);
+        }
+        newFileDialog.draw(frame);
         final List<Path> roots = assets.getRoots();
         IkGui.setNextItemWidth(-110);
         if (IkGui.beginCombo("##asset-roots", "Go to an asset root")) {
@@ -1779,6 +1807,80 @@ public class Workbench {
     private void navigate(Path folder) {
         browser.navigate(folder);
         refresh();
+    }
+
+    /** List the folder again, keeping what is open. */
+    private void relist() {
+        final Path directory = browser.getDirectory();
+        if (directory != null) {
+            browser.navigate(directory);
+        }
+        refresh();
+    }
+
+    /** List the folder again and read the asset roots again. */
+    public void reload() {
+        assets.requestScan();
+        relist();
+    }
+
+    /**
+     * After a file or folder is made: list it, index it, and open a file.
+     *
+     * @param made What was made.
+     */
+    private void madeFile(Path made) {
+        reload();
+        if (Files.isRegularFile(made)) {
+            open(made);
+        }
+        status.text("Made " + made.getFileName());
+    }
+
+    /**
+     * What a menu entry making something says.
+     *
+     * @param kind What it makes.
+     * @return The label.
+     */
+    private static String newLabel(NewFiles.Kind kind) {
+        return "New " + kind.title().toLowerCase(java.util.Locale.ROOT) + "...";
+    }
+
+    /**
+     * The Files panel's menu entries for making something.
+     *
+     * @param folder The folder they make it in.
+     * @return The entries.
+     */
+    private MenuItem[] newItems(Path folder) {
+        return NewFiles.KINDS.stream()
+                .map(kind -> new MenuItem(newLabel(kind), () -> newFileDialog.start(folder, kind)))
+                .toArray(MenuItem[]::new);
+    }
+
+    /**
+     * The menu right clicking the file list's empty space opens: making something in the folder.
+     *
+     * @param frame The current frame.
+     */
+    private void drawFilesMenu(UiFrame frame) {
+        if (IkGui.beginPopupContextWindow(
+                "files-menu",
+                com.ikalagaming.graphics.gui.flags.PopupFlags.MOUSE_BUTTON_RIGHT
+                        | com.ikalagaming.graphics.gui.flags.PopupFlags.NO_OPEN_OVER_ITEMS)) {
+            final Path directory = browser.getDirectory();
+            for (NewFiles.Kind kind : NewFiles.KINDS) {
+                if (IkGui.menuItem(newLabel(kind))) {
+                    frame.fire(() -> newFileDialog.start(directory, kind));
+                }
+            }
+            IkGui.separator();
+            if (IkGui.menuItem("Refresh")) {
+                frame.fire(this::reload);
+            }
+            IkGui.endPopup();
+        }
     }
 
     /** Browse the parent folder. */
@@ -2874,14 +2976,17 @@ public class Workbench {
             if (entry.directory()) {
                 files.add(
                         new Selectable(id, entry.name() + "/")
-                                .onClick(() -> navigate(entry.path())));
+                                .onClick(() -> navigate(entry.path()))
+                                .contextMenu(newItems(entry.path())));
             } else {
                 files.add(
                         new Selectable(id, entry.name())
                                 .selected(entry.path().equals(openFile))
-                                .onClick(() -> open(entry.path())));
+                                .onClick(() -> open(entry.path()))
+                                .contextMenu(newItems(browser.getDirectory())));
             }
         }
+        files.add(new Immediate("files-menu", this::drawFilesMenu));
         if (browser.getError() != null) {
             status.text(browser.getError());
         }

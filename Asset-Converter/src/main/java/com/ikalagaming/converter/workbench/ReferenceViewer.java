@@ -351,7 +351,8 @@ public final class ReferenceViewer {
             return "Pick Show references on an asset's menu to see what uses it and what it uses";
         }
         if (snapshot.entry(shown) == null) {
-            return shown.getFileName() + " isn't under an asset root";
+            return shown.getFileName()
+                    + " isn't under an asset root; add its folder as one in the Files panel";
         }
         final Around now = around;
         if (now == null) {

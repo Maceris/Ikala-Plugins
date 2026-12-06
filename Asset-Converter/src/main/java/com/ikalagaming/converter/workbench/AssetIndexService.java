@@ -46,6 +46,12 @@ public final class AssetIndexService implements AutoCloseable {
     /** The saved state entry holding the roots. */
     private static final String SAVED = "Asset roots";
 
+    /** The name of a project's folder of sources. */
+    static final String ART = "art";
+
+    /** How many folders above a content folder are looked beside for the art folder. */
+    private static final int ART_LEVELS = 4;
+
     /** How often the roots are scanned when their folders can't be watched, in seconds. */
     private static final long POLL_SECONDS = 10;
 
@@ -86,6 +92,9 @@ public final class AssetIndexService implements AutoCloseable {
     /** The folders watched, with their keys. Scanner thread. */
     private final Map<Path, WatchKey> watched = new HashMap<>();
 
+    /** The roots the folders were last watched for, or null before. Scanner thread. */
+    private @Nullable List<AssetIndex.Root> watchedFor;
+
     /** Waits for changes. */
     private @Nullable Thread watchThread;
 
@@ -94,14 +103,33 @@ public final class AssetIndexService implements AutoCloseable {
 
     /** Make the service; {@link #start} reads the roots and starts scanning. */
     public AssetIndexService() {
+        this(defaultTypes(), AppPaths.cache().resolve("asset-index.yml"));
+    }
+
+    /**
+     * Make the service with its types and cache file.
+     *
+     * @param types The types, in the order they are tried.
+     * @param cacheFile Where the index is kept between runs.
+     */
+    AssetIndexService(@NonNull List<AssetType> types, @NonNull Path cacheFile) {
+        index = new AssetIndex(types);
+        this.cacheFile = cacheFile;
+        snapshot = index.scan(List.of(), null);
+    }
+
+    /**
+     * The game's types, where the game's content is available, and the editor's.
+     *
+     * @return The types.
+     */
+    private static List<AssetType> defaultTypes() {
         final List<AssetType> types = new ArrayList<>();
         if (GameContent.available()) {
             types.addAll(GameTypes.all());
         }
         types.addAll(EditorTypes.all());
-        index = new AssetIndex(types);
-        cacheFile = AppPaths.cache().resolve("asset-index.yml");
-        snapshot = index.scan(List.of(), null);
+        return types;
     }
 
     /**
@@ -110,21 +138,42 @@ public final class AssetIndexService implements AutoCloseable {
      * been read, so not while the workbench is being made.
      */
     public void start() {
-        if (!started.compareAndSet(false, true)) {
+        if (started.get()) {
             return;
         }
+        final List<Path> chosen = new ArrayList<>();
         final Map<String, String> saved = SavedState.get(SAVED);
         if (saved != null) {
             saved.entrySet().stream()
                     .sorted(
                             Map.Entry.comparingByKey(
                                     java.util.Comparator.comparingInt(Integer::parseInt)))
-                    .forEach(entry -> roots.add(Path.of(entry.getValue())));
+                    .forEach(entry -> chosen.add(Path.of(entry.getValue())));
         } else if (GameContent.available()) {
             for (Path folder : BlockContent.folders()) {
-                roots.add(folder.toAbsolutePath().normalize());
+                chosen.add(folder.toAbsolutePath().normalize());
+            }
+            // The sources the content is made from, so graphs and recipes are indexed too
+            for (Path folder : BlockContent.folders()) {
+                final Path art = artBeside(folder);
+                if (art != null && !chosen.contains(art)) {
+                    chosen.add(art);
+                }
             }
         }
+        start(chosen);
+    }
+
+    /**
+     * Start, once, with these roots: read the cache file, and start scanning and watching.
+     *
+     * @param chosen The roots.
+     */
+    void start(@NonNull List<Path> chosen) {
+        if (!started.compareAndSet(false, true)) {
+            return;
+        }
+        roots.addAll(chosen);
         final AssetIndex.Snapshot cached = index.load(cacheFile, roots());
         if (cached != null) {
             snapshot = cached;
@@ -145,6 +194,26 @@ public final class AssetIndexService implements AutoCloseable {
         } else {
             scanner.scheduleWithFixedDelay(this::scanNow, 0, POLL_SECONDS, TimeUnit.SECONDS);
         }
+    }
+
+    /**
+     * The art folder of the project a content folder is in, like {@code Lotomation/art} for {@code
+     * Lotomation/plugins/Lotomation/data}: an {@value #ART} folder beside the content folder or
+     * beside one of the few folders above it.
+     *
+     * @param content The content folder.
+     * @return The art folder, or null if there is none.
+     */
+    static @Nullable Path artBeside(@NonNull Path content) {
+        Path folder = content.toAbsolutePath().normalize();
+        for (int up = 0; up < ART_LEVELS && folder != null; ++up) {
+            final Path art = folder.resolveSibling(ART);
+            if (folder.getParent() != null && Files.isDirectory(art)) {
+                return art;
+            }
+            folder = folder.getParent();
+        }
+        return null;
     }
 
     /**
@@ -262,7 +331,13 @@ public final class AssetIndexService implements AutoCloseable {
             if (!scanned.sameAs(before)) {
                 snapshot = scanned;
                 watchFolders(current);
+                watchedFor = current;
                 AssetIndex.save(scanned, cacheFile);
+            } else if (!current.equals(watchedFor)) {
+                // The first scan after reading the cache usually finds nothing new, but the
+                // folders still need watching, or files made later would go unseen
+                watchFolders(current);
+                watchedFor = current;
             }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not index the asset roots: {}", e.getMessage());

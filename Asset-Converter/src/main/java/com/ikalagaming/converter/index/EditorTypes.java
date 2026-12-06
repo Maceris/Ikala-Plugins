@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.index;
 
+import com.ikalagaming.converter.modelgraph.ModelGraphFile;
+import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.converter.texgraph.CoreNodes;
 import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
@@ -46,6 +48,12 @@ public final class EditorTypes {
     /** The texture instance type's name. */
     public static final String TEXTURE_INSTANCE = "texture instance";
 
+    /** A model recipe's type: a text recipe or a model graph, which builds block meshes. */
+    public static final String MODEL_RECIPE = "model recipe";
+
+    /** A model parts file's type: parts recipes share. */
+    public static final String MODEL_PARTS = "model parts";
+
     /** A shared parameter file's type: parameters graphs read by name. */
     public static final String SHARED_PARAMETERS = "shared parameters";
 
@@ -78,6 +86,9 @@ public final class EditorTypes {
                 new TextureGraphs(),
                 new Instances(),
                 suffix(SHARED_PARAMETERS, SharedParameters.SUFFIX),
+                new Sources(MODEL_RECIPE, RecipeCompiler.SUFFIX, "models", MODEL),
+                new Sources(MODEL_RECIPE, ModelGraphFile.SUFFIX, "models", MODEL),
+                suffix(MODEL_PARTS, RecipeCompiler.PARTS_SUFFIX),
                 new Sources(
                         "material source", ".material.yml", "render_materials", RENDER_MATERIAL),
                 new ModelSources(),
