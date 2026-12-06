@@ -1,0 +1,373 @@
+package com.ikalagaming.converter.modelgraph.recipe;
+
+import com.ikalagaming.converter.modelgraph.grid.Footprint;
+import com.ikalagaming.converter.modelgraph.grid.GridException;
+import com.ikalagaming.converter.modelgraph.grid.Part;
+import com.ikalagaming.converter.modelgraph.grid.PartList;
+import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
+import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
+
+import lombok.Getter;
+import lombok.NonNull;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Evaluates model graphs: finds the model output, works out each variant's values, and evaluates
+ * the nodes linked into it. Each node's parts are cached by a key made from its type, parameters,
+ * the recipe's values and the keys of what is linked into it, so after an edit only the nodes that
+ * changed, or lie downstream, run again. A text recipe compiles into the same graph, so this is the
+ * only way a model is ever built. Not thread safe; one evaluator per graph being edited.
+ */
+public final class ModelEvaluator {
+    /**
+     * One model a graph makes: a variant's mesh name, slots and parts.
+     *
+     * @param name The mesh's name.
+     * @param variant The variant's values, by key, in the order the variants are listed.
+     * @param slots The model's slots, in order.
+     * @param parts The parts, checked against the footprint.
+     */
+    public record Model(
+            @NonNull String name,
+            @NonNull Map<String, Value> variant,
+            @NonNull List<String> slots,
+            @NonNull PartList parts) {}
+
+    /** A node that couldn't be evaluated, and why. */
+    public static final class NodeFailure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * The node's ID. -- GETTER -- The node.
+         *
+         * @return The node's ID.
+         */
+        @Getter private final String node;
+
+        /**
+         * Make the failure.
+         *
+         * @param node The node's ID.
+         * @param message Why it failed.
+         * @param cause What was thrown.
+         */
+        public NodeFailure(@NonNull String node, @NonNull String message, Throwable cause) {
+            super(message, cause);
+            this.node = node;
+        }
+    }
+
+    /** A {@code name: value} line of a parameter or variant list. */
+    private static final Pattern LINE = Pattern.compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*:(.*)$");
+
+    /** A {@code {key}} in a name pattern. */
+    private static final Pattern KEY = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_]*)}");
+
+    /** The library the nodes come from. */
+    private final ModelLibrary library;
+
+    /** Each node's last parts, by node ID. */
+    private final Map<String, Cached> cache = new HashMap<>();
+
+    /**
+     * How many nodes ran, rather than came from the cache, since this evaluator was made. -- GETTER
+     * -- How many nodes ran.
+     *
+     * @return The count.
+     */
+    @Getter private long runs;
+
+    /**
+     * A node's cached parts.
+     *
+     * @param key The key they were made with.
+     * @param parts The parts.
+     */
+    private record Cached(@NonNull String key, @NonNull List<Part> parts) {}
+
+    /**
+     * Make an evaluator.
+     *
+     * @param library The node types.
+     */
+    public ModelEvaluator(@NonNull ModelLibrary library) {
+        this.library = library;
+    }
+
+    /**
+     * Evaluate a graph: every variant's model.
+     *
+     * @param graph The graph.
+     * @param defaultName The mesh's name when the output names none, as the recipe's file name.
+     * @return The models, in variant order.
+     * @throws NodeFailure If a node can't be evaluated.
+     * @throws GridException If the output's settings are bad or two variants share a name.
+     */
+    public List<Model> evaluate(@NonNull Graph graph, @NonNull String defaultName) {
+        Graph.Node output = null;
+        for (Graph.Node node : graph.nodes()) {
+            if (ModelLibrary.OUTPUT.equals(node.getType())) {
+                if (output != null) {
+                    throw new GridException("a model graph has one model output, not two");
+                }
+                output = node;
+            }
+        }
+        if (output == null) {
+            throw new GridException("a model graph needs a model output");
+        }
+        final String id = output.getId();
+        final Map<String, String> settings = output.getParams();
+        try {
+            final List<String> slots = slots(settings.getOrDefault(ModelLibrary.SLOTS, ""));
+            final Footprint footprint = cells(settings.getOrDefault(ModelLibrary.CELLS, ""));
+            final List<Map<String, Value>> variants =
+                    variants(settings.getOrDefault(ModelLibrary.VARIANTS, ""));
+            final String pattern = settings.getOrDefault(ModelLibrary.MESH_NAME, "").strip();
+            if (variants.size() > 1 && !KEY.matcher(pattern).find()) {
+                throw new GridException(
+                        "the recipe has variants, so its name needs a {key} to tell them apart");
+            }
+            final List<Model> models = new ArrayList<>();
+            final Map<String, Map<String, Value>> names = new LinkedHashMap<>();
+            for (Map<String, Value> variant : variants) {
+                final Map<String, Value> values = new LinkedHashMap<>(variant);
+                parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
+                final String name = name(pattern.isEmpty() ? defaultName : pattern, variant);
+                final Map<String, Value> clash = names.put(name, variant);
+                if (clash != null) {
+                    throw new GridException(
+                            "variants " + clash + " and " + variant + " both make " + name);
+                }
+                final List<Part> parts = run(graph, id, values, slots).parts();
+                final PartList list = new PartList(footprint);
+                for (Part part : parts) {
+                    list.add(part);
+                }
+                models.add(new Model(name, Map.copyOf(variant), slots, list));
+            }
+            return models;
+        } catch (IntExpression.ExpressionException | ArithmeticException e) {
+            throw new NodeFailure(id, e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Read the model's slots.
+     *
+     * @param text Slot names, comma separated; empty for one slot, main.
+     * @return The slots.
+     */
+    private static List<String> slots(@NonNull String text) {
+        final List<String> slots = new ArrayList<>();
+        for (String slot : text.split(",")) {
+            if (!slot.isBlank()) {
+                if (slots.contains(slot.strip())) {
+                    throw new GridException("slot " + slot.strip() + " is listed twice");
+                }
+                slots.add(slot.strip());
+            }
+        }
+        return slots.isEmpty() ? List.of(ModelLibrary.DEFAULT_SLOT) : List.copyOf(slots);
+    }
+
+    /**
+     * Read the footprint.
+     *
+     * @param text Cells along x, y and z, comma separated; empty for one cell.
+     * @return The footprint.
+     */
+    private static Footprint cells(@NonNull String text) {
+        if (text.isBlank()) {
+            return Footprint.ONE;
+        }
+        final List<String> parts = IntExpression.split(text);
+        if (parts.size() != 3) {
+            throw new GridException("cells needs 3 numbers, not [" + text.strip() + "]");
+        }
+        final int[] counts = new int[3];
+        for (int i = 0; i < 3; ++i) {
+            counts[i] = IntExpression.evaluate(parts.get(i), Map.of()).asInt(parts.get(i));
+        }
+        return new Footprint(counts[0], counts[1], counts[2]);
+    }
+
+    /**
+     * Every combination of the variants' values, the first variant changing slowest.
+     *
+     * @param text One {@code key: value, value} per line.
+     * @return The combinations; one empty combination when there are no variants.
+     */
+    private static List<Map<String, Value>> variants(@NonNull String text) {
+        List<Map<String, Value>> combinations = new ArrayList<>();
+        combinations.add(new LinkedHashMap<>());
+        for (String line : text.split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            final Matcher matcher = LINE.matcher(line);
+            if (!matcher.matches()) {
+                throw new GridException("a variant is key: value, value, not " + line.strip());
+            }
+            final List<Value> values = new ArrayList<>();
+            for (String value : IntExpression.split(matcher.group(2))) {
+                values.add(IntExpression.evaluate(value, Map.of()));
+            }
+            if (values.isEmpty()) {
+                throw new GridException("variant " + matcher.group(1) + " has no values");
+            }
+            final List<Map<String, Value>> next = new ArrayList<>();
+            for (Map<String, Value> combination : combinations) {
+                for (Value value : values) {
+                    final Map<String, Value> more = new LinkedHashMap<>(combination);
+                    more.put(matcher.group(1), value);
+                    next.add(more);
+                }
+            }
+            combinations = next;
+        }
+        return combinations;
+    }
+
+    /**
+     * Work out the recipe's parameters, in order, each able to use the variant and those before it.
+     *
+     * @param text One {@code name: formula} per line.
+     * @param values The variant's values, which the parameters are added to.
+     */
+    private static void parameters(@NonNull String text, @NonNull Map<String, Value> values) {
+        for (String line : text.split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            final Matcher matcher = LINE.matcher(line);
+            if (!matcher.matches()) {
+                throw new GridException("a parameter is name: formula, not " + line.strip());
+            }
+            if (values.containsKey(matcher.group(1))) {
+                throw new GridException(matcher.group(1) + " is set twice");
+            }
+            values.put(matcher.group(1), IntExpression.evaluate(matcher.group(2), values));
+        }
+    }
+
+    /**
+     * Fill in a name pattern.
+     *
+     * @param pattern The pattern.
+     * @param variant The variant's values.
+     * @return The name.
+     */
+    private static String name(@NonNull String pattern, @NonNull Map<String, Value> variant) {
+        final Matcher matcher = KEY.matcher(pattern);
+        final StringBuilder name = new StringBuilder();
+        while (matcher.find()) {
+            final Value value = variant.get(matcher.group(1));
+            if (value == null) {
+                throw new GridException(
+                        "the name uses {" + matcher.group(1) + "}, which isn't a variant");
+            }
+            matcher.appendReplacement(name, Matcher.quoteReplacement(value.toString()));
+        }
+        matcher.appendTail(name);
+        return name.toString();
+    }
+
+    /**
+     * Evaluate a node, and what is linked into it first, from the cache when nothing changed.
+     *
+     * @param graph The graph.
+     * @param id The node's ID.
+     * @param values The recipe's values.
+     * @param slots The model's slots.
+     * @return The node's parts, with the key they were made with.
+     */
+    private Cached run(
+            @NonNull Graph graph,
+            @NonNull String id,
+            @NonNull Map<String, Value> values,
+            @NonNull List<String> slots) {
+        final Graph.Node node = graph.node(id);
+        final NodeTypes.NodeType type = graph.typeOf(id);
+        final ModelNode work = library.get(node.getType());
+        if (type == null || work == null) {
+            throw new NodeFailure(id, "node " + id + " is of a type models don't have", null);
+        }
+        final Map<String, String> params = new TreeMap<>();
+        for (NodeTypes.Param param : type.params()) {
+            params.put(param.name(), param.defaultValue());
+        }
+        params.putAll(node.getParams());
+        final Map<String, List<Part>> inputs = new LinkedHashMap<>();
+        final StringBuilder key = new StringBuilder(node.getType());
+        key.append('|')
+                .append(params)
+                .append('|')
+                .append(new TreeMap<>(values))
+                .append('|')
+                .append(slots);
+        if (ModelLibrary.CONDITION.equals(node.getType()) && !passes(id, params, values, slots)) {
+            // What a failed test would drop isn't evaluated, as it may only make sense when it
+            // passes
+            final Cached skipped = new Cached(key.append("|skipped").toString(), List.of());
+            cache.put(id, skipped);
+            return skipped;
+        }
+        for (NodeTypes.Pin pin : type.inputs()) {
+            final Graph.Link link = graph.linkInto(id, pin.name());
+            if (link == null) {
+                key.append("|-");
+                continue;
+            }
+            final Cached from = run(graph, link.fromNode(), values, slots);
+            inputs.put(pin.name(), from.parts());
+            key.append("|(").append(from.key()).append(')');
+        }
+        final String made = key.toString();
+        final Cached cached = cache.get(id);
+        if (cached != null && cached.key().equals(made)) {
+            return cached;
+        }
+        final List<Part> parts;
+        try {
+            parts = List.copyOf(work.evaluate(new NodeInput(params, values, slots, inputs)));
+        } catch (GridException | IntExpression.ExpressionException | ArithmeticException e) {
+            throw new NodeFailure(id, e.getMessage(), e);
+        }
+        ++runs;
+        final Cached result = new Cached(made, parts);
+        cache.put(id, result);
+        return result;
+    }
+
+    /**
+     * Whether a condition node's test passes.
+     *
+     * @param id The node's ID.
+     * @param params Its parameters.
+     * @param values The recipe's values.
+     * @param slots The model's slots.
+     * @return True if its parts are kept.
+     */
+    private static boolean passes(
+            @NonNull String id,
+            @NonNull Map<String, String> params,
+            @NonNull Map<String, Value> values,
+            @NonNull List<String> slots) {
+        final NodeInput input = new NodeInput(params, values, slots, Map.of());
+        try {
+            return ModelLibrary.passes(input);
+        } catch (GridException e) {
+            throw new NodeFailure(id, e.getMessage(), e);
+        }
+    }
+}

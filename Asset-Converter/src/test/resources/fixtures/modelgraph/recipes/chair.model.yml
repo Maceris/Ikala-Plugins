@@ -1,0 +1,28 @@
+block model: 1
+slots: [frame, cushion]
+cells: [1, 2, 1]                   # the back rises into the cell above
+parameters:
+  seat: 7                          # top of the legs
+parts:
+  - name: leg                      # 2 x 2 legs, copied to all four corners
+    box: {from: [3, 0, 3], to: [5, seat, 5]}
+    slot: frame
+    mirror: [x, z]
+  - name: seat
+    box: {from: [2, seat, 2], to: [14, "seat + 1", 14]}
+    slot: frame
+  - name: cushion
+    box: {from: [3, "seat + 1", 3], to: [13, "seat + 2", 11]}
+    slot: cushion
+    uv: part
+  - name: post                     # back posts, at the south (+z) side
+    box: {from: [3, "seat + 1", 11], to: [5, 22, 13]}
+    slot: frame
+    mirror: [x]
+  - name: rail
+    box: {from: [5, 19, 11], to: [11, 21, 13]}
+    slot: frame
+  - name: slat
+    box: {from: [6, "seat + 1", 12], to: [7, 19, 13]}
+    slot: frame
+    repeat: {count: 2, step: [3, 0, 0]}

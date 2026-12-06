@@ -1,0 +1,8 @@
+block model: 1
+parts:
+  - name: rail                     # against the south wall, the back on z = 16
+    box: {from: [2, 0, 14], to: [4, 16, 16]}
+    mirror: [x]
+  - name: rung
+    box: {from: [4, 2, 15], to: [12, 3, 16]}
+    repeat: {count: 4, step: [0, 4, 0]}
