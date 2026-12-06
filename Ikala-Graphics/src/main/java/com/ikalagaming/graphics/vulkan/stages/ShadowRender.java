@@ -1193,17 +1193,14 @@ public class ShadowRender implements RenderStage {
                     field.patchAddress(state.frameIndex));
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants);
-            vkCmdBindIndexBuffer(
-                    commandBuffer, field.getPatchIndices().buffer, 0, VK_INDEX_TYPE_UINT32);
             int first = 0;
             for (int level = 0; level < DeformationField.PATCH_LEVELS; ++level) {
                 final int count = field.patchCount(state.frameIndex, level);
                 if (count > 0) {
-                    vkCmdDrawIndexed(
+                    vkCmdDraw(
                             commandBuffer,
-                            DeformationField.patchIndexCount(level),
+                            DeformationField.patchVertexCount(level),
                             count,
-                            DeformationField.patchFirstIndex(level),
                             0,
                             first);
                 }

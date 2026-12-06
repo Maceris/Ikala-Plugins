@@ -55,6 +55,9 @@ const uint SHAPE_BOX = 2u;
 // How far out a footprint's full depth holds before easing to its edge, by shape
 const float ROUND_EDGE = 0.6;
 const float BOX_EDGE = 0.85;
+// The narrowest a footprint's wall may be, in meters: two texels, or a wall the field can't hold
+// steps along it, see DeformMath.wallEdge
+const float MIN_WALL = 2.0 / DEFORM_TEXELS_PER_METER;
 
 // The surface a texel was pressed into, by its key, or -1
 int keyedSurface(ivec2 column, uint key) {
@@ -120,6 +123,12 @@ float profile(float s, float edge, float depth, float rim, float rimHeight) {
     return 0.0;
 }
 
+// Where a shape's wall starts, by the measure that is 1 at its edge, given how far that is in
+// meters: at least MIN_WALL inside the edge, see DeformMath.wallEdge
+float wallEdge(float edge, float size) {
+    return max(0.0, min(edge, 1.0 - MIN_WALL / size));
+}
+
 // The stamp a workgroup presses: the last whose first workgroup is at or before it
 uint stampOf(uint group) {
     uint low = 0u;
@@ -164,7 +173,7 @@ void stampTexel() {
         float radius = stamp.end.z;
         s = length(p - (a + t * ab)) / radius;
         rim = rimWidth / radius;
-        edge = ROUND_EDGE;
+        edge = wallEdge(ROUND_EDGE, radius);
     } else {
         vec2 d = p - stamp.start.xy;
         vec2 along = vec2(stamp.shape.x, stamp.shape.y);
@@ -173,11 +182,11 @@ void stampTexel() {
         if (shape == SHAPE_BOX) {
             s = max(abs(local2.x) / size.x, abs(local2.y) / size.y);
             rim = rimWidth / min(size.x, size.y);
-            edge = BOX_EDGE;
+            edge = wallEdge(BOX_EDGE, min(size.x, size.y));
         } else {
             s = length(local2 / size);
             rim = rimWidth / (0.5 * (size.x + size.y));
-            edge = ROUND_EDGE;
+            edge = wallEdge(ROUND_EDGE, min(size.x, size.y));
         }
     }
     float press = profile(s, edge, depth, rim, stamp.start.w);

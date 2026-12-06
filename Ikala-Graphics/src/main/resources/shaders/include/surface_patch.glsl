@@ -141,43 +141,52 @@ float patchVertexHeight(PatchFrame frame, ivec2 column, int level, ivec2 vertex,
     return mix(heights[0], heights[1], float(past) / float(span));
 }
 
-// One vertex of a patch, in render space (relative to the camera)
+// One vertex of a patch, in render space (relative to the camera). Shaders that light it take
+// the normal from the field per pixel, see surface_patch.frag.
 struct PatchVertex {
     vec3 position;
-    // Its unit normal, from the field's slope; only if asked for
-    vec3 normal;
     // Where it is in its column, 0 to 1 along x and z
     vec2 local;
     uint material;
 };
 
-// A patch's vertex, by the instance and vertex the draw gives: vertices go row by row along x,
-// (quads + 1) a row, rows along z
-PatchVertex patchVertex(PatchFrame frame, int instance, int vertexIndex, bool withNormal) {
+// A quad's corners, as offsets along x and z, for its two triangles: split along the diagonal from
+// its first corner to its last, or across the other. Both counter-clockwise seen from above, as
+// baked tops are.
+const ivec2 PATCH_SPLIT_ALONG[6] = ivec2[](
+    ivec2(0, 0), ivec2(0, 1), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(1, 0));
+const ivec2 PATCH_SPLIT_ACROSS[6] = ivec2[](
+    ivec2(0, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+
+// A patch's vertex, by the instance and vertex the draw gives: six a quad, quads row by row along
+// x, rows along z. Each quad splits along whichever diagonal its heights change least across, so a
+// print's wall crossing the grid at a slant follows it rather than turning to teeth; its edges are
+// the same either way, so neighbors still meet.
+PatchVertex patchVertex(PatchFrame frame, int instance, int vertexIndex) {
     ivec4 entry = frame.instances[instance];
     ivec2 column = entry.xy;
     int level = entry.w;
     DeformSurface surface = frame.table.surfaces[deformSlot(column, entry.z)];
     uint key = deformHeightKey(surface.top);
     int quads = PATCH_QUADS >> level;
-    ivec2 vertex = ivec2(vertexIndex % (quads + 1), vertexIndex / (quads + 1));
+    int quad = vertexIndex / 6;
+    int corner = vertexIndex % 6;
+    ivec2 first = ivec2(quad % quads, quad / quads);
+
+    float h00 = patchVertexHeight(frame, column, level, first, key, surface.top);
+    float h10 = patchVertexHeight(frame, column, level, first + ivec2(1, 0), key, surface.top);
+    float h01 = patchVertexHeight(frame, column, level, first + ivec2(0, 1), key, surface.top);
+    float h11 = patchVertexHeight(frame, column, level, first + ivec2(1, 1), key, surface.top);
+    bool along = abs(h00 - h11) <= abs(h10 - h01);
+    ivec2 offset = along ? PATCH_SPLIT_ALONG[corner] : PATCH_SPLIT_ACROSS[corner];
+    ivec2 vertex = first + offset;
+    float height = offset.y == 0 ? (offset.x == 0 ? h00 : h10) : (offset.x == 0 ? h01 : h11);
 
     PatchVertex result;
     result.local = vec2(vertex) / float(quads);
     result.material = surface.material;
-    float height = patchVertexHeight(frame, column, level, vertex, key, surface.top);
     vec2 xz = vec2(column - frame.cameraColumn) + result.local - frame.cameraFraction;
     result.position = vec3(xz.x, height - frame.cameraY, xz.y);
-    result.normal = vec3(0.0, 1.0, 0.0);
-    if (withNormal) {
-        // Central differences a quad apart, so a coarse patch's normals aren't noisy
-        float delta = 1.0 / float(quads);
-        float east = patchHeight(frame, column, result.local + vec2(delta, 0.0), key, surface.top);
-        float west = patchHeight(frame, column, result.local - vec2(delta, 0.0), key, surface.top);
-        float north = patchHeight(frame, column, result.local + vec2(0.0, delta), key, surface.top);
-        float south = patchHeight(frame, column, result.local - vec2(0.0, delta), key, surface.top);
-        result.normal = normalize(vec3(west - east, 2.0 * delta, south - north));
-    }
     return result;
 }
 

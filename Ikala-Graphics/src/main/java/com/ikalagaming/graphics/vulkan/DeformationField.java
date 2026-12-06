@@ -157,9 +157,6 @@ public final class DeformationField {
     /** How many patches each frame has at each level. */
     private final int[][] patchCounts = new int[GraphicsManager.MAX_FRAMES_IN_FLIGHT][PATCH_LEVELS];
 
-    /** The indices of a patch at each level, one after another. */
-    @Getter private final SharedBuffer patchIndices;
-
     /**
      * Make the field, cleared.
      *
@@ -197,12 +194,6 @@ public final class DeformationField {
             patchBuffers[i].mapped(PATCH_HEADER_SIZE).putInt(RADIUS_OFFSET, -1);
             patchKeys[i][2] = -1;
         }
-        patchIndices =
-                SharedBuffer.allocate(
-                        (long) patchFirstIndex(PATCH_LEVELS) * Integer.BYTES,
-                        state,
-                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-        writePatchIndices(patchIndices.mapped(patchFirstIndex(PATCH_LEVELS) * Integer.BYTES));
     }
 
     /** Where the window radius is in the patch header, -1 while no patches are drawn. */
@@ -219,28 +210,15 @@ public final class DeformationField {
     }
 
     /**
-     * How many indices a patch at a level is drawn with.
+     * How many vertices a patch at a level is drawn with, six a quad with none shared, since each
+     * quad picks its own diagonal: see surface_patch.glsl.
      *
      * @param level The level.
-     * @return The index count.
+     * @return The vertex count.
      */
-    public static int patchIndexCount(int level) {
+    public static int patchVertexCount(int level) {
         final int quads = patchQuads(level);
         return quads * quads * 6;
-    }
-
-    /**
-     * Where a level's indices start in {@link #getPatchIndices()}.
-     *
-     * @param level The level, or {@link #PATCH_LEVELS} for the total.
-     * @return The first index.
-     */
-    public static int patchFirstIndex(int level) {
-        int first = 0;
-        for (int l = 0; l < level; ++l) {
-            first += patchIndexCount(l);
-        }
-        return first;
     }
 
     /**
@@ -258,47 +236,6 @@ public final class DeformationField {
             }
         }
         return -1;
-    }
-
-    /**
-     * Write one triangle's indices.
-     *
-     * @param out Where they go.
-     * @param at The byte offset.
-     * @param a The first vertex.
-     * @param b The second.
-     * @param c The third.
-     * @return The byte offset after them.
-     */
-    private static int putTriangle(@NonNull ByteBuffer out, int at, int a, int b, int c) {
-        out.putInt(at, a);
-        out.putInt(at + Integer.BYTES, b);
-        out.putInt(at + 2 * Integer.BYTES, c);
-        return at + 3 * Integer.BYTES;
-    }
-
-    /**
-     * Write every level's grid: a patch's vertices are numbered row by row, (quads + 1) a row, and
-     * its quads split counter-clockwise seen from above, as baked tops are.
-     *
-     * @param out Where the indices go.
-     */
-    private static void writePatchIndices(@NonNull ByteBuffer out) {
-        int at = 0;
-        for (int level = 0; level < PATCH_LEVELS; ++level) {
-            final int quads = patchQuads(level);
-            final int row = quads + 1;
-            for (int j = 0; j < quads; ++j) {
-                for (int i = 0; i < quads; ++i) {
-                    final int v00 = j * row + i;
-                    final int v01 = v00 + row;
-                    final int v11 = v01 + 1;
-                    final int v10 = v00 + 1;
-                    at = putTriangle(out, at, v00, v01, v11);
-                    at = putTriangle(out, at, v00, v11, v10);
-                }
-            }
-        }
     }
 
     /**
@@ -705,7 +642,6 @@ public final class DeformationField {
      */
     public void cleanup(@NonNull VulkanState state) {
         SharedBuffer.free(field, state);
-        SharedBuffer.free(patchIndices, state);
         for (SharedBuffer buffer : patchBuffers) {
             SharedBuffer.free(buffer, state);
         }

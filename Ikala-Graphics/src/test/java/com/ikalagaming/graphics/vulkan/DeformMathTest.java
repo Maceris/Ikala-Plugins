@@ -49,6 +49,15 @@ class DeformMathTest {
         assertEquals(press, DeformMath.refill(press, 0, 1));
     }
 
+    /** A wall keeps its own start unless that leaves it under two texels wide. */
+    @Test
+    void testWallEdge() {
+        assertEquals(0.6, DeformMath.wallEdge(0.6, 0.5), 1e-9);
+        // A 0.3 m box's 0.85 start leaves 4.5 cm; two texels are 6.25 cm
+        assertEquals(1 - 0.0625 / 0.3, DeformMath.wallEdge(0.85, 0.3), 1e-9);
+        assertEquals(0, DeformMath.wallEdge(0.6, 0.05), 1e-9);
+    }
+
     /** A footprint is flat in its middle, eases to nothing at its edge, then rises in a rim. */
     @Test
     void testProfile() {

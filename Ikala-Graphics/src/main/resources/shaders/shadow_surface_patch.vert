@@ -14,6 +14,6 @@ layout(push_constant) uniform ShadowConstants {
 
 void main()
 {
-    PatchVertex vertex = patchVertex(patches, gl_InstanceIndex, gl_VertexIndex, false);
+    PatchVertex vertex = patchVertex(patches, gl_InstanceIndex, gl_VertexIndex);
     gl_Position = projViewMatrix * vec4(vertex.position, 1.0);
 }

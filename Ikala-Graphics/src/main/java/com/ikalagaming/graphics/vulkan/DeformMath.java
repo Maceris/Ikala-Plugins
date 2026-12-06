@@ -113,6 +113,20 @@ public final class DeformMath {
     }
 
     /**
+     * Where a shape's wall starts, by the measure that is 1 at its edge: its own start, or nearer
+     * the middle if that would leave a wall under two texels wide, which the field could only hold
+     * as steps along it. Matches deform.comp.
+     *
+     * @param edge Where the shape's wall starts, 0 to 1.
+     * @param size How far the shape's edge is from its middle, in meters, its narrower way.
+     * @return Where the wall starts, 0 to 1.
+     */
+    public static double wallEdge(double edge, double size) {
+        final double minWall = 2.0 / TEXELS_PER_METER;
+        return Math.max(0, Math.min(edge, 1 - minWall / size));
+    }
+
+    /**
      * How deep a footprint presses at a point, by its shape's distance: full depth over its inner
      * part, easing to nothing at its edge, then a raised rim easing up and back down across {@code
      * rimWidth} past it.

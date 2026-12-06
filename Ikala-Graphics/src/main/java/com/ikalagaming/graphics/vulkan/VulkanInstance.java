@@ -1724,7 +1724,7 @@ public class VulkanInstance {
         shaderMap.addShader(
                 RenderStage.Type.SCENE_SKINNED, new ShaderVulkan(skinnedModules, state));
 
-        // Displaced surface patches, made from the deformation field, shaded as meshes are
+        // Displaced surface patches, made from the deformation field, with normals from it
         List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
         patchModules.add(
                 new ShaderVulkan.ShaderModuleData(
@@ -1733,7 +1733,9 @@ public class VulkanInstance {
                         ShaderVulkan.Location.BUNDLED));
         patchModules.add(
                 new ShaderVulkan.ShaderModuleData(
-                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
+                        "shaders/surface_patch.frag",
+                        ShaderVulkan.Type.FRAGMENT,
+                        ShaderVulkan.Location.BUNDLED));
         shaderMap.addShader(
                 RenderStage.Type.SCENE_SURFACE_PATCH, new ShaderVulkan(patchModules, state));
     }

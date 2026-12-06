@@ -764,17 +764,9 @@ public class SceneRender implements RenderStage {
                     vkCmdBindPipeline(
                             commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, patchPipeline);
                     pushPatches(commandBuffer, state, stack);
-                    vkCmdBindIndexBuffer(
-                            commandBuffer, field.getPatchIndices().buffer, 0, VK_INDEX_TYPE_UINT32);
                     bound = true;
                 }
-                vkCmdDrawIndexed(
-                        commandBuffer,
-                        DeformationField.patchIndexCount(level),
-                        count,
-                        DeformationField.patchFirstIndex(level),
-                        0,
-                        first);
+                vkCmdDraw(commandBuffer, DeformationField.patchVertexCount(level), count, 0, first);
             }
             first += count;
         }

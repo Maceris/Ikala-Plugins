@@ -22,6 +22,10 @@ layout(location = 0) out vec4 fragColor;
 // The least cosine between the normal rebuilt from depth and the g-buffer's for the first to be
 // trusted
 const float GEOMETRIC_NORMAL_AGREEMENT = 0.5;
+// What the g-buffer tangent's w holds, where the material's own look stands, when the g-buffer
+// normal is the surface's own shape, finer than its triangles: displaced surface patches, see
+// surface_patch.frag. Their triangles' facets would show in the normal rebuilt from depth.
+const float OWN_SHAPE = 1.5;
 
 // The view space position of the surface at a pixel, from depth, which is already [0, 1] like
 // Vulkan clip space. The scene is drawn with OpenGL style y up, but this quad isn't flipped, so y
@@ -49,19 +53,22 @@ void main()
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 baseColor = texelFetch(bindlessTextures[nonuniformEXT(baseColorSamplerIndex)], pixel, 0);
     vec3 normal = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0).rgb;
-    vec3 tangent = texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0).rgb;
+    vec4 tangentTexel = texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0);
+    vec3 tangent = tangentTexel.rgb;
     vec3 bitangent = cross(normal, tangent);// Hopefully close enough, normal isn't the "real" normal
     uint materialIndex = texelFetch(bindlessUintTextures[nonuniformEXT(materialSamplerIndex)], pixel, 0).r;
 
     Material material = materials[materialIndex];
     // An averaged level of detail surface's own look, in place of its material's, see scene.frag
     float override = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0).w;
+    bool ownShape = false;
     if (override >= 0.0) {
         material.roughness = override;
-        material.metallic =
-            texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0).w;
+        material.metallic = tangentTexel.w;
         material.specular = baseColor.a;
         baseColor.a = 1.0;
+    } else {
+        ownShape = tangentTexel.w > OWN_SHAPE;
     }
     // The light the surface gives off and how much ambient light reaches it, from its textures
     vec4 emission = texelFetch(bindlessTextures[nonuniformEXT(emissionSamplerIndex)], pixel, 0);
@@ -93,7 +100,7 @@ void main()
     if (dot(geometricNormal, viewPosition) > 0) {
         geometricNormal = -geometricNormal;
     }
-    if (!(dot(geometricNormal, normal) >= GEOMETRIC_NORMAL_AGREEMENT)) {
+    if (ownShape || !(dot(geometricNormal, normal) >= GEOMETRIC_NORMAL_AGREEMENT)) {
         geometricNormal = normal;
     }
     // Render space is world space moved so the camera is at the origin
