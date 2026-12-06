@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.save;
 
 import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.factory.kvt.NodeType;
 import com.ikalagaming.factory.sim.Appearance;
 
 import lombok.NonNull;
@@ -9,13 +10,14 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * Players' own files, {@code players/<account-id>.kvt} in a save: where they are and their game
- * mode, and later their inventory and the rest. See the Save File Format design doc.
+ * Players' own files, {@code players/<account-id>.kvt} in a save: where they are, their game mode,
+ * how they look, their inventory and their hotbars. See the Save File Format design doc.
  */
 @Slf4j
 public final class PlayerFiles {
@@ -42,6 +44,13 @@ public final class PlayerFiles {
     private static final String KEY_DESIGN = "design";
     private static final String KEY_EQUIPMENT = "equipment";
     private static final String KEY_LOOK = "look";
+    private static final String KEY_INVENTORY = "inventory";
+    private static final String KEY_ITEMS = "items";
+    private static final String KEY_COUNTS = "counts";
+    private static final String KEY_HOTBARS = "hotbars";
+
+    /** The inventory format version written, so later stacking modes can migrate it. */
+    public static final int INVENTORY_VERSION = 1;
 
     /**
      * What a player's file holds.
@@ -55,6 +64,9 @@ public final class PlayerFiles {
      * @param pitch How far up or down they look, in degrees.
      * @param gameMode Their game mode's name.
      * @param appearance How they look, or null if their file has none yet.
+     * @param inventory Each item they hold and its count, by full name.
+     * @param hotbars Each hotbar slot's item, in slot order, blank for an empty slot; empty when
+     *     their file has none.
      */
     public record PlayerData(
             @NonNull String accountId,
@@ -65,7 +77,36 @@ public final class PlayerFiles {
             float yaw,
             float pitch,
             @NonNull String gameMode,
-            Appearance appearance) {}
+            Appearance appearance,
+            @NonNull Map<String, Long> inventory,
+            @NonNull List<String> hotbars) {
+
+        /**
+         * What a player's file holds, with an empty inventory and hotbars.
+         *
+         * @param accountId Their account.
+         * @param world The world they are in.
+         * @param x Where their feet are.
+         * @param y Where their feet are.
+         * @param z Where their feet are.
+         * @param yaw Which way they face, in degrees.
+         * @param pitch How far up or down they look, in degrees.
+         * @param gameMode Their game mode's name.
+         * @param appearance How they look, or null if their file has none yet.
+         */
+        public PlayerData(
+                @NonNull String accountId,
+                @NonNull String world,
+                double x,
+                double y,
+                double z,
+                float yaw,
+                float pitch,
+                @NonNull String gameMode,
+                Appearance appearance) {
+            this(accountId, world, x, y, z, yaw, pitch, gameMode, appearance, Map.of(), List.of());
+        }
+    }
 
     /** Not made. */
     private PlayerFiles() {
@@ -111,7 +152,9 @@ public final class PlayerFiles {
                             ((Number) n.get(KEY_YAW)).floatValue(),
                             ((Number) n.get(KEY_PITCH)).floatValue(),
                             n.hasChild(KEY_GAME_MODE) ? n.get(KEY_GAME_MODE) : "",
-                            n.hasChild(KEY_APPEARANCE) ? appearance(n.get(KEY_APPEARANCE)) : null));
+                            n.hasChild(KEY_APPEARANCE) ? appearance(n.get(KEY_APPEARANCE)) : null,
+                            n.hasChild(KEY_INVENTORY) ? inventory(n.get(KEY_INVENTORY)) : Map.of(),
+                            n.hasChild(KEY_HOTBARS) ? List.copyOf(n.get(KEY_HOTBARS)) : List.of()));
         } catch (RuntimeException e) {
             log.warn("The player file for {} in {} is damaged", accountId, saveFolder, e);
             return Optional.empty();
@@ -142,6 +185,10 @@ public final class PlayerFiles {
         if (data.appearance() != null) {
             node.add(KEY_APPEARANCE, appearanceNode(data.appearance()));
         }
+        node.add(KEY_INVENTORY, inventoryNode(data.inventory()));
+        if (!data.hotbars().isEmpty()) {
+            node.add(KEY_HOTBARS, NodeType.STRING_ARRAY, List.copyOf(data.hotbars()));
+        }
         Saves.write(node, file);
     }
 
@@ -161,6 +208,47 @@ public final class PlayerFiles {
         }
         final String look = node.hasChild(KEY_LOOK) ? node.get(KEY_LOOK) : "";
         return new Appearance(node.get(KEY_DESIGN), equipment, look);
+    }
+
+    /**
+     * Read an inventory: its items and their counts, in the same order.
+     *
+     * @param node The inventory.
+     * @return Each item's count, sorted by name.
+     * @throws IllegalArgumentException If the lists differ in length or a count is negative.
+     */
+    private static Map<String, Long> inventory(Node node) {
+        final List<String> items = node.get(KEY_ITEMS);
+        final List<Long> counts = node.get(KEY_COUNTS);
+        if (items == null || counts == null || items.size() != counts.size()) {
+            throw new IllegalArgumentException("The inventory's items and counts don't match");
+        }
+        final Map<String, Long> inventory = new TreeMap<>();
+        for (int i = 0; i < items.size(); ++i) {
+            final long count = counts.get(i);
+            if (count < 0) {
+                throw new IllegalArgumentException("A negative count for " + items.get(i));
+            }
+            if (count > 0) {
+                inventory.merge(items.get(i), count, Long::sum);
+            }
+        }
+        return inventory;
+    }
+
+    /**
+     * Write an inventory: its format version, then its items and their counts in two lists.
+     *
+     * @param inventory Each item's count.
+     * @return The node.
+     */
+    private static Node inventoryNode(Map<String, Long> inventory) {
+        final Map<String, Long> sorted = new TreeMap<>(inventory);
+        final Node node = new Node();
+        node.add(KEY_VERSION, INVENTORY_VERSION);
+        node.add(KEY_ITEMS, NodeType.STRING_ARRAY, List.copyOf(sorted.keySet()));
+        node.add(KEY_COUNTS, NodeType.LONG_ARRAY, List.copyOf(sorted.values()));
+        return node;
     }
 
     /**

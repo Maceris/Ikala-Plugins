@@ -32,6 +32,9 @@ lotomation.command.tick:
 lotomation.command.setblock:
   description: Change a block
   default: op
+lotomation.command.give:
+  description: Give a player items
+  default: op
 lotomation.command.bot:
   description: Add and steer fake players
   default: op
@@ -51,5 +54,6 @@ lotomation.admin:
     lotomation.command.time: true
     lotomation.command.tick: true
     lotomation.command.setblock: true
+    lotomation.command.give: true
     lotomation.command.bot: true
     lotomation.command.nav: true

@@ -14,6 +14,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.ClientBoundRequestHandler;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
+import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -21,8 +22,10 @@ import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
+import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
+import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
 import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.factory.sim.BlockView;
@@ -87,6 +90,13 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The players.
      */
     @Getter private final OtherPlayers others = new OtherPlayers();
+
+    /**
+     * The player's inventory and hotbars, as the server sent them.
+     *
+     * @return The inventory.
+     */
+    @Getter private final ClientInventory inventory = new ClientInventory();
 
     /** Lines the server sent for debugging, by channel. */
     private final Map<String, DebugLines> debugLines = new ConcurrentHashMap<>();
@@ -266,6 +276,36 @@ public final class ClientSession implements ClientBoundRequestHandler {
         if (toServer != null && playerId != null) {
             toServer.send(new ChatSend(text));
         }
+    }
+
+    /**
+     * Point a hotbar slot at an item, or empty it; the hotbar shows it at once.
+     *
+     * @param slot The slot, numbered across every hotbar.
+     * @param item The item's full name, or blank.
+     */
+    public void sendHotbarSlot(int slot, @NonNull String item) {
+        if (toServer != null && playerId != null) {
+            inventory.setHotbarItem(slot, item);
+            toServer.send(new SetHotbarSlot(slot, item));
+        }
+    }
+
+    /**
+     * Take items from the creative menu, or destroy some in it.
+     *
+     * @param item The item's full name.
+     * @param count How many to take, or below zero, how many to destroy.
+     */
+    public void sendCreativeItems(@NonNull String item, long count) {
+        if (toServer != null && playerId != null && count != 0) {
+            toServer.send(new CreativeItems(item, count));
+        }
+    }
+
+    @Override
+    public void handle(@NonNull InventoryUpdate request) {
+        inventory.apply(request);
     }
 
     @Override

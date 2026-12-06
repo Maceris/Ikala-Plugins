@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.inventory.Hotbars;
+import com.ikalagaming.factory.inventory.MergedInventory;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
@@ -22,8 +24,12 @@ import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 
 /** Tests for identities, host keys, sign-in proofs, accounts and player files. */
 class TestAuth {
@@ -231,6 +237,24 @@ class TestAuth {
                                 .withLook("{\"id\":\"player:design/look\",\"x\":\"a\\b\"}"));
         PlayerFiles.write(folder, own);
         assertEquals(own, PlayerFiles.read(folder, data.accountId()).orElseThrow());
+        // The inventory and hotbars come back as written, items no plugin defines included
+        final List<String> hotbars = new ArrayList<>(Collections.nCopies(Hotbars.TOTAL, ""));
+        hotbars.set(3, "test:stone");
+        final PlayerFiles.PlayerData carrying =
+                new PlayerFiles.PlayerData(
+                        data.accountId(),
+                        "overworld",
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        "survival",
+                        null,
+                        Map.of("test:stone", 64L, "gone:widget", MergedInventory.MAX_COUNT),
+                        hotbars);
+        PlayerFiles.write(folder, carrying);
+        assertEquals(carrying, PlayerFiles.read(folder, data.accountId()).orElseThrow());
         assertThrows(
                 IllegalArgumentException.class,
                 () -> data.appearance().withLook("x".repeat(Appearance.MAX_LOOK_CHARS + 1)));

@@ -6,6 +6,7 @@ import com.ikalagaming.factory.auth.Ed25519;
 import com.ikalagaming.factory.auth.HostIdentity;
 import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
+import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
@@ -13,6 +14,7 @@ import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
+import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -64,6 +66,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -410,6 +414,9 @@ public final class ServerWorld implements AutoCloseable {
      */
     @Getter private volatile Access access = Access.inMemory();
 
+    /** Every item's full name. */
+    private volatile Set<String> items = Set.of();
+
     /** The game mode new players start in. */
     private volatile GameMode defaultGameMode = GameMode.SURVIVAL;
 
@@ -739,6 +746,27 @@ public final class ServerWorld implements AutoCloseable {
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
     }
 
+    /**
+     * An item by its full name, or by its name without the namespace when only one item has it.
+     *
+     * @param name The name as typed.
+     * @return The item's full name, or empty if there is no such item or more than one.
+     */
+    public Optional<String> itemNamed(@NonNull String name) {
+        final String wanted = name.strip().toLowerCase(java.util.Locale.ROOT);
+        if (items.contains(wanted)) {
+            return Optional.of(wanted);
+        }
+        if (wanted.contains(":")) {
+            return Optional.empty();
+        }
+        final List<String> matches =
+                items.stream()
+                        .filter(full -> full.substring(full.indexOf(':') + 1).equals(wanted))
+                        .toList();
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
     /** Send each player the pending block changes in chunks they have. Tick thread only. */
     private void flushBlockChanges() {
         if (pendingChanges.isEmpty()) {
@@ -795,6 +823,25 @@ public final class ServerWorld implements AutoCloseable {
     public void setAccess(@NonNull Access newAccess) {
         access = newAccess;
         permissions = new Permissions(PermissionPlugin.getRegistry(), newAccess.permissions());
+    }
+
+    /**
+     * Set which items exist, so players can only take or point hotbars at those. Before anyone
+     * joins.
+     *
+     * @param names Every item's full name.
+     */
+    public void setItems(@NonNull Collection<String> names) {
+        items = Set.copyOf(names);
+    }
+
+    /**
+     * Every item's full name, as {@link #setItems} gave them.
+     *
+     * @return The names.
+     */
+    public Set<String> items() {
+        return items;
     }
 
     /**
@@ -988,6 +1035,10 @@ public final class ServerWorld implements AutoCloseable {
         final ServerPlayer player =
                 new ServerPlayer(account, connection, entity, startX, startY, startZ);
         player.bot = bot;
+        if (saved.isPresent()) {
+            saved.get().inventory().forEach(player.inventory::set);
+            player.hotbars.setAll(saved.get().hotbars());
+        }
         sim.set(
                 PlayerSimulation.MOVEMENT,
                 entity,
@@ -1019,6 +1070,8 @@ public final class ServerWorld implements AutoCloseable {
                         gameMode.ordinal(),
                         entity));
         connection.send(timeUpdate());
+        player.inventory.takeChanged();
+        connection.send(InventoryUpdate.of(true, player.inventory.entries(), player.hotbars.all()));
         broadcast(ChatText.of(account.username() + " joined the game", ChatText.YELLOW));
         log.info(
                 "{} joined at {}, {}, {}",
@@ -1088,7 +1141,9 @@ public final class ServerWorld implements AutoCloseable {
                             yaw,
                             pitch,
                             gameMode(player).id(),
-                            sim.get(Appearance.COMPONENT, player.getEntity())));
+                            sim.get(Appearance.COMPONENT, player.getEntity()),
+                            player.inventory.entries(),
+                            player.hotbars.all()));
         } catch (IOException e) {
             log.warn("Could not save {}'s player file", player.getName(), e);
         }
@@ -1400,8 +1455,83 @@ public final class ServerWorld implements AutoCloseable {
             state.setOthers(othersNear(player));
             sendLooks(player, state.getOthers());
             player.getConnection().send(state);
+            sendInventory(player);
         }
         frames.incrementAndGet();
+    }
+
+    /**
+     * Send a player what changed in their inventory and hotbars since they were last sent it. Tick
+     * thread only.
+     *
+     * @param player The player.
+     */
+    private void sendInventory(@NonNull ServerPlayer player) {
+        final SortedSet<String> changed = player.inventory.takeChanged();
+        if (changed.isEmpty() && !player.hotbarsChanged) {
+            return;
+        }
+        final Map<String, Long> counts = new TreeMap<>();
+        for (String item : changed) {
+            counts.put(item, player.inventory.count(item));
+        }
+        final List<String> hotbars = player.hotbarsChanged ? player.hotbars.all() : List.of();
+        player.hotbarsChanged = false;
+        player.getConnection().send(InventoryUpdate.of(false, counts, hotbars));
+    }
+
+    /**
+     * Point one of a player's hotbar slots at an item, or empty it. Any item that exists may go in
+     * a slot, held or not. Tick thread only.
+     *
+     * @param player The player.
+     * @param slot The slot, numbered across every hotbar.
+     * @param item The item's full name, or blank to empty the slot.
+     * @return True if the slot now refers to the item; false for a slot or item that doesn't exist.
+     */
+    public boolean setHotbarSlot(@NonNull ServerPlayer player, int slot, @NonNull String item) {
+        if (!Hotbars.isSlot(slot) || !(item.isEmpty() || items.contains(item))) {
+            return false;
+        }
+        if (player.hotbars.set(slot, item)) {
+            player.hotbarsChanged = true;
+        }
+        return true;
+    }
+
+    /**
+     * Give a player some of an item, as much as fits. Tick thread only.
+     *
+     * @param player The player.
+     * @param item The item's full name.
+     * @param count How many, 0 or more.
+     * @return How many they got; 0 if the item doesn't exist.
+     */
+    public long give(@NonNull ServerPlayer player, @NonNull String item, long count) {
+        if (!items.contains(item) || count <= 0) {
+            return 0;
+        }
+        return player.inventory.add(item, count);
+    }
+
+    /**
+     * Take items from the creative menu into a player's inventory, or destroy some of theirs in it.
+     * Only players in creative mode may. Tick thread only.
+     *
+     * @param player The player.
+     * @param item The item's full name.
+     * @param count How many to add, or below zero, how many to destroy.
+     * @return How many were added (positive) or destroyed (negative); 0 if refused.
+     */
+    public long creativeItems(@NonNull ServerPlayer player, @NonNull String item, long count) {
+        if (gameMode(player) != GameMode.CREATIVE || count == 0) {
+            return 0;
+        }
+        if (count > 0) {
+            return give(player, item, count);
+        }
+        // Destroying works for items no plugin defines any more, too
+        return -player.inventory.take(item, count == Long.MIN_VALUE ? Long.MAX_VALUE : -count);
     }
 
     /**

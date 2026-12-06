@@ -1,8 +1,5 @@
 package com.ikalagaming.factory.client;
 
-import com.ikalagaming.factory.registry.ContentFolders;
-import com.ikalagaming.factory.registry.DefinitionLoader;
-import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.world.BlockShapes;
 
 import lombok.extern.slf4j.Slf4j;
@@ -57,9 +54,7 @@ final class BlockCollisions {
      */
     private static BlockShapes load() {
         try {
-            final Registries registries = new Registries();
-            DefinitionLoader.loadAll(ContentFolders.installed(), registries);
-            return BlockShapes.of(registries.getBlockRegistry());
+            return BlockShapes.of(Definitions.registries().getBlockRegistry());
         } catch (RuntimeException e) {
             log.warn("Could not read the block definitions; every block will be solid", e);
             return BlockShapes.of(Map.of());

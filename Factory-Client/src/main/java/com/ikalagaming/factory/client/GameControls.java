@@ -25,6 +25,8 @@ public final class GameControls {
 
     private static final String INTERFACE = "INTERFACE";
 
+    private static final String HOTBAR = "HOTBAR";
+
     public static final String FORWARD = NAMESPACE + "forward";
     public static final String BACK = NAMESPACE + "back";
     public static final String LEFT = NAMESPACE + "left";
@@ -37,6 +39,17 @@ public final class GameControls {
     public static final String CHAT_ALTERNATE = NAMESPACE + "chat_alternate";
     public static final String COMMAND = NAMESPACE + "command";
     public static final String FREE_MOUSE = NAMESPACE + "free_mouse";
+    public static final String INVENTORY = NAMESPACE + "inventory";
+
+    /** The keys of the hotbar slots and of showing each hotbar, in order: 1 to 9, then 0. */
+    private static final List<String> NUMBER_KEYS =
+            List.of("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "zero");
+
+    /** Selecting each slot of the shown hotbar, from the first. */
+    public static final List<String> HOTBAR_SLOTS = numbered("hotbar_slot_");
+
+    /** Showing each hotbar, from the first. */
+    public static final List<String> SHOW_HOTBARS = numbered("show_hotbar_");
 
     /**
      * An action's definition before its text is looked up.
@@ -62,7 +75,39 @@ public final class GameControls {
                     new Definition(CHAT, INTERFACE, "t"),
                     new Definition(CHAT_ALTERNATE, INTERFACE, "enter"),
                     new Definition(COMMAND, INTERFACE, "forward_slash"),
-                    new Definition(FREE_MOUSE, INTERFACE, "left_alt"));
+                    new Definition(FREE_MOUSE, INTERFACE, "left_alt"),
+                    new Definition(INVENTORY, INTERFACE, "e"));
+
+    /**
+     * The hotbar actions: a number key for each slot, and Ctrl with it to show each hotbar.
+     *
+     * @return The definitions.
+     */
+    private static List<Definition> hotbarDefinitions() {
+        final List<Definition> definitions = new java.util.ArrayList<>();
+        for (int i = 0; i < NUMBER_KEYS.size(); ++i) {
+            definitions.add(new Definition(HOTBAR_SLOTS.get(i), HOTBAR, NUMBER_KEYS.get(i)));
+        }
+        for (int i = 0; i < NUMBER_KEYS.size(); ++i) {
+            definitions.add(
+                    new Definition(SHOW_HOTBARS.get(i), HOTBAR, "ctrl+" + NUMBER_KEYS.get(i)));
+        }
+        return definitions;
+    }
+
+    /**
+     * Action IDs numbered from 1, one per number key.
+     *
+     * @param prefix The ID's start after the namespace.
+     * @return The IDs.
+     */
+    private static List<String> numbered(@NonNull String prefix) {
+        final List<String> ids = new java.util.ArrayList<>();
+        for (int i = 1; i <= NUMBER_KEYS.size(); ++i) {
+            ids.add(NAMESPACE + prefix + i);
+        }
+        return List.copyOf(ids);
+    }
 
     /** Not made. */
     private GameControls() {
@@ -75,7 +120,9 @@ public final class GameControls {
      * @param graphics The plugin's graphics.
      */
     public static void register(@NonNull GraphicsContext graphics) {
-        for (Definition definition : DEFINITIONS) {
+        final List<Definition> all = new java.util.ArrayList<>(DEFINITIONS);
+        all.addAll(hotbarDefinitions());
+        for (Definition definition : all) {
             final String suffix = definition.id().substring(NAMESPACE.length());
             graphics.registerAction(
                     new InputAction(

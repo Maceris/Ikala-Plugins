@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.server;
 
+import com.ikalagaming.factory.inventory.Hotbars;
+import com.ikalagaming.factory.inventory.MergedInventory;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.sim.Appearance;
@@ -109,6 +111,15 @@ public final class ServerPlayer {
 
     /** The look of each player last sent to the client, by entity, while they are near. */
     final Map<Long, Appearance> looksSent = new HashMap<>();
+
+    /** What the player carries. Tick thread only. */
+    final MergedInventory inventory = new MergedInventory();
+
+    /** The player's hotbars. Tick thread only. */
+    final Hotbars hotbars = new Hotbars();
+
+    /** Whether the hotbars changed since the client was last sent them. Tick thread only. */
+    boolean hotbarsChanged;
 
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();

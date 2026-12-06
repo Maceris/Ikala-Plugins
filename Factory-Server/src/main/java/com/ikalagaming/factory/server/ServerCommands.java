@@ -48,6 +48,11 @@ public final class ServerCommands {
     public static final String TIME = "lotomation.command.time";
     public static final String TICK = "lotomation.command.tick";
     public static final String SETBLOCK = "lotomation.command.setblock";
+    public static final String GIVE = "lotomation.command.give";
+
+    /** The give command's name. */
+    private static final String GIVE_COMMAND = "give";
+
     public static final String BOT = "lotomation.command.bot";
     public static final String NAV = "lotomation.command.nav";
 
@@ -168,6 +173,13 @@ public final class ServerCommands {
                         "/setblock <x> <y> <z> <block>",
                         "Change one block; ~ is relative to you",
                         this::setBlock));
+        add(
+                new Command(
+                        GIVE_COMMAND,
+                        GIVE,
+                        "/give <item> [count] [player]",
+                        "Give items; one if no count, to you if no player",
+                        this::give));
         add(
                 new Command(
                         BOT_COMMAND,
@@ -568,6 +580,58 @@ public final class ServerCommands {
                                 cell[1],
                                 cell[2],
                                 block.get()),
+                        ChatText.GREY));
+    }
+
+    /**
+     * Give a player items, as much as fits.
+     *
+     * @param sender Who asked.
+     * @param args The item, then optionally a count and a player.
+     */
+    private void give(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.isEmpty() || args.size() > 3) {
+            usage(sender, GIVE_COMMAND);
+            return;
+        }
+        final Optional<String> item = world.itemNamed(args.get(0));
+        if (item.isEmpty()) {
+            sender.reply(ChatText.of("There's no item named " + args.get(0) + ".", ChatText.RED));
+            return;
+        }
+        long count = 1;
+        if (args.size() >= 2) {
+            try {
+                count = Long.parseLong(args.get(1));
+            } catch (NumberFormatException e) {
+                count = 0;
+            }
+            if (count <= 0) {
+                sender.reply(
+                        ChatText.of("The count must be a whole number above 0.", ChatText.RED));
+                return;
+            }
+        }
+        final ServerPlayer target = args.size() == 3 ? online(args.get(2)) : sender.player();
+        if (target == null) {
+            sender.reply(
+                    ChatText.of(
+                            args.size() == 3
+                                    ? args.get(2) + " isn't playing."
+                                    : "Name a player: /give <item> <count> <player>",
+                            ChatText.RED));
+            return;
+        }
+        final long given = world.give(target, item.get(), count);
+        sender.reply(
+                ChatText.of(
+                        String.format(
+                                Locale.ROOT,
+                                "Gave %s %d of %s%s.",
+                                target.getName(),
+                                given,
+                                item.get(),
+                                given < count ? " (the rest didn't fit)" : ""),
                         ChatText.GREY));
     }
 

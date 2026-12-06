@@ -251,6 +251,7 @@ public class Server {
                             ServerWorld.defaultThreads(),
                             info.time(),
                             BlockShapes.of(loadedRegistries.getBlockRegistry()));
+            opened.setItems(loadedRegistries.getItemRegistry().getNames());
             try {
                 opened.setAccess(
                         new ServerWorld.Access(

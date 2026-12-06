@@ -87,4 +87,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull DebugLines request);
+
+    /**
+     * Changes to the player's inventory and hotbars.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull InventoryUpdate request);
 }

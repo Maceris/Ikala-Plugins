@@ -9,6 +9,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
+import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -16,8 +17,10 @@ import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
+import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
+import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
 import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.util.SafeResourceLoader;
@@ -138,11 +141,14 @@ public class RequestRegistry {
         registerClientBound(BlockChanges.class);
         registerClientBound(PlayerLook.class);
         registerClientBound(DebugLines.class);
+        registerClientBound(InventoryUpdate.class);
         registerServerBound(Hello.class);
         registerServerBound(SignIn.class);
         registerServerBound(ChatSend.class);
         registerServerBound(PlayerInputs.class);
         registerServerBound(SetLook.class);
+        registerServerBound(SetHotbarSlot.class);
+        registerServerBound(CreativeItems.class);
     }
 
     /**

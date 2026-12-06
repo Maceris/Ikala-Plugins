@@ -8,9 +8,11 @@ import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
+import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.networking.request.serverbound.ServerBoundRequestHandler;
+import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
 import com.ikalagaming.factory.networking.request.serverbound.SetLook;
 import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.factory.save.Accounts;
@@ -286,6 +288,29 @@ final class ServerSession implements ServerBoundRequestHandler {
             return;
         }
         world.setAppearance(player, world.appearance(player).withLook(design));
+    }
+
+    @Override
+    public void handle(@NonNull SetHotbarSlot request) {
+        if (player == null) {
+            return;
+        }
+        final String item = request.getItem() == null ? "" : request.getItem();
+        if (!world.setHotbarSlot(player, request.getSlot(), item)) {
+            log.debug(
+                    "{} pointed hotbar slot {} at {}, which isn't there",
+                    player.getName(),
+                    request.getSlot(),
+                    item);
+        }
+    }
+
+    @Override
+    public void handle(@NonNull CreativeItems request) {
+        if (player == null || request.getItem() == null) {
+            return;
+        }
+        world.creativeItems(player, request.getItem(), request.getCount());
     }
 
     @Override

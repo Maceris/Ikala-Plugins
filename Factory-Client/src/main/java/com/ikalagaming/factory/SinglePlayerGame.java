@@ -1,12 +1,16 @@
 package com.ikalagaming.factory;
 
+import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
+import com.ikalagaming.factory.client.Definitions;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.GameControls;
 import com.ikalagaming.factory.client.OtherPlayers;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.gui.ChatBox;
 import com.ikalagaming.factory.gui.GameMenus;
+import com.ikalagaming.factory.gui.HotbarHud;
+import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
@@ -48,6 +52,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -100,6 +105,12 @@ public final class SinglePlayerGame {
 
     /** The chat box, made with the first game. Main thread only. */
     private static ChatBox chat;
+
+    /** The hotbar at the bottom of the screen, made with the first game. Main thread only. */
+    private static HotbarHud hotbar;
+
+    /** The inventory screen, made with the first game. Main thread only. */
+    private static InventoryScreen inventoryScreen;
 
     /**
      * Whether the player has creative flight on, toggled by tapping jump twice. Main thread only.
@@ -336,6 +347,12 @@ public final class SinglePlayerGame {
         if (chat != null) {
             chat.clear();
         }
+        if (inventoryScreen != null) {
+            inventoryScreen.close();
+        }
+        if (hotbar != null) {
+            hotbar.setShown(false);
+        }
         if (renderer != null) {
             renderer.close();
             renderer = null;
@@ -387,6 +404,15 @@ public final class SinglePlayerGame {
      */
     public static ClientSession getSession() {
         return session;
+    }
+
+    /**
+     * The inventory screen. Main thread only.
+     *
+     * @return The screen, or null when not playing.
+     */
+    static InventoryScreen inventoryScreen() {
+        return inventoryScreen;
     }
 
     /** Connect to the local server and join. Main thread only. */
@@ -454,6 +480,17 @@ public final class SinglePlayerGame {
                                     session.sendChat(text);
                                 }
                             });
+        }
+        if (hotbar == null) {
+            final GraphicsContext graphics =
+                    GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME);
+            hotbar = new HotbarHud(graphics, () -> session == null ? null : session.getInventory());
+            inventoryScreen =
+                    new InventoryScreen(
+                            graphics,
+                            new PlayingInventory(),
+                            Definitions.itemNames(),
+                            SinglePlayerGame::itemTags);
         }
         joining.setOnChat(
                 text -> {
@@ -554,11 +591,14 @@ public final class SinglePlayerGame {
             // Left the game from the menu
             return 0;
         }
+        handleInventoryKeys(playing);
         final Prediction prediction = playing.getPrediction();
         final FrameClock clock = playing.getFrameClock();
         final long now = System.nanoTime();
         final boolean inMenu =
-                (menus != null && menus.isShowing()) || (chat != null && chat.isOpen());
+                (menus != null && menus.isShowing())
+                        || (chat != null && chat.isOpen())
+                        || (inventoryScreen != null && inventoryScreen.isOpen());
         updateMouseLook(inMenu);
         if (paused) {
             placeCamera(prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
@@ -669,6 +709,13 @@ public final class SinglePlayerGame {
             return;
         }
         final Controls controls = GraphicsManager.getControls();
+        if (inventoryScreen != null && inventoryScreen.isOpen()) {
+            // The pause key closes the inventory, and chat waits until it is closed
+            if (controls.wasPressed(GameControls.PAUSE)) {
+                inventoryScreen.close();
+            }
+            return;
+        }
         if (controls.wasPressed(GameControls.PAUSE)) {
             if (menus.isShowing()) {
                 menus.back();
@@ -686,6 +733,108 @@ public final class SinglePlayerGame {
             chat.open("", typedBy(GameControls.CHAT));
         } else if (controls.wasPressed(GameControls.CHAT_ALTERNATE)) {
             chat.open("", typedBy(GameControls.CHAT_ALTERNATE));
+        }
+    }
+
+    /**
+     * Open and close the inventory, show hotbars and select slots, as the keys and the mouse wheel
+     * say. The hotbar shows except in spectator mode.
+     *
+     * @param playing The session.
+     */
+    private static void handleInventoryKeys(@NonNull ClientSession playing) {
+        if (hotbar == null || inventoryScreen == null || playing.getPrediction() == null) {
+            return;
+        }
+        final boolean spectator = playing.getPrediction().gameMode() == GameMode.SPECTATOR;
+        hotbar.setShown(!spectator);
+        if (spectator) {
+            inventoryScreen.close();
+            return;
+        }
+        if ((menus != null && menus.isShowing()) || (chat != null && chat.isOpen())) {
+            return;
+        }
+        final Controls controls = GraphicsManager.getControls();
+        final ClientInventory inventory = playing.getInventory();
+        if (controls.wasPressed(GameControls.INVENTORY) && !inventoryScreen.isTyping()) {
+            if (inventoryScreen.isOpen()) {
+                inventoryScreen.close();
+            } else {
+                inventoryScreen.open();
+            }
+        }
+        for (int i = 0; i < GameControls.SHOW_HOTBARS.size(); ++i) {
+            if (controls.wasPressed(GameControls.SHOW_HOTBARS.get(i))) {
+                inventory.showBar(i);
+            }
+        }
+        int slotPressed = -1;
+        for (int i = 0; i < GameControls.HOTBAR_SLOTS.size(); ++i) {
+            if (controls.wasPressed(GameControls.HOTBAR_SLOTS.get(i))) {
+                slotPressed = i;
+            }
+        }
+        if (inventoryScreen.isOpen()) {
+            // Number keys point slots at the item under the mouse instead
+            inventoryScreen.update(slotPressed);
+            return;
+        }
+        if (slotPressed >= 0) {
+            inventory.select(slotPressed);
+        }
+        // The wheel moves the selection, and with Ctrl, the shown hotbar
+        final float wheel = IkGui.getIO().mouseWheel;
+        if (wheel != 0 && !GraphicsManager.getControls().isDown(GameControls.FREE_MOUSE)) {
+            final int step = wheel > 0 ? -1 : 1;
+            if (IkGui.getIO().keyCtrl) {
+                inventory.showBar(inventory.getShownBar() + step);
+            } else {
+                inventory.select(inventory.getSelectedSlot() + step);
+            }
+        }
+    }
+
+    /**
+     * An item's tags, for searching.
+     *
+     * @param item The item's full name.
+     * @return The tags, empty for an item this client doesn't know.
+     */
+    private static Set<String> itemTags(@NonNull String item) {
+        return Definitions.registries()
+                .getItemRegistry()
+                .find(item)
+                .map(definition -> Set.copyOf(definition.tags()))
+                .orElse(Set.of());
+    }
+
+    /** The inventory screen's view of the session being played. Main thread only. */
+    private static final class PlayingInventory implements InventoryScreen.Player {
+        @Override
+        public ClientInventory inventory() {
+            return session == null ? null : session.getInventory();
+        }
+
+        @Override
+        public boolean creative() {
+            return session != null
+                    && session.getPrediction() != null
+                    && session.getPrediction().gameMode() == GameMode.CREATIVE;
+        }
+
+        @Override
+        public void setHotbarSlot(int slot, @NonNull String item) {
+            if (session != null) {
+                session.sendHotbarSlot(slot, item);
+            }
+        }
+
+        @Override
+        public void creativeItems(@NonNull String item, long count) {
+            if (session != null) {
+                session.sendCreativeItems(item, count);
+            }
         }
     }
 

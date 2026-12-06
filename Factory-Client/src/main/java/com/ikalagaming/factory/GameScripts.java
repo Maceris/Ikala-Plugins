@@ -1,6 +1,9 @@
 package com.ikalagaming.factory;
 
+import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
+import com.ikalagaming.factory.gui.InventoryScreen;
+import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.save.NewGame;
 import com.ikalagaming.factory.save.SaveSummary;
@@ -17,6 +20,7 @@ import com.ikalagaming.plugins.PluginManager;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.joml.Vector2f;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -402,6 +406,158 @@ public final class GameScripts {
         final double dx = otherX(index) - playerX();
         final double dz = otherZ(index) - playerZ();
         return Math.hypot(dx, dz);
+    }
+
+    /**
+     * How many of an item the player holds, as the client last heard.
+     *
+     * @param item The item's full name.
+     * @return The count, or -1 outside a game.
+     */
+    public static long itemCount(String item) {
+        return read(
+                () -> {
+                    final ClientInventory inventory = inventory();
+                    return inventory == null ? -1L : inventory.count(item);
+                },
+                -1L);
+    }
+
+    /**
+     * Wait until the player holds a number of an item.
+     *
+     * @param item The item's full name.
+     * @param count How many.
+     * @param seconds The most to wait.
+     * @return Whether they did in time.
+     */
+    public static boolean waitForItemCount(String item, long count, int seconds) {
+        return waitFor(() -> itemCount(item) == count, seconds);
+    }
+
+    /**
+     * The item a hotbar slot points at, as the client holds it.
+     *
+     * @param slot The slot, numbered across every hotbar from 0.
+     * @return The item's full name, or empty for none or outside a game.
+     */
+    public static String hotbarItem(int slot) {
+        return read(
+                () -> {
+                    final ClientInventory inventory = inventory();
+                    return inventory == null || !Hotbars.isSlot(slot)
+                            ? Hotbars.EMPTY
+                            : inventory.hotbarItem(slot);
+                },
+                Hotbars.EMPTY);
+    }
+
+    /**
+     * The item the selected slot of the shown hotbar points at.
+     *
+     * @return The item's full name, or empty for none or outside a game.
+     */
+    public static String selectedItem() {
+        return read(
+                () -> {
+                    final ClientInventory inventory = inventory();
+                    return inventory == null ? Hotbars.EMPTY : inventory.selectedItem();
+                },
+                Hotbars.EMPTY);
+    }
+
+    /**
+     * Which hotbar is shown, from 0.
+     *
+     * @return The hotbar, or -1 outside a game.
+     */
+    public static int shownBar() {
+        return read(
+                () -> {
+                    final ClientInventory inventory = inventory();
+                    return inventory == null ? -1 : inventory.getShownBar();
+                },
+                -1);
+    }
+
+    /**
+     * Whether the inventory screen is open.
+     *
+     * @return True if it is.
+     */
+    public static boolean inventoryOpen() {
+        return read(
+                () -> {
+                    final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                    return screen != null && screen.isOpen();
+                },
+                false);
+    }
+
+    /**
+     * Find where an item's slot is drawn on the open inventory screen, for {@link #slotX} and
+     * {@link #slotY}. The slot must be in view, so search for it first.
+     *
+     * @param creative Whether to look in the creative menu rather than the inventory.
+     * @param item The item's full name.
+     * @param seconds The most to wait for it to be drawn.
+     * @return Whether it was found.
+     */
+    public static boolean findSlot(boolean creative, String item, int seconds) {
+        final boolean probing =
+                read(
+                        () -> {
+                            final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                            if (screen == null) {
+                                return false;
+                            }
+                            screen.probe(creative, item);
+                            return true;
+                        },
+                        false);
+        return probing && waitFor(() -> !Double.isNaN(slotX()), seconds);
+    }
+
+    /**
+     * The x of the center of the slot {@link #findSlot} found, in window points.
+     *
+     * @return It, or NaN if none was found.
+     */
+    public static double slotX() {
+        return probed().x;
+    }
+
+    /**
+     * The y of the center of the slot {@link #findSlot} found, in window points.
+     *
+     * @return It, or NaN if none was found.
+     */
+    public static double slotY() {
+        return probed().y;
+    }
+
+    /**
+     * Where the probed slot was drawn.
+     *
+     * @return It, NaN if not found.
+     */
+    private static Vector2f probed() {
+        return read(
+                () -> {
+                    final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                    return screen == null ? new Vector2f(Float.NaN) : screen.probed();
+                },
+                new Vector2f(Float.NaN));
+    }
+
+    /**
+     * The player's inventory. Main thread only.
+     *
+     * @return It, or null outside a game.
+     */
+    private static ClientInventory inventory() {
+        final ClientSession session = SinglePlayerGame.getSession();
+        return session == null ? null : session.getInventory();
     }
 
     /**

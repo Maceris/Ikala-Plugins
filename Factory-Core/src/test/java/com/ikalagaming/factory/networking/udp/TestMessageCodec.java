@@ -8,9 +8,12 @@ import com.ikalagaming.factory.networking.RequestRegistry;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
+import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
+import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
+import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
 import com.ikalagaming.factory.networking.serialization.RequestEncoder;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
@@ -29,7 +32,9 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /** Tests for writing requests into packets. */
 class TestMessageCodec {
@@ -61,6 +66,18 @@ class TestMessageCodec {
         assertEquals(join, roundTrip(join, RequestDirection.SERVER_BOUND));
         final Joined joined = new Joined("id", 1.5, 2.5, -3.5, 0.25f, -0.5f, 8, 4, 1234, 0, 7);
         assertEquals(joined, roundTrip(joined, RequestDirection.CLIENT_BOUND));
+        final InventoryUpdate update =
+                InventoryUpdate.of(
+                        true,
+                        new TreeMap<>(Map.of("t:stone", 1L << 61, "t:dirt", 0L)),
+                        List.of("t:stone", ""));
+        assertEquals(update, roundTrip(update, RequestDirection.CLIENT_BOUND));
+        final InventoryUpdate empty = InventoryUpdate.of(false, Map.of(), List.of());
+        assertEquals(empty, roundTrip(empty, RequestDirection.CLIENT_BOUND));
+        final SetHotbarSlot slot = new SetHotbarSlot(42, "t:stone");
+        assertEquals(slot, roundTrip(slot, RequestDirection.SERVER_BOUND));
+        final CreativeItems creative = new CreativeItems("t:stone", -64);
+        assertEquals(creative, roundTrip(creative, RequestDirection.SERVER_BOUND));
     }
 
     /**

@@ -43,4 +43,18 @@ public interface ServerBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull SetLook request);
+
+    /**
+     * Handle a player pointing a hotbar slot at an item.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull SetHotbarSlot request);
+
+    /**
+     * Handle a player taking items from, or destroying them in, the creative menu.
+     *
+     * @param request The request.
+     */
+    void handle(@NonNull CreativeItems request);
 }
