@@ -136,6 +136,8 @@ The workbench's Model Graph panel opens either kind of file from the file browse
 saved as `<name>.modelgraph.yml` beside it; the panel doesn't write recipes back, since a graph can hold what no
 recipe text would. Saving refuses to overwrite a file it couldn't read whole. B, M and R add a box, a mirror and a
 repeat; the properties panel edits the selected node, or with nothing selected shows the model and its slots.
+The add list groups nodes into shapes, transforms, combining nodes and the output, and its entries, the selected
+node and each of its settings say what they do in a tooltip or under the node's title.
 
 - **3D preview.** The model shows in the 3D view, each slot as its own mesh, and when the editor is visible 
   changes will be reflected in the live graph. Moving a node, or adding one that isn't linked, leaves the parts as 

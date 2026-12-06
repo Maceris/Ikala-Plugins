@@ -8,6 +8,7 @@ import com.ikalagaming.converter.modelgraph.grid.PartList;
 import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
 import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
+import com.ikalagaming.converter.modelgraph.recipe.ModelHelp;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.converter.scene.ImportedScene;
@@ -261,7 +262,8 @@ public final class ModelGraphTool {
         editor =
                 new GraphEditor("model-graph-canvas", history)
                         .validator(this::validate)
-                        .previews(id -> sketches ? preview(id) : null);
+                        .previews(id -> sketches ? preview(id) : null)
+                        .typeTooltips(ModelHelp::node);
     }
 
     /**
@@ -548,7 +550,7 @@ public final class ModelGraphTool {
      */
     public void drawProperties(@NonNull UiFrame frame) {
         final Graph graph = history.getGraph();
-        IkGui.textUnformatted(
+        IkGui.textWrapped(
                 String.format(
                         "%d nodes, %d links. Drag from a pin to link; Tab or a drop on empty"
                                 + " space adds a node; hold B, M or R and click to place a box,"
@@ -593,7 +595,13 @@ public final class ModelGraphTool {
             return;
         }
         IkGui.separator();
-        IkGui.textUnformatted(type.title() + "  (" + id + ", " + type.id() + ")");
+        IkGui.textWrapped(type.title() + "  (" + id + ", " + type.id() + ")");
+        final String about = ModelHelp.node(type.id());
+        if (about != null) {
+            IkGui.pushTextWrapPos();
+            IkGui.textDisabled(about);
+            IkGui.popTextWrapPos();
+        }
         final String error = editor.errorOf(id);
         if (error != null) {
             IkGui.textWrapped(error);
@@ -612,6 +620,7 @@ public final class ModelGraphTool {
                 field(
                         id + "/" + param.name(),
                         param.name(),
+                        ModelHelp.param(type.id(), param.name()),
                         value == null ? "" : value,
                         MULTILINE.contains(param.name()) || value != null && value.contains("\n"),
                         edited -> frame.fire(() -> editor.setParam(id, param.name(), edited)));
@@ -629,14 +638,18 @@ public final class ModelGraphTool {
     private void drawLooks(UiFrame frame, List<String> slots) {
         IkGui.separator();
         IkGui.textUnformatted("Slot looks in the 3D view");
+        // Wrapped at the panel's edge, gray
+        IkGui.pushTextWrapPos();
         IkGui.textDisabled(
                 "A texture graph (its first face's maps) or a material, relative to the graph");
+        IkGui.popTextWrapPos();
         if (IkGui.beginTable("slot-looks", 2, TableFlags.ROW_BACKGROUND)) {
             for (String slot : slots) {
                 final String pick = looks.picks().getOrDefault(slot, "");
                 field(
                         "look/" + slot,
                         slot,
+                        null,
                         pick,
                         false,
                         edited -> frame.fire(() -> pickLook(slot, edited)));
@@ -672,15 +685,22 @@ public final class ModelGraphTool {
      *
      * @param key Its key.
      * @param label Its label.
+     * @param help What it is for, shown as a tooltip on its label and field, or null for none.
      * @param value The value it shows.
      * @param multiline Whether it is a box of several lines.
      * @param edited Gets the new text.
      */
     private void field(
-            String key, String label, String value, boolean multiline, Consumer<String> edited) {
+            String key,
+            String label,
+            @Nullable String help,
+            String value,
+            boolean multiline,
+            Consumer<String> edited) {
         IkGui.tableNextRow();
         IkGui.tableNextColumn();
         IkGui.textUnformatted(label);
+        GraphEditor.itemTooltip(help);
         IkGui.tableNextColumn();
         final IkString text = fields.computeIfAbsent(key, k -> new IkString(1024));
         if (!key.equals(activeField) && !text.get().equals(value)) {
@@ -691,6 +711,7 @@ public final class ModelGraphTool {
                 multiline
                         ? IkGui.inputTextMultiline("##" + key, text, -1, 80)
                         : IkGui.inputText("##" + key, text, InputTextFlags.ENTER_RETURNS_TRUE);
+        GraphEditor.itemTooltip(help);
         if (IkGui.isItemActive()) {
             activeField = key;
         } else if (key.equals(activeField)) {

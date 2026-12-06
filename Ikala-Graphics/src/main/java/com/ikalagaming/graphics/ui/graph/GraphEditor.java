@@ -70,6 +70,9 @@ public class GraphEditor {
     /** How many node types the search list shows. */
     static final int SEARCH_ROWS = 24;
 
+    /** How wide a wrapped tooltip is, in font heights. */
+    private static final float TOOLTIP_WIDTH = 22;
+
     /** How far the mouse must move, in pixels, before a press on a node drags it. */
     static final float DRAG_SLOP = 3;
 
@@ -326,11 +329,23 @@ public class GraphEditor {
     /** Gives pins their tooltips, or null. */
     private @Nullable PinDescriber pinTooltips;
 
+    /** Gives node types their tooltips in the search list by type ID, or null. */
+    private @Nullable Function<String, String> typeTooltips;
+
     /** What keys do to nodes. */
     private final Map<Key, Consumer<String>> nodeKeys = new HashMap<>();
 
     /** Scratch for pin positions. */
     private final Vector2f scratch2 = new Vector2f();
+
+    /**
+     * Scratch for the pin positions {@link #pinUnder} tries, its own so a caller's pin position in
+     * {@link #scratch} survives the search.
+     */
+    private final Vector2f underScratch = new Vector2f();
+
+    /** Where the link being dragged was last drawn from, on the screen, for tests. */
+    private final Vector2f draggedFrom = new Vector2f(Float.NaN, Float.NaN);
 
     /**
      * A pin of a node.
@@ -536,6 +551,35 @@ public class GraphEditor {
     public GraphEditor pinTooltips(@Nullable PinDescriber describe) {
         pinTooltips = describe;
         return this;
+    }
+
+    /**
+     * Give node types tooltips in the search list, saying what each does.
+     *
+     * @param describe Gives a type's text by its ID, or null for none; null to show none.
+     * @return This editor.
+     */
+    public GraphEditor typeTooltips(@Nullable Function<String, String> describe) {
+        typeTooltips = describe;
+        return this;
+    }
+
+    /**
+     * Show a tooltip for the last item drawn while it is hovered, wrapped so a long text stays
+     * narrow.
+     *
+     * @param text The text, or null for none.
+     */
+    public static void itemTooltip(@Nullable String text) {
+        if (text == null || text.isEmpty() || !IkGui.isItemHovered()) {
+            return;
+        }
+        if (IkGui.beginTooltip()) {
+            IkGui.pushTextWrapPos(IkGui.getFontSize() * TOOLTIP_WIDTH);
+            IkGui.textUnformatted(text);
+            IkGui.popTextWrapPos();
+            IkGui.endTooltip();
+        }
     }
 
     /** Gives text about a pin. */
@@ -918,10 +962,10 @@ public class GraphEditor {
                 final boolean input = side == 0;
                 final List<NodeTypes.Pin> pins = view.shownPins(input);
                 for (int i = 0; i < pins.size(); ++i) {
-                    if (view.pinPosition(input, pins.get(i).name(), scratch) == null) {
+                    if (view.pinPosition(input, pins.get(i).name(), underScratch) == null) {
                         continue;
                     }
-                    final float distance = scratch.distance(x, y);
+                    final float distance = underScratch.distance(x, y);
                     if (distance <= reach && distance < best) {
                         best = distance;
                         found =
@@ -1283,6 +1327,7 @@ public class GraphEditor {
                 }
             }
             final float unit = canvas.getUnit();
+            draggedFrom.set(pin);
             if (linkFrom.input()) {
                 curve(drawList, mouse.x, mouse.y, pin.x, pin.y, color, unit);
             } else {
@@ -1456,6 +1501,9 @@ public class GraphEditor {
             if (IkGui.selectable("  " + type.title() + "##" + type.id())) {
                 picked = type;
             }
+            if (typeTooltips != null) {
+                itemTooltip(typeTooltips.apply(type.id()));
+            }
         }
         if (found.isEmpty()) {
             IkGui.textDisabled("No node fits");
@@ -1555,6 +1603,16 @@ public class GraphEditor {
             @NonNull String node, @NonNull String pin, boolean input) {
         final Vector2f at = pinAt(node, pin, input, new Vector2f());
         return at == null ? null : new Vector2f(at);
+    }
+
+    /**
+     * Where the link being dragged from a pin was last drawn from, for tests: that pin's place on
+     * the screen.
+     *
+     * @return A copy of the point, NaN before any link is dragged.
+     */
+    public Vector2f draggedLinkStart() {
+        return new Vector2f(draggedFrom);
     }
 
     /**

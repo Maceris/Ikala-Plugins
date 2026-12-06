@@ -115,6 +115,32 @@ class GraphEditorTest {
     }
 
     @Test
+    void aDraggedLinkIsDrawnFromThePinPressed() {
+        threeNodes();
+        String[] below = new String[1];
+        editor.getHistory().edit("Set up", g -> below[0] = g.add("math/constant", 0, 110).getId());
+        ui.frames(3);
+        // The pressed node isn't the last the editor checks for a pin under the mouse
+        Vector2f pin = editor.pinOnScreen(constant, "value", false);
+        Vector2f target = editor.pinOnScreen(add, "a", true);
+        context.io.addMousePosEvent(pin.x, pin.y);
+        ui.frame();
+        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.frame();
+        context.io.addMousePosEvent((pin.x + target.x) / 2, (pin.y + target.y) / 2);
+        ui.frames(2);
+        // Drawn from the pin pressed, not the last pin the editor looked under the mouse at
+        Vector2f start = editor.draggedLinkStart();
+        assertEquals(pin.x, start.x, 0.5f, "Drawn from " + start + ", not the pin at " + pin);
+        assertEquals(pin.y, start.y, 0.5f, "Drawn from " + start + ", not the pin at " + pin);
+        context.io.addMousePosEvent(target.x, target.y);
+        ui.frame();
+        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.frame();
+        assertEquals(constant, graph.linkInto(add, "a").fromNode(), "Linked from the pin pressed");
+    }
+
+    @Test
     void linkingAcrossTypesAddsTheConversionNode() {
         threeNodes();
         drag(editor.pinOnScreen(add, "sum", false), editor.pinOnScreen(output, "color", true));

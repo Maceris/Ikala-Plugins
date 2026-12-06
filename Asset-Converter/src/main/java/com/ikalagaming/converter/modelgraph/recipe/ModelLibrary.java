@@ -195,8 +195,17 @@ public final class ModelLibrary {
     /** Every node type's version. */
     private static final int VERSION = 1;
 
-    /** Where model nodes are listed in the editor's search. */
-    private static final String CATEGORY = "Model";
+    /** Where shape nodes, which make parts, are listed in the editor's search. */
+    public static final String SHAPES = "Shapes";
+
+    /** Where nodes that copy, turn or filter the parts linked in are listed. */
+    public static final String TRANSFORMS = "Transforms";
+
+    /** Where nodes that put lists of parts together are listed. */
+    public static final String COMBINING = "Combine";
+
+    /** Where the model output is listed. */
+    public static final String OUTPUTS = "Output";
 
     /** Axis names. */
     private static final String[] AXIS_NAMES = {"x", "y", "z"};
@@ -232,6 +241,7 @@ public final class ModelLibrary {
         register(
                 JOIN,
                 "Join",
+                COMBINING,
                 List.of(new NodeTypes.Pin(FIRST, PARTS), new NodeTypes.Pin(SECOND, PARTS)),
                 out,
                 List.of(),
@@ -240,12 +250,13 @@ public final class ModelLibrary {
                     both.addAll(input.parts(SECOND));
                     return both;
                 });
-        register(MIRROR, "Mirror", in, out, List.of(AXES), ModelLibrary::mirror);
-        register(REPEAT, "Repeat", in, out, List.of(COUNT, STEP), ModelLibrary::repeat);
-        register(TURN, "Turn", in, out, List.of(ROTATION), ModelLibrary::turn);
+        register(MIRROR, "Mirror", TRANSFORMS, in, out, List.of(AXES), ModelLibrary::mirror);
+        register(REPEAT, "Repeat", TRANSFORMS, in, out, List.of(COUNT, STEP), ModelLibrary::repeat);
+        register(TURN, "Turn", TRANSFORMS, in, out, List.of(ROTATION), ModelLibrary::turn);
         register(
                 CONDITION,
                 "Condition",
+                TRANSFORMS,
                 in,
                 out,
                 List.of(TEST),
@@ -255,6 +266,7 @@ public final class ModelLibrary {
         register(
                 OUTPUT,
                 "Model",
+                OUTPUTS,
                 in,
                 List.of(),
                 List.of(SLOTS, CELLS, PARAMETERS, VARIANTS, MESH_NAME, BUDGET),
@@ -266,6 +278,7 @@ public final class ModelLibrary {
      *
      * @param id Its ID.
      * @param title Its title.
+     * @param category Where it is listed in the editor's search.
      * @param inputs Its inputs.
      * @param outputs Its outputs.
      * @param params Its parameters, all defaulting to empty.
@@ -274,6 +287,7 @@ public final class ModelLibrary {
     void register(
             @NonNull String id,
             @NonNull String title,
+            @NonNull String category,
             @NonNull List<NodeTypes.Pin> inputs,
             @NonNull List<NodeTypes.Pin> outputs,
             @NonNull List<String> params,
@@ -283,7 +297,7 @@ public final class ModelLibrary {
             list.add(new NodeTypes.Param(param, ""));
         }
         nodeTypes.register(
-                new NodeTypes.NodeType(id, title, CATEGORY, inputs, outputs, list, VERSION));
+                new NodeTypes.NodeType(id, title, category, inputs, outputs, list, VERSION));
         nodes.put(id, node);
     }
 
@@ -303,7 +317,7 @@ public final class ModelLibrary {
             @NonNull ModelNode node) {
         final List<String> all = new ArrayList<>(List.of(NAME, SLOT, FACES, HIDES, UV));
         all.addAll(params);
-        register(id, title, List.of(), List.of(new NodeTypes.Pin(PARTS, PARTS)), all, node);
+        register(id, title, SHAPES, List.of(), List.of(new NodeTypes.Pin(PARTS, PARTS)), all, node);
     }
 
     /**

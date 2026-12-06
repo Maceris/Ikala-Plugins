@@ -122,6 +122,7 @@ final class ShapeNodes {
         library.register(
                 ARRAY,
                 "Array",
+                ModelLibrary.TRANSFORMS,
                 in,
                 out,
                 List.of(ModelLibrary.COUNT, ModelLibrary.STEP),
@@ -129,6 +130,7 @@ final class ShapeNodes {
         library.register(
                 COMBINE,
                 "Combine Voxels",
+                ModelLibrary.COMBINING,
                 List.of(
                         new NodeTypes.Pin(ModelLibrary.FIRST, ModelLibrary.PARTS),
                         new NodeTypes.Pin(ModelLibrary.SECOND, ModelLibrary.PARTS)),

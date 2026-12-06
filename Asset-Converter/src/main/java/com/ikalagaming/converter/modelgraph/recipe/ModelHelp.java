@@ -1,0 +1,287 @@
+package com.ikalagaming.converter.modelgraph.recipe;
+
+import lombok.NonNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * What each model node type and each of its settings does, in a sentence or two, for the editor's
+ * tooltips and properties panel. Numbers are in steps of 1/16 m, the size of a texel.
+ */
+public final class ModelHelp {
+    /** What each node type does, by type ID. */
+    private static final Map<String, String> NODES = new HashMap<>();
+
+    /** What each setting does, by its name, where it means the same on every node. */
+    private static final Map<String, String> PARAMS = new HashMap<>();
+
+    /** What a setting does on one node type, by {@code type/setting}, where it differs. */
+    private static final Map<String, String> OVERRIDES = new HashMap<>();
+
+    static {
+        describe(ModelLibrary.BOX, "A solid box between two corners, with six faces.");
+        describe(
+                ModelLibrary.PLANE,
+                "One flat rectangle facing along an axis, like a sign or a sheet of glass.");
+        describe(
+                ModelLibrary.DIAGONAL,
+                "A standing plane between two points on the ground plan, like one blade of a"
+                        + " grass tuft.");
+        describe(
+                ModelLibrary.CROSS,
+                "Two standing planes crossing along the cell's diagonals, like a grass tuft or a"
+                        + " flower.");
+        describe(ModelLibrary.VOXELS, "A voxel grid filled with a list of boxes.");
+        describe(
+                ModelLibrary.SPOTS,
+                "Small boxes of one size at some of a list of places, picked by a seed, like"
+                        + " berries on a bush.");
+        describe(
+                ShapeNodes.LATHE,
+                "A round shape of stacked rings around a middle, like a pot, barrel or mushroom"
+                        + " stem, made of voxels; solid, or hollow with a wall.");
+        describe(
+                ShapeNodes.CLUSTER,
+                "Boxes of one size scattered by a seed inside a box, as voxels, like a plant's"
+                        + " leaves.");
+        describe(
+                FieldNode.FIELD,
+                "Voxels in a box wherever a formula, usually noise, reaches a threshold: rocks,"
+                        + " rubble, canopies, snow piles.");
+        describe(
+                ShapeNodes.FRAME,
+                "Four bars around a rectangle, open along an axis, like a window.");
+        describe(
+                ShapeNodes.PANEL,
+                "A box flush against one face of the cell, standing out by its depth, like a"
+                        + " door or a button.");
+        describe(ShapeNodes.STEPS, "A box cut into steps climbing toward one side, like stairs.");
+        describe(ModelLibrary.JOIN, "Puts two lists of parts together, the first then the second.");
+        describe(
+                ShapeNodes.COMBINE,
+                "Combines two lists of parts into one voxel part: their union, the first minus"
+                        + " the second, or where they overlap.");
+        describe(
+                ModelLibrary.MIRROR,
+                "Keeps its parts and adds copies mirrored across the cell's middle on each"
+                        + " axis.");
+        describe(
+                ModelLibrary.REPEAT,
+                "Makes copies of its parts in a row, each moved a step from the one before.");
+        describe(
+                ShapeNodes.ARRAY,
+                "Makes copies of its parts on a grid, a count and a step along each axis.");
+        describe(
+                ModelLibrary.TURN,
+                "Turns its parts about the cell's middle by one of the 24 cube turns.");
+        describe(
+                ModelLibrary.CONDITION,
+                "Passes its parts on only when a test of the parameters passes, as for growth"
+                        + " stages or variant shapes.");
+        describe(
+                ModelLibrary.OUTPUT,
+                "The model: every part linked in, with its slots, footprint, parameters and"
+                        + " variants.");
+
+        describeParam(
+                ModelLibrary.NAME,
+                "The part's name, unique in the model, used in reports and errors.");
+        describeParam(
+                ModelLibrary.SLOT,
+                "The material slot its faces belong to; the model's first slot if empty.");
+        describeParam(
+                ModelLibrary.FACES,
+                "Slots for single faces, like '+y: top, -y: top' to give a log's ends their own.");
+        describeParam(
+                ModelLibrary.HIDES,
+                "true or false: whether it hides the faces of parts it touches. Empty for the"
+                        + " shape's usual: boxes and voxels hide, planes don't.");
+        describeParam(
+                ModelLibrary.UV,
+                "Where its texture starts: model (the default), or part to start at its own low"
+                        + " corner; meters keeps 16 texels per meter on finer voxels.");
+        describeParam(ModelLibrary.FROM, "The low corner, as x, y, z.");
+        describeParam(ModelLibrary.TO, "The high corner, as x, y, z.");
+        describeParam(ModelLibrary.AXIS, "The axis it faces along: x, y or z.");
+        describeParam(
+                ModelLibrary.FACING,
+                "Which sides are drawn: + (front), - (back) or both, the default.");
+        describeParam(
+                ModelLibrary.RESOLUTION,
+                "Voxels per step: 1, or 2 or 4 for 1/32 m or 1/64 m voxels; numbers may then be"
+                        + " halves or quarters.");
+        describeParam(ModelLibrary.SIZE, "Each box's size, as x, y, z.");
+        describeParam(
+                ModelLibrary.SEED, "Picks the choice or scatter; another seed gives another one.");
+        describeParam(ModelLibrary.COUNT, "How many.");
+        describeParam(
+                ModelLibrary.STEP, "How far each copy moves from the one before, as x, y, z.");
+        describeParam(ModelLibrary.AXES, "The axes to mirror across, like 'x, z'.");
+        describeParam(
+                ModelLibrary.ROTATION,
+                "Which of the 24 cube turns, 0 to 23; 0 leaves it as it is.");
+        describeParam(
+                ModelLibrary.TEST,
+                "A formula of the parameters, like 'stage > 1'; the parts pass when it isn't 0.");
+        describeParam(
+                ModelLibrary.BOXES,
+                "The boxes to fill, each 'from > to', separated by semicolons.");
+        describeParam(ModelLibrary.START, "Where it starts on the ground plan, as x, z.");
+        describeParam(ModelLibrary.END, "Where it ends on the ground plan, as x, z.");
+        describeParam(
+                ModelLibrary.INSET,
+                "How far the planes are in from the cell's corners; 0 unless set.");
+        describeParam(ShapeNodes.CENTER, "The middle on the ground plan, as x, z.");
+        describeParam(
+                ShapeNodes.LAYERS,
+                "The rings, each 'from, to, radius' (a bottom, a top and a radius), separated by"
+                        + " semicolons, like '0, 2, 5; 2, 10, 4'.");
+        describeParam(ShapeNodes.WALL, "How thick a hollow shape's wall is; empty or 0 for solid.");
+        describeParam(
+                ShapeNodes.IN, "The box it fills, as 'from > to', like '0, 0, 0 > 16, 12, 16'.");
+        describeParam(ShapeNodes.WIDTH, "How wide each bar is.");
+        describeParam(ShapeNodes.FACE, "The cell face it is flush to: +x, -x, +y, -y, +z or -z.");
+        describeParam(ShapeNodes.DEPTH, "How far it stands out from its face; 1 unless set.");
+        describeParam(ShapeNodes.TOWARD, "The side the steps climb toward, like +z.");
+        describeParam(ShapeNodes.UP, "The way the steps rise; +y unless set.");
+        describeParam(
+                ShapeNodes.OPERATION, "union, subtract (the first minus the second) or intersect.");
+        describeParam(
+                FieldNode.VALUE,
+                "The formula sampled at each voxel's middle, like 'lump - py / 16'. It can read x,"
+                        + " y, z in meters, px, py, pz in steps, the parameters and the named"
+                        + " fields.");
+        describeParam(
+                FieldNode.THRESHOLD,
+                "Voxels are filled where the value reaches this; 0.5 unless set.");
+        describeParam(
+                FieldNode.KEEP,
+                "Which pieces are kept: grounded (touching the floor, the default), largest or"
+                        + " all.");
+        describeParam(
+                FieldNode.PAINT,
+                "A formula picking each voxel's slot, like 'py > 10 ? snow : stone'; the part's"
+                        + " slot unless set.");
+        describeParam(
+                FieldNode.FIELDS,
+                "Named noise the formulas read, one a line, like 'lump: noise=gradient size=6"
+                        + " octaves=2 seed=3'. Noise is value, gradient, simplex, ridged, white or"
+                        + " cells.");
+        describeParam(ModelLibrary.SLOTS, "The material slots, in order, like 'frame, cushion'.");
+        describeParam(
+                ModelLibrary.CELLS, "The footprint in cells, as x, y, z; 1, 1, 1 unless set.");
+        describeParam(
+                ModelLibrary.PARAMETERS,
+                "Whole numbers any setting can use, one 'name: formula' a line.");
+        describeParam(
+                ModelLibrary.VARIANTS,
+                "Each combination is its own mesh: one 'name: value, value' a line, each value"
+                        + " set as a parameter.");
+        describeParam(
+                ModelLibrary.BUDGET,
+                "The triangles a mesh may have before the build warns; empty for the build's"
+                        + " own.");
+
+        describeOn(
+                ModelLibrary.PLANE,
+                ModelLibrary.AT,
+                "Where the plane is along its axis, in steps from the cell's low side.");
+        describeOn(
+                ModelLibrary.PLANE,
+                ModelLibrary.FROM,
+                "One corner of the rectangle, as two numbers along the other two axes.");
+        describeOn(
+                ModelLibrary.PLANE,
+                ModelLibrary.TO,
+                "The far corner of the rectangle, as two numbers along the other two axes.");
+        describeOn(ModelLibrary.DIAGONAL, ModelLibrary.FROM, "The height it starts at.");
+        describeOn(ModelLibrary.DIAGONAL, ModelLibrary.TO, "The height it ends at.");
+        describeOn(ModelLibrary.CROSS, ModelLibrary.FROM, "The height the planes start at.");
+        describeOn(ModelLibrary.CROSS, ModelLibrary.TO, "The height the planes end at.");
+        describeOn(
+                ModelLibrary.SPOTS,
+                ModelLibrary.SPOT_LIST,
+                "The places a spot can go, each as x, y, z, separated by semicolons.");
+        describeOn(
+                ModelLibrary.SPOTS,
+                ModelLibrary.COUNT,
+                "How many of the places get a spot; all of them if empty.");
+        describeOn(ShapeNodes.CLUSTER, ModelLibrary.COUNT, "How many boxes to scatter.");
+        describeOn(ModelLibrary.REPEAT, ModelLibrary.COUNT, "How many, counting the first.");
+        describeOn(
+                ShapeNodes.ARRAY,
+                ModelLibrary.COUNT,
+                "How many along each axis, as x, y, z, counting the first.");
+        describeOn(ShapeNodes.STEPS, ModelLibrary.COUNT, "How many steps.");
+        describeOn(
+                ShapeNodes.FRAME,
+                ModelLibrary.AXIS,
+                "The axis the frame is open along: x, y or z.");
+        describeOn(
+                ShapeNodes.COMBINE,
+                ModelLibrary.NAME,
+                "The combined part's name, unique in the model.");
+        describeOn(
+                ModelLibrary.OUTPUT,
+                ModelLibrary.MESH_NAME,
+                "The mesh's name; {key} is replaced by a variant's value, like 'bush_{stage}'.");
+    }
+
+    /** Not made. */
+    private ModelHelp() {}
+
+    /**
+     * Say what a node type does.
+     *
+     * @param type The type ID.
+     * @param text What it does.
+     */
+    private static void describe(String type, String text) {
+        NODES.put(type, text);
+    }
+
+    /**
+     * Say what a setting does wherever it appears.
+     *
+     * @param param The setting.
+     * @param text What it does.
+     */
+    private static void describeParam(String param, String text) {
+        PARAMS.put(param, text);
+    }
+
+    /**
+     * Say what a setting does on one node type.
+     *
+     * @param type The type ID.
+     * @param param The setting.
+     * @param text What it does there.
+     */
+    private static void describeOn(String type, String param, String text) {
+        OVERRIDES.put(type + "/" + param, text);
+    }
+
+    /**
+     * What a node type does.
+     *
+     * @param type The type ID.
+     * @return A sentence or two, or null if it isn't a model node.
+     */
+    public static @Nullable String node(@NonNull String type) {
+        return NODES.get(type);
+    }
+
+    /**
+     * What a node type's setting does.
+     *
+     * @param type The type ID.
+     * @param param The setting.
+     * @return A sentence or two, or null if there is none.
+     */
+    public static @Nullable String param(@NonNull String type, @NonNull String param) {
+        final String own = OVERRIDES.get(type + "/" + param);
+        return own != null ? own : PARAMS.get(param);
+    }
+}
