@@ -360,6 +360,28 @@ public final class ScriptAutomation {
     }
 
     /**
+     * Drag across an IkGui item drawn in immediate mode, like a slider or a color picker's square,
+     * between two points given as parts of its rectangle, 0 to 1 across and down.
+     *
+     * @param scope Where to look: a selector, {@code window=Name}, or {@code *}.
+     * @param label The item's label.
+     * @param fromX Where to press, across.
+     * @param fromY Where to press, down.
+     * @param toX Where to let go, across.
+     * @param toY Where to let go, down.
+     * @return The tag to await.
+     */
+    public String dragItem(
+            @NonNull String scope,
+            @NonNull String label,
+            float fromX,
+            float fromY,
+            float toX,
+            float toY) {
+        return start(steps -> steps.dragItem(scope, label, fromX, fromY, toX, toY));
+    }
+
+    /**
      * Double click an IkGui item drawn in immediate mode.
      *
      * @param scope Where to look: a selector, {@code window=Name}, or {@code *}.

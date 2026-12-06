@@ -148,6 +148,6 @@ node and each of its settings say what they do in a tooltip or under the node's 
   parts sit in the block. A few are drawn a frame, and only for nodes whose parts changed.
 - **Slot looks.** Each slot can be shown with a texture graph or a material file, picked in the properties panel.
   A texture graph's first face is made in memory in the background, and made again when its file changes, with the
-  new pixels going into the same textures: editing the texture in the Graph panel and saving it updates the model
+  new pixels going into the same textures: editing the texture in the Texture Graph panel and saving it updates the model
   without building the mesh again. The picks are saved in the graph file under `preview:`, as paths relative to it;
   the build ignores them. Saving them as a game look waits on per-slot looks in the game.

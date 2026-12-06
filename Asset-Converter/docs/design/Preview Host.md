@@ -42,7 +42,7 @@ color on the shape or model its maps are on and show it unlit.
 
 ## The graph panel
 
-The Graph panel holds Ikala-Graphics' graph editor on texture graphs (see Texture Graphs.md), opening, saving and
+The Texture Graph panel holds Ikala-Graphics' graph editor on texture graphs (see Texture Graphs.md), opening, saving and
 baking `*.texgraph.yml`. The properties panel shows the selected node's parameters, or the graph's size, seed and
 bake target and parameters when nothing is selected, and node errors come from evaluating the graph. Bake writes
 the maps and opens the baked texture in the Viewer.

@@ -9,6 +9,7 @@ import com.ikalagaming.converter.texgraph.Plane;
 import com.ikalagaming.converter.texgraph.SubgraphMaker;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
 import com.ikalagaming.converter.texgraph.TextureGraph;
+import com.ikalagaming.converter.texgraph.TextureHelp;
 import com.ikalagaming.converter.texgraph.TextureInstance;
 import com.ikalagaming.converter.texgraph.TextureLibraries;
 import com.ikalagaming.converter.texgraph.TextureLibrary;
@@ -18,6 +19,8 @@ import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Key;
+import com.ikalagaming.graphics.gui.enums.MouseButton;
+import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.ui.Column;
@@ -144,6 +147,18 @@ public class GraphTool {
 
     /** The field being typed in, which keeps its text until left, or null. */
     private String activeField;
+
+    /** How long a color's text is: #RRGGBB. */
+    private static final int HEX_LENGTH = 7;
+
+    /** The color a picker shows, as sRGB 0 to 1. */
+    private final float[] pickerColor = new float[3];
+
+    /**
+     * The graph before a color picker's drag began, applied as the mouse moves and recorded as one
+     * edit once it is let go, or null when no color is being picked.
+     */
+    private @Nullable Graph pickingFrom;
 
     /**
      * Swatches, the shown node, the seed grid, Measure and pin ranges. -- GETTER -- The previews.
@@ -326,6 +341,7 @@ public class GraphTool {
                         .validator(this::validate)
                         .previews(id -> swatches ? previews.preview(id) : null)
                         .pinTooltips(previews::describePin)
+                        .typeTooltips(TextureHelp::node)
                         .nodeKey(Key.D, previews::toggleShown)
                         .nodeMenuItems(this::nodeMenuItems);
     }
@@ -722,8 +738,9 @@ public class GraphTool {
      * @param frame The current frame.
      */
     public void drawProperties(@NonNull UiFrame frame) {
+        finishPicking(frame);
         final Graph graph = history.getGraph();
-        IkGui.textUnformatted(
+        IkGui.textWrapped(
                 String.format(
                         "%d nodes, %d links. Drag from a pin to link; Tab or a drop on empty"
                                 + " space adds a node; hold 1, A, M or L and click to place one."
@@ -744,7 +761,14 @@ public class GraphTool {
             return;
         }
         IkGui.separator();
-        IkGui.textUnformatted(type.title() + "  (" + id + ", " + type.id() + ")");
+        IkGui.textWrapped(type.title() + "  (" + id + ", " + type.id() + ")");
+        final String about = TextureHelp.node(type.id());
+        if (about != null) {
+            // Wrapped at the panel's edge, gray
+            IkGui.pushTextWrapPos();
+            IkGui.textDisabled(about);
+            IkGui.popTextWrapPos();
+        }
         final String error = editor.errorOf(id);
         if (error != null) {
             IkGui.textWrapped(error);
@@ -760,8 +784,10 @@ public class GraphTool {
                 field(
                         id + "/" + param.name(),
                         param.name(),
+                        TextureHelp.param(type.id(), param.name()),
                         value,
-                        edited -> frame.fire(() -> editor.setParam(id, param.name(), edited)));
+                        edited -> frame.fire(() -> editor.setParam(id, param.name(), edited)),
+                        picked -> frame.fire(() -> pickParam(id, param.name(), picked)));
             }
             IkGui.endTable();
         }
@@ -804,17 +830,21 @@ public class GraphTool {
             field(
                     "graph/width",
                     "Width",
+                    "How wide the tile is, in pixels.",
                     Integer.toString(texture.getWidth()),
                     edited -> frame.fire(() -> setSize(edited, true)));
             field(
                     "graph/height",
                     "Height",
+                    "How tall the tile is, in pixels.",
                     Integer.toString(texture.getHeight()),
                     edited -> frame.fire(() -> setSize(edited, false)));
         }
         field(
                 "graph/seed",
                 "Seed",
+                "The graph's seed, mixed into every node's; the seed grid tries others side"
+                        + " by side.",
                 Long.toString(texture.getSeed()),
                 edited ->
                         frame.fire(
@@ -829,6 +859,8 @@ public class GraphTool {
         field(
                 "graph/data",
                 "Content folder",
+                "The content (data) folder models are read from and textures baked into,"
+                        + " relative to the graph.",
                 texture.getData() == null ? "" : texture.getData(),
                 edited ->
                         frame.fire(
@@ -839,6 +871,7 @@ public class GraphTool {
         field(
                 "graph/texture",
                 "Texture",
+                "The texture it bakes to under the content folder, like block/oak_planks.",
                 texture.getTexture() == null ? "" : texture.getTexture(),
                 edited ->
                         frame.fire(
@@ -849,6 +882,8 @@ public class GraphTool {
         field(
                 "graph/model",
                 "Model",
+                "The model whose UVs place each face's tile, like block/cube_all; the 3D"
+                        + " view shows the maps on it.",
                 texture.getModel() == null ? "" : texture.getModel(),
                 edited ->
                         frame.fire(
@@ -859,6 +894,8 @@ public class GraphTool {
         field(
                 "graph/maps",
                 "Maps folder",
+                "Where the maps are also written as PNGs, relative to the graph; empty for"
+                        + " none.",
                 texture.getMaps() == null ? "" : texture.getMaps(),
                 edited ->
                         frame.fire(
@@ -1370,14 +1407,56 @@ public class GraphTool {
      *
      * @param key Which field, unique in the panel.
      * @param label The row's label.
+     * @param help What it is for, shown as a tooltip on its label and field, or null for none.
      * @param value The value now.
      * @param edited Gets the new text once the field is left or Enter is pressed.
      */
-    private void field(String key, String label, String value, Consumer<String> edited) {
+    private void field(
+            String key,
+            String label,
+            @Nullable String help,
+            String value,
+            Consumer<String> edited) {
+        field(key, label, help, value, edited, null);
+    }
+
+    /**
+     * One editable row of a two column table, keeping its text while it is typed in, with a swatch
+     * opening a color picker when it holds a color.
+     *
+     * @param key Which field, unique in the panel.
+     * @param label The row's label.
+     * @param help What it is for, shown as a tooltip on its label and field, or null for none.
+     * @param value The value now.
+     * @param edited Gets the new text once the field is left or Enter is pressed.
+     * @param picked Gets each color picked as the picker is dragged, or null for no picker.
+     */
+    private void field(
+            String key,
+            String label,
+            @Nullable String help,
+            String value,
+            Consumer<String> edited,
+            @Nullable Consumer<String> picked) {
         IkGui.tableNextRow();
         IkGui.tableNextColumn();
         IkGui.textUnformatted(label);
+        GraphEditor.itemTooltip(help);
         IkGui.tableNextColumn();
+        if (picked != null && isHexColor(value)) {
+            final String hex = value.trim();
+            for (int c = 0; c < 3; ++c) {
+                pickerColor[c] = Integer.parseInt(hex.substring(1 + 2 * c, 3 + 2 * c), 16) / 255f;
+            }
+            if (IkGui.colorEdit3(
+                    "##pick-" + key,
+                    pickerColor,
+                    ColorEditFlags.NO_INPUTS | ColorEditFlags.NO_LABEL)) {
+                picked.accept(hexOf(pickerColor));
+            }
+            GraphEditor.itemTooltip("Click to pick the color");
+            IkGui.sameLine();
+        }
         final IkString text = fields.computeIfAbsent(key, k -> new IkString(256));
         if (!key.equals(activeField) && !text.get().equals(value)) {
             // Undo, or another edit, changed it while it wasn't being typed in
@@ -1386,6 +1465,7 @@ public class GraphTool {
         IkGui.setNextItemWidth(-1);
         final boolean entered =
                 IkGui.inputText("##" + key, text, InputTextFlags.ENTER_RETURNS_TRUE);
+        GraphEditor.itemTooltip(help);
         if (IkGui.isItemActive()) {
             activeField = key;
         } else if (key.equals(activeField)) {
@@ -1394,6 +1474,77 @@ public class GraphTool {
         if ((entered || IkGui.isItemDeactivatedAfterEdit()) && !text.get().equals(value)) {
             edited.accept(text.get());
         }
+    }
+
+    /**
+     * Whether a setting's text is one color, #RRGGBB, so it gets a picker.
+     *
+     * @param value The text.
+     * @return True if a color.
+     */
+    static boolean isHexColor(@Nullable String value) {
+        if (value == null) {
+            return false;
+        }
+        final String hex = value.trim();
+        if (hex.length() != HEX_LENGTH || hex.charAt(0) != '#') {
+            return false;
+        }
+        for (int i = 1; i < HEX_LENGTH; ++i) {
+            if (Character.digit(hex.charAt(i), 16) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A color as #RRGGBB.
+     *
+     * @param rgb Red, green and blue, 0 to 1.
+     * @return The text.
+     */
+    static String hexOf(float[] rgb) {
+        final StringBuilder out = new StringBuilder("#");
+        for (int c = 0; c < 3; ++c) {
+            out.append(
+                    String.format(Locale.ROOT, "%02x", Math.round(Math.clamp(rgb[c], 0, 1) * 255)));
+        }
+        return out.toString();
+    }
+
+    /**
+     * Set a node's color as its picker is dragged, so its swatch and what reads it follow, keeping
+     * the graph from before so the whole drag is undone as one edit.
+     *
+     * @param node The node.
+     * @param name The setting.
+     * @param color The color, as #RRGGBB.
+     */
+    void pickParam(@NonNull String node, @NonNull String name, @NonNull String color) {
+        if (history.isLocked()) {
+            return;
+        }
+        final Graph graph = history.getGraph();
+        if (pickingFrom == null) {
+            pickingFrom = graph.copy();
+        }
+        graph.setParam(node, name, color);
+        editor.revalidate();
+    }
+
+    /**
+     * Record a color picked as one edit once the picker is let go.
+     *
+     * @param frame The current frame.
+     */
+    private void finishPicking(UiFrame frame) {
+        if (pickingFrom == null || IkGui.isMouseDown(MouseButton.LEFT) || IkGui.isAnyItemActive()) {
+            return;
+        }
+        final Graph before = pickingFrom;
+        pickingFrom = null;
+        frame.fire(() -> history.record("Set color", before));
     }
 
     /**

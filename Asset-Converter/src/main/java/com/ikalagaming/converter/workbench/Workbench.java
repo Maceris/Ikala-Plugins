@@ -741,7 +741,7 @@ public class Workbench {
         graphPanel =
                 panel(
                         GRAPH_ID,
-                        "Graph",
+                        "Texture Graph",
                         new Column("graph-panel")
                                 .align(Align.STRETCH)
                                 .add(

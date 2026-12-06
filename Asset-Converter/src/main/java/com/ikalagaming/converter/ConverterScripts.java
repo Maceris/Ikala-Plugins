@@ -523,22 +523,22 @@ public final class ConverterScripts {
      * "delete"; "duplicate"; "undo"; "redo"; "set node param value"; "save path"; "log"; "reroute
      * fromNode.pin toNode.pin x y"; "frame title"; "collapse id..."; "expand id..."; "hide id...";
      * "show id..."; "comment id text"; "align left|right|top|middle"; "straighten id"; "upstream
-     * id"; "downstream id"; "unused"; "find text"; "focus id"; "minimap on|off"; "describe id",
-     * which logs a node's or frame's state and the selection; "setting
-     * width|height|seed|data|texture|model|maps value", a texture graph setting; "bake", which
-     * bakes the saved graph and logs what it wrote and shipped; "users file", which bakes and ships
-     * every graph and instance reading a shared parameter file; "display id|none", which shows a
-     * node in the Viewer; "measure id"; "pin node pin in|out", which logs its tooltip; "seeds
-     * on|off|other|pick n"; "map name", which map a shown Output shows; "shape on|off", the Output
-     * on the 3D shape; "previews", which logs the swatches, the shown node and each node's cost;
-     * "swatches on|off"; "starter name", opening a starter graph as a new one; "view x y zoom",
-     * centering the canvas; "where", logging the view's middle; "param add name kind", "param set
-     * name value" and "param shared file...", which change the graph's parameters and log them;
-     * "subgraph make file id...", making a subgraph file (in the graph's folder) of nodes;
-     * "subgraph open id", opening the subgraph a node places; "subgraph back"; "subgraph check",
-     * reading changed subgraph files now; "instance new file [texture]", making an instance of the
-     * open graph beside it; "instance parent", opening the open instance's parent; "instances",
-     * logging each instance's swatch near the open graph, measured.
+     * id"; "downstream id"; "unused"; "find text"; "focus id"; "minimap on|off"; "value id
+     * setting", which logs a node's setting; "describe id", which logs a node's or frame's state
+     * and the selection; "setting width|height|seed|data|texture|model|maps value", a texture graph
+     * setting; "bake", which bakes the saved graph and logs what it wrote and shipped; "users
+     * file", which bakes and ships every graph and instance reading a shared parameter file;
+     * "display id|none", which shows a node in the Viewer; "measure id"; "pin node pin in|out",
+     * which logs its tooltip; "seeds on|off|other|pick n"; "map name", which map a shown Output
+     * shows; "shape on|off", the Output on the 3D shape; "previews", which logs the swatches, the
+     * shown node and each node's cost; "swatches on|off"; "starter name", opening a starter graph
+     * as a new one; "view x y zoom", centering the canvas; "where", logging the view's middle;
+     * "param add name kind", "param set name value" and "param shared file...", which change the
+     * graph's parameters and log them; "subgraph make file id...", making a subgraph file (in the
+     * graph's folder) of nodes; "subgraph open id", opening the subgraph a node places; "subgraph
+     * back"; "subgraph check", reading changed subgraph files now; "instance new file [texture]",
+     * making an instance of the open graph beside it; "instance parent", opening the open
+     * instance's parent; "instances", logging each instance's swatch near the open graph, measured.
      *
      * @param command The command and its words, separated by spaces.
      */
@@ -882,6 +882,12 @@ public final class ConverterScripts {
                             }
                             log.info("Script: Graph sizes {}", sizes);
                         }
+                        case "value" ->
+                                log.info(
+                                        "Script: Graph value {}.{} = {}",
+                                        words[1],
+                                        words[2],
+                                        tool.getHistory().getGraph().param(words[1], words[2]));
                         case "describe" -> {
                             final var graph = tool.getHistory().getGraph();
                             final Graph.Node node = graph.node(words[1]);

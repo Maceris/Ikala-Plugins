@@ -2,7 +2,7 @@
 
 Texture graphs (`com.ikalagaming.converter.texgraph`) are authoring sources that bake to the PNG maps the game
 already reads, so the game, `BlockLooks` and resource packs need no change. They are edited in the workbench's
-Graph panel, on Ikala-Graphics' graph editor, and baked from there or from `bin/bakeTextures`.
+Texture Graph panel, on Ikala-Graphics' graph editor, and baked from there or from `bin/bakeTextures`.
 
 ## Evaluation is on the CPU, in pixels
 
@@ -118,9 +118,17 @@ The editor's data folder holds starter graphs made from nodes alone, the old sta
 dirt, grass, oak leaves, oak log, water, sand, concrete, steel, bronze, glass and a grass tuft. Each follows the old
 generator's formula (a flat color varied a few percent by white noise, sparse specks from a second white noise, and
 the shapes drawn with Expression and Cells), in the colors the block textures were later tuned to, so their averages
-match the blocks' within about a percent; only where the random pixels fall differs. The Graph toolbar
+match the blocks' within about a percent; only where the random pixels fall differs. The Texture Graph toolbar
 opens one as a new graph, unsaved, to change and save somewhere with a bake target. They aren't a game look's
 source: the block textures stay painted.
+
+## The panel says what nodes do
+
+Every node type and setting has a sentence or two of help (`TextureHelp`), shown in the add list, on a node's
+title bar, under the selected node's title and on each setting, and a test holds every type in the standard library
+to having it. A setting holding one `#RRGGBB` color gets a swatch that opens a color picker beside its text. The
+picker applies its color as the mouse drags, so the swatches follow, and records the drag as one edit when it is
+let go, so undo doesn't step back through every color passed on the way.
 
 ## Subgraphs are graphs placed as one node
 

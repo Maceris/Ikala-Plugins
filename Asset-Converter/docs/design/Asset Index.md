@@ -144,7 +144,7 @@ its graph reads, own or shared, each defaulting to its parent's value, resolved 
 instances above it; Reset takes an override out, so the parent's value shows through, and saving
 writes the instance's own format, only what it overrides. Instances of one parent edit together. A
 shared parameter file's fields are its parameters' values, Reset going back to the kind's starting
-value; a parameter's kind, range and options stay the Graph panel's to change.
+value; a parameter's kind, range and options stay the Texture Graph panel's to change.
 
 Content files save in place (`KvtSchemas.edit` on `KvtText`, which knows where each value is in the
 text): only the values that changed are written, a value replaced where it is, a key added before

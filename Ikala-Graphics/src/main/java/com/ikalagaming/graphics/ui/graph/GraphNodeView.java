@@ -351,6 +351,18 @@ public class GraphNodeView extends Node<GraphNodeView> {
     }
 
     /**
+     * Whether a point on the screen is on the node's title bar, all of a collapsed node.
+     *
+     * @param x Across, in pixels.
+     * @param y Down, in pixels.
+     * @return True if on the title.
+     */
+    boolean onTitle(float x, float y) {
+        final RectFloat rect = getRect();
+        return !isReroute() && rect.contains(x, y) && y < rect.getTop() + TITLE * scale();
+    }
+
+    /**
      * Where a pin's dot is on the screen: on its row, or for a collapsed node at the middle of its
      * title's side, or for a reroute at the dot's sides.
      *

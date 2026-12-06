@@ -308,8 +308,12 @@ class IkGuiImplColor {
 
             final float[] previewColor =
                     context.scratch.floats(color[0], color[1], color[2], alpha ? color[3] : 1.0f);
-            if (colorButton("##ColorButton", previewColor, flags, 0, 0)
-                    && (flags & ColorEditFlags.NO_PICKER) == 0) {
+            final boolean previewClicked = colorButton("##ColorButton", previewColor, flags, 0, 0);
+            // Not in Dear ImGui: the swatch is reported under the edit's own label, so a test can
+            // find one swatch among many
+            IkGuiInternal.testEngineItemInfo(
+                    context.lastItemData.id, label, context.lastItemData.statusFlags);
+            if (previewClicked && (flags & ColorEditFlags.NO_PICKER) == 0) {
                 // Store the current color and open a picker
                 System.arraycopy(previewColor, 0, context.colorPickerReference, 0, 4);
                 IkGuiImplPopups.openPopup(POPUP_PICKER, PopupFlags.NONE);
@@ -1101,6 +1105,8 @@ class IkGuiImplColor {
         final IkBoolean hovered = COLOR_BUTTON_HOVERED.with(false);
         final boolean pressed =
                 IkGuiInternal.buttonBehavior(bb, id, hovered, null, ButtonFlags.NONE);
+        // Not in Dear ImGui: reported so a test can find the button by its label
+        IkGuiInternal.testEngineItemInfo(id, descriptionID, context.lastItemData.statusFlags);
 
         if ((flags & (ColorEditFlags.NO_ALPHA | ColorEditFlags.ALPHA_OPAQUE)) != 0) {
             flags &= ~(ColorEditFlags.ALPHA_NO_BACKGROUND | ColorEditFlags.ALPHA_PREVIEW_HALF);

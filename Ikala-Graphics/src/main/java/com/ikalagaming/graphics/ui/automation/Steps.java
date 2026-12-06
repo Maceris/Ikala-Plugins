@@ -565,6 +565,37 @@ public final class Steps {
     }
 
     /**
+     * Drag across an IkGui item drawn in immediate mode with the left mouse button, once it is on
+     * screen, like a slider or a color picker's square. Points are parts of the item's visible
+     * rectangle, 0 at its left or top and 1 at its right or bottom. The item must be hovered at the
+     * press; the mouse then moves in even steps over {@value #DRAG_FRAMES} frames with the button
+     * held, and is let go at the end.
+     *
+     * @param scope Where to look, like {@code tools//materials}, {@code window=Name} or {@code *}.
+     * @param label The item's label.
+     * @param fromX Where to press, across.
+     * @param fromY Where to press, down.
+     * @param toX Where to let go, across.
+     * @param toY Where to let go, down.
+     * @return These steps.
+     * @see ItemTarget
+     */
+    public Steps dragItem(
+            @NonNull String scope,
+            @NonNull String label,
+            float fromX,
+            float fromY,
+            float toX,
+            float toY) {
+        list.add(
+                new ItemDrag(
+                        new ItemTarget(scope, label),
+                        timeout,
+                        new float[] {fromX, fromY, toX, toY}));
+        return this;
+    }
+
+    /**
      * Double click an IkGui item drawn in immediate mode with the left mouse button.
      *
      * @param scope Where to look, like {@code tools//materials}, {@code window=Name} or {@code *}.
@@ -1760,6 +1791,126 @@ public final class Steps {
                         default -> "doubleClickItem";
                     };
             return name + "(" + target + (button == MouseButton.LEFT ? "" : ", " + button) + ")";
+        }
+    }
+
+    /** Drags across an immediate mode item, between two points given as parts of its rectangle. */
+    private static final class ItemDrag implements Step {
+        /** Where the drag is in its sequence. */
+        private enum Phase {
+            /** Waiting for the item to be on screen. */
+            FIND,
+            /** The mouse is at the start; waiting for the item to be hovered. */
+            HOVER,
+            /** The button is down and the mouse is moving. */
+            MOVING,
+            /** The button was let go; waiting a frame for it to be seen. */
+            SETTLE
+        }
+
+        /** Picks out the item. */
+        private final ItemTarget target;
+
+        /** How long to wait for the item, in milliseconds. */
+        private final long timeout;
+
+        /** Where to press and let go, as parts of the item: from x, from y, to x, to y. */
+        private final float[] points;
+
+        /** Where the drag is. */
+        private Phase phase = Phase.FIND;
+
+        /** The item, once found. */
+        private ItemRecorder.Item item;
+
+        /** Frames waited for the item to be hovered. */
+        private int hoverFrames;
+
+        /** Moves made with the button held. */
+        private int moves;
+
+        /** Where the drag starts and ends on the screen: from x, from y, to x, to y. */
+        private final float[] screen = new float[4];
+
+        /**
+         * Create the step.
+         *
+         * @param target Picks out the item.
+         * @param timeout How long to wait for the item, in milliseconds.
+         * @param points Where to press and let go, as parts of the item.
+         */
+        ItemDrag(ItemTarget target, long timeout, float[] points) {
+            this.target = target;
+            this.timeout = timeout;
+            this.points = points.clone();
+        }
+
+        @Override
+        public boolean advance(Run run) {
+            switch (phase) {
+                case FIND -> {
+                    ItemTarget.Lookup lookup = target.find(run);
+                    if (lookup.item() == null) {
+                        if (run.elapsed() >= timeout) {
+                            throw new UiAutomationException(timedOut(timeout, lookup.problem()));
+                        }
+                        return false;
+                    }
+                    item = lookup.item();
+                    for (int i = 0; i < 4; i += 2) {
+                        screen[i] = item.visible.getLeft() + item.visible.getWidth() * points[i];
+                        screen[i + 1] =
+                                item.visible.getTop() + item.visible.getHeight() * points[i + 1];
+                    }
+                    run.io().addMousePosEvent(screen[0], screen[1]);
+                    phase = Phase.HOVER;
+                    hoverFrames = 0;
+                    return false;
+                }
+                case HOVER -> {
+                    if (run.gui().hoveredID == item.id
+                            || run.gui().hoveredIDPreviousFrame == item.id) {
+                        run.io().addMouseButtonEvent(MouseButton.LEFT, true);
+                        phase = Phase.MOVING;
+                        return false;
+                    }
+                    if (++hoverFrames > HOVER_FRAMES) {
+                        throw new UiAutomationException(
+                                "the mouse is over "
+                                        + ItemTarget.describe(item)
+                                        + " but it isn't hovered");
+                    }
+                    return false;
+                }
+                case MOVING -> {
+                    ++moves;
+                    final float along = Math.min(1, moves / (float) DRAG_FRAMES);
+                    run.io()
+                            .addMousePosEvent(
+                                    screen[0] + (screen[2] - screen[0]) * along,
+                                    screen[1] + (screen[3] - screen[1]) * along);
+                    if (moves >= DRAG_FRAMES) {
+                        run.io().addMouseButtonEvent(MouseButton.LEFT, false);
+                        phase = Phase.SETTLE;
+                    }
+                    return false;
+                }
+                default -> {
+                    return true;
+                }
+            }
+        }
+
+        @Override
+        public String describe() {
+            return String.format(
+                    Locale.ROOT,
+                    "dragItem(%s, %.2f, %.2f, %.2f, %.2f)",
+                    target,
+                    points[0],
+                    points[1],
+                    points[2],
+                    points[3]);
         }
     }
 

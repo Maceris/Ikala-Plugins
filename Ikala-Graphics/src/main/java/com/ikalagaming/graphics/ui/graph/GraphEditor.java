@@ -554,7 +554,8 @@ public class GraphEditor {
     }
 
     /**
-     * Give node types tooltips in the search list, saying what each does.
+     * Give node types tooltips in the search list and on their nodes' title bars, saying what each
+     * does.
      *
      * @param describe Gives a type's text by its ID, or null for none; null to show none.
      * @return This editor.
@@ -575,6 +576,30 @@ public class GraphEditor {
             return;
         }
         if (IkGui.beginTooltip()) {
+            IkGui.pushTextWrapPos(IkGui.getFontSize() * TOOLTIP_WIDTH);
+            IkGui.textUnformatted(text);
+            IkGui.popTextWrapPos();
+            IkGui.endTooltip();
+        }
+    }
+
+    /**
+     * Show what a node's type does while the mouse is on its title bar.
+     *
+     * @param node The node under the mouse.
+     * @param mouse The mouse, on the screen.
+     */
+    private void titleTooltip(String node, Vector2f mouse) {
+        final GraphNodeView view = views.get(node);
+        if (typeTooltips == null || view == null || !view.onTitle(mouse.x, mouse.y)) {
+            return;
+        }
+        final NodeTypes.NodeType type = getGraph().typeOf(node);
+        if (type == null) {
+            return;
+        }
+        final String text = typeTooltips.apply(type.id());
+        if (text != null && !text.isEmpty() && IkGui.beginTooltip()) {
             IkGui.pushTextWrapPos(IkGui.getFontSize() * TOOLTIP_WIDTH);
             IkGui.textUnformatted(text);
             IkGui.popTextWrapPos();
@@ -1050,6 +1075,8 @@ public class GraphEditor {
                 IkGui.setTooltip(about);
             } else if (error != null) {
                 IkGui.setTooltip(error);
+            } else if (node != null) {
+                titleTooltip(node, mouse);
             }
         }
 

@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.gui.data.IkIO;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
+import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Immediate;
@@ -272,6 +273,41 @@ class UiAutomationInputTest {
                                 .clickItem("tabs//bar", "Costume"));
         driver.frames(1);
         assertEquals("Costume", openTab);
+    }
+
+    @Test
+    void slidersAreDraggedByLabel() {
+        showTools();
+        driver.run(steps -> steps.dragItem("tools", "Speed", 0.1f, 0.5f, 0.9f, 0.5f));
+        // The slider's grab follows the mouse from near its left end to near its right
+        assertTrue(speed[0] > 7 && speed[0] < 10, "speed " + speed[0]);
+    }
+
+    @Test
+    void colorSwatchesAreFoundByTheirEditsLabelAndPickedByDragging() {
+        final float[] tint = {0.5f, 0.5f, 0.5f};
+        final float[] shade = {0.5f, 0.5f, 0.5f};
+        show(
+                "colors",
+                new Immediate(
+                        "edits",
+                        frame -> {
+                            IkGui.colorEdit3(
+                                    "##tint",
+                                    tint,
+                                    ColorEditFlags.NO_INPUTS | ColorEditFlags.NO_LABEL);
+                            IkGui.colorEdit3(
+                                    "##shade",
+                                    shade,
+                                    ColorEditFlags.NO_INPUTS | ColorEditFlags.NO_LABEL);
+                        }));
+        driver.run(
+                steps ->
+                        steps.clickItem("colors", "##shade")
+                                .dragItem("*", "sv", 0.1f, 0.1f, 0.9f, 0.9f));
+        // The bottom right of the square is dark; the other swatch is left alone
+        assertTrue(shade[0] < 0.2f, "shade " + shade[0]);
+        assertEquals(0.5f, tint[0], 0.0001f);
     }
 
     @Test
