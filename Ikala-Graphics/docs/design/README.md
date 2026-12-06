@@ -9,7 +9,7 @@ way, so later work doesn't undo a choice without knowing what it was for. Plans 
 | --- | --- |
 | [Architecture](Architecture.md) | Scope, layering, plugin ownership, threading, world precision, GPU-driven drawing, MoltenVK, the asset pipeline |
 | [Terrain and LOD](Terrain%20and%20LOD.md) | Section baking, face groups and coverage masks, the runtime LOD DAG, transparency and volume LODs |
-| [Lighting](Lighting.md) | Clustered lights, shadow budgets and caching, sky light, the occupancy volume, TAA, shadows through glass |
+| [Lighting](Lighting.md) | Clustered lights, shadow budgets and caching, sky light, the occupancy volume, contact AO, TAA, shadows through glass |
 | [Particles](Particles.md) | GPU particles, lighting once per particle, volumetric smoke, weather, moving emitters |
 | [Deformable Surfaces](Deformable%20Surfaces.md) | Soft surface layers, the deformation field, patches near the camera, rising tops, pressed looks and glints |
 | [Water](Water.md) | Water tiles, the bio-optical model, waves, flow, sides, underwater, spray and rain rings |

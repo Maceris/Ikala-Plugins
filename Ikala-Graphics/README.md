@@ -316,6 +316,14 @@ What the renderer does and the work it builds on.
   occlusion and for marching rays toward lights without shadow maps. Visibility is estimated as a
   ratio (Heitz, Hill and McGuire, *Combining Analytic Direct Illumination and Stochastic Shadows*,
   I3D 2018).
+- Contact ambient occlusion from the depth buffer for the creases the occupancy volume's 1 m voxels
+  are too coarse for, such as where a terrace meets the riser above it: ground truth ambient
+  occlusion (Jimenez et al., *Practical Real-Time Strategies for Accurate Indirect Occlusion*,
+  SIGGRAPH 2016, laid out as in Intel's XeGTAO), 2 slices of 4 steps each way at half resolution
+  out to `GraphicsSettings.contactAoRadius` (1 m), noise TAA averages, and a depth-aware upsample.
+  Its multi-bounce fit multiplies into the material's occlusion, so it dims ambient and sky light
+  and, through Lagarde's term, reflections. It multiplies with the occupancy AO: that one's first
+  sample sits 1.5 m out, so they cover different distances. About 0.04 to 0.13 ms at 1920 x 1017.
 
 **Transparency and anti-aliasing**
 
@@ -521,6 +529,8 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.editCracks=false` | `true` | With the gate, skips the crack check over the edits; the edits are still made and timed. A run that checks nothing reports "Cracks: not checked". |
 | `-Dikala.benchmark.coarseBricks=false` | `true` | Turns coarse volume bricks off, for comparing. |
 | `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
+| `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
+| `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |

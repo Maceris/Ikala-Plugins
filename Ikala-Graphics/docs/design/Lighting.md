@@ -54,6 +54,26 @@ error), and the occupancy volume takes only surfaces, since it is voxelized from
 The planned next steps (stochastic lightcuts for visibility, then GI by cone tracing through this volume) are in
 the plan doc.
 
+## Contact ambient occlusion
+
+The occupancy volume's finest voxels are 1 m, too coarse for the creases between blocks: seen from above in
+shade, a terraced slope read as one flat lawn. Contact AO fills that in from the depth buffer.
+
+- GTAO (Jimenez et al. 2016) over the alternatives: it integrates the cosine-weighted visible arc per slice, so it
+  is the same ambient occlusion the rest of the lighting means, not a darkening to tune by eye, and it costs about
+  what SSAO does. Its multi-bounce fit keeps bright blocks from going grey in their creases.
+- Half resolution, 2 slices of 4 steps each way, out to 1 m. Block creases are wide, and TAA averages the noise,
+  which turns every frame. About 0.04 ms from 15 m up and 0.13 ms close to walls at 1920 x 1017.
+- The upsample weighs the 4 half resolution texels by how near their depth is, so occlusion doesn't bleed across
+  edges onto what is behind them.
+- It multiplies with the occupancy AO rather than taking the smaller. The occupancy AO's first sample counts 1.5
+  voxels out (1.5 m at the finest level), past contact AO's 1 m, so the two see different distances and the product
+  is the visibility of both. Captures with the minimum instead were nearly the same (0.06% of pixels more than 8
+  levels apart), so nothing was being counted twice.
+- Specular occlusion comes through the material's occlusion and Lagarde's term, as for baked AO. A bent cone from
+  GTAO would need a 4 channel target for reflections in 1 m creases, which barely show.
+- Preview views don't run it; they draw single models, without the world's creases.
+
 ## Temporal anti-aliasing
 
 TAA runs on the final HDR color. The planned visibility filter for stochastic lightcuts is a separate pass on a
