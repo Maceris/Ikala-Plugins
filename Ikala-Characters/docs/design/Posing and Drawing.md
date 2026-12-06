@@ -31,6 +31,12 @@ each frame, and the vertex shader skins them. There are few skinned instances ne
 on the CPU and drawn with one indirect draw, which keeps per-frame posing out of the world's GPU-driven tables. The
 compute path stays for props and machines.
 
+Each shadow cascade gets its own list of skinned draws, culled against that cascade's box, rather than every cascade
+drawing every caster. A crowd spread over a few hundred meters lands mostly in one cascade, so one shared list drew
+each character about three times; per-cascade lists took a dressed crowd's shadow time down by a third. The cascades
+are only known once the shadow stage runs, so the lists are written there, from a copy of the commands kept in memory:
+reading them back from the mapped buffer cost more than the culling saved.
+
 Graphics knows nothing about characters: a skinned instance is meshes, a palette, bounds and a mask of hidden regions.
 The look stack, wear rules and parts stay in Ikala-Characters.
 

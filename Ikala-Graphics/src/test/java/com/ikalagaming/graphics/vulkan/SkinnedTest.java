@@ -295,6 +295,57 @@ class SkinnedTest {
         Assertions.assertEquals(2, commands.getInt(shadowThird + 16));
     }
 
+    /**
+     * Each shadow map gets its own run of shadow commands, for only the casters inside its volume,
+     * after every caster's.
+     */
+    @Test
+    void testPackShadowMaps() {
+        SkinnedRegistry registry = new SkinnedRegistry();
+        SkinnedPart body = new SkinnedPart(mesh(1, 2, 30), null);
+        SkinnedPart head = new SkinnedPart(mesh(2, 2, 12), null);
+        posed(registry, -10, 2, List.of(body, head));
+        posed(registry, 10, 2, List.of(body));
+
+        Map<Integer, MeshRegistry.Location> locations =
+                Map.of(
+                        1,
+                        new MeshRegistry.Location(100, 200),
+                        2,
+                        new MeshRegistry.Location(300, 400));
+        Heap heap = new Heap();
+        SkinnedPacker packer = new SkinnedPacker();
+        SkinnedPacker.Counts counts =
+                packer.pack(
+                        registry,
+                        part -> locations.get(part.mesh().mesh().slot()),
+                        material -> 0,
+                        texture -> 0,
+                        new Vector3d(0, 0, 0),
+                        planes(),
+                        heap);
+        Assertions.assertEquals(3, counts.shadowCommands());
+
+        // Boxes along -z, round the first instance, and along +z, round the second
+        float[] front = new float[FrustumPlanes.FLOATS];
+        FrustumPlanes.extract(new Matrix4f().ortho(-5, 5, -5, 5, 0, 20), front);
+        float[] back = new float[FrustumPlanes.FLOATS];
+        FrustumPlanes.extract(new Matrix4f().ortho(-5, 5, -5, 5, -20, 0), back);
+        int[] runs = new int[2 * SkinnedPacker.SHADOW_MAPS];
+        packer.packShadowMaps(new float[][] {front, back}, heap.commands, runs);
+
+        int size = InstanceDrawUpdate.DRAW_COMMAND_SIZE;
+        ByteBuffer commands = heap.commands.order(ByteOrder.LITTLE_ENDIAN);
+        Assertions.assertEquals(2 * counts.shadowFirst(), runs[0]);
+        Assertions.assertEquals(2, runs[1], "the front instance's two parts");
+        Assertions.assertEquals(30, commands.getInt(runs[0] * size));
+        Assertions.assertEquals(0, commands.getInt(runs[0] * size + 16));
+        Assertions.assertEquals(12, commands.getInt((runs[0] + 1) * size));
+        Assertions.assertEquals(3 * counts.shadowFirst(), runs[2]);
+        Assertions.assertEquals(1, runs[3], "the back instance's one part");
+        Assertions.assertEquals(2, commands.getInt(runs[2] * size + 16), "its draw record");
+    }
+
     /** A shadow-only part casts shadows but isn't drawn for the camera, even in plain view. */
     @Test
     void testPackShadowOnly() {

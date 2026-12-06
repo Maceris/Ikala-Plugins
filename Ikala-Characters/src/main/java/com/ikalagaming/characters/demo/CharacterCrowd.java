@@ -364,10 +364,12 @@ public final class CharacterCrowd {
         text.append(
                 String.format(
                         Locale.ROOT,
-                        "skinned instances %d, scene draws %d, shadow draws %d%n",
+                        "skinned instances %d, scene draws %d, shadow casters' draws %d,"
+                                + " shadow map draws %d%n",
                         drawn.instances(),
                         drawn.sceneDraws(),
-                        drawn.shadowDraws()));
+                        drawn.shadowDraws(),
+                        drawn.shadowMapDraws()));
         for (FrameTimings.Timing timing : graphics.frameTimings()) {
             text.append(
                     String.format(

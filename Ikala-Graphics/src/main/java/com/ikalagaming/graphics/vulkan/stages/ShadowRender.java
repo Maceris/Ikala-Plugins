@@ -22,6 +22,7 @@ import com.ikalagaming.graphics.vulkan.RenderStage;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
@@ -57,6 +58,10 @@ public class ShadowRender implements RenderStage {
 
     /** The storage buffers, kept. Render thread. */
     private final SharedBuffer[] storageBufferScratch = new SharedBuffer[2];
+
+    /** Each cascade's projection and view this frame, for culling skinned shadow casters. */
+    private final Matrix4fc[] cascadeMatrices =
+            new Matrix4fc[CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT];
 
     /** The cascades' push constants, kept, as recording copies them. */
     private final ByteBuffer cascadeConstants =
@@ -375,6 +380,15 @@ public class ShadowRender implements RenderStage {
                             : vulkanState.sections.getStandInSections(),
                     scene == null ? new Vector3d() : scene.getCamera().getPosition());
         }
+
+        // Skinned shadow casters culled into each cascade, now the cascades are placed
+        for (int i = 0; i < CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT; ++i) {
+            cascadeMatrices[i] = cascadeShadowSplits[i].getProjViewMatrix();
+        }
+        vulkanState.skins.prepareShadows(
+                vulkanState,
+                cascadeMatrices,
+                scene != null && scene.getDebugVisualizers().isCullingDisabled());
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Kept: recording copies push constants, so one buffer serves every frame
@@ -889,6 +903,17 @@ public class ShadowRender implements RenderStage {
     }
 
     /**
+     * The cascade a draw list is for.
+     *
+     * @param list The list, see {@link InstanceDrawUpdate}.
+     * @return The cascade, or -1 if it isn't a cascade's.
+     */
+    private static int cascadeOf(int list) {
+        final int cascade = list - InstanceDrawUpdate.LIST_FIRST_CASCADE;
+        return cascade >= 0 && cascade < CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT ? cascade : -1;
+    }
+
+    /**
      * Draw the scene depth into a shadow map, whole or in part.
      *
      * @param commandBuffer The command buffer to record into.
@@ -960,7 +985,10 @@ public class ShadowRender implements RenderStage {
                     statics && state.volumeBricks != null
                             ? state.volumeBricks.shadowCount(state.frameIndex)
                             : 0;
-            final boolean skinned = listed && state.skins.hasShadowDraws(state.frameIndex);
+            // Skinned instances are culled into each cascade's map, see SkinnedRenderer
+            final int skinnedMap = cascadeOf(list);
+            final boolean skinned =
+                    listed && state.skins.hasShadowDraws(state.frameIndex, skinnedMap);
             if (frameData.meshSlotCount + frameData.bakedSlotCount > 0
                     || !frameData.modelDrawInfo.isEmpty()
                     || LodRenderer.hasDraws(frameData)
@@ -1100,7 +1128,8 @@ public class ShadowRender implements RenderStage {
                             commandBuffer,
                             state.frameIndex,
                             pipelineLayout,
-                            ShaderBindings.Shadow.PUSH_CONSTANT_LOD_WORLDS_OFFSET);
+                            ShaderBindings.Shadow.PUSH_CONSTANT_LOD_WORLDS_OFFSET,
+                            skinnedMap);
                 }
             }
 

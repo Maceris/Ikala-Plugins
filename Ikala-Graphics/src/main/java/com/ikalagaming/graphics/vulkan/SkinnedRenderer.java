@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate;
 import lombok.Getter;
 import lombok.NonNull;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3dc;
 import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryStack;
@@ -64,6 +65,21 @@ public final class SkinnedRenderer {
     /** What the frame packed last did, for measuring; read from any thread. */
     @Getter private volatile SkinnedPacker.Counts lastCounts = SkinnedPacker.Counts.NONE;
 
+    /**
+     * Each frame's shadow maps' first command and count, in turn, once {@link #prepareShadows} ran
+     * for it; see {@link SkinnedPacker#packShadowMaps}.
+     */
+    private final int[][] mapCommands;
+
+    /** Whether {@link #prepareShadows} ran for each frame since it was packed. */
+    private final boolean[] mapsPacked;
+
+    /** How many shadow commands the frame packed last drew into all its maps, for measuring. */
+    @Getter private volatile int lastMapCommands;
+
+    /** Scratch for each shadow map's frustum planes. */
+    private final float[][] mapPlanes = new float[SkinnedPacker.SHADOW_MAPS][FrustumPlanes.FLOATS];
+
     /** Scratch for the observer's frustum planes. */
     private final float[] planes = new float[FrustumPlanes.FLOATS];
 
@@ -82,6 +98,8 @@ public final class SkinnedRenderer {
         draws = new SharedBuffer[frames];
         commands = new SharedBuffer[frames];
         counts = new SkinnedPacker.Counts[frames];
+        mapCommands = new int[frames][2 * SkinnedPacker.SHADOW_MAPS];
+        mapsPacked = new boolean[frames];
         for (int i = 0; i < frames; ++i) {
             data[i] = SharedBuffer.allocate(SharedBuffer.MIN_CAPACITY, state, STORAGE_USAGE);
             draws[i] = SharedBuffer.allocate(SharedBuffer.MIN_CAPACITY, state, STORAGE_USAGE);
@@ -157,6 +175,7 @@ public final class SkinnedRenderer {
             @NonNull Observer observer,
             @NonNull MaterialCache materials) {
         final int frame = state.frameIndex;
+        mapsPacked[frame] = false;
         if (registry.isEmpty()) {
             // Nothing to pack, and no callbacks made for it
             counts[frame] = SkinnedPacker.Counts.NONE;
@@ -191,6 +210,51 @@ public final class SkinnedRenderer {
                             }
                         });
         lastCounts = counts[frame];
+    }
+
+    /**
+     * Cull this frame's shadow casters into each shadow map: write each map's own shadow commands,
+     * for the casters inside its volume only. Call after {@link #prepare}, once the maps are
+     * placed, and before drawing shadows; maps without a run of their own draw every caster.
+     *
+     * @param state The Vulkan state.
+     * @param maps Each shadow map's projection and view, in render space, up to {@link
+     *     SkinnedPacker#SHADOW_MAPS}.
+     * @param cullingDisabled Whether culling is turned off for debugging, so every map draws every
+     *     caster.
+     */
+    public void prepareShadows(
+            @NonNull VulkanState state, @NonNull Matrix4fc[] maps, boolean cullingDisabled) {
+        final int frame = state.frameIndex;
+        final SkinnedPacker.Counts packed = counts[frame];
+        if (packed.shadowCommands() == 0 || cullingDisabled) {
+            return;
+        }
+        final float[][] planes =
+                maps.length == mapPlanes.length ? mapPlanes : new float[maps.length][];
+        for (int m = 0; m < maps.length; ++m) {
+            if (planes[m] == null) {
+                planes[m] = new float[FrustumPlanes.FLOATS];
+            }
+            FrustumPlanes.extract(maps[m], planes[m]);
+        }
+        final ByteBuffer all =
+                commands[frame].mapped(
+                        (2 + SkinnedPacker.SHADOW_MAPS)
+                                * packed.shadowFirst()
+                                * InstanceDrawUpdate.DRAW_COMMAND_SIZE);
+        packer.packShadowMaps(planes, all, mapCommands[frame]);
+        for (int m = maps.length; m < SkinnedPacker.SHADOW_MAPS; ++m) {
+            // No volume given: every caster
+            mapCommands[frame][2 * m] = packed.shadowFirst();
+            mapCommands[frame][2 * m + 1] = packed.shadowCommands();
+        }
+        mapsPacked[frame] = true;
+        int drawn = 0;
+        for (int m = 0; m < maps.length; ++m) {
+            drawn += mapCommands[frame][2 * m + 1];
+        }
+        lastMapCommands = drawn;
     }
 
     /**
@@ -236,6 +300,33 @@ public final class SkinnedRenderer {
     }
 
     /**
+     * Whether this frame draws any skinned instance into one shadow map.
+     *
+     * @param frameIndex The frame in flight.
+     * @param map The map, as given to {@link #prepareShadows}, or -1 for one without a volume.
+     * @return True if there are shadow draws for it.
+     */
+    public boolean hasShadowDraws(int frameIndex, int map) {
+        return shadowRange(frameIndex, map, 1) > 0;
+    }
+
+    /**
+     * Where a shadow map's commands are.
+     *
+     * @param frameIndex The frame in flight.
+     * @param map The map, or -1 for one without a volume.
+     * @param part 0 for the first command, 1 for the count.
+     * @return The first command or the count.
+     */
+    private int shadowRange(int frameIndex, int map, int part) {
+        if (mapsPacked[frameIndex] && map >= 0 && map < SkinnedPacker.SHADOW_MAPS) {
+            return mapCommands[frameIndex][2 * map + part];
+        }
+        final SkinnedPacker.Counts frame = counts[frameIndex];
+        return part == 0 ? frame.shadowFirst() : frame.shadowCommands();
+    }
+
+    /**
      * Draw this frame's skinned instances into the scene. The skinned scene pipeline must be bound.
      *
      * @param commandBuffer The command buffer, inside the rendering.
@@ -258,27 +349,29 @@ public final class SkinnedRenderer {
     }
 
     /**
-     * Draw this frame's shadow casting skinned instances into a shadow map. The skinned shadow
+     * Draw this frame's shadow casting skinned instances into a shadow map: those inside its
+     * volume, if {@link #prepareShadows} culled them into it, else all of them. The skinned shadow
      * pipeline must be bound.
      *
      * @param commandBuffer The command buffer, inside the rendering.
      * @param frameIndex The frame in flight.
      * @param pipelineLayout The pipeline layout, for the push constants.
      * @param pushOffset Where the shader's two buffer addresses go in the push constants.
+     * @param map The map, as given to {@link #prepareShadows}, or -1 for one without a volume.
      */
     public void drawShadows(
             @NonNull VkCommandBuffer commandBuffer,
             int frameIndex,
             long pipelineLayout,
-            int pushOffset) {
-        final SkinnedPacker.Counts frame = counts[frameIndex];
+            int pushOffset,
+            int map) {
         draw(
                 commandBuffer,
                 frameIndex,
                 pipelineLayout,
                 pushOffset,
-                frame.shadowFirst(),
-                frame.shadowCommands());
+                shadowRange(frameIndex, map, 0),
+                shadowRange(frameIndex, map, 1));
     }
 
     /**

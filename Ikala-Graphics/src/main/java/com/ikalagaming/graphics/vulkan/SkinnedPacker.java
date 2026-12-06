@@ -4,6 +4,7 @@ import com.ikalagaming.graphics.SkinnedDecal;
 import com.ikalagaming.graphics.SkinnedPart;
 import com.ikalagaming.graphics.Skins;
 import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.graph.CascadeShadowSplit;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate;
 
@@ -41,7 +42,8 @@ import java.util.function.ToIntFunction;
  * {@link SkinnedPart#fallbacks}). Each draw command's first instance is its record's index. Scene
  * commands come first, for the parts of instances the camera can see that aren't shadow-only (see
  * {@link SkinnedPart#shadowOnly}); shadow commands start at {@link Counts#shadowFirst()}, for every
- * instance that casts shadows, seen or not.
+ * instance that casts shadows, seen or not. After those, {@link #packShadowMaps} writes each shadow
+ * map's own run, the casters inside its volume only, {@link Counts#shadowFirst()} commands apart.
  *
  * @author Ches Burks
  */
@@ -143,6 +145,39 @@ public final class SkinnedPacker {
     /** Whether each packed instance is seen by the camera, kept to avoid allocating. */
     private boolean[] seen = new boolean[0];
 
+    /** How many shadow maps {@link #packShadowMaps} can cull shadow casters into. */
+    public static final int SHADOW_MAPS = CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT;
+
+    /** Floats per caster in {@link #casterBounds}: its bounds' center, then half size. */
+    private static final int BOUNDS_FLOATS = 6;
+
+    /**
+     * The render space bounds of each shadow caster packed last, in the order their commands come,
+     * for {@link #packShadowMaps}.
+     */
+    private float[] casterBounds = new float[0];
+
+    /** The first shadow command of each caster packed last. */
+    private int[] casterFirst = new int[0];
+
+    /** How many shadow commands each caster packed last has. */
+    private int[] casterCommands = new int[0];
+
+    /** How many shadow casters were packed last. */
+    private int casters;
+
+    /** How many draw records were packed last, which sizes each run of commands. */
+    private int packedDraws;
+
+    /** Ints in a draw command. */
+    private static final int COMMAND_INTS = InstanceDrawUpdate.DRAW_COMMAND_SIZE / Integer.BYTES;
+
+    /**
+     * The shadow commands packed last, kept here as well: copying them from the mapped buffer would
+     * read memory the CPU only writes quickly, which took milliseconds a frame.
+     */
+    private int[] shadowWords = new int[0];
+
     /**
      * Pack every drawable instance in a registry.
      *
@@ -202,6 +237,13 @@ public final class SkinnedPacker {
         if (seen.length < entries.size()) {
             seen = new boolean[entries.size() * 2];
         }
+        if (casterFirst.length < entries.size()) {
+            casterBounds = new float[entries.size() * 2 * BOUNDS_FLOATS];
+            casterFirst = new int[entries.size() * 2];
+            casterCommands = new int[entries.size() * 2];
+        }
+        casters = 0;
+        packedDraws = 0;
         // First work out what is drawn, to size the buffers
         int instances = 0;
         int matrices = 0;
@@ -211,6 +253,17 @@ public final class SkinnedPacker {
             seen[i] = inView(entry, camera, scenePlanes);
             if (!seen[i] && !entry.castsShadows) {
                 continue;
+            }
+            if (entry.castsShadows) {
+                // Bounds in the order the casters are packed below, for culling them per map
+                final int at = casters * BOUNDS_FLOATS;
+                casterBounds[at] = center.x;
+                casterBounds[at + 1] = center.y;
+                casterBounds[at + 2] = center.z;
+                casterBounds[at + 3] = extents.x;
+                casterBounds[at + 4] = extents.y;
+                casterBounds[at + 5] = extents.z;
+                ++casters;
             }
             ++instances;
             matrices += entry.boneCount;
@@ -226,11 +279,17 @@ public final class SkinnedPacker {
                         .order(ByteOrder.LITTLE_ENDIAN);
         final ByteBuffer drawRecords =
                 buffers.draws((long) draws * DRAW_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        // The scene's commands, every caster's shadow commands, then room for each shadow map's
         final ByteBuffer commands =
-                buffers.commands(2L * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
+                buffers.commands((2L + SHADOW_MAPS) * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
                         .order(ByteOrder.LITTLE_ENDIAN);
+        packedDraws = draws;
+        if (shadowWords.length < draws * COMMAND_INTS) {
+            shadowWords = new int[draws * 2 * COMMAND_INTS];
+        }
 
         int instance = 0;
+        int caster = 0;
         int paletteMatrix = (int) (paletteStart / MATRIX_SIZE);
         int draw = 0;
         int sceneCommands = 0;
@@ -251,6 +310,9 @@ public final class SkinnedPacker {
                 data.putInt(base + (4 + t) * Integer.BYTES, entry.tints[t]);
             }
             writeDecal(data, instance * INSTANCE_SIZE + DECAL_OFFSET, entry.decal, textures);
+            if (shadows) {
+                casterFirst[caster] = draws + shadowCommands;
+            }
             final int paletteFloats = entry.boneCount * SkinnedRegistry.MATRIX_FLOATS;
             final int paletteByte = paletteMatrix * MATRIX_SIZE;
             for (int f = 0; f < paletteFloats; ++f) {
@@ -279,14 +341,67 @@ public final class SkinnedPacker {
                     writeCommand(commands, sceneCommands++, indexCount, location, draw);
                 }
                 if (shadows) {
+                    final int word = shadowCommands * COMMAND_INTS;
+                    shadowWords[word] = indexCount;
+                    shadowWords[word + 1] = 1;
+                    shadowWords[word + 2] = location.firstIndex();
+                    shadowWords[word + 3] = location.vertexOffset();
+                    shadowWords[word + 4] = draw;
                     writeCommand(commands, draws + shadowCommands++, indexCount, location, draw);
                 }
                 ++draw;
+            }
+            if (shadows) {
+                casterCommands[caster] = draws + shadowCommands - casterFirst[caster];
+                ++caster;
             }
             ++instance;
             paletteMatrix += entry.boneCount;
         }
         return new Counts(instance, sceneCommands, draws, shadowCommands);
+    }
+
+    /**
+     * Write each shadow map's own shadow commands, after the ones {@link #pack} wrote last, for
+     * only the casters whose bounds are inside the map's volume, as rigid instances are culled per
+     * cascade. Call after packing, once the maps' volumes are known, with the same buffer.
+     *
+     * @param planes Each map's frustum planes, in render space (see {@link FrustumPlanes}), up to
+     *     {@link #SHADOW_MAPS}.
+     * @param commands The command buffer {@link #pack} wrote, from its start.
+     * @param out Each map's first command and count, in turn, written.
+     */
+    public void packShadowMaps(
+            float @NonNull [] @NonNull [] planes,
+            @NonNull ByteBuffer commands,
+            int @NonNull [] out) {
+        if (planes.length > SHADOW_MAPS) {
+            throw new IllegalArgumentException(
+                    "At most " + SHADOW_MAPS + " shadow maps, not " + planes.length);
+        }
+        commands.order(ByteOrder.LITTLE_ENDIAN);
+        final int size = InstanceDrawUpdate.DRAW_COMMAND_SIZE;
+        for (int map = 0; map < planes.length; ++map) {
+            final int first = (2 + map) * packedDraws;
+            int count = 0;
+            for (int c = 0; c < casters; ++c) {
+                final int at = c * BOUNDS_FLOATS;
+                center.set(casterBounds[at], casterBounds[at + 1], casterBounds[at + 2]);
+                extents.set(casterBounds[at + 3], casterBounds[at + 4], casterBounds[at + 5]);
+                if (!FrustumPlanes.boxInside(planes[map], center, extents)) {
+                    continue;
+                }
+                // From the copy kept, not the buffer, which is slow to read
+                final int from = (casterFirst[c] - packedDraws) * COMMAND_INTS;
+                final int to = (first + count) * size;
+                for (int w = 0; w < casterCommands[c] * COMMAND_INTS; ++w) {
+                    commands.putInt(to + w * Integer.BYTES, shadowWords[from + w]);
+                }
+                count += casterCommands[c];
+            }
+            out[2 * map] = first;
+            out[2 * map + 1] = count;
+        }
     }
 
     /**

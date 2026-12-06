@@ -306,9 +306,11 @@ public final class Skins {
      *
      * @param instances The instances packed.
      * @param sceneDraws The parts drawn into the scene, after culling against the view.
-     * @param shadowDraws The parts drawn into the shadow maps.
+     * @param shadowDraws The parts of every shadow caster, each drawn into the shadow maps whose
+     *     volume it is in.
+     * @param shadowMapDraws The parts drawn into all the culled shadow maps together.
      */
-    public record Drawn(int instances, int sceneDraws, int shadowDraws) {}
+    public record Drawn(int instances, int sceneDraws, int shadowDraws, int shadowMapDraws) {}
 
     /**
      * What the skinned renderer drew in the last frame it packed, for measuring.
@@ -318,10 +320,14 @@ public final class Skins {
     public Drawn drawn() {
         SkinnedRenderer skins = skinsOrNull();
         if (skins == null) {
-            return new Drawn(0, 0, 0);
+            return new Drawn(0, 0, 0, 0);
         }
         SkinnedPacker.Counts counts = skins.getLastCounts();
-        return new Drawn(counts.instances(), counts.sceneCommands(), counts.shadowCommands());
+        return new Drawn(
+                counts.instances(),
+                counts.sceneCommands(),
+                counts.shadowCommands(),
+                skins.getLastMapCommands());
     }
 
     /**
