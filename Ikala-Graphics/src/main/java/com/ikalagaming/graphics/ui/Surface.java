@@ -4,6 +4,7 @@ import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.IkGuiInternal;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.FocusedFlags;
+import com.ikalagaming.graphics.gui.flags.PopupFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.style.ActiveTheme;
@@ -518,9 +519,11 @@ public class Surface {
             if (scaled) {
                 IkGui.popFont();
             }
-            // Child windows don't take the no-nav flags, so give the focus back once a click ends
+            // Child windows don't take the no-nav flags, so give the focus back once a click ends;
+            // not while a popup is open, like a combo's list, which losing focus would close
             if (dropsFocus
                     && !IkGui.isAnyItemActive()
+                    && !IkGui.isPopupOpen(0, PopupFlags.ANY_POPUP)
                     && IkGui.isWindowFocused(FocusedFlags.ROOT_AND_CHILD_WINDOWS)) {
                 IkGui.setWindowFocus(null);
             }

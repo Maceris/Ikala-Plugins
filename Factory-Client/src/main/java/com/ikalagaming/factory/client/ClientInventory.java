@@ -7,6 +7,7 @@ import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import lombok.Getter;
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedMap;
 
@@ -21,6 +22,12 @@ public final class ClientInventory {
 
     /** The hotbars, as the server sent them. */
     private final Hotbars hotbars = new Hotbars();
+
+    /** How many items the recently acquired list keeps. */
+    public static final int RECENT = 10;
+
+    /** Items whose count went up lately, newest first. */
+    private final List<String> recent = new ArrayList<>();
 
     /**
      * Which hotbar is shown, from 0.
@@ -58,7 +65,12 @@ public final class ClientInventory {
             for (int i = 0; i < Math.min(items.size(), amounts.size()); ++i) {
                 final Long count = amounts.get(i);
                 if (items.get(i) != null && count != null && count >= 0) {
-                    counts.set(items.get(i), count);
+                    final String item = items.get(i);
+                    // A whole update is a join or a resync, not a pickup
+                    if (!update.isWhole() && count > counts.count(item)) {
+                        acquired(item);
+                    }
+                    counts.set(item, count);
                 }
             }
         }
@@ -67,6 +79,28 @@ public final class ClientInventory {
         }
         counts.takeChanged();
         ++version;
+    }
+
+    /**
+     * Note an item whose count went up.
+     *
+     * @param item The item.
+     */
+    private void acquired(@NonNull String item) {
+        recent.remove(item);
+        recent.addFirst(item);
+        if (recent.size() > RECENT) {
+            recent.removeLast();
+        }
+    }
+
+    /**
+     * The items whose count went up lately, newest first, up to {@link #RECENT}.
+     *
+     * @return A copy.
+     */
+    public List<String> recent() {
+        return List.copyOf(recent);
     }
 
     /**

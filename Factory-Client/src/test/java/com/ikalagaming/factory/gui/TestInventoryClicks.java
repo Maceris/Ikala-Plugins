@@ -124,6 +124,23 @@ class TestInventoryClicks {
         assertEquals(List.of("slot 3 " + PLANKS, "slot 4 " + Hotbars.EMPTY), player.sent);
     }
 
+    /** Exact amounts: capped at what is held, creative only in creative mode. */
+    @Test
+    void testTake() {
+        final FakePlayer player = holding(10);
+        final InventoryClicks clicks = new InventoryClicks(player);
+        clicks.take(PLANKS, 25, false);
+        assertEquals(new Held(PLANKS, 10, Source.INVENTORY), clicks.held());
+        clicks.take(PLANKS, 1000, true);
+        assertEquals(new Held(PLANKS, 1000, Source.CREATIVE), clicks.held());
+        clicks.drop();
+        player.creative = false;
+        clicks.take(PLANKS, 5, true);
+        assertNull(clicks.held());
+        clicks.take("test:missing", 5, false);
+        assertNull(clicks.held());
+    }
+
     /** Ending creative drops creative items but keeps inventory ones. */
     @Test
     void testDropCreative() {

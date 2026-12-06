@@ -551,6 +551,62 @@ public final class GameScripts {
     }
 
     /**
+     * The items the inventory screen's grid shows, in order.
+     *
+     * @return Their keys joined by commas, or empty.
+     */
+    public static String inventoryShown() {
+        return read(
+                () -> {
+                    final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                    return screen == null ? "" : String.join(",", screen.shownInventory());
+                },
+                "");
+    }
+
+    /**
+     * The headers the inventory screen's grid shows, in order.
+     *
+     * @return The headers joined by commas, or empty.
+     */
+    public static String inventoryHeaders() {
+        return read(
+                () -> {
+                    final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                    return screen == null ? "" : String.join(",", screen.shownHeaders());
+                },
+                "");
+    }
+
+    /**
+     * The items on the inventory screen's cursor.
+     *
+     * @return Like {@code lotomation:stone x5}, or empty.
+     */
+    public static String held() {
+        return read(
+                () -> {
+                    final InventoryScreen screen = SinglePlayerGame.inventoryScreen();
+                    return screen == null ? "" : screen.heldText();
+                },
+                "");
+    }
+
+    /**
+     * The items picked up lately, newest first.
+     *
+     * @return Their keys joined by commas, or empty.
+     */
+    public static String recentItems() {
+        return read(
+                () -> {
+                    final ClientInventory inventory = inventory();
+                    return inventory == null ? "" : String.join(",", inventory.recent());
+                },
+                "");
+    }
+
+    /**
      * The player's inventory. Main thread only.
      *
      * @return It, or null outside a game.

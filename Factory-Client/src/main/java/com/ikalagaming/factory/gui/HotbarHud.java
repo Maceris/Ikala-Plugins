@@ -5,6 +5,7 @@ import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawList;
+import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.Layer;
@@ -19,8 +20,9 @@ import java.util.function.Supplier;
 
 /**
  * The hotbar at the bottom of the screen: the shown hotbar's ten slots with each item's count in
- * the inventory, the selected slot outlined, and the hotbar's number beside them. It takes no
- * input. See the Inventories design doc, "Hotbars". Main thread only.
+ * the inventory, the selected slot outlined, and the hotbar's number beside them. When the selected
+ * item changes, its name shows above the slots for a moment. It takes no input. See the Inventories
+ * design doc, "Hotbars". Main thread only.
  */
 public final class HotbarHud {
 
@@ -45,8 +47,17 @@ public final class HotbarHud {
     /** The inventory to show, or null while not playing. */
     private final Supplier<ClientInventory> inventory;
 
+    /** How long the selected item's name shows, in milliseconds, fading over the last half. */
+    static final long NAME_MILLIS = 2000;
+
     /** Whether the surface is shown. */
     private boolean shown;
+
+    /** The selected item when last drawn. */
+    private String lastSelected = Hotbars.EMPTY;
+
+    /** When the selected item last changed, in milliseconds. */
+    private long selectedAt = Long.MIN_VALUE;
 
     /**
      * A hotbar display.
@@ -136,5 +147,37 @@ public final class HotbarHud {
                     i == held.getSelectedSlot() ? ItemSlots.SELECTED : ItemSlots.FRAME);
             x += size + gap;
         }
+        drawSelectedName(held.selectedItem(), origin.x, origin.y, width);
+    }
+
+    /**
+     * Show the selected item's name over the slots for a moment after it changes. It is drawn on
+     * the foreground, since it sits outside the hotbar's own window.
+     *
+     * @param selected The selected item.
+     * @param left The hotbar's left.
+     * @param top The hotbar's top.
+     * @param width The hotbar's width.
+     */
+    private void drawSelectedName(@NonNull String selected, float left, float top, float width) {
+        final long now = System.currentTimeMillis();
+        if (!selected.equals(lastSelected)) {
+            lastSelected = selected;
+            selectedAt = now;
+        }
+        final long age = now - selectedAt;
+        if (selected.isEmpty() || age >= NAME_MILLIS) {
+            return;
+        }
+        final float fade = Math.min(1, 2f * (NAME_MILLIS - age) / NAME_MILLIS);
+        final String name = ItemSearch.displayName(selected);
+        final float textWidth = IkGui.calcTextSize(name).x;
+        ItemSlots.text(
+                IkGui.getForegroundDrawList(),
+                IkGui.getFontSize(),
+                left + (width - textWidth) / 2,
+                top - IkGui.getFontSize() - 8,
+                name,
+                Color.rgba(255, 255, 255, Math.round(255 * fade)));
     }
 }

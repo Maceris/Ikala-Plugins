@@ -56,6 +56,23 @@ class TestClientInventory {
         assertEquals(STONE, inventory.selectedItem());
     }
 
+    /** Items whose count goes up in a partial update are recent, newest first. */
+    @Test
+    void testRecent() {
+        final ClientInventory inventory = new ClientInventory();
+        inventory.apply(InventoryUpdate.of(true, Map.of(PLANKS, 5L), List.of()));
+        assertEquals(List.of(), inventory.recent());
+        inventory.apply(InventoryUpdate.of(false, Map.of(STONE, 1L), List.of()));
+        inventory.apply(InventoryUpdate.of(false, Map.of(PLANKS, 6L), List.of()));
+        inventory.apply(InventoryUpdate.of(false, Map.of(STONE, 0L), List.of()));
+        assertEquals(List.of(PLANKS, STONE), inventory.recent());
+        for (int i = 0; i < ClientInventory.RECENT + 2; ++i) {
+            inventory.apply(InventoryUpdate.of(false, Map.of("test:item_" + i, 1L), List.of()));
+        }
+        assertEquals(ClientInventory.RECENT, inventory.recent().size());
+        assertEquals("test:item_" + (ClientInventory.RECENT + 1), inventory.recent().getFirst());
+    }
+
     /** Bars and slots wrap around. */
     @Test
     void testWrap() {

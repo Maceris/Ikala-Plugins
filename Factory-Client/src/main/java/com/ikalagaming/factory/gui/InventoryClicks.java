@@ -124,6 +124,33 @@ final class InventoryClicks {
     }
 
     /**
+     * Take an exact amount onto the cursor, from the item menu, replacing whatever was there.
+     *
+     * @param item The item.
+     * @param amount How many; from the inventory, at most what the player holds.
+     * @param creative Whether it comes from the creative menu, which needs creative mode.
+     */
+    void take(@NonNull String item, long amount, boolean creative) {
+        if (amount <= 0) {
+            return;
+        }
+        if (creative) {
+            if (player.creative()) {
+                held = new Held(item, amount, Source.CREATIVE);
+            }
+            return;
+        }
+        final ClientInventory inventory = player.inventory();
+        if (inventory == null) {
+            return;
+        }
+        final long taking = Math.min(amount, inventory.count(item));
+        if (taking > 0) {
+            held = new Held(item, taking, Source.INVENTORY);
+        }
+    }
+
+    /**
      * Click on a hotbar slot.
      *
      * @param slot The slot, numbered across every hotbar.

@@ -11,6 +11,8 @@ import com.ikalagaming.factory.gui.ChatBox;
 import com.ikalagaming.factory.gui.GameMenus;
 import com.ikalagaming.factory.gui.HotbarHud;
 import com.ikalagaming.factory.gui.InventoryScreen;
+import com.ikalagaming.factory.gui.InventorySettings;
+import com.ikalagaming.factory.gui.ItemCatalog;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
@@ -44,6 +46,7 @@ import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.input.Controls;
 import com.ikalagaming.graphics.input.KeyBinding;
 import com.ikalagaming.graphics.scene.Camera;
+import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.launcher.Launcher;
 import com.ikalagaming.util.SafeResourceLoader;
 
@@ -52,7 +55,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -489,8 +491,9 @@ public final class SinglePlayerGame {
                     new InventoryScreen(
                             graphics,
                             new PlayingInventory(),
-                            Definitions.itemNames(),
-                            SinglePlayerGame::itemTags);
+                            ItemCatalog.of(Definitions.registries()),
+                            InventorySettings.load(
+                                    AppPaths.settings().resolve(InventorySettings.FILE)));
         }
         joining.setOnChat(
                 text -> {
@@ -793,20 +796,6 @@ public final class SinglePlayerGame {
                 inventory.select(inventory.getSelectedSlot() + step);
             }
         }
-    }
-
-    /**
-     * An item's tags, for searching.
-     *
-     * @param item The item's full name.
-     * @return The tags, empty for an item this client doesn't know.
-     */
-    private static Set<String> itemTags(@NonNull String item) {
-        return Definitions.registries()
-                .getItemRegistry()
-                .find(item)
-                .map(definition -> Set.copyOf(definition.tags()))
-                .orElse(Set.of());
     }
 
     /** The inventory screen's view of the session being played. Main thread only. */

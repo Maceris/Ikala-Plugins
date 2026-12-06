@@ -37,6 +37,9 @@ final class ItemSlots {
     /** A count of none, as on a hotbar slot whose item ran out. */
     private static final int EMPTY_COUNT = Color.rgba(255, 110, 110, 255);
 
+    /** The frame of an item that arrived while the grid was open. */
+    static final int ARRIVED = Color.rgba(120, 220, 140, 255);
+
     /** A section's panel behind its slots. */
     private static final int SECTION_BACKING = Color.rgba(10, 10, 14, 120);
 
