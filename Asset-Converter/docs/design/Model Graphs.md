@@ -52,8 +52,8 @@ parts:
 
 | Key | What it makes |
 |---|---|
-| `box` | `from` and `to` corners; six faces, any of which `faces` can leave out |
-| `plane` | one axis-aligned rectangle (`axis`, `at`, `from`, `to`), `facing` +, - or both |
+| `box` | `from` and `to` corners; six faces |
+| `plane` | one axis-aligned rectangle (`axis`, `at`, `from`, `to`), `facing` `"+"`, `"-"` or `both` (the default) |
 | `diagonal` | a vertical plane between two ground points (`start`, `end`) from one height to another |
 | `cross` | two diagonal planes through the footprint's diagonals, like a grass tuft |
 | `voxels` | a list of `boxes` filled into a voxel grid |
@@ -62,8 +62,8 @@ parts:
 | `cluster` | `count` boxes of one `size` scattered by `seed` in a box (`in`), as voxels, for leaves |
 | `field` | voxels in a box (`in`) wherever a formula reaches its `threshold`; see below |
 | `frame` | four bars of a `width` around a rectangle, open along an `axis` |
-| `panel` | a box flush to a `face` of the origin cell, standing out by its `depth` |
-| `steps` | a box cut into `count` steps climbing `toward` a side |
+| `panel` | a box flush to a `face` of the origin cell, standing out by its `depth` (1 unless set) |
+| `steps` | a box cut into `count` steps climbing `toward` a side, rising along `up` (`+y` unless set) |
 | `group` | a list of parts, so one copy setting copies them all |
 | `union`, `subtract`, `intersect` | two or more parts combined into one voxel part |
 
@@ -80,8 +80,9 @@ Every part has a `name`, unique in the recipe, which report lines and errors use
 - `hides: false` so it doesn't hide the faces of parts it touches, as leaves need. Boxes and voxels hide by
   default; planes don't.
 - `if`, an expression; the part is left out when it is false (growth stages, variant shapes).
-- `mirror: [x, z]`, `repeat: {count, step}` and `turn` (one of the 24 cube rotations) to copy it. Copies are named
-  `leg.x`, `leg.z`, `leg.xz`, `rung.1` and so on, so the report still names each.
+- `repeat: {count, step}`, `array: {count: [x, y, z], step: [x, y, z]}`, `mirror: [x, z]` and `turn` (one of
+  the 24 cube rotations) to copy it, applied in that order. Copies are named `rung.1`, `post.2.1` (an array's place
+  along each axis whose count is over 1), `leg.x`, `leg.z`, `leg.xz` and so on, so the report still names each.
 
 A `.parts.yml` file (`model parts: 1`) holds parameters and parts several recipes share. `include` reads it, and
 `use: leg` takes one of its parts, with any keys given beside `use` replacing the shared part's.
@@ -136,9 +137,10 @@ saved as `<name>.modelgraph.yml` beside it; the panel doesn't write recipes back
 recipe text would. Saving refuses to overwrite a file it couldn't read whole. B, M and R add a box, a mirror and a
 repeat; the properties panel edits the selected node, or with nothing selected shows the model and its slots.
 
-- **3D preview.** The model shows in the 3D view, each slot as its own mesh, and a change shows within a frame or
-  two for a model the size of a chair, keeping the camera while the model's name stays the same. The variant list
-  picks which variant shows; it is evaluated last, so its nodes' pictures are the ones kept.
+- **3D preview.** The model shows in the 3D view, each slot as its own mesh, and when the editor is visible 
+  changes will be reflected in the live graph. Moving a node, or adding one that isn't linked, leaves the parts as 
+  they were and builds nothing. The variant list picks which variant shows; it is evaluated last, so its nodes'
+  pictures are the ones kept.
 - **Node pictures.** With Pictures on, each node shows a small picture of its parts, drawn on the CPU from above the
   front right corner at the footprint's scale, so every node's picture is at the same size and shows where its
   parts sit in the block. A few are drawn a frame, and only for nodes whose parts changed.

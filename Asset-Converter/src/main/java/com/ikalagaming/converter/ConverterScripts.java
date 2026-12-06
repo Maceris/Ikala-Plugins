@@ -930,11 +930,12 @@ public final class ConverterScripts {
 
     /**
      * Drive the workbench's model graph panel, logging "Script: Model graph ..." with what it did:
-     * "new"; "open path"; "set node param value", where the value is the rest; "variant n", the
-     * variant shown, from 0; "look slot file|none", a slot's preview, relative to the graph's file;
-     * "sketches on|off"; "save path"; "undo"; "redo"; "log", which draws every node's picture and
-     * logs the graph, its errors, the models, the mesh shown and how many were built, the pictures
-     * and the looks.
+     * "new"; "add type x y"; "delete id..."; "view", bringing the 3D view to the front; "open
+     * path"; "set node param value", where the value is the rest; "variant n", the variant shown,
+     * from 0; "look slot file|none", a slot's preview, relative to the graph's file; "sketches
+     * on|off"; "save path"; "undo"; "redo"; "log", which draws every node's picture and logs the
+     * graph, its errors, the models, the mesh shown and how many were built, the pictures and the
+     * looks.
      *
      * @param command The command and its words, separated by spaces.
      */
@@ -959,6 +960,18 @@ public final class ConverterScripts {
                     final String[] words = command.trim().split("\\s+");
                     switch (words[0]) {
                         case "new" -> tool.newGraph();
+                        case "add" ->
+                                log.info(
+                                        "Script: Model graph added {}",
+                                        editor.addNode(
+                                                words[1],
+                                                Float.parseFloat(words[2]),
+                                                Float.parseFloat(words[3])));
+                        case "delete" -> {
+                            editor.select(List.of(words).subList(1, words.length));
+                            editor.deleteSelection();
+                        }
+                        case "view" -> tool.showView();
                         case "open" -> workbench.open(inFolder(folder, rest(words, 1)));
                         case "set" -> editor.setParam(words[1], words[2], rest(words, 3));
                         case "variant" -> tool.showVariant(Integer.parseInt(words[1]));
@@ -979,7 +992,7 @@ public final class ConverterScripts {
                                     "Script: Model graph has nodes {}, {} links, errors {}, models"
                                             + " {}, variant {}, mesh {} triangles, {} built,"
                                             + " pictures {}, looks {}, problem '{}', looks problem"
-                                            + " '{}', dirty {}",
+                                            + " '{}', dirty {}, panel shown {}",
                                     graph.nodes().stream().map(Graph.Node::getId).toList(),
                                     graph.links().size(),
                                     graph.nodes().stream()
@@ -1000,7 +1013,8 @@ public final class ConverterScripts {
                                     tool.lookPicks(),
                                     tool.getProblem(),
                                     tool.lookProblem(),
-                                    tool.getHistory().isDirty());
+                                    tool.getHistory().isDirty(),
+                                    workbench.isModelGraphShown());
                         }
                         default -> log.warn("Script: no model graph command {}", words[0]);
                     }

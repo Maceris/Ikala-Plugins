@@ -102,6 +102,12 @@ public final class ModelGraphTool {
 
         /** Bring the model graph panel to the front. */
         default void showModelGraph() {}
+
+        /**
+         * Bring the 3D view to the front, with the model graph's model. Edits never do, so the
+         * graph stays in front while it is edited.
+         */
+        default void showModelView() {}
     }
 
     /** The node types. */
@@ -177,6 +183,40 @@ public final class ModelGraphTool {
 
     /** The name of the model last shown, to keep the camera while it is edited. */
     private @Nullable String shownName;
+
+    /** What the 3D view was last asked to show, so edits that change no part don't rebuild it. */
+    private @Nullable Shown shown;
+
+    /** Whether the model must be shown again even if it hasn't changed, as after a look change. */
+    private boolean showAgain = true;
+
+    /**
+     * A model as shown: what its mesh is built from.
+     *
+     * @param name Its name.
+     * @param slots Its slots.
+     * @param footprint Its footprint.
+     * @param parts Its parts.
+     */
+    record Shown(
+            @NonNull String name,
+            @NonNull List<String> slots,
+            @NonNull Footprint footprint,
+            @NonNull List<Part> parts) {
+        /**
+         * What a model is built from.
+         *
+         * @param model The model.
+         * @return Its parts and the rest.
+         */
+        static Shown of(@NonNull ModelEvaluator.Model model) {
+            return new Shown(
+                    model.name(),
+                    List.copyOf(model.slots()),
+                    model.parts().getFootprint(),
+                    List.copyOf(model.parts().parts()));
+        }
+    }
 
     /** Whether node pictures are drawn. */
     @Getter @Setter private boolean sketches = true;
@@ -354,7 +394,10 @@ public final class ModelGraphTool {
         }
     }
 
-    /** Build and show the chosen variant's mesh, keeping the camera if it is the same model. */
+    /**
+     * Build and show the chosen variant's mesh, keeping the camera if it is the same model. Moving
+     * a node, or any edit that leaves the parts as they were, builds nothing.
+     */
     private void showMesh() {
         meshFor = history.getChanges();
         meshVariant = variant;
@@ -362,6 +405,12 @@ public final class ModelGraphTool {
             return;
         }
         final ModelEvaluator.Model model = models.get(variant);
+        final Shown now = Shown.of(model);
+        if (!showAgain && now.equals(shown)) {
+            return;
+        }
+        shown = now;
+        showAgain = false;
         final boolean same = model.name().equals(shownName);
         shownName = model.name();
         host.showModel(
@@ -449,6 +498,10 @@ public final class ModelGraphTool {
         IkGui.sameLine();
         if (IkGui.button("Save...")) {
             frame.fire(this::askToSave);
+        }
+        IkGui.sameLine();
+        if (IkGui.button("3D View")) {
+            frame.fire(host::showModelView);
         }
         IkGui.sameLine();
         IkGui.setNextItemWidth(180);
@@ -595,8 +648,13 @@ public final class ModelGraphTool {
         }
     }
 
+    /** Bring the 3D view to the front with the model, as the toolbar's 3D View button does. */
+    public void showView() {
+        host.showModelView();
+    }
+
     /**
-     * Pick what a slot shows in the 3D view, which the graph's file keeps.
+     * Pick what a slot shows in the 3D view, marking the graph changed.
      *
      * @param slot The slot.
      * @param pick A texture graph or material relative to the graph's file, or empty for none.
@@ -605,6 +663,7 @@ public final class ModelGraphTool {
         looks.pick(slot, pick);
         history.markDirty();
         // Shown again so a removed look goes back to the slot's plain color
+        showAgain = true;
         meshFor = -1;
     }
 
@@ -693,6 +752,8 @@ public final class ModelGraphTool {
         fields.clear();
         variant = 0;
         shownName = null;
+        shown = null;
+        showAgain = true;
         meshFor = -1;
         mesh = null;
         editor.revalidate();
@@ -819,6 +880,8 @@ public final class ModelGraphTool {
         leftOut = 0;
         looks.pickAll(picks);
         history.markSaved();
+        // The picks are relative to the new folder
+        showAgain = true;
         meshFor = -1;
         status = "";
         report.accept("Saved " + absolute.getFileName());

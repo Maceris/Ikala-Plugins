@@ -28,8 +28,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.function.LongSupplier;
 import javax.annotation.Nullable;
 
 /**
@@ -44,7 +46,10 @@ final class SlotLooks {
     private static final long CHECK_NANOS = 1_000_000_000L;
 
     /** Uploads the maps. */
-    private final Textures textures;
+    private final Uploads textures;
+
+    /** The time in nanoseconds. */
+    private final LongSupplier clock;
 
     /** Where texture graphs are made. */
     private final Executor background;
@@ -62,10 +67,13 @@ final class SlotLooks {
     private final Map<Path, Long> modified = new HashMap<>();
 
     /** Texture graphs being made, so one isn't made twice at once. */
-    private final Map<Path, Boolean> making = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Path, Boolean> making = new ConcurrentHashMap<>();
 
     /** When files were last checked. */
     private long checked;
+
+    /** Whether to check the files at the next update, whenever they were last checked. */
+    private boolean checkNow = true;
 
     /** The last problem, for the properties panel. */
     private String problem = "";
@@ -93,6 +101,79 @@ final class SlotLooks {
     private record Made(
             String slot, Path file, @Nullable Baker.Maps maps, @NonNull String problem) {}
 
+    /** What the looks need of the GPU's textures, so tests can stand in for it. */
+    interface Uploads {
+        /**
+         * Make a texture.
+         *
+         * @param pixels Its pixels, RGBA, rows from the top; copied before this returns.
+         * @param format Its format.
+         * @param width Its width.
+         * @param height Its height.
+         * @return The texture.
+         */
+        TextureHandle load(ByteBuffer pixels, Format format, int width, int height);
+
+        /**
+         * Replace a texture's pixels.
+         *
+         * @param texture The texture.
+         * @param pixels Its new pixels, copied before this returns.
+         */
+        void update(TextureHandle texture, ByteBuffer pixels);
+
+        /**
+         * Whether a texture is still loaded.
+         *
+         * @param texture The texture.
+         * @return True if it is.
+         */
+        boolean isValid(TextureHandle texture);
+
+        /**
+         * Release a texture.
+         *
+         * @param texture The texture, or null for none.
+         */
+        void release(@Nullable TextureHandle texture);
+
+        /**
+         * The GPU's textures, repeating and sampled as pixels, as block textures are.
+         *
+         * @param textures The textures.
+         * @return Uploads into them.
+         */
+        static Uploads of(@NonNull Textures textures) {
+            return new Uploads() {
+                @Override
+                public TextureHandle load(ByteBuffer pixels, Format format, int width, int height) {
+                    return textures.load(
+                            pixels,
+                            format,
+                            width,
+                            height,
+                            TextureWrap.REPEAT,
+                            TextureFilter.PIXELS);
+                }
+
+                @Override
+                public void update(TextureHandle texture, ByteBuffer pixels) {
+                    textures.update(texture, pixels, 0, 0, texture.width(), texture.height());
+                }
+
+                @Override
+                public boolean isValid(TextureHandle texture) {
+                    return textures.isValid(texture);
+                }
+
+                @Override
+                public void release(@Nullable TextureHandle texture) {
+                    textures.release(texture);
+                }
+            };
+        }
+    }
+
     /**
      * Make the looks.
      *
@@ -100,8 +181,21 @@ final class SlotLooks {
      * @param background Where texture graphs are made.
      */
     SlotLooks(@NonNull Textures textures, @NonNull Executor background) {
+        this(Uploads.of(textures), background, System::nanoTime);
+    }
+
+    /**
+     * Make the looks.
+     *
+     * @param textures Uploads the maps.
+     * @param background Where texture graphs are made.
+     * @param clock The time in nanoseconds.
+     */
+    SlotLooks(
+            @NonNull Uploads textures, @NonNull Executor background, @NonNull LongSupplier clock) {
         this.textures = textures;
         this.background = background;
+        this.clock = clock;
     }
 
     /**
@@ -136,7 +230,7 @@ final class SlotLooks {
         }
         release(maps.remove(slot));
         modified.clear();
-        checked = 0;
+        checkNow = true;
     }
 
     /**
@@ -152,7 +246,7 @@ final class SlotLooks {
         }
         maps.clear();
         modified.clear();
-        checked = 0;
+        checkNow = true;
     }
 
     /**
@@ -179,11 +273,12 @@ final class SlotLooks {
             maps.put(done.slot(), updated);
             wearAgain |= !updated.equals(old);
         }
-        final long now = System.nanoTime();
-        if (folder == null || now - checked < CHECK_NANOS) {
+        final long now = clock.getAsLong();
+        if (folder == null || !checkNow && now - checked < CHECK_NANOS) {
             return wearAgain;
         }
         checked = now;
+        checkNow = false;
         for (Map.Entry<String, String> pick : picks.entrySet()) {
             final Path file = resolve(folder, pick.getValue());
             if (file == null || !file.getFileName().toString().endsWith(TextureGraph.SUFFIX)) {
@@ -341,12 +436,11 @@ final class SlotLooks {
                     && old.width() == width
                     && old.height() == height
                     && old.format() == format) {
-                textures.update(old, pixels, 0, 0, width, height);
+                textures.update(old, pixels);
                 return old;
             }
             textures.release(old);
-            return textures.load(
-                    pixels, format, width, height, TextureWrap.REPEAT, TextureFilter.PIXELS);
+            return textures.load(pixels, format, width, height);
         } finally {
             MemoryUtil.memFree(pixels);
         }

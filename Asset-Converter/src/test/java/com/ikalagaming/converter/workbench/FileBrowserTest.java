@@ -32,6 +32,9 @@ class FileBrowserTest {
         "sky.hdr, IMAGE",
         "stone.IKA, CONTAINER",
         "stone.Material.yml, MATERIAL",
+        "chair.ModelGraph.yml, MODEL_GRAPH",
+        "berry_bush.model.yml, MODEL_RECIPE",
+        "furniture.parts.yml, UNKNOWN",
         "settings.yml, UNKNOWN",
         "notes.txt, UNKNOWN",
         "README, UNKNOWN"

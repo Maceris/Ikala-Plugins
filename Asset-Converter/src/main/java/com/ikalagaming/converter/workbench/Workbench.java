@@ -581,6 +581,11 @@ public class Workbench {
                             public void showModelGraph() {
                                 showModelGraphPanel();
                             }
+
+                            @Override
+                            public void showModelView() {
+                                showScene();
+                            }
                         });
         modelGraphTool.useHistory(editHistory);
         modelGraphTool.setBeforeReplacing(this::replacingModelGraph);
@@ -832,6 +837,15 @@ public class Workbench {
         return !othersShow || mode == Mode.MODEL_GRAPH;
     }
 
+    /**
+     * Whether the model graph panel drew this frame or the last, so is in front.
+     *
+     * @return True if it shows.
+     */
+    public boolean isModelGraphShown() {
+        return IkGui.getFrameCount() - modelGraphDrawn <= 1;
+    }
+
     /** Bring the model graph panel to the front. */
     private void showModelGraphPanel() {
         mode = Mode.MODEL_GRAPH;
@@ -865,7 +879,8 @@ public class Workbench {
                                         sceneView.keepViewOnNextShow();
                                     }
                                     afterScene = then;
-                                    sceneLoaded(request, placement);
+                                    // The graph panel stays in front while it is edited
+                                    sceneLoaded(request, placement, false);
                                 });
                     } catch (RuntimeException e) {
                         log.warn("Could not show the model", e);
@@ -2520,13 +2535,26 @@ public class Workbench {
     }
 
     /**
-     * Show a read scene in the scene panel, unless a newer file was asked for, then start loading
-     * its textures. Render thread.
+     * Show a read scene in the scene panel, unless a newer file was asked for, bringing the panel
+     * to the front, then start loading its textures. Render thread.
      *
      * @param request Which request this was.
      * @param placement The scene, ready to place.
      */
     private void sceneLoaded(int request, ScenePlacement placement) {
+        sceneLoaded(request, placement, true);
+    }
+
+    /**
+     * Show a read scene in the scene panel, unless a newer file was asked for, then start loading
+     * its textures. Render thread.
+     *
+     * @param request Which request this was.
+     * @param placement The scene, ready to place.
+     * @param front Whether to bring the scene panel to the front and say what opened; false for a
+     *     model graph's model, which changes with each edit while its panel is in front.
+     */
+    private void sceneLoaded(int request, ScenePlacement placement, boolean front) {
         if (request != requests.get() || !showing) {
             return;
         }
@@ -2535,14 +2563,16 @@ public class Workbench {
         lookEditor.hidden();
         sceneView.show(placement);
         sceneHost.show(sceneView);
-        showScene();
-        final ImportedScene imported = placement.getImported();
-        status.text(
-                String.format(
-                        "Opened %s in %,d ms: %,d triangles",
-                        imported.file().getFileName(),
-                        imported.readMillis(),
-                        imported.drawnTriangles()));
+        if (front) {
+            showScene();
+            final ImportedScene imported = placement.getImported();
+            status.text(
+                    String.format(
+                            "Opened %s in %,d ms: %,d triangles",
+                            imported.file().getFileName(),
+                            imported.readMillis(),
+                            imported.drawnTriangles()));
+        }
         loader.execute(
                 () ->
                         placement.loadTextures(

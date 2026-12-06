@@ -16,6 +16,7 @@ import com.ikalagaming.converter.scene.ImportedScene;
 import com.ikalagaming.converter.scene.PreviewShapes;
 import com.ikalagaming.converter.workbench.ModelSketch;
 import com.ikalagaming.graphics.asset.SlotSection;
+import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
@@ -280,6 +281,31 @@ class ModelGraphFileTest {
         assertEquals(
                 built.triangles(),
                 slotMeshes.stream().mapToInt(ImportedScene.Mesh::triangles).sum());
+    }
+
+    /** A run of triangles becomes a mesh of only the vertices it uses, the same triangles. */
+    @Test
+    void testTriangles() {
+        final BuiltMesh built = mesh("chair.model.yml");
+        final SlotSection.Slot slot = built.slots().getFirst();
+        final MeshData part =
+                PreviewShapes.triangles(built.mesh(), slot.firstTriangle(), slot.triangleCount());
+        assertEquals(slot.triangleCount() * 3, part.getIndices().length);
+        final float[] from = built.mesh().getVertexData();
+        final float[] to = part.getVertexData();
+        final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
+        final java.util.Set<Integer> used = new java.util.HashSet<>();
+        for (int i = 0; i < part.getIndices().length; ++i) {
+            final int a = built.mesh().getIndices()[slot.firstTriangle() * 3 + i];
+            final int b = part.getIndices()[i];
+            used.add(b);
+            assertTrue(
+                    Arrays.equals(
+                            Arrays.copyOfRange(from, a * stride, a * stride + stride),
+                            Arrays.copyOfRange(to, b * stride, b * stride + stride)),
+                    "vertex " + i + " moved");
+        }
+        assertEquals(to.length / stride, used.size(), "unused vertices kept");
     }
 
     /** A node's picture is the same each time and shows something. */

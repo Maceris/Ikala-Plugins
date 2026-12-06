@@ -252,9 +252,7 @@ public final class IntExpression {
      * @return The term.
      */
     private Term ternary() {
-        if (++depth > MAX_DEPTH) {
-            throw new ExpressionException("\"" + text + "\" is nested too deeply");
-        }
+        enter();
         final Term test = or();
         Term result = test;
         if ("?".equals(peek())) {
@@ -330,6 +328,18 @@ public final class IntExpression {
     }
 
     /**
+     * Go a level deeper into the formula, refusing one nested too deeply to read without running
+     * out of stack.
+     *
+     * @throws ExpressionException If it is nested too deeply.
+     */
+    private void enter() {
+        if (++depth > MAX_DEPTH) {
+            throw new ExpressionException("\"" + text + "\" is nested too deeply");
+        }
+    }
+
+    /**
      * {@code not a}.
      *
      * @return The term.
@@ -337,7 +347,9 @@ public final class IntExpression {
     private Term not() {
         if ("not".equals(peek())) {
             ++at;
+            enter();
             final Term a = not();
+            --depth;
             return v -> Value.of(truth(a.value(v)) ? 0 : scale);
         }
         return comparison();
@@ -457,7 +469,9 @@ public final class IntExpression {
     private Term unary() {
         if ("-".equals(peek())) {
             ++at;
+            enter();
             final Term a = unary();
+            --depth;
             return v -> Value.of(Math.negateExact(number(a.value(v))));
         }
         return primary();
@@ -552,17 +566,41 @@ public final class IntExpression {
     }
 
     /**
-     * A fixed-point number as text, for messages.
+     * A fixed-point number as text, for messages: a decimal where it ends, else a fraction in
+     * lowest terms, as a third of a step is.
      *
      * @param value The number, in parts.
      * @param parts The parts in one.
-     * @return Like {@code 2.5}.
+     * @return Like {@code 2.5} or {@code 1/3}.
      */
-    private static String fraction(long value, long parts) {
-        return BigDecimal.valueOf(value)
-                .divide(BigDecimal.valueOf(parts))
-                .stripTrailingZeros()
-                .toPlainString();
+    static String fraction(long value, long parts) {
+        try {
+            return BigDecimal.valueOf(value)
+                    .divide(BigDecimal.valueOf(parts))
+                    .stripTrailingZeros()
+                    .toPlainString();
+        } catch (ArithmeticException neverEnds) {
+            final long common = gcd(Math.abs(value), Math.abs(parts));
+            final long top = value / common;
+            final long bottom = parts / common;
+            return (bottom < 0 ? -top : top) + "/" + Math.abs(bottom);
+        }
+    }
+
+    /**
+     * The greatest common divisor.
+     *
+     * @param a A number, 0 or above.
+     * @param b Another, 0 or above.
+     * @return Their greatest common divisor, at least 1.
+     */
+    private static long gcd(long a, long b) {
+        while (b != 0) {
+            final long next = a % b;
+            a = b;
+            b = next;
+        }
+        return Math.max(a, 1);
     }
 
     /**
