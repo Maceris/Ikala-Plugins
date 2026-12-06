@@ -113,6 +113,21 @@ class Comfy:
 
     def run(self, workflow):
         """Queue a workflow and give the images it saved, once it is done."""
+        images = []
+        for output in self.finished(workflow)["outputs"].values():
+            for image in output.get("images", []):
+                query = urllib.parse.urlencode(image)
+                images.append(urllib.request.urlopen(self.url + "/view?" + query,
+                                                     timeout=COMFY_REQUEST_TIMEOUT).read())
+        return images
+
+    def texts(self, workflow):
+        """Queue a workflow and give the text its preview nodes showed, once it is done."""
+        return [text for output in self.finished(workflow)["outputs"].values()
+                for text in output.get("text", [])]
+
+    def finished(self, workflow):
+        """Queue a workflow and give its history entry once it is done."""
         body = json.dumps({"prompt": workflow}).encode("utf8")
         request = urllib.request.Request(self.url + "/prompt", body,
                                          {"Content-Type": "application/json"})
@@ -131,13 +146,7 @@ class Comfy:
                 raise SystemExit("ComfyUI didn't finish a picture in %d s; it may have dropped "
                                  "the prompt or hung (restart it)" % COMFY_PICTURE_DEADLINE)
             time.sleep(1)
-        images = []
-        for output in entry["outputs"].values():
-            for image in output.get("images", []):
-                query = urllib.parse.urlencode(image)
-                images.append(urllib.request.urlopen(self.url + "/view?" + query,
-                                                     timeout=COMFY_REQUEST_TIMEOUT).read())
-        return images
+        return entry
 
 
 def sdxl_workflow(checkpoint, prompt, negative, seed, prefix):
