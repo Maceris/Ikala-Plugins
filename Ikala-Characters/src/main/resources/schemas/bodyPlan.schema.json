@@ -105,13 +105,6 @@
           },
           "description": "Places a design's decal can go, like \"chest\": a box fixed to a bone at rest that art is projected through onto the parts covering its slots."
         },
-        "regions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Mask region names that body meshes tag their triangles with, so layers can hide them. At most 64."
-        },
         "boneGroups": {
           "type": "object",
           "additionalProperties": {

@@ -206,13 +206,6 @@
           },
           "description": "Parts that must be used along with this one."
         },
-        "hidesRegions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Mask regions of the body this hides, so they don't poke through."
-        },
         "hidesLayers": {
           "type": "array",
           "items": {

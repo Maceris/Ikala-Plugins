@@ -11,8 +11,7 @@
     "plan": "ikala:biped",
     "kind": "layer",
     "fills": ["helmet"],
-    "hidesLayers": ["hair"],
-    "hidesRegions": ["scalp"]
+    "hidesLayers": ["hair"]
   },
   {
     "id": "ikala:part/biped/helmet_iron_spiked",

@@ -34,7 +34,6 @@ import java.util.Set;
  * @param channels Palette channels beyond the standard ones.
  * @param exclusiveTags Tags a character wears at most one part of each.
  * @param forms Shapes clothing is fitted to, thinnest first.
- * @param regions Mask region names.
  * @param boneGroups Named sets of bones, for animation masks.
  * @param ik IK setup.
  * @param collision How its collision capsule is placed.
@@ -92,11 +91,6 @@ public record BodyPlan(
                                 + " its slots.")
                 @Optional
                 List<DecalPlace> decals,
-        @Doc(
-                        "Mask region names that body meshes tag their triangles with, so layers"
-                                + " can hide them. At most 64.")
-                @Optional
-                List<String> regions,
         @Doc("Named sets of bones, for masking animation layers, like \"upperBody\".") @Optional
                 Map<String, List<String>> boneGroups,
         @Doc("IK setup.") @Optional Ik ik,
@@ -139,9 +133,6 @@ public record BodyPlan(
     /** The field for the exclusive tags. */
     public static final String FIELD_EXCLUSIVE_TAGS = "exclusiveTags";
 
-    /** The field for the mask regions. */
-    public static final String FIELD_REGIONS = "regions";
-
     /** The field for the bone groups. */
     public static final String FIELD_BONE_GROUPS = "boneGroups";
 
@@ -153,9 +144,6 @@ public record BodyPlan(
 
     /** How the names of right side chains, slots and sockets end. */
     public static final String RIGHT_SIDE = ".R";
-
-    /** The most mask regions a plan can have, one per bit of a 64 bit mask. */
-    public static final int MAX_REGIONS = 64;
 
     /**
      * A variant, which shares the plan's bones with its own proportions and limits.
@@ -1424,7 +1412,7 @@ public record BodyPlan(
     }
 
     /**
-     * Check the channel and region names.
+     * Check the channel names.
      *
      * @param checks Where problems go.
      */
@@ -1438,16 +1426,6 @@ public record BodyPlan(
                         path, "'" + channel + "' is a standard channel, so it needn't be listed");
             }
             unique(checks, channelNames, channel, path, "channel");
-        }
-
-        Set<String> regionNames = new HashSet<>();
-        for (int i = 0; i < regions.size(); ++i) {
-            unique(checks, regionNames, regions.get(i), JsonPath.at(FIELD_REGIONS, i), "region");
-        }
-        if (regions.size() > MAX_REGIONS) {
-            checks.error(
-                    JsonPath.at(FIELD_REGIONS),
-                    "A plan can have at most " + MAX_REGIONS + " regions, not " + regions.size());
         }
     }
 

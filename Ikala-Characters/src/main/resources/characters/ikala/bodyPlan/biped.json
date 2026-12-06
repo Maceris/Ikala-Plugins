@@ -131,28 +131,6 @@
   "sliders": [
     "ikala:slider/biped/*"
   ],
-  "regions": [
-    "scalp",
-    "face",
-    "ears",
-    "neck",
-    "chest",
-    "belly",
-    "back",
-    "hips",
-    "upperarm.L",
-    "forearm.L",
-    "hand.L",
-    "thigh.L",
-    "calf.L",
-    "foot.L",
-    "upperarm.R",
-    "forearm.R",
-    "hand.R",
-    "thigh.R",
-    "calf.R",
-    "foot.R"
-  ],
   "boneGroups": {
     "upperBody": ["spine", "chest", "neck", "head", "clavicle.L", "upperarm.L", "forearm.L", "hand.L", "clavicle.R", "upperarm.R", "forearm.R", "hand.R"],
     "lowerBody": ["hips", "thigh.L", "shin.L", "foot.L", "toe.L", "thigh.R", "shin.R", "foot.R", "toe.R"],

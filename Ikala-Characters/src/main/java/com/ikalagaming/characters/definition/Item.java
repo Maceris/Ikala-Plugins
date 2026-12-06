@@ -56,7 +56,6 @@ public record Item(
      * @param states Where a held item goes in each state, by state; the first is where it starts.
      * @param attach How a held mesh sits in each socket or socket type.
      * @param hidesLayers Layers it hides, like a helmet hiding hair.
-     * @param hidesRegions Mask regions of the body it hides.
      * @param style The way the character moves with it, or null.
      * @param fx Effects it carries.
      */
@@ -79,7 +78,6 @@ public record Item(
                     @Optional
                     Map<String, Attach> attach,
             @Doc("Layers it hides, like a helmet hiding hair.") @Optional List<String> hidesLayers,
-            @Doc("Mask regions of the body it hides.") @Optional List<String> hidesRegions,
             @Doc(
                             "The way the character moves with it, like"
                                     + " \"ikala:style/weapon/two_handed_melee\".")
@@ -105,9 +103,6 @@ public record Item(
 
         /** The field for the hidden layers. */
         public static final String FIELD_HIDES_LAYERS = "hidesLayers";
-
-        /** The field for the hidden regions. */
-        public static final String FIELD_HIDES_REGIONS = "hidesRegions";
 
         /** The field for the style. */
         public static final String FIELD_STYLE = "style";
@@ -222,13 +217,6 @@ public record Item(
                 checks.error(
                         JsonPath.index(JsonPath.field(path, Look.FIELD_HIDES_LAYERS), i),
                         "The plan has no layer '" + look.hidesLayers().get(i) + "'");
-            }
-        }
-        for (int i = 0; i < look.hidesRegions().size(); ++i) {
-            if (!body.regions().contains(look.hidesRegions().get(i))) {
-                checks.error(
-                        JsonPath.index(JsonPath.field(path, Look.FIELD_HIDES_REGIONS), i),
-                        "The plan has no region '" + look.hidesRegions().get(i) + "'");
             }
         }
         if (look.style() != null) {

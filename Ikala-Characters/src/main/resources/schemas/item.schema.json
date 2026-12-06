@@ -205,13 +205,6 @@
           },
           "description": "Layers it hides, like a helmet hiding hair."
         },
-        "hidesRegions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Mask regions of the body it hides."
-        },
         "style": {
           "type": "string",
           "pattern": "^[a-z0-9_-]+:[a-z0-9_.-]+(/[a-z0-9_.-]+)*$",

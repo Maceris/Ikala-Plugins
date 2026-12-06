@@ -40,9 +40,9 @@
   {"id": "kettle_helm", "kind": "layer", "layer": "helmet",
    "description": "medieval steel war hat helmet, a round steel skull cap with a wide flat brim all around, open face, no handle",
    "tags": ["armor", "medieval", "helmet"],
-   "hides": {"layers": ["hair"], "regions": ["scalp"]}},
+   "hides": {"layers": ["hair"]}},
   {"id": "great_helm", "kind": "layer", "layer": "helmet",
    "description": "closed steel great helm with a flat top, eye slits and breathing holes",
    "tags": ["armor", "medieval", "helmet"],
-   "hides": {"layers": ["hair", "facialHair"], "regions": ["scalp", "face", "ears"]}}
+   "hides": {"layers": ["hair", "facialHair"]}}
 ]

@@ -40,7 +40,6 @@ import java.util.Set;
  * @param tags Tags variants and editors filter by.
  * @param conflicts Parts that can't be used with this one.
  * @param requires Parts that must be used with this one.
- * @param hidesRegions Mask regions of the body it hides.
  * @param hidesLayers Layers it hides.
  * @param sockets Sockets it moves.
  * @param fx Effects it carries, gone when it is swapped.
@@ -107,8 +106,6 @@ public record Part(
                 List<String> tags,
         @Doc("Parts that can't be used along with this one.") @Optional List<Id> conflicts,
         @Doc("Parts that must be used along with this one.") @Optional List<Id> requires,
-        @Doc("Mask regions of the body this hides, so they don't poke through.") @Optional
-                List<String> hidesRegions,
         @Doc("Layers this hides, like a helmet hiding hair.") @Optional List<String> hidesLayers,
         @Doc(
                         "Sockets this moves, for stumps and missing limbs, so held items still"
@@ -252,9 +249,6 @@ public record Part(
 
     /** The field for required parts. */
     public static final String FIELD_REQUIRES = "requires";
-
-    /** The field for hidden regions. */
-    public static final String FIELD_HIDES_REGIONS = "hidesRegions";
 
     /** The field for hidden layers. */
     public static final String FIELD_HIDES_LAYERS = "hidesLayers";
@@ -876,13 +870,6 @@ public record Part(
                         checks.error(path, "A standoff can't be below 0");
                     }
                 });
-        for (int i = 0; i < hidesRegions.size(); ++i) {
-            if (!body.regions().contains(hidesRegions.get(i))) {
-                checks.error(
-                        JsonPath.at(FIELD_HIDES_REGIONS, i),
-                        "The plan has no region '" + hidesRegions.get(i) + "'");
-            }
-        }
         for (int i = 0; i < hidesLayers.size(); ++i) {
             if (body.layer(hidesLayers.get(i)) == null) {
                 checks.error(

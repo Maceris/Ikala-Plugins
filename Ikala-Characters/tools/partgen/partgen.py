@@ -103,11 +103,11 @@ a limb's slots like an isolated body part, on a socket's body surface, or round 
 pushed out of the skin, weighted, baked and given form targets (see fit_armor). A layer covering
 both hands or feet gets one part of the piece and its mirror; one on one side, like
 shoulderPads.L, is briefed on the left and gets a part per side, paired. A helmet brief may say
-what it hides, as {"hides": {"layers": ["hair"], "regions": ["scalp", "ears"], "sockets":
-["horns"]}}, each key replacing the rule's; an accessory brief may say which sockets it hides the
-same way, and headwear hides the horns socket by default (sockets.json). An accessory brief's
-"fx" lists effects its part carries, as the part format writes them ({"fx": "test:fx/motes",
-"offset": [...], "color": "accent", ...}), placed at its socket unless one names a bone or socket;
+what it hides, as {"hides": {"layers": ["hair"], "sockets": ["horns"]}}, each key replacing
+the rule's; an accessory brief may say which sockets it hides the same way, and headwear hides
+the horns socket by default (sockets.json). An accessory brief's "fx" lists effects its part
+carries, as the part format writes them ({"fx": "test:fx/motes", "offset": [...], "color":
+"accent", ...}), placed at its socket unless one names a bone or socket;
 the right side's copy of a sided accessory has them mirrored.
 
 Accessories are fitted on the face, head_top, back, hip, shoulder and forearm sockets. Clothing

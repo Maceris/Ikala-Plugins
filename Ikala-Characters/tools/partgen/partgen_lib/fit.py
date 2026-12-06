@@ -1064,8 +1064,6 @@ def fit_armor(config, batch, brief):
         hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
         if hides.get("layers"):
             definition["hidesLayers"] = hides["layers"]
-        if hides.get("regions"):
-            definition["hidesRegions"] = hides["regions"]
         if hides.get("sockets"):
             definition["hidesSockets"] = hides["sockets"]
         formed = renders.with_name(name) / "form" / "form.json"

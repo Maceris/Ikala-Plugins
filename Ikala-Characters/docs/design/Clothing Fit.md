@@ -107,3 +107,8 @@ corners, because a coarse mesh's long triangles, like a forearm's from elbow to 
 though most of each is deep in the sleeve. A few stray rays may get out through small holes in a generated mesh,
 which is why 3 are needed. It runs on the assembled rest mesh, after forms and standoffs but before proportions, and
 costs a few tens of milliseconds a look; replacements hide nothing, they are the body part.
+
+Coverage is the only way a part hides skin: there are no named body regions, like the scalp or ears, for parts or
+items to list. Names would need every body mesh, generated ones included, tagged with them, or per-plan rules that
+pick triangles by bone and blur where regions meet; and the skin a part should hide is the skin it covers, which
+coverage already finds, on whatever body and in whatever form the look is built with.

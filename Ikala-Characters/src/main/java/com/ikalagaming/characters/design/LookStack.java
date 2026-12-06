@@ -27,10 +27,10 @@ import java.util.Set;
 /**
  * What a character shows: its design with its equipment on top. Worn items replace the design's
  * parts in their layers, held items go to sockets their slots allow, items and parts hide the
- * layers and regions they say, and items' styles come before the design's, in the order of the
- * plan's equipment slots. The real item picks the style; a look shown in its place only changes
- * what is drawn. Hidden items show nothing, so what is under them shows. Parts that can't be worn
- * together are settled by {@link WearRules}, and sockets worn parts cover show nothing.
+ * layers they say, and items' styles come before the design's, in the order of the plan's equipment
+ * slots. The real item picks the style; a look shown in its place only changes what is drawn.
+ * Hidden items show nothing, so what is under them shows. Parts that can't be worn together are
+ * settled by {@link WearRules}, and sockets worn parts cover show nothing.
  *
  * @author Ches Burks
  */
@@ -64,7 +64,6 @@ public final class LookStack {
      * What a character shows.
      *
      * @param worn The parts worn, by the slot or layer they are listed under.
-     * @param hiddenRegions The body's mask regions hidden by items.
      * @param held The held items.
      * @param styles The styles to move in, the first winning.
      * @param fx The effects the items carry, after the design's own.
@@ -77,7 +76,6 @@ public final class LookStack {
      */
     public record Shown(
             @NonNull Map<String, Id> worn,
-            @NonNull Set<String> hiddenRegions,
             @NonNull List<Held> held,
             @NonNull List<Id> styles,
             @NonNull List<FxUse> fx,
@@ -104,7 +102,6 @@ public final class LookStack {
             throw new IllegalArgumentException("No loaded plan " + design.plan());
         }
         Map<String, Id> worn = design.worn(plan, id -> registry.get(Part.class, id));
-        Set<String> hiddenRegions = new LinkedHashSet<>();
         Set<String> hiddenLayers = new HashSet<>();
         List<Held> held = new ArrayList<>();
         List<Id> styles = new ArrayList<>();
@@ -134,7 +131,6 @@ public final class LookStack {
                 continue;
             }
             hiddenLayers.addAll(look.hidesLayers());
-            hiddenRegions.addAll(look.hidesRegions());
             if (look.part() != null) {
                 fx.addAll(look.fx());
                 Part part = registry.get(Part.class, look.part());
@@ -221,7 +217,6 @@ public final class LookStack {
                 });
         return new Shown(
                 settled,
-                hiddenRegions,
                 held,
                 styles,
                 fx,

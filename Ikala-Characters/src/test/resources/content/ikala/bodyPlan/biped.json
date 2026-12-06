@@ -40,7 +40,6 @@
   ],
   "extensions": [ { "id": "cape", "root": "chest", "bones": ["cape.01", "cape.02"] } ],
   "sliders": ["ikala:slider/biped/*"],
-  "regions": ["forearm", "hand", "scalp"],
   "boneGroups": { "upperBody": ["spine", "chest"], "arm.L": ["upperarm.L", "forearm.L", "hand.L"] },
   "ik": {
     "feet": [ { "chain": ["thigh.L", "shin.L", "foot.L"] }, { "chain": ["thigh.R", "shin.R", "foot.R"] } ],
