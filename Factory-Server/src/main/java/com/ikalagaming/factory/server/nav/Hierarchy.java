@@ -1,12 +1,15 @@
 package com.ikalagaming.factory.server.nav;
 
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.SizeClass;
+import com.ikalagaming.factory.world.World;
 
 import lombok.NonNull;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -15,8 +18,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 
 /**
@@ -31,8 +38,13 @@ import java.util.function.Predicate;
  * </ul>
  *
  * <p>Safe to use from any thread: groups never change once built. Whoever owns the nav chunks calls
- * {@link #changed} when one changes, and a build that overlaps a change isn't kept, so nothing
- * stale is used twice; two threads building the same box just do the work twice.
+ * {@link #changed} when one is added or dropped, and {@link #edited} when one is rebuilt after
+ * blocks changed, and a build that overlaps a change isn't kept, so nothing stale is used twice;
+ * two threads building the same box just do the work twice.
+ *
+ * <p>After an edit, only the level 1 boxes holding places whose moves could pass through a changed
+ * block are built again ({@link ChunkGroups#rebuild}); the rest of the chunk keeps its groups. See
+ * the Navigation design doc, "Edits and Streaming".
  */
 public final class Hierarchy {
 
@@ -85,6 +97,33 @@ public final class Hierarchy {
     /** Counts changes, so a build that overlaps one isn't kept. */
     private final AtomicLong changes = new AtomicLong();
 
+    /** Each kept chunk's level 1 boxes to build again before it is used, a bit per box. */
+    private final Map<ChunkPos, Long> dirty = new ConcurrentHashMap<>();
+
+    /** How many chunks' groups were built again in part after edits, for tests. */
+    private final AtomicInteger partial = new AtomicInteger();
+
+    /** Keeps a build from being kept across a change that started after it. */
+    private final ReentrantLock keeping = new ReentrantLock();
+
+    /** Blocks along x and z from a changed block to the places whose moves could pass it. */
+    private final int nearSide;
+
+    /** Blocks under a changed block to the places whose moves could pass it: jumps and arcs. */
+    private final int nearBelow;
+
+    /** Blocks over a changed block to the places whose moves could pass it: steps and gaps. */
+    private final int nearAbove;
+
+    /** Blocks along x and z from a changed block to the places whose drops could pass it. */
+    private final int dropSide;
+
+    /** Blocks over a changed block to the places whose drops could pass it. */
+    private final int dropAbove;
+
+    /** Blocks added to every margin, in case a move reads a little further than worked out. */
+    private static final int SLACK = 1;
+
     /** An upper box's place in the octree. */
     private record BoxKey(int level, int x, int y, int z) {}
 
@@ -135,6 +174,23 @@ public final class Hierarchy {
         this.top = top;
         this.navChunks = navChunks;
         this.occupied = occupied;
+        // How far a body's box reaches past its cell, and how many cells tall it is
+        final int body =
+                Math.max(
+                        -Math.floorDiv(size.low(), BlockShape.CELL),
+                        Math.floorDiv(size.high() - 1, BlockShape.CELL));
+        final int tall = Math.ceilDiv(size.height(), BlockShape.CELL);
+        // Moves read the cells a gap away and beside them, as far up as a jump's arc and as far
+        // down as a gap lands; drops read the column one over, as far down as the longest drop
+        nearSide = reach.gap() + 1 + 2 * body + SLACK;
+        nearBelow =
+                Math.ceilDiv(Math.max(reach.jump(), BlockShape.CELL), BlockShape.CELL)
+                        + tall
+                        + 1
+                        + SLACK;
+        nearAbove = Math.ceilDiv(reach.safeDrop(), BlockShape.CELL) + 2 + SLACK;
+        dropSide = 1 + 2 * body + SLACK;
+        dropAbove = Math.ceilDiv(reach.maxDrop(), BlockShape.CELL) + 2 + SLACK;
     }
 
     /**
@@ -192,11 +248,12 @@ public final class Hierarchy {
      * @return The groups, or empty if the chunk has no nav chunk.
      */
     public Optional<ChunkGroups> groups(@NonNull ChunkPos pos) {
+        final long before = changes.get();
         final ChunkGroups known = groups.get(pos);
-        if (known != null) {
+        final Long boxes = dirty.get(pos);
+        if (known != null && boxes == null) {
             return Optional.of(known);
         }
-        final long before = changes.get();
         if (navChunks.apply(pos) == null) {
             return Optional.empty();
         }
@@ -225,10 +282,33 @@ public final class Hierarchy {
                             }
                             return near[ChunkGroups.neighbor(dx, dy, dz)];
                         });
-        final ChunkGroups built = ChunkGroups.build(pos, view, size, reach, common);
+        final ChunkGroups built =
+                known != null && boxes != null
+                        ? ChunkGroups.rebuild(known, boxes, view, size, reach, common)
+                        : ChunkGroups.build(pos, view, size, reach, common);
+        if (known != null && boxes != null && boxes != ChunkGroups.ALL_BOXES) {
+            partial.incrementAndGet();
+        }
+        // What is kept above the chunk goes only if its groups changed; the neighbors' merged links
+        // name its level 2 groups by number, so they go only if those were numbered anew
+        final boolean same = known != null && known.sameAs(built);
+        final boolean renumbered = known != null && !known.sameLevel2(built);
         // Not kept if something changed meanwhile, since it may be built on what changed
-        if (changes.get() == before) {
-            groups.put(pos, built);
+        keeping.lock();
+        try {
+            if (changes.get() == before) {
+                groups.put(pos, built);
+                dirty.remove(pos);
+                if (renumbered) {
+                    changes.incrementAndGet();
+                    forNeighbors(pos, this::dropLinked);
+                } else if (known != null && !same) {
+                    changes.incrementAndGet();
+                    dropLinked(pos);
+                }
+            }
+        } finally {
+            keeping.unlock();
         }
         return Optional.of(built);
     }
@@ -240,22 +320,213 @@ public final class Hierarchy {
      * @param pos The chunk.
      */
     public void changed(@NonNull ChunkPos pos) {
-        changes.incrementAndGet();
+        keeping.lock();
+        try {
+            changes.incrementAndGet();
+            forNeighbors(
+                    pos,
+                    near -> {
+                        groups.remove(near);
+                        dirty.remove(near);
+                        dropLinked(near);
+                    });
+        } finally {
+            keeping.unlock();
+        }
+    }
+
+    /**
+     * Do something for a chunk and each of its 26 neighbors.
+     *
+     * @param pos The chunk.
+     * @param action What to do with each.
+     */
+    private static void forNeighbors(ChunkPos pos, Consumer<ChunkPos> action) {
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dz = -1; dz <= 1; ++dz) {
                 for (int dx = -1; dx <= 1; ++dx) {
-                    final ChunkPos near = new ChunkPos(pos.x() + dx, pos.y() + dy, pos.z() + dz);
-                    groups.remove(near);
-                    merged.keySet()
-                            .removeIf(
-                                    ref ->
-                                            ref.x() == near.x()
-                                                    && ref.y() == near.y()
-                                                    && ref.z() == near.z());
-                    dropAbove(near);
+                    action.accept(new ChunkPos(pos.x() + dx, pos.y() + dy, pos.z() + dz));
                 }
             }
         }
+    }
+
+    /**
+     * Build again, now, the groups of every chunk marked by an edit in a region of chunks, so what
+     * is kept around them is current before it is handed out: building one again drops its
+     * neighbors' merged links and upper boxes if its level 2 groups were numbered anew.
+     *
+     * @param minX The least chunk x.
+     * @param minY The least chunk y.
+     * @param minZ The least chunk z.
+     * @param maxX The greatest chunk x, included.
+     * @param maxY The greatest chunk y, included.
+     * @param maxZ The greatest chunk z, included.
+     */
+    private void settle(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        if (dirty.isEmpty()) {
+            return;
+        }
+        for (ChunkPos pos : List.copyOf(dirty.keySet())) {
+            if (pos.x() >= minX
+                    && pos.x() <= maxX
+                    && pos.y() >= minY
+                    && pos.y() <= maxY
+                    && pos.z() >= minZ
+                    && pos.z() <= maxZ) {
+                groups(pos);
+            }
+        }
+    }
+
+    /**
+     * Mark what changed blocks may have changed, when the nav chunks around them are rebuilt: the
+     * level 1 boxes of every place whose moves could pass through one, built again before they or
+     * anything kept over or next to them is next used. A chunk whose groups come out different
+     * drops its merged links and the upper boxes over it; the chunks next to it keep theirs unless
+     * its level 2 groups were numbered anew, since their links name them.
+     *
+     * @param cells The changed blocks, as x, y and z.
+     */
+    public void edited(@NonNull Collection<int[]> cells) {
+        edited(cells, box -> {});
+    }
+
+    /**
+     * Mark what changed blocks may have changed, and tell which level 1 boxes that is. See {@link
+     * #edited(Collection)}.
+     *
+     * @param cells The changed blocks, as x, y and z.
+     * @param boxes Gets each level 1 box marked, packed ({@link #boxOf}), in every chunk, whether
+     *     or not its groups are kept; a box may come more than once.
+     */
+    public void edited(@NonNull Collection<int[]> cells, @NonNull LongConsumer boxes) {
+        keeping.lock();
+        try {
+            changes.incrementAndGet();
+            final NavView view = new NavView(navChunks);
+            for (int[] cell : cells) {
+                mark(
+                        cell[0] - nearSide,
+                        cell[1] - nearBelow,
+                        cell[2] - nearSide,
+                        cell[0] + nearSide,
+                        cell[1] + nearAbove,
+                        cell[2] + nearSide,
+                        boxes);
+                final int top = dropTop(view, cell[0], cell[1], cell[2]);
+                if (top > cell[1] + nearAbove) {
+                    mark(
+                            cell[0] - dropSide,
+                            cell[1],
+                            cell[2] - dropSide,
+                            cell[0] + dropSide,
+                            top,
+                            cell[2] + dropSide,
+                            boxes);
+                }
+            }
+        } finally {
+            keeping.unlock();
+        }
+    }
+
+    /**
+     * The highest place whose drops could pass a changed block. A drop falls through open cells
+     * only, so it can't come from above the first block over the changed one in any column near it:
+     * a drop that lands on that block, or stops at a floor on it, never reaches lower. Blocks above
+     * changed in the same batch mark their own drops.
+     *
+     * @param view The nav chunks as they are now.
+     * @param x The changed block's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The highest y to mark.
+     */
+    private int dropTop(NavView view, int x, int y, int z) {
+        int open = y;
+        for (int cz = z - dropSide; cz <= z + dropSide; ++cz) {
+            for (int cx = x - dropSide; cx <= x + dropSide; ++cx) {
+                int cy = y + 1;
+                while (cy <= y + dropAbove
+                        && view.cell(cx, cy, cz).kind() == BlockShape.Kind.OPEN) {
+                    ++cy;
+                }
+                open = Math.max(open, cy);
+            }
+        }
+        // The place on top of that block, and the slack
+        return Math.min(y + dropAbove, open + 1 + SLACK);
+    }
+
+    /**
+     * Mark the level 1 boxes a block region overlaps to be built again, in chunks with groups kept.
+     *
+     * @param minX The region's least x.
+     * @param minY Its least y.
+     * @param minZ Its least z.
+     * @param maxX Its greatest x, included.
+     * @param maxY Its greatest y, included.
+     * @param maxZ Its greatest z, included.
+     * @param boxes Gets each box the region overlaps, packed.
+     */
+    private void mark(
+            int minX, int minY, int minZ, int maxX, int maxY, int maxZ, LongConsumer boxes) {
+        final int shift = World.CHUNK_SHIFT;
+        final int box = ChunkGroups.BOX;
+        for (int cy = minY >> shift; cy <= maxY >> shift; ++cy) {
+            for (int cz = minZ >> shift; cz <= maxZ >> shift; ++cz) {
+                for (int cx = minX >> shift; cx <= maxX >> shift; ++cx) {
+                    final ChunkPos pos = new ChunkPos(cx, cy, cz);
+                    long bits = 0;
+                    final int baseX = cx << shift;
+                    final int baseY = cy << shift;
+                    final int baseZ = cz << shift;
+                    for (int y = Math.max(minY, baseY);
+                            y <= Math.min(maxY, baseY + World.CHUNK_SIZE - 1);
+                            y = (y & -box) + box) {
+                        for (int z = Math.max(minZ, baseZ);
+                                z <= Math.min(maxZ, baseZ + World.CHUNK_SIZE - 1);
+                                z = (z & -box) + box) {
+                            for (int x = Math.max(minX, baseX);
+                                    x <= Math.min(maxX, baseX + World.CHUNK_SIZE - 1);
+                                    x = (x & -box) + box) {
+                                bits |= ChunkGroups.boxBit(x, y, z);
+                                boxes.accept(boxOf(x, y, z));
+                            }
+                        }
+                    }
+                    // Groups not kept are built whole when first used
+                    if (groups.containsKey(pos)) {
+                        dirty.merge(pos, bits, (a, b) -> a | b);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The level 1 box holding a cell, packed like a place ({@link NavView#pack}) in box units.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The packed box.
+     */
+    public static long boxOf(int x, int y, int z) {
+        final int shift = Integer.numberOfTrailingZeros(ChunkGroups.BOX);
+        return NavView.pack(x >> shift, y >> shift, z >> shift);
+    }
+
+    /**
+     * Drop a chunk's merged links and every upper box above it. Called holding {@link #keeping}.
+     *
+     * @param pos The chunk.
+     */
+    private void dropLinked(ChunkPos pos) {
+        merged.keySet()
+                .removeIf(ref -> ref.x() == pos.x() && ref.y() == pos.y() && ref.z() == pos.z());
+        dropAbove(pos);
     }
 
     /**
@@ -264,7 +535,6 @@ public final class Hierarchy {
      * @param pos The chunk.
      */
     private void dropAbove(ChunkPos pos) {
-        changes.incrementAndGet();
         for (int level = GroupRef.CHUNK_LEVEL + 1; level <= top; ++level) {
             final int shift = level - GroupRef.CHUNK_LEVEL;
             upper.remove(new BoxKey(level, pos.x() >> shift, pos.y() >> shift, pos.z() >> shift));
@@ -278,6 +548,15 @@ public final class Hierarchy {
      */
     public int builtCount() {
         return groups.size();
+    }
+
+    /**
+     * How many chunks' groups were built again in part after edits.
+     *
+     * @return The count.
+     */
+    int partialBuilds() {
+        return partial.get();
     }
 
     /**
@@ -325,14 +604,28 @@ public final class Hierarchy {
      */
     public UpperBox upper(int level, int x, int y, int z) {
         final BoxKey key = new BoxKey(level, x, y, z);
+        final int shift = level - GroupRef.CHUNK_LEVEL;
+        // Chunks whose links land in the box can renumber what it names
+        settle(
+                (x << shift) - 1,
+                (y << shift) - 1,
+                (z << shift) - 1,
+                (x + 1 << shift),
+                (y + 1 << shift),
+                (z + 1 << shift));
         final UpperBox known = upper.get(key);
         if (known != null) {
             return known;
         }
         final long before = changes.get();
         final UpperBox built = buildUpper(level, x, y, z);
-        if (changes.get() == before) {
-            upper.put(key, built);
+        keeping.lock();
+        try {
+            if (changes.get() == before) {
+                upper.put(key, built);
+            }
+        } finally {
+            keeping.unlock();
         }
         return built;
     }
@@ -380,6 +673,7 @@ public final class Hierarchy {
      */
     public List<Link> links(@NonNull GroupRef ref) {
         if (ref.level() == GroupRef.CHUNK_LEVEL) {
+            settle(ref.x() - 1, ref.y() - 1, ref.z() - 1, ref.x() + 1, ref.y() + 1, ref.z() + 1);
             final List<Link> known = merged.get(ref);
             if (known != null) {
                 return known;
@@ -390,8 +684,13 @@ public final class Hierarchy {
                 return List.of();
             }
             final List<Link> links = merge(chunk.get(), chunk.get().links2(ref.id()));
-            if (changes.get() == before) {
-                merged.put(ref, links);
+            keeping.lock();
+            try {
+                if (changes.get() == before) {
+                    merged.put(ref, links);
+                }
+            } finally {
+                keeping.unlock();
             }
             return links;
         }

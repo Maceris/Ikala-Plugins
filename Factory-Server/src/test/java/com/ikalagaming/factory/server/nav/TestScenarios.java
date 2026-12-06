@@ -49,7 +49,7 @@ class TestScenarios {
     private static final int PAIRS = 60;
 
     /** How many edits are timed per world. */
-    private static final int EDITS = 20;
+    private static final int EDITS = 100;
 
     /** The most pieces a trip may take. */
     private static final int MAX_PIECES = 80;

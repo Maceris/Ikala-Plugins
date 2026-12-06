@@ -393,7 +393,16 @@ public final class LevelSearch {
             long goal,
             double near,
             int limit) {
-        return next(hierarchy, view, profile, start, new long[] {goal}, near, limit, WINDOW);
+        return next(
+                hierarchy,
+                view,
+                profile,
+                start,
+                new long[] {goal},
+                near,
+                limit,
+                WINDOW,
+                PathSearch.Penalty.NONE);
     }
 
     /**
@@ -418,7 +427,43 @@ public final class LevelSearch {
             long @NonNull [] goals,
             double near,
             int limit) {
-        return next(hierarchy, view, profile, start, goals, near, limit, WINDOW);
+        return next(
+                hierarchy,
+                view,
+                profile,
+                start,
+                goals,
+                near,
+                limit,
+                WINDOW,
+                PathSearch.Penalty.NONE);
+    }
+
+    /**
+     * The next piece of a path to the cheapest of several goals, with a penalty for entering some
+     * places in the level 0 searches. See {@link #next(Hierarchy, NavView, MovementProfile, long,
+     * long[], double, int)}.
+     *
+     * @param hierarchy The size class's groups.
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param goals The packed goal places, at least one.
+     * @param near How many box widths away from the goals a group is searched as itself.
+     * @param limit The most places a level 0 search expands.
+     * @param penalty What entering a place adds.
+     * @return The piece, {@link NavPath#reached()} when it ends at any goal.
+     */
+    public static NavPath next(
+            @NonNull Hierarchy hierarchy,
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long @NonNull [] goals,
+            double near,
+            int limit,
+            PathSearch.@NonNull Penalty penalty) {
+        return next(hierarchy, view, profile, start, goals, near, limit, WINDOW, penalty);
     }
 
     /**
@@ -432,6 +477,7 @@ public final class LevelSearch {
      * @param near How many box widths away from the goals a group is searched as itself.
      * @param limit The most places a level 0 search expands.
      * @param window How many groups each level 0 search crosses.
+     * @param penalty What entering a place adds, in the level 0 searches.
      * @return The piece.
      */
     static NavPath next(
@@ -442,14 +488,15 @@ public final class LevelSearch {
             long[] wanted,
             double near,
             int limit,
-            int window) {
+            int window,
+            PathSearch.Penalty penalty) {
         final long[] reachable = reachable(hierarchy, profile, start, wanted);
         final long[] goals = reachable.length > 0 ? reachable : wanted.clone();
         Arrays.sort(goals);
         final LongPredicate isGoal = place -> Arrays.binarySearch(goals, place) >= 0;
         // A short trip to a goal that can't be reached would flood everything reachable
         if (reachable.length > 0 && distance(start, goals) < SHORT_TRIP) {
-            return PathSearch.search(view, profile, start, goals, limit);
+            return PathSearch.search(view, profile, start, goals, limit, place -> true, penalty);
         }
         final Chain found = chain(hierarchy, profile, start, goals, near, CHAIN_LIMIT);
         if (found == null) {
@@ -477,10 +524,19 @@ public final class LevelSearch {
             }
             NavPath inside =
                     PathSearch.search(
-                            view, profile, at, aims, limit, place -> inside(together, place), done);
+                            view,
+                            profile,
+                            at,
+                            aims,
+                            limit,
+                            place -> inside(together, place),
+                            done,
+                            penalty);
             if (!inside.reached() && (last.exit() != null || found.reached())) {
                 // Only if the groups are out of step with the world
-                inside = PathSearch.search(view, profile, at, aims, limit, place -> true, done);
+                inside =
+                        PathSearch.search(
+                                view, profile, at, aims, limit, place -> true, done, penalty);
             }
             expanded += inside.expanded();
             if (moves.isEmpty()) {

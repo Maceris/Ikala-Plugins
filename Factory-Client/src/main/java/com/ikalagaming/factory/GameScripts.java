@@ -310,6 +310,16 @@ public final class GameScripts {
     }
 
     /**
+     * The height of the player's feet, in meters.
+     *
+     * @return It, or NaN outside a game.
+     */
+    public static double playerY() {
+        final Movement movement = read(GameScripts::own, null);
+        return movement == null ? Double.NaN : (double) movement.y() / Fixed.ONE;
+    }
+
+    /**
      * The player's z, in meters.
      *
      * @return It, or NaN outside a game.

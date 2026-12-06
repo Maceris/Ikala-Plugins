@@ -11,6 +11,7 @@ import com.ikalagaming.factory.world.World;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,13 +23,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongPredicate;
+import java.util.function.Supplier;
 
 /**
  * Keeps a {@link NavChunk} for every loaded chunk whose 26 neighbors are loaded too, built on
@@ -38,6 +41,10 @@ import java.util.function.LongPredicate;
  * <p>The listener methods run on the tick thread; {@link #chunk} can be called from any thread. A
  * build finishes on the tick thread, and is kept only if no newer build of the chunk was started
  * and the chunk can still have one.
+ *
+ * <p>Each level 1 box an edit could change is stamped with the edit's {@link #version()}, so a
+ * creature knows its path crosses a change ({@link #changedAhead}) before walking into it. Workers
+ * it made itself run nav chunk builds first, then searches in order of priority.
  */
 @Slf4j
 public final class Navigation implements ServerWorld.ChunkListener {
@@ -50,6 +57,49 @@ public final class Navigation implements ServerWorld.ChunkListener {
 
     /** The cells tried, by height from the one asked for, when a goal cell isn't a place. */
     private static final int[] GOAL_NUDGE = {0, -1, 1, -2};
+
+    /** The priority of nav chunk builds: before any search. */
+    private static final long BUILD_PRIORITY = Long.MIN_VALUE;
+
+    /** The priority of a search when none is given. */
+    public static final long DEFAULT_PRIORITY = 0;
+
+    /** How many stamps are kept before they are forgotten, and older paths all count as stale. */
+    private static final int MAX_STAMPS = 1 << 16;
+
+    /** A task with a priority, run lowest first by the workers this makes, oldest first on ties. */
+    private record Ranked(long priority, long order, Runnable task)
+            implements Runnable, Comparable<Ranked> {
+
+        @Override
+        public void run() {
+            task.run();
+        }
+
+        @Override
+        public int compareTo(Ranked other) {
+            final int byPriority = Long.compare(priority, other.priority);
+            return byPriority != 0 ? byPriority : Long.compare(order, other.order);
+        }
+    }
+
+    /** Orders tasks given the same priority. */
+    private final AtomicLong taskOrder = new AtomicLong();
+
+    /** Counts edits and loads, so a path can tell what changed since it was found. */
+    private final AtomicLong edits = new AtomicLong();
+
+    /** The last edit to each level 1 box an edit could change, by packed box. */
+    private final Map<Long, Long> boxStamps = new ConcurrentHashMap<>();
+
+    /** The last time each chunk's nav chunk was added or dropped. */
+    private final Map<ChunkPos, Long> chunkStamps = new ConcurrentHashMap<>();
+
+    /** Paths found before this version count as stale everywhere: their stamps were forgotten. */
+    private volatile long forgotten;
+
+    /** The places creatures are about to enter. */
+    private final Crowd crowd = new Crowd();
 
     /** Each block's cell. */
     private final NavBlocks blocks;
@@ -70,6 +120,12 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * The version of the newest build started for each chunk and not finished. Tick thread only.
      */
     private final Map<ChunkPos, Long> building = new HashMap<>();
+
+    /**
+     * The changed blocks each chunk's next finished build takes in, for the hierarchies to mark
+     * what they changed. Tick thread only.
+     */
+    private final Map<ChunkPos, List<int[]>> editedCells = new HashMap<>();
 
     /** The last version given out. Tick thread only. */
     private long lastVersion;
@@ -133,7 +189,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                         Math.max(1, threads),
                         0,
                         TimeUnit.MILLISECONDS,
-                        new LinkedBlockingQueue<>(),
+                        new PriorityBlockingQueue<>(),
                         task -> {
                             final Thread thread =
                                     new Thread(task, "Navigation " + count.incrementAndGet());
@@ -190,6 +246,105 @@ public final class Navigation implements ServerWorld.ChunkListener {
     public Hierarchy.Answer reachable(@NonNull MovementProfile profile, long start, long goal) {
         return hierarchy(profile)
                 .reachable(Reach.of(profile), start, goal, Hierarchy.DEFAULT_LIMIT);
+    }
+
+    /**
+     * The places creatures are about to enter.
+     *
+     * @return The crowd.
+     */
+    public Crowd crowd() {
+        return crowd;
+    }
+
+    /**
+     * How many edits and loads have reached the nav data: a path found after reading this knows of
+     * all of them.
+     *
+     * @return The version.
+     */
+    public long version() {
+        return edits.get();
+    }
+
+    /**
+     * Whether anything a path still has ahead changed since a version: the places its moves start
+     * from, every cell a long straight walk crosses, and where it ends.
+     *
+     * @param version The version read before the path was asked for.
+     * @param moves The path's moves.
+     * @param from The first move still to make.
+     * @return True if a change may have touched it.
+     */
+    public boolean changedAhead(long version, @NonNull List<Move> moves, int from) {
+        if (edits.get() == version && version >= forgotten) {
+            return false;
+        }
+        for (int i = Math.max(1, from); i < moves.size(); ++i) {
+            final Move start = moves.get(i - 1);
+            final Move move = moves.get(i);
+            final int dx = move.x() - start.x();
+            final int dz = move.z() - start.z();
+            final int steps = Math.max(1, Math.max(Math.abs(dx), Math.abs(dz)));
+            for (int k = 0; k < steps; ++k) {
+                final int x = start.x() + Math.round((float) dx * k / steps);
+                final int z = start.z() + Math.round((float) dz * k / steps);
+                if (changedSince(version, x, start.y(), z)) {
+                    return true;
+                }
+            }
+        }
+        final Move last = moves.getLast();
+        return changedSince(version, last.x(), last.y(), last.z());
+    }
+
+    /**
+     * Whether a place may have changed since a version.
+     *
+     * @param version The version.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @return True if it may have.
+     */
+    private boolean changedSince(long version, int x, int y, int z) {
+        final Long box = boxStamps.get(Hierarchy.boxOf(x, y, z));
+        if (box != null && box > version) {
+            return true;
+        }
+        final Long chunk = chunkStamps.get(ChunkPos.containing(x, y, z));
+        if (chunk != null && chunk > version) {
+            return true;
+        }
+        // Read after the stamps, so stamps forgotten meanwhile still count
+        return version < forgotten;
+    }
+
+    /**
+     * Stamp a chunk and its neighbors as changed, when a nav chunk is added or dropped. Tick thread
+     * only.
+     *
+     * @param pos The chunk.
+     * @param stamp The version.
+     */
+    private void stampAround(ChunkPos pos, long stamp) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    chunkStamps.put(offset(pos, dx, dy, dz), stamp);
+                }
+            }
+        }
+        forgetIfFull();
+    }
+
+    /** Forget every stamp once there are too many, so they don't pile up. Tick thread only. */
+    private void forgetIfFull() {
+        if (boxStamps.size() + chunkStamps.size() > MAX_STAMPS) {
+            forgotten = edits.get();
+            boxStamps.clear();
+            chunkStamps.clear();
+        }
     }
 
     /**
@@ -262,6 +417,31 @@ public final class Navigation implements ServerWorld.ChunkListener {
             long z,
             long @NonNull [] goals,
             int limit) {
+        return search(profile, x, y, z, goals, limit, PathSearch.Penalty.NONE);
+    }
+
+    /**
+     * Search for a path on this thread to the cheapest of several goal cells, with a penalty for
+     * entering some places, such as the ones other creatures are about to enter ({@link
+     * Crowd#penaltyFor}). See {@link #search(MovementProfile, long, long, long, long[], int)}.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param goals The packed goal cells, at least one ({@link NavView#pack}).
+     * @param limit The most places to expand.
+     * @param penalty What entering a place adds, in level 0 searches.
+     * @return The path, as the other search gives it.
+     */
+    public NavPath search(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            long @NonNull [] goals,
+            int limit,
+            PathSearch.@NonNull Penalty penalty) {
         if (goals.length == 0) {
             throw new IllegalArgumentException("No goals");
         }
@@ -290,7 +470,8 @@ public final class Navigation implements ServerWorld.ChunkListener {
                         start.getAsLong(),
                         places,
                         LevelSearch.NEAR,
-                        limit));
+                        limit,
+                        penalty));
     }
 
     /**
@@ -360,34 +541,130 @@ public final class Navigation implements ServerWorld.ChunkListener {
             int goalX,
             int goalY,
             int goalZ) {
+        return findPath(profile, x, y, z, goalX, goalY, goalZ, 0, DEFAULT_PRIORITY);
+    }
+
+    /**
+     * Search for a path on a worker thread, steering around the places other creatures are about to
+     * enter. See {@link #search}.
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param goalX The goal cell's x.
+     * @param goalY The goal cell's y.
+     * @param goalZ The goal cell's z.
+     * @param owner Who asks, as it claims places in the {@link #crowd()}; 0 for nobody.
+     * @param priority When to run it among other searches, lowest first, such as the squared
+     *     distance to the nearest player.
+     * @return The path, when the search is done.
+     */
+    public CompletableFuture<NavPath> findPath(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            int goalX,
+            int goalY,
+            int goalZ,
+            int owner,
+            long priority) {
+        return onWorker(
+                priority,
+                () ->
+                        search(
+                                profile,
+                                x,
+                                y,
+                                z,
+                                new long[] {NavView.pack(goalX, goalY, goalZ)},
+                                PathSearch.DEFAULT_LIMIT,
+                                crowd.penaltyFor(owner)),
+                "The path to " + goalX + " " + goalY + " " + goalZ + " couldn't be found");
+    }
+
+    /**
+     * Mend a path on a worker thread: a short search from where the body is to a point of the path
+     * from a move on ({@link PathRepair#mend}).
+     *
+     * @param profile How the body moves.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @param path The path.
+     * @param from The first move whose end may be rejoined.
+     * @param owner Who asks, as it claims places in the {@link #crowd()}; 0 for nobody.
+     * @param priority When to run it among other searches, lowest first.
+     * @return The mended path, or an empty one if it couldn't be mended.
+     */
+    public CompletableFuture<NavPath> mend(
+            @NonNull MovementProfile profile,
+            long x,
+            long y,
+            long z,
+            @NonNull NavPath path,
+            int from,
+            int owner,
+            long priority) {
+        return onWorker(
+                priority,
+                () -> {
+                    final NavView view = view();
+                    final OptionalLong at = view.placeAt(profile.size(), x, y, z);
+                    if (at.isEmpty()) {
+                        return NavPath.none();
+                    }
+                    return PathSmoother.smooth(
+                            view,
+                            profile,
+                            PathRepair.mend(
+                                    view,
+                                    profile,
+                                    at.getAsLong(),
+                                    path,
+                                    from,
+                                    crowd.penaltyFor(owner)));
+                },
+                "A path couldn't be mended");
+    }
+
+    /**
+     * Run a search on a worker thread.
+     *
+     * @param priority When to run it, lowest first.
+     * @param search The search.
+     * @param failure What to log if it throws.
+     * @return The path, or an empty one if the search threw or navigation is closing.
+     */
+    private CompletableFuture<NavPath> onWorker(
+            long priority, Supplier<NavPath> search, String failure) {
         try {
             return CompletableFuture.supplyAsync(
                     () -> {
                         try {
-                            return search(
-                                    profile,
-                                    x,
-                                    y,
-                                    z,
-                                    goalX,
-                                    goalY,
-                                    goalZ,
-                                    PathSearch.DEFAULT_LIMIT);
+                            return search.get();
                         } catch (RuntimeException e) {
-                            log.warn(
-                                    "The path to {} {} {} couldn't be found",
-                                    goalX,
-                                    goalY,
-                                    goalZ,
-                                    e);
+                            log.warn(failure, e);
                             return NavPath.none();
                         }
                     },
-                    workers);
+                    task -> execute(priority, task));
         } catch (RejectedExecutionException e) {
             // Closing
             return CompletableFuture.completedFuture(NavPath.none());
         }
+    }
+
+    /**
+     * Hand a task to the workers with a priority.
+     *
+     * @param priority When to run it, lowest first.
+     * @param task The task.
+     * @throws RejectedExecutionException If the workers are closing.
+     */
+    private void execute(long priority, Runnable task) {
+        workers.execute(new Ranked(priority, taskOrder.incrementAndGet(), task));
     }
 
     /**
@@ -435,8 +712,10 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 for (int dx = -1; dx <= 1; ++dx) {
                     final ChunkPos near = offset(pos, dx, dy, dz);
                     building.remove(near);
+                    editedCells.remove(near);
                     if (built.remove(near) != null) {
                         count(near, -1);
+                        stampAround(near, edits.incrementAndGet());
                     }
                     for (Hierarchy hierarchy : hierarchies.values()) {
                         hierarchy.changed(near);
@@ -456,7 +735,14 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 });
         final Set<ChunkPos> dirty = new LinkedHashSet<>();
         for (int[] cell : cells) {
-            dirtyAround(cell[0], cell[1], cell[2], dirty);
+            final Set<ChunkPos> around = new LinkedHashSet<>();
+            dirtyAround(cell[0], cell[1], cell[2], around);
+            for (ChunkPos pos : around) {
+                if (built.containsKey(pos)) {
+                    editedCells.computeIfAbsent(pos, key -> new ArrayList<>()).add(cell.clone());
+                }
+            }
+            dirty.addAll(around);
         }
         for (ChunkPos pos : dirty) {
             buildIfReady(pos);
@@ -533,7 +819,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                     tickThread.accept(() -> finish(summary));
                 };
         try {
-            workers.execute(build);
+            execute(BUILD_PRIORITY, build);
         } catch (RejectedExecutionException e) {
             // Closing
             building.remove(pos, version);
@@ -547,11 +833,25 @@ public final class Navigation implements ServerWorld.ChunkListener {
      */
     private void finish(NavChunk summary) {
         if (building.remove(summary.pos(), summary.version())) {
-            if (built.put(summary.pos(), summary) == null) {
+            final boolean replaced = built.put(summary.pos(), summary) != null;
+            final List<int[]> cells = editedCells.remove(summary.pos());
+            if (!replaced) {
                 count(summary.pos(), 1);
             }
+            final long stamp = edits.incrementAndGet();
+            final boolean nearEdits = replaced && cells != null;
             for (Hierarchy hierarchy : hierarchies.values()) {
-                hierarchy.changed(summary.pos());
+                // A rebuild after edits changes only what is near them; anything else, everything
+                if (nearEdits) {
+                    hierarchy.edited(cells, box -> boxStamps.put(box, stamp));
+                } else {
+                    hierarchy.changed(summary.pos());
+                }
+            }
+            if (nearEdits) {
+                forgetIfFull();
+            } else {
+                stampAround(summary.pos(), stamp);
             }
         }
     }

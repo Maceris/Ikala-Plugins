@@ -1,0 +1,192 @@
+package com.ikalagaming.factory.server.nav;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.Chunk;
+import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.SizeClass;
+import com.ikalagaming.factory.world.World;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+
+/** Tests for edits in a running world: what an edit rebuilds equals a fresh build. */
+class TestEdits {
+
+    /** Chunks along x and z in the generated world. */
+    private static final int SIDE = TestHierarchy.SIDE;
+
+    /** How many frames of edits a run makes. */
+    private static final int FRAMES = 60;
+
+    /** The most blocks a frame changes. */
+    private static final int MOST_PER_FRAME = 3;
+
+    /** The lowest y edits reach, under the generated floor. */
+    private static final int LOW = 17;
+
+    /** How many blocks tall the band edits fall in is: up to the top of the nav chunks. */
+    private static final int BAND = 14;
+
+    /** The lowest y of the floating blocks scattered for drops, over the generated floor. */
+    private static final int LEDGES = 23;
+
+    /** How many blocks tall the band of floating blocks is. */
+    private static final int LEDGE_BAND = 8;
+
+    /** How likely a cell in that band is to hold a floating block. */
+    private static final double LEDGE_CHANCE = 0.04;
+
+    /**
+     * A profile of a size class with the player's numbers.
+     *
+     * @param size The class.
+     * @return The profile.
+     */
+    private static MovementProfile sized(SizeClass size) {
+        final MovementProfile player = MovementProfile.PLAYER;
+        if (size == player.size()) {
+            return player;
+        }
+        return new MovementProfile(
+                "t:" + size.name().toLowerCase(Locale.ROOT),
+                size,
+                player.walkSpeed(),
+                player.sprintSpeed(),
+                player.jumpHeight(),
+                player.gap(),
+                player.safeDrop(),
+                player.maxDrop(),
+                player.hurtCost());
+    }
+
+    /**
+     * After every frame of a seeded random run of edits, each class's groups and the boxes over
+     * them equal a fresh build of the same world.
+     */
+    @Test
+    void testEditsMatchFreshBuilds() {
+        final Map<ChunkPos, Chunk> world = TestHierarchy.generated(11, SIDE);
+        final Random random = new Random(5);
+        final int span = (SIDE - 2) * World.CHUNK_SIZE;
+        // Ledges to drop from, high enough for long drops
+        for (int y = LEDGES; y < LEDGES + LEDGE_BAND; ++y) {
+            for (int z = World.CHUNK_SIZE; z < World.CHUNK_SIZE + span; ++z) {
+                for (int x = World.CHUNK_SIZE; x < World.CHUNK_SIZE + span; ++x) {
+                    if (random.nextDouble() < LEDGE_CHANCE) {
+                        NavFixtures.set(world, x, y, z, NavFixtures.STONE);
+                    }
+                }
+            }
+        }
+        final Navigation navigation = TestHierarchy.navigation(world);
+        final List<ChunkPos> middle = TestHierarchy.middle(SIDE);
+        final List<Hierarchy> hierarchies = new ArrayList<>();
+        for (SizeClass size : List.of(SizeClass.MEDIUM, SizeClass.LARGE, SizeClass.GARGANTUAN)) {
+            final Hierarchy hierarchy = navigation.hierarchy(sized(size));
+            hierarchies.add(hierarchy);
+            // Built before the edits, so they are rebuilt in part
+            build(hierarchy, middle);
+        }
+        for (int frame = 0; frame < FRAMES; ++frame) {
+            final Map<ChunkPos, Chunk> changed = new HashMap<>();
+            final List<int[]> cells = new ArrayList<>();
+            final int count = 1 + random.nextInt(MOST_PER_FRAME);
+            for (int i = 0; i < count; ++i) {
+                final int x = World.CHUNK_SIZE + random.nextInt(span);
+                final int y = LOW + random.nextInt(BAND);
+                final int z = World.CHUNK_SIZE + random.nextInt(span);
+                final Block block = NavFixtures.ALL.get(random.nextInt(NavFixtures.ALL.size()));
+                final ChunkPos pos = ChunkPos.containing(x, y, z);
+                final Chunk chunk = changed.computeIfAbsent(pos, key -> world.get(key).copy());
+                chunk.setBlock(
+                        Math.floorMod(x, World.CHUNK_SIZE),
+                        Math.floorMod(y, World.CHUNK_SIZE),
+                        Math.floorMod(z, World.CHUNK_SIZE),
+                        block);
+                cells.add(new int[] {x, y, z});
+            }
+            world.putAll(changed);
+            final Map<ChunkPos, Chunk> copies = new HashMap<>();
+            changed.forEach((pos, chunk) -> copies.put(pos, chunk.copy()));
+            navigation.blocksChanged(copies, cells);
+            for (Hierarchy hierarchy : hierarchies) {
+                assertMatchesFresh(navigation, hierarchy, middle, frame);
+            }
+        }
+        for (Hierarchy hierarchy : hierarchies) {
+            System.out.printf(
+                    "%s: %d chunks built again in part%n",
+                    hierarchy.size(), hierarchy.partialBuilds());
+            assertTrue(hierarchy.partialBuilds() > FRAMES / 2, hierarchy.size().toString());
+        }
+    }
+
+    /**
+     * Build a hierarchy's groups for some chunks and every upper box over them.
+     *
+     * @param hierarchy The hierarchy.
+     * @param chunks The chunks.
+     */
+    private static void build(Hierarchy hierarchy, List<ChunkPos> chunks) {
+        for (ChunkPos pos : chunks) {
+            assertTrue(hierarchy.groups(pos).isPresent());
+            for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
+                final int shift = level - GroupRef.CHUNK_LEVEL;
+                hierarchy.upper(level, pos.x() >> shift, pos.y() >> shift, pos.z() >> shift);
+            }
+        }
+    }
+
+    /**
+     * Check a hierarchy against one built fresh from the same nav chunks.
+     *
+     * @param navigation The navigation.
+     * @param hierarchy The hierarchy, rebuilt after edits.
+     * @param chunks The chunks to compare.
+     * @param frame The frame, for messages.
+     */
+    private static void assertMatchesFresh(
+            Navigation navigation, Hierarchy hierarchy, List<ChunkPos> chunks, int frame) {
+        final Hierarchy fresh =
+                new Hierarchy(
+                        hierarchy.size(),
+                        hierarchy.reach(),
+                        hierarchy.common(),
+                        hierarchy.top(),
+                        pos -> navigation.chunk(pos).orElse(null),
+                        box -> true);
+        final String where = hierarchy.size() + " after frame " + frame;
+        for (ChunkPos pos : chunks) {
+            final Optional<ChunkGroups> edited = hierarchy.groups(pos);
+            final Optional<ChunkGroups> built = fresh.groups(pos);
+            assertEquals(built.isPresent(), edited.isPresent(), where);
+            if (built.isPresent()) {
+                assertTrue(edited.get().sameAs(built.get()), pos + " groups, " + where);
+            }
+            for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
+                final int shift = level - GroupRef.CHUNK_LEVEL;
+                final int x = pos.x() >> shift;
+                final int y = pos.y() >> shift;
+                final int z = pos.z() >> shift;
+                final UpperBox mine = hierarchy.upper(level, x, y, z);
+                final UpperBox theirs = fresh.upper(level, x, y, z);
+                final String box = "level " + level + " box over " + pos + ", " + where;
+                assertEquals(theirs.groupOf(), mine.groupOf(), box);
+                assertEquals(theirs.links(), mine.links(), box);
+                assertArrayEquals(theirs.representatives(), mine.representatives(), box);
+            }
+        }
+    }
+}

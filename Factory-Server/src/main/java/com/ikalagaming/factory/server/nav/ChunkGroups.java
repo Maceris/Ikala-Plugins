@@ -9,18 +9,16 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * One chunk's groups for one size class, the first two levels of the hierarchy. See the Navigation
  * design doc, "Hierarchy".
  *
  * <ul>
- *   <li><b>Level 1</b> groups the chunk's places inside each 4 x 4 x 4 box: places joined by walks
- *       both ways, so each group is strongly connected inside its box.
- *   <li><b>Level 2</b> groups the level 1 groups of the chunk: groups joined by walks both ways.
+ *   <li><b>Level 1</b> groups the chunk's places inside each 4 x 4 x 4 box: places joined by moves
+ *       within the common reach both ways, so each group is strongly connected inside its box.
+ *   <li><b>Level 2</b> groups the level 1 groups of the chunk the same way.
  *   <li><b>Links</b> are the moves that leave a group, each with the reach it needs. Links that
  *       leave the chunk end at places in a neighbor, found through that chunk's groups.
  * </ul>
@@ -47,6 +45,9 @@ public final class ChunkGroups {
 
     /** Not in any group: the cell isn't a place for the class. */
     public static final int NONE = -1;
+
+    /** Every level 1 box of a chunk, as a mask for {@link #rebuild}: 64 boxes, a bit each. */
+    public static final long ALL_BOXES = -1L;
 
     /** The chunk. */
     private final ChunkPos pos;
@@ -185,19 +186,98 @@ public final class ChunkGroups {
             @NonNull SizeClass size,
             @NonNull Reach reach,
             @NonNull Reach common) {
+        return build(pos, view, size, reach, common, null, ALL_BOXES);
+    }
+
+    /**
+     * Build a chunk's groups again after an edit, making moves only in the level 1 boxes it could
+     * have changed: the rest keep the old build's groups and links. The result equals a fresh
+     * build, as long as every place whose moves changed is in a box marked.
+     *
+     * @param old The build before the edit, of the same chunk, class and reaches.
+     * @param dirty The boxes to build again, a bit per box ({@link #boxBit}).
+     * @param view The chunk and its neighbors, as they are now.
+     * @param size The size class.
+     * @param reach The reach links are made with.
+     * @param common The reach places are joined with.
+     * @return The groups.
+     */
+    public static ChunkGroups rebuild(
+            @NonNull ChunkGroups old,
+            long dirty,
+            @NonNull NavView view,
+            @NonNull SizeClass size,
+            @NonNull Reach reach,
+            @NonNull Reach common) {
+        return build(old.pos, view, size, reach, common, old, dirty);
+    }
+
+    /**
+     * The bit of a level 1 box in a mask of boxes, for {@link #rebuild}.
+     *
+     * @param x The x of a cell in the box, in the chunk or the world.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The bit.
+     */
+    public static long boxBit(int x, int y, int z) {
+        return 1L << box(index(x, y, z));
+    }
+
+    /**
+     * Build a chunk's groups, making moves in some boxes and keeping the rest from an old build.
+     *
+     * @param pos The chunk.
+     * @param view The chunk and its neighbors.
+     * @param size The size class.
+     * @param reach The reach links are made with.
+     * @param common The reach places are joined with.
+     * @param old The build to keep boxes from, or null to build every box.
+     * @param dirty The boxes to build, a bit per box.
+     * @return The groups.
+     */
+    private static ChunkGroups build(
+            ChunkPos pos,
+            NavView view,
+            SizeClass size,
+            Reach reach,
+            Reach common,
+            ChunkGroups old,
+            long dirty) {
         final MovementProfile profile = reach.profile(size);
         final MoveGenerator generator = new MoveGenerator(view, profile);
         final int baseX = (int) pos.blockX();
         final int baseY = (int) pos.blockY();
         final int baseZ = (int) pos.blockZ();
 
-        // Every place's moves, and the moves every profile makes that stay in the chunk
+        // Every new place's moves, and the moves every profile makes that stay in the chunk
         final List<List<Move>> moves = new ArrayList<>(CELLS);
         final int[] feet = new int[CELLS];
-        final Set<Long> walks = new HashSet<>();
+        final Pairs walks = new Pairs();
         final UnionFind cells = new UnionFind(CELLS);
         final boolean[] isPlace = new boolean[CELLS];
+        final boolean[] fresh = new boolean[CELLS];
+        // A cell of each old group kept, to join the rest of the group to
+        final int[] oldFirst = old == null ? null : new int[old.count1()];
+        if (oldFirst != null) {
+            Arrays.fill(oldFirst, NONE);
+        }
         for (int i = 0; i < CELLS; ++i) {
+            if (old != null && (dirty & 1L << box(i)) == 0) {
+                moves.add(List.of());
+                final int group = old.level1[i];
+                if (group == NONE) {
+                    continue;
+                }
+                isPlace[i] = true;
+                if (oldFirst[group] == NONE) {
+                    oldFirst[group] = i;
+                } else {
+                    cells.union(oldFirst[group], i);
+                }
+                continue;
+            }
+            fresh[i] = true;
             final int x = baseX + indexX(i);
             final int y = baseY + indexY(i);
             final int z = baseZ + indexZ(i);
@@ -217,8 +297,10 @@ public final class ChunkGroups {
                 }
             }
         }
-        // Level 1: moves both ways inside a box
-        for (long walk : walks) {
+        // Level 1: moves both ways inside a box, which only boxes built again need
+        walks.seal();
+        for (int w = 0; w < walks.size(); ++w) {
+            final long walk = walks.get(w);
             final int from = (int) (walk >> Integer.SIZE);
             final int to = (int) walk;
             if (box(from) == box(to) && walks.contains(pair(to, from))) {
@@ -246,9 +328,16 @@ public final class ChunkGroups {
         for (int g = 0; g < count1; ++g) {
             links1.add(new ArrayList<>());
         }
-        final Set<Long> groupWalks = new HashSet<>();
+        // A group kept whole takes its old links: every cell of it is in a box not built again
+        final boolean[] kept = new boolean[count1];
         for (int i = 0; i < CELLS; ++i) {
-            if (!isPlace[i]) {
+            if (isPlace[i] && !fresh[i] && !kept[level1[i]]) {
+                kept[level1[i]] = true;
+                links1.get(level1[i]).addAll(old.links1(old.level1[i]));
+            }
+        }
+        for (int i = 0; i < CELLS; ++i) {
+            if (!isPlace[i] || !fresh[i]) {
                 continue;
             }
             for (Move move : moves.get(i)) {
@@ -263,13 +352,21 @@ public final class ChunkGroups {
                                 move,
                                 Reach.of(move, baseX + indexX(i), baseZ + indexZ(i), feet[i]));
                 links1.get(level1[i]).add(link);
-                if (to != NONE && common.covers(link.need())) {
-                    groupWalks.add(pair(level1[i], level1[to]));
+            }
+        }
+        final Pairs groupWalks = new Pairs();
+        for (int g = 0; g < count1; ++g) {
+            for (Link link : links1.get(g)) {
+                final int to = inChunk(pos, link.move());
+                if (to != NONE && level1[to] != NONE && common.covers(link.need())) {
+                    groupWalks.add(pair(g, level1[to]));
                 }
             }
         }
         final UnionFind groups = new UnionFind(count1);
-        for (long walk : groupWalks) {
+        groupWalks.seal();
+        for (int w = 0; w < groupWalks.size(); ++w) {
+            final long walk = groupWalks.get(w);
             final int from = (int) (walk >> Integer.SIZE);
             final int to = (int) walk;
             if (groupWalks.contains(pair(to, from))) {
@@ -296,7 +393,7 @@ public final class ChunkGroups {
         for (int g = 0; g < count1; ++g) {
             for (Link link : links1.get(g)) {
                 final int to = inChunk(pos, link.move());
-                if (to != NONE && parent[level1[to]] == parent[g]) {
+                if (to != NONE && level1[to] != NONE && parent[level1[to]] == parent[g]) {
                     continue;
                 }
                 links2.get(parent[g]).add(link);
@@ -383,6 +480,72 @@ public final class ChunkGroups {
      */
     private static List<List<Link>> freeze(List<List<Link>> links) {
         return links.stream().map(List::copyOf).toList();
+    }
+
+    /** A set of pairs: added to, then sealed, then looked up. */
+    private static final class Pairs {
+
+        /** How many a new set has room for. */
+        private static final int START = 256;
+
+        /** The pairs, sorted once sealed. */
+        private long[] pairs = new long[START];
+
+        /** How many are held, duplicates gone once sealed. */
+        private int size;
+
+        /**
+         * Add a pair, before sealing.
+         *
+         * @param pair The pair.
+         */
+        void add(long pair) {
+            if (size == pairs.length) {
+                pairs = Arrays.copyOf(pairs, size * 2);
+            }
+            pairs[size++] = pair;
+        }
+
+        /** Sort the pairs and drop duplicates, so they can be looked up. */
+        void seal() {
+            Arrays.sort(pairs, 0, size);
+            int kept = 0;
+            for (int i = 0; i < size; ++i) {
+                if (kept == 0 || pairs[i] != pairs[kept - 1]) {
+                    pairs[kept++] = pairs[i];
+                }
+            }
+            size = kept;
+        }
+
+        /**
+         * How many pairs are held.
+         *
+         * @return The count.
+         */
+        int size() {
+            return size;
+        }
+
+        /**
+         * A pair, once sealed.
+         *
+         * @param index Which, in order.
+         * @return The pair.
+         */
+        long get(int index) {
+            return pairs[index];
+        }
+
+        /**
+         * Whether a pair is held, once sealed.
+         *
+         * @param pair The pair.
+         * @return True if it is.
+         */
+        boolean contains(long pair) {
+            return Arrays.binarySearch(pairs, 0, size, pair) >= 0;
+        }
     }
 
     /**
@@ -518,6 +681,42 @@ public final class ChunkGroups {
      */
     public List<Link> links2(int group) {
         return links2.get(group);
+    }
+
+    /**
+     * Whether every place in both builds is in the same level 2 group in each: then links from
+     * other chunks that land here, which are only at places in both, name the same groups.
+     *
+     * @param other The other build, of the same chunk.
+     * @return True if no place in both changed level 2 group.
+     */
+    boolean sameLevel2(@NonNull ChunkGroups other) {
+        for (int i = 0; i < CELLS; ++i) {
+            final int mine = level2(i);
+            final int theirs = other.level2(i);
+            if (mine != NONE && theirs != NONE && mine != theirs) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether two builds hold the same groups, numbered the same, with the same links and
+     * representatives.
+     *
+     * @param other The other build.
+     * @return True if they are the same.
+     */
+    boolean sameAs(@NonNull ChunkGroups other) {
+        return pos.equals(other.pos)
+                && Arrays.equals(level1, other.level1)
+                && Arrays.equals(parent, other.parent)
+                && Arrays.equals(representative1, other.representative1)
+                && Arrays.equals(representative2, other.representative2)
+                && Arrays.equals(places1, other.places1)
+                && links1.equals(other.links1)
+                && links2.equals(other.links2);
     }
 
     /**

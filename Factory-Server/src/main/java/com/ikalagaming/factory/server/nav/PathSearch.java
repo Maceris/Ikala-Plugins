@@ -61,6 +61,26 @@ public final class PathSearch {
         }
     }
 
+    /**
+     * What a search adds to the cost of entering a place, for one creature's own reasons, such as
+     * places other creatures are about to enter ({@link Crowd}). Never negative, so the estimate
+     * stays a lower bound. Only level 0 searches apply it: links are shared by the size class.
+     */
+    @FunctionalInterface
+    public interface Penalty {
+
+        /** Nothing added. */
+        Penalty NONE = place -> 0;
+
+        /**
+         * What entering a place adds.
+         *
+         * @param place The packed place.
+         * @return The added cost, in milliseconds, 0 or more.
+         */
+        long cost(long place);
+    }
+
     /** An entry in the open list: a node at a cost, stale once the node's cost drops. */
     private record Entry(Node node, long cost, long order) {}
 
@@ -104,8 +124,8 @@ public final class PathSearch {
             long goal,
             int limit,
             @NonNull LongPredicate allowed) {
-        return search(
-                view, profile, start, new long[] {goal}, limit, allowed, place -> place == goal);
+        final LongPredicate isGoal = place -> place == goal;
+        return search(view, profile, start, new long[] {goal}, limit, allowed, isGoal);
     }
 
     /**
@@ -126,6 +146,31 @@ public final class PathSearch {
             long start,
             long @NonNull [] goals,
             int limit) {
+        return search(view, profile, start, goals, limit, place -> true, Penalty.NONE);
+    }
+
+    /**
+     * Search from a place to the cheapest of several goals through allowed places only, with a
+     * penalty for entering some places. See {@link #search(NavView, MovementProfile, long, long[],
+     * int)}.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param goals The packed goal places, at least one.
+     * @param limit The most places to expand.
+     * @param allowed Whether a packed place may be on the path.
+     * @param penalty What entering a place adds.
+     * @return The path to the goal reached, or one to the reachable place nearest a goal.
+     */
+    public static NavPath search(
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long @NonNull [] goals,
+            int limit,
+            @NonNull LongPredicate allowed,
+            @NonNull Penalty penalty) {
         final long[] sorted = goals.clone();
         Arrays.sort(sorted);
         return search(
@@ -134,8 +179,9 @@ public final class PathSearch {
                 start,
                 sorted,
                 limit,
-                place -> true,
-                place -> Arrays.binarySearch(sorted, place) >= 0);
+                allowed,
+                place -> Arrays.binarySearch(sorted, place) >= 0,
+                penalty);
     }
 
     /**
@@ -187,6 +233,33 @@ public final class PathSearch {
             int limit,
             @NonNull LongPredicate allowed,
             @NonNull LongPredicate done) {
+        return search(view, profile, start, aims, limit, allowed, done, Penalty.NONE);
+    }
+
+    /**
+     * Search toward the nearest of some aims until reaching any of a set of places, through allowed
+     * places only, with a penalty for entering some places. See {@link #search(NavView,
+     * MovementProfile, long, long[], int, LongPredicate, LongPredicate)}.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start place.
+     * @param aims The packed places estimates are taken to, at least one.
+     * @param limit The most places to expand.
+     * @param allowed Whether a packed place may be on the path.
+     * @param done Whether a packed place ends the search.
+     * @param penalty What entering a place adds.
+     * @return The path, or one to the reachable place nearest an aim.
+     */
+    static NavPath search(
+            @NonNull NavView view,
+            @NonNull MovementProfile profile,
+            long start,
+            long @NonNull [] aims,
+            int limit,
+            @NonNull LongPredicate allowed,
+            @NonNull LongPredicate done,
+            @NonNull Penalty penalty) {
         final int sx = NavView.unpackX(start);
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
@@ -242,7 +315,7 @@ public final class PathSearch {
                 if (!allowed.test(key) && !done.test(key)) {
                     continue;
                 }
-                final long cost = node.cost + move.cost();
+                final long cost = node.cost + move.cost() + penalty.cost(key);
                 Node next = nodes.get(key);
                 if (next == null) {
                     next = new Node(move, estimate(move.x(), move.z(), aims, perBlock));
