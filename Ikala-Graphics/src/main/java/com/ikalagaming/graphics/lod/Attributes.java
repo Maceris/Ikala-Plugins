@@ -439,6 +439,30 @@ public final class Attributes {
     }
 
     /**
+     * Pack a textured corner.
+     *
+     * @param normal Its normal; it needn't be unit length.
+     * @param tangent Its tangent; it needn't be unit length.
+     * @param flipped Whether its bitangent is {@code -(normal × tangent)}.
+     * @param u Its u texture coordinate.
+     * @param v Its v texture coordinate.
+     * @param out Where the corner's {@value #VALUES} ints go.
+     * @param at Where in it.
+     */
+    public static void textured(
+            float @NonNull [] normal,
+            float @NonNull [] tangent,
+            boolean flipped,
+            float u,
+            float v,
+            int @NonNull [] out,
+            int at) {
+        out[at + NORMAL] = encodeDirection(normal);
+        out[at + TANGENT] = (encodeDirection(tangent) & ~FLIP_BIT) | (flipped ? FLIP_BIT : 0);
+        out[at + UV] = (Float.floatToFloat16(u) & LOW_16) | (Float.floatToFloat16(v) << SHORT_BITS);
+    }
+
+    /**
      * The tangent's bits as stored in a vertex, without the flip.
      *
      * @param tangent The packed tangent.
