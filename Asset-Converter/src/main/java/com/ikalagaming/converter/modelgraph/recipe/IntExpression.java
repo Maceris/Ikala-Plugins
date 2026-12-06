@@ -2,6 +2,7 @@ package com.ikalagaming.converter.modelgraph.recipe;
 
 import lombok.NonNull;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,10 @@ import java.util.Map;
  * giving 1 or 0, {@code and}, {@code or} and {@code not}, and {@code test ? a : b}, which can also
  * choose between names, like slot names: a word that isn't a parameter is a name. Division that
  * isn't exact is an error, so nothing is rounded off the grid.
+ *
+ * <p>A formula can also be evaluated in fixed point, as a whole number of parts of one ({@link
+ * #IntExpression(String, int)}), which is how finer parts read halves and quarters of a step like
+ * {@code 7.5}: numbers are then scaled, and a result or step finer than the scale is an error.
  */
 public final class IntExpression {
     /** Why a formula can't be read or evaluated. */
@@ -120,6 +125,9 @@ public final class IntExpression {
     /** How deep parsing is. */
     private int depth;
 
+    /** How many parts of one each number counts: 1 for whole numbers. */
+    private final int scale;
+
     /**
      * Parse a formula.
      *
@@ -127,6 +135,22 @@ public final class IntExpression {
      * @throws ExpressionException If it isn't one.
      */
     public IntExpression(@NonNull String text) {
+        this(text, 1);
+    }
+
+    /**
+     * Parse a formula to evaluate in fixed point.
+     *
+     * @param text The formula.
+     * @param scale How many parts of one each number counts, like 4 for quarters; its result is in
+     *     those parts.
+     * @throws ExpressionException If it isn't one.
+     */
+    public IntExpression(@NonNull String text, int scale) {
+        if (scale < 1) {
+            throw new IllegalArgumentException("A scale is at least 1, not " + scale);
+        }
+        this.scale = scale;
         this.text = text.strip();
         tokenize();
         if (tokens.isEmpty()) {
@@ -169,7 +193,8 @@ public final class IntExpression {
                 ++i;
             } else if (Character.isDigit(c)) {
                 int end = i;
-                while (end < text.length() && Character.isDigit(text.charAt(end))) {
+                while (end < text.length()
+                        && (Character.isDigit(text.charAt(end)) || text.charAt(end) == '.')) {
                     ++end;
                 }
                 tokens.add(text.substring(i, end));
@@ -283,7 +308,7 @@ public final class IntExpression {
             ++at;
             final Term a = left;
             final Term b = and();
-            left = v -> Value.of(truth(a.value(v)) || truth(b.value(v)) ? 1 : 0);
+            left = v -> Value.of(truth(a.value(v)) || truth(b.value(v)) ? scale : 0);
         }
         return left;
     }
@@ -299,7 +324,7 @@ public final class IntExpression {
             ++at;
             final Term a = left;
             final Term b = not();
-            left = v -> Value.of(truth(a.value(v)) && truth(b.value(v)) ? 1 : 0);
+            left = v -> Value.of(truth(a.value(v)) && truth(b.value(v)) ? scale : 0);
         }
         return left;
     }
@@ -313,7 +338,7 @@ public final class IntExpression {
         if ("not".equals(peek())) {
             ++at;
             final Term a = not();
-            return v -> Value.of(truth(a.value(v)) ? 0 : 1);
+            return v -> Value.of(truth(a.value(v)) ? 0 : scale);
         }
         return comparison();
     }
@@ -337,8 +362,8 @@ public final class IntExpression {
             if (a.isName() || b.isName()) {
                 final boolean same = a.equals(b);
                 return switch (op) {
-                    case "==" -> Value.of(same ? 1 : 0);
-                    case "!=" -> Value.of(same ? 0 : 1);
+                    case "==" -> Value.of(same ? scale : 0);
+                    case "!=" -> Value.of(same ? 0 : scale);
                     default ->
                             throw new ExpressionException(
                                     "\"" + text + "\" can only compare names with == and !=");
@@ -355,7 +380,7 @@ public final class IntExpression {
                         case "==" -> x == y;
                         default -> x != y;
                     };
-            return Value.of(result ? 1 : 0);
+            return Value.of(result ? scale : 0);
         };
     }
 
@@ -396,19 +421,29 @@ public final class IntExpression {
                         final long x = number(a.value(v));
                         final long y = number(b.value(v));
                         if (times) {
-                            return Value.of(Math.multiplyExact(x, y));
+                            final long product = Math.multiplyExact(x, y);
+                            if (product % scale != 0) {
+                                throw new ExpressionException(
+                                        "\""
+                                                + text
+                                                + "\" multiplies to "
+                                                + fraction(product, (long) scale * scale)
+                                                + ", which is finer than this part's grid");
+                            }
+                            return Value.of(product / scale);
                         }
-                        if (y == 0 || x % y != 0) {
+                        final long scaled = Math.multiplyExact(x, scale);
+                        if (y == 0 || scaled % y != 0) {
                             throw new ExpressionException(
                                     "\""
                                             + text
                                             + "\" divides "
-                                            + x
+                                            + fraction(x, scale)
                                             + " by "
-                                            + y
+                                            + fraction(y, scale)
                                             + ", which isn't exact");
                         }
-                        return Value.of(x / y);
+                        return Value.of(scaled / y);
                     };
         }
         return left;
@@ -440,10 +475,26 @@ public final class IntExpression {
         }
         ++at;
         if (Character.isDigit(token.charAt(0))) {
+            final BigDecimal scaled;
+            try {
+                scaled = new BigDecimal(token).multiply(BigDecimal.valueOf(scale));
+            } catch (NumberFormatException e) {
+                throw new ExpressionException("\"" + text + "\" has a bad number " + token);
+            }
+            if (scaled.stripTrailingZeros().scale() > 0) {
+                throw new ExpressionException(
+                        "\""
+                                + text
+                                + "\" has "
+                                + token
+                                + (scale == 1
+                                        ? ", but only finer parts take parts of a step"
+                                        : ", which is finer than this part's grid"));
+            }
             final long value;
             try {
-                value = Long.parseLong(token);
-            } catch (NumberFormatException e) {
+                value = scaled.longValueExact();
+            } catch (ArithmeticException e) {
                 throw new ExpressionException("\"" + text + "\" has a number too large");
             }
             return v -> Value.of(value);
@@ -459,7 +510,12 @@ public final class IntExpression {
             }
             return v -> {
                 final Value bound = v.get(token);
-                return bound != null ? bound : Value.name(token);
+                if (bound == null) {
+                    return Value.name(token);
+                }
+                return bound.isName()
+                        ? bound
+                        : Value.of(Math.multiplyExact(bound.number(), (long) scale));
             };
         }
         throw new ExpressionException("\"" + text + "\" has an unexpected " + token);
@@ -493,6 +549,20 @@ public final class IntExpression {
             }
             return Value.of(result);
         };
+    }
+
+    /**
+     * A fixed-point number as text, for messages.
+     *
+     * @param value The number, in parts.
+     * @param parts The parts in one.
+     * @return Like {@code 2.5}.
+     */
+    private static String fraction(long value, long parts) {
+        return BigDecimal.valueOf(value)
+                .divide(BigDecimal.valueOf(parts))
+                .stripTrailingZeros()
+                .toPlainString();
     }
 
     /**

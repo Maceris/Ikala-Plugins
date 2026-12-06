@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.ContentFixture;
+import com.ikalagaming.converter.noise.Noise.Kind;
+import com.ikalagaming.converter.noise.Simplex;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
@@ -120,7 +122,7 @@ class LibraryTest {
         final Plane colors = TexturePins.throughPalette(ordered);
         assertEquals(1, colors.get(0, 0, 3));
 
-        final Plane noise = Noise.make(Noise.Kind.VALUE, 16, 16, 4, 2, 0.5f, 3);
+        final Plane noise = Noise.make(Kind.VALUE, 16, 16, 4, 2, 0.5f, 3);
         assertEquals(
                 3, ColorNodes.reduce(TexturePins.convert(noise, "scalar", "color"), 3).length / 4);
     }
@@ -162,11 +164,10 @@ class LibraryTest {
         for (float v = 0; v < 4; v += 0.37f) {
             assertEquals(Simplex.torus(0.25f, v, 4, 4, 9), Simplex.torus(4.25f, v, 4, 4, 9), 1e-5f);
         }
-        final Plane simplex = Noise.make(Noise.Kind.SIMPLEX, 16, 16, 4, 1, 0.5f, 9);
+        final Plane simplex = Noise.make(Kind.SIMPLEX, 16, 16, 4, 1, 0.5f, 9);
         assertNotEquals(simplex.get(1, 1, 0), simplex.get(8, 9, 0), "It varies");
-        final Plane warped = Noise.make(Noise.Kind.GRADIENT, 16, 16, 4, 1, 0.5f, 1.5f, 9);
-        assertNotEquals(
-                Noise.make(Noise.Kind.GRADIENT, 16, 16, 4, 1, 0.5f, 9), warped, "Warp moves it");
+        final Plane warped = Noise.make(Kind.GRADIENT, 16, 16, 4, 1, 0.5f, 1.5f, 9);
+        assertNotEquals(Noise.make(Kind.GRADIENT, 16, 16, 4, 1, 0.5f, 9), warped, "Warp moves it");
     }
 
     @Test

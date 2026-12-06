@@ -37,7 +37,7 @@ public final class Expression {
 
     /** A part of a parsed formula. */
     @FunctionalInterface
-    interface Term {
+    public interface Term {
         /**
          * Its value.
          *
@@ -49,6 +49,9 @@ public final class Expression {
 
     /** The text being parsed. */
     private final String text;
+
+    /** The variables it may read, by name, to their slot. */
+    private final Map<String, Integer> variables;
 
     /** Where parsing is. */
     private int at;
@@ -63,9 +66,11 @@ public final class Expression {
      * Start parsing.
      *
      * @param text The formula.
+     * @param variables The variables it may read, by name, to their slot.
      */
-    private Expression(String text) {
+    private Expression(String text, Map<String, Integer> variables) {
         this.text = text;
+        this.variables = variables;
     }
 
     /**
@@ -76,7 +81,21 @@ public final class Expression {
      * @throws TextureNode.NodeException If it can't be parsed, naming where.
      */
     static Term parse(@NonNull String text) {
-        final Expression parser = new Expression(text);
+        return parse(text, VARIABLES);
+    }
+
+    /**
+     * Parse a formula with its own variables, for formulas outside textures, like a model's fields.
+     * It has the same operators, functions and {@code pi}.
+     *
+     * @param text The formula.
+     * @param variables The variables it may read, by name, to their slot in the array a term is
+     *     given.
+     * @return The tree.
+     * @throws TextureNode.NodeException If it can't be parsed, naming where.
+     */
+    public static Term parse(@NonNull String text, @NonNull Map<String, Integer> variables) {
+        final Expression parser = new Expression(text, variables);
         final Term term = parser.ternary();
         parser.skipSpace();
         if (parser.at < text.length()) {
@@ -375,7 +394,7 @@ public final class Expression {
         if ("pi".equals(name)) {
             return vars -> Math.PI;
         }
-        final Integer slot = VARIABLES.get(name);
+        final Integer slot = variables.get(name);
         if (slot == null) {
             at = start;
             throw error("No variable called " + name);

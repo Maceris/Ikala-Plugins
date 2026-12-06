@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
+import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
@@ -80,6 +81,75 @@ public record NodeInput(
             values[i] = evaluate(parts.get(i)).asInt(parts.get(i));
         }
         return values;
+    }
+
+    /**
+     * A finer part's points, in units: numbers may be halves or quarters of a step, as fine as the
+     * part's resolution.
+     *
+     * @param name What it is, for errors.
+     * @param text The list, comma separated.
+     * @param count How many it must have.
+     * @param resolution The part's voxels per step: 1, 2 or 4.
+     * @return The numbers, in units.
+     * @throws GridException If it has the wrong count, something isn't a number, or a number is
+     *     finer than the resolution.
+     */
+    public int[] units(@NonNull String name, @NonNull String text, int count, int resolution) {
+        final int size = Grid.voxelSize(resolution);
+        final List<String> parts = IntExpression.split(text);
+        if (parts.size() != count) {
+            throw new GridException(
+                    name + " needs " + count + " numbers, not [" + text.strip() + "]");
+        }
+        final int[] values = new int[count];
+        for (int i = 0; i < count; ++i) {
+            final Value value;
+            try {
+                value = new IntExpression(parts.get(i), Grid.UNITS_PER_STEP).evaluate(variables);
+            } catch (IntExpression.ExpressionException | ArithmeticException e) {
+                throw new GridException(e.getMessage());
+            }
+            values[i] = value.asInt(parts.get(i));
+            if (Math.floorMod(values[i], size) != 0) {
+                throw new GridException(
+                        name
+                                + " has "
+                                + Grid.format(values[i])
+                                + ", which is finer than resolution "
+                                + resolution);
+            }
+        }
+        return values;
+    }
+
+    /**
+     * A finer part's parameter, in units.
+     *
+     * @param name The parameter.
+     * @param resolution The part's voxels per step.
+     * @return The number, in units.
+     * @throws GridException If it is missing, isn't a number or is too fine.
+     */
+    public int unit(@NonNull String name, int resolution) {
+        final String text = text(name);
+        if (text.isEmpty()) {
+            throw new GridException(name + " is missing");
+        }
+        return units(name, text, 1, resolution)[0];
+    }
+
+    /**
+     * A finer part's resolution, 1 when unset.
+     *
+     * @return 1, 2 or 4.
+     * @throws GridException If it is another number.
+     */
+    public int resolution() {
+        final int resolution =
+                text(ModelLibrary.RESOLUTION).isEmpty() ? 1 : integer(ModelLibrary.RESOLUTION);
+        Grid.voxelSize(resolution);
+        return resolution;
     }
 
     /**

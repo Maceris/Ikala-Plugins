@@ -8,6 +8,8 @@ import static com.ikalagaming.converter.texgraph.TexturePins.SCALAR;
 import static com.ikalagaming.converter.texgraph.TexturePins.TEXTURE;
 import static com.ikalagaming.converter.texgraph.TexturePins.VECTOR;
 
+import com.ikalagaming.converter.noise.Hash;
+import com.ikalagaming.converter.noise.Noise.Kind;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.NonNull;
@@ -297,7 +299,7 @@ public final class CoreNodes {
      * @return The number.
      */
     static float unit(long bits) {
-        return (bits >>> 40) / (float) (1L << 24);
+        return Hash.unit(bits);
     }
 
     /**
@@ -820,7 +822,7 @@ public final class CoreNodes {
      * @param library The library.
      */
     private static void noise(TextureLibrary library) {
-        for (Noise.Kind kind : Noise.Kind.values()) {
+        for (Kind kind : Kind.values()) {
             library.register(
                     type(
                             "noise/" + kind.name().toLowerCase(Locale.ROOT),

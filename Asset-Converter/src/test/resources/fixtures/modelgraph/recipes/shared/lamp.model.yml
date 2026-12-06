@@ -1,0 +1,19 @@
+block model: 1
+include: furniture.parts.yml
+slots: [wood, shade]
+parts:
+  - name: body
+    lathe:
+      center: [8, 8]
+      layers:
+        - {from: 0, to: "thick", radius: 5}
+        - {from: "thick", to: 10, radius: 1}
+      resolution: 2
+    slot: wood
+  - name: shade
+    lathe:
+      center: [8, 8]
+      layers: [{from: 10, to: 16, radius: 6.5}]
+      wall: 0.5
+      resolution: 2
+    slot: shade

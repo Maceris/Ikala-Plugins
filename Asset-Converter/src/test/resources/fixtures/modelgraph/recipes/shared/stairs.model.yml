@@ -1,0 +1,23 @@
+block model: 1
+slots: [stone]
+variants:
+  shape:
+    straight:
+    inner:
+      parts:
+        - name: side               # the top step turns along the east side too
+          box: {from: [8, 8, 0], to: [16, 16, 8]}
+          slot: stone
+    outer:
+      parameters:
+        start: 8                   # the top step is only the back east quarter
+name: stairs_{shape}
+parameters:
+  start: 0
+parts:
+  - name: base
+    box: {from: [0, 0, 0], to: [16, 8, 16]}
+    slot: stone
+  - name: step
+    box: {from: [start, 8, 8], to: [16, 16, 16]}
+    slot: stone

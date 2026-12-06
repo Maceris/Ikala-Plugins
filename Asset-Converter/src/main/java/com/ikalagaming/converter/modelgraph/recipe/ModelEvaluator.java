@@ -35,12 +35,14 @@ public final class ModelEvaluator {
      * @param variant The variant's values, by key, in the order the variants are listed.
      * @param slots The model's slots, in order.
      * @param parts The parts, checked against the footprint.
+     * @param budget The triangles the mesh may have before the build warns, 0 for the build's own.
      */
     public record Model(
             @NonNull String name,
             @NonNull Map<String, Value> variant,
             @NonNull List<String> slots,
-            @NonNull PartList parts) {}
+            @NonNull PartList parts,
+            int budget) {}
 
     /** A node that couldn't be evaluated, and why. */
     public static final class NodeFailure extends RuntimeException {
@@ -133,6 +135,14 @@ public final class ModelEvaluator {
             final List<Map<String, Value>> variants =
                     variants(settings.getOrDefault(ModelLibrary.VARIANTS, ""));
             final String pattern = settings.getOrDefault(ModelLibrary.MESH_NAME, "").strip();
+            final String budgetText = settings.getOrDefault(ModelLibrary.BUDGET, "").strip();
+            final int budget =
+                    budgetText.isEmpty()
+                            ? 0
+                            : IntExpression.evaluate(budgetText, Map.of()).asInt(budgetText);
+            if (budget < 0) {
+                throw new GridException("a budget can't be below 0");
+            }
             if (variants.size() > 1 && !KEY.matcher(pattern).find()) {
                 throw new GridException(
                         "the recipe has variants, so its name needs a {key} to tell them apart");
@@ -153,7 +163,7 @@ public final class ModelEvaluator {
                 for (Part part : parts) {
                     list.add(part);
                 }
-                models.add(new Model(name, Map.copyOf(variant), slots, list));
+                models.add(new Model(name, Map.copyOf(variant), slots, list, budget));
             }
             return models;
         } catch (IntExpression.ExpressionException | ArithmeticException e) {

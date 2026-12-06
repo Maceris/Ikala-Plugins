@@ -1,11 +1,11 @@
-package com.ikalagaming.converter.texgraph;
+package com.ikalagaming.converter.noise;
 
 /**
  * Simplex noise that tiles: the tile is wrapped around a torus in four dimensions, each axis a
  * circle as long as its cells, and 4D simplex noise (after Stefan Gustavson's) is read there. A
  * circle's ends meet, so the noise wraps at the tile's edges, with features about a cell across.
  */
-final class Simplex {
+public final class Simplex {
     /** Skew factor for four dimensions. */
     private static final double F4 = (Math.sqrt(5) - 1) / 4;
 
@@ -56,7 +56,7 @@ final class Simplex {
      * @param seed The octave's seed.
      * @return The noise, 0 to 1.
      */
-    static float torus(float u, float v, int cellsX, int cellsY, long seed) {
+    public static float torus(float u, float v, int cellsX, int cellsY, long seed) {
         final double angleX = 2 * Math.PI * u / cellsX;
         final double angleY = 2 * Math.PI * v / cellsY;
         final double radiusX = cellsX / (2 * Math.PI);
@@ -81,7 +81,7 @@ final class Simplex {
      * @param seed Picks the gradients.
      * @return About -1 to 1.
      */
-    static double noise(double x, double y, double z, double w, long seed) {
+    public static double noise(double x, double y, double z, double w, long seed) {
         final double skew = (x + y + z + w) * F4;
         final int i = (int) Math.floor(x + skew);
         final int j = (int) Math.floor(y + skew);
@@ -153,9 +153,9 @@ final class Simplex {
      */
     private static long hash(int i, int j, int k, int l, long seed) {
         long h = seed;
-        h = Evaluator.mix(h ^ i);
-        h = Evaluator.mix(h ^ j);
-        h = Evaluator.mix(h ^ k);
-        return Evaluator.mix(h ^ l);
+        h = Hash.mix(h ^ i);
+        h = Hash.mix(h ^ j);
+        h = Hash.mix(h ^ k);
+        return Hash.mix(h ^ l);
     }
 }

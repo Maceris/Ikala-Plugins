@@ -1,0 +1,9 @@
+block model: 1
+include: furniture.parts.yml
+slots: [wood]
+parts:
+  - use: rail
+  - name: rung
+    box: {from: ["1 + thick", 2, 7], to: ["15 - thick", 3, 9]}
+    slot: wood
+    repeat: {count: 4, step: [0, 4, 0]}

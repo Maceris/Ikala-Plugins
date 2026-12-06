@@ -1,0 +1,12 @@
+model parts: 1
+parameters:
+  thick: 2                         # how thick wood is, in steps
+parts:
+  - name: leg                      # a leg at each corner
+    box: {from: [2, 0, 2], to: ["2 + thick", 8, "2 + thick"]}
+    slot: wood
+    mirror: [x, z]
+  - name: rail                     # a side rail, both sides
+    box: {from: [1, 0, 7], to: ["1 + thick", 16, 9]}
+    slot: wood
+    mirror: [x]

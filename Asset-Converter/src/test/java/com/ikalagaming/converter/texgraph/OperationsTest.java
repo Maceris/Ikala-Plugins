@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.converter.noise.Noise.Kind;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
@@ -368,7 +369,7 @@ class OperationsTest {
 
     @Test
     void whiteNoiseIsAValuePerPixel() {
-        final Plane white = Noise.make(Noise.Kind.WHITE, SIZE, SIZE, 1, 1, 0.5f, 4);
+        final Plane white = Noise.make(Kind.WHITE, SIZE, SIZE, 1, 1, 0.5f, 4);
         final Set<Float> values = new HashSet<>();
         for (int y = 0; y < SIZE; ++y) {
             for (int x = 0; x < SIZE; ++x) {
@@ -376,14 +377,14 @@ class OperationsTest {
             }
         }
         assertTrue(values.size() > SIZE * SIZE * 0.95, "Nearly all pixels differ");
-        assertEquals(white, Noise.make(Noise.Kind.WHITE, SIZE, SIZE, 1, 1, 0.5f, 4), "Repeatable");
-        final Plane blocks = Noise.make(Noise.Kind.WHITE, SIZE, SIZE, 2, 1, 0.5f, 4);
+        assertEquals(white, Noise.make(Kind.WHITE, SIZE, SIZE, 1, 1, 0.5f, 4), "Repeatable");
+        final Plane blocks = Noise.make(Kind.WHITE, SIZE, SIZE, 2, 1, 0.5f, 4);
         assertEquals(blocks.get(0, 0, 0), blocks.get(1, 1, 0), "Size 2 is 2x2 blocks");
     }
 
     @Test
     void ridgedNoiseStaysInRange() {
-        final Plane ridged = Noise.make(Noise.Kind.RIDGED, SIZE, SIZE, 4, 3, 0.5f, 2);
+        final Plane ridged = Noise.make(Kind.RIDGED, SIZE, SIZE, 4, 3, 0.5f, 2);
         for (int y = 0; y < SIZE; ++y) {
             for (int x = 0; x < SIZE; ++x) {
                 final float value = ridged.get(x, y, 0);

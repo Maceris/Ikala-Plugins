@@ -180,6 +180,39 @@ public final class VoxelGrid implements Primitive {
     }
 
     /**
+     * The slot of the voxel holding a point, 0 outside the grid.
+     *
+     * @param doubled The point, in half units.
+     * @return The slot number, 0 for empty or outside.
+     */
+    public int sample(@NonNull Vec doubled) {
+        final Vec local = doubled.minus(box.from().times(2));
+        final int doubledSize = size * 2;
+        final int x = Math.floorDiv(local.x(), doubledSize);
+        final int y = Math.floorDiv(local.y(), doubledSize);
+        final int z = Math.floorDiv(local.z(), doubledSize);
+        if (x < 0 || y < 0 || z < 0 || x >= countX || y >= countY || z >= countZ) {
+            return 0;
+        }
+        return voxels[index(x, y, z)];
+    }
+
+    /**
+     * The middle of a voxel, in half units.
+     *
+     * @param x Voxel column along x.
+     * @param y Voxel row along y.
+     * @param z Voxel column along z.
+     * @return The point.
+     */
+    public Vec middle(int x, int y, int z) {
+        return box.from()
+                .plus(new Vec(x, y, z).times(size))
+                .times(2)
+                .plus(new Vec(size, size, size));
+    }
+
+    /**
      * How many voxels are filled.
      *
      * @return The count of voxels with a slot.

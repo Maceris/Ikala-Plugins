@@ -23,6 +23,7 @@ import lombok.NonNull;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -43,10 +44,14 @@ import java.util.stream.Stream;
  * changes only what an edit changed.
  *
  * <pre>
- * buildModels [--check] &lt;recipes&gt; &lt;shipped&gt; [recipe names]
+ * buildModels [--check] [--budget triangles] &lt;recipes&gt; &lt;shipped&gt; [recipe names]
  * </pre>
  *
- * With names, only those recipes build, by file name without {@code .model.yml}. With {@code
+ * <p>Recipes may include files of shared parts ({@code *.parts.yml}) named relative to themselves.
+ * A mesh with more triangles than its recipe's budget, or else {@code --budget}, builds with a
+ * warning naming the parts that cost the most.
+ *
+ * <p>With names, only those recipes build, by file name without {@code .model.yml}. With {@code
  * --check}, nothing is written, and files that are missing or out of date are listed. Problems are
  * reported as {@code file:line: part name: what is wrong}. Exits with 0 when everything built (or,
  * checking, is up to date), 1 otherwise, and 2 for bad arguments.
@@ -54,6 +59,15 @@ import java.util.stream.Stream;
 public final class BuildModels {
     /** The option that checks rather than writes. */
     public static final String CHECK = "--check";
+
+    /** The option setting the triangle budget for recipes that set none. */
+    public static final String BUDGET = "--budget";
+
+    /** The triangle budget for recipes that set none and runs that give none. */
+    public static final int DEFAULT_BUDGET = 2000;
+
+    /** How many of the costliest parts a budget warning names. */
+    private static final int COSTLIEST = 3;
 
     /** The suffix of shipped meshes. */
     public static final String MESH_SUFFIX = ".ika";
@@ -89,10 +103,18 @@ public final class BuildModels {
     public static int run(
             @NonNull List<String> args, @NonNull PrintStream out, @NonNull PrintStream err) {
         boolean check = false;
+        int budget = DEFAULT_BUDGET;
         final List<String> rest = new ArrayList<>();
-        for (String arg : args) {
+        for (int i = 0; i < args.size(); ++i) {
+            final String arg = args.get(i);
             if (CHECK.equals(arg)) {
                 check = true;
+            } else if (BUDGET.equals(arg) && i + 1 < args.size()) {
+                try {
+                    budget = Integer.parseInt(args.get(++i));
+                } catch (NumberFormatException e) {
+                    return usage(err);
+                }
             } else if (arg.startsWith("-")) {
                 return usage(err);
             } else {
@@ -136,7 +158,14 @@ public final class BuildModels {
                             : shipped.resolve(relative.getParent().toString());
             final List<Outcome> outcomes;
             try {
-                outcomes = build(file, relative, folder, library, version, check, madeBy, out);
+                outcomes =
+                        build(
+                                file,
+                                relative,
+                                folder,
+                                new Settings(library, version, check, budget),
+                                madeBy,
+                                out);
             } catch (Failure e) {
                 err.println(e.getMessage());
                 ++failed;
@@ -181,14 +210,23 @@ public final class BuildModels {
     }
 
     /**
+     * How a run builds.
+     *
+     * @param library The node types.
+     * @param version The converter's version.
+     * @param check Whether to only check.
+     * @param budget The triangle budget for recipes that set none.
+     */
+    private record Settings(
+            @NonNull ModelLibrary library, @NonNull String version, boolean check, int budget) {}
+
+    /**
      * Build one recipe's meshes.
      *
      * @param file The recipe.
      * @param relative The recipe relative to the recipes folder, for messages.
      * @param folder The folder its meshes go in.
-     * @param library The node types.
-     * @param version The converter's version.
-     * @param check Whether to only check.
+     * @param settings How the run builds.
      * @param madeBy Which recipe made each mesh so far, to catch two making one.
      * @param out Gets the report.
      * @return What happened to each mesh.
@@ -199,9 +237,7 @@ public final class BuildModels {
             @NonNull Path file,
             @NonNull Path relative,
             @NonNull Path folder,
-            @NonNull ModelLibrary library,
-            @NonNull String version,
-            boolean check,
+            @NonNull Settings settings,
             @NonNull Map<Path, Path> madeBy,
             @NonNull PrintStream out)
             throws Failure, IOException {
@@ -209,13 +245,27 @@ public final class BuildModels {
         final String text = Files.readString(file, StandardCharsets.UTF_8);
         final RecipeCompiler.Compiled compiled;
         try {
-            compiled = RecipeCompiler.compile(library, text, file.getFileName().toString());
+            compiled =
+                    RecipeCompiler.compile(
+                            settings.library(),
+                            text,
+                            file.getFileName().toString(),
+                            name -> {
+                                try {
+                                    return Files.readString(
+                                            file.resolveSibling(name), StandardCharsets.UTF_8);
+                                } catch (IOException e) {
+                                    throw new UncheckedIOException(e);
+                                }
+                            });
         } catch (RecipeCompiler.RecipeException e) {
             throw new Failure(where + ":" + e.line() + ": " + e.getMessage());
         }
         final List<ModelEvaluator.Model> models;
         try {
-            models = new ModelEvaluator(library).evaluate(compiled.graph(), compiled.defaultName());
+            models =
+                    new ModelEvaluator(settings.library())
+                            .evaluate(compiled.graph(), compiled.defaultName());
         } catch (ModelEvaluator.NodeFailure e) {
             throw new Failure(locate(where, compiled, compiled.nodeParts().get(e.getNode()), e));
         } catch (GridException e) {
@@ -235,9 +285,9 @@ public final class BuildModels {
                 throw new Failure(
                         where + ":1: " + model.name() + MESH_SUFFIX + " is also made by " + other);
             }
-            final ByteBuffer bytes = ModelExport.encode(mesh, where, version);
+            final ByteBuffer bytes = ModelExport.encode(mesh, where, settings.version());
             final boolean changed = !same(target, bytes);
-            if (changed && !check) {
+            if (changed && !settings.check()) {
                 Files.createDirectories(target.getParent());
                 try (FileChannel channel =
                         FileChannel.open(
@@ -250,8 +300,14 @@ public final class BuildModels {
                     }
                 }
             }
-            if (!check) {
-                report(out, where, model, mesh, changed);
+            if (!settings.check()) {
+                report(
+                        out,
+                        where,
+                        model,
+                        mesh,
+                        changed,
+                        model.budget() > 0 ? model.budget() : settings.budget());
             }
             outcomes.add(new Outcome(target, changed));
         }
@@ -353,13 +409,15 @@ public final class BuildModels {
      * @param model The model.
      * @param mesh Its mesh.
      * @param changed Whether its file was written.
+     * @param budget The triangles it may have before a warning.
      */
     private static void report(
             @NonNull PrintStream out,
             @NonNull String where,
             @NonNull ModelEvaluator.Model model,
             @NonNull BuiltMesh mesh,
-            boolean changed) {
+            boolean changed,
+            int budget) {
         final StringBuilder slots = new StringBuilder();
         for (SlotSection.Slot slot : mesh.slots()) {
             if (!slots.isEmpty()) {
@@ -380,9 +438,26 @@ public final class BuildModels {
                         + " triangles; slots "
                         + slots
                         + "; cells "
-                        + model.parts().getFootprint());
+                        + model.parts().getFootprint()
+                        + "; grid 1/"
+                        + Grid.UNITS_PER_METER / mesh.finestStep()
+                        + " m");
         if (mesh.offGrid() > 0) {
-            out.println("  warning: " + mesh.offGrid() + " vertices are off the 1/16 m grid");
+            out.println(
+                    "  warning: "
+                            + mesh.offGrid()
+                            + " vertices are off the 1/"
+                            + Grid.UNITS_PER_METER / mesh.finestStep()
+                            + " m grid");
+        }
+        if (mesh.triangles() > budget) {
+            out.println(
+                    "  warning: "
+                            + mesh.triangles()
+                            + " triangles is over the budget of "
+                            + budget
+                            + "; the most are in "
+                            + String.join(", ", mesh.costliest(COSTLIEST)));
         }
         for (String warning : mesh.warnings()) {
             out.println("  warning: " + warning);

@@ -156,7 +156,19 @@ public final class MeshExport {
      * @return True if it is within the tolerance of a grid line.
      */
     public static boolean onGrid(float value) {
-        final double steps = value * (double) GRID_STEPS;
+        return onGrid(value, GRID_STEPS);
+    }
+
+    /**
+     * Whether a coordinate is on a grid of some steps per meter, such as 64 for a part with 1/64 m
+     * voxels.
+     *
+     * @param value The coordinate, in meters.
+     * @param stepsPerMeter The grid's steps in a meter.
+     * @return True if it is within the tolerance of a grid line.
+     */
+    public static boolean onGrid(float value, int stepsPerMeter) {
+        final double steps = value * (double) stepsPerMeter;
         return Math.abs(steps - Math.rint(steps)) <= GRID_TOLERANCE;
     }
 

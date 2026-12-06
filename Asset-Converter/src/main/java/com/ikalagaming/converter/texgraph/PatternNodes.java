@@ -7,6 +7,7 @@ import static com.ikalagaming.converter.texgraph.TexturePins.HEIGHT;
 import static com.ikalagaming.converter.texgraph.TexturePins.MASK;
 import static com.ikalagaming.converter.texgraph.TexturePins.SCALAR;
 
+import com.ikalagaming.converter.noise.Noise.Kind;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.NonNull;
@@ -260,7 +261,7 @@ public final class PatternNodes {
                     final float wobble = context.number("wobble");
                     final Plane bend =
                             Noise.make(
-                                    Noise.Kind.GRADIENT,
+                                    Kind.GRADIENT,
                                     context.getWidth(),
                                     context.getHeight(),
                                     context.number("size"),

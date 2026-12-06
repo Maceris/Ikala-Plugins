@@ -19,10 +19,13 @@ import lombok.Getter;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.function.Supplier;
 
 /**
@@ -93,7 +96,10 @@ public final class ModelLibrary {
     /** Whether a part hides what it touches: empty for its shape's usual. */
     public static final String HIDES = "hides";
 
-    /** Where a part's texture starts: {@code model} or {@code part}. */
+    /**
+     * Where a part's texture starts, {@code model} or {@code part}, and {@code meters} to keep 16
+     * texels per meter on finer voxels.
+     */
     public static final String UV = "uv";
 
     /** A near corner, or a low height. */
@@ -162,11 +168,29 @@ public final class ModelLibrary {
     /** The mesh's name pattern; {@code {key}} is replaced by a variant's value. */
     public static final String MESH_NAME = "name";
 
+    /** The triangles a mesh may have before the build warns; empty for the build's own. */
+    public static final String BUDGET = "budget";
+
+    /** A seed for a seeded choice or scatter. */
+    public static final String SEED = "seed";
+
     /** The slot a model has when it names none. */
     public static final String DEFAULT_SLOT = "main";
 
     /** What a shape's {@link #HIDES} is set to. */
     private static final String TRUE = "true";
+
+    /** What a shape's {@link #HIDES} is set to when it doesn't hide. */
+    private static final String FALSE = "false";
+
+    /** A texture starting at the model's origin, the default. */
+    public static final String UV_MODEL = "model";
+
+    /** A texture starting at the part's low corner. */
+    public static final String UV_PART = "part";
+
+    /** A finer voxel part keeping 16 texels per meter. */
+    public static final String UV_METERS = "meters";
 
     /** Every node type's version. */
     private static final int VERSION = 1;
@@ -204,7 +228,7 @@ public final class ModelLibrary {
         shape(DIAGONAL, "Diagonal Plane", List.of(START, END, FROM, TO, FACING), this::diagonal);
         shape(CROSS, "Cross", List.of(FROM, TO, INSET), this::cross);
         shape(VOXELS, "Voxels", List.of(RESOLUTION, BOXES), this::voxels);
-        shape(SPOTS, "Spots", List.of(SIZE, SPOT_LIST), this::spots);
+        shape(SPOTS, "Spots", List.of(SIZE, SPOT_LIST, COUNT, SEED), this::spots);
         register(
                 JOIN,
                 "Join",
@@ -226,12 +250,14 @@ public final class ModelLibrary {
                 out,
                 List.of(TEST),
                 input -> passes(input) ? input.parts(PARTS) : List.of());
+        ShapeNodes.install(this);
+        FieldNode.install(this);
         register(
                 OUTPUT,
                 "Model",
                 in,
                 List.of(),
-                List.of(SLOTS, CELLS, PARAMETERS, VARIANTS, MESH_NAME),
+                List.of(SLOTS, CELLS, PARAMETERS, VARIANTS, MESH_NAME, BUDGET),
                 input -> input.parts(PARTS));
     }
 
@@ -245,7 +271,7 @@ public final class ModelLibrary {
      * @param params Its parameters, all defaulting to empty.
      * @param node What it does.
      */
-    private void register(
+    void register(
             @NonNull String id,
             @NonNull String title,
             @NonNull List<NodeTypes.Pin> inputs,
@@ -270,7 +296,7 @@ public final class ModelLibrary {
      * @param params Its own parameters.
      * @param node What it does.
      */
-    private void shape(
+    void shape(
             @NonNull String id,
             @NonNull String title,
             @NonNull List<String> params,
@@ -324,7 +350,7 @@ public final class ModelLibrary {
      * @param input The node's input.
      * @return The name.
      */
-    private static String partName(@NonNull NodeInput input) {
+    static String partName(@NonNull NodeInput input) {
         final String name = input.text(NAME);
         if (name.isEmpty()) {
             throw new GridException("a part needs a name");
@@ -340,8 +366,7 @@ public final class ModelLibrary {
      * @param shape Its shape.
      * @return The part.
      */
-    private static Part part(
-            @NonNull NodeInput input, @NonNull String name, @NonNull Primitive shape) {
+    static Part part(@NonNull NodeInput input, @NonNull String name, @NonNull Primitive shape) {
         final String slotText = input.name(SLOT);
         final String slot = slotText.isEmpty() ? input.slots().get(0) : slotText;
         final Map<Face, String> faces = new EnumMap<>(Face.class);
@@ -357,11 +382,26 @@ public final class ModelLibrary {
         }
         final String hides = input.text(HIDES);
         final boolean hide = hides.isEmpty() ? !(shape instanceof Plane) : TRUE.equals(hides);
-        final String uv = input.text(UV);
-        if (!uv.isEmpty() && !"model".equals(uv) && !"part".equals(uv)) {
-            throw new GridException("uv is model or part, not " + uv);
+        boolean fromPart = false;
+        boolean meters = false;
+        for (String word : input.text(UV).split("[\\s,]+")) {
+            switch (word) {
+                case "", UV_MODEL -> {
+                    // The default
+                }
+                case UV_PART -> fromPart = true;
+                case UV_METERS -> meters = true;
+                default ->
+                        throw new GridException(
+                                "uv is model or part, and meters to keep 16 texels per meter on"
+                                        + " finer voxels, not "
+                                        + input.text(UV));
+            }
         }
-        return new Part(name, shape, slot, faces, hide, "part".equals(uv));
+        if (!TRUE.equals(hides) && !FALSE.equals(hides) && !hides.isEmpty()) {
+            throw new GridException("hides is true or false, not " + hides);
+        }
+        return new Part(name, shape, slot, faces, hide, fromPart, meters);
     }
 
     /**
@@ -370,7 +410,7 @@ public final class ModelLibrary {
      * @param name Like {@code +y} or {@code -x}.
      * @return The face.
      */
-    private static Face face(@NonNull String name) {
+    static Face face(@NonNull String name) {
         if (name.length() == 2 && (name.charAt(0) == '+' || name.charAt(0) == '-')) {
             final int axis = "xyz".indexOf(name.charAt(1));
             if (axis >= 0) {
@@ -386,7 +426,7 @@ public final class ModelLibrary {
      * @param name x, y or z.
      * @return 0, 1 or 2.
      */
-    private static int axis(@NonNull String name) {
+    static int axis(@NonNull String name) {
         final int axis = List.of(AXIS_NAMES).indexOf(name.strip());
         if (axis < 0) {
             throw new GridException("an axis is x, y or z, not " + name);
@@ -400,7 +440,7 @@ public final class ModelLibrary {
      * @param input The node's input.
      * @return The facing; both when unset.
      */
-    private static Plane.Facing facing(@NonNull NodeInput input) {
+    static Plane.Facing facing(@NonNull NodeInput input) {
         return switch (input.text(FACING)) {
             case "", "both" -> Plane.Facing.BOTH;
             case "front", "+" -> Plane.Facing.FRONT;
@@ -417,7 +457,7 @@ public final class ModelLibrary {
      * @param steps The steps.
      * @return The units.
      */
-    private static int[] units(int @NonNull [] steps) {
+    static int[] units(int @NonNull [] steps) {
         final int[] units = new int[steps.length];
         for (int i = 0; i < steps.length; ++i) {
             units[i] = Grid.steps(steps[i]);
@@ -432,7 +472,7 @@ public final class ModelLibrary {
      * @param work The work.
      * @return Its parts.
      */
-    private static List<Part> named(@NonNull String name, @NonNull Supplier<List<Part>> work) {
+    static List<Part> named(@NonNull String name, @NonNull Supplier<List<Part>> work) {
         try {
             return work.get();
         } catch (GridException e) {
@@ -566,9 +606,9 @@ public final class ModelLibrary {
                             throw new GridException(
                                     "a voxel box is from > to, not " + entry.strip());
                         }
-                        final int[] from = input.integers(BOXES, corners[0], 3);
-                        final int[] to = input.integers(BOXES, corners[1], 3);
-                        boxes.add(Box.steps(from[0], from[1], from[2], to[0], to[1], to[2]));
+                        final int[] from = input.units(BOXES, corners[0], 3, resolution);
+                        final int[] to = input.units(BOXES, corners[1], 3, resolution);
+                        boxes.add(new Box(Vec.of(from), Vec.of(to)));
                     }
                     if (boxes.isEmpty()) {
                         throw new GridException("voxels need at least one box");
@@ -615,14 +655,20 @@ public final class ModelLibrary {
                 name,
                 () -> {
                     final int[] size = input.integers(SIZE, 3);
-                    final List<Part> spots = new ArrayList<>();
-                    int number = 0;
+                    final List<String> places = new ArrayList<>();
                     for (String entry : input.text(SPOT_LIST).split(";")) {
-                        if (entry.isBlank()) {
+                        if (!entry.isBlank()) {
+                            places.add(entry);
+                        }
+                    }
+                    final boolean[] kept = keptSpots(input, places.size());
+                    final List<Part> spots = new ArrayList<>();
+                    for (int index = 0; index < places.size(); ++index) {
+                        if (!kept[index]) {
                             continue;
                         }
-                        final int[] at = input.integers(SPOT_LIST, entry, 3);
-                        ++number;
+                        final int[] at = input.integers(SPOT_LIST, places.get(index), 3);
+                        final int number = index + 1;
                         spots.add(
                                 part(
                                         input,
@@ -637,6 +683,38 @@ public final class ModelLibrary {
                     }
                     return spots;
                 });
+    }
+
+    /**
+     * Which spots a spots node keeps: all of them, or with a count, that many picked by its seed.
+     * The picks for a count are the first of one seeded order, so a larger count keeps every spot a
+     * smaller one does, and each spot keeps its number.
+     *
+     * @param input The node's input.
+     * @param places How many spots there are.
+     * @return Whether each is kept.
+     */
+    private static boolean[] keptSpots(@NonNull NodeInput input, int places) {
+        final boolean[] kept = new boolean[places];
+        if (input.text(COUNT).isEmpty()) {
+            Arrays.fill(kept, true);
+            return kept;
+        }
+        final int count = input.integer(COUNT);
+        if (count < 0) {
+            throw new GridException("a spot count can't be below 0, not " + count);
+        }
+        final long seed = input.text(SEED).isEmpty() ? 0 : input.integer(SEED);
+        final List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < places; ++i) {
+            order.add(i);
+        }
+        // Random's sequence for a seed is fixed by its specification, so picks never change
+        Collections.shuffle(order, new Random(seed));
+        for (int i = 0; i < Math.min(count, places); ++i) {
+            kept[order.get(i)] = true;
+        }
+        return kept;
     }
 
     /**

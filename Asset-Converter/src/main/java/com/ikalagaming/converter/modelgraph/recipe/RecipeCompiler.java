@@ -14,12 +14,14 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
 
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Compiles a text recipe ({@code <name>.model.yml}) into a model graph, the same graph the node
@@ -59,49 +61,142 @@ public final class RecipeCompiler {
     /** A part's slots by face. */
     public static final String FACE_SLOTS = "slots";
 
+    /** A part's copies on a grid. */
+    public static final String ARRAY = "array";
+
+    /** A part made from an included file's part of that name. */
+    public static final String USE = "use";
+
+    /** The files of shared parts a recipe reads. */
+    public static final String INCLUDE = "include";
+
+    /** The suffix of files of shared parts. */
+    public static final String PARTS_SUFFIX = ".parts.yml";
+
+    /** The key holding a file of shared parts' format version. */
+    public static final String PARTS_FORMAT_KEY = "model parts";
+
     /** The keys a recipe may have. */
     private static final Set<String> TOP_KEYS =
             Set.of(
                     FORMAT_KEY,
+                    INCLUDE,
                     ModelLibrary.SLOTS,
                     ModelLibrary.CELLS,
                     ModelLibrary.PARAMETERS,
                     ModelLibrary.VARIANTS,
                     ModelLibrary.MESH_NAME,
+                    ModelLibrary.BUDGET,
+                    FieldNode.FIELDS,
                     PARTS);
+
+    /** The keys a file of shared parts may have. */
+    private static final Set<String> PARTS_FILE_KEYS =
+            Set.of(PARTS_FORMAT_KEY, ModelLibrary.PARAMETERS, PARTS);
+
+    /** The keys a variant given as a map may set. */
+    private static final Set<String> VARIANT_KEYS = Set.of(ModelLibrary.PARAMETERS, PARTS);
 
     /** Shape keys, by the node type they make. */
     private static final Map<String, String> SHAPES =
-            Map.of(
-                    "box", ModelLibrary.BOX,
-                    "plane", ModelLibrary.PLANE,
-                    "diagonal", ModelLibrary.DIAGONAL,
-                    "cross", ModelLibrary.CROSS,
-                    "voxels", ModelLibrary.VOXELS,
-                    "spots", ModelLibrary.SPOTS);
+            Map.ofEntries(
+                    Map.entry("box", ModelLibrary.BOX),
+                    Map.entry("plane", ModelLibrary.PLANE),
+                    Map.entry("diagonal", ModelLibrary.DIAGONAL),
+                    Map.entry("cross", ModelLibrary.CROSS),
+                    Map.entry("voxels", ModelLibrary.VOXELS),
+                    Map.entry("spots", ModelLibrary.SPOTS),
+                    Map.entry("lathe", ShapeNodes.LATHE),
+                    Map.entry("frame", ShapeNodes.FRAME),
+                    Map.entry("panel", ShapeNodes.PANEL),
+                    Map.entry("steps", ShapeNodes.STEPS),
+                    Map.entry("cluster", ShapeNodes.CLUSTER),
+                    Map.entry("field", FieldNode.FIELD));
+
+    /** Keys whose parts combine into one voxel part, by the operation. */
+    private static final Map<String, String> COMBINES =
+            Map.of("union", "union", "subtract", "subtract", "intersect", "intersect");
 
     /** The keys each shape's settings may have. */
     private static final Map<String, Set<String>> SHAPE_KEYS =
-            Map.of(
-                    ModelLibrary.BOX, Set.of(ModelLibrary.FROM, ModelLibrary.TO),
-                    ModelLibrary.PLANE,
+            Map.ofEntries(
+                    Map.entry(ModelLibrary.BOX, Set.of(ModelLibrary.FROM, ModelLibrary.TO)),
+                    Map.entry(
+                            ModelLibrary.PLANE,
                             Set.of(
                                     ModelLibrary.AXIS,
                                     ModelLibrary.AT,
                                     ModelLibrary.FROM,
                                     ModelLibrary.TO,
-                                    ModelLibrary.FACING),
-                    ModelLibrary.DIAGONAL,
+                                    ModelLibrary.FACING)),
+                    Map.entry(
+                            ModelLibrary.DIAGONAL,
                             Set.of(
                                     ModelLibrary.START,
                                     ModelLibrary.END,
                                     ModelLibrary.FROM,
                                     ModelLibrary.TO,
-                                    ModelLibrary.FACING),
-                    ModelLibrary.CROSS,
-                            Set.of(ModelLibrary.FROM, ModelLibrary.TO, ModelLibrary.INSET),
-                    ModelLibrary.VOXELS, Set.of(ModelLibrary.RESOLUTION, ModelLibrary.BOXES),
-                    ModelLibrary.SPOTS, Set.of(ModelLibrary.SIZE, ModelLibrary.SPOT_LIST));
+                                    ModelLibrary.FACING)),
+                    Map.entry(
+                            ModelLibrary.CROSS,
+                            Set.of(ModelLibrary.FROM, ModelLibrary.TO, ModelLibrary.INSET)),
+                    Map.entry(
+                            ModelLibrary.VOXELS,
+                            Set.of(ModelLibrary.RESOLUTION, ModelLibrary.BOXES)),
+                    Map.entry(
+                            ModelLibrary.SPOTS,
+                            Set.of(
+                                    ModelLibrary.SIZE,
+                                    ModelLibrary.SPOT_LIST,
+                                    ModelLibrary.COUNT,
+                                    ModelLibrary.SEED)),
+                    Map.entry(
+                            ShapeNodes.CLUSTER,
+                            Set.of(
+                                    ShapeNodes.IN,
+                                    ModelLibrary.COUNT,
+                                    ModelLibrary.SIZE,
+                                    ModelLibrary.SEED,
+                                    ModelLibrary.RESOLUTION)),
+                    Map.entry(
+                            ShapeNodes.LATHE,
+                            Set.of(
+                                    ShapeNodes.CENTER,
+                                    ShapeNodes.LAYERS,
+                                    ShapeNodes.WALL,
+                                    ModelLibrary.RESOLUTION)),
+                    Map.entry(
+                            ShapeNodes.FRAME,
+                            Set.of(
+                                    ModelLibrary.FROM,
+                                    ModelLibrary.TO,
+                                    ShapeNodes.WIDTH,
+                                    ModelLibrary.AXIS)),
+                    Map.entry(
+                            ShapeNodes.PANEL,
+                            Set.of(
+                                    ShapeNodes.FACE,
+                                    ModelLibrary.FROM,
+                                    ModelLibrary.TO,
+                                    ShapeNodes.DEPTH)),
+                    Map.entry(
+                            ShapeNodes.STEPS,
+                            Set.of(
+                                    ModelLibrary.FROM,
+                                    ModelLibrary.TO,
+                                    ModelLibrary.COUNT,
+                                    ShapeNodes.TOWARD,
+                                    ShapeNodes.UP)),
+                    Map.entry(
+                            FieldNode.FIELD,
+                            Set.of(
+                                    FieldNode.IN,
+                                    FieldNode.VALUE,
+                                    FieldNode.THRESHOLD,
+                                    FieldNode.KEEP,
+                                    FieldNode.PAINT,
+                                    ModelLibrary.SEED,
+                                    ModelLibrary.RESOLUTION)));
 
     /** Settings a group passes to its children, unless a child sets its own. */
     private static final List<String> INHERITED =
@@ -170,13 +265,32 @@ public final class RecipeCompiler {
     /** The next row nodes are laid out on. */
     private int row;
 
+    /** Reads an included file's text by the name the recipe gives it, or null if none may be. */
+    private final Function<String, String> includes;
+
+    /** The shared parts of included files, by name. */
+    private final Map<String, Shared> shared = new LinkedHashMap<>();
+
+    /** The recipe's named fields, as a field node's text; empty if it has none. */
+    private String fieldText = "";
+
+    /**
+     * A shared part from an included file.
+     *
+     * @param file The file's name, as the recipe gave it.
+     * @param part The part.
+     */
+    private record Shared(@NonNull String file, @NonNull MappingNode part) {}
+
     /**
      * Start compiling.
      *
      * @param library The node types.
+     * @param includes Reads included files, or null if none may be.
      */
-    private RecipeCompiler(@NonNull ModelLibrary library) {
+    private RecipeCompiler(@NonNull ModelLibrary library, Function<String, String> includes) {
         this.library = library;
+        this.includes = includes;
         graph = library.newGraph();
     }
 
@@ -191,24 +305,52 @@ public final class RecipeCompiler {
      */
     public static Compiled compile(
             @NonNull ModelLibrary library, @NonNull String text, @NonNull String fileName) {
+        return compile(library, text, fileName, null);
+    }
+
+    /**
+     * Compile a recipe that may include files of shared parts.
+     *
+     * @param library The node types.
+     * @param text The recipe's YAML.
+     * @param fileName The recipe's file name, for its default mesh name.
+     * @param includes Reads an included file by the name the recipe gives it, relative to the
+     *     recipe; it throws {@link UncheckedIOException} if it can't. Null if nothing may be
+     *     included.
+     * @return The graph and where each part came from.
+     * @throws RecipeException If the recipe has a problem.
+     */
+    public static Compiled compile(
+            @NonNull ModelLibrary library,
+            @NonNull String text,
+            @NonNull String fileName,
+            Function<String, String> includes) {
         final String defaultName =
                 fileName.endsWith(SUFFIX)
                         ? fileName.substring(0, fileName.length() - SUFFIX.length())
                         : fileName;
-        final Node root;
-        try {
-            root =
-                    new Yaml(new SafeConstructor(new LoaderOptions()))
-                            .compose(new StringReader(text));
-        } catch (YAMLException e) {
-            throw new RecipeException(1, "the YAML can't be read: " + e.getMessage());
-        }
+        final Node root = compose(text);
         if (!(root instanceof MappingNode top)) {
             throw new RecipeException(1, "a recipe is a map with block model: 1 and parts");
         }
-        final RecipeCompiler compiler = new RecipeCompiler(library);
+        final RecipeCompiler compiler = new RecipeCompiler(library, includes);
         compiler.top(top);
         return new Compiled(compiler.graph, defaultName, compiler.partLines, compiler.nodeParts);
+    }
+
+    /**
+     * Read YAML into nodes that know their lines.
+     *
+     * @param text The YAML.
+     * @return The root node, or null for an empty document.
+     */
+    private static Node compose(@NonNull String text) {
+        try {
+            return new Yaml(new SafeConstructor(new LoaderOptions()))
+                    .compose(new StringReader(text));
+        } catch (YAMLException e) {
+            throw new RecipeException(1, "the YAML can't be read: " + e.getMessage());
+        }
     }
 
     /**
@@ -324,7 +466,19 @@ public final class RecipeCompiler {
                             + ", not "
                             + scalar(format, FORMAT_KEY));
         }
+        if (entries.containsKey(INCLUDE)) {
+            include(entries.get(INCLUDE));
+        }
+        if (entries.containsKey(FieldNode.FIELDS)) {
+            fieldText = fields(entries.get(FieldNode.FIELDS));
+        }
         final Graph.Node output = graph.add(ModelLibrary.OUTPUT, COLUMN * 3, 0);
+        if (entries.containsKey(ModelLibrary.BUDGET)) {
+            graph.setParam(
+                    output.getId(),
+                    ModelLibrary.BUDGET,
+                    scalar(entries.get(ModelLibrary.BUDGET), ModelLibrary.BUDGET));
+        }
         set(output, ModelLibrary.SLOTS, entries.get(ModelLibrary.SLOTS), ModelLibrary.SLOTS);
         set(output, ModelLibrary.CELLS, entries.get(ModelLibrary.CELLS), ModelLibrary.CELLS);
         if (entries.containsKey(ModelLibrary.MESH_NAME)) {
@@ -333,8 +487,9 @@ public final class RecipeCompiler {
                     ModelLibrary.MESH_NAME,
                     scalar(entries.get(ModelLibrary.MESH_NAME), ModelLibrary.MESH_NAME));
         }
+        // Parameters in order: included files' first, unless the recipe sets them too
+        final Map<String, String> parameters = new LinkedHashMap<>(includedParameters);
         if (entries.containsKey(ModelLibrary.PARAMETERS)) {
-            final StringBuilder lines = new StringBuilder();
             for (Map.Entry<String, Node> parameter :
                     entries(
                                     map(
@@ -343,13 +498,13 @@ public final class RecipeCompiler {
                                     null,
                                     "")
                             .entrySet()) {
-                lines.append(parameter.getKey())
-                        .append(": ")
-                        .append(scalar(parameter.getValue(), parameter.getKey()))
-                        .append('\n');
+                parameters.remove(parameter.getKey());
+                parameters.put(
+                        parameter.getKey(), scalar(parameter.getValue(), parameter.getKey()));
             }
-            graph.setParam(output.getId(), ModelLibrary.PARAMETERS, lines.toString());
         }
+        // Map variants: each value's parameters and extra parts, chosen by tests on its name
+        final List<String> extraParts = new ArrayList<>();
         if (entries.containsKey(ModelLibrary.VARIANTS)) {
             final StringBuilder lines = new StringBuilder();
             for (Map.Entry<String, Node> variant :
@@ -358,25 +513,231 @@ public final class RecipeCompiler {
                                     null,
                                     "")
                             .entrySet()) {
-                if (!(variant.getValue() instanceof SequenceNode)) {
-                    throw new RecipeException(
-                            line(variant.getValue()),
-                            "variant " + variant.getKey() + " must be a list of values");
-                }
-                lines.append(variant.getKey())
-                        .append(": ")
-                        .append(list(variant.getValue(), variant.getKey()))
-                        .append('\n');
+                final String key = variant.getKey();
+                final String values =
+                        switch (variant.getValue()) {
+                            case SequenceNode sequence -> list(sequence, key);
+                            case MappingNode choices ->
+                                    mapVariant(key, choices, parameters, extraParts);
+                            default ->
+                                    throw new RecipeException(
+                                            line(variant.getValue()),
+                                            "variant "
+                                                    + key
+                                                    + " must be a list of values or a map of"
+                                                    + " named values");
+                        };
+                lines.append(key).append(": ").append(values).append('\n');
             }
             graph.setParam(output.getId(), ModelLibrary.VARIANTS, lines.toString());
+        }
+        if (!parameters.isEmpty()) {
+            final StringBuilder lines = new StringBuilder();
+            parameters.forEach(
+                    (name, formula) ->
+                            lines.append(name).append(": ").append(formula).append('\n'));
+            graph.setParam(output.getId(), ModelLibrary.PARAMETERS, lines.toString());
         }
         final Node parts = entries.get(PARTS);
         if (!(parts instanceof SequenceNode list) || list.getValue().isEmpty()) {
             throw new RecipeException(
                     parts == null ? line(top) : line(parts), "a recipe needs a list of parts");
         }
-        final String joined = parts(list.getValue(), Map.of(), null);
+        String joined = parts(list.getValue(), Map.of(), null);
+        for (String extra : extraParts) {
+            joined = join(joined, extra);
+        }
         link(joined, ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
+    }
+
+    /** Included files' parameters, in order. */
+    private final Map<String, String> includedParameters = new LinkedHashMap<>();
+
+    /**
+     * Read the files of shared parts a recipe includes.
+     *
+     * @param value One file name, or a list of them.
+     */
+    private void include(@NonNull Node value) {
+        final List<Node> files =
+                value instanceof SequenceNode sequence ? sequence.getValue() : List.of(value);
+        for (Node file : files) {
+            final String name = scalar(file, INCLUDE);
+            if (includes == null) {
+                throw new RecipeException(line(file), "this recipe can't include files");
+            }
+            if (!name.endsWith(PARTS_SUFFIX)) {
+                throw new RecipeException(
+                        line(file), "an included file of shared parts ends with " + PARTS_SUFFIX);
+            }
+            final String text;
+            try {
+                text = includes.apply(name);
+            } catch (UncheckedIOException e) {
+                throw new RecipeException(line(file), "can't read " + name);
+            }
+            try {
+                sharedFile(name, text);
+            } catch (RecipeException e) {
+                throw new RecipeException(
+                        line(file), name + " line " + e.line() + ": " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Read one file of shared parts.
+     *
+     * @param name Its name, as the recipe gave it.
+     * @param text Its YAML.
+     */
+    private void sharedFile(@NonNull String name, @NonNull String text) {
+        if (!(compose(text) instanceof MappingNode top)) {
+            throw new RecipeException(
+                    1, "a file of shared parts is a map with " + PARTS_FORMAT_KEY + ": 1");
+        }
+        final Map<String, Node> entries = entries(top, PARTS_FILE_KEYS, "a file of shared parts");
+        final Node format = entries.get(PARTS_FORMAT_KEY);
+        if (format == null || !String.valueOf(FORMAT).equals(scalar(format, PARTS_FORMAT_KEY))) {
+            throw new RecipeException(
+                    line(top), "a file of shared parts starts with " + PARTS_FORMAT_KEY + ": 1");
+        }
+        if (entries.containsKey(ModelLibrary.PARAMETERS)) {
+            for (Map.Entry<String, Node> parameter :
+                    entries(
+                                    map(
+                                            entries.get(ModelLibrary.PARAMETERS),
+                                            ModelLibrary.PARAMETERS),
+                                    null,
+                                    "")
+                            .entrySet()) {
+                includedParameters.put(
+                        parameter.getKey(), scalar(parameter.getValue(), parameter.getKey()));
+            }
+        }
+        final Node parts = entries.get(PARTS);
+        if (parts == null) {
+            return;
+        }
+        if (!(parts instanceof SequenceNode list)) {
+            throw new RecipeException(line(parts), "parts must be a list");
+        }
+        for (Node part : list.getValue()) {
+            final MappingNode map = map(part, "a shared part");
+            final Map<String, Node> keys = entries(map, null, "a shared part");
+            if (!keys.containsKey(ModelLibrary.NAME)) {
+                throw new RecipeException(line(part), "a shared part needs a name");
+            }
+            final String partName = scalar(keys.get(ModelLibrary.NAME), ModelLibrary.NAME);
+            if (shared.putIfAbsent(partName, new Shared(name, map)) != null) {
+                throw new RecipeException(
+                        line(part), "shared part " + partName + " is in two included files");
+            }
+        }
+    }
+
+    /**
+     * Compile a variant given as a map of named values: its values become names, its parameters
+     * become choices by name, and its extra parts are kept only for their value.
+     *
+     * @param key The variant's key.
+     * @param choices Each value's settings, by its name.
+     * @param parameters The recipe's parameters, which overridden ones are changed in.
+     * @param extraParts Gets the node giving each value's extra parts.
+     * @return The values, comma separated.
+     */
+    private String mapVariant(
+            @NonNull String key,
+            @NonNull MappingNode choices,
+            @NonNull Map<String, String> parameters,
+            @NonNull List<String> extraParts) {
+        final Map<String, Node> values = entries(choices, null, "variant " + key);
+        if (values.isEmpty()) {
+            throw new RecipeException(line(choices), "variant " + key + " has no values");
+        }
+        // Each overridden parameter, its formula by value
+        final Map<String, Map<String, String>> overrides = new LinkedHashMap<>();
+        for (Map.Entry<String, Node> value : values.entrySet()) {
+            final String test = key + " == " + value.getKey();
+            if (value.getValue() instanceof ScalarNode scalar && scalar.getValue().isEmpty()) {
+                continue;
+            }
+            final Map<String, Node> settings =
+                    entries(
+                            map(value.getValue(), "variant " + value.getKey()),
+                            VARIANT_KEYS,
+                            "variant " + value.getKey());
+            if (settings.containsKey(ModelLibrary.PARAMETERS)) {
+                for (Map.Entry<String, Node> parameter :
+                        entries(
+                                        map(
+                                                settings.get(ModelLibrary.PARAMETERS),
+                                                ModelLibrary.PARAMETERS),
+                                        null,
+                                        "")
+                                .entrySet()) {
+                    overrides
+                            .computeIfAbsent(parameter.getKey(), k -> new LinkedHashMap<>())
+                            .put(value.getKey(), scalar(parameter.getValue(), parameter.getKey()));
+                }
+            }
+            if (settings.containsKey(PARTS)) {
+                if (!(settings.get(PARTS) instanceof SequenceNode list)
+                        || list.getValue().isEmpty()) {
+                    throw new RecipeException(
+                            line(settings.get(PARTS)), "a variant's parts must be a list");
+                }
+                final String made = parts(list.getValue(), Map.of(), null);
+                extraParts.add(
+                        wrap(made, ModelLibrary.CONDITION, key, Map.of(ModelLibrary.TEST, test)));
+            }
+        }
+        for (Map.Entry<String, Map<String, String>> override : overrides.entrySet()) {
+            final String fallback = parameters.get(override.getKey());
+            String formula = fallback;
+            final List<Map.Entry<String, String>> byValue =
+                    new ArrayList<>(override.getValue().entrySet());
+            for (int i = byValue.size() - 1; i >= 0; --i) {
+                final String choice = "(" + byValue.get(i).getValue() + ")";
+                formula =
+                        formula == null
+                                ? choice
+                                : key
+                                        + " == "
+                                        + byValue.get(i).getKey()
+                                        + " ? "
+                                        + choice
+                                        + " : ("
+                                        + formula
+                                        + ")";
+            }
+            if (fallback == null && byValue.size() < values.size()) {
+                throw new RecipeException(
+                        line(choices),
+                        "parameter "
+                                + override.getKey()
+                                + " is set by only some values of "
+                                + key
+                                + "; give it a value at the top too");
+            }
+            parameters.remove(override.getKey());
+            parameters.put(override.getKey(), formula);
+        }
+        return String.join(", ", values.keySet());
+    }
+
+    /**
+     * Join two nodes' parts, the first's first.
+     *
+     * @param first One node.
+     * @param second The other.
+     * @return The join node's ID.
+     */
+    private String join(@NonNull String first, @NonNull String second) {
+        final Graph.Node join = graph.add(ModelLibrary.JOIN, COLUMN * 2, row++ * ROW);
+        link(first, ModelLibrary.PARTS, join.getId(), ModelLibrary.FIRST);
+        link(second, ModelLibrary.PARTS, join.getId(), ModelLibrary.SECOND);
+        return join.getId();
     }
 
     /**
@@ -413,14 +774,7 @@ public final class RecipeCompiler {
                             map(part, "a part"),
                             inherited,
                             groupName == null ? null : groupName + "." + index);
-            if (joined == null) {
-                joined = made;
-            } else {
-                final Graph.Node join = graph.add(ModelLibrary.JOIN, COLUMN * 2, row++ * ROW);
-                link(joined, ModelLibrary.PARTS, join.getId(), ModelLibrary.FIRST);
-                link(made, ModelLibrary.PARTS, join.getId(), ModelLibrary.SECOND);
-                joined = join.getId();
-            }
+            joined = joined == null ? made : join(joined, made);
         }
         return joined;
     }
@@ -435,7 +789,35 @@ public final class RecipeCompiler {
      */
     private String part(
             @NonNull MappingNode part, @NonNull Map<String, String> inherited, String defaultName) {
-        final Map<String, Node> entries = entries(part, null, "a part");
+        final Map<String, Node> entries = new LinkedHashMap<>();
+        final Map<String, Node> own = entries(part, null, "a part");
+        if (own.containsKey(USE)) {
+            final String used = scalar(own.get(USE), USE);
+            final Shared template = shared.get(used);
+            if (template == null) {
+                throw new RecipeException(
+                        line(own.get(USE)),
+                        "there is no shared part "
+                                + used
+                                + (shared.isEmpty()
+                                        ? "; include a file of shared parts"
+                                        : " in the included files"));
+            }
+            entries.putAll(entries(template.part(), null, "a shared part"));
+            if (!own.containsKey(ModelLibrary.NAME)) {
+                entries.put(ModelLibrary.NAME, own.get(USE));
+            }
+            // A part's own settings replace the shared part's; its own shape replaces any shape
+            if (own.keySet().stream().anyMatch(RecipeCompiler::isShape)) {
+                entries.keySet().removeIf(RecipeCompiler::isShape);
+            }
+        }
+        own.forEach(
+                (key, value) -> {
+                    if (!USE.equals(key)) {
+                        entries.put(key, value);
+                    }
+                });
         final String name =
                 entries.containsKey(ModelLibrary.NAME)
                         ? scalar(entries.get(ModelLibrary.NAME), ModelLibrary.NAME)
@@ -454,11 +836,11 @@ public final class RecipeCompiler {
             final String key = entry.getKey();
             final Node value = entry.getValue();
             switch (key) {
-                case ModelLibrary.NAME, IF, MIRROR, REPEAT, TURN -> {
+                case ModelLibrary.NAME, IF, MIRROR, REPEAT, TURN, ARRAY -> {
                     // Read below, around the shape
                 }
-                case ModelLibrary.SLOT, ModelLibrary.HIDES, ModelLibrary.UV ->
-                        settings.put(key, scalar(value, key));
+                case ModelLibrary.SLOT, ModelLibrary.HIDES -> settings.put(key, scalar(value, key));
+                case ModelLibrary.UV -> settings.put(key, list(value, key));
                 case FACE_SLOTS -> {
                     final List<String> faces = new ArrayList<>();
                     for (Map.Entry<String, Node> face :
@@ -468,7 +850,7 @@ public final class RecipeCompiler {
                     settings.put(ModelLibrary.FACES, String.join(", ", faces));
                 }
                 default -> {
-                    if (!SHAPES.containsKey(key) && !GROUP.equals(key)) {
+                    if (!isShape(key)) {
                         throw new RecipeException(
                                 line(value), "part " + name + " can't have " + key);
                     }
@@ -486,7 +868,9 @@ public final class RecipeCompiler {
                     line(part),
                     "part "
                             + name
-                            + " needs a shape: box, plane, diagonal, cross, voxels, spots or group");
+                            + " needs a shape: box, plane, diagonal, cross, voxels, spots, lathe,"
+                            + " cluster, field, frame, panel, steps, group, union, subtract or"
+                            + " intersect");
         }
         String last;
         if (GROUP.equals(shape)) {
@@ -495,6 +879,29 @@ public final class RecipeCompiler {
                         line(shapeValue), "group " + name + " needs a list of parts");
             }
             last = parts(children.getValue(), settings, name);
+        } else if (COMBINES.containsKey(shape)) {
+            if (!(shapeValue instanceof SequenceNode children) || children.getValue().size() < 2) {
+                throw new RecipeException(
+                        line(shapeValue),
+                        shape + " " + name + " needs a list of two or more parts");
+            }
+            last = null;
+            int index = 0;
+            for (Node child : children.getValue()) {
+                ++index;
+                final String made = part(map(child, "a part"), settings, name + "." + index);
+                if (last == null) {
+                    last = made;
+                    continue;
+                }
+                final Graph.Node combine = graph.add(ShapeNodes.COMBINE, COLUMN, row++ * ROW);
+                nodeParts.put(combine.getId(), name);
+                graph.setParam(combine.getId(), ModelLibrary.NAME, name);
+                graph.setParam(combine.getId(), ShapeNodes.OPERATION, COMBINES.get(shape));
+                link(last, ModelLibrary.PARTS, combine.getId(), ModelLibrary.FIRST);
+                link(made, ModelLibrary.PARTS, combine.getId(), ModelLibrary.SECOND);
+                last = combine.getId();
+            }
         } else {
             last = shape(name, SHAPES.get(shape), map(shapeValue, shape), settings);
         }
@@ -514,6 +921,23 @@ public final class RecipeCompiler {
                                             need(repeat, ModelLibrary.COUNT, entries.get(REPEAT)),
                                     ModelLibrary.STEP,
                                             need(repeat, ModelLibrary.STEP, entries.get(REPEAT))));
+        }
+        if (entries.containsKey(ARRAY)) {
+            final Map<String, Node> array =
+                    entries(
+                            map(entries.get(ARRAY), ARRAY),
+                            Set.of(ModelLibrary.COUNT, ModelLibrary.STEP),
+                            ARRAY);
+            last =
+                    wrap(
+                            last,
+                            ShapeNodes.ARRAY,
+                            name,
+                            Map.of(
+                                    ModelLibrary.COUNT,
+                                    need(array, ModelLibrary.COUNT, entries.get(ARRAY)),
+                                    ModelLibrary.STEP,
+                                    need(array, ModelLibrary.STEP, entries.get(ARRAY))));
         }
         if (entries.containsKey(MIRROR)) {
             last =
@@ -540,6 +964,16 @@ public final class RecipeCompiler {
                             Map.of(ModelLibrary.TEST, scalar(entries.get(IF), IF)));
         }
         return last;
+    }
+
+    /**
+     * Whether a part's key gives its shape.
+     *
+     * @param key The key.
+     * @return True for a shape, a group or a voxel operation.
+     */
+    private static boolean isShape(@NonNull String key) {
+        return SHAPES.containsKey(key) || GROUP.equals(key) || COMBINES.containsKey(key);
     }
 
     /**
@@ -590,12 +1024,59 @@ public final class RecipeCompiler {
                 text = voxelBoxes(value);
             } else if (ModelLibrary.SPOTS.equals(type) && ModelLibrary.SPOT_LIST.equals(key)) {
                 text = points(value);
+            } else if ((ShapeNodes.CLUSTER.equals(type) || FieldNode.FIELD.equals(type))
+                    && ShapeNodes.IN.equals(key)) {
+                final Map<String, Node> corners =
+                        entries(
+                                map(value, ShapeNodes.IN),
+                                Set.of(ModelLibrary.FROM, ModelLibrary.TO),
+                                ShapeNodes.IN);
+                text =
+                        need(corners, ModelLibrary.FROM, value)
+                                + " > "
+                                + need(corners, ModelLibrary.TO, value);
+            } else if (ShapeNodes.LATHE.equals(type) && ShapeNodes.LAYERS.equals(key)) {
+                text = layers(value);
             } else {
                 text = list(value, key);
             }
             graph.setParam(node.getId(), key, text);
         }
+        if (FieldNode.FIELD.equals(type) && !fieldText.isEmpty()) {
+            graph.setParam(node.getId(), FieldNode.FIELDS, fieldText);
+        }
         return node.getId();
+    }
+
+    /**
+     * The named fields, each a map of noise settings, as a field node's text: one a line, {@code
+     * name: noise=gradient size=0.25 ...}.
+     *
+     * @param value The map of fields.
+     * @return The text.
+     */
+    private static String fields(@NonNull Node value) {
+        final StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, Node> field :
+                entries(map(value, FieldNode.FIELDS), null, "").entrySet()) {
+            out.append(field.getKey()).append(':');
+            for (Map.Entry<String, Node> setting :
+                    entries(
+                                    map(field.getValue(), field.getKey()),
+                                    Set.copyOf(FieldNode.FIELD_KEYS),
+                                    field.getKey())
+                            .entrySet()) {
+                final String text = scalar(setting.getValue(), setting.getKey()).strip();
+                if (text.isEmpty() || text.contains(" ") || text.contains("=")) {
+                    throw new RecipeException(
+                            line(setting.getValue()),
+                            "field " + field.getKey() + "'s " + setting.getKey() + " is one word");
+                }
+                out.append(' ').append(setting.getKey()).append('=').append(text);
+            }
+            out.append('\n');
+        }
+        return out.toString();
     }
 
     /**
@@ -616,6 +1097,33 @@ public final class RecipeCompiler {
                     need(corners, ModelLibrary.FROM, box)
                             + " > "
                             + need(corners, ModelLibrary.TO, box));
+        }
+        return String.join("; ", out);
+    }
+
+    /**
+     * A lathe's layers, each a map with from, to and radius, as {@code from, to, radius; ...}.
+     *
+     * @param value The list.
+     * @return The text.
+     */
+    private static String layers(@NonNull Node value) {
+        if (!(value instanceof SequenceNode layers)) {
+            throw new RecipeException(line(value), "layers must be a list of {from, to, radius}");
+        }
+        final List<String> out = new ArrayList<>();
+        for (Node layer : layers.getValue()) {
+            final Map<String, Node> sides =
+                    entries(
+                            map(layer, "a layer"),
+                            Set.of(ModelLibrary.FROM, ModelLibrary.TO, ShapeNodes.RADIUS),
+                            "a layer");
+            out.add(
+                    need(sides, ModelLibrary.FROM, layer)
+                            + ", "
+                            + need(sides, ModelLibrary.TO, layer)
+                            + ", "
+                            + need(sides, ShapeNodes.RADIUS, layer));
         }
         return String.join("; ", out);
     }

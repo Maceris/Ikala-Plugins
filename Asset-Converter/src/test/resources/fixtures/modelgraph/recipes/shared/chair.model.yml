@@ -1,0 +1,8 @@
+block model: 1
+include: furniture.parts.yml
+slots: [wood]
+parts:
+  - use: leg
+  - name: seat
+    box: {from: [1, 8, 1], to: [15, "8 + thick", 15]}
+    slot: wood

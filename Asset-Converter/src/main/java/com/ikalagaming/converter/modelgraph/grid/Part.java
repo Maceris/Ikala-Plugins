@@ -17,6 +17,8 @@ import java.util.Map;
  * @param faceSlots Slots for some faces, by the way they face, in place of {@code slot}.
  * @param hides Whether it hides faces of other parts that it touches.
  * @param uvFromPart Whether its texture starts at its own low corner instead of the model's origin.
+ * @param uvMeters Whether a finer voxel part keeps 16 texels per meter, instead of a texel per
+ *     voxel face.
  */
 public record Part(
         @NonNull String name,
@@ -24,7 +26,8 @@ public record Part(
         @NonNull String slot,
         @NonNull Map<Face, String> faceSlots,
         boolean hides,
-        boolean uvFromPart) {
+        boolean uvFromPart,
+        boolean uvMeters) {
     /**
      * Check the names and keep a copy of the face slots.
      *
@@ -35,6 +38,7 @@ public record Part(
      * @param hides Whether it hides faces of other parts that it touches.
      * @param uvFromPart Whether its texture starts at its own low corner instead of the model's
      *     origin.
+     * @param uvMeters Whether a finer voxel part keeps 16 texels per meter.
      */
     public Part {
         if (name.isBlank()) {
@@ -44,6 +48,47 @@ public record Part(
             throw new GridException("a slot needs a name").inPart(name);
         }
         faceSlots = Map.copyOf(faceSlots);
+    }
+
+    /**
+     * A part whose finer voxels, if any, get a texel per voxel face.
+     *
+     * @param name The part's name, unique in its model.
+     * @param shape The shape.
+     * @param slot The material slot its faces belong to.
+     * @param faceSlots Slots for some faces, by the way they face, in place of {@code slot}.
+     * @param hides Whether it hides faces of other parts that it touches.
+     * @param uvFromPart Whether its texture starts at its own low corner.
+     */
+    public Part(
+            @NonNull String name,
+            @NonNull Primitive shape,
+            @NonNull String slot,
+            @NonNull Map<Face, String> faceSlots,
+            boolean hides,
+            boolean uvFromPart) {
+        this(name, shape, slot, faceSlots, hides, uvFromPart, false);
+    }
+
+    /**
+     * The same part with another shape and name, as voxel operations make.
+     *
+     * @param newName The new part's name.
+     * @param newShape Its shape.
+     * @return The part.
+     */
+    public Part withShape(@NonNull String newName, @NonNull Primitive newShape) {
+        return new Part(newName, newShape, slot, faceSlots, hides, uvFromPart, uvMeters);
+    }
+
+    /**
+     * How many times a texture repeats per meter, over once: a finer voxel part's resolution, so a
+     * texel covers a voxel face, unless it keeps meters.
+     *
+     * @return 1, 2 or 4.
+     */
+    public int uvScale() {
+        return !uvMeters && shape instanceof VoxelGrid grid ? grid.getResolution() : 1;
     }
 
     /**
@@ -104,6 +149,6 @@ public record Part(
         } catch (GridException e) {
             throw e.inPart(copyName);
         }
-        return new Part(copyName, placed, slot, turned, hides, uvFromPart);
+        return new Part(copyName, placed, slot, turned, hides, uvFromPart, uvMeters);
     }
 }

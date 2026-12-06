@@ -25,6 +25,7 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -70,10 +71,11 @@ public final class ModelMesher {
      *
      * @param slot The slot index.
      * @param uvOrigin Where the texture starts, in units.
+     * @param uvScale Texture repeats per meter: a finer part's resolution, or 1.
      * @param uvFace The face whose direction picks the texture axes: the face itself, or for the
      *     back of a two-sided plane, its front.
      */
-    private record FaceKey(int slot, @NonNull Vec uvOrigin, @NonNull Face uvFace) {}
+    private record FaceKey(int slot, @NonNull Vec uvOrigin, @NonNull Face uvFace, int uvScale) {}
 
     /**
      * Where a plane of unit faces is.
@@ -92,7 +94,7 @@ public final class ModelMesher {
      * @param v1 High v.
      * @param key What it is drawn with.
      */
-    private record Rect(int u0, int v0, int u1, int v1, @NonNull FaceKey key) {}
+    private record Rect(int u0, int v0, int u1, int v1, @NonNull FaceKey key, int part) {}
 
     /** The unit faces on one plane: a key id per cell, 0 for none, and the part that put it. */
     private static final class FacePlane {
@@ -152,6 +154,9 @@ public final class ModelMesher {
     /** Warnings, without repeats. */
     private final Set<String> warnings = new LinkedHashSet<>();
 
+    /** Each part's triangles, in part order; a merged face counts for the part of its first. */
+    private final int[] partTriangles;
+
     /** The triangles of each slot. */
     private final MeshBuffer[] buffers;
 
@@ -175,6 +180,7 @@ public final class ModelMesher {
         final Footprint footprint = parts.getFootprint();
         extent = footprint.box().to();
         unit = unitOf(parts);
+        partTriangles = new int[parts.size()];
         buffers = new MeshBuffer[slotNames.size()];
         for (int i = 0; i < buffers.length; ++i) {
             buffers[i] = new MeshBuffer();
@@ -265,9 +271,51 @@ public final class ModelMesher {
             emit(list.get(index), index + 1);
         }
         hide();
+        final Map<PlaneKey, List<Rect>> merged = new TreeMap<>(PLANE_ORDER);
         for (Map.Entry<PlaneKey, FacePlane> entry : planes.entrySet()) {
-            final List<Rect> rects = merge(entry.getValue());
-            writeRects(entry.getKey(), rects);
+            merged.put(entry.getKey(), merge(entry.getValue()));
+        }
+        // Every rectangle corner, by the axis and position of the planes it lies in, so a face is
+        // split wherever another face's corner lies on its edge, in its own plane or across a seam
+        final Map<Long, Set<Long>> corners = new HashMap<>();
+        if (options.seal()) {
+            for (Map.Entry<PlaneKey, List<Rect>> entry : merged.entrySet()) {
+                final Face face = entry.getKey().face();
+                for (Rect rect : entry.getValue()) {
+                    for (int[] uv :
+                            new int[][] {
+                                {rect.u0, rect.v0},
+                                {rect.u1, rect.v0},
+                                {rect.u1, rect.v1},
+                                {rect.u0, rect.v1}
+                            }) {
+                        final int[] point = new int[3];
+                        point[face.getAxis()] = entry.getKey().plane();
+                        point[face.getUAxis()] = uv[0];
+                        point[face.getVAxis()] = uv[1];
+                        for (int axis = 0; axis < 3; ++axis) {
+                            final int u = axis == 0 ? 1 : 0;
+                            final int v = axis == 2 ? 1 : 2;
+                            corners.computeIfAbsent(
+                                            pack(axis, point[axis]), k -> new LinkedHashSet<>())
+                                    .add(pack(point[u], point[v]));
+                        }
+                    }
+                }
+            }
+        }
+        for (Map.Entry<PlaneKey, List<Rect>> entry : merged.entrySet()) {
+            final Face face = entry.getKey().face();
+            final List<long[]> onPlane = new ArrayList<>();
+            for (long packed :
+                    corners.getOrDefault(pack(face.getAxis(), entry.getKey().plane()), Set.of())) {
+                final int first = (int) (packed >> 32);
+                final int second = (int) packed;
+                // Stored in increasing axis order; the face's u and v may be the other way round
+                final boolean inOrder = face.getUAxis() < face.getVAxis();
+                onPlane.add(inOrder ? new long[] {first, second} : new long[] {second, first});
+            }
+            writeRects(entry.getKey(), entry.getValue(), onPlane);
         }
         for (Part part : list) {
             if (part.shape() instanceof Plane plane && !plane.isAxisAligned()) {
@@ -315,7 +363,8 @@ public final class ModelMesher {
         switch (part.shape()) {
             case Box box -> {
                 for (Face face : Face.ALL) {
-                    final int key = keyId(slotIndex(part, part.slotOf(face)), origin, face);
+                    final int key =
+                            keyId(slotIndex(part, part.slotOf(face)), origin, face, part.uvScale());
                     final int axis = face.getAxis();
                     final int plane =
                             face.getSign() > 0 ? box.to().get(axis) : box.from().get(axis);
@@ -361,7 +410,7 @@ public final class ModelMesher {
                             at,
                             low,
                             high,
-                            keyId(slotIndex(part, part.slotOf(front)), origin, front),
+                            keyId(slotIndex(part, part.slotOf(front)), origin, front, 1),
                             partNumber,
                             part);
             case BACK ->
@@ -370,7 +419,7 @@ public final class ModelMesher {
                             at,
                             low,
                             high,
-                            keyId(slotIndex(part, part.slotOf(back)), origin, back),
+                            keyId(slotIndex(part, part.slotOf(back)), origin, back, 1),
                             partNumber,
                             part);
             case BOTH -> {
@@ -379,7 +428,7 @@ public final class ModelMesher {
                         at,
                         low,
                         high,
-                        keyId(slotIndex(part, part.slotOf(front)), origin, front),
+                        keyId(slotIndex(part, part.slotOf(front)), origin, front, 1),
                         partNumber,
                         part);
                 emitRect(
@@ -387,7 +436,7 @@ public final class ModelMesher {
                         at,
                         low,
                         high,
-                        keyId(slotIndex(part, part.slotOf(back)), origin, front),
+                        keyId(slotIndex(part, part.slotOf(back)), origin, front, 1),
                         partNumber,
                         part);
             }
@@ -444,7 +493,13 @@ public final class ModelMesher {
                                 plane,
                                 low,
                                 high,
-                                keyId(slot - 1, origin, face),
+                                keyId(
+                                        part.faceSlots().containsKey(face)
+                                                ? slotIndex(part, part.faceSlots().get(face))
+                                                : slot - 1,
+                                        origin,
+                                        face,
+                                        part.uvScale()),
                                 partNumber,
                                 part);
                     }
@@ -462,10 +517,11 @@ public final class ModelMesher {
      * @param slot The slot index.
      * @param origin Where the texture starts.
      * @param uvFace The face picking the texture axes.
+     * @param uvScale Texture repeats per meter.
      * @return The id, from 1.
      */
-    private int keyId(int slot, @NonNull Vec origin, @NonNull Face uvFace) {
-        final FaceKey key = new FaceKey(slot, origin, uvFace);
+    private int keyId(int slot, @NonNull Vec origin, @NonNull Face uvFace, int uvScale) {
+        final FaceKey key = new FaceKey(slot, origin, uvFace, uvScale);
         return keyIds.computeIfAbsent(
                 key,
                 k -> {
@@ -645,7 +701,8 @@ public final class ModelMesher {
                                         v * unit,
                                         (u + width) * unit,
                                         (v + height) * unit,
-                                        keys.get(key - 1)));
+                                        keys.get(key - 1),
+                                        plane.parts[start]));
                     }
                 }
             }
@@ -654,26 +711,16 @@ public final class ModelMesher {
     }
 
     /**
-     * Triangulate a plane's rectangles, sealed against each other, into their slots' buffers.
+     * Triangulate a plane's rectangles, sealed against every corner on the plane, into their slots'
+     * buffers.
      *
      * @param where The plane.
      * @param rects Its rectangles.
+     * @param corners Every rectangle corner on the plane, as u and v, when sealing; else empty.
      */
-    private void writeRects(@NonNull PlaneKey where, @NonNull List<Rect> rects) {
+    private void writeRects(
+            @NonNull PlaneKey where, @NonNull List<Rect> rects, @NonNull List<long[]> corners) {
         final Face face = where.face();
-        final List<long[]> corners = new ArrayList<>();
-        if (options.seal()) {
-            final Set<Long> seen = new LinkedHashSet<>();
-            for (Rect rect : rects) {
-                seen.add(pack(rect.u0, rect.v0));
-                seen.add(pack(rect.u1, rect.v0));
-                seen.add(pack(rect.u1, rect.v1));
-                seen.add(pack(rect.u0, rect.v1));
-            }
-            for (long packed : seen) {
-                corners.add(new long[] {packed >> 32, (int) packed});
-            }
-        }
         // Counter-clockwise in (u, v) faces along u x v; flip for faces that point the other way
         final int[] uDir = new int[3];
         final int[] vDir = new int[3];
@@ -704,9 +751,12 @@ public final class ModelMesher {
                                 normal,
                                 frame[0],
                                 frame[1],
-                                textureCoordinates(key.uvFace(), position, key.uvOrigin()));
+                                textureCoordinates(
+                                        key.uvFace(), position, key.uvOrigin(), key.uvScale()));
             }
+            final int before = buffer.triangleCount();
             triangulate(buffer, indices, outline);
+            partTriangles[rect.part() - 1] += buffer.triangleCount() - before;
         }
     }
 
@@ -887,10 +937,11 @@ public final class ModelMesher {
      * @param uvFace The face picking the texture axes.
      * @param position The vertex, in meters.
      * @param origin Where the texture starts, in units.
+     * @param scale Texture repeats per meter.
      * @return U and v.
      */
     private static double[] textureCoordinates(
-            @NonNull Face uvFace, double @NonNull [] position, @NonNull Vec origin) {
+            @NonNull Face uvFace, double @NonNull [] position, @NonNull Vec origin, int scale) {
         final double[] normal = new double[3];
         normal[uvFace.getAxis()] = uvFace.getSign();
         final double[] local = {
@@ -900,7 +951,7 @@ public final class ModelMesher {
         };
         final double[] uv = uvAt(normal, local);
         // No negative zero, so equal meshes give equal bytes
-        return new double[] {uv[0] + 0.0, uv[1] + 0.0};
+        return new double[] {uv[0] * scale + 0.0, uv[1] * scale + 0.0};
     }
 
     /**
@@ -965,6 +1016,7 @@ public final class ModelMesher {
             boolean reverse) {
         final Face facing = nearestFace(normal);
         final MeshBuffer buffer = buffers[slotIndex(part, part.slotOf(facing))];
+        partTriangles[parts.parts().indexOf(part)] += 2;
         final int[] indices = new int[4];
         for (int i = 0; i < 4; ++i) {
             final Vec corner = corners[reverse ? 3 - i : i];
@@ -1116,6 +1168,21 @@ public final class ModelMesher {
     }
 
     /**
+     * The finest grid step any part uses: a step, or a finer voxel part's voxel.
+     *
+     * @return The step, in units.
+     */
+    private int finestStep() {
+        int finest = Grid.UNITS_PER_STEP;
+        for (Part part : parts.parts()) {
+            if (part.shape() instanceof VoxelGrid grid) {
+                finest = Math.min(finest, Grid.voxelSize(grid.getResolution()));
+            }
+        }
+        return finest;
+    }
+
+    /**
      * Put the slots' triangles together into one mesh.
      *
      * @return The mesh.
@@ -1147,6 +1214,8 @@ public final class ModelMesher {
         }
         final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
         final Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+        // Checked against the finest grid a part uses: 1/16 m, or a finer voxel part's
+        final int stepsPerMeter = Grid.UNITS_PER_METER / finestStep();
         int offGrid = 0;
         for (int v = 0; v < vertexCount; ++v) {
             final int base = v * MeshBuffer.STRIDE;
@@ -1154,14 +1223,18 @@ public final class ModelMesher {
                     new Vector3f(vertices[base], vertices[base + 1], vertices[base + 2]);
             min.min(position);
             max.max(position);
-            if (!MeshExport.onGrid(position.x)
-                    || !MeshExport.onGrid(position.y)
-                    || !MeshExport.onGrid(position.z)) {
+            if (!MeshExport.onGrid(position.x, stepsPerMeter)
+                    || !MeshExport.onGrid(position.y, stepsPerMeter)
+                    || !MeshExport.onGrid(position.z, stepsPerMeter)) {
                 ++offGrid;
             }
         }
         final MeshData mesh =
                 new MeshData(min, max, vertexCount, vertices, indices, 0, new byte[0]);
-        return new BuiltMesh(mesh, slots, new ArrayList<>(warnings), offGrid);
+        final Map<String, Integer> costs = new LinkedHashMap<>();
+        for (int i = 0; i < partTriangles.length; ++i) {
+            costs.put(parts.parts().get(i).name(), partTriangles[i]);
+        }
+        return new BuiltMesh(mesh, slots, new ArrayList<>(warnings), offGrid, finestStep(), costs);
     }
 }
