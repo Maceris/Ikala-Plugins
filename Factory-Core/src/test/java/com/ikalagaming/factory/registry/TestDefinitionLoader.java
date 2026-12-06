@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
@@ -193,6 +194,38 @@ class TestDefinitionLoader {
         assertEquals(4, spider.gap());
         assertTrue(spider.walkSpeed() > 0);
         assertFalse(movement.containsKey("test:blob"));
+    }
+
+    /**
+     * Break rules load with defaults for what they leave out; a file without one gets the default
+     * and a negative tier leaves the block out.
+     *
+     * @param base A temporary folder, holding the {@code Test} plugin's folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testBreakRules(@TempDir Path base) throws IOException {
+        final Path folder = base.resolve("Test/data");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "dirt",
+                "{break:{action:\"dig\", hardness:0.15}}");
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, "steel", "{break:{tier:1, hardness:5}}");
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, "plain", "{}");
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, "odd", "{break:{tier:-1}}");
+        final Registries registries = new Registries();
+        DefinitionLoader.loadAll(List.of(folder), registries);
+        final BlockRegistry blocks = registries.getBlockRegistry();
+
+        assertEquals(
+                new BreakRule(BreakRule.DIG, 0, 150),
+                blocks.find("test:dirt").orElseThrow().breaking());
+        assertEquals(
+                new BreakRule(BreakRule.BREAK, 1, 5000),
+                blocks.find("test:steel").orElseThrow().breaking());
+        assertEquals(BreakRule.DEFAULT, blocks.find("test:plain").orElseThrow().breaking());
+        assertFalse(blocks.containsKey("test:odd"));
     }
 
     /** The world generation fixture's blocks come from its own definitions. */

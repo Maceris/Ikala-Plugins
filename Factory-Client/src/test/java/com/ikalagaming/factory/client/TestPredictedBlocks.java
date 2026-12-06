@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.auth.Identity;
@@ -15,8 +16,10 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkCodec;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
 
@@ -76,7 +79,8 @@ class TestPredictedBlocks {
                         reason -> {});
         session.useRules(
                 BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)),
-                new Placing(Set.of(DIRT), Set.of()));
+                new Placing(Set.of(DIRT), Set.of()),
+                new Hardness(Map.of(), Set.of()));
         // A floor at y 0, and a wall at z 5 in front of the player's eyes
         final Chunk chunk = new Chunk(World.AIR, "t:plain");
         for (int x = 0; x < World.CHUNK_SIZE; ++x) {
@@ -134,6 +138,52 @@ class TestPredictedBlocks {
         session.predictPlace(last, nothing);
         assertEquals(World.AIR_NAME, session.getWorld().blockName(8, 2, 7));
         assertTrue(session.waitingBlockChanges() == 0);
+    }
+
+    /**
+     * Holding use breaks the aimed block once its time is up, shows at once, and comes back if the
+     * server answers without breaking it.
+     */
+    @Test
+    void testPredictBreak() throws Exception {
+        final ClientSession session =
+                new ClientSession(
+                        Runnable::run,
+                        new Identity(new byte[Identity.SECRET_BYTES]),
+                        new KnownHosts(folder.resolve(KnownHosts.FILE)),
+                        joined -> {},
+                        reason -> {});
+        // 160 ms by hand: ten frames
+        session.useRules(
+                BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)),
+                new Placing(Set.of(DIRT), Set.of()),
+                new Hardness(Map.of(STONE, new BreakRule(BreakRule.BREAK, 0, 32)), Set.of()));
+        final Chunk chunk = new Chunk(World.AIR, "t:plain");
+        for (int x = 0; x < World.CHUNK_SIZE; ++x) {
+            for (int z = 0; z < World.CHUNK_SIZE; ++z) {
+                chunk.setBlock(x, 0, z, new Block(STONE, null));
+            }
+        }
+        chunk.setBlock(8, 2, 5, new Block(STONE, null));
+        session.handle(new ChunkData(0, 0, 0, ChunkCodec.encode(chunk)));
+        session.handle(new Joined("p", 8.5, 1, 8.5, 0, 0, 4, 2, 100, 0, 1));
+        final Prediction prediction = session.getPrediction();
+        final PlayerInput use = new PlayerInput(PlayerInput.USE, 0, 0, 0);
+
+        long frame = 0;
+        for (int i = 0; i < 9; ++i) {
+            frame = prediction.step(use);
+            assertFalse(session.predictBreak(frame));
+        }
+        assertEquals(9, session.breaking().stage(10));
+        frame = prediction.step(use);
+        assertTrue(session.predictBreak(frame));
+        assertEquals(World.AIR_NAME, session.getWorld().blockName(8, 2, 5));
+        assertEquals(1, session.waitingBlockChanges());
+        // The server didn't break it
+        session.handle(new BlockActionsAnswered(frame));
+        assertEquals(STONE, session.getWorld().blockName(8, 2, 5));
+        assertEquals(0, session.waitingBlockChanges());
     }
 
     /** Holding place places at once, then every repeat; a quick second press waits. */

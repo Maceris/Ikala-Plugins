@@ -7,6 +7,7 @@ import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.sim.BlockHistory;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
+import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
@@ -105,11 +106,32 @@ public final class Prediction {
             @NonNull Movement start,
             @NonNull GameMode gameMode,
             @NonNull BlockView blocks) {
+        this(serverFrame, start, gameMode, blocks, (x, y, z, mode) -> Breaking.Times.CANNOT);
+    }
+
+    /**
+     * Start predicting from where the server put the player, breaking blocks as the server would.
+     *
+     * @param serverFrame The frame the server runs next, from its answer to joining.
+     * @param start The player's movement as the server put it.
+     * @param gameMode The player's game mode.
+     * @param blocks The blocks the player moves through as they are now, as for {@link
+     *     #Prediction(long, Movement, GameMode, BlockView)}.
+     * @param breakTimes How long the blocks this client has take to break.
+     */
+    public Prediction(
+            long serverFrame,
+            @NonNull Movement start,
+            @NonNull GameMode gameMode,
+            @NonNull BlockView blocks,
+            @NonNull Breaking.Times breakTimes) {
         frame = serverFrame - 1;
         player = world.create();
         world.set(PlayerSimulation.MOVEMENT, player, start);
         world.set(PlayerSimulation.GAME_MODE, player, gameMode);
         world.set(PlayerSimulation.INPUT, player, PlayerInput.NONE);
+        world.set(Breaking.STATE, player, Breaking.State.NONE);
+        world.set(Breaking.TIMES, player, breakTimes);
         blocksAtFrame = new BlockHistory.AtFrame(blocks, blockHistory);
         world.set(PlayerSimulation.BLOCKS, player, blocksAtFrame);
         inputs[slot(frame)] = PlayerInput.NONE;
@@ -272,6 +294,20 @@ public final class Prediction {
         return result == null
                 ? world.get(PlayerSimulation.MOVEMENT, player)
                 : result.get(PlayerSimulation.MOVEMENT, player);
+    }
+
+    /**
+     * The player's predicted breaking after a frame.
+     *
+     * @param f The frame, within the last {@value #RING}.
+     * @return The breaking, or the latest if that frame is no longer kept.
+     */
+    public Breaking.State breaking(long f) {
+        final long kept = f > frame || f <= frame - RING ? frame : f;
+        final Snapshot result = results[slot(kept)];
+        return result == null
+                ? world.get(Breaking.STATE, player)
+                : result.get(Breaking.STATE, player);
     }
 
     /**

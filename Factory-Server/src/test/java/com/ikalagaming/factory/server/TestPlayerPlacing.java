@@ -12,8 +12,10 @@ import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
@@ -30,7 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-/** Tests for players placing blocks on the server. */
+/** Tests for players placing and breaking blocks on the server. */
 class TestPlayerPlacing {
     /** Where the world saves players' files. */
     @TempDir Path saveFolder;
@@ -155,6 +157,93 @@ class TestPlayerPlacing {
             place(world, player, 3);
             assertEquals(World.AIR, block(world, 0, 65, -1));
         }
+    }
+
+    /**
+     * A survival player holding use on a block breaks it once they have held it its whole time, and
+     * is told their breaking was answered; a block needing a tool tier never breaks by hand, and in
+     * creative it breaks at once.
+     */
+    @Test
+    void testBreaking() throws Exception {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)))) {
+            world.setItems(List.of(STONE, DIRT));
+            // 32 ms with a pick, so 160 ms or ten frames by hand
+            world.setHardness(
+                    new Hardness(
+                            Map.of(
+                                    STONE, new BreakRule(BreakRule.BREAK, 0, 32),
+                                    DIRT, new BreakRule(BreakRule.DIG, 1, 32)),
+                            Set.of()));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            final ChunkPos here = ChunkPos.containing(0, 64, 0);
+            tickUntil(world, () -> player.sent.contains(here));
+            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
+            world.post(() -> world.setBlock(0, 65, -4, new Block(DIRT, null)));
+            world.frame();
+
+            for (int i = 0; i < 9; ++i) {
+                use(world, player);
+            }
+            assertEquals(new Block(STONE, null), block(world, 0, 65, -3));
+            final long frame = use(world, player);
+            assertEquals(World.AIR, block(world, 0, 65, -3));
+            assertEquals(frame, lastChanges(client).getFrame());
+            assertEquals(frame, lastAnswer(client));
+
+            // Dirt needs a tier: nothing by hand however long
+            for (int i = 0; i < 100; ++i) {
+                use(world, player);
+            }
+            assertEquals(new Block(DIRT, null), block(world, 0, 65, -4));
+            assertTrue(lastAnswer(client) >= world.getFrames() - ServerWorld.BREAK_ANSWER_FRAMES);
+            // Letting go is answered
+            final long released = world.getFrames();
+            player.inputs.offer(released, released, new PlayerInput(0, 0, 0, 0));
+            world.frame();
+            assertEquals(released, lastAnswer(client));
+
+            world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
+            world.frame();
+            use(world, player);
+            assertEquals(World.AIR, block(world, 0, 65, -4));
+        }
+    }
+
+    /**
+     * Run a frame where the player holds use, looking level to the north.
+     *
+     * @param world The world.
+     * @param player The player.
+     * @return The frame.
+     */
+    private static long use(ServerWorld world, ServerPlayer player) {
+        final long frame = world.getFrames();
+        player.inputs.offer(frame, frame, new PlayerInput(PlayerInput.USE, 0, 0, 0));
+        world.frame();
+        return frame;
     }
 
     /**

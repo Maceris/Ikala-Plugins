@@ -44,6 +44,7 @@ public final class GameControls {
     public static final String FREE_MOUSE = NAMESPACE + "free_mouse";
     public static final String INVENTORY = NAMESPACE + "inventory";
     public static final String PLACE = NAMESPACE + "place";
+    public static final String USE = NAMESPACE + "use";
 
     /** The keys of the hotbar slots and of showing each hotbar, in order: 1 to 9, then 0. */
     private static final List<String> NUMBER_KEYS =
@@ -81,7 +82,8 @@ public final class GameControls {
                     new Definition(COMMAND, INTERFACE, "forward_slash"),
                     new Definition(FREE_MOUSE, INTERFACE, "left_alt"),
                     new Definition(INVENTORY, INTERFACE, "e"),
-                    new Definition(PLACE, ACTIONS, "mouse_right"));
+                    new Definition(PLACE, ACTIONS, "mouse_right"),
+                    new Definition(USE, ACTIONS, "mouse_left"));
 
     /**
      * The hotbar actions: a number key for each slot, and Ctrl with it to show each hotbar.

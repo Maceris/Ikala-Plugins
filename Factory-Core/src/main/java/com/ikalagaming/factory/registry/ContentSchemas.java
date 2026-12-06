@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -23,6 +24,12 @@ public final class ContentSchemas {
 
     /** The model block looks use when they name none. */
     public static final String DEFAULT_MODEL = "lotomation:block/cube_all";
+
+    /** The highest tier a block may need. */
+    public static final int MAX_TIER = 20;
+
+    /** The longest a block may take to break with the right tool, in seconds. */
+    public static final double MAX_HARDNESS = 3600;
 
     /** The model name of a fluid, whose shape is made in code. */
     public static final String FLUID_MODEL = "fluid";
@@ -63,6 +70,35 @@ public final class ContentSchemas {
                             .asRequired(),
                     Field.numbers(DefinitionLoader.KEY_TO, 3, "The high corner: x, y, z")
                             .asRequired());
+
+    /** How a block is broken. */
+    public static final Schema BREAK =
+            Schema.of(
+                    "break",
+                    Field.choice(
+                            DefinitionLoader.KEY_ACTION,
+                            BreakRule.BREAK,
+                            "The action a tool needs to break it well: break for hard blocks, chop"
+                                    + " for wood and plants, dig for loose blocks. Bare hands and"
+                                    + " other actions take "
+                                    + BreakRule.WRONG_TOOL_FACTOR
+                                    + " times as long",
+                            BreakRule.BREAK,
+                            BreakRule.CHOP,
+                            BreakRule.DIG),
+                    Field.integer(
+                            DefinitionLoader.KEY_TIER,
+                            0,
+                            0,
+                            MAX_TIER,
+                            "The tier a tool needs to break it at all; 0 for none, so bare hands"
+                                    + " can"),
+                    Field.number(
+                            DefinitionLoader.KEY_HARDNESS,
+                            BreakRule.DEFAULT.hardnessMillis() / 1000.0,
+                            0,
+                            MAX_HARDNESS,
+                            "Seconds to break with the right tool at speed 1; 0 breaks at once"));
 
     /** A block. */
     public static final Schema BLOCK =
@@ -105,7 +141,11 @@ public final class ContentSchemas {
                     Field.flag(
                             DefinitionLoader.KEY_ITEM,
                             true,
-                            "Whether it is also an item, with its material and tags"));
+                            "Whether it is also an item, with its material and tags"),
+                    Field.object(
+                            DefinitionLoader.KEY_BREAK,
+                            BREAK,
+                            "How it is broken; 1 s with a pick, 5 s by hand when left out"));
 
     /** An item that isn't a block. */
     public static final Schema ITEM =

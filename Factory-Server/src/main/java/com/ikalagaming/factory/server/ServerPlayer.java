@@ -133,6 +133,16 @@ public final class ServerPlayer {
      */
     boolean blockActions;
 
+    /**
+     * The command frame the player was last told their breaking was answered for, so frames held
+     * breaking are answered at least every {@link ServerWorld#BREAK_ANSWER_FRAMES}. Tick thread
+     * only.
+     */
+    long lastBreakAnswer = Long.MIN_VALUE / 2;
+
+    /** Whether the player held use in the last frame. Tick thread only. */
+    boolean using;
+
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();
 

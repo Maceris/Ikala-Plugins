@@ -28,6 +28,7 @@ import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
+import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -42,6 +43,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
@@ -424,6 +426,15 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Where placed blocks go, and which items place them. */
     private volatile Placing placing = new Placing(Set.of(), Set.of());
+
+    /** How long blocks take to break. */
+    private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
+
+    /**
+     * While a player holds use, the most frames between telling them their breaking was answered,
+     * so a break their client predicted but the server didn't make goes back soon.
+     */
+    static final int BREAK_ANSWER_FRAMES = 8;
 
     /** The game mode new players start in. */
     private volatile GameMode defaultGameMode = GameMode.SURVIVAL;
@@ -854,6 +865,15 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * Set how long blocks take to break. Before anyone joins; until then nothing can be broken.
+     *
+     * @param times The times.
+     */
+    public void setHardness(@NonNull Hardness times) {
+        hardness = times;
+    }
+
+    /**
      * Every item's full name, as {@link #setItems} gave them.
      *
      * @return The names.
@@ -1068,6 +1088,14 @@ public final class ServerWorld implements AutoCloseable {
         sim.set(PlayerSimulation.INPUT, entity, PlayerInput.NONE);
         sim.set(PlayerSimulation.GAME_MODE, entity, gameMode);
         sim.set(Appearance.COMPONENT, entity, appearance);
+        sim.set(Breaking.STATE, entity, Breaking.State.NONE);
+        sim.set(
+                Breaking.TIMES,
+                entity,
+                (x, y, z, mode) -> {
+                    final String name = sentBlockName(player, x, y, z);
+                    return name == null ? Breaking.Times.CANNOT : hardness.millis(name, mode);
+                });
         sim.set(
                 PlayerSimulation.BLOCKS,
                 entity,
@@ -1454,6 +1482,7 @@ public final class ServerWorld implements AutoCloseable {
                 place(player, input, frame);
                 player.blockActions = !player.isBot();
             }
+            breakBlock(player, input, frame);
         }
         runWorld();
         if (WorldClock.ticksBy(frame + 1) > WorldClock.ticksBy(frame)) {
@@ -1536,6 +1565,37 @@ public final class ServerWorld implements AutoCloseable {
         }
         if (setBlock(target.x(), target.y(), target.z(), block) && survival) {
             player.inventory.take(item, 1);
+        }
+    }
+
+    /**
+     * Remove the block a player finished breaking this frame, as their client predicted it. The
+     * player is told their breaking was answered on frames that broke something, on the frame they
+     * let go, and every {@link #BREAK_ANSWER_FRAMES} while they hold use, so a break their client
+     * predicted that the server didn't make goes back soon. Tick thread only.
+     *
+     * @param player The player.
+     * @param input Their input for the frame.
+     * @param frame The frame.
+     */
+    private void breakBlock(@NonNull ServerPlayer player, @NonNull PlayerInput input, long frame) {
+        final long entity = player.getEntity();
+        final Breaking.State state =
+                sim.has(Breaking.STATE, entity) ? sim.get(Breaking.STATE, entity) : null;
+        final boolean using = input.held(PlayerInput.USE);
+        final boolean released = player.using && !using;
+        player.using = using;
+        if (state != null && state.broke()) {
+            setBlock(state.x(), state.y(), state.z(), com.ikalagaming.factory.world.World.AIR);
+        }
+        if (player.isBot()) {
+            return;
+        }
+        if ((state != null && state.broke())
+                || released
+                || (using && frame - player.lastBreakAnswer >= BREAK_ANSWER_FRAMES)) {
+            player.lastBreakAnswer = frame;
+            player.blockActions = true;
         }
     }
 

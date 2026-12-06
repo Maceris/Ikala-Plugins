@@ -50,8 +50,14 @@ public record PlayerInput(int buttons, int yaw, int pitch, int slot) {
      */
     public static final int PLACE = 1 << 8;
 
+    /**
+     * Use what is held on what is aimed at; for now, break the block aimed at, over time while it
+     * stays held.
+     */
+    public static final int USE = 1 << 9;
+
     /** Every button there is. */
-    public static final int ALL_BUTTONS = (1 << 9) - 1;
+    public static final int ALL_BUTTONS = (1 << 10) - 1;
 
     /** Buttons that are presses rather than held, which a lost input mustn't repeat. */
     public static final int PRESSES = PLACE;

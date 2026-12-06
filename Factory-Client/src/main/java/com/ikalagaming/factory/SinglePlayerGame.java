@@ -10,6 +10,7 @@ import com.ikalagaming.factory.client.PlacePresses;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.gui.AimOutline;
 import com.ikalagaming.factory.gui.ChatBox;
+import com.ikalagaming.factory.gui.CrackOverlay;
 import com.ikalagaming.factory.gui.GameMenus;
 import com.ikalagaming.factory.gui.HotbarHud;
 import com.ikalagaming.factory.gui.InventoryScreen;
@@ -494,6 +495,7 @@ public final class SinglePlayerGame {
                     GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME);
             hotbar = new HotbarHud(graphics, () -> session == null ? null : session.getInventory());
             new AimOutline(graphics, () -> session);
+            new CrackOverlay(graphics, () -> session);
             inventoryScreen =
                     new InventoryScreen(
                             graphics,
@@ -621,6 +623,7 @@ public final class SinglePlayerGame {
             final PlayerInput input = inMenu ? stillInput() : sampleInput();
             final long frame = prediction.step(input);
             playing.predictPlace(frame, input);
+            playing.predictBreak(frame);
             splash(playing, prediction.movement(frame - 1), prediction.movement(frame));
         }
         if (due > 0) {
@@ -885,11 +888,11 @@ public final class SinglePlayerGame {
             buttons |= controls.isDown(GameControls.SNEAK) ? PlayerInput.DOWN : 0;
             buttons |= controls.isDown(GameControls.SPRINT) ? PlayerInput.SPRINT : 0;
             updateFlight(controls.isDown(GameControls.JUMP));
-            final boolean place =
-                    controls.isDown(GameControls.PLACE)
-                            && !controls.isDown(GameControls.FREE_MOUSE)
-                            && !IkGui.getIO().wantCaptureMouse;
+            final boolean aiming =
+                    !controls.isDown(GameControls.FREE_MOUSE) && !IkGui.getIO().wantCaptureMouse;
+            final boolean place = controls.isDown(GameControls.PLACE) && aiming;
             buttons |= placePresses.press(place, nextFrame()) ? PlayerInput.PLACE : 0;
+            buttons |= controls.isDown(GameControls.USE) && aiming ? PlayerInput.USE : 0;
         }
         buttons |= flying ? PlayerInput.FLY : 0;
         return sampleLook(buttons);

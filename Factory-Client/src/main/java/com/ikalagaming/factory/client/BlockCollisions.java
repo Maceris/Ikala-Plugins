@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.client;
 
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,9 @@ final class BlockCollisions {
 
     /** The placing rules, once loaded. */
     private static volatile Placing placingLoaded;
+
+    /** The break times, once loaded. */
+    private static volatile Hardness hardnessLoaded;
 
     /** Not made. */
     private BlockCollisions() {
@@ -70,6 +74,41 @@ final class BlockCollisions {
             return placingLoaded;
         } finally {
             LOCK.unlock();
+        }
+    }
+
+    /**
+     * How long blocks take to break, loading the definitions the first time.
+     *
+     * @return The times; if the definitions can't be read, ones where nothing can be broken.
+     */
+    static Hardness hardness() {
+        Hardness times = hardnessLoaded;
+        if (times != null) {
+            return times;
+        }
+        LOCK.lock();
+        try {
+            if (hardnessLoaded == null) {
+                hardnessLoaded = loadHardness();
+            }
+            return hardnessLoaded;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    /**
+     * Read the break times from the definitions.
+     *
+     * @return The times.
+     */
+    private static Hardness loadHardness() {
+        try {
+            return Hardness.of(Definitions.registries());
+        } catch (RuntimeException e) {
+            log.warn("Could not read the block definitions; nothing can be broken", e);
+            return new Hardness(Map.of(), Set.of());
         }
     }
 

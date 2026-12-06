@@ -2,11 +2,15 @@ package com.ikalagaming.factory.registry;
 
 import com.ikalagaming.factory.FactoryStrings;
 import com.ikalagaming.factory.world.BlockDefinition;
+import com.ikalagaming.factory.world.Tag;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -59,6 +63,46 @@ public class BlockRegistry extends Registry<BlockDefinition> {
     }
 
     /**
+     * Checks whether a block has a tag, counting its own tags, its material's tags, and the parents
+     * of all of those. So a block tagged {@code frozen} has {@code cold}, and a block made of wood
+     * has {@code flammable}.
+     *
+     * @param definition The block definition.
+     * @param tag The name of the tag we are looking for.
+     * @return True if the block has the tag or a descendant of it, false otherwise.
+     */
+    public boolean blockHasTag(@NonNull BlockDefinition definition, @NonNull String tag) {
+        List<Tag> ownTags = new ArrayList<>(definition.tags().size());
+        for (String name : definition.tags()) {
+            tagRegistry.find(name).ifPresent(ownTags::add);
+        }
+        if (Tag.containsTag(tag, ownTags)) {
+            return true;
+        }
+        String material = definition.material();
+        if (material == null) {
+            return false;
+        }
+        return materialRegistry
+                .find(material)
+                .map(found -> MaterialRegistry.materialHasTag(found, tag))
+                .orElse(false);
+    }
+
+    /**
+     * Checks whether a registered block has a tag, counting its own tags, its material's tags, and
+     * the parents of all of those.
+     *
+     * @param blockName The fully qualified name of the block.
+     * @param tag The name of the tag we are looking for.
+     * @return True if the block exists and has the tag, false otherwise.
+     * @see #blockHasTag(BlockDefinition, String)
+     */
+    public boolean blockHasTag(@NonNull String blockName, @NonNull String tag) {
+        return find(blockName).map(definition -> blockHasTag(definition, tag)).orElse(false);
+    }
+
+    /**
      * Validates if the definition is valid. Logs warnings if it is not.
      *
      * @param value The definition to check.
@@ -87,7 +131,7 @@ public class BlockRegistry extends Registry<BlockDefinition> {
             if (!tagRegistry.containsKey(tag)) {
                 log.warn(
                         SafeResourceLoader.getStringFormatted(
-                                "TAG_MISSING", FactoryStrings.bundle(), value.material()));
+                                "TAG_MISSING", FactoryStrings.bundle(), tag));
                 return false;
             }
         }

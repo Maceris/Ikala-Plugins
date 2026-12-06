@@ -17,6 +17,7 @@ import java.util.List;
  * @param shape What of it stops movement, as it is facing north; see {@link BlockShapes} for other
  *     facings.
  * @param medium What fills the rest of its cell.
+ * @param breaking How it is broken.
  */
 public record BlockDefinition(
         @NonNull String modName,
@@ -24,7 +25,28 @@ public record BlockDefinition(
         String material,
         @NonNull List<String> tags,
         @NonNull BlockShape shape,
-        @NonNull Medium medium) {
+        @NonNull Medium medium,
+        @NonNull BreakRule breaking) {
+
+    /**
+     * Defines a block broken the default way.
+     *
+     * @param modName The name of the mod the item belongs to.
+     * @param blockName The name of the block.
+     * @param material The material the block is mostly made of, or null.
+     * @param tags The tags that are applied to the block by default.
+     * @param shape What of it stops movement, as it is facing north.
+     * @param medium What fills the rest of its cell.
+     */
+    public BlockDefinition(
+            @NonNull String modName,
+            @NonNull String blockName,
+            String material,
+            @NonNull List<String> tags,
+            @NonNull BlockShape shape,
+            @NonNull Medium medium) {
+        this(modName, blockName, material, tags, shape, medium, BreakRule.DEFAULT);
+    }
 
     /**
      * Defines a solid block.

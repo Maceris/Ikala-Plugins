@@ -7,6 +7,7 @@ import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.BlockDefinition;
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
@@ -120,6 +121,21 @@ public class DefinitionLoader {
     /** The key of a block's collision. */
     public static final String KEY_COLLISION = "collision";
 
+    /** Milliseconds in a second, for hardness. */
+    private static final double MILLIS_PER_SECOND = 1000;
+
+    /** The key of how a block is broken. */
+    public static final String KEY_BREAK = "break";
+
+    /** The key of the action a tool needs to break a block well. */
+    public static final String KEY_ACTION = "action";
+
+    /** The key of the tier a tool needs to break a block at all. */
+    public static final String KEY_TIER = "tier";
+
+    /** The key of how many seconds a block takes to break with the right tool. */
+    public static final String KEY_HARDNESS = "hardness";
+
     /**
      * Load every definition from some content folders, in order.
      *
@@ -217,8 +233,11 @@ public class DefinitionLoader {
                 final List<String> tags = values.texts(KEY_TAGS);
                 final BlockShape shape = shapeOf(values.get(KEY_COLLISION));
                 final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
+                final BreakRule breaking = breakRuleOf(values.get(KEY_BREAK));
                 blockRegistry.register(
-                        id, new BlockDefinition(modName, name, material, tags, shape, medium));
+                        id,
+                        new BlockDefinition(
+                                modName, name, material, tags, shape, medium, breaking));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
@@ -440,6 +459,28 @@ public class DefinitionLoader {
             throw new IllegalArgumentException(String.join("; ", errors));
         }
         return values;
+    }
+
+    /**
+     * How a block is broken, from its break value.
+     *
+     * @param rule The value as read: an object with {@value #KEY_ACTION}, {@value #KEY_TIER} and
+     *     {@value #KEY_HARDNESS} in seconds, any of them left out, or null.
+     * @return The rule; {@link BreakRule#DEFAULT} when there is no value.
+     * @throws IllegalArgumentException If the tier or hardness is negative.
+     */
+    static BreakRule breakRuleOf(Object rule) {
+        if (!(rule instanceof Map<?, ?> fields)) {
+            return BreakRule.DEFAULT;
+        }
+        final String action =
+                fields.get(KEY_ACTION) instanceof String text ? text : BreakRule.DEFAULT.action();
+        final int tier = fields.get(KEY_TIER) instanceof Number number ? number.intValue() : 0;
+        final long millis =
+                fields.get(KEY_HARDNESS) instanceof Number number
+                        ? Math.round(number.doubleValue() * MILLIS_PER_SECOND)
+                        : BreakRule.DEFAULT.hardnessMillis();
+        return new BreakRule(action, tier, millis);
     }
 
     /**

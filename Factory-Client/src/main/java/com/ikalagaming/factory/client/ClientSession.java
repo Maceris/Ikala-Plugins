@@ -32,6 +32,7 @@ import com.ikalagaming.factory.networking.request.serverbound.SignIn;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
+import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
@@ -43,6 +44,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
 
@@ -116,6 +118,9 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /** The rules for placing blocks, read from the definitions when first needed. */
     private Placing placing;
+
+    /** How long blocks take to break, from the definitions unless a test set them. */
+    private Hardness hardness;
 
     /** Runs work on the main thread. */
     private final Executor mainThread;
@@ -410,7 +415,8 @@ public final class ClientSession implements ClientBoundRequestHandler {
                                 Math.round(request.getY() * Fixed.ONE),
                                 Math.round(request.getZ() * Fixed.ONE)),
                         GameMode.byOrdinal(request.getGameMode()),
-                        blocksNow());
+                        blocksNow(),
+                        this::breakMillis);
         frameClock = new FrameClock();
         frameClock.start(System.nanoTime());
         onJoined.accept(request);
@@ -584,6 +590,55 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     /**
+     * Break a block as the server will when the frame's predicted breaking finished one, so it goes
+     * at once. The server's answer for the frame keeps it gone or puts it back.
+     *
+     * @param frame The frame just stepped, after {@link #predictPlace} for it.
+     * @return True if a block was broken.
+     */
+    public boolean predictBreak(long frame) {
+        if (prediction == null) {
+            return false;
+        }
+        final Breaking.State state = prediction.breaking(frame);
+        if (!state.broke()) {
+            return false;
+        }
+        final String before = knownBlock(state.x(), state.y(), state.z());
+        if (before == null) {
+            return false;
+        }
+        changeLocally(state.x(), state.y(), state.z(), World.AIR, frame);
+        predicted.predicted(state.x(), state.y(), state.z(), frame, before);
+        return true;
+    }
+
+    /**
+     * The player's breaking after the latest predicted frame, for the crack overlay.
+     *
+     * @return The breaking; nothing before joining.
+     */
+    public Breaking.State breaking() {
+        return prediction == null
+                ? Breaking.State.NONE
+                : prediction.breaking(prediction.getFrame());
+    }
+
+    /**
+     * How long a block this client has takes the player to break.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param gameMode The player's game mode.
+     * @return The time in milliseconds, or {@link Breaking.Times#CANNOT}.
+     */
+    private long breakMillis(int x, int y, int z, @NonNull GameMode gameMode) {
+        final String name = knownBlock(x, y, z);
+        return name == null ? Breaking.Times.CANNOT : hardnessRules().millis(name, gameMode);
+    }
+
+    /**
      * What the player aims at after the latest predicted frame, as placing would see it.
      *
      * @return The block, or null if none is in reach or before joining.
@@ -618,14 +673,17 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     /**
-     * Use other block shapes and placing rules than the definitions', for tests.
+     * Use other block shapes, placing rules and break times than the definitions', for tests.
      *
      * @param blockShapes The shapes.
      * @param rules The placing rules.
+     * @param times The break times.
      */
-    void useRules(@NonNull BlockShapes blockShapes, @NonNull Placing rules) {
+    void useRules(
+            @NonNull BlockShapes blockShapes, @NonNull Placing rules, @NonNull Hardness times) {
         shapes = blockShapes;
         placing = rules;
+        hardness = times;
     }
 
     /**
@@ -650,6 +708,18 @@ public final class ClientSession implements ClientBoundRequestHandler {
             placing = BlockCollisions.placing();
         }
         return placing;
+    }
+
+    /**
+     * How long blocks take to break, read from the definitions the first time.
+     *
+     * @return The times.
+     */
+    private Hardness hardnessRules() {
+        if (hardness == null) {
+            hardness = BlockCollisions.hardness();
+        }
+        return hardness;
     }
 
     /**

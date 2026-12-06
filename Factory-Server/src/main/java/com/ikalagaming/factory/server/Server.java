@@ -25,6 +25,7 @@ import com.ikalagaming.factory.server.nav.Navigation;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
@@ -254,6 +255,7 @@ public class Server {
                             BlockShapes.of(loadedRegistries.getBlockRegistry()));
             opened.setItems(loadedRegistries.getItemRegistry().getNames());
             opened.setPlacing(Placing.of(loadedRegistries));
+            opened.setHardness(Hardness.of(loadedRegistries));
             try {
                 opened.setAccess(
                         new ServerWorld.Access(

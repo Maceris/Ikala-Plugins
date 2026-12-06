@@ -21,15 +21,15 @@ public final class PlayerSimulation {
     public static final ComponentType<PlayerInput> INPUT =
             ComponentType.simulated("lotomation:input", PlayerInput.class);
 
+    /** Each player's game mode, which decides how they move. Survival when missing. */
+    public static final ComponentType<GameMode> GAME_MODE =
+            ComponentType.simulated("lotomation:game_mode", GameMode.class);
+
     /**
      * The blocks an entity moves through, which differ by player on the server since each has been
      * sent different chunks. Local: blocks aren't rolled back with the frames. An entity without
      * one moves as if everything were solid.
      */
-    /** Each player's game mode, which decides how they move. Survival when missing. */
-    public static final ComponentType<GameMode> GAME_MODE =
-            ComponentType.simulated("lotomation:game_mode", GameMode.class);
-
     public static final ComponentType<BlockView> BLOCKS =
             ComponentType.local("lotomation:blocks", BlockView.class);
 
@@ -92,7 +92,7 @@ public final class PlayerSimulation {
      * @return A new schedule.
      */
     public static Schedule schedule() {
-        return new Schedule().add("move", PlayerSimulation::move);
+        return new Schedule().add("move", PlayerSimulation::move).add("break", Breaking::run);
     }
 
     /**
