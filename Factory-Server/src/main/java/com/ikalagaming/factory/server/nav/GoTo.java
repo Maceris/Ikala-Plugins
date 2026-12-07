@@ -1,6 +1,10 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
+import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -9,6 +13,7 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -26,6 +31,8 @@ import java.util.function.Function;
  *       stands.
  *   <li>It claims the places it will enter in the next second, so other creatures' searches steer
  *       around it ({@link Crowd}).
+ *   <li>A profile that opens doors stops before a closed door on its path, looks at it and presses
+ *       the place button, as a player opens one, then waits for it to open.
  * </ul>
  */
 public final class GoTo implements BotBehavior {
@@ -47,6 +54,21 @@ public final class GoTo implements BotBehavior {
 
     /** Frames it waits after a search that found nothing, for nav chunks to be built: a second. */
     static final int RETRY_FRAMES = PathFollower.STUCK_FRAMES;
+
+    /** How long it waits for a door it pressed at to open before pressing again: half a second. */
+    static final int DOOR_WAIT_FRAMES = 500 / Frames.FRAME_MILLIS;
+
+    /** How many times it presses at one door before leaving it to the follower. */
+    static final int DOOR_PRESSES = 4;
+
+    /**
+     * How near a closed door it stops to open it, from the middle of its body to the middle of the
+     * door's cell along the ground, in meters: short of the panel, well within reach.
+     */
+    static final double DOOR_REACH = 1.6;
+
+    /** How many moves ahead it looks for a closed door. */
+    private static final int DOOR_AHEAD = 2;
 
     /** How far ahead it claims places, in seconds of walking. */
     private static final double CLAIM_SECONDS = 1;
@@ -107,6 +129,15 @@ public final class GoTo implements BotBehavior {
 
     /** How many times it mended a path, for tests. */
     private int mends;
+
+    /** The door it last pressed at, packed, or 0 for none yet. */
+    private long door;
+
+    /** How many times it pressed at that door. */
+    private int doorPresses;
+
+    /** The frame it last pressed at a door. */
+    private long doorFrame = Long.MIN_VALUE / 2;
 
     /**
      * Walk to a block.
@@ -177,6 +208,10 @@ public final class GoTo implements BotBehavior {
             }
         }
         if (follower != null) {
+            final PlayerInput opening = openDoor(frame, self);
+            if (opening != null) {
+                return opening;
+            }
             final PlayerInput input = follower.input(self);
             switch (follower.status()) {
                 case FOLLOWING -> {
@@ -259,6 +294,59 @@ public final class GoTo implements BotBehavior {
             return still;
         }
         return follow(found, self, frame);
+    }
+
+    /**
+     * Open a closed door just ahead on the path, as a player does: stop near it, look at it and
+     * press the place button, then wait for it to open.
+     *
+     * @param frame The frame.
+     * @param self Where the body is.
+     * @return The input, or null if there is no closed door to open here.
+     */
+    private PlayerInput openDoor(long frame, Movement self) {
+        if (!profile.opensDoors() || follower.status() != PathFollower.Status.FOLLOWING) {
+            return null;
+        }
+        final NavView view = navigation.view();
+        final List<Move> moves = path.moves();
+        final int end = Math.min(moves.size(), follower.moveIndex() + DOOR_AHEAD);
+        for (int i = follower.moveIndex(); i < end; ++i) {
+            final Move move = moves.get(i);
+            final OptionalLong found =
+                    view.closedDoor(profile.size(), move.x(), move.y(), move.z());
+            if (found.isEmpty()) {
+                continue;
+            }
+            final long cell = found.getAsLong();
+            final double dx = NavView.unpackX(cell) + 0.5 - (double) self.x() / Fixed.ONE;
+            final double dz = NavView.unpackZ(cell) + 0.5 - (double) self.z() / Fixed.ONE;
+            final double across = Math.hypot(dx, dz);
+            if (across > DOOR_REACH) {
+                return null;
+            }
+            if (cell != door) {
+                door = cell;
+                doorPresses = 0;
+            }
+            if (doorPresses >= DOOR_PRESSES) {
+                // It won't open: leave it to the follower, which gets stuck and mends
+                return null;
+            }
+            final double eye = (double) (self.y() + Aim.EYE_HEIGHT) / Fixed.ONE;
+            final double dy = NavView.unpackY(cell) + 0.5 - eye;
+            // Positive pitch looks down
+            final int pitch =
+                    (int) Math.round(Math.atan2(-dy, across) / (2 * Math.PI) * Angle.TURN);
+            final int yaw = BotBehavior.yawToward(dx, dz);
+            if (frame - doorFrame < DOOR_WAIT_FRAMES) {
+                return new PlayerInput(0, yaw, pitch);
+            }
+            doorFrame = frame;
+            ++doorPresses;
+            return new PlayerInput(PlayerInput.PLACE, yaw, pitch);
+        }
+        return null;
     }
 
     /**

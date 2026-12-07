@@ -290,6 +290,46 @@ public final class NavView {
     }
 
     /**
+     * The closed door a body of a class at a place would be in: the lowest, nearest the place's
+     * cell, of the closed doors' cells its box overlaps.
+     *
+     * @param size The class.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @return The door's cell, packed, or empty if the body would be in no closed door.
+     */
+    public OptionalLong closedDoor(@NonNull SizeClass size, int x, int y, int z) {
+        if ((marks(size, x, y, z) & MARK_CLOSED) == 0) {
+            return OptionalLong.empty();
+        }
+        final int feet = heldFeet(x, y, z);
+        final int lowX = Math.floorDiv(x * BlockShape.CELL + size.low(), BlockShape.CELL);
+        final int highX = Math.floorDiv(x * BlockShape.CELL + size.high() - 1, BlockShape.CELL);
+        final int lowZ = Math.floorDiv(z * BlockShape.CELL + size.low(), BlockShape.CELL);
+        final int highZ = Math.floorDiv(z * BlockShape.CELL + size.high() - 1, BlockShape.CELL);
+        final int lowY = Math.floorDiv(feet, BlockShape.CELL);
+        final int highY = Math.floorDiv(feet + size.height() - 1, BlockShape.CELL);
+        long best = 0;
+        int bestScore = Integer.MAX_VALUE;
+        for (int cy = lowY; cy <= highY; ++cy) {
+            for (int cz = lowZ; cz <= highZ; ++cz) {
+                for (int cx = lowX; cx <= highX; ++cx) {
+                    if (!cell(cx, cy, cz).closedDoor()) {
+                        continue;
+                    }
+                    final int score = (cy - lowY) * 1000 + Math.abs(cx - x) + Math.abs(cz - z);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = pack(cx, cy, cz);
+                    }
+                }
+            }
+        }
+        return bestScore == Integer.MAX_VALUE ? OptionalLong.empty() : OptionalLong.of(best);
+    }
+
+    /**
      * Whether any chunk a box of cells reaches into has a door or harmful block.
      *
      * @param lowX The lowest x.

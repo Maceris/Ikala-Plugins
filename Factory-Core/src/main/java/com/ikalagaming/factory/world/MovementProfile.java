@@ -131,8 +131,8 @@ public record MovementProfile(
 
     /**
      * How a player moves, from the movement code's numbers: medium sized, jumping as high as a jump
-     * rises less a little, across two blocks at a walk, and up ladders. It avoids harmful places,
-     * and doesn't plan through closed doors until the path follower opens them.
+     * rises less a little, across two blocks at a walk, and up ladders. It opens doors, and avoids
+     * harmful places.
      */
     public static final MovementProfile PLAYER =
             new MovementProfile(
@@ -147,7 +147,7 @@ public record MovementProfile(
                     500,
                     Climbing.CLIMBABLE,
                     perSecond(PlayerSimulation.CLIMB_SPEED),
-                    false,
+                    true,
                     Harmful.AVOID,
                     HARMFUL_COST);
 

@@ -2,7 +2,6 @@ package com.ikalagaming.factory.world;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,7 +91,7 @@ class TestMovementProfile {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> harmful(MovementProfile.Harmful.AVOID, Double.NaN));
-        assertFalse(MovementProfile.PLAYER.opensDoors());
+        assertTrue(MovementProfile.PLAYER.opensDoors());
         assertEquals(MovementProfile.Harmful.AVOID, MovementProfile.PLAYER.harmful());
         assertEquals(
                 MovementProfile.Harmful.REFUSE,

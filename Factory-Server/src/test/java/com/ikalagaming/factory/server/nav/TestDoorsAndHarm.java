@@ -6,8 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.BlockView;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.GameMode;
+import com.ikalagaming.factory.sim.MoveMode;
+import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
+import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -27,6 +36,9 @@ import java.util.Random;
  * hierarchy agreeing with plain search on terrain with doors and harmful ground.
  */
 class TestDoorsAndHarm {
+
+    /** The most frames a bot's walk may take. */
+    private static final int FRAMES = 3000;
 
     /** Generated worlds' side, in chunks. */
     private static final int SIDE = 6;
@@ -110,8 +122,8 @@ class TestDoorsAndHarm {
     private static Map<ChunkPos, Chunk> doors(boolean open) {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("doors.txt");
         if (open) {
-            NavFixtures.set(world, 5, 1, 5, NavFixtures.door("north", true));
-            NavFixtures.set(world, 5, 2, 5, NavFixtures.door("north", true));
+            NavFixtures.set(world, 5, 1, 5, NavFixtures.door("east", true));
+            NavFixtures.set(world, 5, 2, 5, NavFixtures.door("east", true));
         }
         return world;
     }
@@ -279,13 +291,103 @@ class TestDoorsAndHarm {
         assertTrue(before.level1(door) != before.level1(ChunkGroups.index(5, 1, 4)));
         assertTrue(before.level1(door) != before.level1(ChunkGroups.index(5, 1, 6)));
 
-        NavFixtures.set(world, 5, 1, 5, NavFixtures.door("north", true));
-        NavFixtures.set(world, 5, 2, 5, NavFixtures.door("north", true));
+        NavFixtures.set(world, 5, 1, 5, NavFixtures.door("east", true));
+        NavFixtures.set(world, 5, 2, 5, NavFixtures.door("east", true));
         navigation.blocksChanged(
                 Map.of(origin, world.get(origin).copy()),
                 List.of(new int[] {5, 1, 5}, new int[] {5, 2, 5}));
         assertEquals(Hierarchy.Answer.YES, navigation.reachable(WALKER, start, goal));
         assertTrue(hierarchy.groups(origin).orElseThrow().sameAs(before));
+    }
+
+    /**
+     * A bot that opens doors walks up to the closed door, presses the place button at it once, as a
+     * player would, and goes through; one that doesn't open doors never gets there.
+     */
+    @Test
+    void testBotOpensDoor() {
+        final Map<ChunkPos, Chunk> world = doors(false);
+        final Navigation navigation = TestHierarchy.navigation(world);
+        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final GoTo goTo = new GoTo(navigation, MovementProfile.PLAYER, 5, 1, 8);
+        final int[] presses = {0};
+        run(goTo, world, navigation, blocks, presses);
+        assertEquals(GoTo.Status.ARRIVED, goTo.status());
+        assertEquals(1, presses[0]);
+        assertTrue(
+                NavFixtures.BLOCKS.cell(world.get(new ChunkPos(0, 0, 0)).getBlock(5, 1, 5)).door());
+        assertFalse(
+                NavFixtures.BLOCKS
+                        .cell(world.get(new ChunkPos(0, 0, 0)).getBlock(5, 1, 5))
+                        .closedDoor());
+
+        final Map<ChunkPos, Chunk> shut = doors(false);
+        final Navigation again = TestHierarchy.navigation(shut);
+        final GoTo walker = new GoTo(again, WALKER, 5, 1, 8);
+        presses[0] = 0;
+        run(
+                walker,
+                shut,
+                again,
+                new ChunkBlockView(shut::get, NavFixtures.BLOCKS.shapes()),
+                presses);
+        assertTrue(walker.status() != GoTo.Status.ARRIVED);
+        assertEquals(0, presses[0]);
+    }
+
+    /**
+     * Run a bot from in front of the door until it arrives or gives up. Pressing the place button
+     * at a door opens it, as the server does: both halves turn against the side, and navigation is
+     * told.
+     *
+     * @param goTo The bot's behavior.
+     * @param world The world, changed when the door opens.
+     * @param navigation The navigation over it.
+     * @param blocks The world as movement sees it.
+     * @param presses Counts the presses.
+     */
+    private static void run(
+            GoTo goTo,
+            Map<ChunkPos, Chunk> world,
+            Navigation navigation,
+            BlockView blocks,
+            int[] presses) {
+        Movement movement =
+                new Movement(
+                        MoveMode.WALKING,
+                        Fixed.ONE * 5 + Fixed.ONE / 2,
+                        Fixed.ONE,
+                        Fixed.ONE * 2 + Fixed.ONE / 2,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        true);
+        final ChunkPos origin = new ChunkPos(0, 0, 0);
+        for (int frame = 0; frame < FRAMES; ++frame) {
+            final PlayerInput input = goTo.input(frame, movement, name -> null);
+            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
+                return;
+            }
+            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
+            if (!input.held(PlayerInput.PLACE)) {
+                continue;
+            }
+            ++presses[0];
+            final Aim.Hit hit = Aim.from(blocks, movement, GameMode.SURVIVAL);
+            if (hit == null
+                    || !NavFixtures.BLOCKS
+                            .cell(world.get(origin).getBlock(hit.x(), hit.y(), hit.z()))
+                            .door()) {
+                continue;
+            }
+            NavFixtures.set(world, hit.x(), 1, hit.z(), NavFixtures.door("east", true));
+            NavFixtures.set(world, hit.x(), 2, hit.z(), NavFixtures.door("east", true));
+            navigation.blocksChanged(
+                    Map.of(origin, world.get(origin).copy()),
+                    List.of(new int[] {hit.x(), 1, hit.z()}, new int[] {hit.x(), 2, hit.z()}));
+        }
     }
 
     /**

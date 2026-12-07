@@ -19,8 +19,8 @@ import lombok.NonNull;
  * design doc, "Blocks for Navigation".
  *
  * <p>A door's cell drops its panels the same way, against any side, so navigation sees a doorway in
- * every state of the door; whether a body passes depends on whether the door is {@link #open()} and
- * whether the body opens doors.
+ * every state of the door; whether a body passes depends on whether the door is open ({@link
+ * #closedDoor()}) and whether the body opens doors.
  *
  * @param shape The block's collision boxes as navigation sees them, turned to its state: without a
  *     climbable cell's boards.

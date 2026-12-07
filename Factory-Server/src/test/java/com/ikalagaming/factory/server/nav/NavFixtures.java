@@ -263,7 +263,7 @@ final class NavFixtures {
             case 'S' -> ladder("south");
             case 'W' -> ladder("west");
             case 'D' -> door("north", false);
-            case 'O' -> door("north", true);
+            case 'O' -> door("east", true);
             case 'f' -> FIRE;
             case 'm' -> MAGMA;
             default -> throw new IllegalArgumentException("No block is drawn as " + c);
