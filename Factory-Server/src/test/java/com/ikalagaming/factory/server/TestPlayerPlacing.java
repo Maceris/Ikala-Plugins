@@ -22,6 +22,7 @@ import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.RelativeFace;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
@@ -334,6 +335,87 @@ class TestPlayerPlacing {
             world.post(() -> world.setBlock(0, 65, -2, World.AIR));
             world.frame();
             assertEquals(north, block(world, 0, 65, -1));
+        }
+    }
+
+    /**
+     * A ladder needs the wall it faces: taking out its wall breaks it in the same batch of changes
+     * and drops its item, while a ladder whose wall stays keeps hanging.
+     */
+    @Test
+    void testLaddersNeedTheirWall() throws Exception {
+        final String ladder = "t:ladder";
+        final StateTable states =
+                StateTable.of(
+                        Map.of(
+                                STONE,
+                                new BlockDefinition("t", "stone", null, List.of()),
+                                ladder,
+                                new BlockDefinition(
+                                        "t",
+                                        "ladder",
+                                        null,
+                                        List.of(),
+                                        BlockShape.of(0, 0, 0, 16, 16, 2),
+                                        Medium.AIR,
+                                        BreakRule.DEFAULT,
+                                        new BlockDefinition.States(
+                                                new StateList(
+                                                        List.of(OrientKind.KEY_FACING),
+                                                        List.of(OrientKind.SIDES)),
+                                                OrientKind.FACING,
+                                                PlaceKind.FACING_FACE),
+                                        null,
+                                        1 << RelativeFace.FRONT.face(),
+                                        1 << RelativeFace.FRONT.face())));
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(states))) {
+            world.setItems(List.of(STONE, ladder));
+            world.setPlacing(new Placing(Set.of(STONE, ladder), Set.of(), states));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            final Block north = states.block(ladder, "facing=north");
+            world.post(
+                    () -> {
+                        world.setBlock(0, 65, -3, new Block(STONE, null));
+                        world.setBlock(0, 66, -3, new Block(STONE, null));
+                        world.setBlock(0, 65, -2, north);
+                        world.setBlock(0, 66, -2, north);
+                    });
+            world.frame();
+            assertEquals(north, block(world, 0, 65, -2));
+            assertEquals(north, block(world, 0, 66, -2));
+
+            // The upper wall block goes: its ladder goes with it, in the same batch, and drops
+            world.post(() -> world.setBlock(0, 66, -3, World.AIR));
+            world.frame();
+            assertEquals(World.AIR, block(world, 0, 66, -2));
+            assertEquals(north, block(world, 0, 65, -2), "the lower ladder's wall stays");
+            final BlockChanges changes = lastChanges(client);
+            assertEquals(2, changes.size(), "the wall and the ladder together");
+            final ItemUpdates dropped = lastItems(client);
+            assertEquals(List.of(ladder), dropped.getItems());
         }
     }
 

@@ -104,6 +104,36 @@ public final class Aim {
         }
     }
 
+    /**
+     * How far x steps through a face, to the block beyond it.
+     *
+     * @param face The face, {@link #WEST} to {@link #SOUTH}.
+     * @return -1, 0 or 1.
+     */
+    public static int stepX(int face) {
+        return STEP_X[face];
+    }
+
+    /**
+     * How far y steps through a face, to the block beyond it.
+     *
+     * @param face The face, {@link #WEST} to {@link #SOUTH}.
+     * @return -1, 0 or 1.
+     */
+    public static int stepY(int face) {
+        return STEP_Y[face];
+    }
+
+    /**
+     * How far z steps through a face, to the block beyond it.
+     *
+     * @param face The face, {@link #WEST} to {@link #SOUTH}.
+     * @return -1, 0 or 1.
+     */
+    public static int stepZ(int face) {
+        return STEP_Z[face];
+    }
+
     /** Not made. */
     private Aim() {
         throw new UnsupportedOperationException("This utility class should not be instantiated");

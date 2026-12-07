@@ -47,6 +47,7 @@ import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
+import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.WorldTime;
@@ -431,6 +432,12 @@ public final class ServerWorld implements AutoCloseable {
     /** Where placed blocks go, and which items place them. */
     private volatile Placing placing = new Placing(Set.of(), Set.of());
 
+    /** What block changes do to the blocks around them; run on the tick thread only. */
+    private volatile NeighborUpdates updates;
+
+    /** How many more blocks neighbor updates may check this frame. Tick thread only. */
+    private int updateBudget = NeighborUpdates.MAX_UPDATES;
+
     /** Every item entity. */
     private static final Query ITEM_ENTITIES =
             Query.of(ItemEntities.ITEM, ItemEntities.BODY, ItemEntities.TIMES);
@@ -515,6 +522,7 @@ public final class ServerWorld implements AutoCloseable {
             long time,
             @NonNull BlockShapes shapes) {
         this.shapes = shapes;
+        updates = new NeighborUpdates(shapes.table(), placing);
         worldBlocks = new ChunkBlockView(pos -> loadedChunk(pos).orElse(null), shapes);
         this.time = new AtomicLong(time);
         worldEntity = sim.create();
@@ -716,10 +724,10 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Change a block in a loaded chunk, and the stairs beside it whose corners that changes, and
-     * tell the players who have those chunks at the end of the frame. Changes made before a frame's
-     * players move are stamped with the frame before, since that movement already sees them. Tick
-     * thread only.
+     * Change a block in a loaded chunk, then what that does to the blocks around it (support lost,
+     * stair corners), and tell the players who have those chunks at the end of the frame. Changes
+     * made before a frame's players move are stamped with the frame before, since that movement
+     * already sees them. Tick thread only.
      *
      * @param x The block's x.
      * @param y The block's y.
@@ -731,11 +739,39 @@ public final class ServerWorld implements AutoCloseable {
         if (!put(x, y, z, given)) {
             return false;
         }
-        // Stairs beside it take the corners their neighbors now give them, as in Minecraft
-        for (Placing.Change change : placing.reshapedAround(x, y, z, this::loadedBlock)) {
-            put(change.x(), change.y(), change.z(), change.block());
-        }
+        updates.changed(x, y, z);
+        runUpdates();
         return true;
+    }
+
+    /**
+     * Run the neighbor updates waiting, within what is left of the frame's budget: blocks that lost
+     * their support break and drop their items, stairs take their corners. Tick thread only.
+     */
+    private void runUpdates() {
+        if (updates.idle() || updateBudget <= 0) {
+            return;
+        }
+        updateBudget -=
+                updates.run(
+                        new NeighborUpdates.Blocks() {
+                            @Override
+                            public Block block(int x, int y, int z) {
+                                return loadedBlock(x, y, z);
+                            }
+
+                            @Override
+                            public void set(int x, int y, int z, @NonNull Block block) {
+                                put(x, y, z, block);
+                            }
+                        },
+                        updateBudget,
+                        change -> {
+                            final String name = change.before().getName();
+                            if (change.broke() && items.contains(name)) {
+                                dropBlock(name, change.x(), change.y(), change.z());
+                            }
+                        });
     }
 
     /**
@@ -941,6 +977,7 @@ public final class ServerWorld implements AutoCloseable {
      */
     public void setPlacing(@NonNull Placing rules) {
         placing = rules;
+        updates = new NeighborUpdates(shapes.table(), rules);
     }
 
     /**
@@ -1543,6 +1580,9 @@ public final class ServerWorld implements AutoCloseable {
         final long frame = frames.get();
         // Work posted between frames, such as commands, happened after the last frame's movement
         blockStamp = frame - 1;
+        // Updates a long chain left over from the last frame
+        updateBudget = NeighborUpdates.MAX_UPDATES;
+        runUpdates();
         runTasks();
         for (ServerPlayer player : players.values()) {
             final PlayerInput input =

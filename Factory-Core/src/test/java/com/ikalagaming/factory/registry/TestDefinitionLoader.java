@@ -158,7 +158,8 @@ class TestDefinitionLoader {
                 folder,
                 DefinitionLoader.BLOCKS_FOLDER,
                 "ladder",
-                "{collision:[N;{from:[I;0,0,0], to:[I;16,16,2]}], climb:\"front\"}");
+                "{collision:[N;{from:[I;0,0,0], to:[I;16,16,2]}], climb:\"front\","
+                        + " support:\"front\"}");
         write(
                 folder,
                 DefinitionLoader.BLOCKS_FOLDER,
@@ -182,6 +183,8 @@ class TestDefinitionLoader {
         assertNull(blocks.find("test:water").orElseThrow().outline());
         assertEquals(0, blocks.find("test:water").orElseThrow().climb());
         assertEquals(1 << Aim.NORTH, blocks.find("test:ladder").orElseThrow().climb());
+        assertEquals(1 << Aim.NORTH, blocks.find("test:ladder").orElseThrow().support());
+        assertEquals(0, blocks.find("test:water").orElseThrow().support());
         assertEquals(BlockShape.EMPTY, blocks.find("test:tuft").orElseThrow().shape());
         assertEquals(
                 BlockShape.of(2, 0, 2, 14, 13, 14),

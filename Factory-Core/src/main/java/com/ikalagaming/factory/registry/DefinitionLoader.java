@@ -40,8 +40,10 @@ import java.util.*;
  *       or boxes on the 1/16 m grid as the block faces north, such as a slab's {@code
  *       [N;{from:[I;0,0,0], to:[I;16,8,16]}]}. {@code outline} gives other boxes to aim at, as a
  *       grass tuft without collision does. {@code climb} names the face of its cell a body inside
- *       climbs by, as the block faces north: {@code front} for a ladder. {@code medium} is {@code
- *       air} (the default), {@code fluid} or {@code thick}.
+ *       climbs by, as the block faces north: {@code front} for a ladder. {@code support} names the
+ *       face that must be against a solid face of the block beyond, the same way: {@code front} for
+ *       a ladder's wall. {@code medium} is {@code air} (the default), {@code fluid} or {@code
+ *       thick}.
  *   <li>{@code items/<id>.kvt}: {@code {material:"bronze", tags:[T;...]}}.
  * </ul>
  *
@@ -130,8 +132,11 @@ public class DefinitionLoader {
     /** The key of the face of a block's cell a body inside climbs by. */
     public static final String KEY_CLIMB = "climb";
 
-    /** The climb of a block nothing climbs. */
+    /** The climb of a block nothing climbs, and the support of a block that needs none. */
     public static final String CLIMB_NONE = "none";
+
+    /** The key of the face of a block's cell that must be against a solid face. */
+    public static final String KEY_SUPPORT = "support";
 
     /** The key of the boxes a block is aimed at by, when they aren't its collision. */
     public static final String KEY_OUTLINE = "outline";
@@ -275,11 +280,15 @@ public class DefinitionLoader {
                         RelativeFace.named(values.text(KEY_CLIMB))
                                 .map(face -> 1 << face.face())
                                 .orElse(0);
+                final int support =
+                        RelativeFace.named(values.text(KEY_SUPPORT))
+                                .map(face -> 1 << face.face())
+                                .orElse(0);
                 blockRegistry.register(
                         id,
                         new BlockDefinition(
                                 modName, name, material, tags, shape, medium, breaking, states,
-                                outline, climb));
+                                outline, climb, support));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));

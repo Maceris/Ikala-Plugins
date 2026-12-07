@@ -47,6 +47,7 @@ import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
+import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
 
@@ -639,8 +640,10 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     /**
-     * Give the stairs beside a changed block the corners the server will, as predicted changes of
-     * their own, so they go back with it if the server refuses the change.
+     * Predict what a change does to the blocks around it, as the server's neighbor updates will:
+     * blocks that lose their support break (the server drops their items), stairs take their
+     * corners. Each is a predicted change of its own, so it goes back with its cause if the server
+     * refuses that.
      *
      * @param rules The placing rules.
      * @param x The changed block's x.
@@ -649,11 +652,24 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @param frame The command frame it changed in.
      */
     private void reshapeAround(@NonNull Placing rules, int x, int y, int z, long frame) {
-        for (Placing.Change change : rules.reshapedAround(x, y, z, this::knownBlockAt)) {
-            final Block before = knownBlockAt(change.x(), change.y(), change.z());
-            changeLocally(change.x(), change.y(), change.z(), change.block(), frame);
-            predicted.predicted(change.x(), change.y(), change.z(), frame, before);
-        }
+        final NeighborUpdates updates = new NeighborUpdates(blockShapes().table(), rules);
+        updates.changed(x, y, z);
+        updates.run(
+                new NeighborUpdates.Blocks() {
+                    @Override
+                    public Block block(int bx, int by, int bz) {
+                        return knownBlockAt(bx, by, bz);
+                    }
+
+                    @Override
+                    public void set(int bx, int by, int bz, @NonNull Block block) {
+                        changeLocally(bx, by, bz, block, frame);
+                    }
+                },
+                NeighborUpdates.MAX_UPDATES,
+                change ->
+                        predicted.predicted(
+                                change.x(), change.y(), change.z(), frame, change.before()));
     }
 
     /**

@@ -139,6 +139,13 @@ public final class ContentSchemas {
                             "The face of its cell a body inside climbs by, as it faces north:"
                                     + " front for a ladder against the wall it faces",
                             climbNames()),
+                    Field.choice(
+                            DefinitionLoader.KEY_SUPPORT,
+                            DefinitionLoader.CLIMB_NONE,
+                            "The face of its cell that must be against a solid face of the block"
+                                    + " beyond, as it faces north, or it breaks: front for a"
+                                    + " ladder's wall",
+                            climbNames()),
                     Field.map(
                             DefinitionLoader.KEY_STATES,
                             Field.textList("values", null, "The values, the default first"),
@@ -201,7 +208,7 @@ public final class ContentSchemas {
     }
 
     /**
-     * The names a block's climb may take: none, or a face.
+     * The names a block's climb or support may take: none, or a face.
      *
      * @return The names.
      */

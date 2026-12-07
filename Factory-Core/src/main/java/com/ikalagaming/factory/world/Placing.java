@@ -154,7 +154,8 @@ public final class Placing {
      * @param target Where the block goes.
      * @param yaw Which way the player looks, in binary angles.
      * @param blocks The blocks around, for stairs to find their neighbors.
-     * @return The block, or null if it can't be placed this way, like a ladder on a floor.
+     * @return The block, or null if it can't be placed this way, like a ladder on a floor, or where
+     *     it wouldn't have the support it needs, like a ladder against glass's edge or air.
      */
     public Block placed(
             @NonNull String item,
@@ -197,7 +198,11 @@ public final class Placing {
                                 stairShape(looking, half, target, blocks));
             }
         }
-        return states.block(states.id(item, state));
+        final int id = states.id(item, state);
+        if (!states.supported(id, target.x(), target.y(), target.z(), blocks)) {
+            return null;
+        }
+        return states.block(id);
     }
 
     /**
@@ -289,7 +294,7 @@ public final class Placing {
      * @param blocks The blocks around.
      * @return The stair in its new shape, or null if it isn't a stair or its shape doesn't change.
      */
-    private Block reshaped(int x, int y, int z, @NonNull BlockAt blocks) {
+    Block reshaped(int x, int y, int z, @NonNull BlockAt blocks) {
         final Block block = blocks.block(x, y, z);
         if (block == null) {
             return null;

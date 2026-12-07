@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world;
 import com.ikalagaming.factory.kvt.KVT;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.registry.BlockRegistry;
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Orientation;
 
@@ -59,6 +60,9 @@ public final class StateTable {
     /** Each state's climbable faces, turned, by state id. */
     private final int[] climbFaces;
 
+    /** Each state's faces that need support, turned, by state id. */
+    private final int[] supportFaces;
+
     /** Each state's nav shape, by state id. */
     private final NavShape[] navShapes;
 
@@ -91,6 +95,7 @@ public final class StateTable {
         shapes = new BlockShape[count];
         outlines = new BlockShape[count];
         climbFaces = new int[count];
+        supportFaces = new int[count];
         navShapes = new NavShape[count];
         solidFaces = new int[count];
         final Map<BlockShape, NavShape> navs = new HashMap<>();
@@ -110,6 +115,7 @@ public final class StateTable {
                                 ? shapes[id]
                                 : definition.outline().turned(orientations[id]);
                 climbFaces[id] = turnedFaces(definition.climb(), orientations[id]);
+                supportFaces[id] = turnedFaces(definition.support(), orientations[id]);
                 navShapes[id] = navs.computeIfAbsent(shapes[id], NavShape::of);
                 solidFaces[id] = shapes[id].solidFaces();
             }
@@ -380,6 +386,53 @@ public final class StateTable {
      */
     public int climbFaces(int id) {
         return climbFaces[id];
+    }
+
+    /**
+     * The faces of a state's cell that must be against a solid face of the block beyond, turned: a
+     * ladder's wall.
+     *
+     * @param id The id.
+     * @return A mask of {@code 1 << face}, faces as in {@link #climbFaces}; 0 for a block that
+     *     stands anywhere.
+     */
+    public int supportFaces(int id) {
+        return supportFaces[id];
+    }
+
+    /**
+     * Whether a block in a state has the support it needs: each of its support faces against a
+     * solid face of the block beyond. Blocks the table doesn't know count as whole, as they do for
+     * collision, and so do unknown places, so nothing falls at the edge of what is loaded.
+     *
+     * @param id The block's state id.
+     * @param x The block's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param blocks The blocks around it.
+     * @return True if it is supported or needs no support.
+     */
+    public boolean supported(int id, int x, int y, int z, @NonNull Placing.BlockAt blocks) {
+        final int faces = supportFaces[id];
+        if (faces == 0) {
+            return true;
+        }
+        for (int face = 0; face < FACE_COUNT; ++face) {
+            if ((faces & 1 << face) == 0) {
+                continue;
+            }
+            final Block beyond =
+                    blocks.block(x + Aim.stepX(face), y + Aim.stepY(face), z + Aim.stepZ(face));
+            if (beyond == null) {
+                continue;
+            }
+            final int beyondId = id(beyond);
+            // The face of the block beyond that touches this one is the opposite face
+            if (beyondId != UNKNOWN && (solidFaces[beyondId] & 1 << (face ^ 1)) == 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
