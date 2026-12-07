@@ -310,9 +310,10 @@ What the renderer does and the work it builds on.
   `GraphicsSettings.lightCutError` (2%) of the cluster's light. Groups holding spotlights or lights
   with shadow maps always split. A visibility ray toward a merged light walks down its group to one
   of its lights, picked in proportion to how much each lights the point (stochastic lightcuts,
-  Yuksel, *Stochastic Lightcuts*, HPG 2019), so walls between a group's lights still count. With
-  lightcuts off, every light is tested against every cluster, and a cluster with more than 256
-  keeps the strongest.
+  Yuksel, *Stochastic Lightcuts*, HPG 2019), so walls between a group's lights still count. Below
+  1,024 lights (`LightHierarchy.MIN_LIGHTS`) or with lightcuts off, every light is tested against
+  every cluster, which is cheaper there and exact, and a cluster with more than 256 keeps the
+  strongest.
 - Cascaded sun shadows with PCF; the middle and far cascades are kept in place in the world and
   redrawn only where something changes.
 - Colored shadows through glass and other see-through surfaces, and far glass and water voxels:
@@ -329,11 +330,11 @@ What the renderer does and the work it builds on.
 - An occupancy volume around the camera (which voxels hold something static) for ambient
   occlusion and for marching rays toward lights without shadow maps. Visibility is estimated as a
   ratio (Heitz, Hill and McGuire, *Combining Analytic Direct Illumination and Stochastic Shadows*,
-  I3D 2018). By default the strongest few lights at each pixel march rays and the rest shine
-  through. With `GraphicsSettings.visibilitySampling`, a pixel with more lights than rays picks
-  them in proportion to their light, at points spread evenly along their running sum from a blue
-  noise offset, so every light is stopped by walls on average; a light with more than a point's
-  share is traced once. The sampled lights' light is then left out of the light stage and the
+  I3D 2018). With `GraphicsSettings.visibilitySampling` (on by default), a pixel with more lights
+  than rays picks them in proportion to their light, at points spread evenly along their running
+  sum from a blue noise offset, so every light is stopped by walls on average; a light with more
+  than a point's share is traced once. Off, the strongest few march rays and the rest shine
+  through. The sampled lights' light is then left out of the light stage and the
   noisy share of it that gets through is smoothed by `VisibilityFilter` (on with
   `GraphicsSettings.visibilityFilter`), after Schied et al., *Spatiotemporal Variance-Guided
   Filtering*, HPG 2017: a temporal pass keeps each pixel's mean and mean square over up to 32
@@ -561,7 +562,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
 | `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
 | `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
-| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy, and `.visibilityHistoryView=true` shows the filter's history. |
+| `-Dikala.benchmark.visibilitySampling=false` | `true` | Traces the strongest few lights without a shadow map and lets the rest shine through, instead of picking which march occupancy rays at random, in proportion to their light. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy, and `.visibilityHistoryView=true` shows the filter's history. |
 | `-Dikala.benchmark.lightColors=random` | torch orange | Gives the scattered torches (`.lights`) and the grid's random colors, from their own seed so the torches stay where they are. |
 | `-Dikala.benchmark.torchGrid=<spacing>` | off | Puts a torch over every column this many blocks apart within the radius, up to 64,512, to stress dense lights. |
 | `-Dikala.benchmark.lightCuts=false` | `true` | Tests every light against every cluster instead of listing lightcuts. `.lightCutError=<share>` sets the share of a cluster's light a merged group may bring (default `0.02`). |

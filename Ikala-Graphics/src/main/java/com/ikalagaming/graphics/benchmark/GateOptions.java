@@ -233,9 +233,10 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "rayView")) {
             debug.setOccupancyRayView(true);
         }
-        // On, lights past the ray budget are sampled in proportion to their light
-        if (Boolean.getBoolean(prefix + "visibilitySampling")) {
-            settings.visibilitySampling = true;
+        // Off, the strongest lights march rays and the rest shine through
+        final String visibilitySampling = System.getProperty(prefix + "visibilitySampling");
+        if (visibilitySampling != null) {
+            settings.visibilitySampling = Boolean.parseBoolean(visibilitySampling);
         }
         // Off, every light is tested against every cluster
         final String lightCuts = System.getProperty(prefix + "lightCuts");

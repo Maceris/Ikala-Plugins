@@ -155,6 +155,7 @@ public class LightCull implements RenderStage {
             constants.putFloat(
                     ShaderBindings.LightCull.PUSH_CONSTANT_FAR_PLANE_OFFSET, Projection.Z_FAR);
             final GraphicsSettings settings = GraphicsManager.getSettings();
+            // Only built with lightcuts on and enough lights, see LightHierarchy.MIN_LIGHTS
             final boolean useTree = settings.lightCuts && hierarchy.getLightCount() > 0;
             constants.putLong(
                     ShaderBindings.LightCull.PUSH_CONSTANT_TREE_OFFSET,
@@ -239,6 +240,8 @@ public class LightCull implements RenderStage {
         // Lights added after this are left for the next frame, so the buffer can't overflow
         final int capacity = registry.getLightCount();
         hierarchy.clear();
+        final boolean buildTree =
+                GraphicsManager.getSettings().lightCuts && capacity >= LightHierarchy.MIN_LIGHTS;
         // Room for the merged lights, one fewer than the lights
         final int slots = Math.max(2 * capacity - 1, 1);
         frameData.lights.ensureCapacity(
@@ -277,23 +280,27 @@ public class LightCull implements RenderStage {
                                         ? ShaderBindings.Light.LightStruct.FLAG_MOVED
                                         : 0;
                         buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, flags);
-                        addToHierarchy(
-                                light,
-                                flags,
-                                viewMatrix,
-                                origin,
-                                scratch,
-                                state.pointShadows,
-                                scene.getPreExposure());
+                        if (buildTree) {
+                            addToHierarchy(
+                                    light,
+                                    flags,
+                                    viewMatrix,
+                                    origin,
+                                    scratch,
+                                    state.pointShadows,
+                                    scene.getPreExposure());
+                        }
                         written[0] += 1;
                     }
                 });
-        hierarchy.build();
-        hierarchy.writeMergedLights(buffer);
-        hierarchy.writeNodes(
-                frameData.lightTree.mapped(
-                        Math.max(hierarchy.getNodeCount(), 1)
-                                * ShaderBindings.LightTreeNode.SIZEOF));
+        if (buildTree) {
+            hierarchy.build();
+            hierarchy.writeMergedLights(buffer);
+            hierarchy.writeNodes(
+                    frameData.lightTree.mapped(
+                            Math.max(hierarchy.getNodeCount(), 1)
+                                    * ShaderBindings.LightTreeNode.SIZEOF));
+        }
         return written[0];
     }
 

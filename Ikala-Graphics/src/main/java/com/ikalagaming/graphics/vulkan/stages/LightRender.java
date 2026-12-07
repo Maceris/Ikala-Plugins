@@ -115,8 +115,18 @@ public class LightRender implements RenderStage {
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
 
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
+    /**
+     * VkPipeline pointer, writing the sampled light for the visibility filter too, will be
+     * VK_NULL_HANDLE if not set up.
+     */
     private long pipeline;
+
+    /**
+     * VkPipeline pointer for frames that don't split out the sampled light, into the scene color
+     * alone. A missing attachment needs the pipeline made without it, unless the device enables
+     * dynamicRenderingUnusedAttachments.
+     */
+    private long colorPipeline;
 
     /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
     private long descriptorPool;
@@ -151,6 +161,7 @@ public class LightRender implements RenderStage {
         this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
         this.pipeline = VK_NULL_HANDLE;
+        this.colorPipeline = VK_NULL_HANDLE;
         this.descriptorPool = VK_NULL_HANDLE;
         this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         this.writtenBuffers =
@@ -171,6 +182,13 @@ public class LightRender implements RenderStage {
                             PipelineManagerVulkan.VISIBILITY_INPUT_FORMAT
                         },
                         null);
+        colorPipeline =
+                FullScreenPass.createPipeline(
+                        vulkanState,
+                        shader,
+                        pipelineLayout,
+                        PipelineManagerVulkan.SCENE_COLOR_FORMAT,
+                        null);
         fogRender.initialize(vulkanState, descriptorSetLayout);
         particleLight.initialize(vulkanState, descriptorSetLayout);
     }
@@ -185,6 +203,8 @@ public class LightRender implements RenderStage {
         descriptorPool = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(vulkanState.device.logical, colorPipeline, null);
+        colorPipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
         vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
@@ -269,9 +289,10 @@ public class LightRender implements RenderStage {
             }
 
             // Cleared, so the sky's pixels are empty until the skybox draws them. The sampled
-            // light is cleared to nothing sampled, and goes nowhere when it isn't split out.
+            // light is cleared to nothing sampled, and has no target when it isn't split out.
+            final boolean split = frameData.visibilitySplit;
             VkRenderingAttachmentInfo.Buffer colorAttachments =
-                    VkRenderingAttachmentInfo.calloc(2, stack);
+                    VkRenderingAttachmentInfo.calloc(split ? 2 : 1, stack);
             colorAttachments
                     .get(0)
                     .sType$Default()
@@ -279,17 +300,16 @@ public class LightRender implements RenderStage {
                     .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-            colorAttachments
-                    .get(1)
-                    .sType$Default()
-                    .imageView(
-                            frameData.visibilitySplit
-                                    ? frameData.visibilityInput.view
-                                    : VK_NULL_HANDLE)
-                    .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                    .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
-                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-            colorAttachments.get(1).clearValue().color().float32(3, 1.0f);
+            if (split) {
+                colorAttachments
+                        .get(1)
+                        .sType$Default()
+                        .imageView(frameData.visibilityInput.view)
+                        .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                        .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+                colorAttachments.get(1).clearValue().color().float32(3, 1.0f);
+            }
             VkRenderingInfo renderingInfo =
                     Commands.renderArea(
                                     VkRenderingInfo.calloc(stack).sType$Default(), width, height)
@@ -298,7 +318,10 @@ public class LightRender implements RenderStage {
             vkCmdBeginRendering(commandBuffer, renderingInfo);
 
             if (width > 0 && height > 0) {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                vkCmdBindPipeline(
+                        commandBuffer,
+                        VK_PIPELINE_BIND_POINT_GRAPHICS,
+                        split ? pipeline : colorPipeline);
 
                 final long[] lighting = lightingSets;
                 System.arraycopy(sets, 0, lighting, 0, sets.length);

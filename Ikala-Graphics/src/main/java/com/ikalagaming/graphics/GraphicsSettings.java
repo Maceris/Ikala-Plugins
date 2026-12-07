@@ -285,9 +285,10 @@ public class GraphicsSettings {
      * Whether a pixel with more lights without a shadow map than {@link #occupancyRaysPerPixel}
      * picks which to march rays for at random, in proportion to their light, so every light is
      * stopped by walls on average. Off, the strongest are traced and the rest shine through. The
-     * picks are noisy until the visibility filter smooths them.
+     * picks are noisy until the visibility filter smooths them. On by default: with a still camera
+     * the filtered result flickers no more than tracing the strongest, for about 0.4 ms.
      */
-    public boolean visibilitySampling = false;
+    public boolean visibilitySampling = true;
 
     /**
      * Whether the visibility filter smooths the sampled lights' share that gets through, over
@@ -299,8 +300,9 @@ public class GraphicsSettings {
     /**
      * Whether light culling lists far groups of lights as one merged light (lightcuts), splitting
      * the groups that matter most to each cluster until its list is full or the rest are below
-     * {@link #lightCutError}. Off, every light is tested against every cluster, and a cluster with
-     * more lights than its list holds keeps the strongest.
+     * {@link #lightCutError}. Only with at least {@code LightHierarchy.MIN_LIGHTS} lights; with
+     * fewer, or off, every light is tested against every cluster, and a cluster with more lights
+     * than its list holds keeps the strongest.
      */
     public boolean lightCuts = true;
 
