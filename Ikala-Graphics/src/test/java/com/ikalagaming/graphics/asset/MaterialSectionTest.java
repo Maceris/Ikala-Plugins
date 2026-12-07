@@ -41,6 +41,7 @@ class MaterialSectionTest {
         material.setSubsurface(0.2f);
         material.setNormalGreenDown(true);
         material.setTriplanar(true);
+        material.setFiber(true);
         material.getPressedTint().set(0.21f, 0.22f, 0.23f);
         material.setPressedSmoothing(0.24f);
         material.setPressedDepth(0.25f);
@@ -76,6 +77,7 @@ class MaterialSectionTest {
         assertEquals(expected.isNormalGreenDown(), actual.isNormalGreenDown());
         assertEquals(expected.isPackedOcclusion(), actual.isPackedOcclusion());
         assertEquals(expected.isTriplanar(), actual.isTriplanar());
+        assertEquals(expected.isFiber(), actual.isFiber());
         assertEquals(expected.getPressedTint(), actual.getPressedTint());
         assertEquals(expected.getPressedSmoothing(), actual.getPressedSmoothing());
         assertEquals(expected.getPressedDepth(), actual.getPressedDepth());

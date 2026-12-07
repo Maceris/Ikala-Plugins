@@ -53,6 +53,12 @@ packed snow its darker, bluer and smoother look, blended in by how deep a print 
 and `glintDensity` (facets a square meter) make the sun sparkle on it. Material YAML files and the
 material editor set them.
 
+A `Material`'s `sheen` is a soft glow at grazing angles, for cloth such as velvet, and `fiber`
+lights it as fibers such as fur lying along the mesh's tangent: the base color is the fibers'
+color, the roughness how wide their highlights are along them, the specular how strong the
+reflected highlight is (0.5 the usual), and the subsurface how much of the light scatters between
+fibers, 0 for a lone strand's look to 1 for a soft, even coat.
+
 ```java
 graphics.surfaces().setRefillRate(snow, 0.002f);
 graphics.surfaces().setBlendTime(snow, 4);

@@ -38,6 +38,7 @@ import java.util.Set;
  * normalGreenDown: false    # the normal map's green points down, as DirectX has it
  * packedOcclusion: false    # the packed map's red is occlusion
  * triplanar: false          # level of detail projects the texture along each axis
+ * fiber: false              # fibers along the tangent, such as fur, lit by the fiber model
  * pressedTint: [1, 1, 1]    # linear multiplier on the base color where a soft surface is pressed
  * pressedSmoothing: 0       # how much smoother it is pressed: 0 none to 1 a mirror
  * pressedDepth: 0.05        # how deep a press reaches the full pressed look, in meters
@@ -99,6 +100,9 @@ public final class MaterialText {
 
     /** The key for triplanar level of detail. */
     public static final String KEY_TRIPLANAR = "triplanar";
+
+    /** The key for fibers. */
+    public static final String KEY_FIBER = "fiber";
 
     /** The key for the pressed look's tint. */
     public static final String KEY_PRESSED_TINT = "pressedTint";
@@ -164,6 +168,7 @@ public final class MaterialText {
                     KEY_NORMAL_GREEN_DOWN,
                     KEY_PACKED_OCCLUSION,
                     KEY_TRIPLANAR,
+                    KEY_FIBER,
                     KEY_PRESSED_TINT,
                     KEY_PRESSED_SMOOTHING,
                     KEY_PRESSED_DEPTH,
@@ -241,6 +246,7 @@ public final class MaterialText {
         material.setNormalGreenDown(flag(map, KEY_NORMAL_GREEN_DOWN));
         material.setPackedOcclusion(flag(map, KEY_PACKED_OCCLUSION));
         material.setTriplanar(flag(map, KEY_TRIPLANAR));
+        material.setFiber(flag(map, KEY_FIBER));
         final float[] pressedTint = numbers(map, KEY_PRESSED_TINT, 3);
         if (pressedTint != null) {
             material.getPressedTint().set(pressedTint[0], pressedTint[1], pressedTint[2]);
@@ -320,6 +326,10 @@ public final class MaterialText {
                             KEY_TRIPLANAR,
                             false,
                             "Level of detail projects the texture along each axis"),
+                    Field.flag(
+                            KEY_FIBER,
+                            false,
+                            "Fibers along the tangent, such as fur, lit by the fiber model"),
                     Field.numbers(
                             KEY_PRESSED_TINT,
                             List.of(1.0, 1.0, 1.0),
@@ -384,6 +394,7 @@ public final class MaterialText {
         values.put(KEY_NORMAL_GREEN_DOWN, material.isNormalGreenDown());
         values.put(KEY_PACKED_OCCLUSION, material.isPackedOcclusion());
         values.put(KEY_TRIPLANAR, material.isTriplanar());
+        values.put(KEY_FIBER, material.isFiber());
         values.put(
                 KEY_PRESSED_TINT,
                 List.of(
@@ -427,6 +438,7 @@ public final class MaterialText {
         material.setNormalGreenDown(read.flag(KEY_NORMAL_GREEN_DOWN));
         material.setPackedOcclusion(read.flag(KEY_PACKED_OCCLUSION));
         material.setTriplanar(read.flag(KEY_TRIPLANAR));
+        material.setFiber(read.flag(KEY_FIBER));
         final List<?> pressedTint = (List<?>) read.get(KEY_PRESSED_TINT);
         material.getPressedTint()
                 .set(number(pressedTint, 0), number(pressedTint, 1), number(pressedTint, 2));
@@ -511,6 +523,7 @@ public final class MaterialText {
         line(text, KEY_NORMAL_GREEN_DOWN, Boolean.toString(material.isNormalGreenDown()));
         line(text, KEY_PACKED_OCCLUSION, Boolean.toString(material.isPackedOcclusion()));
         line(text, KEY_TRIPLANAR, Boolean.toString(material.isTriplanar()));
+        line(text, KEY_FIBER, Boolean.toString(material.isFiber()));
         line(
                 text,
                 KEY_PRESSED_TINT,

@@ -125,6 +125,34 @@ front one. 32-bit moments, because 16-bit needs the optimized quantization; abou
   along the normal below 0.5, and below 0.3 nothing reads the occupancy volume. The first wall of glass keeps full
   detail. On the GLASS recipe this took the GPU from 10.0/12.4 to 4.8/5.4 ms.
 
+## Sheen and fibers
+
+Sheen was Burley's, a grazing term added on top of the rest, which gives more light than arrives
+on a bright surface with full sheen. Zeltner's sheen (2022) is a layer: what it reflects, from its
+albedo fit, is taken from the surface under it, so velvet keeps its energy. Its lobe is a linearly
+transformed cosine, cheap to evaluate, and MaterialX's fits are Apache 2.0. Ambient light uses the
+same layering, with the sheen's albedo standing in for its lobe.
+
+Fur and hair are lit as fibers, not surfaces, when a material has the `fiber` flag: Karis's 2016
+model of Marschner's three paths. It was picked over Kajiya and Kay, which isn't physically based
+and has no forward scattering, and over Chiang's 2016 model, which needs tables or sums of
+lobes per path for a cost the fur budget doesn't have. Checked in `FiberMathTest`, a white fiber's
+paths sum to about 1 over the sphere. Karis's diffuse for light scattered between fibers is added
+on top of the paths and sums past 1, so here it takes a share of the light instead, the
+subsurface, and is normalized: no share keeps a lone strand's look, a full share a soft coat in
+the base color, and neither gains energy.
+
+Karis lights fibers by ambient light as one light from across the fiber, widened. That swings
+from a third to almost nothing as the view tilts along the fiber, far from what the paths give
+summed over the sphere. Ambient light uses fits to those sums instead: R, TRT and half of TT, as
+the body under the fibers hides about half the light that would pass through them.
+
+The material keeps its fields: the base color is the fibers' color, the roughness their highlights'
+width along them, the specular the reflected highlight's strength, the subsurface the scattered
+share. The flag is a bit in the asset's existing flags, so the format's version stays. Fibers lie
+along the tangent; a mesh without tangents is lit as a surface. Light from well behind the surface
+fades out, as the body under the fibers would hide it from lights that cast no shadows.
+
 ## Conventions
 
 y is flipped in the projection and depth runs 0 to 1. Colors are authored in sRGB and decoded exactly; lighting is

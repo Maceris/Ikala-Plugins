@@ -155,6 +155,9 @@ public final class GateBenchmark {
     /** The boxes the movers option moves about, to look for ghosting. */
     private final GateMovers movers;
 
+    /** The tori the shadingTest option places, to look at materials on curved surfaces. */
+    private final GateShading shading;
+
     /** The snow building up a step, from the snowRise option. */
     private final GateSnowRise snowRise;
 
@@ -302,6 +305,7 @@ public final class GateBenchmark {
         this.gateWorld = new GateWorld(graphics, options, radius, lightCount);
         this.stamps = new GateStamps(graphics, options, gateWorld::getSurfaces);
         this.movers = new GateMovers(graphics);
+        this.shading = new GateShading(graphics);
         this.snowRise = new GateSnowRise(graphics, options, gateWorld);
         this.digs = new GateDigs(gateWorld, () -> terrain);
         this.stream = new GateStream(graphics, gateWorld, water, radius);
@@ -828,6 +832,10 @@ public final class GateBenchmark {
         if (moversAt != null) {
             movers.place(scene, moversAt);
         }
+        final Vector3d shadingAt = options.point("shadingTest");
+        if (shadingAt != null) {
+            shading.place(scene, shadingAt);
+        }
         final SyntheticTerrain world = terrain;
         if (world != null) {
             water.place(world);
@@ -1190,6 +1198,7 @@ public final class GateBenchmark {
             scene.getFog().setActive(previousFog);
         }
         movers.release(scene);
+        shading.release(scene);
         effects.release();
         water.release();
         if (scene != null && !Double.isNaN(previousViewDistance)) {

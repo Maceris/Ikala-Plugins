@@ -60,6 +60,8 @@ const int MATERIAL_FLAG_BAKED_DATA = 4;
 // without filtering, and the data texture's blue is how much the baked normals agree, which widens
 // the named material's roughness
 const int MATERIAL_FLAG_INDEXED_BAKE = 8;
+// The surface is fibers, such as fur, lying along the tangent, lit by fiberBSDF in lighting.glsl
+const int MATERIAL_FLAG_FIBER = 16;
 // The most an indexed bake texel's shade reaches, see Attributes.MAX_SHADE
 const float MAX_BAKE_SHADE = 2.0;
 

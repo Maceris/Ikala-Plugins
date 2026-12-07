@@ -71,6 +71,14 @@ What the renderer does and the work it builds on.
 ## Lighting and shadows
 
 - The Disney principled BRDF (Burley, *Physically-Based Shading at Disney*, SIGGRAPH 2012).
+- Sheen as a layer over it (Zeltner, Burley and Chiang, *Practical Multiple-Scattering Sheen Using
+  Linearly Transformed Cosines*, SIGGRAPH 2022), with the fits MaterialX uses: what the layer
+  reflects, the rest doesn't get. `SheenMath` mirrors it in Java.
+- Fibers, for materials with the `fiber` flag (Karis, *Physically Based Hair Shading in Unreal*,
+  SIGGRAPH 2016, after Marschner et al., *Light Scattering from Human Hair Fibers*, SIGGRAPH 2003):
+  the R, TT and TRT paths off a fiber lying along the tangent, with the subsurface's share of the
+  light scattered between fibers as a normalized wrapped diffuse. Ambient light uses fits to the
+  paths summed over the sphere. `FiberMath` mirrors it in Java.
 - Ambient specular by the split sum (Karis, *Real Shading in Unreal Engine 4*, SIGGRAPH 2013) with
   multiple-scattering compensation.
 - Clustered light culling, 16x9x24 clusters (Olsson, Billeter and Assarsson, *Clustered Deferred

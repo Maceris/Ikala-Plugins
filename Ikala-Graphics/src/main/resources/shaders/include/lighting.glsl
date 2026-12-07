@@ -156,6 +156,150 @@ float glintCount(float expected, uint hash) {
     return max(0.0, floor(expected + sqrt(expected) * z + 0.5));
 }
 
+// Sheen: a layer of fine fibers over the surface, as on velvet, felt and wool (Zeltner, Burley and
+// Chiang, "Practical Multiple-Scattering Sheen Using Linearly Transformed Cosines", 2022). Its lobe
+// is a clamped cosine stretched by a linear transform, whose two coefficients, and the layer's
+// albedo, come from Zeltner's fits to his tables as MaterialX has them (ltc-sheen). The layer
+// reflects its color times that albedo, and what it doesn't reflect reaches the surface under it.
+// SheenMath has the same in Java, with tests.
+
+// The fits hold for roughness from 0.01 to 1
+const float SHEEN_MIN_ROUGHNESS = 0.01;
+
+// How much light the sheen layer reflects, for its roughness, seen at an angle; the fit dips a
+// hair below zero when nearly smooth
+float sheenAlbedo(float nDotV, float roughness)
+{
+    float x = nDotV;
+    float y = roughness;
+    float s = y * (0.0206607 + 1.58491 * y) / (0.0379424 + y * (1.32227 + y));
+    float m = y * (-0.193854 + y * (-1.14885 + y * (1.7932 - 0.95943 * y * y))) / (0.046391 + y);
+    float o = y * (0.000654023 + (-0.0207818 + 0.119681 * y) * y) / (1.26264 + y * (-1.92021 + y));
+    return clamp(exp(-0.5 * sqr((x - m) / s)) / (s * sqrt(2.0 * PI)) + o, 0.0, 1.0);
+}
+
+// The sheen's lobe times the cosine toward the light, without its albedo, which integrates to
+// about 1 over the hemisphere
+float sheenLobe(vec3 toLight, vec3 toView, vec3 normal, float nDotV, float roughness)
+{
+    // Turned so the view lies in the x z plane
+    vec3 x = toView - normal * nDotV;
+    float lengthSquared = dot(x, x);
+    x = lengthSquared > 1e-8 ? x * inversesqrt(lengthSquared)
+        : normalize(cross(normal, abs(normal.z) < 0.999 ? vec3(0, 0, 1) : vec3(1, 0, 0)));
+    vec3 y = cross(normal, x);
+    vec3 w = vec3(dot(toLight, x), dot(toLight, y), dot(toLight, normal));
+    float aInv = (2.58126 * nDotV + 0.813703 * roughness) * roughness
+        / (1.0 + 0.310327 * nDotV * nDotV + 2.60994 * nDotV * roughness);
+    float bInv = sqrt(1.0 - nDotV) * (roughness - 1.0) * roughness * roughness * roughness
+        / (0.0000254053 + 1.71228 * nDotV - 1.71506 * nDotV * roughness
+            + 1.34174 * roughness * roughness);
+    // Back to the clamped cosine, whose density scales by the transform's determinant
+    vec3 original = vec3(aInv * w.x + bInv * w.z, aInv * w.y, w.z);
+    float originalSquared = dot(original, original);
+    return max(original.z, 0.0) / PI * sqr(aInv / originalSquared);
+}
+
+// The sheen's color: white, or toward the base color's hue by its tint, no brighter than white
+vec3 sheenColor(vec3 baseLinear, Material material)
+{
+    float luminance = 0.3 * baseLinear.x + 0.6 * baseLinear.y + 0.1 * baseLinear.z;
+    vec3 tint = luminance > 0 ? baseLinear / luminance : vec3(1);
+    return min(mix(vec3(1), tint, material.sheenTint), vec3(1));
+}
+
+// How much of the light the sheen layer takes, seen at an angle: what it reflects, and what the
+// surface under it doesn't get
+float sheenCover(Material material, float nDotV)
+{
+    return material.sheen > 0.0
+        ? material.sheen * sheenAlbedo(max(nDotV, 1e-4), max(material.roughness, SHEEN_MIN_ROUGHNESS))
+        : 0.0;
+}
+
+// Fibers, such as fur, after Karis ("Physically Based Hair Shading in Unreal", 2016): Marschner's
+// three paths off a fiber, R reflected off its surface, TT through it and TRT in and back out,
+// each a Gaussian in the angle along the fiber times a fit around it. Light scattered between many
+// fibers takes the subsurface's share of it, spread as Karis's wrapped diffuse, normalized, in the
+// base color. The fiber's color is how much light a pass through it keeps; the roughness widens
+// the highlights along it. Its result includes the cosine toward the light. FiberMath has the same
+// in Java, with tests.
+
+const float FIBER_IOR = 1.55;
+// How far the scales on a fiber's surface tilt its highlights toward the root, in radians
+const float FIBER_SHIFT = 0.035;
+const float FIBER_MIN_ROUGHNESS = 1.0 / 255.0;
+
+// Whether a surface is lit as fibers: its material says so and it has a tangent to lie along
+bool isFiber(Material material, vec3 tangent)
+{
+    return (material.flags & MATERIAL_FLAG_FIBER) != 0 && dot(tangent, tangent) > 1e-6;
+}
+
+float fiberGaussian(float width, float x)
+{
+    return exp(-0.5 * x * x / (width * width)) / (sqrt(2.0 * PI) * width);
+}
+
+float fiberFresnel(float cosTheta)
+{
+    float f0 = sqr((1.0 - FIBER_IOR) / (1.0 + FIBER_IOR));
+    return f0 + (1.0 - f0) * pow(1.0 - clamp(cosTheta, 0.0, 1.0), 5.0);
+}
+
+// The light fibers along fiber send toward toView, lit from toLight, times the cosine
+vec3 fiberBSDF(vec3 baseLinear, Material material, vec3 toLight, vec3 toView, vec3 fiber)
+{
+    float sinThetaL = clamp(dot(fiber, toLight), -1.0, 1.0);
+    float sinThetaV = clamp(dot(fiber, toView), -1.0, 1.0);
+    float cosThetaD = cos(0.5 * abs(asin(sinThetaV) - asin(sinThetaL)));
+    vec3 aroundL = toLight - sinThetaL * fiber;
+    vec3 aroundV = toView - sinThetaV * fiber;
+    float cosPhi = dot(aroundL, aroundV)
+        * inversesqrt(dot(aroundL, aroundL) * dot(aroundV, aroundV) + 1e-4);
+    float cosHalfPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0.0, 1.0));
+    float roughness2 = sqr(clamp(material.roughness, FIBER_MIN_ROUGHNESS, 1.0));
+    float sinSum = sinThetaL + sinThetaV;
+
+    // R, white, specular 0.5 the usual
+    vec3 single = vec3(fiberGaussian(roughness2 * sqrt(2.0) * max(cosHalfPhi, 1e-3),
+            sinSum + 2.0 * FIBER_SHIFT)
+        * 0.25 * cosHalfPhi
+        * fiberFresnel(sqrt(clamp(0.5 + 0.5 * dot(toView, toLight), 0.0, 1.0)))
+        * 2.0 * material.specular);
+
+    // TT, with refraction's index for the path's plane after Marschner
+    float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
+    float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
+    float f = fiberFresnel(cosThetaD * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
+    single += fiberGaussian(0.5 * roughness2, sinSum - FIBER_SHIFT)
+        * exp(-3.65 * cosPhi - 3.98) * sqr(1.0 - f)
+        * pow(baseLinear, vec3(0.5 * sqrt(max(1.0 - sqr(h * a), 0.0)) / cosThetaD));
+
+    // TRT
+    f = fiberFresnel(cosThetaD * 0.5);
+    single += fiberGaussian(2.0 * roughness2, sinSum - 4.0 * FIBER_SHIFT)
+        * exp(17.0 * cosPhi - 16.78) * sqr(1.0 - f) * f * pow(baseLinear, vec3(0.8 / cosThetaD));
+
+    // Between fibers: wrapped around the normal facing the eye, softened toward Kajiya and Kay's
+    // light across the fiber, over 4 pi / 3 so it sums to 1 over the sphere
+    vec3 facing = normalize(aroundV + 1e-4 * toView);
+    float wrapped = clamp((dot(facing, toLight) + 1.0) / 4.0, 0.0, 1.0);
+    float spread = mix(wrapped, 1.0 - abs(sinThetaL), 0.33) * 3.0 / (4.0 * PI);
+    return mix(single, baseLinear * spread, clamp(material.subsurface, 0.0, 1.0));
+}
+
+// How much of the ambient light, the same from every direction, fibers reflect toward the eye:
+// fits to fiberBSDF's paths summed over the sphere, R, TRT and half of TT, as the body under
+// the fibers hides about half the light that would pass through them, and the share scattered
+// between fibers in the base color
+vec3 fiberAmbient(vec3 baseLinear, Material material)
+{
+    vec3 single = vec3(0.14 * material.specular) + 0.05 * pow(baseLinear, vec3(0.8))
+        + 0.44 * sqrt(baseLinear);
+    return mix(single, baseLinear, clamp(material.subsurface, 0.0, 1.0));
+}
+
 vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 toLightDirection, vec3 normal,
     vec3 x, vec3 y)
 {
@@ -174,10 +318,7 @@ vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 to
     float angleDifference = dot(toLightDirection, halfVector);
 
     vec3 baseLinear = sRGBToLinear(baseColor);
-    float baseLuminance = 0.3 * baseLinear.x + 0.6 * baseLinear.y + 0.1 * baseLinear.z;
-    vec3 baseTint = baseLuminance > 0 ? baseLinear / baseLuminance : vec3(1);
     vec3 colorSpecular0 = specularColor(baseLinear, material);
-    vec3 colorSheen = mix(vec3(1), baseTint, material.sheenTint);
 
     float fresnelLight = schlickFresnel(angleLight);
     float fresnelView = schlickFresnel(angleView);
@@ -194,7 +335,13 @@ vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 to
         normal, x, y);
     float fresnelHalf = schlickFresnel(angleDifference);
 
-    vec3 sheen = fresnelHalf * material.sheen * colorSheen;
+    // The sheen layer over the rest, its lobe divided by the cosine the caller multiplies by
+    float cover = sheenCover(material, angleView);
+    vec3 sheen = cover > 0.0
+        ? sheenColor(baseLinear, material) * cover
+            * sheenLobe(toLightDirection, toViewDirection, normal, max(angleView, 1e-4),
+                max(material.roughness, SHEEN_MIN_ROUGHNESS)) / angleLight
+        : vec3(0);
 
     float clearcoat = 0.0f;
     if (material.clearcoat > 0) {
@@ -204,10 +351,11 @@ vec3 disneyBRDF(vec3 baseColor, Material material, vec3 toViewDirection, vec3 to
         clearcoat = 0.25 * material.clearcoat * clearcoatDistribution * clearcoatFresnel * clearcoatShadowing;
     }
 
-    return ((1/PI) * mix(diffuseFresnel, subsurfaceScaled, material.subsurface) * baseLinear + sheen)
-        * (1 - material.metallic)
+    return sheen + (1.0 - cover) * (
+        (1/PI) * mix(diffuseFresnel, subsurfaceScaled, material.subsurface) * baseLinear
+            * (1 - material.metallic)
         + specular
-        + clearcoat;
+        + clearcoat);
 }
 
 // How bright the sun's highlight is at a point against its average, from the facets facing halfway
@@ -255,6 +403,13 @@ vec3 calcLightColor(vec3 baseColor, Material material, vec3 lightColor, float li
     vec3 toLightDirection, vec3 normal, vec3 tangent, vec3 bitangent)
 {
     vec3 toViewDirection = normalize(-viewPosition);
+    if (isFiber(material, tangent)) {
+        // The fibers' model has the cosine in it. The body under them hides light from well behind
+        // it, as the shadows not every light casts would.
+        return fiberBSDF(sRGBToLinear(baseColor), material, toLightDirection, toViewDirection,
+                normalize(tangent))
+            * smoothstep(-0.3, 0.1, dot(normal, toLightDirection)) * lightColor * lightIntensity;
+    }
     vec3 brdf = disneyBRDF(baseColor, material, toViewDirection, toLightDirection, normal, tangent, bitangent);
     float lightScaling = dot(normal, toLightDirection);
     return brdf * lightColor * lightScaling * lightIntensity;
@@ -327,7 +482,10 @@ vec3 ambientParts(vec3 baseLinear, Material material, float nDotV, out vec3 sing
     vec3 multiScatter = singleScatter * average / (1.0 - missed * average) * missed;
     vec3 specular = singleScatter + multiScatter;
     vec3 diffuse = (1.0 - specular) * baseLinear * (1.0 - material.metallic);
-    return diffuse + multiScatter;
+    // The sheen layer over it all reflects its share, spread like the diffuse
+    float cover = sheenCover(material, nDotV);
+    singleScatter *= 1.0 - cover;
+    return (diffuse + multiScatter) * (1.0 - cover) + sheenColor(baseLinear, material) * cover;
 }
 
 // How much of the ambient light, the same from every direction, a surface reflects toward the
@@ -940,8 +1098,10 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             }
         }
 #endif
-        vec3 mirrored;
-        vec3 spread = ambientParts(sRGBToLinear(baseColor.rgb), material, nDotV, mirrored);
+        vec3 mirrored = vec3(0.0);
+        vec3 spread = isFiber(material, tangent)
+            ? fiberAmbient(sRGBToLinear(baseColor.rgb), material)
+            : ambientParts(sRGBToLinear(baseColor.rgb), material, nDotV, mirrored);
         // Lagarde's specular occlusion: what hides the hemisphere hides more of a narrow lobe
         float ao = open * material.occlusion;
         float specularVisible = clamp(
@@ -955,7 +1115,9 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
 #endif
     {
         ambient = ambientColor * ambientVisible
-            * ambientReflectance(sRGBToLinear(baseColor.rgb), material, nDotV);
+            * (isFiber(material, tangent)
+                ? fiberAmbient(sRGBToLinear(baseColor.rgb), material)
+                : ambientReflectance(sRGBToLinear(baseColor.rgb), material, nDotV));
     }
     // Light the surface gives off isn't shadowed or occluded
     vec3 finalColor = ambient * skyUnderWater + color + material.emissive;

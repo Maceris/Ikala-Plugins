@@ -19,7 +19,7 @@ import java.nio.charset.StandardCharsets;
  * <ol>
  *   <li>A fixed record: its own size in bytes (int), the transparency (int: 0 opaque, 1 cut out, 2
  *       translucent), flags (int, {@link #FLAG_NORMAL_GREEN_DOWN}, {@link #FLAG_PACKED_OCCLUSION},
- *       {@link #FLAG_TRIPLANAR}), the base color (4 floats, sRGB, alpha), the emission (3 floats,
+ *       {@link #FLAG_TRIPLANAR}, {@link #FLAG_FIBER}), the base color (4 floats, sRGB, alpha), the emission (3 floats,
  *       linear), then anisotropic, clearcoat, clearcoat gloss, metallic, roughness, sheen, sheen
  *       tint, specular, specular tint and subsurface (10 floats), then the pressed tint (3 floats,
  *       linear), pressed smoothing, pressed depth, glint and glint density (4 floats). Records
@@ -48,6 +48,9 @@ public final class MaterialSection {
 
     /** Level of detail projects the texture along each triangle's main axis. */
     public static final int FLAG_TRIPLANAR = 4;
+
+    /** The surface is fibers, lit by the fiber model. */
+    public static final int FLAG_FIBER = 8;
 
     /** The size of the fixed record before the pressed look and glints were added. */
     static final int FIRST_RECORD_SIZE = 3 * Integer.BYTES + 17 * Float.BYTES;
@@ -125,6 +128,9 @@ public final class MaterialSection {
         if (material.isTriplanar()) {
             flags |= FLAG_TRIPLANAR;
         }
+        if (material.isFiber()) {
+            flags |= FLAG_FIBER;
+        }
         out.putInt(flags);
         out.putFloat(material.getBaseColor().x)
                 .putFloat(material.getBaseColor().y)
@@ -196,6 +202,7 @@ public final class MaterialSection {
         material.setNormalGreenDown((flags & FLAG_NORMAL_GREEN_DOWN) != 0);
         material.setPackedOcclusion((flags & FLAG_PACKED_OCCLUSION) != 0);
         material.setTriplanar((flags & FLAG_TRIPLANAR) != 0);
+        material.setFiber((flags & FLAG_FIBER) != 0);
         material.getBaseColor().set(in.getFloat(), in.getFloat(), in.getFloat(), in.getFloat());
         material.getEmissive().set(in.getFloat(), in.getFloat(), in.getFloat());
         material.setAnisotropic(in.getFloat());

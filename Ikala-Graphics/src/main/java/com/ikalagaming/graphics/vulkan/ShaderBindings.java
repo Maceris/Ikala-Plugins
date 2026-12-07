@@ -1975,6 +1975,9 @@ public class ShaderBindings {
             /** Flag: the color texture names a material and a shade per texel, see Material. */
             public static final int FLAG_INDEXED_BAKE = 8;
 
+            /** Flag: the surface is fibers along the tangent, lit by the fiber model. */
+            public static final int FLAG_FIBER = 16;
+
             /** Offset in bytes to the average metalness, see {@link #AVERAGE}. */
             public static final int AVERAGE_METALLIC = FLAGS + Integer.BYTES;
 

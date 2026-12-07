@@ -149,6 +149,14 @@ public class Material {
     private boolean triplanar;
 
     /**
+     * Whether the surface is fibers, such as fur or hair, lit by the fiber model rather than the
+     * Disney one: each pixel is fibers lying along the mesh's tangent, whose color is the base
+     * color, whose highlight's width along them is the roughness, and how much of whose light
+     * scatters between fibers is the subsurface. Off for ordinary surfaces.
+     */
+    private boolean fiber;
+
+    /**
      * What the surface looks like averaged over it, linear red, green and blue, as far stand-ins
      * draw it, or null to average its texture. Set where the part of a shared texture a surface
      * shows differs from the whole, as a grass block's top and bottom variants show different parts
@@ -248,6 +256,7 @@ public class Material {
         normalGreenDown = source.normalGreenDown;
         packedOcclusion = source.packedOcclusion;
         triplanar = source.triplanar;
+        fiber = source.fiber;
         pressedTint.set(source.pressedTint);
         pressedSmoothing = source.pressedSmoothing;
         pressedDepth = source.pressedDepth;
