@@ -7,3 +7,4 @@ main-class: com.ikalagaming.factory.FactoryPlugin
 dependencies:
   - Random
   - EntityComponentSystem
+libraries: [zstd-jni]

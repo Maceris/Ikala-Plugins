@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.ChunkPos;
 
+import com.github.luben.zstd.Zstd;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,8 +19,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.SplittableRandom;
+import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPOutputStream;
 
 /** Tests for region files. */
@@ -110,7 +113,7 @@ class TestRegionFile {
         assertEquals(5, bytes.getLong(RegionFile.MASKS + 8 * 18));
         final int start = offset * RegionFile.SECTOR_BYTES;
         assertTrue(bytes.getInt(start) > 1);
-        assertEquals(RegionFile.ZLIB, bytes.get(start + 4));
+        assertEquals(RegionFile.ZSTD, bytes.get(start + 4));
     }
 
     @Test
@@ -185,7 +188,7 @@ class TestRegionFile {
     }
 
     @Test
-    void testReadsUncompressedAndGzip() throws IOException {
+    void testReadsUncompressedZlibAndGzip() throws IOException {
         final ChunkPos pos = new ChunkPos(0, 0, 0);
         handMade(pos, text("plain", 4), RegionFile.NONE);
         try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
@@ -199,12 +202,30 @@ class TestRegionFile {
         try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
             assertArrayEquals(text("zipped", 50), region.read(pos).orElseThrow());
         }
+        final ByteArrayOutputStream zlib = new ByteArrayOutputStream();
+        try (DeflaterOutputStream out = new DeflaterOutputStream(zlib)) {
+            out.write(text("deflated", 50));
+        }
+        handMade(pos, zlib.toByteArray(), RegionFile.ZLIB);
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertArrayEquals(text("deflated", 50), region.read(pos).orElseThrow());
+        }
+    }
+
+    @Test
+    void testBrokenZstandardRefused() throws IOException {
+        final ChunkPos pos = new ChunkPos(0, 0, 0);
+        final byte[] whole = Zstd.compress(noise(5000, 9), RegionFile.ZSTD_LEVEL);
+        handMade(pos, Arrays.copyOf(whole, whole.length / 2), RegionFile.ZSTD);
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertThrows(IOException.class, () -> region.read(pos));
+        }
     }
 
     @Test
     void testUnsupportedCompressionRefused() throws IOException {
         final ChunkPos pos = new ChunkPos(0, 0, 0);
-        handMade(pos, text("?", 8), RegionFile.ZSTD);
+        handMade(pos, text("?", 8), RegionFile.LZ4);
         try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
             assertThrows(IOException.class, () -> region.read(pos));
         }

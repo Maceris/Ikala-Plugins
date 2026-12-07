@@ -2,6 +2,8 @@ package com.ikalagaming.factory.save;
 
 import com.ikalagaming.factory.world.ChunkPos;
 
+import com.github.luben.zstd.Zstd;
+import com.github.luben.zstd.ZstdInputStream;
 import lombok.Getter;
 import lombok.NonNull;
 
@@ -20,7 +22,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.BitSet;
 import java.util.Optional;
 import java.util.zip.DataFormatException;
-import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.Inflater;
 
@@ -65,13 +66,13 @@ public final class RegionFile implements Closeable {
     /** The highest sector offset a location can hold, in three bytes. */
     public static final int MAX_OFFSET = (1 << 24) - 1;
 
-    /** Compression type: Zstandard. Not read or written yet. */
+    /** Compression type: Zstandard. What is written. */
     public static final int ZSTD = 1;
 
     /** Compression type: LZ4, reserved. */
     public static final int LZ4 = 2;
 
-    /** Compression type: zlib (RFC 1950). What is written for now. */
+    /** Compression type: zlib (RFC 1950). */
     public static final int ZLIB = 3;
 
     /** Compression type: GZip (RFC 1952). */
@@ -91,6 +92,12 @@ public final class RegionFile implements Closeable {
 
     /** The most bytes a record may decompress to, so a broken file can't use all memory. */
     public static final int MAX_DATA_BYTES = 64 << 20;
+
+    /**
+     * The Zstandard level records are written at: the library's default, which compresses chunks
+     * well while costing little time on the saving thread.
+     */
+    public static final int ZSTD_LEVEL = 3;
 
     /** The bytes before a record's data: its length and compression type. */
     private static final int RECORD_HEADER_BYTES = 5;
@@ -241,7 +248,7 @@ public final class RegionFile implements Closeable {
     }
 
     /**
-     * Write a chunk's record, replacing any it had, compressed with zlib. The old record stays
+     * Write a chunk's record, replacing any it had, compressed with Zstandard. The old record stays
      * until the new one is on disk.
      *
      * @param pos The chunk, which must be in this region.
@@ -253,7 +260,7 @@ public final class RegionFile implements Closeable {
     public void write(@NonNull ChunkPos pos, byte @NonNull [] data, long timestamp, long mask)
             throws IOException {
         final int index = index(check(pos));
-        final byte[] compressed = deflate(data);
+        final byte[] compressed = Zstd.compress(data, ZSTD_LEVEL);
         final Path overflow = file.resolveSibling(overflowName(pos));
         final boolean external = sectorsFor(compressed.length) > MAX_SECTORS;
         final ByteBuffer record;
@@ -265,9 +272,9 @@ public final class RegionFile implements Closeable {
                     overflow,
                     StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
-            record = recordOf(new byte[0], ZLIB | EXTERNAL);
+            record = recordOf(new byte[0], ZSTD | EXTERNAL);
         } else {
-            record = recordOf(compressed, ZLIB);
+            record = recordOf(compressed, ZSTD);
         }
         open();
         final int count = Math.ceilDiv(record.remaining(), SECTOR_BYTES);
@@ -522,28 +529,6 @@ public final class RegionFile implements Closeable {
     }
 
     /**
-     * Compress with zlib.
-     *
-     * @param data The data.
-     * @return The compressed data.
-     */
-    private static byte[] deflate(byte[] data) {
-        final Deflater deflater = new Deflater();
-        try {
-            deflater.setInput(data);
-            deflater.finish();
-            final ByteArrayOutputStream out = new ByteArrayOutputStream(data.length / 4 + 64);
-            final byte[] buffer = new byte[8192];
-            while (!deflater.finished()) {
-                out.write(buffer, 0, deflater.deflate(buffer));
-            }
-            return out.toByteArray();
-        } finally {
-            deflater.end();
-        }
-    }
-
-    /**
      * Decompress a record's data.
      *
      * @param stored The stored data.
@@ -556,19 +541,30 @@ public final class RegionFile implements Closeable {
         return switch (type) {
             case NONE -> stored;
             case ZLIB -> inflate(stored, pos);
-            case GZIP -> {
-                try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(stored))) {
-                    final byte[] data = in.readNBytes(MAX_DATA_BYTES + 1);
-                    if (data.length > MAX_DATA_BYTES) {
-                        throw new IOException("Chunk " + pos + " is too large in " + file);
-                    }
-                    yield data;
-                }
-            }
+            case ZSTD -> readAll(new ZstdInputStream(new ByteArrayInputStream(stored)), pos);
+            case GZIP -> readAll(new GZIPInputStream(new ByteArrayInputStream(stored)), pos);
             default ->
                     throw new IOException(
                             "Chunk " + pos + " uses compression type " + type + ", unsupported");
         };
+    }
+
+    /**
+     * Read a decompressing stream to its end, then close it.
+     *
+     * @param stream The stream.
+     * @param pos The chunk, for messages.
+     * @return The data.
+     * @throws IOException If the data is broken or too large.
+     */
+    private byte[] readAll(InputStream stream, ChunkPos pos) throws IOException {
+        try (InputStream in = stream) {
+            final byte[] data = in.readNBytes(MAX_DATA_BYTES + 1);
+            if (data.length > MAX_DATA_BYTES) {
+                throw new IOException("Chunk " + pos + " is too large in " + file);
+            }
+            return data;
+        }
     }
 
     /**
