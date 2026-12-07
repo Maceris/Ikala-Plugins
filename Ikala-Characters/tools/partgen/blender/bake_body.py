@@ -224,7 +224,7 @@ def main():
     for cap in caps:
         cap.hide_render = True
     args.size = args.size or texels.texture_size(low)
-    base_image, covered = baking.bake(high, low, args.name, args.size, hidden)
+    base_image, covered = baking.bake(high, low, args.name, args.size, hidden, from_low=True)
     reversed_ = face_out(bpy.data.images["%s_normal" % args.name])
     position, normal = surface_maps(low, args.size)
     maps = [base_image, bpy.data.images["%s_normal" % args.name],

@@ -488,7 +488,7 @@ def main():
     low = fit_accessory.low_poly(high, args.name, rule["triangles"],
                                  fit_accessory.body_tree(mannequin), args.simplifier, args.java)
     base, covered = baking.bake(high, low, args.name, rule.get("texture") or texels.texture_size(low),
-                                       mannequin)
+                                mannequin, from_low=True)
     out = pathlib.Path(args.out)
     defaults, original = tints.tint_masks(
         base, covered, out.with_name(out.stem + fit_accessory.MASK_FOLDER_SUFFIX),

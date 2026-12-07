@@ -150,11 +150,26 @@ def occlusion_output(tree):
     return node
 
 
-def bake(high, low, name, size, hidden, cage=None):
+def own_occlusion(low, tree, image):
+    """Bake ambient occlusion from the low-poly copy itself into an image, the generated mesh
+    and anything else hidden from render by the caller. A furry part's generated mesh is a hollow
+    wall a few centimeters thick, and an occlusion ray from its inner face meets the outer one
+    right away: baked from it, a fox tail came out black in patches."""
+    node = tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    tree.nodes.active = node
+    select_only(low)
+    bpy.context.view_layer.objects.active = low
+    bpy.ops.object.bake(type="AO", margin=texels.BAKE_MARGIN)
+    tree.nodes.remove(node)
+
+
+def bake(high, low, name, size, hidden, cage=None, from_low=False):
     """Bake base color, normals and an ORM map (occlusion, roughness, metalness) from the
     generated mesh onto the low-poly copy, its rays cast in from cage meters out (see
-    bake_into). The hidden objects, like the mannequin, are left out of the occlusion. Gives the
-    base color image and which of its texels the bake covered."""
+    bake_into). The hidden objects, like the mannequin, are left out of the occlusion, which
+    comes from the low-poly copy itself if from_low (see own_occlusion). Gives the base color
+    image and which of its texels the bake covered."""
     enable_gpu()
     scene = bpy.context.scene
     texels.bake_settings()
@@ -206,7 +221,12 @@ def bake(high, low, name, size, hidden, cage=None):
     scene.world.light_settings.distance = max(low.dimensions) * OCCLUSION_REACH
     occlusion = new_image("%s_ao" % name, size, "Non-Color")
     scene.cycles.samples = texels.OCCLUSION_SAMPLES
-    bake_into("AO", high, low, tree, occlusion, cage)
+    if from_low:
+        high.hide_render = True
+        own_occlusion(low, tree, occlusion)
+        high.hide_render = False
+    else:
+        bake_into("AO", high, low, tree, occlusion, cage)
     scene.cycles.samples = texels.BAKE_SAMPLES
     orm[baked, 0] = texels.read(occlusion)[baked, 0]
     texels.grow(orm, baked, size, BAKE_GROW)

@@ -84,6 +84,14 @@ falls too far outside the garment's outline take the colors of the nearest texel
 3D. One typical color for all of them made a flat, lighter patch with speckled edges on the back of a blazer's
 shoulder, which projects onto the neck in the picture.
 
+## Occlusion is baked from the fitted mesh
+
+Garments, extensions and body parts take ambient occlusion from their own fitted mesh, not the generated one.
+TRELLIS.2's sheets have an inner side a few millimeters from the outer one, and a furry part is a hollow wall a few
+centimeters thick: occlusion rays from the inner face meet the outer one right away, so a fox tail baked from the
+generated mesh came out black in patches. The fitted mesh loses the generated one's fine creases in its occlusion, which
+its normal map still shows.
+
 ## Backs come from a back picture
 
 The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,
