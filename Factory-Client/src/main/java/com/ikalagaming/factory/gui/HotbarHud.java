@@ -3,6 +3,7 @@ package com.ikalagaming.factory.gui;
 import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.util.Color;
@@ -16,6 +17,7 @@ import com.ikalagaming.graphics.ui.UiFrame;
 import lombok.NonNull;
 import org.joml.Vector2f;
 
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -43,6 +45,9 @@ public final class HotbarHud {
 
     /** The graphics that own the surface. */
     private final GraphicsContext graphics;
+
+    /** Items' icons, null for items without one. */
+    private Function<String, TextureHandle> icons = item -> null;
 
     /** The inventory to show, or null while not playing. */
     private final Supplier<ClientInventory> inventory;
@@ -81,6 +86,15 @@ public final class HotbarHud {
             @NonNull GraphicsContext graphics, @NonNull Supplier<ClientInventory> inventory) {
         this.graphics = graphics;
         this.inventory = inventory;
+    }
+
+    /**
+     * Choose where items' icons come from.
+     *
+     * @param icons Items' icons, null for items without one. Render thread.
+     */
+    public void setIcons(@NonNull Function<String, TextureHandle> icons) {
+        this.icons = icons;
     }
 
     /**
@@ -150,6 +164,7 @@ public final class HotbarHud {
         for (int i = 0; i < Hotbars.SLOTS; ++i) {
             final String item = held.shownItem(i);
             ItemSlots.draw(
+                    icons,
                     draw,
                     x,
                     origin.y,

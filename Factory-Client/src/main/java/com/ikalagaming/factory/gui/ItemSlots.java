@@ -2,6 +2,7 @@ package com.ikalagaming.factory.gui;
 
 import com.ikalagaming.factory.inventory.CountText;
 import com.ikalagaming.factory.inventory.Hotbars;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.flags.DrawFlags;
@@ -9,10 +10,12 @@ import com.ikalagaming.graphics.gui.util.Color;
 
 import lombok.NonNull;
 
+import java.util.function.Function;
+
 /**
- * Draws item slots: a frame, the item's icon and its count. Until items have looks of their own, an
- * icon is a square in a color picked from the item's name with its initials on it, so every item is
- * told apart. Render thread only.
+ * Draws item slots: a frame, the item's icon and its count. Blocks with a look show a picture of
+ * the block; other items show a square in a color picked from the item's name with its initials on
+ * it, so every item is told apart. Render thread only.
  */
 final class ItemSlots {
 
@@ -46,6 +49,12 @@ final class ItemSlots {
     /** A section's border. */
     private static final int SECTION_BORDER = Color.rgba(150, 150, 165, 200);
 
+    /** How far an icon sits in from a slot's edges, as a part of the slot's size. */
+    private static final float ICON_INSET = 0.06f;
+
+    /** How far a named square sits in from a slot's edges, as a part of the slot's size. */
+    private static final float SQUARE_INSET = 0.15f;
+
     /** Not made. */
     private ItemSlots() {
         throw new UnsupportedOperationException("This utility class should not be instantiated");
@@ -68,6 +77,7 @@ final class ItemSlots {
     /**
      * Draw one slot.
      *
+     * @param icons Items' icons, null for items without one.
      * @param draw Where to draw.
      * @param x The slot's left, in pixels.
      * @param y The slot's top, in pixels.
@@ -77,6 +87,7 @@ final class ItemSlots {
      * @param frame The frame's color.
      */
     static void draw(
+            @NonNull Function<String, TextureHandle> icons,
             @NonNull DrawList draw,
             float x,
             float y,
@@ -89,13 +100,19 @@ final class ItemSlots {
         if (item.isEmpty()) {
             return;
         }
-        final float inset = size * 0.15f;
-        draw.addRectFilled(
-                x + inset, y + inset, x + size - inset, y + size - inset, colorOf(item), 3);
         final int fontSize = IkGui.getFontSize();
-        final String initials = initials(item);
-        final float initialsWidth = IkGui.calcTextSize(initials).x;
-        text(draw, fontSize, x + (size - initialsWidth) / 2, y + inset, initials, TEXT);
+        final TextureHandle icon = icons.apply(item);
+        if (icon != null) {
+            final float inset = size * ICON_INSET;
+            draw.addImage(icon, x + inset, y + inset, x + size - inset, y + size - inset);
+        } else {
+            final float inset = size * SQUARE_INSET;
+            draw.addRectFilled(
+                    x + inset, y + inset, x + size - inset, y + size - inset, colorOf(item), 3);
+            final String initials = initials(item);
+            final float initialsWidth = IkGui.calcTextSize(initials).x;
+            text(draw, fontSize, x + (size - initialsWidth) / 2, y + inset, initials, TEXT);
+        }
         if (count >= 0) {
             final String shown = CountText.of(count);
             final float width = IkGui.calcTextSize(shown).x;

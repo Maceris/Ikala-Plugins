@@ -6,6 +6,7 @@ import com.ikalagaming.factory.inventory.CountText;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.inventory.MergedInventory;
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.IkString;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
 /**
@@ -156,6 +158,9 @@ public final class InventoryScreen {
 
     /** The graphics that own the surface. */
     private final GraphicsContext graphics;
+
+    /** Items' icons, null for items without one. */
+    private Function<String, TextureHandle> icons = item -> null;
 
     /** The player. */
     private final Player player;
@@ -316,6 +321,15 @@ public final class InventoryScreen {
         this.catalog = catalog;
         this.settings = settings;
         clicks = new InventoryClicks(player);
+    }
+
+    /**
+     * Choose where items' icons come from.
+     *
+     * @param icons Items' icons, null for items without one. Render thread.
+     */
+    public void setIcons(@NonNull Function<String, TextureHandle> icons) {
+        this.icons = icons;
     }
 
     /** Open the screen, empty-handed, with the search as it was. */
@@ -848,6 +862,7 @@ public final class InventoryScreen {
             final String item = recent.get(i);
             final boolean over = windowHovered && inside(mouse, x, y, size);
             ItemSlots.draw(
+                    icons,
                     draw,
                     x,
                     y,
@@ -1138,7 +1153,7 @@ public final class InventoryScreen {
                 final int index = row.first() + column;
                 final float x = originX + column * step;
                 if (index >= row.end()) {
-                    ItemSlots.draw(draw, x, y, size, Hotbars.EMPTY, -1, ItemSlots.FRAME);
+                    ItemSlots.draw(icons, draw, x, y, size, Hotbars.EMPTY, -1, ItemSlots.FRAME);
                     continue;
                 }
                 final String item = items.get(index);
@@ -1149,6 +1164,7 @@ public final class InventoryScreen {
                 final boolean over = windowHovered && inside(mouse, x, y, size);
                 final boolean fresh = !creative && inventoryOrder.highlighted(item, now);
                 ItemSlots.draw(
+                        icons,
                         draw,
                         x,
                         y,
@@ -1215,6 +1231,7 @@ public final class InventoryScreen {
             final boolean over = windowHovered && inside(mouse, x, y, size);
             final String item = inventory.shownItem(i);
             ItemSlots.draw(
+                    icons,
                     draw,
                     x,
                     y,
@@ -1246,6 +1263,7 @@ public final class InventoryScreen {
         final float size = slotSize();
         final Vector2f mouse = IkGui.getMousePos();
         ItemSlots.draw(
+                icons,
                 IkGui.getForegroundDrawList(),
                 mouse.x - size / 2,
                 mouse.y - size / 2,

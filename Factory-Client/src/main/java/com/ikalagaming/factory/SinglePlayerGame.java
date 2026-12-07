@@ -46,6 +46,7 @@ import com.ikalagaming.graphics.CameraManager;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.Window;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.enums.Key;
@@ -63,6 +64,7 @@ import org.joml.Vector3d;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Starts a single player game: opens the save on the local server, joins it, and plays: each
@@ -516,6 +518,10 @@ public final class SinglePlayerGame {
                             ItemCatalog.of(Definitions.registries()),
                             InventorySettings.load(
                                     AppPaths.settings().resolve(InventorySettings.FILE)));
+            final Function<String, TextureHandle> icons =
+                    item -> renderer == null ? null : renderer.icon(item);
+            hotbar.setIcons(icons);
+            inventoryScreen.setIcons(icons);
         }
         joining.setOnChat(
                 text -> {

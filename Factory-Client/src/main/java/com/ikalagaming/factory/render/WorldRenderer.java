@@ -9,6 +9,7 @@ import com.ikalagaming.factory.world.World;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.SectionHandle;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.graph.Model;
 
 import lombok.NonNull;
@@ -49,6 +50,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
 
     /** Each block's mesh. Main thread only. */
     private final BlockMeshes blockMeshes;
+
+    /** Item icons drawn from blocks' looks. */
+    private final ItemIcons icons;
 
     /** The block states, for each block's form and orientation. */
     private final StateTable states;
@@ -96,6 +100,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         this.graphics = graphics;
         this.states = states;
         blockMeshes = new BlockMeshes(graphics);
+        icons = new ItemIcons(graphics, blockMeshes);
     }
 
     @Override
@@ -144,6 +149,16 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
      */
     public Model itemModel(@NonNull String item) {
         return blockMeshes.itemModel(item);
+    }
+
+    /**
+     * An item's icon for slots. Render thread.
+     *
+     * @param item The item's full name.
+     * @return The icon; see {@link ItemIcons#icon}.
+     */
+    public TextureHandle icon(@NonNull String item) {
+        return icons.icon(item);
     }
 
     /**
@@ -263,6 +278,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         sections.clear();
         chunks.clear();
         drawn.clear();
+        icons.close();
         blockMeshes.close();
     }
 }

@@ -478,6 +478,114 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
+     * What an item's icon is drawn from: its block's look, its own model unturned, as an item lying
+     * in the world is drawn. Nothing is uploaded or added to the scene.
+     *
+     * @param item The item's full name.
+     * @return The model's parts, or none for items that aren't blocks, blocks without a look, and
+     *     fluids, which keep the icon made from their name.
+     */
+    public List<IconRaster.Part> iconParts(@NonNull String item) {
+        final BlockLook look = looks.look(item).orElse(null);
+        if (look == null || look.isFluid()) {
+            return List.of();
+        }
+        final String modelName = look.modelOf(null);
+        final MeshData shape = modelName == null ? null : looks.model(modelName);
+        if (shape == null) {
+            final MeshData box =
+                    com.ikalagaming.graphics.benchmark.BlockMeshes.box(
+                            new float[] {BOX_MIN.x, BOX_MIN.y, BOX_MIN.z},
+                            new float[] {BOX_MAX.x, BOX_MAX.y, BOX_MAX.z},
+                            null);
+            return List.of(
+                    iconPart(
+                            box,
+                            0,
+                            box.getIndices().length / 3,
+                            new BlockLook.Slot(look.texture(), look.material()),
+                            false));
+        }
+        final List<SlotSection.Slot> slots = looks.slots(modelName);
+        if (slots.isEmpty()) {
+            return List.of(
+                    iconPart(shape, 0, shape.getIndices().length / 3, look.slot(null), false));
+        }
+        final List<IconRaster.Part> made = new ArrayList<>(slots.size());
+        for (SlotSection.Slot slot : slots) {
+            made.add(
+                    iconPart(
+                            shape,
+                            slot.firstTriangle(),
+                            slot.triangleCount(),
+                            look.slot(slot.name()),
+                            true));
+        }
+        return made;
+    }
+
+    /**
+     * One part of an icon, colored as its material would be.
+     *
+     * @param shape The model.
+     * @param firstTriangle The part's first triangle.
+     * @param triangleCount How many it has.
+     * @param fill Its texture and material.
+     * @param repeat Whether its texture coordinates wrap around.
+     * @return The part: its texture, a light gray if the texture is missing, or else the material's
+     *     base color.
+     */
+    private IconRaster.Part iconPart(
+            @NonNull MeshData shape,
+            int firstTriangle,
+            int triangleCount,
+            BlockLook.@NonNull Slot fill,
+            boolean repeat) {
+        final BufferedImage image = fill.texture() == null ? null : looks.image(fill.texture());
+        final int color;
+        if (fill.texture() != null) {
+            color = srgb(MISSING_GRAY, MISSING_GRAY, MISSING_GRAY);
+        } else {
+            final Material values =
+                    fill.material() == null ? null : looks.material(fill.material());
+            final org.joml.Vector4f base =
+                    (values != null ? values : MaterialText.defaults()).getBaseColor();
+            color = srgb(base.x, base.y, base.z);
+        }
+        return new IconRaster.Part(shape, firstTriangle, triangleCount, image, color, repeat);
+    }
+
+    /**
+     * An opaque sRGB color from a linear one.
+     *
+     * @param red Red, linear, 0 to 1.
+     * @param green Green.
+     * @param blue Blue.
+     * @return The color, 0xAARRGGBB.
+     */
+    static int srgb(float red, float green, float blue) {
+        return 0xFF00_0000
+                | srgbChannel(red) << RED_SHIFT
+                | srgbChannel(green) << GREEN_SHIFT
+                | srgbChannel(blue);
+    }
+
+    /**
+     * One channel encoded as sRGB.
+     *
+     * @param linear The linear value, 0 to 1.
+     * @return The byte value, 0 to 255.
+     */
+    private static int srgbChannel(float linear) {
+        final double clamped = Math.clamp(linear, 0.0, 1.0);
+        final double encoded =
+                clamped <= 0.003_130_8
+                        ? clamped * 12.92
+                        : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+        return (int) Math.round(encoded * CHANNEL_MAX);
+    }
+
+    /**
      * Give a material top and bottom variants where its faces show a different part of its texture
      * on faces pointing up or down once turned, as grass shows its top and its dirt bottom. They
      * draw the same up close, since the model's texture coordinates choose the part; far away,
