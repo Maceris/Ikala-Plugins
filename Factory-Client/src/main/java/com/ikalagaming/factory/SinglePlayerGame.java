@@ -857,14 +857,24 @@ public final class SinglePlayerGame {
         if (slotPressed >= 0) {
             inventory.select(slotPressed);
         }
-        // The wheel moves the selection, and with Ctrl, the shown hotbar
-        final float wheel = IkGui.getIO().mouseWheel;
-        if (wheel != 0 && !GraphicsManager.getControls().isDown(GameControls.FREE_MOUSE)) {
-            final int step = wheel > 0 ? -1 : 1;
-            if (IkGui.getIO().keyCtrl) {
-                inventory.showBar(inventory.getShownBar() + step);
-            } else {
-                inventory.select(inventory.getSelectedSlot() + step);
+        if (controls.wasPressed(GameControls.PICK_BLOCK)
+                && !controls.isDown(GameControls.FREE_MOUSE)
+                && !IkGui.getIO().wantCaptureMouse) {
+            playing.pickBlock();
+        }
+        // The wheel by default: down for the next slot, and with Ctrl, the next hotbar
+        if (!controls.isDown(GameControls.FREE_MOUSE)) {
+            if (controls.wasPressed(GameControls.NEXT_SLOT)) {
+                inventory.select(inventory.getSelectedSlot() + 1);
+            }
+            if (controls.wasPressed(GameControls.PREVIOUS_SLOT)) {
+                inventory.select(inventory.getSelectedSlot() - 1);
+            }
+            if (controls.wasPressed(GameControls.NEXT_HOTBAR)) {
+                inventory.showBar(inventory.getShownBar() + 1);
+            }
+            if (controls.wasPressed(GameControls.PREVIOUS_HOTBAR)) {
+                inventory.showBar(inventory.getShownBar() - 1);
             }
         }
     }

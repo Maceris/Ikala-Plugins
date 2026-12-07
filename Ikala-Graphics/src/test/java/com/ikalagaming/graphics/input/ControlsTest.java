@@ -48,7 +48,17 @@ class ControlsTest {
      * @param text The text.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"w", "f3", "mouse_right", "ctrl+shift+f3", "alt+left_ctrl", "none"})
+    @ValueSource(
+            strings = {
+                "w",
+                "f3",
+                "mouse_right",
+                "ctrl+shift+f3",
+                "alt+left_ctrl",
+                "none",
+                "wheel_up",
+                "ctrl+wheel_down"
+            })
     void testParseRoundTrips(String text) {
         assertEquals(text, KeyBinding.parse(text).toString());
     }
@@ -59,6 +69,8 @@ class ControlsTest {
         assertEquals(new KeyBinding(Key.F3, true, false, false), KeyBinding.parse(" Ctrl + F3 "));
         assertEquals(
                 "Ctrl+Shift+Page Down", KeyBinding.parse("ctrl+shift+page_down").displayName());
+        assertEquals("Ctrl+Wheel Down", KeyBinding.parse("ctrl+wheel_down").displayName());
+        assertEquals(KeyBinding.wheel(1, false, false, false), KeyBinding.parse("Wheel_Up"));
     }
 
     /**
@@ -68,7 +80,15 @@ class ControlsTest {
      * @param text The text.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"ctrl+ctrl+a", "hyper+a", "nokey", "mod_ctrl", "gamepad_start"})
+    @ValueSource(
+            strings = {
+                "ctrl+ctrl+a",
+                "hyper+a",
+                "nokey",
+                "mod_ctrl",
+                "gamepad_start",
+                "mouse_wheel_y"
+            })
     void testParseRefusesJunk(String text) {
         assertThrows(IllegalArgumentException.class, () -> KeyBinding.parse(text));
     }
@@ -88,6 +108,61 @@ class ControlsTest {
         assertFalse(controls.isDown(JUMP.id()));
         assertTrue(controls.wasReleased(JUMP.id()));
         assertFalse(controls.isDown("test:unknown"));
+    }
+
+    /**
+     * Each update the wheel turns in is a press, of the binding for its direction; Ctrl with the
+     * wheel outranks the bare wheel, as with keys.
+     */
+    @Test
+    void testWheel() {
+        final InputAction next =
+                new InputAction("test:next", "Hotbar", "Next", KeyBinding.parse("wheel_down"));
+        final InputAction previous =
+                new InputAction(
+                        "test:previous", "Hotbar", "Previous", KeyBinding.parse("wheel_up"));
+        final InputAction nextBar =
+                new InputAction(
+                        "test:next_bar", "Hotbar", "Next bar", KeyBinding.parse("ctrl+wheel_down"));
+        final Controls controls = new Controls();
+        controls.register(OWNER, next);
+        controls.register(OWNER, previous);
+        controls.register(OWNER, nextBar);
+        controls.update(turning(-1));
+        assertTrue(controls.wasPressed(next.id()));
+        assertFalse(controls.wasPressed(previous.id()));
+        // A notch in the next update too is another press, not a hold
+        controls.update(turning(-1));
+        assertTrue(controls.wasPressed(next.id()));
+        controls.update(turning(0));
+        assertFalse(controls.wasPressed(next.id()));
+        controls.update(turning(1));
+        assertTrue(controls.wasPressed(previous.id()));
+        controls.update(turning(-1, Key.MOD_CTRL));
+        assertTrue(controls.wasPressed(nextBar.id()));
+        assertFalse(controls.wasPressed(next.id()));
+    }
+
+    /**
+     * The wheel turning one way, with some keys held.
+     *
+     * @param direction 1 up, -1 down, 0 still.
+     * @param keys The keys.
+     * @return The state.
+     */
+    private static KeyState turning(int direction, Key... keys) {
+        final KeyState held = holding(keys);
+        return new KeyState() {
+            @Override
+            public boolean isDown(Key key) {
+                return held.isDown(key);
+            }
+
+            @Override
+            public int wheel() {
+                return direction;
+            }
+        };
     }
 
     /** A binding with no modifiers ignores held modifiers; with more modifiers, a binding wins. */

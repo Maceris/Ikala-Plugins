@@ -47,6 +47,11 @@ public final class GameControls {
     public static final String USE = NAMESPACE + "use";
     public static final String DROP = NAMESPACE + "drop";
     public static final String DROP_ALL = NAMESPACE + "drop_all";
+    public static final String PICK_BLOCK = NAMESPACE + "pick_block";
+    public static final String NEXT_SLOT = NAMESPACE + "next_slot";
+    public static final String PREVIOUS_SLOT = NAMESPACE + "previous_slot";
+    public static final String NEXT_HOTBAR = NAMESPACE + "next_hotbar";
+    public static final String PREVIOUS_HOTBAR = NAMESPACE + "previous_hotbar";
 
     /** The keys of the hotbar slots and of showing each hotbar, in order: 1 to 9, then 0. */
     private static final List<String> NUMBER_KEYS =
@@ -87,7 +92,8 @@ public final class GameControls {
                     new Definition(PLACE, ACTIONS, "mouse_right"),
                     new Definition(USE, ACTIONS, "mouse_left"),
                     new Definition(DROP, ACTIONS, "q"),
-                    new Definition(DROP_ALL, ACTIONS, "ctrl+q"));
+                    new Definition(DROP_ALL, ACTIONS, "ctrl+q"),
+                    new Definition(PICK_BLOCK, ACTIONS, "mouse_middle"));
 
     /**
      * The hotbar actions: a number key for each slot, and Ctrl with it to show each hotbar.
@@ -103,6 +109,10 @@ public final class GameControls {
             definitions.add(
                     new Definition(SHOW_HOTBARS.get(i), HOTBAR, "ctrl+" + NUMBER_KEYS.get(i)));
         }
+        definitions.add(new Definition(NEXT_SLOT, HOTBAR, "wheel_down"));
+        definitions.add(new Definition(PREVIOUS_SLOT, HOTBAR, "wheel_up"));
+        definitions.add(new Definition(NEXT_HOTBAR, HOTBAR, "ctrl+wheel_down"));
+        definitions.add(new Definition(PREVIOUS_HOTBAR, HOTBAR, "ctrl+wheel_up"));
         return definitions;
     }
 

@@ -59,6 +59,37 @@ final class GlfwKeyState implements KeyState {
         };
     }
 
+    /** Which way the wheel turned before this update, as {@link #wheel} answers. */
+    private int wheel;
+
+    /**
+     * Read how far the wheel turned over the scene window since the last update, once before each
+     * update. Turns over the GUI don't count, as mouse buttons don't.
+     */
+    void latchWheel() {
+        final Window window = GraphicsManager.getSceneWindow();
+        final double turned = window == null ? 0 : window.takeWheel();
+        wheel = turned == 0 || !sceneHasMouse() ? 0 : turned > 0 ? 1 : -1;
+    }
+
+    @Override
+    public int wheel() {
+        return wheel;
+    }
+
+    /**
+     * Whether the mouse is the scene's: looking around, or not over the GUI.
+     *
+     * @return True if the scene has it.
+     */
+    private static boolean sceneHasMouse() {
+        if (IkGui.getContext() == null) {
+            return true;
+        }
+        final IkIO io = IkGui.getIO();
+        return (io.configFlags & ConfigFlags.NO_MOUSE) != 0 || !io.wantCaptureMouse;
+    }
+
     @Override
     public boolean keyboardBlocked() {
         return IkGui.getContext() != null && IkGui.getIO().wantCaptureKeyboard;

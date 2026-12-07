@@ -285,6 +285,16 @@ public final class ControlsScreen {
                 return;
             }
         }
+        final float wheel = IkGui.getIO().mouseWheel;
+        if (wheel != 0) {
+            bind(
+                    KeyBinding.wheel(
+                            wheel > 0 ? 1 : -1,
+                            IkGui.isKeyDown(Key.MOD_CTRL),
+                            IkGui.isKeyDown(Key.MOD_SHIFT),
+                            IkGui.isKeyDown(Key.MOD_ALT)));
+            return;
+        }
         if (pendingModifier != null && IkGui.isKeyReleased(pendingModifier)) {
             bind(KeyBinding.of(pendingModifier));
         }
@@ -294,7 +304,7 @@ public final class ControlsScreen {
      * Whether a key can be bound by pressing it here.
      *
      * @param key The key.
-     * @return True for keyboard keys and mouse buttons, not the wheel.
+     * @return True for keyboard keys and mouse buttons; the wheel binds by its turns instead.
      */
     private static boolean bindable(@NonNull Key key) {
         return (key.isKeyboardKey() || key.isMouseKey())

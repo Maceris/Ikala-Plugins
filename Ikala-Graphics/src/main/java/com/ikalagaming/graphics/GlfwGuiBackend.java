@@ -475,6 +475,9 @@ final class GlfwGuiBackend {
         glfwSetScrollCallback(
                 handle,
                 (unused, xOffset, yOffset) -> {
+                    if (window == GraphicsManager.getSceneWindow()) {
+                        window.addWheel(yOffset);
+                    }
                     final IkIO io = getPlayerInputIO();
                     if (io != null) {
                         io.addMouseWheelEvent((float) xOffset, (float) yOffset);

@@ -623,6 +623,22 @@ public final class ScriptAutomation {
     }
 
     /**
+     * Turn the mouse wheel over the scene, as the game's controls see it (the hotbar, not GUI
+     * lists, which {@link #mouseWheel} scrolls). Takes effect from the next frame.
+     *
+     * @param notches How far, positive up.
+     */
+    public void turnWheel(double notches) {
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    final var window = GraphicsManager.getSceneWindow();
+                    if (window != null) {
+                        window.addWheel(notches);
+                    }
+                });
+    }
+
+    /**
      * A mouse button's GLFW number by the name {@link #holdKey} takes.
      *
      * @param name The name, in any case.

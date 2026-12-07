@@ -42,6 +42,12 @@ public class Window {
     private final Set<Integer> heldMouseButtons = new HashSet<>();
 
     /**
+     * Wheel notches turned over this window since {@link #takeWheel}, positive up, for the game's
+     * controls. Main thread only.
+     */
+    private double wheelTurned;
+
+    /**
      * Set up the window hints.
      *
      * @param options How to create the window.
@@ -253,6 +259,28 @@ public class Window {
      */
     public void holdMouseButton(int button) {
         heldMouseButtons.add(button);
+    }
+
+    /**
+     * Count the mouse wheel turning over this window, from GLFW or from automation. Main thread
+     * only.
+     *
+     * @param notches How far, positive up.
+     */
+    public void addWheel(double notches) {
+        wheelTurned += notches;
+    }
+
+    /**
+     * How far the wheel turned since the last call, for the controls, and start counting again.
+     * Main thread only.
+     *
+     * @return The notches, positive up.
+     */
+    public double takeWheel() {
+        final double turned = wheelTurned;
+        wheelTurned = 0;
+        return turned;
     }
 
     /**

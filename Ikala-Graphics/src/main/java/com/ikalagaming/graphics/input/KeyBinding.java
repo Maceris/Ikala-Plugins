@@ -10,16 +10,21 @@ import java.util.Locale;
  * A key or mouse button, with the modifiers that must be held with it. A binding with no modifiers
  * matches whatever modifiers are held, so sprinting with Ctrl doesn't stop W from walking.
  *
- * <p>Written as text like {@code "w"}, {@code "f3"}, {@code "mouse_right"} or {@code
- * "ctrl+shift+f3"}: the {@link Key} name in lower case, after any of {@code ctrl+}, {@code shift+}
- * and {@code alt+}. {@code "none"} is unbound.
+ * <p>The mouse wheel binds by direction, each its own binding like a key: {@code "wheel_up"} and
+ * {@code "wheel_down"}, which are {@link Key#MOUSE_WHEEL_Y} with a {@code wheel} of 1 or -1. Each
+ * notch the wheel turns is a press.
+ *
+ * <p>Written as text like {@code "w"}, {@code "f3"}, {@code "mouse_right"}, {@code "wheel_up"} or
+ * {@code "ctrl+shift+f3"}: the {@link Key} name in lower case, after any of {@code ctrl+}, {@code
+ * shift+} and {@code alt+}. {@code "none"} is unbound.
  *
  * @param key The key, or {@link Key#NONE} for unbound.
  * @param ctrl Whether Ctrl must be held.
  * @param shift Whether Shift must be held.
  * @param alt Whether Alt must be held.
+ * @param wheel For the wheel, which way it turns: 1 up, -1 down; 0 for every other key.
  */
-public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean alt) {
+public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean alt, int wheel) {
 
     /** Bound to nothing. */
     public static final KeyBinding NONE = new KeyBinding(Key.NONE, false, false, false);
@@ -32,6 +37,12 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
     private static final String ALT = "alt";
     private static final String SEPARATOR = "+";
 
+    /** The text of turning the wheel up. */
+    public static final String WHEEL_UP_TEXT = "wheel_up";
+
+    /** The text of turning the wheel down. */
+    public static final String WHEEL_DOWN_TEXT = "wheel_down";
+
     /**
      * Check the key is one that can be bound.
      *
@@ -39,8 +50,10 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
      * @param ctrl Whether Ctrl must be held.
      * @param shift Whether Shift must be held.
      * @param alt Whether Alt must be held.
-     * @throws IllegalArgumentException If the key is a merged modifier key or a gamepad key, or if
-     *     an unbound binding has modifiers.
+     * @param wheel For the wheel, 1 up or -1 down; 0 otherwise.
+     * @throws IllegalArgumentException If the key is a merged modifier key or a gamepad key, if an
+     *     unbound binding has modifiers, or if a wheel direction isn't 1 or -1 on {@link
+     *     Key#MOUSE_WHEEL_Y}.
      */
     public KeyBinding {
         if (key.isModKey() || key.isGamepadKey()) {
@@ -49,6 +62,35 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
         if (key == Key.NONE && (ctrl || shift || alt)) {
             throw new IllegalArgumentException("An unbound binding has no modifiers");
         }
+        if (wheel < -1 || wheel > 1 || (wheel != 0) != (key == Key.MOUSE_WHEEL_Y)) {
+            throw new IllegalArgumentException(
+                    "The wheel binds as up or down on " + Key.MOUSE_WHEEL_Y + ", not " + key);
+        }
+    }
+
+    /**
+     * A key, not the wheel.
+     *
+     * @param key The key.
+     * @param ctrl Whether Ctrl must be held.
+     * @param shift Whether Shift must be held.
+     * @param alt Whether Alt must be held.
+     */
+    public KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean alt) {
+        this(key, ctrl, shift, alt, 0);
+    }
+
+    /**
+     * Turning the wheel one way.
+     *
+     * @param direction 1 for up, -1 for down.
+     * @param ctrl Whether Ctrl must be held.
+     * @param shift Whether Shift must be held.
+     * @param alt Whether Alt must be held.
+     * @return The binding.
+     */
+    public static KeyBinding wheel(int direction, boolean ctrl, boolean shift, boolean alt) {
+        return new KeyBinding(Key.MOUSE_WHEEL_Y, ctrl, shift, alt, direction);
     }
 
     /**
@@ -95,6 +137,9 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
         if (NONE_TEXT.equals(keyName)) {
             return new KeyBinding(Key.NONE, ctrl, shift, alt);
         }
+        if (WHEEL_UP_TEXT.equals(keyName) || WHEEL_DOWN_TEXT.equals(keyName)) {
+            return wheel(WHEEL_UP_TEXT.equals(keyName) ? 1 : -1, ctrl, shift, alt);
+        }
         final Key key;
         try {
             key = Key.valueOf(keyName.toUpperCase(Locale.ROOT));
@@ -130,7 +175,7 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
      */
     public boolean isHeld(@NonNull KeyState state) {
         return !isNone()
-                && state.isDown(key)
+                && (wheel == 0 ? state.isDown(key) : state.wheel() == wheel)
                 && (!ctrl || state.isDown(Key.MOD_CTRL))
                 && (!shift || state.isDown(Key.MOD_SHIFT))
                 && (!alt || state.isDown(Key.MOD_ALT));
@@ -155,7 +200,7 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
         if (alt) {
             text.append("Alt+");
         }
-        final String[] words = key.name().toLowerCase(Locale.ROOT).split("_");
+        final String[] words = keyText().split("_");
         for (int i = 0; i < words.length; ++i) {
             if (i > 0) {
                 text.append(' ');
@@ -185,6 +230,18 @@ public record KeyBinding(@NonNull Key key, boolean ctrl, boolean shift, boolean 
         if (alt) {
             text.append(ALT).append(SEPARATOR);
         }
-        return text.append(key.name().toLowerCase(Locale.ROOT)).toString();
+        return text.append(keyText()).toString();
+    }
+
+    /**
+     * The key's part of the text, without modifiers.
+     *
+     * @return The key's name in lower case, or the wheel's direction.
+     */
+    private String keyText() {
+        if (wheel != 0) {
+            return wheel > 0 ? WHEEL_UP_TEXT : WHEEL_DOWN_TEXT;
+        }
+        return key.name().toLowerCase(Locale.ROOT);
     }
 }

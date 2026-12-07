@@ -309,7 +309,9 @@ public final class Controls {
                 final boolean now =
                         binding != null && binding.modifierCount() == most[binding.key().ordinal()];
                 final boolean before = Boolean.TRUE.equals(down.put(id, now));
-                pressed.put(id, now && !before && !wasBlocked);
+                // Each update the wheel turns in is a notch of its own, so a press
+                final boolean turn = binding != null && binding.wheel() != 0;
+                pressed.put(id, now && (!before || turn) && !wasBlocked);
                 released.put(id, !now && before);
             }
             wasBlocked = keys.keyboardBlocked();

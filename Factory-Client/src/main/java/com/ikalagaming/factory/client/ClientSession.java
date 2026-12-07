@@ -5,6 +5,7 @@ import com.ikalagaming.factory.auth.Identity;
 import com.ikalagaming.factory.auth.KnownHosts;
 import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
+import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
@@ -678,6 +679,26 @@ public final class ClientSession implements ClientBoundRequestHandler {
     private long breakMillis(int x, int y, int z, @NonNull GameMode gameMode) {
         final String name = knownBlock(x, y, z);
         return name == null ? Breaking.Times.CANNOT : hardnessRules().millis(name, gameMode);
+    }
+
+    /**
+     * Point the selected slot of the shown hotbar at the item of the block aimed at, as Minecraft's
+     * pick block does. Hotbar slots hold no items, only which item they show, so this works in
+     * survival too; the slot then shows how many of it the inventory has.
+     *
+     * @return The item picked, or null if nothing is aimed at or no item places the block.
+     */
+    public String pickBlock() {
+        final Aim.Hit hit = aimed();
+        if (hit == null) {
+            return null;
+        }
+        final String name = world.blockName(hit.x(), hit.y(), hit.z());
+        if (name == null || !placingRules().placeable(name)) {
+            return null;
+        }
+        sendHotbarSlot(inventory.getShownBar() * Hotbars.SLOTS + inventory.getSelectedSlot(), name);
+        return name;
     }
 
     /**

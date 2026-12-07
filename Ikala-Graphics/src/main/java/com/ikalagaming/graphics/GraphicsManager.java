@@ -974,6 +974,7 @@ public class GraphicsManager {
 
         // Handles the input for every window
         guiBackend.pollEvents();
+        keyState.latchWheel();
         controls.update(keyState);
         if (controls.wasPressed(DEBUG_OVERLAY_ACTION)) {
             debugOverlay.toggle();

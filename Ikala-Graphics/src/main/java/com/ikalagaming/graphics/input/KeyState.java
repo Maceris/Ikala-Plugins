@@ -28,4 +28,14 @@ public interface KeyState {
     default boolean keyboardBlocked() {
         return false;
     }
+
+    /**
+     * Which way the mouse wheel turned since the last update, over the scene rather than the GUI.
+     * It must answer the same through one update.
+     *
+     * @return 1 up, -1 down, 0 for neither.
+     */
+    default int wheel() {
+        return 0;
+    }
 }
