@@ -164,6 +164,42 @@ public final class GameScripts {
     }
 
     /**
+     * Leave the world for the main menu, saving it, as Exit to Main Menu does.
+     *
+     * @param seconds The most to wait for the player to have left.
+     * @return Whether they left in time. The world finishes saving in the background, and opening a
+     *     save waits for that.
+     */
+    public static boolean leaveWorld(int seconds) {
+        GraphicsManager.runOnMainThread(SinglePlayerGame::exitToMainMenu);
+        return waitFor(() -> !joined(), seconds);
+    }
+
+    /**
+     * Play a save made before, as picking it on the Load Game screen does.
+     *
+     * @param name The save's name.
+     * @return Whether a save of that name was found; whether it opened is logged.
+     */
+    public static boolean openWorld(String name) {
+        final SaveSummary save =
+                Saves.list(SaveUtil.savesFolder()).stream()
+                        .filter(summary -> summary.name().equals(name))
+                        .findFirst()
+                        .orElse(null);
+        if (save == null) {
+            log.warn("Script: there is no save named {}", name);
+            return false;
+        }
+        GraphicsManager.runOnMainThread(
+                () -> {
+                    SinglePlayerGame.hideMenus();
+                    SinglePlayerGame.start(save);
+                });
+        return true;
+    }
+
+    /**
      * Point the player's view, as moving the mouse would.
      *
      * @param yawDegrees Which way they face, in degrees: 0 looks along -z, 90 along +x.

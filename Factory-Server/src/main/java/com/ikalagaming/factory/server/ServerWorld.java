@@ -23,8 +23,11 @@ import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.save.Accounts;
+import com.ikalagaming.factory.save.ChunkStore;
+import com.ikalagaming.factory.save.EntityChunks;
 import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.save.Registration;
+import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
@@ -140,6 +143,9 @@ public final class ServerWorld implements AutoCloseable {
 
     /** How often idle chunks are dropped, in upkeeps. */
     static final long UNLOAD_EVERY_TICKS = Server.TICKS_PER_SECOND;
+
+    /** How often changed chunks and the item entities of loaded chunks are saved, in upkeeps. */
+    static final long SAVE_EVERY_TICKS = 30L * Server.TICKS_PER_SECOND;
 
     /**
      * How long a command frame may spend on extra world frames while sprinting, in nanoseconds,
@@ -482,6 +488,30 @@ public final class ServerWorld implements AutoCloseable {
     /** When each chunk was last near a player, in ticks. Tick thread only. */
     private final Map<ChunkPos, Long> lastWanted = new HashMap<>();
 
+    /** The blocks of changed chunks, in the world's regions folder. */
+    private final ChunkStore blockStore;
+
+    /** Item entities by the chunk they are in, in the world's entities folder. */
+    private final ChunkStore entityStore;
+
+    /** Saved entity chunks read by generation threads, to be spawned on the tick thread. */
+    private final Map<ChunkPos, Node> savedEntities = new ConcurrentHashMap<>();
+
+    /**
+     * Chunks whose saved entities were spawned, so their item entities are saved with them. Tick
+     * thread only.
+     */
+    private final Set<ChunkPos> entitiesLoaded = new HashSet<>();
+
+    /** Chunks with a saved entity chunk, so emptying them removes it. Tick thread only. */
+    private final Set<ChunkPos> entityRecords = new HashSet<>();
+
+    /** Chunks whose saved blocks couldn't be read, so they are never written over. */
+    private final Set<ChunkPos> unreadableBlocks = ConcurrentHashMap.newKeySet();
+
+    /** Chunks whose saved entities couldn't be read, so they are never written over. */
+    private final Set<ChunkPos> unreadableEntities = ConcurrentHashMap.newKeySet();
+
     /**
      * Open a world.
      *
@@ -529,6 +559,9 @@ public final class ServerWorld implements AutoCloseable {
         sim.set(WorldClock.COMPONENT, worldEntity, WorldClock.START);
         this.saveFolder = saveFolder;
         this.worldFolder = worldFolder;
+        final Path folder = saveFolder.resolve(Saves.WORLDS_FOLDER).resolve(worldFolder);
+        blockStore = new ChunkStore(folder.resolve(ChunkStore.REGIONS_FOLDER));
+        entityStore = new ChunkStore(folder.resolve(ChunkStore.ENTITIES_FOLDER));
         this.generator = generator;
         this.spawn = spawn;
         final AtomicInteger count = new AtomicInteger();
@@ -562,8 +595,8 @@ public final class ServerWorld implements AutoCloseable {
      * A chunk, generating it if it isn't loaded.
      *
      * @param pos The chunk.
-     * @return Completes with the chunk once it is ready. Generating it again after it was unloaded
-     *     gives the same blocks.
+     * @return Completes with the chunk once it is ready: as it was saved if it was ever changed,
+     *     else generated. Its saved item entities appear on the tick thread once it is ready.
      */
     public CompletableFuture<Chunk> chunk(@NonNull ChunkPos pos) {
         return chunks.computeIfAbsent(
@@ -571,7 +604,13 @@ public final class ServerWorld implements AutoCloseable {
                 key -> {
                     final CompletableFuture<Chunk> made =
                             CompletableFuture.supplyAsync(() -> generate(key), generation);
-                    made.thenRun(() -> post(() -> announce(key)));
+                    made.thenRun(
+                            () ->
+                                    post(
+                                            () -> {
+                                                announce(key);
+                                                spawnSaved(key);
+                                            }));
                     return made;
                 });
     }
@@ -591,16 +630,23 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Drop a chunk. Asking for it again generates it again. Tick thread only.
+     * Drop a chunk, saving its blocks if they changed and its item entities. Asking for it again
+     * loads it as it was. Tick thread only.
      *
      * @param pos The chunk.
      * @return Whether it was loaded or being generated.
      */
     public boolean unload(@NonNull ChunkPos pos) {
-        CompletableFuture<Chunk> chunk = chunks.remove(pos);
-        if (chunk == null) {
+        if (!chunks.containsKey(pos)) {
             return false;
         }
+        saveBlocks(pos);
+        if (entitiesLoaded.remove(pos)) {
+            final List<Long> items = itemsByChunk().getOrDefault(pos, List.of());
+            saveEntities(pos, items);
+            items.forEach(sim::destroy);
+        }
+        final CompletableFuture<Chunk> chunk = chunks.remove(pos);
         chunk.cancel(false);
         edited.remove(pos);
         owned.remove(pos);
@@ -1764,7 +1810,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param y The block's y.
      * @param z The block's z.
      */
-    private void dropBlock(@NonNull String item, int x, int y, int z) {
+    void dropBlock(@NonNull String item, int x, int y, int z) {
         ItemEntities.spawn(
                 sim,
                 new ItemEntities.Item(item, 1),
@@ -2148,6 +2194,9 @@ public final class ServerWorld implements AutoCloseable {
         if (now % UNLOAD_EVERY_TICKS == 0) {
             unloadIdle(now);
         }
+        if (now % SAVE_EVERY_TICKS == 0) {
+            saveAll();
+        }
     }
 
     /**
@@ -2245,7 +2294,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         for (ChunkPos pos : List.copyOf(chunks.keySet())) {
             final long wanted = lastWanted.getOrDefault(pos, 0L);
-            if (now - wanted > IDLE_TICKS && !edited.contains(pos)) {
+            if (now - wanted > IDLE_TICKS) {
                 unload(pos);
                 lastWanted.remove(pos);
             }
@@ -2293,18 +2342,216 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Generate a chunk, with the spawn platform stamped in if it reaches the chunk.
+     * Load a chunk as it was saved, or generate it, with the spawn platform stamped in if it
+     * reaches the chunk. Reads its saved entities for the tick thread to spawn. Generation threads.
      *
      * @param pos The chunk.
      * @return The chunk.
      */
     private Chunk generate(@NonNull ChunkPos pos) {
+        readEntities(pos);
+        final Optional<Chunk> saved = readBlocks(pos);
+        if (saved.isPresent()) {
+            return saved.get();
+        }
         Chunk chunk = generator.generate(pos);
         if (spawn.platform() && SpawnPlatform.touches(pos, spawn)) {
             final Block floor = generator.getWorldType().defaultBlock();
             SpawnPlatform.stamp(chunk, pos, spawn, floor);
         }
         return chunk;
+    }
+
+    /**
+     * A chunk's saved blocks. A chunk whose save can't be read is generated instead, and never
+     * saved over, so what is on disk isn't lost.
+     *
+     * @param pos The chunk.
+     * @return The chunk, or empty if it was never saved.
+     */
+    private Optional<Chunk> readBlocks(@NonNull ChunkPos pos) {
+        try {
+            return blockStore.read(pos).map(ChunkCodec::decode);
+        } catch (IOException | RuntimeException e) {
+            unreadableBlocks.add(pos);
+            log.error(
+                    "Couldn't read saved chunk {}, generating it instead; it won't be saved",
+                    pos,
+                    e);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Read a chunk's saved entities for {@link #spawnSaved(ChunkPos)}.
+     *
+     * @param pos The chunk.
+     */
+    private void readEntities(@NonNull ChunkPos pos) {
+        try {
+            entityStore
+                    .read(pos)
+                    .ifPresentOrElse(
+                            node -> savedEntities.put(pos, node), () -> savedEntities.remove(pos));
+        } catch (IOException | RuntimeException e) {
+            unreadableEntities.add(pos);
+            log.error("Couldn't read the saved entities of chunk {}; they won't be saved", pos, e);
+        }
+    }
+
+    /**
+     * Spawn a chunk's saved entities once it is loaded, if they weren't already. Tick thread only.
+     *
+     * @param pos The chunk.
+     */
+    private void spawnSaved(@NonNull ChunkPos pos) {
+        if (loadedChunk(pos).isEmpty() || !entitiesLoaded.add(pos)) {
+            return;
+        }
+        final Node node = savedEntities.remove(pos);
+        if (node == null) {
+            return;
+        }
+        entityRecords.add(pos);
+        try {
+            EntityChunks.load(sim, node, clock().worldFrames());
+        } catch (IllegalArgumentException e) {
+            unreadableEntities.add(pos);
+            log.error("Couldn't load the saved entities of chunk {}; they won't be saved", pos, e);
+        }
+    }
+
+    /**
+     * Save a chunk's blocks if they changed since it was last saved. Tick thread only.
+     *
+     * @param pos The chunk.
+     */
+    private void saveBlocks(@NonNull ChunkPos pos) {
+        if (!edited.remove(pos) || unreadableBlocks.contains(pos)) {
+            return;
+        }
+        loadedChunk(pos).ifPresent(chunk -> blockStore.write(pos, ChunkCodec.encode(chunk)));
+    }
+
+    /**
+     * Save the item entities in a chunk, replacing what was saved for it. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param items Every item entity in it.
+     */
+    private void saveEntities(@NonNull ChunkPos pos, @NonNull List<Long> items) {
+        if (unreadableEntities.contains(pos)) {
+            return;
+        }
+        if (items.isEmpty()) {
+            if (entityRecords.remove(pos)) {
+                entityStore.remove(pos);
+            }
+            return;
+        }
+        final long frame = clock().worldFrames();
+        final List<Node> nodes = new ArrayList<>(items.size());
+        for (long item : items) {
+            nodes.add(EntityChunks.item(sim, item, frame));
+        }
+        entityStore.write(pos, EntityChunks.chunk(nodes));
+        entityRecords.add(pos);
+    }
+
+    /**
+     * Every item entity's item. Tick thread only.
+     *
+     * @return The items, in no order.
+     */
+    List<ItemEntities.Item> itemEntities() {
+        final List<ItemEntities.Item> result = new ArrayList<>();
+        sim.each(ITEM_ENTITIES, entity -> result.add(sim.get(ItemEntities.ITEM, entity)));
+        return result;
+    }
+
+    /**
+     * Whether a chunk's saved entities were spawned. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @return True once they were, until it unloads.
+     */
+    boolean entitiesReady(@NonNull ChunkPos pos) {
+        return entitiesLoaded.contains(pos);
+    }
+
+    /**
+     * Every item entity, by the chunk it is in.
+     *
+     * @return The item entities by chunk.
+     */
+    private Map<ChunkPos, List<Long>> itemsByChunk() {
+        final Map<ChunkPos, List<Long>> result = new HashMap<>();
+        sim.each(
+                ITEM_ENTITIES,
+                entity -> {
+                    final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
+                    result.computeIfAbsent(
+                                    ChunkPos.containing(
+                                            Fixed.block(body.x()),
+                                            Fixed.block(body.y()),
+                                            Fixed.block(body.z())),
+                                    key -> new ArrayList<>())
+                            .add(entity);
+                });
+        return result;
+    }
+
+    /**
+     * Save every changed chunk, and the item entities of every chunk whose saved entities were
+     * loaded. Writing happens in the background. Tick thread only.
+     */
+    void saveAll() {
+        for (ChunkPos pos : List.copyOf(edited)) {
+            saveBlocks(pos);
+        }
+        final Map<ChunkPos, List<Long>> items = itemsByChunk();
+        for (ChunkPos pos : entitiesLoaded) {
+            saveEntities(pos, items.getOrDefault(pos, List.of()));
+        }
+    }
+
+    /**
+     * Save item entities waiting in chunks whose saved entities were never loaded, as items that
+     * flew out of the loaded world, adding them to what those chunks have saved. Only when the
+     * world closes, since loading the chunk later spawns its saved items alongside the waiting
+     * ones.
+     */
+    private void saveWaitingItems() {
+        final long frame = clock().worldFrames();
+        for (Map.Entry<ChunkPos, List<Long>> entry : itemsByChunk().entrySet()) {
+            final ChunkPos pos = entry.getKey();
+            if (entitiesLoaded.contains(pos)) {
+                continue;
+            }
+            if (unreadableEntities.contains(pos)) {
+                log.warn("Dropped {} items in chunk {}", entry.getValue().size(), pos);
+                continue;
+            }
+            try {
+                final List<Node> nodes = new ArrayList<>();
+                final Optional<Node> saved = entityStore.read(pos);
+                if (saved.isPresent()
+                        && saved.get().hasChild(EntityChunks.KEY_ENTITIES)
+                        && saved.get().get(EntityChunks.KEY_ENTITIES) instanceof List<?> old) {
+                    for (Object node : old) {
+                        if (node instanceof Node entity) {
+                            nodes.add(entity);
+                        }
+                    }
+                }
+                for (long item : entry.getValue()) {
+                    nodes.add(EntityChunks.item(sim, item, frame));
+                }
+                entityStore.write(pos, EntityChunks.chunk(nodes));
+            } catch (IOException e) {
+                log.warn("Dropped {} items in chunk {}", entry.getValue().size(), pos, e);
+            }
+        }
     }
 
     /** Tell the listeners about the pending block changes. Tick thread only. */
@@ -2351,6 +2598,10 @@ public final class ServerWorld implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        saveAll();
+        saveWaitingItems();
+        blockStore.close();
+        entityStore.close();
         chunks.clear();
         tasks.clear();
     }
