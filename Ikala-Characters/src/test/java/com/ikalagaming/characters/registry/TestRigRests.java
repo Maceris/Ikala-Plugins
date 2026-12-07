@@ -163,7 +163,7 @@ class TestRigRests {
                 TestContent.resource("/" + BuiltInContent.RESOURCE_FOLDER + "/rig/biped.json"),
                 rigFile);
 
-        RigRests.main(new String[] {rigFile.toString(), body.toString()});
+        RigRests.write(rigFile, body);
 
         CharacterLoader.Result result =
                 CharacterLoader.load(

@@ -17,6 +17,7 @@ import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -26,6 +27,7 @@ import java.util.Map;
 import java.util.Random;
 
 /** Tests for pulling paths straight. */
+@Slf4j
 class TestSmoother {
 
     /** The profile searched with. */
@@ -286,6 +288,8 @@ class TestSmoother {
             ++walked;
         }
         assertTrue(walked > 20, String.valueOf(walked));
-        System.out.printf(Locale.ROOT, "smoothing saved %.1f%% on average%n", 100 * saved / walked);
+        log.debug(
+                String.format(
+                        Locale.ROOT, "smoothing saved %.1f%% on average", 100 * saved / walked));
     }
 }

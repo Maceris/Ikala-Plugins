@@ -109,9 +109,20 @@ public final class RigRests {
             System.exit(1);
         }
         Path rig = Path.of(args[0]);
-        Map<String, Skeleton.Rest> rest = GltfImporter.read(Path.of(args[1])).rest();
+        write(rig, Path.of(args[1]));
+        System.out.println("Wrote the rest of " + args[1] + " into " + rig);
+    }
+
+    /**
+     * Write the rest of the body in a glTF file into a rig file.
+     *
+     * @param rig The rig's definition file.
+     * @param body The glTF file.
+     * @throws IOException If a file can't be read or written.
+     */
+    public static void write(Path rig, Path body) throws IOException {
+        Map<String, Skeleton.Rest> rest = GltfImporter.read(body).rest();
         List<String> lines = Files.readAllLines(rig, StandardCharsets.UTF_8);
         Files.write(rig, withRest(lines, rest), StandardCharsets.UTF_8);
-        System.out.println("Wrote the rest of " + args[1] + " into " + rig);
     }
 }
