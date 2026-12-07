@@ -29,7 +29,7 @@ class TestHierarchy {
     static final int SIDE = 4;
 
     /** How high the generated world's floor is. */
-    private static final int FLOOR = 20;
+    static final int FLOOR = 20;
 
     /**
      * Navigation over a world, every chunk loaded and every build run at once.

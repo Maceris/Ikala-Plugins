@@ -48,7 +48,8 @@ public final class Flood {
         final int sx = NavView.unpackX(start);
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
-        if (!view.fits(profile.size(), sx, sy, sz)) {
+        if (!view.holds(
+                profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
             return OptionalLong.empty();
         }
         final MoveGenerator moves = new MoveGenerator(view, profile);

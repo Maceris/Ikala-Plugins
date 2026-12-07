@@ -99,6 +99,12 @@ public class DefinitionLoader {
     /** What a meter of hurting drop costs. */
     public static final String KEY_HURT_COST = "hurt_cost";
 
+    /** What a movement profile climbs. */
+    public static final String KEY_CLIMBING = "climbing";
+
+    /** How fast a movement profile climbs. */
+    public static final String KEY_CLIMB_SPEED = "climb_speed";
+
     /** The key of a tag's or material's parent. */
     public static final String KEY_PARENT = "parent";
 
@@ -217,7 +223,15 @@ public class DefinitionLoader {
                                 (int) values.number(KEY_GAP),
                                 values.number(KEY_SAFE_DROP),
                                 values.number(KEY_MAX_DROP),
-                                values.number(KEY_HURT_COST)));
+                                values.number(KEY_HURT_COST),
+                                MovementProfile.Climbing.named(values.text(KEY_CLIMBING))
+                                        .orElseThrow(
+                                                () ->
+                                                        new IllegalArgumentException(
+                                                                "No climbing "
+                                                                        + values.text(
+                                                                                KEY_CLIMBING))),
+                                values.number(KEY_CLIMB_SPEED)));
             } catch (IllegalArgumentException e) {
                 log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
             }

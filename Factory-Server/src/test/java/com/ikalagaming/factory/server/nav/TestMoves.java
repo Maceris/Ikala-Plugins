@@ -168,7 +168,7 @@ class TestMoves {
      * @param move The move.
      * @return Null if it ended at the move's place, else where it ended up.
      */
-    private static String replay(BlockView blocks, Move start, Move move) {
+    static String replay(BlockView blocks, Move start, Move move) {
         final PathFollower follower =
                 new PathFollower(
                         new NavPath(List.of(start, move), true, move.cost(), 0),

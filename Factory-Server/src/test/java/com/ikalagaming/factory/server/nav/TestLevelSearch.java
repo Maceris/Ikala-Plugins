@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
 
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Locale;
 import java.util.Random;
 
 /** Tests for the search over levels, against plain A* as the oracle. */
+@Slf4j
 class TestLevelSearch {
 
     /** The profile searched with. */
@@ -31,7 +33,7 @@ class TestLevelSearch {
     private static final double MEAN_RATIO = 1.03;
 
     /** What a trip found. */
-    private record Trip(boolean reached, long cost, int pieces) {}
+    record Trip(boolean reached, long cost, int pieces) {}
 
     /**
      * Follow a trip piece by piece, each from where the last ended.
@@ -43,8 +45,7 @@ class TestLevelSearch {
      * @param near How many box widths from the goal a group is searched as itself.
      * @return What it found.
      */
-    private static Trip trip(
-            Hierarchy hierarchy, NavView view, long start, long goal, double near) {
+    static Trip trip(Hierarchy hierarchy, NavView view, long start, long goal, double near) {
         long at = start;
         long cost = 0;
         for (int pieces = 1; pieces <= MAX_PIECES; ++pieces) {
@@ -109,16 +110,17 @@ class TestLevelSearch {
                     pieces += trip.pieces();
                 }
             }
-            System.out.printf(
-                    Locale.ROOT,
-                    "near %.1f: %d found, %d unreachable, mean ratio %.4f, worst %.4f, %.1f"
-                            + " pieces a trip%n",
-                    near,
-                    found,
-                    missed,
-                    ratios / found,
-                    worst,
-                    (double) pieces / found);
+            log.debug(
+                    String.format(
+                            Locale.ROOT,
+                            "near %.1f: %d found, %d unreachable, mean ratio %.4f, worst %.4f,"
+                                    + " %.1f pieces a trip",
+                            near,
+                            found,
+                            missed,
+                            ratios / found,
+                            worst,
+                            (double) pieces / found));
             assertTrue(found > 0 && missed > 0);
             assertTrue(ratios / found <= MEAN_RATIO, String.valueOf(ratios / found));
         }
@@ -188,12 +190,13 @@ class TestLevelSearch {
                 ++found;
             }
         }
-        System.out.printf(
-                Locale.ROOT,
-                "several goals: %d found, %d unreachable, mean ratio %.4f%n",
-                found,
-                missed,
-                ratios / found);
+        log.debug(
+                String.format(
+                        Locale.ROOT,
+                        "several goals: %d found, %d unreachable, mean ratio %.4f",
+                        found,
+                        missed,
+                        ratios / found));
         assertTrue(found > 0 && missed > 0);
         assertTrue(ratios / found <= MEAN_RATIO, String.valueOf(ratios / found));
     }

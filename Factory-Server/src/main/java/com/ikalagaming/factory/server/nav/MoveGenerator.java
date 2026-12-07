@@ -27,6 +27,19 @@ import java.util.function.Consumer;
  *   <li><b>Drop</b> off an edge in any of the 8 directions to the first floor below, as long as the
  *       fall is at most the profile's highest drop.
  * </ul>
+ *
+ * <p>A climber also holds onto climbable faces, such as ladders, at clinging places, where it walks
+ * and drops off but doesn't jump:
+ *
+ * <ul>
+ *   <li><b>Climb up</b> from a cell with a climbable face to the clinging place above, or from the
+ *       top one out onto a floor beside it, in the 4 straight directions, at most a step above the
+ *       ladder's top.
+ *   <li><b>Climb down</b> to the clinging place below, or off the bottom onto the floor under it.
+ *   <li><b>Climb on</b> in the 4 straight directions, from a place beside a ladder onto the highest
+ *       clinging place within a block and a step below the feet: over the top or from the side, or
+ *       from one ladder to the next.
+ * </ul>
  */
 public final class MoveGenerator {
 
@@ -69,6 +82,9 @@ public final class MoveGenerator {
     /** What walking one block diagonally costs. */
     private final int diagonalCost;
 
+    /** Whether it climbs climbable faces. */
+    private final boolean climbs;
+
     /**
      * A generator.
      *
@@ -85,6 +101,7 @@ public final class MoveGenerator {
         maxDrop = reach.maxDrop();
         straightCost = millis(profile.walkMillis(1));
         diagonalCost = millis(profile.walkMillis(Math.sqrt(2)));
+        climbs = reach.climbs();
     }
 
     /**
@@ -115,15 +132,16 @@ public final class MoveGenerator {
      * @param out Gets each move.
      */
     public void moves(int x, int y, int z, @NonNull Consumer<Move> out) {
-        if (!view.fits(size, x, y, z)) {
+        final boolean standing = view.fits(size, x, y, z);
+        if (!standing && !(climbs && view.clings(size, x, y, z))) {
             return;
         }
-        final int h0 = view.feet(x, y, z);
+        final int h0 = view.heldFeet(x, y, z);
         for (int d = 0; d < DIRECTIONS.length; ++d) {
             final int dx = DIRECTIONS[d][0];
             final int dz = DIRECTIONS[d][1];
             final boolean straight = d < STRAIGHT;
-            final boolean walked = stepTo(x, y, z, h0, dx, dz, straight, out);
+            final boolean walked = stepTo(x, y, z, h0, dx, dz, straight, standing, out);
             if (walked) {
                 continue;
             }
@@ -131,11 +149,153 @@ public final class MoveGenerator {
             if (!view.clear(size, x + dx, z + dz, h0, h0 + size.height())) {
                 continue;
             }
-            if (straight) {
+            if (straight && standing) {
                 gap(x, y, z, h0, dx, dz, out);
             }
             drop(x, y, z, h0, dx, dz, straight, out);
         }
+        if (climbs) {
+            climb(x, y, z, h0, standing, out);
+        }
+    }
+
+    /**
+     * Make the climbing moves out of a place.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param standing Whether it is a standing place, not a clinging one.
+     * @param out Gets each move.
+     */
+    private void climb(int x, int y, int z, int h0, boolean standing, Consumer<Move> out) {
+        if (view.cell(x, y, z).climbFaces() != 0) {
+            climbUp(x, y, z, h0, out);
+            if (!standing) {
+                climbDown(x, y, z, h0, out);
+            }
+        }
+        for (int d = 0; d < STRAIGHT; ++d) {
+            climbOn(x, y, z, h0, standing, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
+        }
+    }
+
+    /**
+     * Make the move up a climbable face: to the clinging place above, or at the top, out onto a
+     * floor beside it.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param out Gets each move.
+     */
+    private void climbUp(int x, int y, int z, int h0, Consumer<Move> out) {
+        final int top = (y + 1) * BlockShape.CELL;
+        if (view.cell(x, y + 1, z).climbFaces() != 0) {
+            if (view.clings(size, x, y + 1, z)) {
+                out.accept(new Move(Move.Kind.CLIMB_UP, x, y + 1, z, top, climbCost(top - h0)));
+            }
+            return;
+        }
+        // Over the top: the feet rise out of the ladder's cell, then step off onto a floor beside
+        for (int d = 0; d < STRAIGHT; ++d) {
+            final int nx = x + DIRECTIONS[d][0];
+            final int nz = z + DIRECTIONS[d][1];
+            if (!view.fits(size, nx, y + 1, nz)) {
+                continue;
+            }
+            final int h1 = view.feet(nx, y + 1, nz);
+            if (h1 - top > STEP
+                    || !view.clear(size, x, z, h0, h1 + size.height())
+                    || !view.clear(size, nx, nz, h1, h1 + size.height())) {
+                continue;
+            }
+            out.accept(
+                    new Move(
+                            Move.Kind.CLIMB_UP,
+                            nx,
+                            y + 1,
+                            nz,
+                            h1,
+                            climbCost(h1 - h0) + straightCost));
+        }
+    }
+
+    /**
+     * Make the move down a climbable face from a clinging place: to the clinging place below, or
+     * off the bottom onto the floor under it.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param out Gets each move.
+     */
+    private void climbDown(int x, int y, int z, int h0, Consumer<Move> out) {
+        if (view.clings(size, x, y - 1, z)) {
+            final int h1 = (y - 1) * BlockShape.CELL;
+            out.accept(new Move(Move.Kind.CLIMB_DOWN, x, y - 1, z, h1, climbCost(h0 - h1)));
+            return;
+        }
+        if (view.fits(size, x, y - 1, z)) {
+            final int h1 = view.feet(x, y - 1, z);
+            out.accept(new Move(Move.Kind.CLIMB_DOWN, x, y - 1, z, h1, climbCost(h0 - h1)));
+        }
+    }
+
+    /**
+     * Make the move onto a climbable face beside a place, if there is one: the highest clinging
+     * place in the next column at most a block and a step below the feet, and no higher than them.
+     * From a clinging place, only across to the one beside it.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param standing Whether it is a standing place.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param out Gets the move.
+     */
+    private void climbOn(
+            int x, int y, int z, int h0, boolean standing, int dx, int dz, Consumer<Move> out) {
+        final int nx = x + dx;
+        final int nz = z + dz;
+        final int highest = Math.floorDiv(h0, BlockShape.CELL);
+        final int lowest =
+                standing ? Math.floorDiv(h0 - BlockShape.CELL - STEP, BlockShape.CELL) : y;
+        for (int ny = highest; ny >= lowest; --ny) {
+            final int h1 = ny * BlockShape.CELL;
+            if (h1 > h0 || h0 - h1 > BlockShape.CELL + STEP) {
+                continue;
+            }
+            if (view.clings(size, nx, ny, nz)) {
+                if (view.clear(size, x, z, h0, h0 + size.height())
+                        && view.clear(size, nx, nz, h1, h0 + size.height())) {
+                    out.accept(
+                            new Move(
+                                    Move.Kind.CLIMB_ON,
+                                    nx,
+                                    ny,
+                                    nz,
+                                    h1,
+                                    straightCost + climbCost(h0 - h1)));
+                }
+                return;
+            }
+        }
+    }
+
+    /**
+     * What climbing up or sliding down a height costs.
+     *
+     * @param steps The height, in grid steps.
+     * @return The cost, in milliseconds.
+     */
+    private int climbCost(int steps) {
+        return millis(profile.climbMillis(Math.max(0, steps) * STEP_METERS));
     }
 
     /**
@@ -148,11 +308,22 @@ public final class MoveGenerator {
      * @param dx The direction's x.
      * @param dz The direction's z.
      * @param straight Whether the direction is straight.
+     * @param standing Whether the start is a standing place, so it may jump; a clinging body walks
+     *     off but doesn't jump.
      * @param out Gets each move.
      * @return Whether a walk was made, so there is no edge to drop or jump from.
      */
+    @SuppressWarnings("java:S107") // A place, a direction and what the start allows
     private boolean stepTo(
-            int x, int y, int z, int h0, int dx, int dz, boolean straight, Consumer<Move> out) {
+            int x,
+            int y,
+            int z,
+            int h0,
+            int dx,
+            int dz,
+            boolean straight,
+            boolean standing,
+            Consumer<Move> out) {
         final int nx = x + dx;
         final int nz = z + dz;
         final int highest = y + Math.ceilDiv(Math.max(jump, BlockShape.CELL), BlockShape.CELL);
@@ -181,7 +352,7 @@ public final class MoveGenerator {
                                     straight ? straightCost : diagonalCost));
                     walked = true;
                 }
-            } else if (straight && rise <= jump && view.clear(size, x, z, h0, top)) {
+            } else if (standing && straight && rise <= jump && view.clear(size, x, z, h0, top)) {
                 final double air = profile.airMillis(rise * STEP_METERS);
                 out.accept(
                         new Move(

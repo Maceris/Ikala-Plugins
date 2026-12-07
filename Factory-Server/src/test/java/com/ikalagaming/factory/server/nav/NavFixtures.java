@@ -1,12 +1,19 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
+import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.OrientKind;
+import com.ikalagaming.factory.world.PlaceKind;
+import com.ikalagaming.factory.world.StateList;
+import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
 
 import java.io.BufferedReader;
@@ -52,25 +59,65 @@ final class NavFixtures {
     /** Stairs as they face north: a slab and the north half of the top. */
     static final BlockShape STAIRS_SHAPE = BlockShape.of(0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8);
 
+    /** The name of a ladder, which faces the wall it hangs on. */
+    static final String LADDER = "t:ladder";
+
+    /**
+     * A ladder as it faces north: a board 2/16 m deep on the north face, which it is climbed by.
+     */
+    static final BlockShape LADDER_SHAPE = BlockShape.of(0, 0, 0, 16, 16, 2);
+
+    /** The states of a block that faces north, east, south or west. */
+    private static final BlockDefinition.States FACING =
+            new BlockDefinition.States(
+                    new StateList(List.of(BlockShapes.KEY_FACING), List.of(BlockShapes.FACINGS)),
+                    OrientKind.FACING,
+                    PlaceKind.FACING_FACE);
+
     /** The test blocks' cells. */
-    static final NavBlocks BLOCKS =
-            NavBlocks.of(
-                    Map.of(
-                            STONE.getName(),
-                            BlockShape.FULL,
-                            SLAB.getName(),
-                            BlockShape.of(0, 0, 0, 16, 8, 16),
-                            UPPER_SLAB.getName(),
-                            BlockShape.of(0, 8, 0, 16, 16, 16),
-                            LOW_CEILING.getName(),
-                            BlockShape.of(0, 7, 0, 16, 16, 16),
-                            WATER.getName(),
-                            BlockShape.EMPTY,
-                            COBWEB.getName(),
-                            BlockShape.EMPTY,
-                            STAIRS,
-                            STAIRS_SHAPE),
-                    Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK));
+    static final NavBlocks BLOCKS = blocks();
+
+    /**
+     * The test blocks' cells: shaped blocks turn by facing, as {@link BlockShapes#of(Map)} turns
+     * them, and the ladder hangs on the face it faces and is climbed by it.
+     *
+     * @return The cells.
+     */
+    private static NavBlocks blocks() {
+        final Map<String, BlockShape> shapes =
+                Map.of(
+                        STONE.getName(),
+                        BlockShape.FULL,
+                        SLAB.getName(),
+                        BlockShape.of(0, 0, 0, 16, 8, 16),
+                        UPPER_SLAB.getName(),
+                        BlockShape.of(0, 8, 0, 16, 16, 16),
+                        LOW_CEILING.getName(),
+                        BlockShape.of(0, 7, 0, 16, 16, 16),
+                        WATER.getName(),
+                        BlockShape.EMPTY,
+                        COBWEB.getName(),
+                        BlockShape.EMPTY,
+                        STAIRS,
+                        STAIRS_SHAPE);
+        final Map<String, BlockDefinition> definitions = new HashMap<>();
+        shapes.forEach(
+                (name, shape) ->
+                        definitions.put(
+                                name,
+                                definition(
+                                        name,
+                                        shape,
+                                        shape.kind() == BlockShape.Kind.SHAPED
+                                                ? FACING
+                                                : BlockDefinition.States.NONE,
+                                        0)));
+        final int north = 1 << Aim.NORTH;
+        definitions.put(LADDER, definition(LADDER, LADDER_SHAPE, FACING, north));
+        return NavBlocks.of(
+                StateTable.of(definitions),
+                Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK));
+    }
 
     /** Every test block, for random worlds. */
     static final List<Block> ALL =
@@ -85,7 +132,11 @@ final class NavFixtures {
                     stairs("north"),
                     stairs("east"),
                     stairs("south"),
-                    stairs("west"));
+                    stairs("west"),
+                    ladder("north"),
+                    ladder("east"),
+                    ladder("south"),
+                    ladder("west"));
 
     /** Not made. */
     private NavFixtures() {}
@@ -100,6 +151,45 @@ final class NavFixtures {
         final Node state = new Node();
         state.add(BlockShapes.KEY_FACING, facing);
         return new Block(STAIRS, state);
+    }
+
+    /**
+     * A test block's definition.
+     *
+     * @param name The full name.
+     * @param shape The shape, facing north.
+     * @param states The states.
+     * @param faces The faces it is climbed by and hangs on, facing north, a mask of {@code 1 <<
+     *     face}.
+     * @return The definition.
+     */
+    private static BlockDefinition definition(
+            String name, BlockShape shape, BlockDefinition.States states, int faces) {
+        final int colon = name.indexOf(':');
+        return new BlockDefinition(
+                name.substring(0, colon),
+                name.substring(colon + 1),
+                null,
+                List.of(),
+                shape,
+                Medium.AIR,
+                BreakRule.DEFAULT,
+                states,
+                null,
+                faces,
+                faces);
+    }
+
+    /**
+     * A ladder hanging on the face of its cell it faces.
+     *
+     * @param facing The facing.
+     * @return The block.
+     */
+    static Block ladder(String facing) {
+        final Node state = new Node();
+        state.add(BlockShapes.KEY_FACING, facing);
+        return new Block(LADDER, state);
     }
 
     /**
@@ -121,6 +211,10 @@ final class NavFixtures {
             case 'e' -> stairs("east");
             case 's' -> stairs("south");
             case 'w' -> stairs("west");
+            case 'N' -> ladder("north");
+            case 'E' -> ladder("east");
+            case 'S' -> ladder("south");
+            case 'W' -> ladder("west");
             default -> throw new IllegalArgumentException("No block is drawn as " + c);
         };
     }

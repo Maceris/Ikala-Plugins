@@ -173,6 +173,59 @@ public final class NavView {
     }
 
     /**
+     * Whether a body of a class clings at a clinging place: no floor, a climbable face to hold.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if the cell is a clinging place where the class fits.
+     */
+    public boolean clings(@NonNull SizeClass size, int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return false;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        final SizeClass clearance = chunk.clingClearance(x & mask, y & mask, z & mask);
+        return clearance != null && clearance.ordinal() >= size.ordinal();
+    }
+
+    /**
+     * Whether a body of a class is held up at a place, standing or, for a climber, clinging.
+     *
+     * @param size The class.
+     * @param climbs Whether the body climbs, so clinging places count.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean holds(@NonNull SizeClass size, boolean climbs, int x, int y, int z) {
+        return fits(size, x, y, z) || climbs && clings(size, x, y, z);
+    }
+
+    /**
+     * Where a body's feet are at a standing or clinging place: a clinging place's at its bottom.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The feet's height in grid steps, or {@link #NO_PLACE} if the cell is neither.
+     */
+    public int heldFeet(int x, int y, int z) {
+        final int feet = feet(x, y, z);
+        if (feet != NO_PLACE) {
+            return feet;
+        }
+        final NavChunk chunk = chunkAt(x, y, z);
+        final int mask = World.CHUNK_SIZE - 1;
+        return chunk != null && chunk.isCling(x & mask, y & mask, z & mask)
+                ? y * BlockShape.CELL
+                : NO_PLACE;
+    }
+
+    /**
      * Whether a class's box, standing in a column, touches nothing between two heights.
      *
      * @param size The class, for the box's footprint.
@@ -221,9 +274,10 @@ public final class NavView {
     }
 
     /**
-     * The place a body stands at, from where its feet are: the place in the cell its feet are in,
-     * or the one below when its feet are on that cell's top, or failing those a neighbor's, for a
-     * body hanging over an edge.
+     * The place a body stands or clings at, from where its feet are: the place in the cell its feet
+     * are in, or the one below when its feet are on that cell's top, or failing those a neighbor's,
+     * for a body hanging over an edge. Only a climber holds on at a clinging place, but a body on a
+     * ladder is only ever a climber.
      *
      * @param size The body's class.
      * @param x The feet's x, in {@link Fixed} units.
@@ -244,10 +298,10 @@ public final class NavView {
                     final int px = cellX + dx;
                     final int py = cellY + dy;
                     final int pz = cellZ + dz;
-                    if (!fits(size, px, py, pz)) {
+                    if (!holds(size, true, px, py, pz)) {
                         continue;
                     }
-                    final int off = Math.abs(feet(px, py, pz) - grid);
+                    final int off = Math.abs(heldFeet(px, py, pz) - grid);
                     if (off > BlockShape.CELL / 2) {
                         continue;
                     }

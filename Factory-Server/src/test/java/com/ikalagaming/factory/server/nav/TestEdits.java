@@ -11,6 +11,7 @@ import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.Random;
 
 /** Tests for edits in a running world: what an edit rebuilds equals a fresh build. */
+@Slf4j
 class TestEdits {
 
     /** Chunks along x and z in the generated world. */
@@ -68,7 +70,9 @@ class TestEdits {
                 player.gap(),
                 player.safeDrop(),
                 player.maxDrop(),
-                player.hurtCost());
+                player.hurtCost(),
+                player.climbing(),
+                player.climbSpeed());
     }
 
     /**
@@ -126,9 +130,10 @@ class TestEdits {
             }
         }
         for (Hierarchy hierarchy : hierarchies) {
-            System.out.printf(
-                    "%s: %d chunks built again in part%n",
-                    hierarchy.size(), hierarchy.partialBuilds());
+            log.debug(
+                    "{}: {} chunks built again in part",
+                    hierarchy.size(),
+                    hierarchy.partialBuilds());
             assertTrue(hierarchy.partialBuilds() > FRAMES / 2, hierarchy.size().toString());
         }
     }

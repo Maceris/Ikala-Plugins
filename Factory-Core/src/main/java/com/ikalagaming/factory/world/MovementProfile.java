@@ -6,6 +6,9 @@ import com.ikalagaming.factory.sim.PlayerSimulation;
 
 import lombok.NonNull;
 
+import java.util.Locale;
+import java.util.Optional;
+
 /**
  * How a kind of creature moves, for navigation to plan with: its body's size class and what it can
  * do on foot. Data, like everything else a creature is, in {@code movement/<name>.kvt}. See the
@@ -22,6 +25,8 @@ import lombok.NonNull;
  * @param maxDrop The highest drop it will take at all, in meters; anything more could kill it.
  * @param hurtCost How much a meter of drop beyond the safe one costs, in milliseconds, so it takes
  *     a hurting drop only when the way round is much longer.
+ * @param climbing What it climbs.
+ * @param climbSpeed How fast it climbs, in m/s; unused when it climbs nothing.
  */
 public record MovementProfile(
         @NonNull String name,
@@ -32,7 +37,43 @@ public record MovementProfile(
         int gap,
         double safeDrop,
         double maxDrop,
-        double hurtCost) {
+        double hurtCost,
+        @NonNull Climbing climbing,
+        double climbSpeed) {
+
+    /** What a creature climbs. See the Navigation design doc, "Movement Profiles". */
+    public enum Climbing {
+        /** Nothing. */
+        NONE,
+        /** Blocks with climbable faces, such as ladders. */
+        CLIMBABLE,
+        /** Any solid face that isn't unclimbable, walls and ceilings included, as a spider does. */
+        ANY;
+
+        /**
+         * The name profile files use.
+         *
+         * @return The name, lower case.
+         */
+        public String fileName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /**
+         * The climbing a profile file names.
+         *
+         * @param name The name, such as {@code climbable}.
+         * @return The climbing, or empty if there is none by that name.
+         */
+        public static Optional<Climbing> named(@NonNull String name) {
+            for (Climbing each : values()) {
+                if (each.fileName().equals(name)) {
+                    return Optional.of(each);
+                }
+            }
+            return Optional.empty();
+        }
+    }
 
     /** Milliseconds in a second. */
     private static final double MILLIS = 1000;
@@ -42,7 +83,7 @@ public record MovementProfile(
 
     /**
      * How a player moves, from the movement code's numbers: medium sized, jumping as high as a jump
-     * rises less a little, and across two blocks at a walk.
+     * rises less a little, across two blocks at a walk, and up ladders.
      */
     public static final MovementProfile PLAYER =
             new MovementProfile(
@@ -54,13 +95,16 @@ public record MovementProfile(
                     2,
                     3,
                     12,
-                    500);
+                    500,
+                    Climbing.CLIMBABLE,
+                    perSecond(PlayerSimulation.CLIMB_SPEED));
 
     /**
      * Check the numbers.
      *
      * @throws IllegalArgumentException If a number isn't a number (NaN), a speed isn't positive, a
-     *     height or the gap is negative, or the safe drop is above the highest.
+     *     height or the gap is negative, the safe drop is above the highest, or a climber's
+     *     climbing speed isn't above 0.
      */
     public MovementProfile {
         // Comparisons with NaN are all false, so the range checks below would let it through
@@ -69,7 +113,8 @@ public record MovementProfile(
                 || Double.isNaN(jumpHeight)
                 || Double.isNaN(safeDrop)
                 || Double.isNaN(maxDrop)
-                || Double.isNaN(hurtCost)) {
+                || Double.isNaN(hurtCost)
+                || Double.isNaN(climbSpeed)) {
             throw new IllegalArgumentException("Movement numbers can't be NaN");
         }
         if (walkSpeed <= 0 || sprintSpeed <= 0) {
@@ -82,6 +127,47 @@ public record MovementProfile(
         if (maxDrop < safeDrop) {
             throw new IllegalArgumentException("The highest drop can't be below the safe one");
         }
+        if (climbing != Climbing.NONE && climbSpeed <= 0) {
+            throw new IllegalArgumentException("A climber's climbing speed must be above 0");
+        }
+    }
+
+    /**
+     * A profile that climbs nothing.
+     *
+     * @param name The profile's full name.
+     * @param size The class of box it plans with.
+     * @param walkSpeed How fast it walks, in m/s.
+     * @param sprintSpeed How fast it sprints, in m/s.
+     * @param jumpHeight How high its feet rise in a jump, in meters.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt it, in meters.
+     * @param maxDrop The highest drop it will take at all, in meters.
+     * @param hurtCost How much a meter of drop beyond the safe one costs, in milliseconds.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less the climbing
+    public MovementProfile(
+            @NonNull String name,
+            @NonNull SizeClass size,
+            double walkSpeed,
+            double sprintSpeed,
+            double jumpHeight,
+            int gap,
+            double safeDrop,
+            double maxDrop,
+            double hurtCost) {
+        this(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                Climbing.NONE,
+                0);
     }
 
     /**
@@ -112,6 +198,16 @@ public record MovementProfile(
      */
     public double walkMillis(double meters) {
         return meters / walkSpeed * MILLIS;
+    }
+
+    /**
+     * How long climbing a distance takes.
+     *
+     * @param meters The distance.
+     * @return The time, in milliseconds; infinite for a profile that climbs nothing.
+     */
+    public double climbMillis(double meters) {
+        return climbing == Climbing.NONE ? Double.POSITIVE_INFINITY : meters / climbSpeed * MILLIS;
     }
 
     /**

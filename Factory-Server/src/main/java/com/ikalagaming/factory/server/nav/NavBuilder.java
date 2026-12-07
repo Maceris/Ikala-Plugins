@@ -194,16 +194,16 @@ public final class NavBuilder {
                                     });
                     final int floor = floor(x, y, z);
                     if (floor < 0) {
+                        if (cell.climbFaces() != 0) {
+                            final SizeClass clings = largestFit(x, y, z, 0);
+                            if (clings != null) {
+                                places[index] = NavChunk.packCling(clings);
+                                anyPlace = true;
+                            }
+                        }
                         continue;
                     }
-                    SizeClass fits = null;
-                    for (SizeClass size : SizeClass.values()) {
-                        // Each class's box holds the smaller ones', so the first miss ends it
-                        if (!fits(size, x, y, z, floor)) {
-                            break;
-                        }
-                        fits = size;
-                    }
+                    final SizeClass fits = largestFit(x, y, z, floor);
                     if (fits != null) {
                         places[index] = NavChunk.pack(fits, floor);
                         anyPlace = true;
@@ -217,6 +217,27 @@ public final class NavBuilder {
                 palette.toArray(new NavCell[0]),
                 palette.size() == 1 ? null : cells,
                 anyPlace ? places : null);
+    }
+
+    /**
+     * The largest class whose box, standing on a floor in a cell, touches no block's boxes.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @param floor The floor, in grid steps above the cell's bottom.
+     * @return The class, or null if not even the smallest fits.
+     */
+    private SizeClass largestFit(int x, int y, int z, int floor) {
+        SizeClass fits = null;
+        for (SizeClass size : SizeClass.values()) {
+            // Each class's box holds the smaller ones', so the first miss ends it
+            if (!fits(size, x, y, z, floor)) {
+                break;
+            }
+            fits = size;
+        }
+        return fits;
     }
 
     /**

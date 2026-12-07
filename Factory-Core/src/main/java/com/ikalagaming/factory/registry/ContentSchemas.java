@@ -388,7 +388,22 @@ public final class ContentSchemas {
                             500,
                             0,
                             1_000_000,
-                            "What each meter of drop beyond the safe one costs, in milliseconds"));
+                            "What each meter of drop beyond the safe one costs, in milliseconds"),
+                    Field.choice(
+                            DefinitionLoader.KEY_CLIMBING,
+                            "none",
+                            "What it climbs: none; climbable, blocks with climbable faces such as"
+                                    + " ladders; or any, every solid face that isn't unclimbable,"
+                                    + " ceilings included",
+                            "none",
+                            "climbable",
+                            "any"),
+                    Field.number(
+                            DefinitionLoader.KEY_CLIMB_SPEED,
+                            2.35,
+                            0.1,
+                            100,
+                            "How fast it climbs, in m/s"));
 
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =

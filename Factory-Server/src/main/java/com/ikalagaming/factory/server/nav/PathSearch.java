@@ -263,7 +263,8 @@ public final class PathSearch {
         final int sx = NavView.unpackX(start);
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
-        if (!view.fits(profile.size(), sx, sy, sz)) {
+        if (!view.holds(
+                profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
             return NavPath.none();
         }
         final MoveGenerator moves = new MoveGenerator(view, profile);
@@ -285,7 +286,7 @@ public final class PathSearch {
         long order = 0;
         final Node first =
                 new Node(
-                        new Move(Move.Kind.START, sx, sy, sz, view.feet(sx, sy, sz), 0),
+                        new Move(Move.Kind.START, sx, sy, sz, view.heldFeet(sx, sy, sz), 0),
                         estimate(sx, sz, aims, perBlock));
         nodes.put(start, first);
         open.add(new Entry(first, 0, order++));

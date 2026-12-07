@@ -21,6 +21,11 @@ import java.util.List;
  * <p>It heads for the middle of each move's end place in turn, slowing before ledges it jumps onto
  * and edges it drops off, so the jump clears the ledge and the fall doesn't carry it past the place
  * below.
+ *
+ * <p>On a ladder it holds jump to climb until its feet are at the place climbed to, steering for it
+ * all the while, so at the top it climbs until it clears the wall and steps off onto it. Going down
+ * or getting on, it lets go to slide and sneaks once its feet are at the place, which holds it
+ * there. Walking off a ladder it climbs or holds on to keep its feet level with the floor beside.
  */
 public final class PathFollower {
 
@@ -45,6 +50,15 @@ public final class PathFollower {
 
     /** How far off a place's floor the feet may be and still be at it, in meters. */
     private static final double FEET_SLACK = 0.6;
+
+    /**
+     * How far off a place climbed to the feet may be and still be at it, in meters: close, since
+     * the body hangs where it stops.
+     */
+    private static final double CLIMB_SLACK = 0.1;
+
+    /** How far above a place slid down to it sneaks to stop, in meters. */
+    private static final double BRAKE = 0.05;
 
     /** How slowly it walks up to a ledge it will jump onto, or an edge it will drop off, in m/s. */
     private static final double CAREFUL_SPEED = 1.1;
@@ -156,6 +170,7 @@ public final class PathFollower {
         final double face = toFace(from, move, x, z);
         double wanted = profile.walkSpeed();
         boolean jump = false;
+        int climb = 0;
         switch (move.kind()) {
             case JUMP_UP -> {
                 if (face < CAREFUL_DISTANCE) {
@@ -178,8 +193,13 @@ public final class PathFollower {
                                 profile.walkSpeed());
                 jump = self.onGround() && face <= -GAP_TAKEOFF;
             }
+            case CLIMB_UP -> climb = y < ty ? PlayerInput.UP : 0;
+            case CLIMB_DOWN, CLIMB_ON -> climb = hold(y, ty);
             default -> {
-                // Walk on
+                if (!self.onGround() && (from.kind().climbs() || from.kind() == Move.Kind.START)) {
+                    // Off a ladder: climb to the floor beside, or hold on level with it
+                    climb = hold(y, ty);
+                }
             }
         }
         if (next == moves.size() - 1 && (self.onGround() || move.kind() != Move.Kind.GAP)) {
@@ -190,7 +210,14 @@ public final class PathFollower {
             wanted = Math.min(profile.walkSpeed(), ARRIVE_RATE * distance);
         }
         int buttons = 0;
-        if (toward < wanted) {
+        // Over a ladder it slides down or holds onto, moving toward its face would climb it
+        final boolean hanging =
+                (move.kind() == Move.Kind.CLIMB_DOWN || move.kind() == Move.Kind.CLIMB_ON)
+                        && inColumn(move, x, z)
+                        && !self.onGround();
+        if (hanging) {
+            // Let it be
+        } else if (toward < wanted) {
             buttons |= PlayerInput.FORWARD;
         } else if (toward > wanted + SPEED_SLACK) {
             buttons |= PlayerInput.BACK;
@@ -198,6 +225,7 @@ public final class PathFollower {
         if (jump) {
             buttons |= PlayerInput.UP;
         }
+        buttons |= climb;
         final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
         return new PlayerInput(buttons, yaw, 0);
     }
@@ -217,16 +245,49 @@ public final class PathFollower {
         if ((int) Math.floor(x) != move.x() || (int) Math.floor(z) != move.z()) {
             return false;
         }
-        if (Math.abs(y - (double) move.feet() / BlockShape.CELL) > FEET_SLACK) {
+        final boolean climbs = move.kind().climbs();
+        final double slack = climbs ? CLIMB_SLACK : FEET_SLACK;
+        if (Math.abs(y - (double) move.feet() / BlockShape.CELL) > slack) {
             return false;
         }
-        if (move.kind() != Move.Kind.WALK && !self.onGround()) {
+        // A climb may end hanging on a ladder
+        if (move.kind() != Move.Kind.WALK && !climbs && !self.onGround()) {
             return false;
         }
         if (move == moves.getLast()) {
-            return self.onGround() && Math.hypot(move.x() + 0.5 - x, move.z() + 0.5 - z) < ARRIVE;
+            // Hanging on a ladder, anywhere in its cell will do
+            return climbs
+                    || self.onGround()
+                            && Math.hypot(move.x() + 0.5 - x, move.z() + 0.5 - z) < ARRIVE;
         }
         return true;
+    }
+
+    /**
+     * Whether the body's middle is over a move's end place.
+     *
+     * @param move The move.
+     * @param x The body's x, in meters.
+     * @param z The body's z, in meters.
+     * @return True if it is.
+     */
+    private static boolean inColumn(Move move, double x, double z) {
+        return (int) Math.floor(x) == move.x() && (int) Math.floor(z) == move.z();
+    }
+
+    /**
+     * What to hold on a ladder to bring the feet to a height and keep them there: climb when below
+     * it, sneak to hold on at it, and let go to slide down from above it.
+     *
+     * @param y The feet, in meters.
+     * @param ty The height wanted, in meters.
+     * @return The buttons: {@link PlayerInput#UP}, {@link PlayerInput#DOWN} or none.
+     */
+    private static int hold(double y, double ty) {
+        if (y < ty - BRAKE) {
+            return PlayerInput.UP;
+        }
+        return y <= ty + BRAKE ? PlayerInput.DOWN : 0;
     }
 
     /**

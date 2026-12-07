@@ -1,11 +1,12 @@
 package com.ikalagaming.factory.world;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-/** Tests for the checks on a movement profile's numbers. */
+/** Tests for the checks on a movement profile's numbers, and its climbing. */
 class TestMovementProfile {
 
     /**
@@ -58,5 +59,33 @@ class TestMovementProfile {
                 () ->
                         new MovementProfile(
                                 "test:walker", SizeClass.MEDIUM, 4, 6, 1, -1, 3, 12, 500));
+    }
+
+    /** A climber needs a climbing speed above 0; one that climbs nothing needs none. */
+    @Test
+    void testClimbSpeed() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> climber(MovementProfile.Climbing.CLIMBABLE, 0));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> climber(MovementProfile.Climbing.ANY, Double.NaN));
+        assertDoesNotThrow(() -> climber(MovementProfile.Climbing.NONE, 0));
+        assertEquals(500, climber(MovementProfile.Climbing.ANY, 2).climbMillis(1));
+        assertEquals(
+                Double.POSITIVE_INFINITY, climber(MovementProfile.Climbing.NONE, 0).climbMillis(1));
+        assertEquals(MovementProfile.Climbing.CLIMBABLE, MovementProfile.PLAYER.climbing());
+    }
+
+    /**
+     * A profile that climbs.
+     *
+     * @param climbing What it climbs.
+     * @param speed How fast.
+     * @return The profile.
+     */
+    private static MovementProfile climber(MovementProfile.Climbing climbing, double speed) {
+        return new MovementProfile(
+                "test:climber", SizeClass.SMALL, 4, 6, 1, 2, 3, 12, 500, climbing, speed);
     }
 }

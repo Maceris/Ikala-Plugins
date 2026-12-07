@@ -24,7 +24,9 @@ import java.util.List;
  * </ul>
  *
  * <p>Built from the chunk's nav chunk and its neighbors', with the moves of a reach covering every
- * profile of the class, and never changed after.
+ * profile of the class, and never changed after. Clinging places are places too when some profile
+ * of the class climbs; they join the groups around them only when every one does, else climbing
+ * moves are links.
  */
 public final class ChunkGroups {
 
@@ -281,12 +283,12 @@ public final class ChunkGroups {
             final int x = baseX + indexX(i);
             final int y = baseY + indexY(i);
             final int z = baseZ + indexZ(i);
-            if (!view.fits(size, x, y, z)) {
+            if (!view.holds(size, reach.climbs(), x, y, z)) {
                 moves.add(List.of());
                 continue;
             }
             isPlace[i] = true;
-            feet[i] = view.feet(x, y, z);
+            feet[i] = view.heldFeet(x, y, z);
             final List<Move> out = new ArrayList<>();
             generator.moves(x, y, z, out::add);
             moves.add(out);

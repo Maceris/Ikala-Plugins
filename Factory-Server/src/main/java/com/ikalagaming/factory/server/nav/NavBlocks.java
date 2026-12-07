@@ -5,6 +5,7 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.StateTable;
 
 import lombok.NonNull;
 
@@ -18,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class NavBlocks {
 
-    /** Each block's shape by name and facing. */
+    /** Each block's shape and climbable faces, by state. */
     private final BlockShapes shapes;
 
     /** Each block's medium by name; a block not here is in air. */
@@ -65,6 +66,17 @@ public final class NavBlocks {
     }
 
     /**
+     * The cells of the blocks in a table of states.
+     *
+     * @param table The states.
+     * @param media Each block's medium, by name; blocks not named are in air.
+     * @return The table.
+     */
+    public static NavBlocks of(@NonNull StateTable table, @NonNull Map<String, Medium> media) {
+        return new NavBlocks(BlockShapes.of(table), new HashMap<>(media));
+    }
+
+    /**
      * Each block's shape, as movement sees it.
      *
      * @return The shapes.
@@ -84,6 +96,8 @@ public final class NavBlocks {
                 block,
                 key ->
                         NavCell.of(
-                                shapes.shape(key), media.getOrDefault(key.getName(), Medium.AIR)));
+                                shapes.shape(key),
+                                media.getOrDefault(key.getName(), Medium.AIR),
+                                shapes.climbFaces(key)));
     }
 }

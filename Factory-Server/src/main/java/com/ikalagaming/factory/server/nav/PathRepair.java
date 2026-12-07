@@ -66,8 +66,9 @@ public final class PathRepair {
             Move from,
             Move move,
             List<Move> out) {
-        if (!view.fits(profile.size(), from.x(), from.y(), from.z())
-                || !view.fits(profile.size(), move.x(), move.y(), move.z())) {
+        final boolean climbs = profile.climbing() != MovementProfile.Climbing.NONE;
+        if (!view.holds(profile.size(), climbs, from.x(), from.y(), from.z())
+                || !view.holds(profile.size(), climbs, move.x(), move.y(), move.z())) {
             return false;
         }
         final int across = Math.max(Math.abs(move.x() - from.x()), Math.abs(move.z() - from.z()));

@@ -207,7 +207,8 @@ class TestDefinitionLoader {
                 folder,
                 DefinitionLoader.MOVEMENT_FOLDER,
                 "spider",
-                "{size:\"small\", jump_height:2.5, gap:4}");
+                "{size:\"small\", jump_height:2.5, gap:4, climbing:\"any\", climb_speed:1.5}");
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "walker", "{size:\"medium\"}");
         write(folder, DefinitionLoader.MOVEMENT_FOLDER, "blob", "{size:\"enormous\"}");
         final Registries registries = new Registries();
         DefinitionLoader.loadAll(List.of(folder), registries);
@@ -218,6 +219,11 @@ class TestDefinitionLoader {
         assertEquals(2.5, spider.jumpHeight());
         assertEquals(4, spider.gap());
         assertTrue(spider.walkSpeed() > 0);
+        assertEquals(MovementProfile.Climbing.ANY, spider.climbing());
+        assertEquals(1.5, spider.climbSpeed());
+        assertEquals(
+                MovementProfile.Climbing.NONE,
+                movement.find("test:walker").orElseThrow().climbing());
         assertFalse(movement.containsKey("test:blob"));
     }
 

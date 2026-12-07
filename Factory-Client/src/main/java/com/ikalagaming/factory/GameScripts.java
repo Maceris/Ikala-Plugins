@@ -436,6 +436,17 @@ public final class GameScripts {
     }
 
     /**
+     * Where another player's feet are drawn, in meters.
+     *
+     * @param index Which, in the order they joined.
+     * @return It, or NaN if there's no such player.
+     */
+    public static double otherY(int index) {
+        final Movement movement = read(() -> other(index), null);
+        return movement == null ? Double.NaN : (double) movement.y() / Fixed.ONE;
+    }
+
+    /**
      * How far another player is drawn from the player, along the ground, in meters.
      *
      * @param index Which, in the order they joined.

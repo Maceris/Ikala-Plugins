@@ -11,13 +11,15 @@ import java.util.Arrays;
 
 /**
  * Navigation's summary of one chunk, shared by every size class and profile: each cell's {@link
- * NavCell}, and the standing places with the largest class that fits each. Immutable, so searches
- * read it without locks; a change in the world makes a new one with a higher version.
+ * NavCell}, and the standing and clinging places with the largest class that fits each. Immutable,
+ * so searches read it without locks; a change in the world makes a new one with a higher version.
  *
  * <p>A cell is a standing place when a body can stand in it: on top of the cell below when that
  * reaches the top of its cell, or on the cell's own boxes when they start at its bottom and stop
  * short of its top, like a slab. The floor is how high the feet are above the cell's bottom, in
- * 1/16 m grid steps. Coordinates are within the chunk, laid out as {@link Chunk#index}.
+ * 1/16 m grid steps. A cell with a climbable face and no floor, where a body fits with its feet at
+ * the cell's bottom, is a clinging place instead: only climbers get there, and hold on. Coordinates
+ * are within the chunk, laid out as {@link Chunk#index}.
  */
 public final class NavChunk {
 
@@ -26,6 +28,9 @@ public final class NavChunk {
 
     /** How far up a place's class is stored. */
     private static final int CLASS_SHIFT = 4;
+
+    /** The bit of a place a body only clings at, with its class in the bits below and no floor. */
+    private static final int CLING = 0x80;
 
     /** The chunk. */
     private final ChunkPos pos;
@@ -50,12 +55,16 @@ public final class NavChunk {
 
     /**
      * Each cell's place: 0 for none, else the largest class that fits plus one, shifted by {@value
-     * #CLASS_SHIFT}, with the floor in the low bits. Null when there are no places.
+     * #CLASS_SHIFT}, with the floor in the low bits, or {@value #CLING} set for a clinging place.
+     * Null when there are no places.
      */
     private final byte[] places;
 
-    /** How many places there are. */
+    /** How many standing places there are. */
     private final int placeCount;
+
+    /** How many clinging places there are. */
+    private final int clingCount;
 
     /**
      * A summary.
@@ -87,14 +96,18 @@ public final class NavChunk {
         }
         this.places = places;
         int count = 0;
+        int clings = 0;
         if (places != null) {
             for (byte place : places) {
-                if (place != 0) {
+                if ((place & CLING) != 0) {
+                    ++clings;
+                } else if (place != 0) {
                     ++count;
                 }
             }
         }
         placeCount = count;
+        clingCount = clings;
     }
 
     /**
@@ -106,6 +119,17 @@ public final class NavChunk {
      */
     static byte pack(@NonNull SizeClass size, int floor) {
         return (byte) ((size.ordinal() + 1) << CLASS_SHIFT | floor);
+    }
+
+    /**
+     * Pack a clinging place: a cell a body only holds onto a climbable face in, its feet at the
+     * cell's bottom.
+     *
+     * @param size The largest class that fits.
+     * @return The packed place, never 0.
+     */
+    static byte packCling(@NonNull SizeClass size) {
+        return (byte) (CLING | (size.ordinal() + 1) << CLASS_SHIFT);
     }
 
     /**
@@ -160,7 +184,39 @@ public final class NavChunk {
      * @return True if some body can stand there.
      */
     public boolean isPlace(int x, int y, int z) {
-        return places != null && places[Chunk.index(x, y, z)] != 0;
+        if (places == null) {
+            return false;
+        }
+        final int place = places[Chunk.index(x, y, z)];
+        return place != 0 && (place & CLING) == 0;
+    }
+
+    /**
+     * Whether a cell is a clinging place: no floor, but a climbable face to hold, as up a ladder.
+     * Its feet are at the cell's bottom.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return True if some climbing body holds on there.
+     */
+    public boolean isCling(int x, int y, int z) {
+        return places != null && (places[Chunk.index(x, y, z)] & CLING) != 0;
+    }
+
+    /**
+     * The largest class that clings at a clinging place. Every smaller class fits there too.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The class, or null when it isn't a clinging place.
+     */
+    public SizeClass clingClearance(int x, int y, int z) {
+        if (!isCling(x, y, z)) {
+            return null;
+        }
+        return SizeClass.of(((places[Chunk.index(x, y, z)] & ~CLING & 0xFF) >> CLASS_SHIFT) - 1);
     }
 
     /**
@@ -203,6 +259,15 @@ public final class NavChunk {
     }
 
     /**
+     * How many clinging places the chunk has.
+     *
+     * @return The count.
+     */
+    public int clingCount() {
+        return clingCount;
+    }
+
+    /**
      * Whether this holds the same cells and places as another summary, whatever their versions.
      *
      * @param other The other summary.
@@ -225,7 +290,15 @@ public final class NavChunk {
 
     @Override
     public String toString() {
-        return "NavChunk" + pos + " v" + version + ", " + placeCount + " places";
+        return "NavChunk"
+                + pos
+                + " v"
+                + version
+                + ", "
+                + placeCount
+                + " places, "
+                + clingCount
+                + " clinging";
     }
 
     /**

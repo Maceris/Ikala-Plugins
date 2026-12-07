@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
@@ -65,6 +67,48 @@ class TestNavBuilder {
         assertEquals(Medium.FLUID, nav.cell(5, 1, 1).medium());
         assertEquals(0, nav.floor(5, 1, 3));
         assertEquals(Medium.THICK, nav.cell(5, 1, 3).medium());
+    }
+
+    /**
+     * A ladder's board doesn't make its cell a wall: a person stands at the foot of a ladder,
+     * nothing stands on its top, and the climbable face turns with the ladder.
+     */
+    @Test
+    void testLadders() {
+        final NavChunk nav = NavFixtures.build(NavFixtures.world("ladders.txt"));
+        // At the foot of the north-facing ladder, and nowhere up it
+        assertEquals(0, nav.floor(2, 1, 3));
+        assertTrue(nav.clearance(2, 1, 3).ordinal() >= SizeClass.MEDIUM.ordinal());
+        assertFalse(nav.isPlace(2, 2, 3));
+        assertFalse(nav.isPlace(2, 3, 3));
+        // On the wall's top, but not on the ladder's
+        assertTrue(nav.isPlace(2, 4, 2));
+        assertFalse(nav.isPlace(2, 4, 3));
+        // The faces they are climbed by
+        assertEquals(1 << Aim.NORTH, nav.cell(2, 2, 3).climbFaces());
+        assertEquals(1 << Aim.WEST, nav.cell(9, 2, 3).climbFaces());
+        assertEquals(BlockShape.Kind.OPEN, nav.cell(9, 2, 3).kind());
+        assertEquals(0, nav.floor(9, 1, 3));
+        assertTrue(nav.clearance(9, 1, 3).ordinal() >= SizeClass.MEDIUM.ordinal());
+    }
+
+    /** Only thin boxes against a climbable face are boards; anything else stays. */
+    @Test
+    void testBoards() {
+        final int north = 1 << Aim.NORTH;
+        final BlockShape board = BlockShape.of(0, 0, 0, 16, 16, NavCell.BOARD_DEPTH);
+        assertEquals(BlockShape.EMPTY, NavCell.withoutBoards(board, north));
+        // Not climbed, or climbed by another face
+        assertEquals(board, NavCell.withoutBoards(board, 0));
+        assertEquals(board, NavCell.withoutBoards(board, 1 << Aim.SOUTH));
+        // Too deep
+        final BlockShape deep = BlockShape.of(0, 0, 0, 16, 16, NavCell.BOARD_DEPTH + 1);
+        assertEquals(deep, NavCell.withoutBoards(deep, north));
+        // A board and a slab: the slab stays
+        final BlockShape both = BlockShape.of(0, 0, 0, 16, 16, 2, 0, 0, 0, 16, 8, 16);
+        final BlockShape left = NavCell.withoutBoards(both, north);
+        assertEquals(1, left.boxCount());
+        assertEquals(8, left.get(0, BlockShape.MAX_Y));
     }
 
     /**

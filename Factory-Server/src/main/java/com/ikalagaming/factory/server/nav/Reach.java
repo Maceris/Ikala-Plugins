@@ -18,11 +18,37 @@ import java.util.Locale;
  * @param gap The most empty blocks in a row it jumps across.
  * @param safeDrop The highest drop that doesn't hurt, in grid steps; a gap lands at most this low.
  * @param maxDrop The highest drop it takes, in grid steps.
+ * @param climb What it climbs, as {@link MovementProfile.Climbing#ordinal()}: 0 for nothing, 1 for
+ *     climbable faces, 2 for any solid face.
  */
-public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
+public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
 
     /** Nothing beyond walking: what a walk needs. */
-    public static final Reach NONE = new Reach(0, 0, 0, 0);
+    public static final Reach NONE = new Reach(0, 0, 0, 0, 0);
+
+    /** What a climbing move needs: climbable faces. */
+    private static final int CLIMBABLE = MovementProfile.Climbing.CLIMBABLE.ordinal();
+
+    /**
+     * A reach without climbing.
+     *
+     * @param jump The highest ledge it jumps onto, in grid steps.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt, in grid steps.
+     * @param maxDrop The highest drop it takes, in grid steps.
+     */
+    public Reach(int jump, int gap, int safeDrop, int maxDrop) {
+        this(jump, gap, safeDrop, maxDrop, 0);
+    }
+
+    /**
+     * Whether it climbs at all.
+     *
+     * @return True if it climbs climbable faces at least.
+     */
+    public boolean climbs() {
+        return climb >= CLIMBABLE;
+    }
 
     /**
      * A profile's reach.
@@ -35,7 +61,8 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
                 steps(profile.jumpHeight()),
                 profile.gap(),
                 steps(profile.safeDrop()),
-                steps(profile.maxDrop()));
+                steps(profile.maxDrop()),
+                profile.climbing().ordinal());
     }
 
     /**
@@ -55,6 +82,7 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
                 yield new Reach(0, across - 1, fromFeet - move.feet(), 0);
             }
             case DROP -> new Reach(0, 0, 0, fromFeet - move.feet());
+            case CLIMB_UP, CLIMB_DOWN, CLIMB_ON -> new Reach(0, 0, 0, 0, CLIMBABLE);
             default -> NONE;
         };
     }
@@ -79,7 +107,8 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
         return jump >= need.jump
                 && gap >= need.gap
                 && safeDrop >= need.safeDrop
-                && maxDrop >= need.maxDrop;
+                && maxDrop >= need.maxDrop
+                && climb >= need.climb;
     }
 
     /**
@@ -93,7 +122,8 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
                 Math.max(jump, other.jump),
                 Math.max(gap, other.gap),
                 Math.max(safeDrop, other.safeDrop),
-                Math.max(maxDrop, other.maxDrop));
+                Math.max(maxDrop, other.maxDrop),
+                Math.max(climb, other.climb));
     }
 
     /**
@@ -107,7 +137,8 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
                 Math.min(jump, other.jump),
                 Math.min(gap, other.gap),
                 Math.min(safeDrop, other.safeDrop),
-                Math.min(maxDrop, other.maxDrop));
+                Math.min(maxDrop, other.maxDrop),
+                Math.min(climb, other.climb));
     }
 
     /**
@@ -128,6 +159,8 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop) {
                 gap,
                 (double) safeDrop / BlockShape.CELL,
                 (double) maxDrop / BlockShape.CELL,
-                player.hurtCost());
+                player.hurtCost(),
+                MovementProfile.Climbing.values()[climb],
+                player.climbSpeed());
     }
 }

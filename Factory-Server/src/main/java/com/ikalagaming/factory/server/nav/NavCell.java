@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.server.nav;
 
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.NavShape;
@@ -7,14 +8,31 @@ import com.ikalagaming.factory.world.NavShape;
 import lombok.NonNull;
 
 /**
- * What navigation knows about one block state: its collision boxes, their summary, and what fills
- * the rest of its cell.
+ * What navigation knows about one block state: its collision boxes, their summary, what fills the
+ * rest of its cell, and the faces a body inside climbs by.
  *
- * @param shape The block's collision boxes, turned to its facing.
+ * <p>A climbable cell's boards are left out of its boxes: thin boxes against a climbable face, no
+ * deeper than {@link #BOARD_DEPTH}, such as a ladder's. A climber has to be inside the cell, the
+ * class boxes are as wide as the cell, and a body is narrower than its class's box by more than a
+ * board on each side, so the board would otherwise make the cell a wall it isn't. The face's
+ * neighbor holds the board up, so nothing comes through from that side either. See the Navigation
+ * design doc, "Blocks for Navigation".
+ *
+ * @param shape The block's collision boxes as navigation sees them, turned to its state: without a
+ *     climbable cell's boards.
  * @param nav The summary of the boxes.
  * @param medium What fills the open part of the cell.
+ * @param climbFaces The faces a body in the cell climbs by: a mask of {@code 1 << face}, faces as
+ *     {@link Aim#WEST} to {@link Aim#SOUTH}; 0 for none.
  */
-public record NavCell(@NonNull BlockShape shape, @NonNull NavShape nav, @NonNull Medium medium) {
+public record NavCell(
+        @NonNull BlockShape shape, @NonNull NavShape nav, @NonNull Medium medium, int climbFaces) {
+
+    /**
+     * The deepest a box against a climbable face may be and still be a board, in 1/16 m grid steps:
+     * a 0.6 m body centered in its cell stays 3.2 steps clear of each side.
+     */
+    public static final int BOARD_DEPTH = 3;
 
     /** A solid block, and anything outside the loaded chunks. */
     public static final NavCell FULL = of(BlockShape.FULL, Medium.AIR);
@@ -23,14 +41,89 @@ public record NavCell(@NonNull BlockShape shape, @NonNull NavShape nav, @NonNull
     public static final NavCell AIR = of(BlockShape.EMPTY, Medium.AIR);
 
     /**
-     * A cell with its summary worked out.
+     * A cell nothing climbs, with its summary worked out.
      *
      * @param shape The boxes.
      * @param medium The medium.
      * @return The cell.
      */
     public static NavCell of(@NonNull BlockShape shape, @NonNull Medium medium) {
-        return new NavCell(shape, NavShape.of(shape), medium);
+        return of(shape, medium, 0);
+    }
+
+    /**
+     * A cell with its summary worked out, without the boards on its climbable faces.
+     *
+     * @param shape The boxes, as movement sees them.
+     * @param medium The medium.
+     * @param climbFaces The climbable faces, a mask of {@code 1 << face}.
+     * @return The cell.
+     */
+    public static NavCell of(@NonNull BlockShape shape, @NonNull Medium medium, int climbFaces) {
+        final BlockShape boxes = withoutBoards(shape, climbFaces);
+        return new NavCell(boxes, NavShape.of(boxes), medium, climbFaces);
+    }
+
+    /**
+     * A shape without the boards on some faces.
+     *
+     * @param shape The shape.
+     * @param faces The faces, a mask of {@code 1 << face}; only the four sides have boards.
+     * @return The shape left, the same one if there were no boards.
+     */
+    static BlockShape withoutBoards(@NonNull BlockShape shape, int faces) {
+        if (faces == 0 || shape.kind() != BlockShape.Kind.SHAPED) {
+            return shape;
+        }
+        final int[] kept = new int[shape.boxCount() * BlockShape.BOX_SIZE];
+        int count = 0;
+        for (int box = 0; box < shape.boxCount(); ++box) {
+            if (isBoard(shape, box, faces)) {
+                continue;
+            }
+            for (int part = 0; part < BlockShape.BOX_SIZE; ++part) {
+                kept[count * BlockShape.BOX_SIZE + part] = shape.get(box, part);
+            }
+            ++count;
+        }
+        if (count == shape.boxCount()) {
+            return shape;
+        }
+        final int[] boxes = new int[count * BlockShape.BOX_SIZE];
+        System.arraycopy(kept, 0, boxes, 0, boxes.length);
+        return BlockShape.of(boxes);
+    }
+
+    /**
+     * Whether a box is a board against one of some faces: touching the face and no deeper than
+     * {@link #BOARD_DEPTH}.
+     *
+     * @param shape The shape.
+     * @param box The box.
+     * @param faces The faces, a mask of {@code 1 << face}.
+     * @return True if it is.
+     */
+    private static boolean isBoard(BlockShape shape, int box, int faces) {
+        final int minX = shape.get(box, BlockShape.MIN_X);
+        final int maxX = shape.get(box, BlockShape.MAX_X);
+        final int minZ = shape.get(box, BlockShape.MIN_Z);
+        final int maxZ = shape.get(box, BlockShape.MAX_Z);
+        final int far = BlockShape.CELL - BOARD_DEPTH;
+        return has(faces, Aim.WEST) && minX == 0 && maxX <= BOARD_DEPTH
+                || has(faces, Aim.EAST) && maxX == BlockShape.CELL && minX >= far
+                || has(faces, Aim.NORTH) && minZ == 0 && maxZ <= BOARD_DEPTH
+                || has(faces, Aim.SOUTH) && maxZ == BlockShape.CELL && minZ >= far;
+    }
+
+    /**
+     * Whether a mask holds a face.
+     *
+     * @param faces The mask.
+     * @param face The face.
+     * @return True if it does.
+     */
+    private static boolean has(int faces, int face) {
+        return (faces & 1 << face) != 0;
     }
 
     /**
