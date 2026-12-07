@@ -94,6 +94,8 @@ public class InstanceRegistry {
          * An instance table entry changed.
          *
          * @param slot The slot.
+         * @param generation The slot's generation, which changes when its instance is removed, so a
+         *     new instance in it doesn't take the old one's motion.
          * @param alive Whether the slot holds an instance. If not, the other values are zero.
          * @param position The world position.
          * @param rotation The rotation.
@@ -108,6 +110,7 @@ public class InstanceRegistry {
          */
         void instance(
                 int slot,
+                int generation,
                 boolean alive,
                 @NonNull Vector3dc position,
                 @NonNull Quaternionfc rotation,
@@ -619,6 +622,7 @@ public class InstanceRegistry {
                     ModelState state = byModel.get(handle.model());
                     changes.instance(
                             slot,
+                            handle.generation(),
                             true,
                             positions[slot],
                             rotations[slot],
@@ -632,7 +636,18 @@ public class InstanceRegistry {
                     reported.set(slot);
                 } else {
                     changes.instance(
-                            slot, false, ZERO, IDENTITY, 0, 0, 0, 0, null, false, WORLD_VIEW);
+                            slot,
+                            generations[slot],
+                            false,
+                            ZERO,
+                            IDENTITY,
+                            0,
+                            0,
+                            0,
+                            0,
+                            null,
+                            false,
+                            WORLD_VIEW);
                 }
             }
             changed.clear();

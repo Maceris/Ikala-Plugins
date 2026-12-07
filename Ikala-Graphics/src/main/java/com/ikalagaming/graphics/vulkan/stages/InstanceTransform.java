@@ -29,7 +29,9 @@ import java.nio.LongBuffer;
 /**
  * Turns every instance into a model matrix on the GPU, relative to the camera. Each slot of the
  * persistent {@link InstanceTable} gets its matrix at the same index of this frame's matrix buffer,
- * which the culling, scene, shadow and debug stages read.
+ * which the culling, scene, shadow and debug stages read. Where it was last frame, from the table's
+ * motion history and relative to this frame's camera, goes at the same index of the previous matrix
+ * buffer, for the scene's motion vectors.
  */
 @Slf4j
 public class InstanceTransform implements RenderStage {
@@ -117,6 +119,12 @@ public class InstanceTransform implements RenderStage {
             constants.putLong(
                     ShaderBindings.Instances.PUSH_CONSTANT_MATRICES_OFFSET,
                     frameData.sceneModelMatrices.deviceAddress);
+            constants.putLong(
+                    ShaderBindings.Instances.PUSH_CONSTANT_PREVIOUS_MATRICES_OFFSET,
+                    frameData.scenePreviousMatrices.deviceAddress);
+            constants.putLong(
+                    ShaderBindings.Instances.PUSH_CONSTANT_MOTION_OFFSET,
+                    state.instances.getMotion().getBuffer().deviceAddress);
             final int high = ShaderBindings.Instances.PUSH_CONSTANT_CAMERA_HIGH_OFFSET;
             constants.putFloat(high, InstanceTable.high(camera.x()));
             constants.putFloat(high + Float.BYTES, InstanceTable.high(camera.y()));
@@ -128,6 +136,13 @@ public class InstanceTransform implements RenderStage {
             constants.putInt(ShaderBindings.Instances.PUSH_CONSTANT_COUNT_OFFSET, count);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            // Last frame's dispatch wrote the motion history this one reads and rewrites
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
             final int groups =
                     (count + ShaderBindings.Instances.WORKGROUP_SIZE - 1)
                             / ShaderBindings.Instances.WORKGROUP_SIZE;

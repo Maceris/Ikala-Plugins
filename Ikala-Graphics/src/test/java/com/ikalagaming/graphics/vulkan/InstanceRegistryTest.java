@@ -100,6 +100,7 @@ class InstanceRegistryTest {
         @Override
         public void instance(
                 int slot,
+                int generation,
                 boolean alive,
                 @NonNull Vector3dc position,
                 @NonNull Quaternionfc rotation,

@@ -56,6 +56,13 @@ public class PipelineManagerVulkan {
     /** Format of the emission and occlusion texture in the g-buffer. Emission can pass 1. */
     public static final int GBUFFER_EMISSION_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
+    /**
+     * The g-buffer's motion texture format, see {@link GBuffer#MOTION}. Half floats keep small
+     * motions precise; the fourth channel is spare, since three channel formats aren't attachments
+     * everywhere.
+     */
+    public static final int GBUFFER_MOTION_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
     /** Format of the g-buffer depth and the shadow maps. Supported everywhere for both uses. */
     public static final int DEPTH_FORMAT = VK_FORMAT_D32_SFLOAT;
 
@@ -1014,6 +1021,8 @@ public class PipelineManagerVulkan {
                                 ShaderBindings.Scene.UNIFORMS_BUFFER_SIZE, state, UNIFORM);
                 state.perFrameData[i].sceneModelMatrices =
                         SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
+                state.perFrameData[i].scenePreviousMatrices =
+                        SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
                 state.perFrameData[i].cullFrusta =
                         SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
                 state.perFrameData[i].cullCounters =
@@ -1453,6 +1462,8 @@ public class PipelineManagerVulkan {
         data.sceneUniforms = null;
         SharedBuffer.free(data.sceneModelMatrices, state);
         data.sceneModelMatrices = null;
+        SharedBuffer.free(data.scenePreviousMatrices, state);
+        data.scenePreviousMatrices = null;
         SharedBuffer.free(data.cullFrusta, state);
         data.cullFrusta = null;
         SharedBuffer.free(data.cullCounters, state);
@@ -1617,6 +1628,16 @@ public class PipelineManagerVulkan {
                         width,
                         height,
                         GBUFFER_EMISSION_FORMAT,
+                        colorUsage,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_FILTER_NEAREST,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        textures[GBuffer.MOTION] =
+                createRenderTarget(
+                        state,
+                        width,
+                        height,
+                        GBUFFER_MOTION_FORMAT,
                         colorUsage,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_FILTER_NEAREST,

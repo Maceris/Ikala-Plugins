@@ -323,6 +323,10 @@ class ShaderBindingsTest {
                                                                 .struct("LightTree"),
                                                         "nodes")),
                         Set.of()),
+                pushConstants(
+                        "instance transform",
+                        ShaderBindings.Instances.class,
+                        "instance_transform.comp"),
                 pushConstants("TAA", ShaderBindings.Taa.class, "taa.frag"),
                 pushConstants(
                         "visibility temporal",

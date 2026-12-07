@@ -136,9 +136,28 @@ public final class TaaMath {
             @NonNull Matrix4d out,
             @NonNull Matrix4d temp) {
         final Matrix4d toRender = temp.set(projection).mul(view).invert();
+        return previousViewProjection(previousProjection, previousView, cameraMove, out)
+                .mul(toRender);
+    }
+
+    /**
+     * The matrix taking a point in this frame's render space, relative to this frame's camera, to
+     * last frame's clip space, without jitter. Vertex shaders project where a moving point was last
+     * frame with it, for motion vectors.
+     *
+     * @param previousProjection Last frame's projection, without jitter.
+     * @param previousView Last frame's view matrix.
+     * @param cameraMove How far the camera moved since last frame, this position less the last.
+     * @param out Receives the matrix.
+     * @return The output.
+     */
+    public static Matrix4d previousViewProjection(
+            @NonNull Matrix4fc previousProjection,
+            @NonNull Matrix4fc previousView,
+            @NonNull Vector3dc cameraMove,
+            @NonNull Matrix4d out) {
         return out.set(previousProjection)
                 .mul(previousView)
-                .translate(cameraMove.x(), cameraMove.y(), cameraMove.z())
-                .mul(toRender);
+                .translate(cameraMove.x(), cameraMove.y(), cameraMove.z());
     }
 }

@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
+import com.ikalagaming.graphics.vulkan.GBuffer;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.QuadMesh;
@@ -254,12 +255,18 @@ public class Taa implements RenderStage {
                 constants.putInt(
                         ShaderBindings.Taa.PUSH_CONSTANT_FLAGS_OFFSET,
                         (readHistory ? ShaderBindings.Taa.FLAG_HISTORY : 0)
-                                | (showView ? ShaderBindings.Taa.FLAG_VIEW : 0));
+                                | (showView ? ShaderBindings.Taa.FLAG_VIEW : 0)
+                                | (GraphicsManager.getSettings().motionVectors
+                                        ? ShaderBindings.Taa.FLAG_MOTION
+                                        : 0));
                 constants.putFloat(ShaderBindings.Taa.PUSH_CONSTANT_SCREEN_SIZE_OFFSET, width);
                 constants.putFloat(
                         ShaderBindings.Taa.PUSH_CONSTANT_SCREEN_SIZE_OFFSET + Float.BYTES, height);
                 constants.putFloat(
                         ShaderBindings.Taa.PUSH_CONSTANT_EXPOSURE_OFFSET, scene.displayExposure());
+                constants.putInt(
+                        ShaderBindings.Taa.PUSH_CONSTANT_MOTION_INDEX_OFFSET,
+                        frameData.gBuffer.textures()[GBuffer.MOTION].bindlessIndex);
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
                 FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);

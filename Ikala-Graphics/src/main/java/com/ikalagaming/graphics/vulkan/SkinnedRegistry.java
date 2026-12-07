@@ -94,6 +94,24 @@ public final class SkinnedRegistry {
         float viewRadius;
 
         /**
+         * The palette as last packed, for last frame's pose in motion vectors; null until packed.
+         * Render thread, while the registry is read.
+         */
+        float[] packedPalette;
+
+        /** Its world position as last packed. */
+        final Vector3d packedPosition = new Vector3d();
+
+        /** Its rotation as last packed. */
+        final Quaternionf packedRotation = new Quaternionf();
+
+        /** Its scale as last packed. */
+        float packedScale = 1;
+
+        /** Which of its packer's rounds last packed it, see {@code SkinnedPacker}. */
+        long packedRound = -1;
+
+        /**
          * Its world position.
          *
          * @return The position, which must not be changed.

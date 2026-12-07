@@ -594,6 +594,11 @@ public class InstanceDrawUpdate implements RenderStage {
                         * PipelineManagerVulkan.MODEL_MATRIX_SIZE
                         * Float.BYTES,
                 vulkanState);
+        frameData.scenePreviousMatrices.ensureCapacity(
+                (long) snapshot.slotCapacity()
+                        * PipelineManagerVulkan.MODEL_MATRIX_SIZE
+                        * Float.BYTES,
+                vulkanState);
         frameData.visibleInstances.ensureCapacity(
                 (long) visibleCount * VISIBLE_ENTRY_SIZE, vulkanState);
         frameData.sceneDrawCommands.ensureCapacity(

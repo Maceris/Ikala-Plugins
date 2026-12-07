@@ -91,6 +91,7 @@ switches and budgets; the main ones, all on by default:
 | `occupancyAo`, `contactAo`, `contactAoRadius` | Ambient occlusion from the occupancy volume, and from the depth buffer out to 1 m. |
 | `skyOcclusion` | Dims ambient light where something stands above, so caves and rooms aren't lit like open ground. |
 | `taa` | Temporal anti-aliasing. |
+| `motionVectors` | TAA and the visibility filter follow moving instances and skinned meshes; off, they follow the camera alone, for comparing. |
 
 ## Fog and smoke
 

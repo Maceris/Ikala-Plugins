@@ -23,18 +23,24 @@ import java.util.function.ToIntFunction;
  * Packs a frame's skinned instances into what {@code skinning.glsl} reads, and the draw commands
  * that draw them. Everything is rewritten each frame, since posed instances change every frame.
  *
- * <p>The data buffer holds the instances, then their palettes:
+ * <p>The data buffer holds the instances, then their palettes, then their palettes as last packed:
  *
  * <ul>
  *   <li>Each instance is {@value #INSTANCE_SIZE} bytes: its model matrix relative to the camera,
  *       the index of its first palette matrix, counted in matrices from the start of the buffer,
- *       its hidden regions' mask as two halves, a padding word, and its {@value Skins#TINT_SLOTS}
- *       tint colors, packed sRGB with red in the low byte; then its decal's box matrix and its
- *       art's bindless index (0 for none), tint slots (a byte each, 255 for none) and fallback
- *       colors. See {@link SkinnedDecal}.
+ *       its hidden regions' mask as two halves, the index of its first last-packed palette matrix,
+ *       and its {@value Skins#TINT_SLOTS} tint colors, packed sRGB with red in the low byte; then
+ *       its decal's box matrix and its art's bindless index (0 for none), tint slots (a byte each,
+ *       255 for none) and fallback colors (see {@link SkinnedDecal}); then its model matrix as last
+ *       packed, relative to this frame's camera.
  *   <li>Palettes start at the next multiple of {@value #MATRIX_SIZE} bytes after the instances, so
- *       the whole buffer can be read as matrices too.
+ *       the whole buffer can be read as matrices too. The last-packed palettes follow in the same
+ *       order.
  * </ul>
+ *
+ * <p>What was last packed is where the instance was and how it was posed last frame, for motion
+ * vectors. An instance that wasn't packed last frame, or whose bone count changed, takes this
+ * frame's instead, so it doesn't move.
  *
  * <p>The draws buffer holds a {@value #DRAW_SIZE} byte record per drawn part: its instance, its
  * material, its packed tint slots, with {@value #DECAL_BIT} set on the instance for parts that take
@@ -57,11 +63,21 @@ public final class SkinnedPacker {
                     + 4 * Integer.BYTES
                     + Skins.TINT_SLOTS * Integer.BYTES
                     + MATRIX_SIZE
-                    + 4 * Integer.BYTES;
+                    + 4 * Integer.BYTES
+                    + MATRIX_SIZE;
 
     /** Where an instance's decal starts in the data buffer, from the instance's start. */
     public static final int DECAL_OFFSET =
             MATRIX_SIZE + 4 * Integer.BYTES + Skins.TINT_SLOTS * Integer.BYTES;
+
+    /**
+     * Where an instance's index of its first last-packed palette matrix is, from the instance's
+     * start.
+     */
+    public static final int PREVIOUS_PALETTE_OFFSET = MATRIX_SIZE + 3 * Integer.BYTES;
+
+    /** Where an instance's last-packed model matrix starts, from the instance's start. */
+    public static final int PREVIOUS_MODEL_OFFSET = DECAL_OFFSET + MATRIX_SIZE + 4 * Integer.BYTES;
 
     /** The bit of a draw record's instance word marking parts that take decals. */
     public static final int DECAL_BIT = 1 << 31;
@@ -141,6 +157,9 @@ public final class SkinnedPacker {
 
     /** Scratch for the bounds' half size. */
     private final Vector3f extents = new Vector3f();
+
+    /** How many times {@link #pack} ran, so instances know whether they were packed last time. */
+    private long round;
 
     /** Whether each packed instance is seen by the camera, kept to avoid allocating. */
     private boolean[] seen = new boolean[0];
@@ -244,6 +263,7 @@ public final class SkinnedPacker {
         }
         casters = 0;
         packedDraws = 0;
+        ++round;
         // First work out what is drawn, to size the buffers
         int instances = 0;
         int matrices = 0;
@@ -279,7 +299,7 @@ public final class SkinnedPacker {
 
         final long paletteStart = SharedBuffer.align((long) instances * INSTANCE_SIZE, MATRIX_SIZE);
         final ByteBuffer data =
-                buffers.data(paletteStart + (long) matrices * MATRIX_SIZE)
+                buffers.data(paletteStart + 2L * matrices * MATRIX_SIZE)
                         .order(ByteOrder.LITTLE_ENDIAN);
         final ByteBuffer drawRecords =
                 buffers.draws((long) draws * DRAW_SIZE).order(ByteOrder.LITTLE_ENDIAN);
@@ -309,7 +329,7 @@ public final class SkinnedPacker {
             data.putInt(base, paletteMatrix);
             data.putInt(base + Integer.BYTES, (int) entry.hiddenRegions);
             data.putInt(base + 2 * Integer.BYTES, (int) (entry.hiddenRegions >>> 32));
-            data.putInt(base + 3 * Integer.BYTES, 0);
+            data.putInt(base + 3 * Integer.BYTES, paletteMatrix + matrices);
             for (int t = 0; t < Skins.TINT_SLOTS; ++t) {
                 data.putInt(base + (4 + t) * Integer.BYTES, entry.tints[t]);
             }
@@ -322,6 +342,7 @@ public final class SkinnedPacker {
             for (int f = 0; f < paletteFloats; ++f) {
                 data.putFloat(paletteByte + f * Float.BYTES, entry.palette[f]);
             }
+            writePrevious(entry, camera, data, instance, paletteByte + matrices * MATRIX_SIZE);
 
             for (SkinnedPart part : entry.parts) {
                 MeshRegistry.Location location = locator.locate(part);
@@ -406,6 +427,59 @@ public final class SkinnedPacker {
             out[2 * map] = first;
             out[2 * map + 1] = count;
         }
+    }
+
+    /**
+     * Write where an instance was and how it was posed when last packed, for motion vectors, then
+     * remember this frame's: the model matrix relative to this frame's camera into the instance,
+     * and the palette at its place after this frame's palettes. An instance that wasn't packed last
+     * time, or whose bone count changed, takes this frame's, so it doesn't move.
+     *
+     * @param entry The instance.
+     * @param camera The camera's world position.
+     * @param data The data buffer.
+     * @param instance Which packed instance it is.
+     * @param paletteByte Where its last-packed palette goes.
+     */
+    private void writePrevious(
+            SkinnedRegistry.Entry entry,
+            Vector3dc camera,
+            ByteBuffer data,
+            int instance,
+            int paletteByte) {
+        final int paletteFloats = entry.boneCount * SkinnedRegistry.MATRIX_FLOATS;
+        if (entry.packedPalette == null || entry.packedPalette.length != paletteFloats) {
+            entry.packedPalette = new float[paletteFloats];
+            entry.packedRound = -1;
+        }
+        if (entry.packedRound != round - 1) {
+            System.arraycopy(entry.palette, 0, entry.packedPalette, 0, paletteFloats);
+            entry.packedPosition.set(entry.position);
+            entry.packedRotation.set(entry.rotation);
+            entry.packedScale = entry.scale;
+        }
+        entry.packedPosition.sub(camera, relative);
+        model.translationRotateScale(
+                        (float) relative.x,
+                        (float) relative.y,
+                        (float) relative.z,
+                        entry.packedRotation.x,
+                        entry.packedRotation.y,
+                        entry.packedRotation.z,
+                        entry.packedRotation.w,
+                        entry.packedScale,
+                        entry.packedScale,
+                        entry.packedScale)
+                .get(instance * INSTANCE_SIZE + PREVIOUS_MODEL_OFFSET, data);
+        final float[] packed = entry.packedPalette;
+        for (int f = 0; f < paletteFloats; ++f) {
+            data.putFloat(paletteByte + f * Float.BYTES, packed[f]);
+        }
+        System.arraycopy(entry.palette, 0, packed, 0, paletteFloats);
+        entry.packedPosition.set(entry.position);
+        entry.packedRotation.set(entry.rotation);
+        entry.packedScale = entry.scale;
+        entry.packedRound = round;
     }
 
     /**

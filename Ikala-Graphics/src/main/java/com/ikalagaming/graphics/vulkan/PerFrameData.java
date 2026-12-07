@@ -73,6 +73,12 @@ public class PerFrameData {
      */
     public SharedBuffer sceneModelMatrices;
 
+    /**
+     * Last frame's model matrix of every instance slot, relative to this frame's camera, written
+     * with {@link #sceneModelMatrices} for motion vectors.
+     */
+    public SharedBuffer scenePreviousMatrices;
+
     /** How many instance slots there are this frame. */
     public int instanceCount;
 

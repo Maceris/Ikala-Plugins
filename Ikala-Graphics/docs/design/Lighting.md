@@ -80,6 +80,19 @@ TAA runs on the final HDR color. The planned visibility filter for stochastic li
 single channel, because the visibility ratio holds no texture to blur, and the deterministic sun and point shadow
 maps stay out of both.
 
+Motion vectors cover only what moves on its own: the camera's own move is already exact from depth, so the g-buffer's
+motion target holds the surface's move beyond it, and is 0 for everything else. Only the standard and skinned
+pipelines write it; terrain, baked sections, LOD worlds and volumes leave it alone with a per-attachment write mask
+(which needs the independentBlend feature) instead of writing zeros, so still geometry costs no extra bandwidth.
+Instances keep their last transform in a GPU motion history table the transform shader reads and rewrites, tagged
+with the slot's generation so a new instance in a reused slot doesn't take the old one's move. Skinned instances
+carry last frame's palette and model matrix, packed after this frame's; one not packed last frame takes this
+frame's, so it doesn't jump. Models posed by the animation compute pass get only their rigid move.
+
+History on a moving surface is worth less than on a still one: it is resampled from a new place every frame, and
+its edges cross other surfaces whose depth test can pass by chance. So a fast surface keeps at most a few frames
+and clips tighter, which trades a little aliasing in motion, where it is hard to see, for no trails.
+
 ## Shadows through glass
 
 Moment shadow maps for see-through casters, as in Smolder (Mueller 2026): per sun cascade, translucent maps at

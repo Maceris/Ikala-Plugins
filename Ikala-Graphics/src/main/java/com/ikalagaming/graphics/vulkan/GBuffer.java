@@ -8,7 +8,7 @@ import java.util.Objects;
 /**
  * The gBuffer textures.
  *
- * @param textures Base color, normal, tangent, material, and emission textures.
+ * @param textures Base color, normal, tangent, material, emission and motion textures.
  * @param depth The depth buffer.
  * @param width Width of the buffers.
  * @param height Height of the buffers.
@@ -37,8 +37,17 @@ public record GBuffer(
      */
     public static final int EMISSION = 4;
 
+    /**
+     * Index of the motion texture: how far each pixel's surface moved on its own since last frame,
+     * beyond what the camera's move gives, as seen from last frame's camera. Its x and y are in
+     * normalized device coordinates, z is the change in distance from the camera in meters. Only
+     * meshes that can move write it (instances and skinned meshes); it is cleared to 0, still,
+     * everywhere else.
+     */
+    public static final int MOTION = 5;
+
     /** The number of textures, not counting depth. */
-    public static final int TEXTURE_COUNT = 5;
+    public static final int TEXTURE_COUNT = 6;
 
     @Override
     public String toString() {

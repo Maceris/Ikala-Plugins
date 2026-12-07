@@ -272,14 +272,22 @@ class SkinnedTest {
         ByteBuffer data = heap.data.order(ByteOrder.LITTLE_ENDIAN);
         Matrix4f model = new Matrix4f().set(data.position(0));
         Assertions.assertEquals(-10, model.m32(), 1e-6);
-        // Three instances of 192 bytes, then palettes from byte 576: matrix 9
-        Assertions.assertEquals(9, data.getInt(SkinnedPacker.MATRIX_SIZE));
+        // Three instances of 256 bytes, then palettes from byte 768: matrix 12
+        Assertions.assertEquals(256, SkinnedPacker.INSTANCE_SIZE);
+        Assertions.assertEquals(12, data.getInt(SkinnedPacker.MATRIX_SIZE));
         Assertions.assertEquals(2, data.getInt(SkinnedPacker.MATRIX_SIZE + 4));
         Assertions.assertEquals(0x8000_0001, data.getInt(SkinnedPacker.MATRIX_SIZE + 8));
         Assertions.assertEquals(
-                9 + 3, data.getInt(SkinnedPacker.INSTANCE_SIZE + SkinnedPacker.MATRIX_SIZE));
+                12 + 3, data.getInt(SkinnedPacker.INSTANCE_SIZE + SkinnedPacker.MATRIX_SIZE));
         Assertions.assertEquals(
-                1, new Matrix4f().set(data.position(9 * SkinnedPacker.MATRIX_SIZE)).m00());
+                1, new Matrix4f().set(data.position(12 * SkinnedPacker.MATRIX_SIZE)).m00());
+        // Last frame's palettes after all six of this frame's, in the same order
+        Assertions.assertEquals(12 + 6, data.getInt(SkinnedPacker.PREVIOUS_PALETTE_OFFSET));
+        Assertions.assertEquals(
+                12 + 6 + 3,
+                data.getInt(SkinnedPacker.INSTANCE_SIZE + SkinnedPacker.PREVIOUS_PALETTE_OFFSET));
+        Assertions.assertEquals(
+                (12 + 2 * 6) * SkinnedPacker.MATRIX_SIZE, data.capacity(), "Both palettes fit");
 
         ByteBuffer draws = heap.draws.order(ByteOrder.LITTLE_ENDIAN);
         Assertions.assertEquals(7, draws.getInt(4));
@@ -293,6 +301,82 @@ class SkinnedTest {
         // The behind instance's shadow command points at its draw record, the third
         int shadowThird = (counts.shadowFirst() + 2) * InstanceDrawUpdate.DRAW_COMMAND_SIZE;
         Assertions.assertEquals(2, commands.getInt(shadowThird + 16));
+    }
+
+    /**
+     * Each instance carries where it was and how it was posed when last packed, relative to this
+     * frame's camera, for motion vectors; one that wasn't packed last time doesn't move.
+     */
+    @Test
+    void testPackPrevious() {
+        SkinnedRegistry registry = new SkinnedRegistry();
+        SkinnedPart body = new SkinnedPart(mesh(1, 2, 30), null);
+        SkinnedInstanceHandle walker = posed(registry, -10, 2, List.of(body));
+        Map<Integer, MeshRegistry.Location> locations =
+                Map.of(1, new MeshRegistry.Location(100, 200));
+        SkinnedPacker packer = new SkinnedPacker();
+        Heap heap = new Heap();
+        Runnable pack =
+                () ->
+                        packer.pack(
+                                registry,
+                                part -> locations.get(part.mesh().mesh().slot()),
+                                material -> 0,
+                                texture -> 0,
+                                new Vector3d(0, 0, 1),
+                                planes(),
+                                heap);
+
+        // First packed: last frame's are this frame's
+        pack.run();
+        ByteBuffer data = heap.data.order(ByteOrder.LITTLE_ENDIAN);
+        Matrix4f previous = new Matrix4f().set(SkinnedPacker.PREVIOUS_MODEL_OFFSET, data);
+        Assertions.assertEquals(-11, previous.m32(), 1e-6, "Relative to the camera at z 1");
+        final int previousFirst = data.getInt(SkinnedPacker.PREVIOUS_PALETTE_OFFSET);
+        Assertions.assertEquals(
+                1, new Matrix4f().set(previousFirst * SkinnedPacker.MATRIX_SIZE, data).m00());
+
+        // Moved and posed again: last frame's are what was packed then
+        registry.transform(OWNER, walker, new Vector3d(0.5, 0, -10), null, Float.NaN);
+        float[] bent = identity(2);
+        bent[0] = 2;
+        registry.setPose(OWNER, walker, bent, 0, new Vector3f(-1, 0, -1), new Vector3f(1, 2, 1));
+        pack.run();
+        data = heap.data.order(ByteOrder.LITTLE_ENDIAN);
+        Assertions.assertEquals(0.5f, new Matrix4f().set(0, data).m30(), 1e-6);
+        previous.set(SkinnedPacker.PREVIOUS_MODEL_OFFSET, data);
+        Assertions.assertEquals(0, previous.m30(), 1e-6, "Where it was");
+        Assertions.assertEquals(-11, previous.m32(), 1e-6);
+        final int first = data.getInt(SkinnedPacker.MATRIX_SIZE);
+        Assertions.assertEquals(
+                2, new Matrix4f().set(first * SkinnedPacker.MATRIX_SIZE, data).m00(), "Now");
+        Assertions.assertEquals(
+                1,
+                new Matrix4f()
+                        .set(
+                                data.getInt(SkinnedPacker.PREVIOUS_PALETTE_OFFSET)
+                                        * SkinnedPacker.MATRIX_SIZE,
+                                data)
+                        .m00(),
+                "As last packed");
+
+        // Left out of a pack: it comes back still, not with the motion of the frames it missed
+        registry.setCastsShadows(OWNER, walker, false);
+        registry.transform(OWNER, walker, new Vector3d(0, 0, 50), null, Float.NaN);
+        pack.run();
+        registry.transform(OWNER, walker, new Vector3d(3, 0, -10), null, Float.NaN);
+        pack.run();
+        data = heap.data.order(ByteOrder.LITTLE_ENDIAN);
+        previous.set(SkinnedPacker.PREVIOUS_MODEL_OFFSET, data);
+        Assertions.assertEquals(3, previous.m30(), 1e-6);
+        Assertions.assertEquals(
+                2,
+                new Matrix4f()
+                        .set(
+                                data.getInt(SkinnedPacker.PREVIOUS_PALETTE_OFFSET)
+                                        * SkinnedPacker.MATRIX_SIZE,
+                                data)
+                        .m00());
     }
 
     /**

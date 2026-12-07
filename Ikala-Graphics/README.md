@@ -84,7 +84,7 @@ reference.
   maps through glass; point light shadows within a budget; an occupancy volume for ambient occlusion
   and light rays, sampled in proportion to light and filtered after SVGF; GTAO contact occlusion.
 - **Transparency and anti-aliasing:** weighted blended OIT with a voxel transmittance volume, and
-  temporal anti-aliasing.
+  temporal anti-aliasing that follows moving instances and skinned meshes by motion vectors.
 - **Volumetric fog:** froxels with energy-conserving integration, and media shaded analytically.
 - **Particles:** one GPU pool simulated in compute, drawn as billboards or splatted into the fog.
 - **Water:** a bio-optical model for color and clarity, wave profiles after Water Surface Wavelets,

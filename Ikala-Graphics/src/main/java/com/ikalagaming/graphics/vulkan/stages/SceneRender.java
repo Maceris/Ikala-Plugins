@@ -11,6 +11,7 @@ import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MaterialCache;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
+import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.scene.Scene;
@@ -23,6 +24,10 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.joml.Matrix4d;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
@@ -77,7 +82,8 @@ public class SceneRender implements RenderStage {
     private static final int[] STORAGE_BINDINGS = {
         ShaderBindings.Scene.MODEL_MATRICES_BINDING,
         ShaderBindings.Scene.MATERIALS_BINDING,
-        ShaderBindings.Scene.VISIBLE_BINDING
+        ShaderBindings.Scene.VISIBLE_BINDING,
+        ShaderBindings.Scene.PREVIOUS_MATRICES_BINDING
     };
 
     /**
@@ -228,7 +234,28 @@ public class SceneRender implements RenderStage {
     private static final int PACKED_METALLIC = 2;
 
     /** The buffers {@link #updateBindings} points the descriptors at, refilled each frame. */
-    private final SharedBuffer[] bindingBuffers = new SharedBuffer[3];
+    private final SharedBuffer[] bindingBuffers = new SharedBuffer[STORAGE_BINDINGS.length];
+
+    /** Last frame's projection, without jitter, for motion vectors. */
+    private final Matrix4f previousProjection = new Matrix4f();
+
+    /** Last frame's view matrix. */
+    private final Matrix4f previousView = new Matrix4f();
+
+    /** Where the camera was last frame. */
+    private final Vector3d previousCamera = new Vector3d();
+
+    /** How far the camera moved since last frame, worked out each frame. */
+    private final Vector3d cameraMove = new Vector3d();
+
+    /** Last frame's projection and view from this frame's render space, worked out each frame. */
+    private final Matrix4d previousViewProjection = new Matrix4d();
+
+    /** The same in floats, for the uniforms: Matrix4d.get would write doubles. */
+    private final Matrix4f previousViewProjectionFloat = new Matrix4f();
+
+    /** The view last drawn, whose camera the previous matrices are; -1 before the first frame. */
+    private int previousViewID = -1;
 
     /** The shader to use for rendering. */
     @NonNull @Setter private ShaderVulkan shader;
@@ -1109,14 +1136,37 @@ public class SceneRender implements RenderStage {
      * @param scene The scene.
      * @param frameData The data for the current frame.
      */
-    private static void updateUniforms(@NonNull Scene scene, @NonNull PerFrameData frameData) {
+    private void updateUniforms(@NonNull Scene scene, @NonNull PerFrameData frameData) {
         ByteBuffer uniformData =
                 frameData.sceneUniforms.mapped(ShaderBindings.Scene.UNIFORMS_BUFFER_SIZE);
         // Jittered for temporal anti-aliasing, so each frame samples the pixels a little apart
         scene.getProjection()
                 .getJitteredProjectionMatrix()
                 .get(ShaderBindings.Scene.PROJECTION_MATRIX_OFFSET, uniformData);
-        scene.getCamera().getViewMatrix().get(ShaderBindings.Scene.VIEW_MATRIX_OFFSET, uniformData);
+        final Matrix4f view = scene.getCamera().getViewMatrix();
+        view.get(ShaderBindings.Scene.VIEW_MATRIX_OFFSET, uniformData);
+
+        // Where last frame's camera saw things, for motion vectors. A view drawn for the first
+        // time, or after another view, has no last frame: its own camera stands in
+        final Matrix4f projection = scene.getProjection().getProjectionMatrix();
+        final Vector3dc camera = scene.getCamera().getPosition();
+        if (scene.getViewID() != previousViewID) {
+            previousProjection.set(projection);
+            previousView.set(view);
+            previousCamera.set(camera);
+            previousViewID = scene.getViewID();
+        }
+        previousViewProjectionFloat
+                .set(
+                        TaaMath.previousViewProjection(
+                                previousProjection,
+                                previousView,
+                                cameraMove.set(camera).sub(previousCamera),
+                                previousViewProjection))
+                .get(ShaderBindings.Scene.PREVIOUS_VIEW_PROJECTION_OFFSET, uniformData);
+        previousProjection.set(projection);
+        previousView.set(view);
+        previousCamera.set(camera);
     }
 
     /**
@@ -1131,6 +1181,7 @@ public class SceneRender implements RenderStage {
         buffers[0] = frameData.sceneModelMatrices;
         buffers[1] = frameData.materials;
         buffers[2] = frameData.visibleInstances;
+        buffers[3] = frameData.scenePreviousMatrices;
         writeStorageBindings(
                 state,
                 descriptorSets[state.frameIndex],
@@ -1195,7 +1246,7 @@ public class SceneRender implements RenderStage {
             LongBuffer longOutput = stack.callocLong(1);
 
             VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(4, stack);
+                    VkDescriptorSetLayoutBinding.calloc(5, stack);
             bindings.get(0)
                     .binding(ShaderBindings.Scene.UNIFORMS_BINDING)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
@@ -1214,6 +1265,11 @@ public class SceneRender implements RenderStage {
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
             bindings.get(3)
                     .binding(ShaderBindings.Scene.VISIBLE_BINDING)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
+            bindings.get(4)
+                    .binding(ShaderBindings.Scene.PREVIOUS_MATRICES_BINDING)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .descriptorCount(1)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
@@ -1606,20 +1662,25 @@ public class SceneRender implements RenderStage {
                                             PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
                                             PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
                                             PipelineManagerVulkan.GBUFFER_MATERIAL_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_EMISSION_FORMAT))
+                                            PipelineManagerVulkan.GBUFFER_EMISSION_FORMAT,
+                                            PipelineManagerVulkan.GBUFFER_MOTION_FORMAT))
                             .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
 
             // No blending, like OpenGL during the scene pass
             VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
                     VkPipelineColorBlendAttachmentState.calloc(GBuffer.TEXTURE_COUNT, stack);
+            // Only meshes that can move write motion; the rest leave it cleared to still
+            final boolean moves = format == VertexFormat.STANDARD || format == VertexFormat.SKINNED;
             for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
                 blendAttachments
                         .get(i)
                         .colorWriteMask(
-                                VK_COLOR_COMPONENT_R_BIT
-                                        | VK_COLOR_COMPONENT_G_BIT
-                                        | VK_COLOR_COMPONENT_B_BIT
-                                        | VK_COLOR_COMPONENT_A_BIT);
+                                i == GBuffer.MOTION && !moves
+                                        ? 0
+                                        : VK_COLOR_COMPONENT_R_BIT
+                                                | VK_COLOR_COMPONENT_G_BIT
+                                                | VK_COLOR_COMPONENT_B_BIT
+                                                | VK_COLOR_COMPONENT_A_BIT);
             }
             VkPipelineColorBlendStateCreateInfo colorBlendState =
                     VkPipelineColorBlendStateCreateInfo.calloc(stack)

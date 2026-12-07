@@ -27,6 +27,10 @@ layout(location = 10) flat in uint outTintMask;
 // two colors, art 0 for none; read only when TINTED, see skinning.glsl
 layout(location = 11) in vec4 outDecalCoord;
 layout(location = 12) flat in uvec4 outDecal;
+// Where the surface is now and where it was last frame, both seen through last frame's camera; the
+// same for meshes that don't move, whose pipelines don't write the motion target
+layout(location = 13) in vec4 outSeenNow;
+layout(location = 14) in vec4 outSeenBefore;
 
 // Whether to drop pixels the texture's alpha cuts out. Off for baked opaque geometry, so the
 // depth test can run before the shader.
@@ -68,6 +72,9 @@ layout(location = 2) out vec4 buffTangent;
 layout(location = 3) out uint buffMaterial;
 // The light the surface gives off, linear, and how much ambient light reaches it, see lights.frag
 layout(location = 4) out vec4 buffEmission;
+// How far the surface moved on its own since last frame, see GBuffer.MOTION; only the pipelines of
+// meshes that move write it
+layout(location = 5) out vec4 buffMotion;
 
 layout(set = 1, binding = 0) uniform sampler2D bindlessTextures[];
 
@@ -336,4 +343,12 @@ void main() {
     }
     buffMaterial = outMaterialIdx;
     buffEmission = vec4(emission, occlusion);
+    // The move on screen and in distance that the camera's own move doesn't explain. A point
+    // behind last frame's camera has no place on its screen, so it is taken as still
+    vec4 motion = vec4(0.0);
+    if (outSeenNow.w > 1e-4 && outSeenBefore.w > 1e-4) {
+        motion.xy = outSeenBefore.xy / outSeenBefore.w - outSeenNow.xy / outSeenNow.w;
+        motion.z = outSeenBefore.w - outSeenNow.w;
+    }
+    buffMotion = motion;
 }

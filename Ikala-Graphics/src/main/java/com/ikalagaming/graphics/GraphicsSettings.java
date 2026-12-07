@@ -313,6 +313,13 @@ public class GraphicsSettings {
     public float lightCutError = 0.02f;
 
     /**
+     * Whether temporal anti-aliasing and the visibility filter follow things that move on their
+     * own, instances and skinned meshes, by the g-buffer's motion vectors. Off, they follow the
+     * camera alone, and moving things smear or start their history over; for comparing.
+     */
+    public boolean motionVectors = true;
+
+    /**
      * How far from the observer, in meters, sections draw their own cut out and translucent blocks,
      * like leaves and glass. Further away, a volume of each section's blocks is ray marched in
      * their place, the two blended over a stretch centered here. 0 or less draws every section's

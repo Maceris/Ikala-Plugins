@@ -32,6 +32,8 @@ import javax.annotation.Nullable;
  *   <li>The visibility history: for each mesh of each instance, indexed like the override list,
  *       whether it was visible last frame. Only the culling shader writes it; it is grown and
  *       cleared here.
+ *   <li>The motion history: for each slot, where its instance was when last transformed, for motion
+ *       vectors. Only the transform shader writes it; it is grown and cleared here.
  * </ul>
  *
  * <p>Only the entries that changed are copied in, at the start of a frame, so a scene that isn't
@@ -47,12 +49,16 @@ import javax.annotation.Nullable;
  *
  * <pre>
  * vec4 positionHigh;  // xyz: high part of the world position, w: uniform scale
- * vec4 positionLow;   // xyz: low part of the world position, w: unused
+ * vec4 positionLow;   // xyz: low part of the world position, w: the slot's generation plus 1,
+ *                     //    as int bits, so a new instance in a slot takes no old motion
  * vec4 rotation;      // quaternion x, y, z, w
  * uvec4 info;         // x: flags (FLAG_ALIVE, FLAG_MOVING, visibility mask in bits 8-15,
  *                     //    view in bits 16-31),
  *                     // y: first model mesh, z: mesh count, w: first override
  * </pre>
+ *
+ * <p>Motion history entry, {@link #MOTION_SIZE} bytes: the instance entry's first three vec4s as
+ * they were when the transform shader last saw the slot, zero for none yet.
  *
  * <p>Model mesh entry, {@link #MODEL_MESH_SIZE} bytes: {@code uvec4(meshSlot, meshGeneration,
  * material, kind)}, with {@link #NO_MESH} as the slot when the mesh isn't registered, and the
@@ -104,6 +110,12 @@ public class InstanceTable {
 
     /** The size of one visibility history entry, in bytes. */
     public static final int HISTORY_SIZE = Integer.BYTES;
+
+    /** The size of one motion history entry, in bytes: position high, low and rotation. */
+    public static final int MOTION_SIZE = 3 * 4 * Float.BYTES;
+
+    /** Where the generation tag is in an entry: the low position's w. */
+    public static final int GENERATION_OFFSET = POSITION_LOW_OFFSET + 3 * Float.BYTES;
 
     /** How many slots the instance table starts out holding. */
     public static final int INITIAL_SLOTS = 1024;
@@ -160,6 +172,13 @@ public class InstanceTable {
     @Getter private final DeviceTable history;
 
     /**
+     * The motion history, one entry per instance slot. -- GETTER -- The motion history.
+     *
+     * @return The motion history.
+     */
+    @Getter private final DeviceTable motion;
+
+    /**
      * What the tables held after the last upload. Render thread only. -- GETTER -- What the tables
      * held after the last upload.
      *
@@ -194,6 +213,9 @@ public class InstanceTable {
     /** History entries cleared this frame, kept between frames. Render thread. */
     private DeviceTable.Entries historyEntries = new DeviceTable.Entries(HISTORY_SIZE);
 
+    /** Always empty: only the transform shader writes the motion history. */
+    private DeviceTable.Entries motionEntries = new DeviceTable.Entries(MOTION_SIZE);
+
     /**
      * Create the tables.
      *
@@ -204,6 +226,7 @@ public class InstanceTable {
         modelMeshes = new DeviceTable(state, "model mesh", MODEL_MESH_SIZE, 256);
         overrides = new DeviceTable(state, "material override", OVERRIDE_SIZE, 1024);
         history = new DeviceTable(state, "visibility history", HISTORY_SIZE, 1024);
+        motion = new DeviceTable(state, "motion history", MOTION_SIZE, INITIAL_SLOTS);
     }
 
     /**
@@ -230,6 +253,7 @@ public class InstanceTable {
      * Write one instance entry.
      *
      * @param out Where to write it, at its position, which is left unchanged.
+     * @param generation The slot's generation.
      * @param alive Whether the slot holds an instance.
      * @param position The world position.
      * @param rotation The rotation.
@@ -242,6 +266,7 @@ public class InstanceTable {
      */
     public static void writeEntry(
             @NonNull ByteBuffer out,
+            int generation,
             boolean alive,
             @NonNull Vector3dc position,
             @NonNull Quaternionfc rotation,
@@ -259,7 +284,8 @@ public class InstanceTable {
         out.putFloat(base + POSITION_LOW_OFFSET, low(position.x()));
         out.putFloat(base + POSITION_LOW_OFFSET + Float.BYTES, low(position.y()));
         out.putFloat(base + POSITION_LOW_OFFSET + 2 * Float.BYTES, low(position.z()));
-        out.putFloat(base + POSITION_LOW_OFFSET + 3 * Float.BYTES, 0);
+        // Plus 1, so a zeroed motion history entry never matches
+        out.putInt(base + GENERATION_OFFSET, generation + 1);
         out.putFloat(base + ROTATION_OFFSET, rotation.x());
         out.putFloat(base + ROTATION_OFFSET + Float.BYTES, rotation.y());
         out.putFloat(base + ROTATION_OFFSET + 2 * Float.BYTES, rotation.z());
@@ -363,7 +389,8 @@ public class InstanceTable {
                     instances.hasWork(capacities.slots(), instanceEntries)
                             || modelMeshes.hasWork(capacities.modelMeshes(), meshEntries)
                             || overrides.hasWork(capacities.overrides(), overrideEntries)
-                            || history.hasWork(capacities.overrides(), historyEntries);
+                            || history.hasWork(capacities.overrides(), historyEntries)
+                            || motion.hasWork(capacities.slots(), motionEntries);
             if (!work) {
                 return;
             }
@@ -372,6 +399,7 @@ public class InstanceTable {
             modelMeshes.record(state, commandBuffer, capacities.modelMeshes(), meshEntries, stack);
             overrides.record(state, commandBuffer, capacities.overrides(), overrideEntries, stack);
             history.record(state, commandBuffer, capacities.overrides(), historyEntries, stack);
+            motion.record(state, commandBuffer, capacities.slots(), motionEntries, stack);
             DeviceTable.barrierAfter(commandBuffer, stack);
         } finally {
             instanceEntries.clear();
@@ -413,6 +441,7 @@ public class InstanceTable {
         @Override
         public void instance(
                 int changed,
+                int generation,
                 boolean alive,
                 @NonNull Vector3dc position,
                 @NonNull Quaternionfc rotation,
@@ -425,6 +454,7 @@ public class InstanceTable {
                 int view) {
             writeEntry(
                     instanceEntries.next(changed),
+                    generation,
                     alive,
                     position,
                     rotation,
@@ -478,6 +508,7 @@ public class InstanceTable {
         modelMeshes.cleanup(state);
         overrides.cleanup(state);
         history.cleanup(state);
+        motion.cleanup(state);
         instanceEntries.free();
         instanceEntries = new DeviceTable.Entries(ENTRY_SIZE);
         meshEntries.free();
@@ -486,6 +517,8 @@ public class InstanceTable {
         overrideEntries = new DeviceTable.Entries(OVERRIDE_SIZE);
         historyEntries.free();
         historyEntries = new DeviceTable.Entries(HISTORY_SIZE);
+        motionEntries.free();
+        motionEntries = new DeviceTable.Entries(MOTION_SIZE);
     }
 
     /** The counts array not shown now, written next. Render thread. */

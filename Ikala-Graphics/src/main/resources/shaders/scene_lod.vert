@@ -69,6 +69,10 @@ layout(location = 10) flat out uint outTintMask;
 // No decals here, see scene_skinned.vert
 layout(location = 11) out vec4 outDecalCoord;
 layout(location = 12) flat out uvec4 outDecal;
+// No motion: these don't move on their own, and their pipelines don't write the motion target,
+// but Vulkan wants every input scene.frag declares written
+layout(location = 13) out vec4 outSeenNow;
+layout(location = 14) out vec4 outSeenBefore;
 
 layout(std430, set = 0, binding = 2) readonly buffer Materials {
     Material materials[];
@@ -225,6 +229,8 @@ void main()
     outTintMask = 0u;
     outDecalCoord = vec4(0.0);
     outDecal = uvec4(0u);
+    outSeenNow = vec4(0.0, 0.0, 0.0, 1.0);
+    outSeenBefore = vec4(0.0, 0.0, 0.0, 1.0);
     for (uint i = 0u; instanced && i < world.model.w; ++i) {
         outRemaps[i] = (world.remapFrom[i] & 0xFFFFu) | (world.remapTo[i] << 16);
     }

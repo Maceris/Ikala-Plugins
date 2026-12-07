@@ -30,10 +30,16 @@ layout(location = 10) flat out uint outTintMask;
 // decal's art and colors, art 0 for none; see skinning.glsl
 layout(location = 11) out vec4 outDecalCoord;
 layout(location = 12) flat out uvec4 outDecal;
+// Where this vertex is now and where it was last frame, both seen through last frame's camera, for
+// scene.frag's motion vectors: last frame's pose and model matrix give where it was
+layout(location = 13) out vec4 outSeenNow;
+layout(location = 14) out vec4 outSeenBefore;
 
 layout(set = 0, binding = 0) uniform Uniforms {
     mat4 projectionMatrix;
     mat4 viewMatrix;
+    // From this frame's render space to last frame's clip space, without jitter
+    mat4 previousViewProjection;
 };
 
 // Where scene_lod.vert's level of detail tables go, since only one of them is bound at a time
@@ -63,6 +69,8 @@ void main()
         outBitangent = vec3(0.0, 0.0, 1.0);
         outViewPosition = vec4(0.0);
         outWorldPosition = vec4(0.0);
+        outSeenNow = vec4(0.0, 0.0, 0.0, 1.0);
+        outSeenBefore = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
 
@@ -75,4 +83,8 @@ void main()
     outNormal = normalize(modelViewMatrix * vec4(normal, 0.0)).xyz;
     outTangent = normalize(modelViewMatrix * vec4(tangent, 0.0)).xyz;
     outBitangent = normalize(modelViewMatrix * vec4(bitangent, 0.0)).xyz;
+
+    outSeenNow = previousViewProjection * outWorldPosition;
+    mat4 previousModel = instance.previousModel * previousSkinMatrix(data, instance);
+    outSeenBefore = previousViewProjection * (previousModel * vec4(position, 1.0));
 }

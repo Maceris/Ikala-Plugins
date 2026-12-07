@@ -1094,6 +1094,13 @@ public class GraphicsDebug extends GuiWindow {
         }
         IkGui.setItemTooltip(
                 "Gray for how many frames each pixel's history holds, red where it started over.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Motion vectors", settings.motionVectors)) {
+            settings.motionVectors = !settings.motionVectors;
+        }
+        IkGui.setItemTooltip(
+                "Follow moving instances and skinned meshes into the history; off, follow the camera"
+                        + " alone.");
 
         // Point light shadows: the budget and what it reached
         POINT_SHADOW_BUDGET[0] = settings.pointShadowBudget;

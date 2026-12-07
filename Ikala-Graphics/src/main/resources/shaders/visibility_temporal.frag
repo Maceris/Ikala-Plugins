@@ -37,11 +37,16 @@ layout(push_constant) uniform Constants {
     int previousDepthIndex;
     // FLAG_HISTORY: the history can be read
     int flags;
+    // Bindless slot of this frame's motion, see GBuffer.MOTION: how far each pixel's surface moved
+    // on its own, on screen and in distance, beyond what the camera's move gives
+    int motionIndex;
 };
 
 layout(set = 0, binding = 0) uniform sampler2D bindlessTextures[];
 
 const int FLAG_HISTORY = 1;
+// Follow the g-buffer's motion vectors, see GraphicsSettings.motionVectors
+const int FLAG_MOTION = 2;
 
 // Why a pixel's history started over this frame, if it did: it didn't; there was no matching
 // history; the sampled light changed; surfaces changed in a sampled ray's way. Match
@@ -107,8 +112,11 @@ void main()
     float depth = texelFetch(bindlessTextures[depthIndex], pixel, 0).x;
     vec4 clip = vec4(outTextCoord.x * 2.0 - 1.0, 1.0 - outTextCoord.y * 2.0, depth, 1.0);
     vec4 previous = reprojection * clip;
-    vec2 previousUv = vec2(previous.x, -previous.y) / previous.w * 0.5 + 0.5;
-    float expectedDistance = linearDepth(previous.z / previous.w);
+    vec3 motion = (flags & FLAG_MOTION) != 0
+        ? texelFetch(bindlessTextures[motionIndex], pixel, 0).xyz : vec3(0.0);
+    vec2 previousUv = vec2(previous.x + previous.w * motion.x, -previous.y - previous.w * motion.y)
+        / previous.w * 0.5 + 0.5;
+    float expectedDistance = linearDepth(previous.z / previous.w) + motion.z;
 
     vec4 kept = vec4(0.0);
     bool onScreen = all(greaterThanEqual(previousUv, vec2(0.0)))

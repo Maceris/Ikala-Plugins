@@ -52,7 +52,17 @@ class InstanceTableTest {
             out.position(InstanceTable.ENTRY_SIZE);
             Quaternionf rotation = new Quaternionf(0.1f, 0.2f, 0.3f, 0.9f);
             InstanceTable.writeEntry(
-                    out, true, new Vector3d(1e9 + 0.5, -2, 3), rotation, 0.25f, 5, 2, 9, true, 0);
+                    out,
+                    6,
+                    true,
+                    new Vector3d(1e9 + 0.5, -2, 3),
+                    rotation,
+                    0.25f,
+                    5,
+                    2,
+                    9,
+                    true,
+                    0);
             assertEquals(InstanceTable.ENTRY_SIZE, out.position(), "The position is unchanged");
 
             final int base = InstanceTable.ENTRY_SIZE;
@@ -64,6 +74,15 @@ class InstanceTableTest {
                     out.getFloat(base + InstanceTable.POSITION_LOW_OFFSET));
             assertEquals(-2f, out.getFloat(base + InstanceTable.POSITION_HIGH_OFFSET + 4));
             assertEquals(0f, out.getFloat(base + InstanceTable.POSITION_LOW_OFFSET + 4));
+            assertEquals(
+                    7,
+                    out.getInt(base + InstanceTable.GENERATION_OFFSET),
+                    "The generation plus 1, so a zeroed motion history never matches");
+            assertEquals(
+                    InstanceTable.POSITION_LOW_OFFSET + 12,
+                    InstanceTable.GENERATION_OFFSET,
+                    "In the low position's w, where instance_transform.comp reads it");
+            assertEquals(48, InstanceTable.MOTION_SIZE, "Three vec4s");
             assertEquals(0.9f, out.getFloat(base + InstanceTable.ROTATION_OFFSET + 12));
             int flags = out.getInt(base + InstanceTable.INFO_OFFSET);
             assertEquals(InstanceTable.FLAG_ALIVE, flags & InstanceTable.FLAG_ALIVE);
@@ -79,13 +98,13 @@ class InstanceTableTest {
             assertEquals(0, out.getInt(InstanceTable.INFO_OFFSET));
 
             InstanceTable.writeEntry(
-                    out, false, new Vector3d(), new Quaternionf(), 0, 5, 2, 9, true, 0);
+                    out, 7, false, new Vector3d(), new Quaternionf(), 0, 5, 2, 9, true, 0);
             assertEquals(0, out.getInt(base + InstanceTable.INFO_OFFSET), "Not alive");
             assertEquals(0, out.getInt(base + InstanceTable.INFO_OFFSET + 4), "No meshes");
 
             // A preview's instance keeps its view and is hidden from the world's ray queries
             InstanceTable.writeEntry(
-                    out, true, new Vector3d(), new Quaternionf(), 1, 5, 2, 9, false, 0xFFFF);
+                    out, 0, true, new Vector3d(), new Quaternionf(), 1, 5, 2, 9, false, 0xFFFF);
             flags = out.getInt(base + InstanceTable.INFO_OFFSET);
             assertEquals(0xFFFF, flags >>> InstanceTable.VIEW_SHIFT);
             assertEquals(0, flags >>> InstanceTable.VISIBILITY_MASK_SHIFT & 0xFF);

@@ -140,6 +140,10 @@ What the renderer does and the work it builds on.
   variance clipping in YCoCg (Karis, *High Quality Temporal Supersampling*, SIGGRAPH 2014; Yang, Liu
   and Salvi, *A Survey of Temporal Antialiasing Techniques*, 2020). Depth rejection of history taps
   is from VRRT (Olejnik, SIGGRAPH 2026). Glass and water make history more reactive.
+- Motion vectors for instances and skinned meshes: each writes where its surface was last frame, seen
+  through last frame's camera, from last frame's model matrix and bone palette. TAA and the visibility
+  filter add that move to the camera's reprojection, and a surface moving on its own keeps fewer
+  frames of history and clips tighter the faster it moves (the survey's speed-weighted blending).
 
 ## Volumetric fog
 

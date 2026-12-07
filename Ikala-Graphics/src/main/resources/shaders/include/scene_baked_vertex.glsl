@@ -37,6 +37,10 @@ layout(location = 10) flat out uint outTintMask;
 // No decals here, see scene_skinned.vert
 layout(location = 11) out vec4 outDecalCoord;
 layout(location = 12) flat out uvec4 outDecal;
+// No motion: these don't move on their own, and their pipelines don't write the motion target,
+// but Vulkan wants every input scene.frag declares written
+layout(location = 13) out vec4 outSeenNow;
+layout(location = 14) out vec4 outSeenBefore;
 #endif
 
 layout(set = SCENE_SET, binding = 0) uniform Uniforms {
@@ -122,6 +126,8 @@ void main()
     outTintMask = 0u;
     outDecalCoord = vec4(0.0);
     outDecal = uvec4(0u);
+    outSeenNow = vec4(0.0, 0.0, 0.0, 1.0);
+    outSeenBefore = vec4(0.0, 0.0, 0.0, 1.0);
 #endif
 
     mat4 modelMatrix = modelMatrices[instance.x];

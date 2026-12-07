@@ -152,6 +152,9 @@ public final class GateBenchmark {
     /** The prints the stampTest option presses into the world's surfaces. */
     private final GateStamps stamps;
 
+    /** The boxes the movers option moves about, to look for ghosting. */
+    private final GateMovers movers;
+
     /** The snow building up a step, from the snowRise option. */
     private final GateSnowRise snowRise;
 
@@ -298,6 +301,7 @@ public final class GateBenchmark {
         this.water = new GateWater(graphics, options, radius);
         this.gateWorld = new GateWorld(graphics, options, radius, lightCount);
         this.stamps = new GateStamps(graphics, options, gateWorld::getSurfaces);
+        this.movers = new GateMovers(graphics);
         this.snowRise = new GateSnowRise(graphics, options, gateWorld);
         this.digs = new GateDigs(gateWorld, () -> terrain);
         this.stream = new GateStream(graphics, gateWorld, water, radius);
@@ -689,6 +693,7 @@ public final class GateBenchmark {
             water.step();
             effects.step();
             stamps.step();
+            movers.step();
             snowRise.step(phase.compareTo(Phase.SETTLING) >= 0);
             gateWorld.stepTorch();
             stream.step(scene, phase == Phase.MEASURING);
@@ -819,6 +824,10 @@ public final class GateBenchmark {
         effects.placeFog(scene.getFog());
         effects.placeTestMedia();
         effects.placeTestParticles();
+        final Vector3d moversAt = options.point("movers");
+        if (moversAt != null) {
+            movers.place(scene, moversAt);
+        }
         final SyntheticTerrain world = terrain;
         if (world != null) {
             water.place(world);
@@ -1180,6 +1189,7 @@ public final class GateBenchmark {
             scene.setAutoExposure(previousAutoExposure);
             scene.getFog().setActive(previousFog);
         }
+        movers.release(scene);
         effects.release();
         water.release();
         if (scene != null && !Double.isNaN(previousViewDistance)) {

@@ -38,11 +38,19 @@ layout(location = 10) flat out uint outTintMask;
 // No decals here, see scene_skinned.vert
 layout(location = 11) out vec4 outDecalCoord;
 layout(location = 12) flat out uvec4 outDecal;
+// Where this vertex is now and where it was last frame, both seen through last frame's camera, for
+// scene.frag's motion vectors, see GBuffer.MOTION
+layout(location = 13) out vec4 outSeenNow;
+layout(location = 14) out vec4 outSeenBefore;
 #endif
 
 layout(set = SCENE_SET, binding = 0) uniform Uniforms {
     mat4 projectionMatrix;
     mat4 viewMatrix;
+#ifndef SCENE_TRANSPARENT
+    // From this frame's render space to last frame's clip space, without jitter
+    mat4 previousViewProjection;
+#endif
 };
 
 // The model matrix of every instance slot, relative to the camera
@@ -59,6 +67,13 @@ layout(std430, set = SCENE_SET, binding = 2) readonly buffer Materials {
 layout(std430, set = SCENE_SET, binding = 3) readonly buffer Visible {
     uvec2 visible[];
 };
+
+#ifndef SCENE_TRANSPARENT
+// Last frame's model matrix of every instance slot, relative to this frame's camera
+layout(std430, set = SCENE_SET, binding = 4) readonly buffer PreviousMatrices {
+    mat4 previousModelMatrices[];
+};
+#endif
 
 void main()
 {
@@ -88,6 +103,10 @@ void main()
     outTangent    = normalize(modelViewMatrix * initTangent).xyz;
     outBitangent  = normalize(modelViewMatrix * initBitangent).xyz;
     outTextCoord  = texCoord;
+#ifndef SCENE_TRANSPARENT
+    outSeenNow = previousViewProjection * outWorldPosition;
+    outSeenBefore = previousViewProjection * (previousModelMatrices[instance.x] * initPos);
+#endif
 }
 
 #endif

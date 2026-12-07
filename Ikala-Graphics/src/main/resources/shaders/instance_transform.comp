@@ -4,18 +4,30 @@
 // Turns instances into model matrices in render space, which is world space moved so the camera
 // is at the origin. Each thread takes one slot of the instance table and writes its matrix at the
 // same index, which is how culling and drawing look matrices up. Empty slots are skipped.
+//
+// For motion vectors it also writes where the instance was last frame, relative to this frame's
+// camera, at the same index of the previous matrices, from the slot's motion history, which it
+// then sets to this frame's transform. A slot whose history is for another instance (another
+// generation) or for none yet takes this frame's transform, so a new instance doesn't move.
 
 // One instance in the table, see InstanceTable for the layout. World positions are split into a
 // high and a low float so they stay exact relative to the camera however far from the origin.
 struct Instance {
     // xyz: high part of the world position, w: uniform scale
     vec4 positionHigh;
-    // xyz: low part of the world position
+    // xyz: low part of the world position, w: the slot's generation plus 1, as int bits
     vec4 positionLow;
     // Quaternion x, y, z, w
     vec4 rotation;
     // x: flags, y: first model mesh, z: mesh count, w: first override
     uvec4 info;
+};
+
+// Where a slot's instance was when last transformed: an Instance's first three vec4s
+struct Motion {
+    vec4 positionHigh;
+    vec4 positionLow;
+    vec4 rotation;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Instances {
@@ -26,9 +38,15 @@ layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer M
     mat4 matrices[];
 };
 
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer MotionHistory {
+    Motion motions[];
+};
+
 layout(push_constant) uniform Constants {
     Instances table;
     Matrices matrices;
+    Matrices previousMatrices;
+    MotionHistory motion;
     // The camera's world position, split the same way as the instances' positions
     vec4 cameraHigh;
     vec4 cameraLow;
@@ -41,24 +59,13 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 // Set in the flags of slots that hold an instance
 const uint FLAG_ALIVE = 1;
 
-void main()
+// The model matrix of a transform, relative to the camera
+mat4 modelMatrix(vec4 positionHigh, vec4 positionLow, vec4 q)
 {
-    // Groups of 64, so the last group can run past the end of the table
-    uint index = gl_GlobalInvocationID.x;
-    if (index >= count) {
-        return;
-    }
-    Instance instance = table.instances[index];
-    if ((instance.info.x & FLAG_ALIVE) == 0) {
-        return;
-    }
-
     // Subtract the high parts first: for anything near the camera they are close, so the
     // difference is exact, and the low parts add back what the high parts couldn't hold
-    vec3 translation = (instance.positionHigh.xyz - cameraHigh.xyz)
-        + (instance.positionLow.xyz - cameraLow.xyz);
-    float scale = instance.positionHigh.w;
-    vec4 q = instance.rotation;
+    vec3 translation = (positionHigh.xyz - cameraHigh.xyz) + (positionLow.xyz - cameraLow.xyz);
+    float scale = positionHigh.w;
 
     // The same as JOML's Matrix4f.translationRotateScale, column by column
     float dqx = q.x + q.x;
@@ -79,5 +86,30 @@ void main()
     model[1] = vec4((q01 - q23) * scale, scale - (q22 + q00) * scale, (q12 + q03) * scale, 0.0);
     model[2] = vec4((q02 + q13) * scale, (q12 - q03) * scale, scale - (q11 + q00) * scale, 0.0);
     model[3] = vec4(translation, 1.0);
+    return model;
+}
+
+void main()
+{
+    // Groups of 64, so the last group can run past the end of the table
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= count) {
+        return;
+    }
+    Instance instance = table.instances[index];
+    if ((instance.info.x & FLAG_ALIVE) == 0) {
+        return;
+    }
+
+    mat4 model = modelMatrix(instance.positionHigh, instance.positionLow, instance.rotation);
     matrices.matrices[index] = model;
+
+    Motion last = motion.motions[index];
+    bool sameInstance = floatBitsToUint(last.positionLow.w)
+        == floatBitsToUint(instance.positionLow.w);
+    previousMatrices.matrices[index] = sameInstance
+        ? modelMatrix(last.positionHigh, last.positionLow, last.rotation)
+        : model;
+    motion.motions[index] =
+        Motion(instance.positionHigh, instance.positionLow, instance.rotation);
 }

@@ -912,9 +912,39 @@ public class VolumeBricks {
         }
         grownFrom = null;
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            clear(commandBuffer, stack);
-            // What earlier frames wrote to the old atlas and materials, and the clear, come
-            // before the copies: the queue runs those frames first
+            // The copy runs in the transfer layouts, which are faster than general; the old atlas
+            // is freed afterward, so it isn't moved back. What earlier frames wrote to the old
+            // atlas and materials come before the copies: the queue runs those frames first
+            Commands.imageBarrier(
+                    commandBuffer,
+                    old.image(),
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    VK_ACCESS_2_MEMORY_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_READ_BIT,
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            Commands.imageBarrier(
+                    commandBuffer,
+                    image,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_NONE,
+                    VK_ACCESS_2_NONE,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            // The new layers start empty
+            VkImageSubresourceRange.Buffer clearRange = VkImageSubresourceRange.calloc(1, stack);
+            clearRange.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+            vkCmdClearColorImage(
+                    commandBuffer,
+                    image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VkClearColorValue.calloc(stack),
+                    clearRange);
+            // The clear before the copy over it, and the old materials' writes before their copy
             memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -935,13 +965,30 @@ public class VolumeBricks {
             vkCmdCopyImage(
                     commandBuffer,
                     old.image(),
-                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     image,
-                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     region);
             VkBufferCopy.Buffer bytes = VkBufferCopy.calloc(1, stack);
             bytes.get(0).size((long) old.layers() * VolumeMath.SLOTS_PER_LAYER * MATERIALS_SIZE);
             vkCmdCopyBuffer(commandBuffer, old.materials().buffer, materials.buffer, bytes);
+            // The shaders read and write the atlas in the general layout
+            Commands.imageBarrier(
+                    commandBuffer,
+                    image,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                            | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                            | VK_ACCESS_2_TRANSFER_READ_BIT
+                            | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_GENERAL);
             // Uploads copy into them too, as well as the shaders
             memoryBarrier(
                     commandBuffer,

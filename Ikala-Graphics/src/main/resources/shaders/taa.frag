@@ -5,7 +5,9 @@
 // blends the new frame into the history of the ones before, in linear light before tone mapping.
 //
 // - Each pixel finds where it was last frame from its depth, using the depth nearest the camera
-//   around it so edges don't smear.
+//   around it so edges don't smear, then adds how far that surface moved on its own, from the
+//   g-buffer's motion (GBuffer.MOTION): instances and skinned meshes write it, and it is 0 for
+//   everything that stands still.
 // - Last frame's depth at the four texels around that point says which of them still show the same
 //   surface; history from texels that don't is dropped. A pixel whose surface is outside the whole
 //   range of last frame's depths around it was hidden then, and starts over. Thin, cut out surfaces
@@ -21,6 +23,9 @@
 //   share of them, but never less than MIN_BLEND. Translucent surfaces have no history of their
 //   own, so where they cover the pixel it blends faster and clips tighter.
 // - Colors are weighted by 1 / (1 + luma) as they blend, so a single bright sample can't flare.
+// - A surface moving on its own keeps fewer frames and clips tighter the faster it moves: its
+//   history is resampled from a new place every frame, and its edges pass over other surfaces, so
+//   old frames are worth less there and trail behind it if kept long.
 
 layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 fragColor;
@@ -41,12 +46,17 @@ layout(push_constant) uniform Constants {
     vec2 screenSize;
     // What the colors will be multiplied by before tone mapping
     float exposure;
+    // Bindless slot of this frame's motion: on screen in normalized device coordinates, and in
+    // distance from the camera, beyond what the camera's move gives
+    int motionIndex;
 };
 
 layout(set = 0, binding = 0) uniform sampler2D bindlessTextures[];
 
 const int FLAG_HISTORY = 1;
 const int FLAG_VIEW = 2;
+// Follow the g-buffer's motion vectors, see GraphicsSettings.motionVectors
+const int FLAG_MOTION = 4;
 
 // The most frames history counts, and the least share a new frame gets
 const float MAX_SAMPLES = 16.0;
@@ -64,6 +74,13 @@ const float DEPTH_TOLERANCE = 0.02;
 const float SLOPE_TOLERANCE = 1.5;
 // Less matching texel weight than this, and the pixel starts over
 const float MIN_HISTORY_WEIGHT = 0.5;
+// From how many pixels a frame a surface's own move starts to count, and at how many it counts in
+// full: then history holds at most MOVING_MAX_SAMPLES frames, and the clip is MOVING_CLIP_SCALE
+// as wide
+const float MOTION_START_PIXELS = 0.5;
+const float MOTION_FULL_PIXELS = 8.0;
+const float MOVING_MAX_SAMPLES = 4.0;
+const float MOVING_CLIP_SCALE = 0.75;
 // Match Projection.Z_NEAR and Z_FAR
 const float Z_NEAR = 0.01;
 const float Z_FAR = 1000.0;
@@ -187,11 +204,20 @@ void main()
     vec4 nearestPrevious = reprojection * nearestClip;
     vec2 nearestPreviousUv = vec2(nearestPrevious.x, -nearestPrevious.y) / nearestPrevious.w * 0.5
         + 0.5;
-    vec2 previousUv = outTextCoord + (nearestPreviousUv - nearestUv);
+    // Plus the nearest surface's own move, with y flipped like the rest
+    bool moves = (flags & FLAG_MOTION) != 0;
+    vec2 nearestMotion = moves
+        ? texelFetch(bindlessTextures[nonuniformEXT(motionIndex)], nearest, 0).xy : vec2(0.0);
+    vec2 previousUv = outTextCoord + (nearestPreviousUv - nearestUv)
+        + vec2(nearestMotion.x, -nearestMotion.y) * 0.5;
+    // How much the surface moves on its own, from 0 for still to 1 for fast
+    float moving = smoothstep(MOTION_START_PIXELS, MOTION_FULL_PIXELS,
+        length(nearestMotion * 0.5 * screenSize));
     // And how far away this pixel's own surface was then
     vec4 ownClip = vec4(outTextCoord.x * 2.0 - 1.0, 1.0 - outTextCoord.y * 2.0, centerDepth, 1.0);
     vec4 ownPrevious = reprojection * ownClip;
-    float expectedDistance = linearDepth(ownPrevious.z / ownPrevious.w);
+    float expectedDistance = linearDepth(ownPrevious.z / ownPrevious.w)
+        + (moves ? texelFetch(bindlessTextures[nonuniformEXT(motionIndex)], pixel, 0).z : 0.0);
 
     float samples = 0.0;
     vec3 history = current;
@@ -246,6 +272,9 @@ void main()
             }
         }
     }
+    // A moving surface keeps fewer frames, see MOVING_MAX_SAMPLES
+    samples = min(samples, mix(MAX_SAMPLES, MOVING_MAX_SAMPLES, moving));
+    steady = steady && moving == 0.0;
     // Anything not a number starts over
     if (any(isnan(history)) || isnan(samples)) {
         history = current;
@@ -255,7 +284,8 @@ void main()
     // Clip the history toward this frame's colors around the pixel, within the colors there really
     // are: the spread alone can take in black beside a highlight the history rang dark against, and
     // the 1 / (1 + luma) weights then keep the black
-    float gamma = (steady ? STEADY_CLIP_GAMMA : CLIP_GAMMA) * mix(1.0, REACTIVE_CLIP_SCALE, reactive);
+    float gamma = (steady ? STEADY_CLIP_GAMMA : CLIP_GAMMA) * mix(1.0, REACTIVE_CLIP_SCALE, reactive)
+        * mix(1.0, MOVING_CLIP_SCALE, moving);
     vec3 boxLow = max(mean - deviation * gamma, lowest);
     vec3 boxHigh = min(mean + deviation * gamma, highest);
     if (finite > 0.0) {

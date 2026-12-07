@@ -9,19 +9,22 @@
 const uint TINT_SLOTS = 8u;
 
 // One skinned instance: its model matrix relative to the camera, where its palette starts,
-// counted in matrices from the start of the same buffer, which of its 64 regions are hidden, its
-// tint colors, packed sRGB with red in the low byte, and its decal (see SkinnedDecal): the matrix
-// from rest space into its box, and its art's bindless index (0 for none), its two tint slots, a
-// byte each, 255 for none, and their fallback colors
+// counted in matrices from the start of the same buffer, which of its 64 regions are hidden, where
+// last frame's palette starts, its tint colors, packed sRGB with red in the low byte, its decal (see
+// SkinnedDecal): the matrix from rest space into its box, and its art's bindless index (0 for none),
+// its two tint slots, a byte each, 255 for none, and their fallback colors; and last frame's model
+// matrix, relative to this frame's camera. Last frame's palette and model matrix are this frame's
+// for an instance new this frame. See SkinnedPacker.
 struct SkinnedInstance {
     mat4 model;
     uint paletteFirst;
     uint hiddenLow;
     uint hiddenHigh;
-    uint padding;
+    uint previousPaletteFirst;
     uint tint[TINT_SLOTS];
     mat4 decalBox;
     uvec4 decal;
+    mat4 previousModel;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SkinnedInstances {
@@ -131,14 +134,23 @@ vec4 decalCoord(SkinnedInstance instance, vec3 restPosition, vec3 restNormal) {
     return vec4(box, dot(normalize(restNormal), forward));
 }
 
-// The vertex's blended skinning matrix, from model space at rest to model space posed
-mat4 skinMatrix(SkinnedInstances data, SkinnedInstance instance) {
+// The vertex's blended skinning matrix from a palette starting at a matrix
+mat4 blendedSkin(SkinnedInstances data, uint first) {
     SkinnedMatrices palette = SkinnedMatrices(data);
-    uint first = instance.paletteFirst;
     return palette.matrices[first + joints.x] * weights.x
         + palette.matrices[first + joints.y] * weights.y
         + palette.matrices[first + joints.z] * weights.z
         + palette.matrices[first + joints.w] * weights.w;
+}
+
+// The vertex's blended skinning matrix, from model space at rest to model space posed
+mat4 skinMatrix(SkinnedInstances data, SkinnedInstance instance) {
+    return blendedSkin(data, instance.paletteFirst);
+}
+
+// The same for last frame's pose, for motion vectors
+mat4 previousSkinMatrix(SkinnedInstances data, SkinnedInstance instance) {
+    return blendedSkin(data, instance.previousPaletteFirst);
 }
 
 #endif

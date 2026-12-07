@@ -11,7 +11,7 @@ public class ShaderBindings {
     public static class Instances {
         /*
          * Push constant offsets. Every buffer is passed by device address. The vec4s are aligned to
-         * 16 bytes, which the two addresses before them already are.
+         * 16 bytes, which the four addresses before them already are.
          */
 
         /** Device address of the instance table. */
@@ -20,8 +20,20 @@ public class ShaderBindings {
         /** Device address of this frame's model matrices. */
         public static final int PUSH_CONSTANT_MATRICES_OFFSET = Long.BYTES;
 
+        /**
+         * Device address of this frame's previous model matrices: where each instance was last
+         * frame, relative to this frame's camera.
+         */
+        public static final int PUSH_CONSTANT_PREVIOUS_MATRICES_OFFSET = 2 * Long.BYTES;
+
+        /**
+         * Device address of the motion history, where each slot's instance was when last
+         * transformed, see {@link InstanceTable#MOTION_SIZE}.
+         */
+        public static final int PUSH_CONSTANT_MOTION_OFFSET = 3 * Long.BYTES;
+
         /** The high part of the camera's world position, a vec4. */
-        public static final int PUSH_CONSTANT_CAMERA_HIGH_OFFSET = 2 * Long.BYTES;
+        public static final int PUSH_CONSTANT_CAMERA_HIGH_OFFSET = 4 * Long.BYTES;
 
         /** The low part of the camera's world position, a vec4. */
         public static final int PUSH_CONSTANT_CAMERA_LOW_OFFSET =
@@ -938,11 +950,19 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_FLAGS_OFFSET =
                 PUSH_CONSTANT_PREVIOUS_DEPTH_INDEX_OFFSET + Integer.BYTES;
 
+        /** The bindless slot of this frame's motion vectors, see {@link GBuffer#MOTION}. */
+        public static final int PUSH_CONSTANT_MOTION_INDEX_OFFSET =
+                PUSH_CONSTANT_FLAGS_OFFSET + Integer.BYTES;
+
         /** The size of the push constants in bytes. */
-        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FLAGS_OFFSET + Integer.BYTES;
+        public static final int PUSH_CONSTANTS_SIZE =
+                PUSH_CONSTANT_MOTION_INDEX_OFFSET + Integer.BYTES;
 
         /** The flag for when the history can be read. */
         public static final int FLAG_HISTORY = 1;
+
+        /** The flag for following the g-buffer's motion vectors. */
+        public static final int FLAG_MOTION = 2;
 
         /** Private constructor so this class is not instantiated. */
         private VisibilityTemporal() {
@@ -1115,14 +1135,22 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_EXPOSURE_OFFSET =
                 PUSH_CONSTANT_SCREEN_SIZE_OFFSET + 2 * Float.BYTES;
 
+        /** The bindless slot of this frame's motion vectors, see {@link GBuffer#MOTION}. */
+        public static final int PUSH_CONSTANT_MOTION_INDEX_OFFSET =
+                PUSH_CONSTANT_EXPOSURE_OFFSET + Float.BYTES;
+
         /** The size of the push constants in bytes. */
-        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_EXPOSURE_OFFSET + Float.BYTES;
+        public static final int PUSH_CONSTANTS_SIZE =
+                PUSH_CONSTANT_MOTION_INDEX_OFFSET + Integer.BYTES;
 
         /** The flag for when the history can be read. */
         public static final int FLAG_HISTORY = 1;
 
         /** The flag for showing how much history each pixel has. */
         public static final int FLAG_VIEW = 2;
+
+        /** The flag for following the g-buffer's motion vectors. */
+        public static final int FLAG_MOTION = 4;
 
         /** Private constructor so this class is not instantiated. */
         private Taa() {
@@ -1980,14 +2008,27 @@ public class ShaderBindings {
          */
         public static final int VISIBLE_BINDING = 3;
 
+        /**
+         * The binding point for last frame's model matrix of every instance slot, relative to this
+         * frame's camera, for motion vectors.
+         */
+        public static final int PREVIOUS_MATRICES_BINDING = 4;
+
         /** The binding point for the uniforms buffer. */
         public static final int UNIFORMS_BINDING = 0;
 
-        /** The size of the uniforms buffer. */
-        public static final int UNIFORMS_BUFFER_SIZE = 2 * (4 * 4 * Float.BYTES);
-
         /** The offset into the uniforms for the cameras view matrix. */
         public static final int VIEW_MATRIX_OFFSET = 4 * 4 * Float.BYTES;
+
+        /**
+         * The offset into the uniforms for last frame's projection and view, without jitter, taking
+         * this frame's render space to last frame's clip space; see {@link
+         * com.ikalagaming.graphics.graph.TaaMath#previousViewProjection}.
+         */
+        public static final int PREVIOUS_VIEW_PROJECTION_OFFSET = 2 * 4 * 4 * Float.BYTES;
+
+        /** The size of the uniforms buffer. */
+        public static final int UNIFORMS_BUFFER_SIZE = 3 * (4 * 4 * Float.BYTES);
 
         /** Private constructor so this class is not instantiated. */
         private Scene() {

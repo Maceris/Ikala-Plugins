@@ -352,7 +352,13 @@ public class VisibilityFilter implements RenderStage {
                     previousData.gBuffer.depth().bindlessIndex);
             temporal.putInt(
                     ShaderBindings.VisibilityTemporal.PUSH_CONSTANT_FLAGS_OFFSET,
-                    readHistory ? ShaderBindings.VisibilityTemporal.FLAG_HISTORY : 0);
+                    (readHistory ? ShaderBindings.VisibilityTemporal.FLAG_HISTORY : 0)
+                            | (GraphicsManager.getSettings().motionVectors
+                                    ? ShaderBindings.VisibilityTemporal.FLAG_MOTION
+                                    : 0));
+            temporal.putInt(
+                    ShaderBindings.VisibilityTemporal.PUSH_CONSTANT_MOTION_INDEX_OFFSET,
+                    gBuffer.textures()[GBuffer.MOTION].bindlessIndex);
             vkCmdPushConstants(
                     commandBuffer, temporalLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, temporal);
             FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);

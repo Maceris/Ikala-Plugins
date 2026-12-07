@@ -568,7 +568,10 @@ public class VulkanInstance {
                     .multiDrawIndirect(true)
                     .drawIndirectFirstInstance(true)
                     // The transparency splat adds into a buffer from the fragment shader
-                    .fragmentStoresAndAtomics(true);
+                    .fragmentStoresAndAtomics(true)
+                    // The scene's still meshes leave the g-buffer's motion target alone while
+                    // writing the rest, a write mask per attachment
+                    .independentBlend(true);
 
             VkDeviceQueueCreateInfo.Buffer deviceQueueCreateInfos;
 
@@ -2817,6 +2820,7 @@ public class VulkanInstance {
             required.put("multiDrawIndirect", vk10.multiDrawIndirect());
             required.put("drawIndirectFirstInstance", vk10.drawIndirectFirstInstance());
             required.put("fragmentStoresAndAtomics", vk10.fragmentStoresAndAtomics());
+            required.put("independentBlend", vk10.independentBlend());
             required.put("shaderDrawParameters", vk11.shaderDrawParameters());
             required.put("bufferDeviceAddress", vk12.bufferDeviceAddress());
             required.put("drawIndirectCount", vk12.drawIndirectCount());

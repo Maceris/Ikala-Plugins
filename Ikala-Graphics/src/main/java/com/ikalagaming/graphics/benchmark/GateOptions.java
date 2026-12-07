@@ -263,6 +263,11 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "taaView")) {
             debug.setTaaView(true);
         }
+        // Off, anti-aliasing and the visibility filter follow the camera alone
+        final String motionVectors = System.getProperty(prefix + "motionVectors");
+        if (motionVectors != null) {
+            settings.motionVectors = Boolean.parseBoolean(motionVectors);
+        }
         // 0 draws every section's own cut out and translucent blocks, with no volumes
         final String volumeDistance = System.getProperty(prefix + "volumeDistance");
         if (volumeDistance != null) {
