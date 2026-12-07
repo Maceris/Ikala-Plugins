@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.server;
 
+import com.ikalagaming.ecs.Query;
 import com.ikalagaming.ecs.Schedule;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.auth.Ed25519;
@@ -16,6 +17,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
+import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -32,6 +34,7 @@ import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
+import com.ikalagaming.factory.sim.ItemEntities;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
@@ -427,6 +430,13 @@ public final class ServerWorld implements AutoCloseable {
     /** Where placed blocks go, and which items place them. */
     private volatile Placing placing = new Placing(Set.of(), Set.of());
 
+    /** Every item entity. */
+    private static final Query ITEM_ENTITIES =
+            Query.of(ItemEntities.ITEM, ItemEntities.BODY, ItemEntities.TIMES);
+
+    /** The loaded blocks, as item entities move through them; unloaded chunks are solid. */
+    private final BlockView worldBlocks;
+
     /** How long blocks take to break. */
     private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
 
@@ -504,6 +514,7 @@ public final class ServerWorld implements AutoCloseable {
             long time,
             @NonNull BlockShapes shapes) {
         this.shapes = shapes;
+        worldBlocks = new ChunkBlockView(pos -> loadedChunk(pos).orElse(null), shapes);
         this.time = new AtomicLong(time);
         worldEntity = sim.create();
         sim.set(WorldClock.COMPONENT, worldEntity, WorldClock.START);
@@ -734,6 +745,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         chunk.setBlock(inX, inY, inZ, block);
         edited.add(pos);
+        ItemEntities.wake(sim, x, y, z);
         if (blockStamp != pendingStamp) {
             flushBlockChanges();
             pendingStamp = blockStamp;
@@ -1483,8 +1495,12 @@ public final class ServerWorld implements AutoCloseable {
                 player.blockActions = !player.isBot();
             }
             breakBlock(player, input, frame);
+            if (input.held(PlayerInput.DROP)) {
+                throwItem(player, input);
+            }
         }
         runWorld();
+        final Map<Long, Long> taken = pickUp();
         if (WorldClock.ticksBy(frame + 1) > WorldClock.ticksBy(frame)) {
             upkeep();
         }
@@ -1510,6 +1526,7 @@ public final class ServerWorld implements AutoCloseable {
             sendLooks(player, state.getOthers());
             player.getConnection().send(state);
             sendInventory(player);
+            sendItems(player, frame, taken);
             if (player.blockActions) {
                 // After the frame's block changes, which are sent in order before it
                 player.blockActions = false;
@@ -1586,7 +1603,13 @@ public final class ServerWorld implements AutoCloseable {
         final boolean released = player.using && !using;
         player.using = using;
         if (state != null && state.broke()) {
-            setBlock(state.x(), state.y(), state.z(), com.ikalagaming.factory.world.World.AIR);
+            final String broken = sentBlockName(player, state.x(), state.y(), state.z());
+            if (setBlock(state.x(), state.y(), state.z(), com.ikalagaming.factory.world.World.AIR)
+                    && gameMode(player) == GameMode.SURVIVAL
+                    && broken != null
+                    && items.contains(broken)) {
+                dropBlock(broken, state.x(), state.y(), state.z());
+            }
         }
         if (player.isBot()) {
             return;
@@ -1596,6 +1619,176 @@ public final class ServerWorld implements AutoCloseable {
                 || (using && frame - player.lastBreakAnswer >= BREAK_ANSWER_FRAMES)) {
             player.lastBreakAnswer = frame;
             player.blockActions = true;
+        }
+    }
+
+    /**
+     * Whether item entities at a block step: whether its chunk is loaded.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return True if its chunk is loaded.
+     */
+    private boolean simulatedAt(long x, long y, long z) {
+        return loadedChunk(ChunkPos.containing((int) x, (int) y, (int) z)).isPresent();
+    }
+
+    /**
+     * Drop a broken block's item where it was, tossed a little. Tick thread only.
+     *
+     * @param item The item's full name.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     */
+    private void dropBlock(@NonNull String item, int x, int y, int z) {
+        ItemEntities.spawn(
+                sim,
+                new ItemEntities.Item(item, 1),
+                ((long) x << Fixed.SHIFT) + Fixed.ONE / 2,
+                ((long) y << Fixed.SHIFT) + Fixed.ONE / 2 - ItemEntities.HALF_SIZE,
+                ((long) z << Fixed.SHIFT) + Fixed.ONE / 2,
+                0,
+                0,
+                0,
+                clock().worldFrames(),
+                ItemEntities.DROP_PICKUP_FRAMES,
+                ItemEntities.DROP_SALT);
+    }
+
+    /**
+     * Throw the item in a player's selected hotbar slot: one, or every one with {@link
+     * PlayerInput#DROP_ALL}. Survival players throw only what they hold; creative players with none
+     * throw one anyway. Spectators throw nothing. Tick thread only.
+     *
+     * @param player The player.
+     * @param input Their input for the frame.
+     */
+    private void throwItem(@NonNull ServerPlayer player, @NonNull PlayerInput input) {
+        final GameMode mode = gameMode(player);
+        final String item = player.hotbars.get(input.slot());
+        if (mode == GameMode.SPECTATOR || item == null || !items.contains(item)) {
+            return;
+        }
+        final long held = player.inventory.count(item);
+        long count = input.held(PlayerInput.DROP_ALL) ? held : Math.min(1, held);
+        count = player.inventory.take(item, count);
+        if (count == 0) {
+            if (mode != GameMode.CREATIVE) {
+                return;
+            }
+            count = 1;
+        }
+        final long[] start =
+                ItemEntities.thrown(sim.get(PlayerSimulation.MOVEMENT, player.getEntity()));
+        ItemEntities.spawn(
+                sim,
+                new ItemEntities.Item(item, count),
+                start[0],
+                start[1],
+                start[2],
+                start[3],
+                start[4],
+                start[5],
+                clock().worldFrames(),
+                ItemEntities.THROW_PICKUP_FRAMES,
+                ItemEntities.THROW_SALT);
+    }
+
+    /**
+     * Give players the item entities in their reach that can be picked up: as much of each as their
+     * inventory takes, leaving the rest. Spectators pick up nothing. Tick thread only.
+     *
+     * @return Each item entity picked up whole, and the player entity that took it.
+     */
+    private Map<Long, Long> pickUp() {
+        final Map<Long, Long> taken = new HashMap<>();
+        final long worldFrame = clock().worldFrames();
+        for (ServerPlayer player : players.values()) {
+            if (player.isBot() || gameMode(player) == GameMode.SPECTATOR) {
+                continue;
+            }
+            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
+            sim.each(
+                    ITEM_ENTITIES,
+                    entity -> {
+                        final ItemEntities.Times times = sim.get(ItemEntities.TIMES, entity);
+                        final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
+                        if (worldFrame < times.pickupFrame()
+                                || !ItemEntities.inPickupReach(movement, body)) {
+                            return;
+                        }
+                        final ItemEntities.Item item = sim.get(ItemEntities.ITEM, entity);
+                        final long added = player.inventory.add(item.item(), item.count());
+                        if (added == item.count()) {
+                            sim.destroy(entity);
+                            taken.put(entity, player.getEntity());
+                        } else if (added > 0) {
+                            sim.set(
+                                    ItemEntities.ITEM,
+                                    entity,
+                                    new ItemEntities.Item(item.item(), item.count() - added));
+                        }
+                    });
+        }
+        return taken;
+    }
+
+    /**
+     * Tell a player about the item entities in chunks they have that appeared, moved, changed count
+     * or went since they were last told. Tick thread only.
+     *
+     * @param player The player.
+     * @param frame The command frame.
+     * @param taken Item entities picked up this frame, and who took them.
+     */
+    private void sendItems(
+            @NonNull ServerPlayer player, long frame, @NonNull Map<Long, Long> taken) {
+        final ItemUpdates updates = new ItemUpdates(frame);
+        final Set<Long> seen = new HashSet<>();
+        sim.each(
+                ITEM_ENTITIES,
+                entity -> {
+                    final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
+                    final ChunkPos pos =
+                            ChunkPos.containing(
+                                    (int) Fixed.block(body.x()),
+                                    (int) Fixed.block(body.y()),
+                                    (int) Fixed.block(body.z()));
+                    if (!player.sent.contains(pos)) {
+                        return;
+                    }
+                    seen.add(entity);
+                    final ItemEntities.Item item = sim.get(ItemEntities.ITEM, entity);
+                    final long[] known = player.knownItems.get(entity);
+                    if (known != null
+                            && known[0] == body.x()
+                            && known[1] == body.y()
+                            && known[2] == body.z()
+                            && known[3] == item.count()) {
+                        return;
+                    }
+                    updates.update(
+                            entity,
+                            known == null ? item.item() : "",
+                            item.count(),
+                            body.x(),
+                            body.y(),
+                            body.z());
+                    player.knownItems.put(
+                            entity, new long[] {body.x(), body.y(), body.z(), item.count()});
+                });
+        final var known = player.knownItems.keySet().iterator();
+        while (known.hasNext()) {
+            final long entity = known.next();
+            if (!seen.contains(entity)) {
+                known.remove();
+                updates.remove(entity, taken.getOrDefault(entity, ItemUpdates.NOBODY));
+            }
+        }
+        if (!updates.isEmpty()) {
+            player.getConnection().send(updates);
         }
     }
 
@@ -1778,8 +1971,8 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Run one world frame: everything that moves and isn't a player, which is nothing yet, then the
-     * world tick if one is due.
+     * Run one world frame: everything that moves and isn't a player, which is item entities so far,
+     * then the world tick if one is due.
      *
      * @param clock The clock before it.
      * @return The clock after it.
@@ -1787,6 +1980,7 @@ public final class ServerWorld implements AutoCloseable {
     private WorldClock worldFrame(@NonNull WorldClock clock) {
         final long start = System.nanoTime();
         final boolean tickDue = clock.tickDue();
+        ItemEntities.step(sim, worldBlocks, this::simulatedAt, clock.worldFrames());
         final long frameEnd = System.nanoTime();
         worldFrameNanos = frameEnd - start;
         if (tickDue) {

@@ -8,6 +8,7 @@ import com.ikalagaming.factory.world.World;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.SectionHandle;
+import com.ikalagaming.graphics.graph.Model;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -135,6 +136,16 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
      */
     public boolean isFluid(@NonNull String block) {
         return fluids.computeIfAbsent(block, blockMeshes::isFluid);
+    }
+
+    /**
+     * The model an item lying in the world is drawn with.
+     *
+     * @param item The item's full name.
+     * @return The model; see {@link BlockMeshes#itemModel}.
+     */
+    public Model itemModel(@NonNull String item) {
+        return blockMeshes.itemModel(item);
     }
 
     public int sectionCount() {

@@ -690,6 +690,31 @@ public final class GameScripts {
     }
 
     /**
+     * How many item entities the client knows of, counting those flying to whoever picked them up.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int itemEntities() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null ? -1 : session.getItems().size();
+                },
+                -1);
+    }
+
+    /**
+     * Wait until the client knows of at least some item entities.
+     *
+     * @param atLeast How many.
+     * @param seconds The most seconds to wait.
+     * @return True if it did in time.
+     */
+    public static boolean waitForItemEntities(int atLeast, int seconds) {
+        return waitFor(() -> itemEntities() >= atLeast, seconds);
+    }
+
+    /**
      * The player's inventory. Main thread only.
      *
      * @return It, or null outside a game.

@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.graphics.bake.BakeSource;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MeshData;
+import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.Scene;
 
 import lombok.NonNull;
@@ -89,6 +90,9 @@ public final class BlockMeshes implements AutoCloseable {
     /** Blocks' looks and their textures. */
     private final BlockLooks looks;
 
+    /** Models for items lying in the world, by item name. */
+    private final Map<String, Model> itemModels = new HashMap<>();
+
     /**
      * Set up the lookup.
      *
@@ -143,6 +147,58 @@ public final class BlockMeshes implements AutoCloseable {
             GraphicsManager.getScene().getMaterialCache().setDirty(true);
         }
         return snapshot;
+    }
+
+    /**
+     * The model an item lying in the world is drawn with, made the first time: its block's look
+     * (default state) from the lowest corner of a 1 m cell, or a cube colored from its name, as
+     * blocks without a look are, for items that aren't blocks or have no look yet.
+     *
+     * @param item The item's full name.
+     * @return The model, in the scene.
+     */
+    public Model itemModel(@NonNull String item) {
+        final Model known = itemModels.get(item);
+        if (known != null) {
+            return known;
+        }
+        final Entry entry = meshesFor(List.of(item), Set.of()).get(item);
+        // Its own copy, not triplanar: that is for the world's sections and their levels of detail
+        final Material material = new Material().setValues(entry.material());
+        material.setTexture(entry.material().getTexture());
+        material.setNormalMap(entry.material().getNormalMap());
+        material.setEmissiveMap(entry.material().getEmissiveMap());
+        material.setTriplanar(false);
+        GraphicsManager.getScene().getMaterialCache().addMaterial(material);
+        GraphicsManager.getScene().getMaterialCache().setDirty(true);
+        materials.add(material);
+        final BlockLook look = looks.look(item).orElse(null);
+        final MeshData shape = look == null || look.isFluid() ? null : looks.model(look.model());
+        final MeshData mesh;
+        if (shape == null) {
+            mesh =
+                    com.ikalagaming.graphics.benchmark.BlockMeshes.box(
+                            new float[] {BOX_MIN.x, BOX_MIN.y, BOX_MIN.z},
+                            new float[] {BOX_MAX.x, BOX_MAX.y, BOX_MAX.z},
+                            material);
+        } else {
+            mesh =
+                    new MeshData(
+                            shape.getAabbMin(),
+                            shape.getAabbMax(),
+                            shape.getVertexCount(),
+                            shape.getVertexData(),
+                            shape.getIndices(),
+                            0,
+                            new byte[0]);
+            mesh.setMaterial(material);
+        }
+        final Model model = new Model("lotomation:item/" + item);
+        model.getMeshDataList().add(mesh);
+        graphics.meshes().register(model);
+        GraphicsManager.getScene().addModel(model);
+        itemModels.put(item, model);
+        return model;
     }
 
     /**
@@ -348,7 +404,12 @@ public final class BlockMeshes implements AutoCloseable {
     public void close() {
         if (!graphics.isClosed()) {
             entries.values().forEach(entry -> graphics.meshes().release(entry.mesh()));
+            final Scene scene = GraphicsManager.getScene();
+            if (scene != null) {
+                itemModels.values().forEach(model -> scene.removeModel(model.getId()));
+            }
         }
+        itemModels.clear();
         looks.close();
         entries.clear();
         removeMaterials();

@@ -9,6 +9,7 @@ import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.lab.LabTool;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
+import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.WorldRenderer;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Fixed;
@@ -107,7 +108,10 @@ public final class GameOverlay {
                         "entities",
                         "Player box and look direction",
                         () -> entityBoxes,
-                        on -> entityBoxes = on);
+                        on -> {
+                            entityBoxes = on;
+                            ItemRenderer.setBoxes(on);
+                        });
         final WindowManager windows = GraphicsManager.getWindowManager();
         graphics.debugSection(TOOLS, "Tools", 800, false)
                 .toggle(
@@ -163,6 +167,7 @@ public final class GameOverlay {
      */
     public void setEntityBoxes(boolean show) {
         entityBoxes = show;
+        ItemRenderer.setBoxes(show);
     }
 
     /**

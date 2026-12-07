@@ -143,6 +143,12 @@ public final class ServerPlayer {
     /** Whether the player held use in the last frame. Tick thread only. */
     boolean using;
 
+    /**
+     * The item entities the client has, by entity: x, y, z and count as last sent. Tick thread
+     * only.
+     */
+    final java.util.Map<Long, long[]> knownItems = new java.util.HashMap<>();
+
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();
 

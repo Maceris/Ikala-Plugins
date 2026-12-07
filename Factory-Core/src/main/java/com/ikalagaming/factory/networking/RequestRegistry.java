@@ -11,6 +11,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
+import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -144,6 +145,7 @@ public class RequestRegistry {
         registerClientBound(DebugLines.class);
         registerClientBound(InventoryUpdate.class);
         registerClientBound(BlockActionsAnswered.class);
+        registerClientBound(ItemUpdates.class);
         registerServerBound(Hello.class);
         registerServerBound(SignIn.class);
         registerServerBound(ChatSend.class);

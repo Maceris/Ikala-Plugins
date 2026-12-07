@@ -101,4 +101,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request.
      */
     void handle(@NonNull BlockActionsAnswered request);
+
+    /**
+     * Handle item entities appearing, moving and going.
+     *
+     * @param request The request to handle.
+     */
+    void handle(@NonNull ItemUpdates request);
 }

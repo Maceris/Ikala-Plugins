@@ -23,6 +23,7 @@ import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpClient;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
+import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.render.PlayerSplashes;
 import com.ikalagaming.factory.render.SkyLight;
@@ -56,6 +57,7 @@ import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.joml.Vector3d;
 
 import java.net.InetSocketAddress;
 import java.util.List;
@@ -137,6 +139,12 @@ public final class SinglePlayerGame {
 
     /** Draws the chunks the server sends, or null. */
     private static WorldRenderer renderer;
+
+    /** Draws item entities, while playing. */
+    private static ItemRenderer itemRenderer;
+
+    /** Whether a throw key was down when input was last sampled, so holding throws once. */
+    private static boolean dropWasDown;
 
     /** Ripples and splashes from the player in water. Main thread only. */
     private static PlayerSplashes splashes = new PlayerSplashes();
@@ -362,6 +370,10 @@ public final class SinglePlayerGame {
         if (hotbar != null) {
             hotbar.setShown(false);
         }
+        if (itemRenderer != null) {
+            itemRenderer.close();
+            itemRenderer = null;
+        }
         if (renderer != null) {
             renderer.close();
             renderer = null;
@@ -511,6 +523,9 @@ public final class SinglePlayerGame {
                 });
         renderer = new WorldRenderer(GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME));
         joining.getWorld().addListener(renderer);
+        itemRenderer =
+                new ItemRenderer(
+                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME), renderer);
         water =
                 new WaterRenderer(
                         GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
@@ -616,6 +631,7 @@ public final class SinglePlayerGame {
             placeCamera(prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
             drawPlayers(
                     playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
+            drawItems(playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
             return 0;
         }
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
@@ -631,6 +647,7 @@ public final class SinglePlayerGame {
         }
         placeCamera(prediction, clock, now);
         drawPlayers(playing, prediction, clock, now);
+        drawItems(playing, prediction, clock, now);
         report(playing);
         return 0;
     }
@@ -666,6 +683,44 @@ public final class SinglePlayerGame {
                                         t));
         characters.setFirstPerson(self);
         characters.update(playing.getOthers().getWorld());
+    }
+
+    /**
+     * Draw the item entities a little in the past, flying picked up ones to whoever took them.
+     *
+     * @param playing The session.
+     * @param prediction The prediction.
+     * @param clock When frames run.
+     * @param now The time, from {@link System#nanoTime()}.
+     */
+    private static void drawItems(
+            @NonNull ClientSession playing,
+            @NonNull Prediction prediction,
+            @NonNull FrameClock clock,
+            long now) {
+        if (itemRenderer == null) {
+            return;
+        }
+        final double t =
+                Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
+        final long frame = prediction.getFrame();
+        final Movement own =
+                OtherPlayers.between(prediction.movement(frame - 1), prediction.movement(frame), t);
+        itemRenderer.update(
+                playing.getItems(),
+                frame - 1 + t,
+                entity -> {
+                    final Movement at =
+                            entity == playing.getOthers().selfEntity()
+                                    ? own
+                                    : playing.getOthers().drawnMovement(entity);
+                    return at == null
+                            ? null
+                            : new Vector3d(
+                                    (double) at.x() / Fixed.ONE,
+                                    (double) at.y() / Fixed.ONE,
+                                    (double) at.z() / Fixed.ONE);
+                });
     }
 
     /**
@@ -893,6 +948,13 @@ public final class SinglePlayerGame {
             final boolean place = controls.isDown(GameControls.PLACE) && aiming;
             buttons |= placePresses.press(place, nextFrame()) ? PlayerInput.PLACE : 0;
             buttons |= controls.isDown(GameControls.USE) && aiming ? PlayerInput.USE : 0;
+            // Ctrl+Q holds only the throw-all binding, which outranks plain Q
+            final boolean dropAll = controls.isDown(GameControls.DROP_ALL);
+            final boolean drop = dropAll || controls.isDown(GameControls.DROP);
+            if (drop && !dropWasDown) {
+                buttons |= PlayerInput.DROP | (dropAll ? PlayerInput.DROP_ALL : 0);
+            }
+            dropWasDown = drop;
         }
         buttons |= flying ? PlayerInput.FLY : 0;
         return sampleLook(buttons);

@@ -16,6 +16,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ClientBoundRequest
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
+import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -99,6 +100,9 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The players.
      */
     @Getter private final OtherPlayers others = new OtherPlayers();
+
+    /** The item entities in chunks this client has. Main thread only. */
+    @Getter private final ClientItems items = new ClientItems();
 
     /**
      * The player's inventory and hotbars, as the server sent them.
@@ -545,6 +549,11 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     @Override
+    public void handle(@NonNull ItemUpdates request) {
+        items.onUpdates(request, prediction == null ? request.getFrame() : prediction.getFrame());
+    }
+
+    @Override
     public void handle(@NonNull BlockActionsAnswered request) {
         settle(predicted.answered(request.getFrame()), request.getFrame());
     }
@@ -813,5 +822,6 @@ public final class ClientSession implements ClientBoundRequestHandler {
         prediction = null;
         frameClock = null;
         predicted.clear();
+        items.clear();
     }
 }

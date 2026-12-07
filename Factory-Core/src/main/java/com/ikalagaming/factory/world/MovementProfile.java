@@ -59,10 +59,19 @@ public record MovementProfile(
     /**
      * Check the numbers.
      *
-     * @throws IllegalArgumentException If a speed isn't positive, or a height or the gap is
-     *     negative, or the safe drop is above the highest.
+     * @throws IllegalArgumentException If a number isn't a number (NaN), a speed isn't positive, a
+     *     height or the gap is negative, or the safe drop is above the highest.
      */
     public MovementProfile {
+        // Comparisons with NaN are all false, so the range checks below would let it through
+        if (Double.isNaN(walkSpeed)
+                || Double.isNaN(sprintSpeed)
+                || Double.isNaN(jumpHeight)
+                || Double.isNaN(safeDrop)
+                || Double.isNaN(maxDrop)
+                || Double.isNaN(hurtCost)) {
+            throw new IllegalArgumentException("Movement numbers can't be NaN");
+        }
         if (walkSpeed <= 0 || sprintSpeed <= 0) {
             throw new IllegalArgumentException("Speeds must be above 0");
         }

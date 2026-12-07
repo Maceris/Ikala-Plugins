@@ -277,6 +277,17 @@ public final class OtherPlayers {
     }
 
     /**
+     * Where another player is drawn, as the last {@link #update} placed them.
+     *
+     * @param entity Their entity on the server.
+     * @return Their movement, or null if they aren't near.
+     */
+    public Movement drawnMovement(long entity) {
+        final Remote remote = remotes.get(entity);
+        return remote == null ? null : world.get(PlayerSimulation.MOVEMENT, remote.local);
+    }
+
+    /**
      * Where each player is drawn, as the last {@link #update} placed them.
      *
      * @return Their movements, in the order they joined (by entity).

@@ -56,11 +56,20 @@ public record PlayerInput(int buttons, int yaw, int pitch, int slot) {
      */
     public static final int USE = 1 << 9;
 
+    /**
+     * Throw the selected hotbar slot's item: one, or with {@link #DROP_ALL}, every one held. A
+     * press, set only in the frame it happens.
+     */
+    public static final int DROP = 1 << 10;
+
+    /** With {@link #DROP}, throw every one held instead of one. */
+    public static final int DROP_ALL = 1 << 11;
+
     /** Every button there is. */
-    public static final int ALL_BUTTONS = (1 << 10) - 1;
+    public static final int ALL_BUTTONS = (1 << 12) - 1;
 
     /** Buttons that are presses rather than held, which a lost input mustn't repeat. */
-    public static final int PRESSES = PLACE;
+    public static final int PRESSES = PLACE | DROP | DROP_ALL;
 
     /** How many hotbar slots there are to select, across every hotbar. */
     public static final int SLOTS = Hotbars.TOTAL;

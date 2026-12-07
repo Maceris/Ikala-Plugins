@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
+import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.BlockShape;
@@ -230,6 +231,108 @@ class TestPlayerPlacing {
             use(world, player);
             assertEquals(World.AIR, block(world, 0, 65, -4));
         }
+    }
+
+    /**
+     * A block broken in survival drops its item, which the player picks up once its delay is over;
+     * throwing takes one, or every one, from the selected slot.
+     */
+    @Test
+    void testDropsAndPickup() throws Exception {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)))) {
+            world.setItems(List.of(STONE, DIRT));
+            world.setHardness(
+                    new Hardness(Map.of(STONE, new BreakRule(BreakRule.BREAK, 0, 0)), Set.of()));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            final ChunkPos here = ChunkPos.containing(0, 64, 0);
+            tickUntil(world, () -> player.sent.contains(here));
+            world.post(() -> world.setBlock(0, 63, 0, new Block(STONE, null)));
+            world.post(() -> world.setBlock(0, 64, -1, new Block(STONE, null)));
+            world.post(() -> world.setBlock(0, 65, -1, new Block(STONE, null)));
+            world.frame();
+            skip(world, 30);
+
+            use(world, player);
+            assertEquals(World.AIR, block(world, 0, 65, -1));
+            final ItemUpdates appeared = lastItems(client);
+            assertEquals(List.of(STONE), appeared.getItems());
+            assertEquals(List.of(1L), appeared.getCounts());
+            final long item = appeared.getIds().getFirst();
+
+            // Picked up once the half second is over
+            player.inputs.offer(world.getFrames(), world.getFrames(), new PlayerInput(0, 0, 0, 0));
+            for (int i = 0; i < 20; ++i) {
+                world.frame();
+            }
+            assertEquals(0, player.inventory.count(STONE), "Not before the delay");
+            for (int i = 0; i < 30; ++i) {
+                world.frame();
+            }
+            assertEquals(1, player.inventory.count(STONE));
+            assertEquals(List.of(item), lastItems(client).getGone());
+            assertEquals(List.of(player.getEntity()), lastItems(client).getCollectors());
+
+            // Throwing one, then all
+            world.post(() -> world.give(player, DIRT, 5));
+            world.post(() -> world.setHotbarSlot(player, 2, DIRT));
+            world.frame();
+            press(world, player, PlayerInput.DROP, 2);
+            assertEquals(4, player.inventory.count(DIRT));
+            assertEquals(List.of(DIRT), lastItems(client).getItems());
+            press(world, player, PlayerInput.DROP | PlayerInput.DROP_ALL, 2);
+            assertEquals(0, player.inventory.count(DIRT));
+            assertTrue(lastItems(client).getCounts().contains(4L), "The rest thrown as one");
+        }
+    }
+
+    /**
+     * Run a frame where the player presses buttons, looking level to the north.
+     *
+     * @param world The world.
+     * @param player The player.
+     * @param buttons The buttons.
+     * @param slot The hotbar slot selected.
+     */
+    private static void press(ServerWorld world, ServerPlayer player, int buttons, int slot) {
+        final long frame = world.getFrames();
+        player.inputs.offer(frame, frame, new PlayerInput(buttons, 0, 0, slot));
+        world.frame();
+    }
+
+    /**
+     * The last item updates a client got.
+     *
+     * @param client The client.
+     * @return The updates.
+     */
+    private static ItemUpdates lastItems(Recorder client) {
+        return client.sent.stream()
+                .filter(ItemUpdates.class::isInstance)
+                .map(ItemUpdates.class::cast)
+                .toList()
+                .getLast();
     }
 
     /**
