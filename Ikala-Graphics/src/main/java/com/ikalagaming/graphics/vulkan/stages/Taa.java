@@ -267,6 +267,9 @@ public class Taa implements RenderStage {
                 constants.putInt(
                         ShaderBindings.Taa.PUSH_CONSTANT_MOTION_INDEX_OFFSET,
                         frameData.gBuffer.textures()[GBuffer.MOTION].bindlessIndex);
+                constants.putInt(
+                        ShaderBindings.Taa.PUSH_CONSTANT_CONTACT_AO_INDEX_OFFSET,
+                        frameData.contactAoWritten ? frameData.contactAo.bindlessIndex : -1);
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
                 FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);

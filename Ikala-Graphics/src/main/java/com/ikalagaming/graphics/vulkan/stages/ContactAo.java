@@ -171,6 +171,9 @@ public class ContactAo implements RenderStage {
                     (float) settings.contactAoRadius);
             constants.putInt(
                     ShaderBindings.ContactAo.PUSH_CONSTANT_FRAME_OFFSET, (int) state.frameNumber);
+            constants.putInt(
+                    ShaderBindings.ContactAo.PUSH_CONSTANT_MOTION_INDEX_OFFSET,
+                    settings.motionVectors ? gBuffer.textures()[GBuffer.MOTION].bindlessIndex : -1);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
             FullScreenPass.draw(commandBuffer, quadMesh, halfWidth, halfHeight, stack);

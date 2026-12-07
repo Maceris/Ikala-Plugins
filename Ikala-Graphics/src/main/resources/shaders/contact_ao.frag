@@ -9,9 +9,13 @@
 // lights.frag, and dims only light from all around with it: sky, environment and ambient light.
 //
 // Each half resolution texel stands for the full resolution pixel at twice its coordinates.
+//
+// The second channel is 1 where a tap landed on something moving on its own (GBuffer.MOTION):
+// that occlusion moves with it, so the anti-aliasing keeps less history there, see taa.frag, and
+// one more slice is taken to make up for the shorter average.
 
 layout(location = 0) in vec2 outTextCoord;
-layout(location = 0) out float visibility;
+layout(location = 0) out vec2 visibility;
 
 layout(push_constant) uniform Constants {
     // From clip space to view space, jittered as the scene was drawn
@@ -24,17 +28,22 @@ layout(push_constant) uniform Constants {
     float radius;
     // Counts up every frame, to turn the slices
     uint frame;
+    // Bindless slot of this frame's motion vectors, or -1 when they aren't followed
+    int motionIndex;
 };
 
 layout(set = 0, binding = 0) uniform sampler2D bindlessTextures[];
 
 const float PI = 3.14159265;
 const float HALF_PI = 1.57079633;
-// Slices a pixel, and steps along each side of a slice
+// Slices a pixel, and steps along each side of a slice; one more near something moving
 const int SLICES = 2;
 const int STEPS = 4;
 // The farthest a slice reaches on screen, in full resolution pixels, so close up stays cheap
 const float MAX_PIXEL_RADIUS = 96.0;
+// How far over the surface's own plane, in cosine, a tap must be to count as an occluder that
+// might move
+const float OCCLUDER_MARGIN = 0.05;
 // The share of the radius over which an occluder's weight fades to nothing, see XeGTAO
 const float FALLOFF_SHARE = 0.615;
 
@@ -45,6 +54,13 @@ vec3 viewPositionAt(ivec2 pixel)
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
     vec4 viewW = invProjection * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     return viewW.xyz / viewW.w;
+}
+
+// Whether the surface at a full resolution pixel moves on its own
+bool movesAt(ivec2 pixel)
+{
+    vec3 motion = texelFetch(bindlessTextures[nonuniformEXT(motionIndex)], pixel, 0).xyz;
+    return any(notEqual(motion, vec3(0.0)));
 }
 
 // Jimenez's interleaved gradient noise, 0 to 1
@@ -58,7 +74,7 @@ void main()
     ivec2 pixel = min(ivec2(gl_FragCoord.xy) * 2, size - 1);
     float depth = texelFetch(bindlessTextures[nonuniformEXT(depthIndex)], pixel, 0).x;
     if (depth >= 1.0) {
-        visibility = 1.0;
+        visibility = vec2(1.0, 0.0);
         return;
     }
     vec3 position = viewPositionAt(pixel);
@@ -68,7 +84,7 @@ void main()
     float pixelRadius = min(radius * 0.5 * float(size.y) / (abs(invProjection[1][1]) * -position.z),
         MAX_PIXEL_RADIUS);
     if (pixelRadius < 1.0) {
-        visibility = 1.0;
+        visibility = vec2(1.0, 0.0);
         return;
     }
     float falloffRange = FALLOFF_SHARE * radius;
@@ -80,9 +96,14 @@ void main()
     float noiseSlice = fract(gradientNoise(gl_FragCoord.xy) + frameTurn);
     float noiseStep = fract(gradientNoise(gl_FragCoord.xy + vec2(5.3, 11.7)) + frameTurn * 1.7);
 
+    bool follow = motionIndex >= 0;
+    bool nearMover = false;
     float total = 0.0;
-    for (int slice = 0; slice < SLICES; ++slice) {
-        float angle = (float(slice) + noiseSlice) * PI / float(SLICES);
+    int slices = SLICES;
+    for (int slice = 0; slice < slices; ++slice) {
+        // The extra slice falls halfway between the first two
+        float turn = slice < SLICES ? float(slice) : 0.5;
+        float angle = (turn + noiseSlice) * PI / float(SLICES);
         // Along the slice in view space, and on screen, whose y runs down
         vec3 direction = vec3(cos(angle), sin(angle), 0.0);
         vec2 screenDirection = vec2(direction.x, -direction.y);
@@ -114,6 +135,12 @@ void main()
             // Occluders fade out toward the radius
             cos0 = mix(lowCos0, cos0, clamp(distance0 * falloffMul + falloffAdd, 0.0, 1.0));
             cos1 = mix(lowCos1, cos1, clamp(distance1 * falloffMul + falloffAdd, 0.0, 1.0));
+            // Only taps that raise the horizon above the surface's own plane occlude, so only
+            // they are checked for moving
+            if (follow && !nearMover) {
+                nearMover = (cos0 > max(horizonCos0, lowCos0 + OCCLUDER_MARGIN) && movesAt(at0))
+                    || (cos1 > max(horizonCos1, lowCos1 + OCCLUDER_MARGIN) && movesAt(at1));
+            }
             horizonCos0 = max(horizonCos0, cos0);
             horizonCos1 = max(horizonCos1, cos1);
         }
@@ -127,6 +154,9 @@ void main()
         float arc0 = (cosNormal + 2.0 * h0 * sinN - cos(2.0 * h0 - n)) * 0.25;
         float arc1 = (cosNormal + 2.0 * h1 * sinN - cos(2.0 * h1 - n)) * 0.25;
         total += projectedLength * (arc0 + arc1);
+        if (nearMover && slice == SLICES - 1) {
+            slices = SLICES + 1;
+        }
     }
-    visibility = clamp(total / float(SLICES), 0.0, 1.0);
+    visibility = vec2(clamp(total / float(slices), 0.0, 1.0), nearMover ? 1.0 : 0.0);
 }

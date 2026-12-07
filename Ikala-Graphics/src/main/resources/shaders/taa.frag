@@ -25,7 +25,9 @@
 // - Colors are weighted by 1 / (1 + luma) as they blend, so a single bright sample can't flare.
 // - A surface moving on its own keeps fewer frames and clips tighter the faster it moves: its
 //   history is resampled from a new place every frame, and its edges pass over other surfaces, so
-//   old frames are worth less there and trail behind it if kept long.
+//   old frames are worth less there and trail behind it if kept long. Still surfaces whose contact
+//   occlusion comes from something moving keep as few frames, so the darkening doesn't trail
+//   behind a character's feet, but clip as usual.
 
 layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 fragColor;
@@ -49,6 +51,9 @@ layout(push_constant) uniform Constants {
     // Bindless slot of this frame's motion: on screen in normalized device coordinates, and in
     // distance from the camera, beyond what the camera's move gives
     int motionIndex;
+    // Bindless slot of this frame's half resolution contact occlusion, or -1; its second channel is
+    // 1 near something moving
+    int contactAoIndex;
 };
 
 layout(set = 0, binding = 0) uniform sampler2D bindlessTextures[];
@@ -272,8 +277,13 @@ void main()
             }
         }
     }
-    // A moving surface keeps fewer frames, see MOVING_MAX_SAMPLES
-    samples = min(samples, mix(MAX_SAMPLES, MOVING_MAX_SAMPLES, moving));
+    // A moving surface keeps fewer frames, see MOVING_MAX_SAMPLES, and so does one darkened by
+    // something moving nearby
+    float nearMover = moves && contactAoIndex >= 0
+        ? texelFetch(bindlessTextures[nonuniformEXT(contactAoIndex)],
+            min(pixel / 2, textureSize(bindlessTextures[nonuniformEXT(contactAoIndex)], 0) - 1), 0).g
+        : 0.0;
+    samples = min(samples, mix(MAX_SAMPLES, MOVING_MAX_SAMPLES, max(moving, nearMover)));
     steady = steady && moving == 0.0;
     // Anything not a number starts over
     if (any(isnan(history)) || isnan(samples)) {

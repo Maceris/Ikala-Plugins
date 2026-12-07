@@ -100,8 +100,11 @@ public class PipelineManagerVulkan {
      */
     public static final int OIT_EXTINCTION_FORMAT = VK_FORMAT_R16G16_SFLOAT;
 
-    /** The format contact ambient occlusion is kept in: how much is open, 0 to 1. */
-    public static final int CONTACT_AO_FORMAT = VK_FORMAT_R8_UNORM;
+    /**
+     * The format contact ambient occlusion is kept in: how much is open, 0 to 1, and 1 where
+     * something moving is within its reach, for temporal anti-aliasing.
+     */
+    public static final int CONTACT_AO_FORMAT = VK_FORMAT_R8G8_UNORM;
 
     /**
      * The format the light stage hands sampled light to the visibility filter in: the sampled

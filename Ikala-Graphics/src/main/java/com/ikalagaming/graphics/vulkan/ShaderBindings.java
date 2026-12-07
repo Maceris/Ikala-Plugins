@@ -1065,8 +1065,16 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_FRAME_OFFSET =
                 PUSH_CONSTANT_RADIUS_OFFSET + Float.BYTES;
 
+        /**
+         * The bindless slot of this frame's motion vectors, see {@link GBuffer#MOTION}, or -1 when
+         * they aren't followed.
+         */
+        public static final int PUSH_CONSTANT_MOTION_INDEX_OFFSET =
+                PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
+
         /** The size of the push constants in bytes. */
-        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
+        public static final int PUSH_CONSTANTS_SIZE =
+                PUSH_CONSTANT_MOTION_INDEX_OFFSET + Integer.BYTES;
 
         /** Private constructor so this class is not instantiated. */
         private ContactAo() {
@@ -1139,9 +1147,16 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_MOTION_INDEX_OFFSET =
                 PUSH_CONSTANT_EXPOSURE_OFFSET + Float.BYTES;
 
+        /**
+         * The bindless slot of this frame's contact ambient occlusion, whose second channel marks
+         * what is near something moving, or -1 when it wasn't drawn.
+         */
+        public static final int PUSH_CONSTANT_CONTACT_AO_INDEX_OFFSET =
+                PUSH_CONSTANT_MOTION_INDEX_OFFSET + Integer.BYTES;
+
         /** The size of the push constants in bytes. */
         public static final int PUSH_CONSTANTS_SIZE =
-                PUSH_CONSTANT_MOTION_INDEX_OFFSET + Integer.BYTES;
+                PUSH_CONSTANT_CONTACT_AO_INDEX_OFFSET + Integer.BYTES;
 
         /** The flag for when the history can be read. */
         public static final int FLAG_HISTORY = 1;

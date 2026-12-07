@@ -128,6 +128,8 @@ What the renderer does and the work it builds on.
   occlusion (Jimenez et al., *Practical Real-Time Strategies for Accurate Indirect Occlusion*,
   SIGGRAPH 2016, laid out as in Intel's XeGTAO), 2 slices of 4 steps each way at half resolution
   out to `GraphicsSettings.contactAoRadius` (1 m), noise TAA averages, and a depth-aware upsample.
+  Where an occluding tap lands on something moving, the pixel is marked: it takes a third slice, and
+  TAA keeps only a few frames there, so the darkening follows a character's feet (after VRRT).
   Its multi-bounce fit multiplies into the material's occlusion, so it dims ambient and sky light
   and, through Lagarde's term, reflections. It multiplies with the occupancy AO: that one's first
   sample sits 1.5 m out, so they cover different distances. About 0.04 to 0.13 ms at 1920 x 1017.

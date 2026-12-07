@@ -73,6 +73,11 @@ shade, a terraced slope read as one flat lawn. Contact AO fills that in from the
 - Specular occlusion comes through the material's occlusion and Lagarde's term, as for baked AO. A bent cone from
   GTAO would need a 4 channel target for reflections in 1 m creases, which barely show.
 - Preview views don't run it; they draw single models, without the world's creases.
+- Occlusion cast by something moving would trail behind it, since the still ground under it keeps a long TAA
+  history. Only taps that occlude (above the surface's own plane and raising the horizon) are checked against the
+  motion target, so open ground fetches nothing extra; a hit marks the pixel in a second channel, adds a slice,
+  and caps TAA's history there without tightening its clip, which would make the ground's texture flicker. About
+  0.01 ms with movers on screen.
 
 ## Temporal anti-aliasing
 
