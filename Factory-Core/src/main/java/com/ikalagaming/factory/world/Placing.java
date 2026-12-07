@@ -9,6 +9,7 @@ import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 
+import lombok.Getter;
 import lombok.NonNull;
 
 import java.util.ArrayList;
@@ -95,6 +96,13 @@ public final class Placing {
     private final StateTable states;
 
     /**
+     * The rules of doors over the same blocks. -- GETTER -- The door rules.
+     *
+     * @return The rules.
+     */
+    @Getter private final Doors doors;
+
+    /**
      * Rules from lists of blocks.
      *
      * @param placeable The blocks that can be placed, each from the item of its name.
@@ -118,6 +126,7 @@ public final class Placing {
         this.placeable = Set.copyOf(placeable);
         this.replaceable = Set.copyOf(replaceable);
         this.states = states;
+        doors = new Doors(states);
     }
 
     /**
@@ -155,7 +164,8 @@ public final class Placing {
      * @param yaw Which way the player looks, in binary angles.
      * @param blocks The blocks around, for stairs to find their neighbors.
      * @return The block, or null if it can't be placed this way, like a ladder on a floor, or where
-     *     it wouldn't have the support it needs, like a ladder against glass's edge or air.
+     *     it wouldn't have the support it needs, like a ladder against glass's edge or air, or a
+     *     door whose upper half has no room. A door's upper half is {@link #alsoPlaced}.
      */
     public Block placed(
             @NonNull String item,
@@ -197,12 +207,39 @@ public final class Placing {
                                 OrientKind.KEY_SHAPE,
                                 stairShape(looking, half, target, blocks));
             }
+            case DOOR -> {
+                final Block above = blocks.block(target.x(), target.y() + 1, target.z());
+                if (above == null || !replaceable(above.getName())) {
+                    return null;
+                }
+                state = list.with(state, OrientKind.KEY_FACING, OrientKind.SIDES.get(looking));
+                state = list.with(state, OrientKind.KEY_HALF, OrientKind.LOWER);
+                state =
+                        list.with(
+                                state,
+                                OrientKind.KEY_HINGE,
+                                doors.hinge(item, looking, target, hit, blocks));
+            }
         }
         final int id = states.id(item, state);
         if (!states.supported(id, target.x(), target.y(), target.z(), blocks)) {
             return null;
         }
         return states.block(id);
+    }
+
+    /**
+     * The other blocks a placed block puts down beside its own cell: a door's upper half above it.
+     *
+     * @param placed The block {@link #placed} gave.
+     * @param target Where it goes.
+     * @return The other cells and their blocks; empty for a block of one cell.
+     */
+    public List<Change> alsoPlaced(@NonNull Block placed, @NonNull Target target) {
+        final Block upper = doors.upperOf(placed);
+        return upper == null
+                ? List.of()
+                : List.of(new Change(target.x(), target.y() + 1, target.z(), upper));
     }
 
     /**

@@ -122,6 +122,10 @@ public final class BlockMeshes implements AutoCloseable {
     /** Cubes, for blocks without a model, by block name. */
     private final Map<String, Entry> cubes = new HashMap<>();
 
+    /** What a form drawn as nothing hides of its neighbors: nothing. */
+    private static final BakeSource NOTHING =
+            BakeSource.derive(new float[0], new int[0], BOX_MIN, BOX_MAX, null);
+
     /** Parts, by block, form, slot and the model side that ends up on top. */
     private final Map<String, Entry> parts = new HashMap<>();
 
@@ -276,6 +280,10 @@ public final class BlockMeshes implements AutoCloseable {
             @NonNull String block, String form, @NonNull Orientation turn, boolean fluid) {
         final BlockLook look = looks.look(block).orElse(null);
         final String modelName = look == null || look.isFluid() ? null : look.modelOf(form);
+        if (BlockLook.NO_MODEL.equals(modelName)) {
+            // Drawn by another cell's model, like a door's upper half by its lower half
+            return new Drawn(new Entry[0], NOTHING, rotationOf(turn));
+        }
         final MeshData shape = modelName == null ? null : looks.model(modelName);
         if (shape == null) {
             return Drawn.of(cube(block, look, fluid));

@@ -57,6 +57,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.security.KeyPair;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -572,12 +573,14 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /**
      * Place a block as the server will for an input that presses place, so it shows at once: the
-     * same rules, from the predicted movement after the input's frame. The server's answer for the
-     * frame keeps it or puts back what was there.
+     * same rules, from the predicted movement after the input's frame. A door aimed at opens or
+     * closes instead, unless the player sneaks. The server's answer for the frame keeps it or puts
+     * back what was there.
      *
      * @param frame The frame just stepped.
      * @param input Its input.
-     * @return Where the block went, or null if this frame places nothing.
+     * @return Where the block went, or the door opened or closed; null if this frame places
+     *     nothing.
      */
     public Placing.Target predictPlace(long frame, @NonNull PlayerInput input) {
         if (prediction == null) {
@@ -589,14 +592,27 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return null;
         }
         final GameMode mode = prediction.gameMode();
-        final String item = inventory.hotbarItem(input.slot());
-        final Placing rules = placingRules();
-        if (!rules.placeable(item) || (mode == GameMode.SURVIVAL && inventory.count(item) < 1)) {
+        if (mode == GameMode.SPECTATOR) {
             return null;
         }
+        final Placing rules = placingRules();
         final Movement movement = prediction.movement(frame);
         final Aim.Hit hit = Aim.from(blocksNow(), movement, mode);
         if (hit == null) {
+            return null;
+        }
+        if (!input.held(PlayerInput.DOWN)
+                && rules.getDoors().isDoor(knownBlockAt(hit.x(), hit.y(), hit.z()))) {
+            for (Placing.Change change :
+                    rules.getDoors().toggled(hit.x(), hit.y(), hit.z(), this::knownBlockAt)) {
+                final Block before = knownBlockAt(change.x(), change.y(), change.z());
+                changeLocally(change.x(), change.y(), change.z(), change.block(), frame);
+                predicted.predicted(change.x(), change.y(), change.z(), frame, before);
+            }
+            return new Placing.Target(hit.x(), hit.y(), hit.z());
+        }
+        final String item = inventory.hotbarItem(input.slot());
+        if (!rules.placeable(item) || (mode == GameMode.SURVIVAL && inventory.count(item) < 1)) {
             return null;
         }
         final Placing.Target target = rules.target(hit, this::knownBlock);
@@ -604,13 +620,29 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return null;
         }
         final Block block = rules.placed(item, hit, target, movement.yaw(), this::knownBlockAt);
-        if (block == null || Placing.overlaps(blockShapes().shape(block), target, movement)) {
+        if (block == null) {
             return null;
         }
-        final Block before = knownBlockAt(target.x(), target.y(), target.z());
-        changeLocally(target.x(), target.y(), target.z(), block, frame);
-        predicted.predicted(target.x(), target.y(), target.z(), frame, before);
-        reshapeAround(rules, target.x(), target.y(), target.z(), frame);
+        final List<Placing.Change> cells = new ArrayList<>();
+        cells.add(new Placing.Change(target.x(), target.y(), target.z(), block));
+        cells.addAll(rules.alsoPlaced(block, target));
+        for (Placing.Change cell : cells) {
+            if (Placing.overlaps(
+                    blockShapes().shape(cell.block()),
+                    new Placing.Target(cell.x(), cell.y(), cell.z()),
+                    movement)) {
+                return null;
+            }
+        }
+        // Every cell first, so a door's halves see each other when the neighbors are checked
+        for (Placing.Change cell : cells) {
+            final Block before = knownBlockAt(cell.x(), cell.y(), cell.z());
+            changeLocally(cell.x(), cell.y(), cell.z(), cell.block(), frame);
+            predicted.predicted(cell.x(), cell.y(), cell.z(), frame, before);
+        }
+        for (Placing.Change cell : cells) {
+            reshapeAround(rules, cell.x(), cell.y(), cell.z(), frame);
+        }
         return target;
     }
 

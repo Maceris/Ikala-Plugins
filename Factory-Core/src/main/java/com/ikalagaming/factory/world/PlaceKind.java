@@ -25,7 +25,13 @@ public enum PlaceKind {
      */
     STAIRS,
     /** {@code half} as for stairs. */
-    SLAB;
+    SLAB,
+    /**
+     * A door: {@code facing} the way the player looks, the lower half in the cell placed into and
+     * the upper half above, which must be free too, and {@code hinge} against a wall or away from
+     * a door beside it, so two doors side by side make a double door.
+     */
+    DOOR;
 
     /**
      * The kind a block file names.

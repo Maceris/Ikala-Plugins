@@ -63,6 +63,12 @@ public final class StateTable {
     /** Each state's faces that need support, turned, by state id. */
     private final int[] supportFaces;
 
+    /**
+     * Where each state's other half is, as a step in y, by state id: up for a door's lower half,
+     * down for its upper half, 0 for blocks of one cell.
+     */
+    private final int[] otherHalf;
+
     /** Each state's nav shape, by state id. */
     private final NavShape[] navShapes;
 
@@ -96,6 +102,7 @@ public final class StateTable {
         outlines = new BlockShape[count];
         climbFaces = new int[count];
         supportFaces = new int[count];
+        otherHalf = new int[count];
         navShapes = new NavShape[count];
         solidFaces = new int[count];
         final Map<BlockShape, NavShape> navs = new HashMap<>();
@@ -116,6 +123,16 @@ public final class StateTable {
                                 : definition.outline().turned(orientations[id]);
                 climbFaces[id] = turnedFaces(definition.climb(), orientations[id]);
                 supportFaces[id] = turnedFaces(definition.support(), orientations[id]);
+                if (states.orient() == OrientKind.DOOR) {
+                    final boolean upper =
+                            OrientKind.UPPER.equals(
+                                    states.list().value(state, OrientKind.KEY_HALF));
+                    otherHalf[id] = upper ? -1 : 1;
+                    // The upper half stands on the lower, which holds it up
+                    if (upper) {
+                        supportFaces[id] = 0;
+                    }
+                }
                 navShapes[id] = navs.computeIfAbsent(shapes[id], NavShape::of);
                 solidFaces[id] = shapes[id].solidFaces();
             }
@@ -433,6 +450,44 @@ public final class StateTable {
             }
         }
         return true;
+    }
+
+    /**
+     * Where a state's other half is, for blocks two cells tall.
+     *
+     * @param id The state id.
+     * @return The step in y to it: 1 for a door's lower half, -1 for its upper half, 0 for a block
+     *     of one cell.
+     */
+    public int otherHalf(int id) {
+        return otherHalf[id];
+    }
+
+    /**
+     * Whether a block two cells tall has its other half: the same block, in the other half, where
+     * {@link #otherHalf} says. Blocks of one cell always do, and so does a block whose other half
+     * is in a place that isn't known, so nothing falls at the edge of what is loaded.
+     *
+     * @param id The block's state id.
+     * @param x The block's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param blocks The blocks around it.
+     * @return True if it is whole.
+     */
+    public boolean whole(int id, int x, int y, int z, @NonNull Placing.BlockAt blocks) {
+        final int step = otherHalf[id];
+        if (step == 0) {
+            return true;
+        }
+        final Block other = blocks.block(x, y + step, z);
+        if (other == null) {
+            return true;
+        }
+        final int otherId = id(other);
+        return otherId != UNKNOWN
+                && names[otherId].equals(names[id])
+                && otherHalf[otherId] == -step;
     }
 
     /**

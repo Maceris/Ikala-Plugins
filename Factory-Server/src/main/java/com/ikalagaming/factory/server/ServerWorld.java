@@ -215,6 +215,11 @@ public final class ServerWorld implements AutoCloseable {
     private final Map<ChunkPos, List<Block>> pendingNames = new HashMap<>();
 
     /**
+     * Whether each of {@link #pendingChanges} only opened or closed its block, in the same order.
+     */
+    private final Map<ChunkPos, List<Boolean>> pendingToggles = new HashMap<>();
+
+    /**
      * Chunks changed since they were generated, which are kept loaded until changes can be saved,
      * since generating them again would lose the changes. Tick thread only.
      */
@@ -256,6 +261,20 @@ public final class ServerWorld implements AutoCloseable {
          * @param cells Each changed block, as x, y and z.
          */
         void blocksChanged(@NonNull Map<ChunkPos, Chunk> chunks, @NonNull List<int[]> cells);
+
+        /**
+         * Blocks only opened or closed in a frame, like doors: their state changed, but not what
+         * they are. Told after {@link #blocksChanged} for the same frame, and only about cells
+         * that frame didn't otherwise change. Unless a listener says otherwise, these are changes
+         * like any other.
+         *
+         * @param chunks Each chunk with such a change, as it is after the frame's changes.
+         * @param cells Each block opened or closed, as x, y and z.
+         */
+        default void blocksToggled(
+                @NonNull Map<ChunkPos, Chunk> chunks, @NonNull List<int[]> cells) {
+            blocksChanged(chunks, cells);
+        }
 
         /** Stop, when the world closes. */
         @Override
@@ -791,6 +810,81 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * Change several blocks together, as one change: each is made before any neighbor update runs,
+     * so a door's two halves go in at once. Tick thread only.
+     *
+     * @param changes The blocks and where they go.
+     * @return False if a chunk isn't loaded; the blocks in loaded chunks are still changed.
+     */
+    public boolean setBlocks(@NonNull List<Placing.Change> changes) {
+        boolean all = true;
+        for (Placing.Change change : changes) {
+            if (put(change.x(), change.y(), change.z(), change.block())) {
+                updates.changed(change.x(), change.y(), change.z());
+            } else {
+                all = false;
+            }
+        }
+        runUpdates();
+        return all;
+    }
+
+    /**
+     * Open or close a door, both its halves and the other door of a double door, as a player or a
+     * creature does. Only its {@code open} state changes, so listeners are told it was toggled
+     * ({@link ChunkListener#blocksToggled}), and nothing around it is updated, since a door's thin
+     * panel holds nothing up either way. Tick thread only.
+     *
+     * @param x Either half's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param open Whether to open it, or close it.
+     * @return True if anything changed; false if it isn't a door, its chunk isn't loaded, or it
+     *     already was that way.
+     */
+    public boolean setDoorOpen(int x, int y, int z, boolean open) {
+        return toggle(placing.getDoors().opened(x, y, z, open, this::loadedBlock));
+    }
+
+    /**
+     * Open a closed door or close an open one, as {@link #setDoorOpen}. Tick thread only.
+     *
+     * @param x Either half's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return True if anything changed; false if it isn't a door or its chunk isn't loaded.
+     */
+    public boolean toggleDoor(int x, int y, int z) {
+        return toggle(placing.getDoors().toggled(x, y, z, this::loadedBlock));
+    }
+
+    /**
+     * Whether a door is open. Tick thread only.
+     *
+     * @param x Either half's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return True if it is open; false if it is closed, isn't a door, or isn't loaded.
+     */
+    public boolean doorOpen(int x, int y, int z) {
+        return placing.getDoors().isOpen(loadedBlock(x, y, z));
+    }
+
+    /**
+     * Make changes that only open or close blocks.
+     *
+     * @param changes The changes.
+     * @return True if any was made.
+     */
+    private boolean toggle(List<Placing.Change> changes) {
+        boolean any = false;
+        for (Placing.Change change : changes) {
+            any |= put(change.x(), change.y(), change.z(), change.block(), true);
+        }
+        return any;
+    }
+
+    /**
      * Run the neighbor updates waiting, within what is left of the frame's budget: blocks that lost
      * their support break and drop their items, stairs take their corners. Tick thread only.
      */
@@ -853,6 +947,21 @@ public final class ServerWorld implements AutoCloseable {
      * @return False if the chunk isn't loaded, so nothing changed.
      */
     private boolean put(int x, int y, int z, @NonNull Block given) {
+        return put(x, y, z, given, false);
+    }
+
+    /**
+     * Change one block, sending the change to players with its chunk, without changing the blocks
+     * around it. Tick thread only.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param given The new block.
+     * @param toggle Whether it only opens or closes the block, which listeners are told apart.
+     * @return False if the chunk isn't loaded, so nothing changed.
+     */
+    private boolean put(int x, int y, int z, @NonNull Block given, boolean toggle) {
         // Every state value written out, so equal states make equal blocks in the palette
         final Block block = shapes.table().canonical(given);
         final ChunkPos pos = ChunkPos.containing(x, y, z);
@@ -881,6 +990,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         pendingChanges.computeIfAbsent(pos, key -> new ArrayList<>()).add(new int[] {x, y, z});
         pendingNames.computeIfAbsent(pos, key -> new ArrayList<>()).add(block);
+        pendingToggles.computeIfAbsent(pos, key -> new ArrayList<>()).add(toggle);
         return true;
     }
 
@@ -974,6 +1084,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         pendingChanges.clear();
         pendingNames.clear();
+        pendingToggles.clear();
     }
 
     /**
@@ -1696,11 +1807,14 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Place a block for a player from the hotbar slot their input selects, at what they aim at
-     * after this frame's movement, as their client predicted it. Refused, leaving everything as it
-     * was, for spectators, places closer together than {@link Placing#REPEAT_FRAMES}, items that
-     * aren't blocks or that a survival player has none of, nothing in reach, nowhere to put it, or
-     * a block that would overlap a player. In survival it takes one of the item. Tick thread only.
+     * Use what a player aims at, or place a block for them from the hotbar slot their input
+     * selects, at what they aim at after this frame's movement, as their client predicted it. The
+     * place button opens and closes a door aimed at, unless the player sneaks, which places against
+     * it instead. Refused, leaving everything as it was, for spectators, places closer together
+     * than {@link Placing#REPEAT_FRAMES}, items that aren't blocks or that a survival player has
+     * none of, nothing in reach, nowhere to put it, or a block that would overlap a player. A block
+     * two cells tall, like a door, goes in both cells or not at all. In survival it takes one of
+     * the item. Tick thread only.
      *
      * @param player The player.
      * @param input Their input for the frame.
@@ -1712,11 +1826,6 @@ public final class ServerWorld implements AutoCloseable {
             return;
         }
         player.lastPlaceFrame = frame;
-        final String item = player.hotbars.get(input.slot());
-        final boolean survival = mode == GameMode.SURVIVAL;
-        if (!placing.placeable(item) || (survival && player.inventory.count(item) < 1)) {
-            return;
-        }
         final long entity = player.getEntity();
         final BlockView view =
                 sim.has(PlayerSimulation.BLOCKS, entity)
@@ -1724,6 +1833,16 @@ public final class ServerWorld implements AutoCloseable {
                         : BlockView.SOLID;
         final Aim.Hit hit = Aim.from(view, sim.get(PlayerSimulation.MOVEMENT, entity), mode);
         if (hit == null) {
+            return;
+        }
+        if (!input.held(PlayerInput.DOWN)
+                && placing.getDoors().isDoor(sentBlock(player, hit.x(), hit.y(), hit.z()))) {
+            toggleDoor(hit.x(), hit.y(), hit.z());
+            return;
+        }
+        final String item = player.hotbars.get(input.slot());
+        final boolean survival = mode == GameMode.SURVIVAL;
+        if (!placing.placeable(item) || (survival && player.inventory.count(item) < 1)) {
             return;
         }
         final Placing.Target target =
@@ -1741,14 +1860,20 @@ public final class ServerWorld implements AutoCloseable {
         if (block == null) {
             return;
         }
-        final BlockShape shape = shapes.shape(block);
-        for (ServerPlayer other : players.values()) {
-            if (Placing.overlaps(
-                    shape, target, sim.get(PlayerSimulation.MOVEMENT, other.getEntity()))) {
-                return;
+        final List<Placing.Change> cells = new ArrayList<>();
+        cells.add(new Placing.Change(target.x(), target.y(), target.z(), block));
+        cells.addAll(placing.alsoPlaced(block, target));
+        for (Placing.Change cell : cells) {
+            final BlockShape shape = shapes.shape(cell.block());
+            final Placing.Target at = new Placing.Target(cell.x(), cell.y(), cell.z());
+            for (ServerPlayer other : players.values()) {
+                if (Placing.overlaps(
+                        shape, at, sim.get(PlayerSimulation.MOVEMENT, other.getEntity()))) {
+                    return;
+                }
             }
         }
-        if (setBlock(target.x(), target.y(), target.z(), block) && survival) {
+        if (setBlocks(cells) && survival) {
             player.inventory.take(item, 1);
         }
     }
@@ -2561,19 +2686,45 @@ public final class ServerWorld implements AutoCloseable {
         }
         final Map<ChunkPos, Chunk> changed = new LinkedHashMap<>();
         final List<int[]> cells = new ArrayList<>();
+        final Map<ChunkPos, Chunk> toggledChunks = new LinkedHashMap<>();
+        final List<int[]> toggled = new ArrayList<>();
         for (Map.Entry<ChunkPos, List<int[]>> entry : pendingChanges.entrySet()) {
             final ChunkPos pos = entry.getKey();
             if (!announced.contains(pos)) {
                 continue;
             }
-            loadedChunk(pos).ifPresent(chunk -> changed.put(pos, snapshot(pos, chunk)));
-            cells.addAll(entry.getValue());
-        }
-        if (changed.isEmpty()) {
-            return;
+            final Optional<Chunk> loaded = loadedChunk(pos);
+            if (loaded.isEmpty()) {
+                continue;
+            }
+            final Chunk snapshot = snapshot(pos, loaded.get());
+            // A cell changed in any other way this frame is an edit, even if it was toggled too
+            final List<Boolean> toggles = pendingToggles.get(pos);
+            final Set<List<Integer>> edits = new HashSet<>();
+            for (int i = 0; i < entry.getValue().size(); ++i) {
+                if (!toggles.get(i)) {
+                    final int[] at = entry.getValue().get(i);
+                    edits.add(List.of(at[0], at[1], at[2]));
+                }
+            }
+            for (int i = 0; i < entry.getValue().size(); ++i) {
+                final int[] at = entry.getValue().get(i);
+                if (!toggles.get(i)) {
+                    changed.put(pos, snapshot);
+                    cells.add(at);
+                } else if (!edits.contains(List.of(at[0], at[1], at[2]))) {
+                    toggledChunks.put(pos, snapshot);
+                    toggled.add(at);
+                }
+            }
         }
         for (ChunkListener listener : listeners) {
-            listener.blocksChanged(changed, cells);
+            if (!changed.isEmpty()) {
+                listener.blocksChanged(changed, cells);
+            }
+            if (!toggled.isEmpty()) {
+                listener.blocksToggled(toggledChunks, toggled);
+            }
         }
     }
 

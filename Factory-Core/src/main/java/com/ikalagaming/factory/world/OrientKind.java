@@ -29,7 +29,15 @@ public enum OrientKind {
      */
     STAIRS,
     /** {@code half}: bottom, or top, the bottom form turned upside down. */
-    SLAB;
+    SLAB,
+    /**
+     * Doors, two cells tall: {@code facing} as {@link #FACING}, {@code half} lower or upper, {@code
+     * hinge} left or right and {@code open}. A closed door is its hinge's form; an open one is the
+     * other hinge's form turned a quarter turn toward its hinge side, so its panel lies against
+     * that side with the hinge where it was. The upper half is the {@code upper} form, drawn by
+     * the lower half's model.
+     */
+    DOOR;
 
     /** The state key of facing. */
     public static final String KEY_FACING = "facing";
@@ -87,6 +95,42 @@ public enum OrientKind {
     /** The form of both outer corners. */
     public static final String OUTER = "outer";
 
+    /** The state key of a door's hinge side. */
+    public static final String KEY_HINGE = "hinge";
+
+    /** The state key of whether a door is open. */
+    public static final String KEY_OPEN = "open";
+
+    /** A door's lower half, which draws the whole door. */
+    public static final String LOWER = "lower";
+
+    /** A door's upper half. */
+    public static final String UPPER = "upper";
+
+    /** A door's two halves. */
+    public static final List<String> DOOR_HALVES = List.of(LOWER, UPPER);
+
+    /** The hinge on the left of someone facing the door's way, and its form. */
+    public static final String LEFT = "left";
+
+    /** The hinge on the right, and its form. */
+    public static final String RIGHT = "right";
+
+    /** A door's hinge sides. */
+    public static final List<String> HINGES = List.of(LEFT, RIGHT);
+
+    /** Closed, the default. */
+    public static final String CLOSED = "false";
+
+    /** Open. */
+    public static final String OPEN = "true";
+
+    /** Whether a door is open. */
+    public static final List<String> OPEN_VALUES = List.of(CLOSED, OPEN);
+
+    /** The forms doors need: each hinge's lower half, and the upper half. */
+    public static final Set<String> DOOR_FORMS = Set.of(LEFT, RIGHT, UPPER);
+
     /** The forms stairs need. */
     public static final Set<String> STAIR_FORMS = Set.of(STRAIGHT, INNER, OUTER);
 
@@ -136,6 +180,16 @@ public enum OrientKind {
                 yield problem.isPresent() || forms.containsAll(STAIR_FORMS)
                         ? problem
                         : Optional.of("Stairs need the forms straight, inner and outer");
+            }
+            case DOOR -> {
+                final Optional<String> problem =
+                        needs(states, KEY_FACING, SIDES)
+                                .or(() -> needs(states, KEY_HALF, DOOR_HALVES))
+                                .or(() -> needs(states, KEY_HINGE, HINGES))
+                                .or(() -> needs(states, KEY_OPEN, OPEN_VALUES));
+                yield problem.isPresent() || forms.containsAll(DOOR_FORMS)
+                        ? problem
+                        : Optional.of("Doors need the forms left, right and upper");
             }
         };
     }
@@ -190,6 +244,15 @@ public enum OrientKind {
                 }
                 yield turn.then(facing(states, state));
             }
+            case DOOR -> {
+                final Orientation facing = facing(states, state);
+                if (!OPEN.equals(states.value(state, KEY_OPEN))) {
+                    yield facing;
+                }
+                // Swung toward the hinge side: a quarter turn clockwise for a left hinge
+                final boolean left = !RIGHT.equals(states.value(state, KEY_HINGE));
+                yield Orientation.aboutUp(left ? 1 : 3).then(facing);
+            }
         };
     }
 
@@ -201,6 +264,15 @@ public enum OrientKind {
      * @return The form's name, or null when the kind doesn't pick one.
      */
     public String form(@NonNull StateList states, int state) {
+        if (this == DOOR) {
+            if (UPPER.equals(states.value(state, KEY_HALF))) {
+                return UPPER;
+            }
+            final boolean left = !RIGHT.equals(states.value(state, KEY_HINGE));
+            final boolean open = OPEN.equals(states.value(state, KEY_OPEN));
+            // Open, the other hinge's panel turned toward this one's side
+            return left != open ? LEFT : RIGHT;
+        }
         if (this != STAIRS) {
             return null;
         }

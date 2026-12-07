@@ -62,6 +62,9 @@ public record BlockLook(
     /** The model of a fluid, whose shape is made in code. */
     public static final String FLUID = ContentSchemas.FLUID_MODEL;
 
+    /** The model of a form drawn as nothing. */
+    public static final String NO_MODEL = ContentSchemas.NO_MODEL;
+
     /** The model when a look doesn't say: a full block with the whole texture on every face. */
     public static final String DEFAULT_MODEL = ContentSchemas.DEFAULT_MODEL;
 

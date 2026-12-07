@@ -58,10 +58,35 @@ public final class Aim {
      * @param z The block's z.
      * @param face The face the ray went in through, from {@link #WEST} to {@link #SOUTH}.
      * @param distance How far along the ray it is, in fixed point meters.
+     * @param hitX The x the ray went in at, in fixed point meters, for the side of a block clicked.
      * @param hitY The height the ray went in at, in fixed point meters, for placing the top or
      *     bottom half of a block.
+     * @param hitZ The z the ray went in at, in fixed point meters.
      */
-    public record Hit(int x, int y, int z, int face, long distance, long hitY) {
+    public record Hit(
+            int x, int y, int z, int face, long distance, long hitX, long hitY, long hitZ) {
+
+        /**
+         * A block aimed at through the middle of its width and depth.
+         *
+         * @param x The block's x.
+         * @param y The block's y.
+         * @param z The block's z.
+         * @param face The face the ray went in through.
+         * @param distance How far along the ray it is, in fixed point meters.
+         * @param hitY The height the ray went in at, in fixed point meters.
+         */
+        public Hit(int x, int y, int z, int face, long distance, long hitY) {
+            this(
+                    x,
+                    y,
+                    z,
+                    face,
+                    distance,
+                    ((long) x << Fixed.SHIFT) + Fixed.ONE / 2,
+                    hitY,
+                    ((long) z << Fixed.SHIFT) + Fixed.ONE / 2);
+        }
 
         /**
          * A block aimed at through the middle of its height.
@@ -292,7 +317,9 @@ public final class Aim {
                                 (int) cell[2],
                                 face,
                                 enter,
-                                origin[1] + Fixed.mul(dir[1], enter));
+                                origin[0] + Fixed.mul(dir[0], enter),
+                                origin[1] + Fixed.mul(dir[1], enter),
+                                origin[2] + Fixed.mul(dir[2], enter));
             }
         }
         return best;

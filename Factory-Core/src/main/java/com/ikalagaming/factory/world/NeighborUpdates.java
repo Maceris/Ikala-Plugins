@@ -9,8 +9,8 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
- * What a block change does to the blocks around it: a block that loses its support breaks, and
- * stairs take the corners their neighbors now give them. Each change it makes checks the blocks
+ * What a block change does to the blocks around it: a block that loses its support breaks, half a
+ * door without its other half goes too, and stairs take the corners their neighbors now give them. Each change it makes checks the blocks
  * around that one in turn, so a column of ladders falls with its wall.
  *
  * <p>Checks run in rounds, each round in position order, so the same changes always come out in the
@@ -47,7 +47,8 @@ public final class NeighborUpdates {
      * @param z Its z.
      * @param before What was there.
      * @param after What is there now.
-     * @param broke Whether it broke for want of support, and drops its item.
+     * @param broke Whether it broke for want of support, and drops its item; half a door that goes
+     *     with its other half doesn't.
      */
     public record Change(
             int x, int y, int z, @NonNull Block before, @NonNull Block after, boolean broke) {}
@@ -164,6 +165,11 @@ public final class NeighborUpdates {
         }
         if (!states.supported(id, cell.x(), cell.y(), cell.z(), blocks)) {
             change(cell, block, World.AIR, true, blocks, made);
+            return;
+        }
+        if (!states.whole(id, cell.x(), cell.y(), cell.z(), blocks)) {
+            // The other half went first, and dropped the item if anything did
+            change(cell, block, World.AIR, false, blocks, made);
             return;
         }
         final Block reshaped = placing.reshaped(cell.x(), cell.y(), cell.z(), blocks);

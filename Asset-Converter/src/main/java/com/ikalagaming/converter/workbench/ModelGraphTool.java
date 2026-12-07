@@ -416,6 +416,7 @@ public final class ModelGraphTool {
         showAgain = false;
         final boolean same = model.name().equals(shownName);
         shownName = model.name();
+        final Footprint footprint = model.parts().getFootprint();
         host.showModel(
                 () -> {
                     final BuiltMesh built = ModelMesher.build(model.parts(), model.slots());
@@ -424,7 +425,14 @@ public final class ModelGraphTool {
                     return PreviewShapes.slotScene(model.name(), built.mesh(), built.slots());
                 },
                 same,
-                () -> looks.wear(host.sceneView(), folder()));
+                () -> {
+                    final SceneView view = host.sceneView();
+                    view.getOverlays()
+                            .setFootprint(
+                                    view.getPlacement(),
+                                    new int[] {footprint.x(), footprint.y(), footprint.z()});
+                    looks.wear(view, folder());
+                });
     }
 
     /** Draw a few nodes' pictures whose parts changed. */
@@ -571,6 +579,8 @@ public final class ModelGraphTool {
             IkGui.textUnformatted(
                     model.name()
                             + ": "
+                            + model.parts().getFootprint()
+                            + " cells, "
                             + model.parts().parts().size()
                             + " parts"
                             + (built == null ? "" : ", " + built.triangles() + " triangles"));

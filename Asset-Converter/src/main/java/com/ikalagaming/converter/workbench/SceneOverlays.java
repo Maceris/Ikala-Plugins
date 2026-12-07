@@ -26,8 +26,8 @@ import java.util.List;
 
 /**
  * What the 3D viewer can draw over a scene, to check it against the block grid: a grid of 1/16 m
- * squares on the ground under it, its bounds, the vertices that are off that grid, its normals and
- * its wireframe. Drawn as debug shapes in the viewer's preview only. Render thread only.
+ * squares on the ground under it, its bounds, the edges of the whole cells a block model fills, the
+ * vertices that are off that grid, its normals and its wireframe. Drawn as debug shapes in the viewer's preview only. Render thread only.
  */
 public class SceneOverlays {
     /** The grid's step, in meters: a block's pixel. */
@@ -51,6 +51,9 @@ public class SceneOverlays {
     /** The bounds' outline. */
     private static final int BOUNDS_COLOR = Color.rgba(0.3f, 0.9f, 1.0f, 1.0f);
 
+    /** A cell edge of a block model's footprint. */
+    private static final int CELL_COLOR = Color.rgba(1.0f, 0.75f, 0.2f, 1.0f);
+
     /** An off-grid vertex's marker. */
     private static final int OFF_GRID_COLOR = Color.rgba(1.0f, 0.2f, 0.6f, 1.0f);
 
@@ -65,6 +68,15 @@ public class SceneOverlays {
 
     /** Whether off-grid vertices are marked. */
     private boolean offGrid;
+
+    /** Whether a block model's cells are drawn. */
+    private boolean cells = true;
+
+    /** The cells a block model fills along x, y and z, or null when the scene isn't one. */
+    private int[] footprint;
+
+    /** The scene the footprint belongs to, so another scene doesn't show it. */
+    private ScenePlacement footprintFor;
 
     /** The shapes drawn now. */
     private final List<DebugShapeHandle> shapes = new ArrayList<>();
@@ -122,6 +134,18 @@ public class SceneOverlays {
         if (IkGui.checkbox("Wireframe", visualizers.isWireframe())) {
             visualizers.setWireframe(!visualizers.isWireframe());
         }
+        if (footprint != null && footprintFor == drawnFor) {
+            if (IkGui.checkbox("Cells", cells)) {
+                setCells(!cells);
+            }
+            IkGui.setItemTooltip(
+                    "Outline each whole 1 m cell the block model fills, "
+                            + footprint[0]
+                            + " x "
+                            + footprint[1]
+                            + " x "
+                            + footprint[2]);
+        }
         if (offGrid && offGridCount >= 0) {
             IkGui.textDisabled(
                     offGridCount == 0
@@ -147,6 +171,30 @@ public class SceneOverlays {
      */
     public void setBounds(boolean on) {
         bounds = on;
+        dirty = true;
+    }
+
+    /**
+     * Turn the cell outlines on or off.
+     *
+     * @param on Whether to draw them.
+     */
+    public void setCells(boolean on) {
+        cells = on;
+        dirty = true;
+    }
+
+    /**
+     * Say which whole cells a scene's block model fills, so their edges are drawn while that scene
+     * shows.
+     *
+     * @param scene The scene showing the model.
+     * @param size The cells along x, y and z, each at least 1, counted from the origin toward +x,
+     *     +y and +z; null for none.
+     */
+    public void setFootprint(ScenePlacement scene, int[] size) {
+        footprint = size == null ? null : size.clone();
+        footprintFor = size == null ? null : scene;
         dirty = true;
     }
 
@@ -190,6 +238,9 @@ public class SceneOverlays {
             final Vector3d center = new Vector3d(min).add(max).mul(0.5);
             final Vector3d half = new Vector3d(max).sub(min).mul(0.5);
             made.add(new DebugBox(center, half, BOUNDS_COLOR));
+        }
+        if (cells && footprint != null && footprintFor == shown) {
+            cellLines(footprint, made);
         }
         if (offGrid) {
             final List<Vector3d> off = new ArrayList<>();
@@ -241,6 +292,30 @@ public class SceneOverlays {
             final double z = z0 + i * step;
             final int color = (fine && i % 16 != 0) ? GRID_COLOR : METER_COLOR;
             out.add(new DebugLine(new Vector3d(x0, y, z), new Vector3d(x1, y, z), color));
+        }
+    }
+
+    /**
+     * The edges of every whole cell in a footprint, inner ones too, each drawn once: a line along
+     * each axis through every corner of the lattice on the other two.
+     *
+     * @param size The cells along x, y and z.
+     * @param out Receives the lines.
+     */
+    static void cellLines(int[] size, List<DebugShape> out) {
+        for (int axis = 0; axis < 3; ++axis) {
+            final int a = (axis + 1) % 3;
+            final int b = (axis + 2) % 3;
+            for (int i = 0; i <= size[a]; ++i) {
+                for (int j = 0; j <= size[b]; ++j) {
+                    final Vector3d from = new Vector3d();
+                    from.setComponent(a, i);
+                    from.setComponent(b, j);
+                    final Vector3d to = new Vector3d(from);
+                    to.setComponent(axis, size[axis]);
+                    out.add(new DebugLine(from, to, CELL_COLOR));
+                }
+            }
         }
     }
 

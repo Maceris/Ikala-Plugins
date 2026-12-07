@@ -41,6 +41,12 @@ public final class ContentSchemas {
     /** The model name of a fluid, whose shape is made in code. */
     public static final String FLUID_MODEL = "fluid";
 
+    /**
+     * The model name of a form drawn as nothing, like a door's upper half, which its lower half's
+     * model two cells tall draws.
+     */
+    public static final String NO_MODEL = "none";
+
     /** A tag: a name definitions share, maybe under a parent. */
     public static final Schema TAG =
             Schema.of(
@@ -263,7 +269,11 @@ public final class ContentSchemas {
             Schema.of(
                     "look form",
                     Field.reference(
-                            "model", "models", null, "The form's model, as it faces north"));
+                            "model",
+                            "models",
+                            null,
+                            "The form's model, as it faces north, or none to draw nothing, as for"
+                                    + " a door's upper half"));
 
     /** What one material slot of a model is drawn with. */
     public static final Schema SLOT =

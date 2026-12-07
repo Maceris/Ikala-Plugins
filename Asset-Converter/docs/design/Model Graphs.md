@@ -143,6 +143,9 @@ node and each of its settings say what they do in a tooltip or under the node's 
   changes will be reflected in the live graph. Moving a node, or adding one that isn't linked, leaves the parts as 
   they were and builds nothing. The variant list picks which variant shows; it is evaluated last, so its nodes'
   pictures are the ones kept.
+- **Cells.** A model may fill more than one cell, as a door fills `1, 2, 1` (the output's `cells`). With nothing
+  selected the properties panel gives the size in cells beside the part and triangle counts, and the 3D view's
+  Cells overlay, on unless turned off, outlines every whole cell the model fills, inner edges too.
 - **Node pictures.** With Pictures on, each node shows a small picture of its parts, drawn on the CPU from above the
   front right corner at the footprint's scale, so every node's picture is at the same size and shows where its
   parts sit in the block. A few are drawn a frame, and only for nodes whose parts changed.
