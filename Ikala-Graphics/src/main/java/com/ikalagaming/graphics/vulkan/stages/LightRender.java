@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK13.*;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.graph.CascadeShadowSplit;
+import com.ikalagaming.graphics.graph.ChangedBoxes;
 import com.ikalagaming.graphics.graph.OccupancyClipmap;
 import com.ikalagaming.graphics.scene.Fog;
 import com.ikalagaming.graphics.scene.PhysicalSky;
@@ -313,6 +314,9 @@ public class LightRender implements RenderStage {
         }
     }
 
+    /** Coordinates in a position. */
+    private static final int AXES = 3;
+
     /** The largest bindless index that packs into half of {@code CascadeShadow.translucentMaps}. */
     private static final int PACKED_INDEX = (1 << Short.SIZE) - 1;
 
@@ -469,6 +473,31 @@ public class LightRender implements RenderStage {
                 frameData.visibilitySplit
                         ? ShaderBindings.Light.VISIBILITY_SPLIT
                         : !preview && GraphicsManager.getSettings().visibilitySampling ? 1 : 0);
+        uniformData.putInt(
+                ShaderBindings.Light.VISIBILITY_HISTORY_VIEW_OFFSET,
+                frameData.visibilitySplit && scene.getDebugVisualizers().isVisibilityHistoryView()
+                        ? 1
+                        : 0);
+        // Where surfaces changed lately, for the filter to start over for rays through them. Only
+        // the world's frames count down how long they are kept.
+        final ChangedBoxes changes =
+                vulkanState.occupancy == null ? null : vulkanState.occupancy.getChanges();
+        final int changed = frameData.visibilitySplit && changes != null ? changes.count() : 0;
+        uniformData.putInt(ShaderBindings.Light.CHANGED_BOX_COUNT_OFFSET, changed);
+        for (int i = 0; i < changed; ++i) {
+            for (int corner = 0; corner < ChangedBoxes.CORNERS; ++corner) {
+                final int axis = corner % AXES;
+                final double origin = axis == 0 ? camera.x() : axis == 1 ? camera.y() : camera.z();
+                uniformData.putFloat(
+                        ShaderBindings.Light.CHANGED_BOXES_OFFSET
+                                + (2 * i + corner / AXES) * 4 * Float.BYTES
+                                + axis * Float.BYTES,
+                        (float) (changes.get(i, corner) - origin));
+            }
+        }
+        if (!preview && changes != null) {
+            changes.age();
+        }
         uniformData.putInt(
                 ShaderBindings.Light.OCCUPANCY_RAYS_OFFSET,
                 GraphicsManager.getSettings().occupancyLightRays

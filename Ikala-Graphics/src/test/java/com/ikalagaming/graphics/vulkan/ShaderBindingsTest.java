@@ -309,8 +309,16 @@ class ShaderBindingsTest {
                                                 member(
                                                         shader(LIGHTS_FRAG).struct("Lights"),
                                                         "lights")),
-                        Set.of()),
+                        Set.of("FLAG_MOVED")),
                 pushConstants("TAA", ShaderBindings.Taa.class, "taa.frag"),
+                pushConstants(
+                        "visibility temporal",
+                        ShaderBindings.VisibilityTemporal.class,
+                        "visibility_temporal.frag"),
+                pushConstants(
+                        "visibility a trous",
+                        ShaderBindings.VisibilityAtrous.class,
+                        "visibility_atrous.frag"),
                 pushConstants(
                         "light culling",
                         ShaderBindings.LightCull.class,

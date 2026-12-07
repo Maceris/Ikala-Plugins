@@ -10,12 +10,19 @@
 // - Where the pixel was last frame comes from its depth; history is kept only from last frame's
 //   texels around that point that show the same surface, by depth, as in taa.frag.
 // - The sampled light's luminance is kept too: where it changed by more than double or half, the
-//   lights moved or changed and the history starts over.
+//   lights moved or changed and the history starts over. It starts over too where the light stage
+//   flags that a sampled ray crossed surfaces changed lately, with a negative share. Where lights
+//   that moved give some of the sampled light, packed in with the share (see lights.frag), the
+//   history keeps fewer frames the more they give, down to MOVING_SAMPLES where they give it all,
+//   so moving shadows don't trail.
+// - Why each pixel's history started over goes to a second target, for the history view.
 // - A pixel blends the new share in by its share of the frames its history holds, but never less
 //   than MIN_BLEND.
 
 layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 history;
+// Why the history started over, REASON_* over REASON_SCALE; written only for the history view
+layout(location = 1) out float reason;
 
 layout(push_constant) uniform Constants {
     // From this frame's clip space, without jitter, to last frame's
@@ -35,6 +42,21 @@ layout(push_constant) uniform Constants {
 layout(set = 0, binding = 0) uniform sampler2D bindlessTextures[];
 
 const int FLAG_HISTORY = 1;
+
+// Why a pixel's history started over this frame, if it did: it didn't; there was no matching
+// history; the sampled light changed; surfaces changed in a sampled ray's way. Match
+// visibility_atrous.frag.
+const float REASON_KEPT = 0.0;
+const float REASON_NEW = 1.0;
+const float REASON_LIGHT = 2.0;
+const float REASON_CHANGED = 3.0;
+const float REASON_MOVING = 4.0;
+const float REASON_SCALE = 4.0;
+// How the moving lights' share of the sampled light is packed with the share, see lights.frag
+const float MOVING_BASE = 2.0;
+const float MOVING_LEVELS = 8.0;
+// The most frames the history keeps where lights that moved give all the sampled light
+const float MOVING_SAMPLES = 3.0;
 
 // The most frames history counts, and the least share a new frame gets
 const float MAX_SAMPLES = 32.0;
@@ -66,9 +88,19 @@ void main()
     if (!(luminance > 0.0)) {
         // Nothing sampled here: no history
         history = vec4(1.0, 1.0, 0.0, 0.0);
+        reason = REASON_KEPT;
         return;
     }
-    float visible = clamp(sampled.a, 0.0, 1.0);
+    bool changed = sampled.a < 0.0;
+    float movingLevel = sampled.a >= MOVING_BASE ? floor(sampled.a - MOVING_BASE) : 0.0;
+    float visible = changed ? -1.0 - sampled.a
+        : movingLevel > 0.0 ? (sampled.a - MOVING_BASE - movingLevel) * 2.0
+        : sampled.a;
+    visible = clamp(visible, 0.0, 1.0);
+    float movingCap = movingLevel > 0.0
+        ? clamp(MOVING_SAMPLES * MOVING_LEVELS / movingLevel, MOVING_SAMPLES, MAX_SAMPLES)
+        : MAX_SAMPLES;
+    float why = REASON_NEW;
 
     // Where this pixel's surface was last frame. The scene is drawn with OpenGL style y up, but this
     // quad isn't flipped, so y is flipped both ways.
@@ -103,11 +135,21 @@ void main()
         }
         if (totalWeight >= MIN_HISTORY_WEIGHT) {
             kept = weighted / totalWeight;
+            why = REASON_KEPT;
             if (!(abs(log2(luminance / max(kept.w, 1e-20))) <= MAX_LUMINANCE_CHANGE)) {
                 kept = vec4(0.0);
+                why = REASON_LIGHT;
             }
         }
     }
+    if (changed) {
+        kept = vec4(0.0);
+        why = REASON_CHANGED;
+    } else if (kept.z > movingCap) {
+        kept.z = movingCap;
+        why = REASON_MOVING;
+    }
+    reason = why / REASON_SCALE;
 
     float samples = min(floor(kept.z + 0.5) + 1.0, MAX_SAMPLES);
     float blend = max(1.0 / samples, MIN_BLEND);

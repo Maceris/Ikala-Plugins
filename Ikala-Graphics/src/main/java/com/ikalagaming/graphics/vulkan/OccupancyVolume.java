@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.Sections;
+import com.ikalagaming.graphics.graph.ChangedBoxes;
 import com.ikalagaming.graphics.graph.OccupancyClipmap;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.lod.LodStore;
@@ -75,6 +76,18 @@ public class OccupancyVolume {
      * the GPU's work scheduler fail, and 128 sections already cover half of the finest level.
      */
     public static final int MAX_CLEARS_PER_LEVEL = 128;
+
+    /**
+     * The most boxes of changed surfaces the light stage is told about, see {@link #getChanges()};
+     * matches {@code MAX_CHANGED_BOXES} in {@code light_inputs.glsl}.
+     */
+    public static final int MAX_CHANGED_BOXES = 16;
+
+    /**
+     * How many frames a box of changed surfaces counts as changed, counting the one it changed in:
+     * a frame or two to voxelize it again, and a frame for the filter to notice.
+     */
+    public static final int CHANGE_FRAMES = 4;
 
     /** The format of each level's coverage image: how full each voxel is, filterable. */
     public static final int COVERAGE_FORMAT = VK_FORMAT_R8_UNORM;
@@ -168,6 +181,12 @@ public class OccupancyVolume {
 
     /** Boxes to clear this frame. */
     private final List<OccupancyClipmap.Box> clears = new ArrayList<>();
+
+    /**
+     * Where surfaces changed in the last few frames, in the world, for the visibility filter to
+     * drop its history for rays through them. Render thread.
+     */
+    @Getter private final ChangedBoxes changes = new ChangedBoxes(MAX_CHANGED_BOXES, CHANGE_FRAMES);
 
     /** How many boxes each level clears this frame. */
     private final int[] clearCounts = new int[OccupancyClipmap.LEVELS];

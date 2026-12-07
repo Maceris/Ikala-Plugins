@@ -152,7 +152,10 @@ public class VisibilityFilter implements RenderStage {
                         state,
                         temporalShader,
                         temporalLayout,
-                        PipelineManagerVulkan.VISIBILITY_HISTORY_FORMAT,
+                        new int[] {
+                            PipelineManagerVulkan.VISIBILITY_HISTORY_FORMAT,
+                            PipelineManagerVulkan.VISIBILITY_REASON_FORMAT
+                        },
                         null);
         atrousPipeline =
                 FullScreenPass.createPipeline(
@@ -256,6 +259,7 @@ public class VisibilityFilter implements RenderStage {
                         && scene.getViewID() == previousViewID
                         && move.length() <= MAX_CAMERA_MOVE;
         final GBuffer gBuffer = frameData.gBuffer;
+        final boolean showHistory = scene.getDebugVisualizers().isVisibilityHistoryView();
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // The light stage wrote the sampled light; this frame slot's history was last read by
@@ -271,9 +275,22 @@ public class VisibilityFilter implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            if (showHistory) {
+                // Last read by this frame slot's history view
+                Commands.imageBarrier(
+                        commandBuffer,
+                        frameData.visibilityReason.texture,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        VK_ACCESS_2_NONE,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            }
 
-            // Temporal
-            beginRendering(commandBuffer, frameData.visibilityHistory, false, width, height, stack);
+            // Temporal, and why the history started over only for the history view
+            beginTemporal(commandBuffer, frameData, showHistory, width, height, stack);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, temporalPipeline);
             Commands.bindDescriptorSets(
                     commandBuffer,
@@ -321,6 +338,9 @@ public class VisibilityFilter implements RenderStage {
             FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);
             vkCmdEndRendering(commandBuffer);
             readAfterWrite(commandBuffer, frameData.visibilityHistory);
+            if (showHistory) {
+                readAfterWrite(commandBuffer, frameData.visibilityReason);
+            }
 
             // Spatial: history -> ping -> pong -> ping -> scene color
             final boolean showView = scene.getDebugVisualizers().isOccupancyRayView();
@@ -405,7 +425,16 @@ public class VisibilityFilter implements RenderStage {
                                         : ShaderBindings.VisibilityAtrous.MODE_MIDDLE);
                 atrous.putInt(
                         ShaderBindings.VisibilityAtrous.PUSH_CONSTANT_FLAGS_OFFSET,
-                        showView ? ShaderBindings.VisibilityAtrous.FLAG_VIEW : 0);
+                        (showView ? ShaderBindings.VisibilityAtrous.FLAG_VIEW : 0)
+                                | (showHistory
+                                        ? ShaderBindings.VisibilityAtrous.FLAG_HISTORY_VIEW
+                                        : 0));
+                atrous.putInt(
+                        ShaderBindings.VisibilityAtrous.PUSH_CONSTANT_HISTORY_INDEX_OFFSET,
+                        frameData.visibilityHistory.bindlessIndex);
+                atrous.putInt(
+                        ShaderBindings.VisibilityAtrous.PUSH_CONSTANT_REASON_INDEX_OFFSET,
+                        frameData.visibilityReason.bindlessIndex);
                 vkCmdPushConstants(
                         commandBuffer, atrousLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, atrous);
                 FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);
@@ -444,6 +473,46 @@ public class VisibilityFilter implements RenderStage {
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
+    }
+
+    /**
+     * Begin the temporal pass, into the history and, for the history view, why it started over.
+     *
+     * @param commandBuffer The command buffer.
+     * @param frameData This frame's data.
+     * @param showHistory Whether the history view is on.
+     * @param width The width drawn, in pixels.
+     * @param height The height drawn, in pixels.
+     * @param stack The stack to allocate on.
+     */
+    private static void beginTemporal(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull PerFrameData frameData,
+            boolean showHistory,
+            int width,
+            int height,
+            @NonNull MemoryStack stack) {
+        VkRenderingAttachmentInfo.Buffer colorAttachments =
+                VkRenderingAttachmentInfo.calloc(2, stack);
+        colorAttachments
+                .get(0)
+                .sType$Default()
+                .imageView(frameData.visibilityHistory.view)
+                .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+        colorAttachments
+                .get(1)
+                .sType$Default()
+                .imageView(showHistory ? frameData.visibilityReason.view : VK_NULL_HANDLE)
+                .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+        VkRenderingInfo renderingInfo =
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), width, height)
+                        .layerCount(1)
+                        .pColorAttachments(colorAttachments);
+        vkCmdBeginRendering(commandBuffer, renderingInfo);
     }
 
     /**

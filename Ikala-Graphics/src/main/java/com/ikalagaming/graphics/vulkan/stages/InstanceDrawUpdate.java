@@ -231,6 +231,7 @@ public class InstanceDrawUpdate implements RenderStage {
         vulkanState.pointShadows.invalidate(min, max);
         if (change == ShadowInvalidation.Change.SURFACE) {
             vulkanState.occupancy.invalidate(min, max);
+            vulkanState.occupancy.getChanges().add(min, max);
         }
     }
 

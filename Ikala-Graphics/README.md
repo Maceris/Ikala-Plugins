@@ -325,7 +325,11 @@ What the renderer does and the work it builds on.
   Filtering*, HPG 2017: a temporal pass keeps each pixel's mean and mean square over up to 32
   frames, reprojected by depth, then four edge-avoiding 3x3 a trous passes (taps 1 to 8 pixels
   apart) weigh neighbors by plane distance, normal and how noisy the share still is. The last pass
-  adds the light times the share back into the scene color. About 0.35 ms at 1920 x 1017.
+  adds the light times the share back into the scene color. History starts over where the sampled
+  light doubles or halves, or where a sampled ray crosses a box whose surfaces changed in the last
+  few frames (`OccupancyVolume.getChanges`); where lights that moved this frame give some of the
+  sampled light, it keeps fewer frames, down to 3. The debug window's filter history view shows
+  how much history each pixel holds and why it started over. About 0.35 ms at 1920 x 1017.
 - A 64 x 64 blue noise tile (`BlueNoise` from the Random plugin, void-and-cluster) shifted by the
   golden ratio each frame, for the shaders' random choices (`blueNoise` in `lighting.glsl`).
 - Contact ambient occlusion from the depth buffer for the creases the occupancy volume's 1 m voxels
@@ -543,7 +547,8 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
 | `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
 | `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
-| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy. |
+| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy, and `.visibilityHistoryView=true` shows the filter's history. |
+| `-Dikala.benchmark.hutWall=true` | off | Puts a row of torches inside the east wall of the hut nearest the origin (or `x,z`) and another just outside it, to check light through walls. `.movingTorch=<seconds>` adds a torch walking along the west wall and back over that time. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |

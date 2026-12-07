@@ -111,6 +111,9 @@ public class PipelineManagerVulkan {
     /** The format the visibility filter's spatial passes work in: the share and its variance. */
     public static final int VISIBILITY_FILTER_FORMAT = VK_FORMAT_R16G16_SFLOAT;
 
+    /** The format of why the visibility filter's history started over, for its history view. */
+    public static final int VISIBILITY_REASON_FORMAT = VK_FORMAT_R8_UNORM;
+
     /** The texture we store the font atlas on. */
     private TextureHandle fontAtlas;
 
@@ -1186,6 +1189,8 @@ public class PipelineManagerVulkan {
                 createVisibilityTarget(state, imageExtent, VISIBILITY_HISTORY_FORMAT);
         data.visibilityPing = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
         data.visibilityPong = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
+        data.visibilityReason =
+                createVisibilityTarget(state, imageExtent, VISIBILITY_REASON_FORMAT);
         data.oitCullDepth =
                 createRenderTarget(
                         state,
@@ -1366,6 +1371,7 @@ public class PipelineManagerVulkan {
         data.visibilityHistory = releaseTarget(state, data.visibilityHistory);
         data.visibilityPing = releaseTarget(state, data.visibilityPing);
         data.visibilityPong = releaseTarget(state, data.visibilityPong);
+        data.visibilityReason = releaseTarget(state, data.visibilityReason);
         if (data.contactAo != null) {
             state.bindlessTextures.release(state, data.contactAo);
             data.contactAo.destroy(state);

@@ -10,6 +10,8 @@
 #include "material.glsl"
 
 const int NUM_CASCADES = 3;
+// Match OccupancyVolume.MAX_CHANGED_BOXES
+const int MAX_CHANGED_BOXES = 16;
 
 struct AmbientLight
 {
@@ -142,6 +144,13 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // what is hidden away at once, VISIBILITY_SPLIT to leave the sampled light out for the
     // visibility filter, see lights.frag
     int visibilitySampling;
+    // How many boxes of surfaces changed in the last few frames there are, and nonzero to show the
+    // visibility filter's history, see VisibilityFilter
+    int changedBoxCount;
+    int visibilityHistoryView;
+    // The boxes, in render space: each a minimum then a maximum corner, see
+    // OccupancyVolume.getChanges
+    vec4 changedBoxes[2 * MAX_CHANGED_BOXES];
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

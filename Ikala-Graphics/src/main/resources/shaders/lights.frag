@@ -20,11 +20,19 @@ layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 fragColor;
 // With visibilitySampling VISIBILITY_SPLIT, the sampled lights' light, seen through the fog (rgb),
 // and the noisy share of it that gets through (a), for the visibility filter to smooth and add back,
-// see visibility_temporal.frag; black where nothing was sampled. Not written otherwise.
+// see visibility_temporal.frag; black where nothing was sampled. Where a sampled ray crossed
+// surfaces changed lately, a holds -1 less the share, so the filter starts over. Where lights that
+// moved give some of the sampled light, a holds MOVING_BASE, plus how much in MOVING_LEVELS steps,
+// plus half the share, so the filter keeps a shorter history the more moves. Not written
+// otherwise.
 layout(location = 1) out vec4 visibilityOut;
 
 // visibilitySampling's value for the sampled light to be left out for the visibility filter
 const int VISIBILITY_SPLIT = 2;
+// How the moving lights' share of the sampled light is packed with the share that gets through;
+// match visibility_temporal.frag
+const float MOVING_BASE = 2.0;
+const float MOVING_LEVELS = 8.0;
 
 // The least cosine between the normal rebuilt from depth and the g-buffer's for the first to be
 // trusted
@@ -209,9 +217,15 @@ void main()
     if (occupancyRayView != 0) {
         // Gray for how much of the marched lights' light gets through, blue where none reaches
         finalColor = lastRayVisibility < 0.0 ? vec3(0.0, 0.0, 0.25) : vec3(lastRayVisibility);
-        if (dot(sampledLight, RAY_LUMINANCE) > 0.0) {
-            finalColor = vec3(0.0);
-        }
+    }
+    if (visibilityHistoryView != 0) {
+        // The filter shows its history where it smooths; dark blue where it doesn't
+        finalColor = vec3(0.0, 0.0, 0.25);
+    }
+    if ((occupancyRayView != 0 || visibilityHistoryView != 0)
+        && dot(sampledLight, RAY_LUMINANCE) > 0.0) {
+        // The filter draws these
+        finalColor = vec3(0.0);
     }
     if (contactAoView != 0) {
         finalColor = vec3(contact);
@@ -224,5 +238,9 @@ void main()
 
     // Linear light into the HDR scene color, tone mapped later
     fragColor = vec4(finalColor, 1.0);
-    visibilityOut = debugView ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(sampledLight, sampledVisibility);
+    float movingLevel = round(sampledMovingShare * MOVING_LEVELS);
+    float share = sampledChanged ? -1.0 - sampledVisibility
+        : movingLevel > 0.0 ? MOVING_BASE + movingLevel + 0.5 * sampledVisibility
+        : sampledVisibility;
+    visibilityOut = debugView ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(sampledLight, share);
 }

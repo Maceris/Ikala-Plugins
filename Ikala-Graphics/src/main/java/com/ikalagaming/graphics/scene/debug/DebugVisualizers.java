@@ -178,6 +178,18 @@ public class DebugVisualizers {
      */
     private volatile boolean taaView;
 
+    /**
+     * Show the visibility filter's history where it smooths sampled light rays, instead of the lit
+     * color: gray for how many frames it holds, and where it started over this frame, yellow for no
+     * matching history, red for the sampled light changing, green for surfaces changing in the
+     * ray's way, and cyan where it was cut short for a light that moved. Dark blue where nothing is
+     * sampled. Drawn by the light stage and the filter, so {@link #anyEnabled()} ignores it.
+     *
+     * @param visibilityHistoryView Whether to show it.
+     * @return Whether it is shown.
+     */
+    private volatile boolean visibilityHistoryView;
+
     /** What level of detail clusters can be colored by, for debugging, instead of their texture. */
     public enum LodColors {
         /** Their textures, as usual. */

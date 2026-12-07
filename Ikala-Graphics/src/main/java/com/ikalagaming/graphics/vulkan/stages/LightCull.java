@@ -28,6 +28,9 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Writes this frame's point lights and spotlights into the light buffer, then sorts them into the
@@ -202,9 +205,10 @@ public class LightCull implements RenderStage {
      * @param frameData The data for the current frame.
      * @return How many lights were written.
      */
-    private static int updateLights(
+    private int updateLights(
             @NonNull Scene scene, @NonNull VulkanState state, @NonNull PerFrameData frameData) {
         final LightRegistry registry = scene.getLightRegistry();
+        final double[] last = lastPositions(registry);
         // Lights added after this are left for the next frame, so the buffer can't overflow
         final int capacity = registry.getLightCount();
         frameData.lights.ensureCapacity(
@@ -226,20 +230,98 @@ public class LightCull implements RenderStage {
         registry.visit(
                 light -> {
                     if (written[0] < capacity) {
+                        final int offset = written[0] * ShaderBindings.Light.LightStruct.SIZEOF;
                         putLight(
                                 buffer,
-                                written[0] * ShaderBindings.Light.LightStruct.SIZEOF,
+                                offset,
                                 light,
                                 viewMatrix,
                                 origin,
                                 scratch,
                                 state.pointShadows,
                                 scene.getPreExposure());
+                        buffer.putInt(
+                                offset + ShaderBindings.Light.LightStruct.FLAGS,
+                                moved(registry, last, light)
+                                        ? ShaderBindings.Light.LightStruct.FLAG_MOVED
+                                        : 0);
                         written[0] += 1;
                     }
                 });
         return written[0];
     }
+
+    /**
+     * Each scene's lights' positions in the world last frame, by slot: x, y and z, NaN where there
+     * was none. Kept per scene, so previews drawn between the world's frames don't count as its
+     * lights moving. Render thread.
+     */
+    private final Map<LightRegistry, double[]> positions = new WeakHashMap<>();
+
+    /**
+     * A scene's lights' positions last frame, see {@link #positions}.
+     *
+     * @param registry The scene's lights.
+     * @return The positions, by slot.
+     */
+    private double[] lastPositions(@NonNull LightRegistry registry) {
+        return positions.computeIfAbsent(registry, unused -> nan(INITIAL_SLOTS * AXES));
+    }
+
+    /**
+     * Whether a light moved since last frame, or is new in its slot, noting where it is now.
+     *
+     * @param registry The scene's lights.
+     * @param last Their positions last frame, from {@link #lastPositions}.
+     * @param light The light.
+     * @return Whether it moved.
+     */
+    private boolean moved(
+            @NonNull LightRegistry registry, double[] last, @NonNull LightRegistry.View light) {
+        double[] kept = last;
+        final int at = light.slot() * AXES;
+        if (at + AXES > kept.length) {
+            // Grown already this frame, for an earlier light
+            kept = positions.get(registry);
+        }
+        if (at + AXES > kept.length) {
+            // Grown rarely, by doubling; the new slots had no light
+            final double[] grown = nan(Math.max(kept.length * 2, at + AXES));
+            System.arraycopy(kept, 0, grown, 0, kept.length);
+            positions.put(registry, grown);
+            kept = grown;
+        }
+        final Vector3dc position = light.position();
+        final boolean moved =
+                !(Math.abs(kept[at] - position.x()) <= MOVE_TOLERANCE
+                        && Math.abs(kept[at + 1] - position.y()) <= MOVE_TOLERANCE
+                        && Math.abs(kept[at + 2] - position.z()) <= MOVE_TOLERANCE);
+        kept[at] = position.x();
+        kept[at + 1] = position.y();
+        kept[at + 2] = position.z();
+        return moved;
+    }
+
+    /**
+     * An array of NaN.
+     *
+     * @param length How long.
+     * @return The array.
+     */
+    private static double[] nan(int length) {
+        final double[] array = new double[length];
+        Arrays.fill(array, Double.NaN);
+        return array;
+    }
+
+    /** Coordinates in a position. */
+    private static final int AXES = 3;
+
+    /** How many light slots the positions start with room for. */
+    private static final int INITIAL_SLOTS = 256;
+
+    /** How far a light may move in a frame, in meters, and still count as still. */
+    private static final double MOVE_TOLERANCE = 1e-4;
 
     /**
      * Put a light struct into the lights buffer, with the position and direction converted to view

@@ -30,11 +30,14 @@ layout(push_constant) uniform Constants {
     int lightIndex;
     int depthIndex;
     int normalIndex;
+    // The temporal pass's history and why it started over, for the history view
+    int historyIndex;
+    int reasonIndex;
     // How far apart the taps are, in pixels
     int step;
     // MODE_HISTORY, MODE_MIDDLE or MODE_COMPOSITE
     int mode;
-    // FLAG_VIEW: show the share in gray
+    // FLAG_VIEW: show the share in gray; FLAG_HISTORY_VIEW: show the history
     int flags;
 };
 
@@ -44,6 +47,16 @@ const int MODE_HISTORY = 0;
 const int MODE_MIDDLE = 1;
 const int MODE_COMPOSITE = 2;
 const int FLAG_VIEW = 1;
+const int FLAG_HISTORY_VIEW = 2;
+
+// Why the history started over, see visibility_temporal.frag
+const float REASON_NEW = 1.0;
+const float REASON_LIGHT = 2.0;
+const float REASON_CHANGED = 3.0;
+const float REASON_MOVING = 4.0;
+const float REASON_SCALE = 4.0;
+// The most frames the history holds
+const float MAX_SAMPLES = 32.0;
 
 // The linear spline's weights, from the middle out
 const float KERNEL[2] = float[](1.0 / 2.0, 1.0 / 4.0);
@@ -92,10 +105,37 @@ vec2 shareAt(ivec2 pixel)
     return vec2(texel.x, variance);
 }
 
+// The history view at a pixel: gray for how many frames the history holds, or where it started
+// over, yellow for no matching history, red for the light changing, green for surfaces changing,
+// and cyan where it was cut short for a light that moved
+vec3 historyColor(ivec2 pixel)
+{
+    float why = round(texelFetch(bindlessTextures[reasonIndex], pixel, 0).r * REASON_SCALE);
+    if (why == REASON_NEW) {
+        return vec3(1.0, 0.85, 0.1);
+    }
+    if (why == REASON_LIGHT) {
+        return vec3(1.0, 0.1, 0.1);
+    }
+    if (why == REASON_CHANGED) {
+        return vec3(0.1, 1.0, 0.1);
+    }
+    if (why == REASON_MOVING) {
+        return vec3(0.1, 0.9, 1.0);
+    }
+    float samples = texelFetch(bindlessTextures[historyIndex], pixel, 0).z;
+    return vec3(samples / MAX_SAMPLES);
+}
+
 void main()
 {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 last = ivec2(screenSize) - 1;
+    if (mode == MODE_COMPOSITE && (flags & FLAG_HISTORY_VIEW) != 0) {
+        vec3 sampledLight = texelFetch(bindlessTextures[lightIndex], pixel, 0).rgb;
+        result = dot(sampledLight, LUMINANCE) > 0.0 ? vec4(historyColor(pixel), 0.0) : vec4(0.0);
+        return;
+    }
     vec2 center = shareAt(pixel);
     if (center.y < 0.0) {
         result = mode == MODE_COMPOSITE ? vec4(0.0) : vec4(1.0, -1.0, 0.0, 0.0);

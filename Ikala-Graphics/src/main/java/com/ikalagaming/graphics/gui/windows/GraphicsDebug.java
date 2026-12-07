@@ -1036,6 +1036,25 @@ public class GraphicsDebug extends GuiWindow {
         IkGui.setItemTooltip(
                 "Gray for how much of the rayed lights' light gets through, blue where none"
                         + " reaches.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Sampling", settings.visibilitySampling)) {
+            settings.visibilitySampling = !settings.visibilitySampling;
+        }
+        IkGui.setItemTooltip(
+                "Pick which lights march rays at random, in proportion to their light, so every"
+                        + " light is stopped by walls on average.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Filter", settings.visibilityFilter)) {
+            settings.visibilityFilter = !settings.visibilityFilter;
+        }
+        IkGui.setItemTooltip("Smooth the sampled rays over frames and across the screen.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Filter history", visualizers.isVisibilityHistoryView())) {
+            visualizers.setVisibilityHistoryView(!visualizers.isVisibilityHistoryView());
+        }
+        IkGui.setItemTooltip(
+                "Gray for how many frames the filter holds; where it started over, yellow for no"
+                        + " history, red for the light changing, green for surfaces changing.");
         RAYS_PER_PIXEL[0] = settings.occupancyRaysPerPixel;
         if (IkGui.sliderInt(
                 "Rays a pixel", RAYS_PER_PIXEL, 0, ShaderBindings.Light.MAX_OCCUPANCY_RAYS)) {

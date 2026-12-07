@@ -237,6 +237,9 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "visibilitySampling")) {
             settings.visibilitySampling = true;
         }
+        if (Boolean.getBoolean(prefix + "visibilityHistoryView")) {
+            debug.setVisibilityHistoryView(true);
+        }
         // Off, the sampled lights' share is left noisy
         final String visibilityFilter = System.getProperty(prefix + "visibilityFilter");
         if (visibilityFilter != null) {

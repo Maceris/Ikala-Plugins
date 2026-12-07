@@ -337,6 +337,12 @@ public class PerFrameData {
     /** The other of the visibility filter's spatial passes' targets. */
     public TextureInfoVulkan visibilityPong;
 
+    /**
+     * Why the visibility filter's history started over at each pixel this frame, written only for
+     * its history view. Registered in the bindless array.
+     */
+    public TextureInfoVulkan visibilityReason;
+
     /** Whether the light stage left sampled light out for the visibility filter this frame. */
     public boolean visibilitySplit;
 

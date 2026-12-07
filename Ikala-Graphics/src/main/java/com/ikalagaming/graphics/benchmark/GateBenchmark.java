@@ -690,6 +690,7 @@ public final class GateBenchmark {
             effects.step();
             stamps.step();
             snowRise.step(phase.compareTo(Phase.SETTLING) >= 0);
+            gateWorld.stepTorch();
             stream.step(scene, phase == Phase.MEASURING);
         }
         switch (phase) {

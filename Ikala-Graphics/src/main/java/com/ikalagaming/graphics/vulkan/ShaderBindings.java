@@ -916,9 +916,17 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_NORMAL_INDEX_OFFSET =
                 PUSH_CONSTANT_DEPTH_INDEX_OFFSET + Integer.BYTES;
 
+        /** The bindless slot of the temporal pass's history, for the history view. */
+        public static final int PUSH_CONSTANT_HISTORY_INDEX_OFFSET =
+                PUSH_CONSTANT_NORMAL_INDEX_OFFSET + Integer.BYTES;
+
+        /** The bindless slot of why the history started over, for the history view. */
+        public static final int PUSH_CONSTANT_REASON_INDEX_OFFSET =
+                PUSH_CONSTANT_HISTORY_INDEX_OFFSET + Integer.BYTES;
+
         /** How far apart the taps are, in pixels. */
         public static final int PUSH_CONSTANT_STEP_OFFSET =
-                PUSH_CONSTANT_NORMAL_INDEX_OFFSET + Integer.BYTES;
+                PUSH_CONSTANT_REASON_INDEX_OFFSET + Integer.BYTES;
 
         /**
          * Which pass this is, {@link #MODE_HISTORY}, {@link #MODE_MIDDLE} or {@link
@@ -945,6 +953,9 @@ public class ShaderBindings {
 
         /** The flag for showing the share in gray. */
         public static final int FLAG_VIEW = 1;
+
+        /** The flag for showing the history. */
+        public static final int FLAG_HISTORY_VIEW = 2;
 
         /** Private constructor so this class is not instantiated. */
         private VisibilityAtrous() {
@@ -1403,6 +1414,12 @@ public class ShaderBindings {
             /** The index of the point shadow map the light uses, or -1 for none. */
             public static final int SHADOW_MAP = 14 * Float.BYTES;
 
+            /** Flags about the light this frame, such as {@link #FLAG_MOVED}. */
+            public static final int FLAGS = 15 * Float.BYTES;
+
+            /** The flag for a light that moved since last frame, or is new. */
+            public static final int FLAG_MOVED = 1;
+
             /** The size of the struct in bytes, padded out to a multiple of 16. */
             public static final int SIZEOF = 16 * Float.BYTES;
 
@@ -1686,8 +1703,29 @@ public class ShaderBindings {
          */
         public static final int VISIBILITY_SAMPLING_OFFSET = FRAME_NUMBER_OFFSET + Integer.BYTES;
 
+        /** The size of a vec4, which std140 lines arrays of up to. */
+        private static final int VEC4_SIZE = 4 * Float.BYTES;
+
+        /** The offset into the uniforms for how many boxes of changed surfaces there are. */
+        public static final int CHANGED_BOX_COUNT_OFFSET =
+                VISIBILITY_SAMPLING_OFFSET + Integer.BYTES;
+
+        /** The offset into the uniforms for whether the visibility filter's history is shown. */
+        public static final int VISIBILITY_HISTORY_VIEW_OFFSET =
+                CHANGED_BOX_COUNT_OFFSET + Integer.BYTES;
+
+        /**
+         * The offset into the uniforms for the boxes of changed surfaces, in render space: each a
+         * vec4 minimum then a vec4 maximum, see {@code OccupancyVolume.getChanges}.
+         */
+        public static final int CHANGED_BOXES_OFFSET =
+                (VISIBILITY_HISTORY_VIEW_OFFSET + Integer.BYTES + VEC4_SIZE - 1)
+                        / VEC4_SIZE
+                        * VEC4_SIZE;
+
         /** The size of the uniforms buffer: where its last member ends. */
-        public static final int UNIFORMS_BUFFER_SIZE = VISIBILITY_SAMPLING_OFFSET + Integer.BYTES;
+        public static final int UNIFORMS_BUFFER_SIZE =
+                CHANGED_BOXES_OFFSET + 2 * OccupancyVolume.MAX_CHANGED_BOXES * VEC4_SIZE;
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;

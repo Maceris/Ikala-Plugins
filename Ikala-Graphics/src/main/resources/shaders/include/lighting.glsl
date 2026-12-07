@@ -629,6 +629,33 @@ ivec2 noisePixel = ivec2(-1);
 bool splitVisibility = false;
 vec3 sampledLight = vec3(0.0);
 float sampledVisibility = 1.0;
+// Whether a sampled ray crossed a box of surfaces changed lately, so the filter starts over there
+bool sampledChanged = false;
+// The share of the sampled lights' light from lights that moved, so the filter keeps a shorter
+// history the more of it moves
+float sampledMovingShare = 0.0;
+
+// Whether the segment from a point to a light crosses a box of surfaces changed lately, in render
+// space, see changedBoxes
+bool crossesChange(vec3 from, vec3 to)
+{
+    vec3 direction = to - from;
+    // No axis exactly flat, so the slabs never take zero times infinity
+    direction = mix(direction, vec3(1e-6), lessThan(abs(direction), vec3(1e-6)));
+    vec3 inverse = 1.0 / direction;
+    for (int i = 0; i < changedBoxCount; ++i) {
+        vec3 t0 = (changedBoxes[2 * i].xyz - from) * inverse;
+        vec3 t1 = (changedBoxes[2 * i + 1].xyz - from) * inverse;
+        vec3 near = min(t0, t1);
+        vec3 far = max(t0, t1);
+        float enter = max(max(near.x, near.y), max(near.z, 0.0));
+        float leave = min(min(far.x, far.y), min(far.z, 1.0));
+        if (enter <= leave) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // The blue noise threshold at a pixel this frame, from 0 to 1: the tile's value shifted by the
 // golden ratio a frame, in fixed point so it keeps its precision however many frames pass
@@ -710,6 +737,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     uint candidates = 0;
     vec3 candidateLit = vec3(0.0);
     float candidateStrength = 0.0;
+    float movingStrength = 0.0;
 #endif
 
     // Only the lights light_cull.comp found can reach this pixel's cluster
@@ -733,6 +761,9 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             ++candidates;
             candidateLit += lit;
             candidateStrength += strength;
+            if ((light.flags & LIGHT_MOVED) != 0) {
+                movingStrength += strength;
+            }
             if (rayCount < rayBudget || strength > rayStrength[rayCount - 1]) {
                 int at = min(rayCount, rayBudget - 1);
                 while (at > 0 && rayStrength[at - 1] < strength) {
@@ -778,6 +809,9 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             if (next < running) {
                 vec3 renderLight = (invViewMatrix * vec4(light.position, 1)).xyz;
                 last = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+                if (splitVisibility && !sampledChanged && changedBoxCount > 0) {
+                    sampledChanged = crossesChange(renderPosition, renderLight);
+                }
                 while (picked < rayBudget && next < running) {
                     through += last;
                     ++picked;
@@ -792,6 +826,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             color -= candidateLit;
             sampledLight = candidateLit;
             sampledVisibility = visible;
+            sampledMovingShare = movingStrength / candidateStrength;
         } else {
             color -= candidateLit * (1.0 - visible);
         }

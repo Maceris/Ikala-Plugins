@@ -58,6 +58,20 @@ final class GateWorld {
     /** How high above the ground each torch is, in meters. */
     private static final double TORCH_HEIGHT = 1.5;
 
+    /** How many torches each side of the middle the hut wall's rows hold. */
+    private static final int WALL_ROW = 1;
+
+    /**
+     * Where the hut wall's inside row stands, east of the hut's middle block's corner, in meters.
+     */
+    private static final double WALL_INSIDE = 1.5;
+
+    /** Where the hut wall's outside row stands, east of the hut's middle block's corner. */
+    private static final double WALL_OUTSIDE = 3.5;
+
+    /** How far the walking torch goes each way along the wall from its middle, in meters. */
+    private static final double MOVING_REACH = 6;
+
     /** How many tree cells out from the origin to look for a hut for the hut torch. */
     private static final int HUT_SEARCH_CELLS = 8;
 
@@ -148,6 +162,24 @@ final class GateWorld {
 
     /** The torches. */
     private final List<LightHandle> lights = new ArrayList<>();
+
+    /** The torch that walks along the hut wall, or null. Guarded by the lock. */
+    private LightHandle movingTorch;
+
+    /** Where the walking torch starts, the middle of its walk. Guarded by the lock. */
+    private final Vector3d movingFrom = new Vector3d();
+
+    /** How many seconds the walking torch takes there and back. Guarded by the lock. */
+    private double movingPeriod;
+
+    /** When the walking torch first moved, from {@link System#nanoTime()}, 0 before. */
+    private long movingStart;
+
+    /** Nanoseconds in a second. */
+    private static final double NANOS_PER_SECOND = 1e9;
+
+    /** Where the walking torch is this frame, kept. Render thread. */
+    private final Vector3d movingAt = new Vector3d();
 
     /** The live level of detail world, while there is one. Render thread. */
     @Nullable private LodHandle lodWorld;
@@ -546,6 +578,10 @@ final class GateWorld {
         if (hutTorch != null && !"false".equalsIgnoreCase(hutTorch)) {
             placeHutTorch(terrain, hutTorch);
         }
+        final String hutWall = options.get("hutWall");
+        if (hutWall != null && !"false".equalsIgnoreCase(hutWall)) {
+            placeHutWall(terrain, hutWall);
+        }
         final SplittableRandom random = new SplittableRandom(GateBenchmark.SEED);
         final double reach = (double) radius * SyntheticTerrain.SECTION;
         for (int i = 0; i < torches && building.getAsBoolean(); ++i) {
@@ -606,6 +642,94 @@ final class GateWorld {
         final LightHandle light = graphics.lights().point(at, TORCH_COLOR, TORCH_INTENSITY);
         log.info("Gate benchmark hut torch at ({}, {}, {})", at.x, at.y, at.z);
         keepLight(light);
+    }
+
+    /**
+     * A test of light through walls, from the {@code .hutWall} option: at the hut nearest the
+     * column, a row of torches inside along its east wall and another just outside it, and, with
+     * {@code .movingTorch=seconds}, a torch outside the west wall that walks along it and back over
+     * that many seconds. On the builder.
+     *
+     * @param terrain The world.
+     * @param where {@code true} for the origin, or the column as {@code x,z}.
+     */
+    private void placeHutWall(@NonNull SyntheticTerrain terrain, @NonNull String where) {
+        int x = 0;
+        int z = 0;
+        if (!Boolean.parseBoolean(where)) {
+            final String[] parts = where.split(",");
+            if (parts.length != 2) {
+                log.warn("The benchmark hut wall must be true or x,z, not {}", where);
+                return;
+            }
+            x = Integer.parseInt(parts[0].trim());
+            z = Integer.parseInt(parts[1].trim());
+        }
+        final int[] hut = terrain.hutNear(x, z, HUT_SEARCH_CELLS);
+        if (hut == null) {
+            log.warn("Gate benchmark found no hut for the hut wall");
+            return;
+        }
+        final double y = hut[1] + TORCH_HEIGHT;
+        for (int i = -WALL_ROW; i <= WALL_ROW; ++i) {
+            final double along = hut[2] + 0.5 + i;
+            keepLight(
+                    graphics.lights()
+                            .point(
+                                    new Vector3d(hut[0] + WALL_INSIDE, y, along),
+                                    TORCH_COLOR,
+                                    TORCH_INTENSITY));
+            keepLight(
+                    graphics.lights()
+                            .point(
+                                    new Vector3d(hut[0] + WALL_OUTSIDE, y, along),
+                                    TORCH_COLOR,
+                                    TORCH_INTENSITY));
+        }
+        log.info("Gate benchmark hut wall at ({}, {}, {})", hut[0] + 0.5, hut[1], hut[2] + 0.5);
+        final String moving = options.get("movingTorch");
+        if (moving == null) {
+            return;
+        }
+        final Vector3d start = new Vector3d(hut[0] + 1 - WALL_OUTSIDE, y, hut[2] + 0.5);
+        final LightHandle light = graphics.lights().point(start, TORCH_COLOR, TORCH_INTENSITY);
+        keepLight(light);
+        lock.lock();
+        try {
+            movingTorch = light;
+            movingFrom.set(start);
+            movingPeriod = Double.parseDouble(moving.trim());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Move the walking torch, if there is one, to where it is now. Render thread. */
+    void stepTorch() {
+        final LightHandle light;
+        final double period;
+        lock.lock();
+        try {
+            light = movingTorch;
+            period = movingPeriod;
+            if (light != null) {
+                movingAt.set(movingFrom);
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (light == null || period <= 0) {
+            return;
+        }
+        // Back and forth along the wall, past both its ends
+        final long now = System.nanoTime();
+        if (movingStart == 0) {
+            movingStart = now;
+        }
+        final double phase = (now - movingStart) / NANOS_PER_SECOND / period % 1.0;
+        final double offset = (phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4) * MOVING_REACH;
+        movingAt.z += offset;
+        graphics.lights().move(light, movingAt);
     }
 
     /**
