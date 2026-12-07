@@ -267,7 +267,7 @@ public final class PathSearch {
                 profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
             return NavPath.none();
         }
-        final MoveGenerator moves = new MoveGenerator(view, profile);
+        final MoveGenerator moves = MoveGenerator.forSearch(view, profile);
         final double perBlock = profile.walkMillis(1);
         final Map<Long, Node> nodes = new HashMap<>();
         final PriorityQueue<Entry> open =

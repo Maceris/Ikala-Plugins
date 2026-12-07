@@ -20,8 +20,13 @@ import java.util.Locale;
  * @param maxDrop The highest drop it takes, in grid steps.
  * @param climb What it climbs, as {@link MovementProfile.Climbing#ordinal()}: 0 for nothing, 1 for
  *     climbable faces, 2 for any solid face.
+ * @param doors For a profile, whether it opens doors; for a link, whether it goes into a door,
+ *     which a profile that doesn't open doors may still take while the door is open.
+ * @param harm For a profile, whether it goes into harmful places at all; for a link, whether it
+ *     goes into one.
  */
-public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
+public record Reach(
+        int jump, int gap, int safeDrop, int maxDrop, int climb, boolean doors, boolean harm) {
 
     /** Nothing beyond walking: what a walk needs. */
     public static final Reach NONE = new Reach(0, 0, 0, 0, 0);
@@ -39,6 +44,72 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
      */
     public Reach(int jump, int gap, int safeDrop, int maxDrop) {
         this(jump, gap, safeDrop, maxDrop, 0);
+    }
+
+    /**
+     * A reach that doesn't open doors or go into harmful places.
+     *
+     * @param jump The highest ledge it jumps onto, in grid steps.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt, in grid steps.
+     * @param maxDrop The highest drop it takes, in grid steps.
+     * @param climb What it climbs, as {@link MovementProfile.Climbing#ordinal()}.
+     */
+    public Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
+        this(jump, gap, safeDrop, maxDrop, climb, false, false);
+    }
+
+    /**
+     * This need, going into a place with some marks: into a door, or a harmful place.
+     *
+     * @param marks The place's {@link NavView#marks} bits.
+     * @return The need.
+     */
+    public Reach entering(int marks) {
+        final boolean door = (marks & NavView.MARK_DOOR) != 0;
+        final boolean harmful = (marks & NavView.MARK_HARMFUL) != 0;
+        if (!door && !harmful) {
+            return this;
+        }
+        return new Reach(jump, gap, safeDrop, maxDrop, climb, doors || door, harm || harmful);
+    }
+
+    /**
+     * Whether this reach makes a link now: it covers the link's need, or the only thing missing is
+     * opening a door that is open.
+     *
+     * @param need What the link needs.
+     * @param marks The {@link NavView#marks} of the place the link goes into, for whether its door
+     *     is closed.
+     * @return True if it does.
+     */
+    public boolean allows(@NonNull Reach need, int marks) {
+        if (covers(need)) {
+            return true;
+        }
+        return need.doors
+                && !doors
+                && (marks & NavView.MARK_CLOSED) == 0
+                && withDoors().covers(need);
+    }
+
+    /**
+     * This reach as groups are joined with: never into harmful places, so they are groups of their
+     * own and a search sees what going into them costs, even when every profile goes in.
+     *
+     * @return The reach.
+     */
+    public Reach joining() {
+        return harm ? new Reach(jump, gap, safeDrop, maxDrop, climb, doors, false) : this;
+    }
+
+    /**
+     * This reach, opening doors.
+     *
+     * @return The reach.
+     */
+    private Reach withDoors() {
+        return new Reach(jump, gap, safeDrop, maxDrop, climb, true, harm);
     }
 
     /**
@@ -62,7 +133,9 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
                 profile.gap(),
                 steps(profile.safeDrop()),
                 steps(profile.maxDrop()),
-                profile.climbing().ordinal());
+                profile.climbing().ordinal(),
+                profile.opensDoors(),
+                profile.harmful() != MovementProfile.Harmful.REFUSE);
     }
 
     /**
@@ -108,7 +181,9 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
                 && gap >= need.gap
                 && safeDrop >= need.safeDrop
                 && maxDrop >= need.maxDrop
-                && climb >= need.climb;
+                && climb >= need.climb
+                && (doors || !need.doors)
+                && (harm || !need.harm);
     }
 
     /**
@@ -123,7 +198,9 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
                 Math.max(gap, other.gap),
                 Math.max(safeDrop, other.safeDrop),
                 Math.max(maxDrop, other.maxDrop),
-                Math.max(climb, other.climb));
+                Math.max(climb, other.climb),
+                doors || other.doors,
+                harm || other.harm);
     }
 
     /**
@@ -138,7 +215,9 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
                 Math.min(gap, other.gap),
                 Math.min(safeDrop, other.safeDrop),
                 Math.min(maxDrop, other.maxDrop),
-                Math.min(climb, other.climb));
+                Math.min(climb, other.climb),
+                doors && other.doors,
+                harm && other.harm);
     }
 
     /**
@@ -161,6 +240,9 @@ public record Reach(int jump, int gap, int safeDrop, int maxDrop, int climb) {
                 (double) maxDrop / BlockShape.CELL,
                 player.hurtCost(),
                 MovementProfile.Climbing.values()[climb],
-                player.climbSpeed());
+                player.climbSpeed(),
+                doors,
+                harm ? MovementProfile.Harmful.AVOID : MovementProfile.Harmful.REFUSE,
+                MovementProfile.HARMFUL_COST);
     }
 }

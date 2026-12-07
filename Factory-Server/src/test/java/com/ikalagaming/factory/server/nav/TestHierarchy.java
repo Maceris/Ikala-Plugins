@@ -285,7 +285,7 @@ class TestHierarchy {
     void testNarrows() {
         final Navigation navigation = navigation(generated(4, SIDE));
         final Hierarchy first = navigation.hierarchy(PLAYER);
-        assertEquals(Reach.of(PLAYER), first.common());
+        assertEquals(Reach.of(PLAYER).joining(), first.common());
         // Walks and steps down off ledges at most half a block high, and never jumps
         final MovementProfile crawler =
                 new MovementProfile("t:crawler", SizeClass.MEDIUM, 2, 2, 0, 0, 0.5, 0.5, 0);

@@ -18,15 +18,38 @@ import lombok.NonNull;
  * neighbor holds the board up, so nothing comes through from that side either. See the Navigation
  * design doc, "Blocks for Navigation".
  *
+ * <p>A door's cell drops its panels the same way, against any side, so navigation sees a doorway in
+ * every state of the door; whether a body passes depends on whether the door is {@link #open()} and
+ * whether the body opens doors.
+ *
  * @param shape The block's collision boxes as navigation sees them, turned to its state: without a
  *     climbable cell's boards.
  * @param nav The summary of the boxes.
  * @param medium What fills the open part of the cell.
  * @param climbFaces The faces a body in the cell climbs by: a mask of {@code 1 << face}, faces as
  *     {@link Aim#WEST} to {@link Aim#SOUTH}; 0 for none.
+ * @param marks What else navigation needs to know about the block: {@link #DOOR}, {@link #OPEN} and
+ *     {@link #HARMFUL} bits.
  */
 public record NavCell(
-        @NonNull BlockShape shape, @NonNull NavShape nav, @NonNull Medium medium, int climbFaces) {
+        @NonNull BlockShape shape,
+        @NonNull NavShape nav,
+        @NonNull Medium medium,
+        int climbFaces,
+        int marks) {
+
+    /** A mark: the block is a door or gate, tagged {@code door}. */
+    public static final int DOOR = 1;
+
+    /** A mark: the door is open. */
+    public static final int OPEN = 2;
+
+    /** A mark: the block hurts what is in or on it, tagged {@code harmful}. */
+    public static final int HARMFUL = 4;
+
+    /** Every side a door's panel may lie against. */
+    private static final int SIDES =
+            1 << Aim.WEST | 1 << Aim.EAST | 1 << Aim.NORTH | 1 << Aim.SOUTH;
 
     /**
      * The deepest a box against a climbable face may be and still be a board, in 1/16 m grid steps:
@@ -60,8 +83,52 @@ public record NavCell(
      * @return The cell.
      */
     public static NavCell of(@NonNull BlockShape shape, @NonNull Medium medium, int climbFaces) {
-        final BlockShape boxes = withoutBoards(shape, climbFaces);
-        return new NavCell(boxes, NavShape.of(boxes), medium, climbFaces);
+        return of(shape, medium, climbFaces, 0);
+    }
+
+    /**
+     * A cell with its summary worked out, without the boards on its climbable faces, and for a
+     * door, without its panels.
+     *
+     * @param shape The boxes, as movement sees them.
+     * @param medium The medium.
+     * @param climbFaces The climbable faces, a mask of {@code 1 << face}.
+     * @param marks The {@link #DOOR}, {@link #OPEN} and {@link #HARMFUL} bits.
+     * @return The cell.
+     */
+    public static NavCell of(
+            @NonNull BlockShape shape, @NonNull Medium medium, int climbFaces, int marks) {
+        final int open = (marks & DOOR) != 0 ? marks : marks & ~OPEN;
+        final BlockShape boxes =
+                withoutBoards(shape, (open & DOOR) != 0 ? climbFaces | SIDES : climbFaces);
+        return new NavCell(boxes, NavShape.of(boxes), medium, climbFaces, open);
+    }
+
+    /**
+     * Whether the block is a door or gate.
+     *
+     * @return True if it is.
+     */
+    public boolean door() {
+        return (marks & DOOR) != 0;
+    }
+
+    /**
+     * Whether the block is a door that is closed now.
+     *
+     * @return True if it is.
+     */
+    public boolean closedDoor() {
+        return (marks & (DOOR | OPEN)) == DOOR;
+    }
+
+    /**
+     * Whether the block hurts what is in or on it.
+     *
+     * @return True if it does.
+     */
+    public boolean harmful() {
+        return (marks & HARMFUL) != 0;
     }
 
     /**

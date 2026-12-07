@@ -2,11 +2,13 @@ package com.ikalagaming.factory.world;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** Tests for the checks on a movement profile's numbers, and its climbing. */
+/** Tests for a movement profile's checks, its climbing, and its choices about harm. */
 class TestMovementProfile {
 
     /**
@@ -75,6 +77,52 @@ class TestMovementProfile {
         assertEquals(
                 Double.POSITIVE_INFINITY, climber(MovementProfile.Climbing.NONE, 0).climbMillis(1));
         assertEquals(MovementProfile.Climbing.CLIMBABLE, MovementProfile.PLAYER.climbing());
+    }
+
+    /** Harm costs what the choice says, and a negative or NaN cost is turned away. */
+    @Test
+    void testHarmful() {
+        assertEquals(0, harmful(MovementProfile.Harmful.IGNORE, 300).harmfulMillis());
+        assertEquals(300, harmful(MovementProfile.Harmful.AVOID, 300).harmfulMillis());
+        assertEquals(
+                Double.POSITIVE_INFINITY,
+                harmful(MovementProfile.Harmful.REFUSE, 300).harmfulMillis());
+        assertThrows(
+                IllegalArgumentException.class, () -> harmful(MovementProfile.Harmful.AVOID, -1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> harmful(MovementProfile.Harmful.AVOID, Double.NaN));
+        assertFalse(MovementProfile.PLAYER.opensDoors());
+        assertEquals(MovementProfile.Harmful.AVOID, MovementProfile.PLAYER.harmful());
+        assertEquals(
+                MovementProfile.Harmful.REFUSE,
+                MovementProfile.Harmful.named("refuse").orElseThrow());
+        assertTrue(MovementProfile.Harmful.named("swim").isEmpty());
+    }
+
+    /**
+     * A profile with a choice about harm.
+     *
+     * @param harmful The choice.
+     * @param cost What going into harm costs.
+     * @return The profile.
+     */
+    private static MovementProfile harmful(MovementProfile.Harmful harmful, double cost) {
+        return new MovementProfile(
+                "test:walker",
+                SizeClass.MEDIUM,
+                4,
+                6,
+                1,
+                2,
+                3,
+                12,
+                500,
+                MovementProfile.Climbing.NONE,
+                0,
+                false,
+                harmful,
+                cost);
     }
 
     /**

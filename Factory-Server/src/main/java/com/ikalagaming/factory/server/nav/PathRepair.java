@@ -37,7 +37,7 @@ public final class PathRepair {
             @NonNull MovementProfile profile,
             @NonNull List<Move> moves,
             int from) {
-        final MoveGenerator generator = new MoveGenerator(view, profile);
+        final MoveGenerator generator = MoveGenerator.forSearch(view, profile);
         final List<Move> out = new ArrayList<>();
         for (int i = Math.max(1, from); i < moves.size(); ++i) {
             if (!valid(view, profile, generator, moves.get(i - 1), moves.get(i), out)) {

@@ -66,6 +66,9 @@ public final class NavChunk {
     /** How many clinging places there are. */
     private final int clingCount;
 
+    /** Whether any cell is a door or harmful, so most chunks skip looking. */
+    private final boolean marked;
+
     /**
      * A summary.
      *
@@ -108,6 +111,20 @@ public final class NavChunk {
         }
         placeCount = count;
         clingCount = clings;
+        boolean any = false;
+        for (NavCell cell : palette) {
+            any |= cell.marks() != 0;
+        }
+        marked = any;
+    }
+
+    /**
+     * Whether any cell is a door or harmful.
+     *
+     * @return True if one is.
+     */
+    public boolean marked() {
+        return marked;
     }
 
     /**

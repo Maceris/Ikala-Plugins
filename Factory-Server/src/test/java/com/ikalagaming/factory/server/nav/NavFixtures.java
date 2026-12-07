@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Test worlds drawn as text, and the test blocks they use; nothing from the game's content.
@@ -67,10 +68,31 @@ final class NavFixtures {
      */
     static final BlockShape LADDER_SHAPE = BlockShape.of(0, 0, 0, 16, 16, 2);
 
+    /** The name of a door, which faces some way and is open or closed. */
+    static final String DOOR = "t:door";
+
+    /** A door's panel as it faces north: 3/16 m deep against the north face. */
+    static final BlockShape DOOR_SHAPE = BlockShape.of(0, 0, 0, 16, 16, 3);
+
+    /** Fire: no collision, harmful. */
+    static final Block FIRE = new Block("t:fire", null);
+
+    /** Magma: full, harmful to stand on. */
+    static final Block MAGMA = new Block("t:magma", null);
+
     /** The states of a block that faces north, east, south or west. */
     private static final BlockDefinition.States FACING =
             new BlockDefinition.States(
                     new StateList(List.of(BlockShapes.KEY_FACING), List.of(BlockShapes.FACINGS)),
+                    OrientKind.FACING,
+                    PlaceKind.FACING_FACE);
+
+    /** The states of a door: its facing, and whether it is open. */
+    private static final BlockDefinition.States DOOR_STATES =
+            new BlockDefinition.States(
+                    new StateList(
+                            List.of(BlockShapes.KEY_FACING, NavBlocks.KEY_OPEN),
+                            List.of(BlockShapes.FACINGS, List.of("false", "true"))),
                     OrientKind.FACING,
                     PlaceKind.FACING_FACE);
 
@@ -99,7 +121,11 @@ final class NavFixtures {
                         COBWEB.getName(),
                         BlockShape.EMPTY,
                         STAIRS,
-                        STAIRS_SHAPE);
+                        STAIRS_SHAPE,
+                        FIRE.getName(),
+                        BlockShape.EMPTY,
+                        MAGMA.getName(),
+                        BlockShape.FULL);
         final Map<String, BlockDefinition> definitions = new HashMap<>();
         shapes.forEach(
                 (name, shape) ->
@@ -114,9 +140,12 @@ final class NavFixtures {
                                         0)));
         final int north = 1 << Aim.NORTH;
         definitions.put(LADDER, definition(LADDER, LADDER_SHAPE, FACING, north));
+        definitions.put(DOOR, definition(DOOR, DOOR_SHAPE, DOOR_STATES, 0));
         return NavBlocks.of(
                 StateTable.of(definitions),
-                Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK));
+                Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK),
+                Set.of(DOOR),
+                Set.of(FIRE.getName(), MAGMA.getName()));
     }
 
     /** Every test block, for random worlds. */
@@ -136,7 +165,11 @@ final class NavFixtures {
                     ladder("north"),
                     ladder("east"),
                     ladder("south"),
-                    ladder("west"));
+                    ladder("west"),
+                    door("north", false),
+                    door("east", true),
+                    FIRE,
+                    MAGMA);
 
     /** Not made. */
     private NavFixtures() {}
@@ -181,6 +214,20 @@ final class NavFixtures {
     }
 
     /**
+     * A door.
+     *
+     * @param facing The facing.
+     * @param open Whether it is open.
+     * @return The block.
+     */
+    static Block door(String facing, boolean open) {
+        final Node state = new Node();
+        state.add(BlockShapes.KEY_FACING, facing);
+        state.add(NavBlocks.KEY_OPEN, String.valueOf(open));
+        return new Block(DOOR, state);
+    }
+
+    /**
      * A ladder hanging on the face of its cell it faces.
      *
      * @param facing The facing.
@@ -215,6 +262,10 @@ final class NavFixtures {
             case 'E' -> ladder("east");
             case 'S' -> ladder("south");
             case 'W' -> ladder("west");
+            case 'D' -> door("north", false);
+            case 'O' -> door("north", true);
+            case 'f' -> FIRE;
+            case 'm' -> MAGMA;
             default -> throw new IllegalArgumentException("No block is drawn as " + c);
         };
     }

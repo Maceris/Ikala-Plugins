@@ -105,6 +105,15 @@ public class DefinitionLoader {
     /** How fast a movement profile climbs. */
     public static final String KEY_CLIMB_SPEED = "climb_speed";
 
+    /** Whether a movement profile opens doors. */
+    public static final String KEY_DOORS = "doors";
+
+    /** What a movement profile does about harmful places. */
+    public static final String KEY_HARMFUL = "harmful";
+
+    /** What entering a harmful place costs a movement profile that avoids them. */
+    public static final String KEY_HARMFUL_COST = "harmful_cost";
+
     /** The key of a tag's or material's parent. */
     public static final String KEY_PARENT = "parent";
 
@@ -231,7 +240,16 @@ public class DefinitionLoader {
                                                                 "No climbing "
                                                                         + values.text(
                                                                                 KEY_CLIMBING))),
-                                values.number(KEY_CLIMB_SPEED)));
+                                values.number(KEY_CLIMB_SPEED),
+                                values.flag(KEY_DOORS),
+                                MovementProfile.Harmful.named(values.text(KEY_HARMFUL))
+                                        .orElseThrow(
+                                                () ->
+                                                        new IllegalArgumentException(
+                                                                "No harmful choice "
+                                                                        + values.text(
+                                                                                KEY_HARMFUL))),
+                                values.number(KEY_HARMFUL_COST)));
             } catch (IllegalArgumentException e) {
                 log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
             }

@@ -40,6 +40,11 @@ import java.util.function.Consumer;
  *       clinging place within a block and a step below the feet: over the top or from the side, or
  *       from one ladder to the next.
  * </ul>
+ *
+ * <p>A generator {@link #forSearch for a search} also follows the profile's rules for doors and
+ * harmful places: going into a closed door from outside one is only for profiles that open doors,
+ * and costs {@link #DOOR_COST} more; going into a harmful place from outside one costs the
+ * profile's harmful cost more, or isn't made for one that refuses. Building groups uses every move.
  */
 public final class MoveGenerator {
 
@@ -51,6 +56,9 @@ public final class MoveGenerator {
     private static final int[][] DIRECTIONS = {
         {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
     };
+
+    /** What opening a door on the way costs, in milliseconds. */
+    public static final int DOOR_COST = 500;
 
     /** How many of {@link #DIRECTIONS} are straight. */
     private static final int STRAIGHT = 4;
@@ -85,6 +93,12 @@ public final class MoveGenerator {
     /** Whether it climbs climbable faces. */
     private final boolean climbs;
 
+    /** Whether moves follow the profile's rules for doors and harmful places. */
+    private final boolean search;
+
+    /** What going into a harmful place costs on top, possibly infinite. */
+    private final double harmfulCost;
+
     /**
      * A generator.
      *
@@ -92,6 +106,30 @@ public final class MoveGenerator {
      * @param profile How the body moves.
      */
     public MoveGenerator(@NonNull NavView view, @NonNull MovementProfile profile) {
+        this(view, profile, false);
+    }
+
+    /**
+     * A generator for a search, following the profile's rules for doors and harmful places.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @return The generator.
+     */
+    public static MoveGenerator forSearch(@NonNull NavView view, @NonNull MovementProfile profile) {
+        return new MoveGenerator(view, profile, true);
+    }
+
+    /**
+     * A generator.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param search Whether to follow the profile's rules for doors and harmful places.
+     */
+    private MoveGenerator(NavView view, MovementProfile profile, boolean search) {
+        this.search = search;
+        harmfulCost = profile.harmfulMillis();
         this.view = view;
         this.profile = profile;
         size = profile.size();
@@ -132,6 +170,55 @@ public final class MoveGenerator {
      * @param out Gets each move.
      */
     public void moves(int x, int y, int z, @NonNull Consumer<Move> out) {
+        if (!search) {
+            allMoves(x, y, z, out);
+            return;
+        }
+        final int from = view.marks(size, x, y, z);
+        allMoves(
+                x,
+                y,
+                z,
+                move -> {
+                    final int into = view.marks(size, move.x(), move.y(), move.z());
+                    final int entered = ChunkGroups.entered(from, into);
+                    if (entered == 0) {
+                        out.accept(move);
+                        return;
+                    }
+                    double extra = 0;
+                    if ((entered & NavView.MARK_DOOR) != 0 && (into & NavView.MARK_CLOSED) != 0) {
+                        if (!profile.opensDoors()) {
+                            return;
+                        }
+                        extra += DOOR_COST;
+                    }
+                    if ((entered & NavView.MARK_HARMFUL) != 0) {
+                        extra += harmfulCost;
+                    }
+                    if (Double.isInfinite(extra)) {
+                        return;
+                    }
+                    out.accept(
+                            new Move(
+                                    move.kind(),
+                                    move.x(),
+                                    move.y(),
+                                    move.z(),
+                                    move.feet(),
+                                    move.cost() + (int) Math.round(extra)));
+                });
+    }
+
+    /**
+     * Make every move out of a place, whatever the profile's rules for doors and harm.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param out Gets each move.
+     */
+    private void allMoves(int x, int y, int z, Consumer<Move> out) {
         final boolean standing = view.fits(size, x, y, z);
         if (!standing && !(climbs && view.clings(size, x, y, z))) {
             return;

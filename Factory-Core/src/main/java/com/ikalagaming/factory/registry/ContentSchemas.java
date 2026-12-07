@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.registry;
 
 import com.ikalagaming.factory.world.BreakRule;
+import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.RelativeFace;
@@ -403,7 +404,28 @@ public final class ContentSchemas {
                             2.35,
                             0.1,
                             100,
-                            "How fast it climbs, in m/s"));
+                            "How fast it climbs, in m/s"),
+                    Field.flag(
+                            DefinitionLoader.KEY_DOORS,
+                            false,
+                            "Whether it opens doors and gates; for one that doesn't, a closed door"
+                                    + " is a wall"),
+                    Field.choice(
+                            DefinitionLoader.KEY_HARMFUL,
+                            "avoid",
+                            "What it does about places with harmful blocks such as fire: ignore"
+                                    + " them; avoid them, entering one only when the way round"
+                                    + " costs more than harmful_cost; or refuse to enter them",
+                            "ignore",
+                            "avoid",
+                            "refuse"),
+                    Field.number(
+                            DefinitionLoader.KEY_HARMFUL_COST,
+                            MovementProfile.HARMFUL_COST,
+                            0,
+                            1_000_000,
+                            "What entering a harmful place costs on top of the move, in"
+                                    + " milliseconds, for a profile that avoids them"));
 
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =

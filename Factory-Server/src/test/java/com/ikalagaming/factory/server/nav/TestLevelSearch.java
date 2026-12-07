@@ -46,12 +46,33 @@ class TestLevelSearch {
      * @return What it found.
      */
     static Trip trip(Hierarchy hierarchy, NavView view, long start, long goal, double near) {
+        return trip(hierarchy, view, PLAYER, start, goal, near);
+    }
+
+    /**
+     * Follow a trip piece by piece, each from where the last ended, for a profile.
+     *
+     * @param hierarchy The groups.
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param start The packed start.
+     * @param goal The packed goal.
+     * @param near How many box widths from the goal a group is searched as itself.
+     * @return What it found.
+     */
+    static Trip trip(
+            Hierarchy hierarchy,
+            NavView view,
+            MovementProfile profile,
+            long start,
+            long goal,
+            double near) {
         long at = start;
         long cost = 0;
         for (int pieces = 1; pieces <= MAX_PIECES; ++pieces) {
             final NavPath piece =
                     LevelSearch.next(
-                            hierarchy, view, PLAYER, at, goal, near, PathSearch.DEFAULT_LIMIT);
+                            hierarchy, view, profile, at, goal, near, PathSearch.DEFAULT_LIMIT);
             cost += piece.cost();
             if (piece.reached()) {
                 return new Trip(true, cost, pieces);

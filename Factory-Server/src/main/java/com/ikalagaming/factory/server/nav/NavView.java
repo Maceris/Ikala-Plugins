@@ -21,6 +21,22 @@ public final class NavView {
     /** No place: what {@link #feet} gives for a cell that isn't one. */
     public static final int NO_PLACE = Integer.MIN_VALUE;
 
+    /** A place's mark: the body is in a door or gate, open or closed. */
+    public static final int MARK_DOOR = 1;
+
+    /** A place's mark: the body is in or on a harmful block. */
+    public static final int MARK_HARMFUL = 2;
+
+    /** A place's mark: the door the body is in is closed now. */
+    public static final int MARK_CLOSED = 4;
+
+    /**
+     * The marks that make a place a different kind for grouping: places of different kinds are
+     * never in one group, since some profiles can't go between them. Whether a door is open isn't
+     * one, so opening a door doesn't change the groups.
+     */
+    public static final int KIND = MARK_DOOR | MARK_HARMFUL;
+
     /** Packs a coordinate into 21 bits. */
     private static final int BITS = 21;
 
@@ -223,6 +239,83 @@ public final class NavView {
         return chunk != null && chunk.isCling(x & mask, y & mask, z & mask)
                 ? y * BlockShape.CELL
                 : NO_PLACE;
+    }
+
+    /**
+     * What a body of a class at a place is in, on or touching that navigation cares about: a door,
+     * a harmful block, a closed door. Every cell its box overlaps counts, and for harm the cell its
+     * feet rest on too, whether or not the box touches the blocks in them.
+     *
+     * @param size The class.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @return {@link #MARK_DOOR}, {@link #MARK_HARMFUL} and {@link #MARK_CLOSED} bits; 0 if the
+     *     cell isn't a place.
+     */
+    public int marks(@NonNull SizeClass size, int x, int y, int z) {
+        final int feet = heldFeet(x, y, z);
+        if (feet == NO_PLACE) {
+            return 0;
+        }
+        final int minX = x * BlockShape.CELL + size.low();
+        final int maxX = x * BlockShape.CELL + size.high();
+        final int minZ = z * BlockShape.CELL + size.low();
+        final int maxZ = z * BlockShape.CELL + size.high();
+        final int lowX = Math.floorDiv(minX, BlockShape.CELL);
+        final int highX = Math.floorDiv(maxX - 1, BlockShape.CELL);
+        final int lowZ = Math.floorDiv(minZ, BlockShape.CELL);
+        final int highZ = Math.floorDiv(maxZ - 1, BlockShape.CELL);
+        final int floorY = Math.floorDiv(feet - 1, BlockShape.CELL);
+        final int highY = Math.floorDiv(feet + size.height() - 1, BlockShape.CELL);
+        if (!anyMarked(lowX, floorY, lowZ, highX, highY, highZ)) {
+            return 0;
+        }
+        int marks = 0;
+        for (int cy = floorY; cy <= highY; ++cy) {
+            final boolean body = cy * BlockShape.CELL + BlockShape.CELL > feet;
+            for (int cz = lowZ; cz <= highZ; ++cz) {
+                for (int cx = lowX; cx <= highX; ++cx) {
+                    final NavCell cell = cell(cx, cy, cz);
+                    if (cell.harmful()) {
+                        marks |= MARK_HARMFUL;
+                    }
+                    if (body && cell.door()) {
+                        marks |= cell.closedDoor() ? MARK_DOOR | MARK_CLOSED : MARK_DOOR;
+                    }
+                }
+            }
+        }
+        return marks;
+    }
+
+    /**
+     * Whether any chunk a box of cells reaches into has a door or harmful block.
+     *
+     * @param lowX The lowest x.
+     * @param lowY The lowest y.
+     * @param lowZ The lowest z.
+     * @param highX The highest x.
+     * @param highY The highest y.
+     * @param highZ The highest z.
+     * @return True if one might.
+     */
+    private boolean anyMarked(int lowX, int lowY, int lowZ, int highX, int highY, int highZ) {
+        for (int cy = lowY >> World.CHUNK_SHIFT; cy <= highY >> World.CHUNK_SHIFT; ++cy) {
+            for (int cz = lowZ >> World.CHUNK_SHIFT; cz <= highZ >> World.CHUNK_SHIFT; ++cz) {
+                for (int cx = lowX >> World.CHUNK_SHIFT; cx <= highX >> World.CHUNK_SHIFT; ++cx) {
+                    final NavChunk chunk =
+                            chunkAt(
+                                    cx << World.CHUNK_SHIFT,
+                                    cy << World.CHUNK_SHIFT,
+                                    cz << World.CHUNK_SHIFT);
+                    if (chunk != null && chunk.marked()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

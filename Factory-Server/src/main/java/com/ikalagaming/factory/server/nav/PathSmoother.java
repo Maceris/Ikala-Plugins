@@ -100,8 +100,9 @@ public final class PathSmoother {
 
     /**
      * Whether a body walking in a straight line from one place to another stays over places that
-     * fit it, all on the first place's floor: at every point checked, the places at the grid
-     * positions around the body's position.
+     * fit it, all on the first place's floor and none of them a door or harmful, which the search
+     * decided about: at every point checked, the places at the grid positions around the body's
+     * position.
      *
      * @param view The world.
      * @param size The body's class.
@@ -126,7 +127,8 @@ public final class PathSmoother {
                         cz <= (int) Math.ceil(z - EPSILON);
                         ++cz) {
                     if (!view.fits(size, cx, from.y(), cz)
-                            || view.feet(cx, from.y(), cz) != from.feet()) {
+                            || view.feet(cx, from.y(), cz) != from.feet()
+                            || (view.marks(size, cx, from.y(), cz) & NavView.KIND) != 0) {
                         return false;
                     }
                 }

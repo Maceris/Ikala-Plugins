@@ -52,7 +52,7 @@ public final class Flood {
                 profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
             return OptionalLong.empty();
         }
-        final MoveGenerator moves = new MoveGenerator(view, profile);
+        final MoveGenerator moves = MoveGenerator.forSearch(view, profile);
         final Set<Long> seen = new HashSet<>();
         final ArrayDeque<Long> queue = new ArrayDeque<>();
         final List<Move> out = new ArrayList<>();

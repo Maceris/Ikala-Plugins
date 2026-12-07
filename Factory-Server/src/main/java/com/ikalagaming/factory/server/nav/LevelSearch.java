@@ -240,6 +240,7 @@ public final class LevelSearch {
             return null;
         }
         final Reach reach = Reach.of(profile);
+        final NavView view = hierarchy.view();
         final double perBlock = profile.walkMillis(1);
         final Map<GroupRef, Node> nodes = new HashMap<>();
         final Set<GroupRef> closed = new HashSet<>();
@@ -289,7 +290,7 @@ public final class LevelSearch {
                 break;
             }
             for (Link link : hierarchy.links(node.group)) {
-                if (!reach.covers(link.need())) {
+                if (!hierarchy.allows(view, reach, link)) {
                     continue;
                 }
                 final long target = link.move().place();
@@ -305,7 +306,8 @@ public final class LevelSearch {
                                 NavView.unpackX(link.from()),
                                 NavView.unpackZ(link.from()),
                                 perBlock);
-                final long cost = node.cost + inside + link.move().cost();
+                final long cost =
+                        node.cost + inside + link.move().cost() + extra(view, profile, link);
                 Node next = nodes.get(group);
                 if (next == null) {
                     next =
@@ -329,6 +331,30 @@ public final class LevelSearch {
             }
         }
         return new Chain(steps(nearest), false);
+    }
+
+    /**
+     * What a link costs a profile on top of its move: going into harmful places, or opening a
+     * closed door, as {@link MoveGenerator#forSearch} costs them.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param link A link the profile makes.
+     * @return The extra cost, in milliseconds.
+     */
+    private static long extra(NavView view, MovementProfile profile, Link link) {
+        long extra = 0;
+        if (link.need().harm()) {
+            extra += Math.round(profile.harmfulMillis());
+        }
+        if (link.need().doors()) {
+            final Move move = link.move();
+            if ((view.marks(profile.size(), move.x(), move.y(), move.z()) & NavView.MARK_CLOSED)
+                    != 0) {
+                extra += MoveGenerator.DOOR_COST;
+            }
+        }
+        return extra;
     }
 
     /**

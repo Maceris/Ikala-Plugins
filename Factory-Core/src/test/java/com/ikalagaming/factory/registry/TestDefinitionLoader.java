@@ -210,6 +210,12 @@ class TestDefinitionLoader {
                 "{size:\"small\", jump_height:2.5, gap:4, climbing:\"any\", climb_speed:1.5}");
         write(folder, DefinitionLoader.MOVEMENT_FOLDER, "walker", "{size:\"medium\"}");
         write(folder, DefinitionLoader.MOVEMENT_FOLDER, "blob", "{size:\"enormous\"}");
+        write(
+                folder,
+                DefinitionLoader.MOVEMENT_FOLDER,
+                "villager",
+                "{size:\"medium\", doors:true, harmful:\"refuse\", harmful_cost:200}");
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "salamander", "{harmful:\"swim\"}");
         final Registries registries = new Registries();
         DefinitionLoader.loadAll(List.of(folder), registries);
         final MovementRegistry movement = registries.getMovementRegistry();
@@ -221,10 +227,17 @@ class TestDefinitionLoader {
         assertTrue(spider.walkSpeed() > 0);
         assertEquals(MovementProfile.Climbing.ANY, spider.climbing());
         assertEquals(1.5, spider.climbSpeed());
-        assertEquals(
-                MovementProfile.Climbing.NONE,
-                movement.find("test:walker").orElseThrow().climbing());
+        final MovementProfile walker = movement.find("test:walker").orElseThrow();
+        assertEquals(MovementProfile.Climbing.NONE, walker.climbing());
+        assertFalse(walker.opensDoors());
+        assertEquals(MovementProfile.Harmful.AVOID, walker.harmful());
+        assertEquals(MovementProfile.HARMFUL_COST, walker.harmfulCost());
+        final MovementProfile villager = movement.find("test:villager").orElseThrow();
+        assertTrue(villager.opensDoors());
+        assertEquals(MovementProfile.Harmful.REFUSE, villager.harmful());
+        assertEquals(200, villager.harmfulCost());
         assertFalse(movement.containsKey("test:blob"));
+        assertFalse(movement.containsKey("test:salamander"));
     }
 
     /**

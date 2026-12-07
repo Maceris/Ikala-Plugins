@@ -27,6 +27,11 @@ import java.util.Optional;
  *     a hurting drop only when the way round is much longer.
  * @param climbing What it climbs.
  * @param climbSpeed How fast it climbs, in m/s; unused when it climbs nothing.
+ * @param opensDoors Whether it opens doors and gates; for one that doesn't, a closed door is a
+ *     wall.
+ * @param harmful What it does about places with harmful blocks, such as fire.
+ * @param harmfulCost What entering a harmful place costs on top of the move, in milliseconds, for a
+ *     profile that avoids them.
  */
 public record MovementProfile(
         @NonNull String name,
@@ -39,7 +44,10 @@ public record MovementProfile(
         double maxDrop,
         double hurtCost,
         @NonNull Climbing climbing,
-        double climbSpeed) {
+        double climbSpeed,
+        boolean opensDoors,
+        @NonNull Harmful harmful,
+        double harmfulCost) {
 
     /** What a creature climbs. See the Navigation design doc, "Movement Profiles". */
     public enum Climbing {
@@ -75,6 +83,46 @@ public record MovementProfile(
         }
     }
 
+    /** What a creature does about places with harmful blocks. */
+    public enum Harmful {
+        /** Walks through them as if they weren't. */
+        IGNORE,
+        /** Goes through them only when the way round costs more than their extra cost. */
+        AVOID,
+        /** Never enters them. */
+        REFUSE;
+
+        /**
+         * The name profile files use.
+         *
+         * @return The name, lower case.
+         */
+        public String fileName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /**
+         * The choice a profile file names.
+         *
+         * @param name The name, such as {@code avoid}.
+         * @return The choice, or empty if there is none by that name.
+         */
+        public static Optional<Harmful> named(@NonNull String name) {
+            for (Harmful each : values()) {
+                if (each.fileName().equals(name)) {
+                    return Optional.of(each);
+                }
+            }
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * What entering a harmful place costs by default, in milliseconds: about 20 blocks' walk, so a
+     * creature goes a long way round first.
+     */
+    public static final double HARMFUL_COST = 5000;
+
     /** Milliseconds in a second. */
     private static final double MILLIS = 1000;
 
@@ -83,7 +131,8 @@ public record MovementProfile(
 
     /**
      * How a player moves, from the movement code's numbers: medium sized, jumping as high as a jump
-     * rises less a little, across two blocks at a walk, and up ladders.
+     * rises less a little, across two blocks at a walk, and up ladders. It avoids harmful places,
+     * and doesn't plan through closed doors until the path follower opens them.
      */
     public static final MovementProfile PLAYER =
             new MovementProfile(
@@ -97,13 +146,16 @@ public record MovementProfile(
                     12,
                     500,
                     Climbing.CLIMBABLE,
-                    perSecond(PlayerSimulation.CLIMB_SPEED));
+                    perSecond(PlayerSimulation.CLIMB_SPEED),
+                    false,
+                    Harmful.AVOID,
+                    HARMFUL_COST);
 
     /**
      * Check the numbers.
      *
      * @throws IllegalArgumentException If a number isn't a number (NaN), a speed isn't positive, a
-     *     height or the gap is negative, the safe drop is above the highest, or a climber's
+     *     height, the gap or a cost is negative, the safe drop is above the highest, or a climber's
      *     climbing speed isn't above 0.
      */
     public MovementProfile {
@@ -114,15 +166,15 @@ public record MovementProfile(
                 || Double.isNaN(safeDrop)
                 || Double.isNaN(maxDrop)
                 || Double.isNaN(hurtCost)
-                || Double.isNaN(climbSpeed)) {
+                || Double.isNaN(climbSpeed)
+                || Double.isNaN(harmfulCost)) {
             throw new IllegalArgumentException("Movement numbers can't be NaN");
         }
         if (walkSpeed <= 0 || sprintSpeed <= 0) {
             throw new IllegalArgumentException("Speeds must be above 0");
         }
-        if (jumpHeight < 0 || gap < 0 || safeDrop < 0 || hurtCost < 0) {
-            throw new IllegalArgumentException(
-                    "Heights, the gap and the hurt cost can't be negative");
+        if (jumpHeight < 0 || gap < 0 || safeDrop < 0 || hurtCost < 0 || harmfulCost < 0) {
+            throw new IllegalArgumentException("Heights, the gap and costs can't be negative");
         }
         if (maxDrop < safeDrop) {
             throw new IllegalArgumentException("The highest drop can't be below the safe one");
@@ -168,6 +220,65 @@ public record MovementProfile(
                 hurtCost,
                 Climbing.NONE,
                 0);
+    }
+
+    /**
+     * A profile that keeps out of closed doors and avoids harmful places at the default cost.
+     *
+     * @param name The profile's full name.
+     * @param size The class of box it plans with.
+     * @param walkSpeed How fast it walks, in m/s.
+     * @param sprintSpeed How fast it sprints, in m/s.
+     * @param jumpHeight How high its feet rise in a jump, in meters.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt it, in meters.
+     * @param maxDrop The highest drop it will take at all, in meters.
+     * @param hurtCost How much a meter of drop beyond the safe one costs, in milliseconds.
+     * @param climbing What it climbs.
+     * @param climbSpeed How fast it climbs, in m/s.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less doors and harm
+    public MovementProfile(
+            @NonNull String name,
+            @NonNull SizeClass size,
+            double walkSpeed,
+            double sprintSpeed,
+            double jumpHeight,
+            int gap,
+            double safeDrop,
+            double maxDrop,
+            double hurtCost,
+            @NonNull Climbing climbing,
+            double climbSpeed) {
+        this(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                climbing,
+                climbSpeed,
+                false,
+                Harmful.AVOID,
+                HARMFUL_COST);
+    }
+
+    /**
+     * What entering a harmful place costs this profile on top of the move.
+     *
+     * @return The cost, in milliseconds: 0 for one that ignores them; infinite for one that
+     *     refuses.
+     */
+    public double harmfulMillis() {
+        return switch (harmful) {
+            case IGNORE -> 0;
+            case AVOID -> harmfulCost;
+            case REFUSE -> Double.POSITIVE_INFINITY;
+        };
     }
 
     /**

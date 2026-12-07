@@ -246,6 +246,7 @@ public final class ChunkGroups {
             Reach common,
             ChunkGroups old,
             long dirty) {
+        final Reach joined = common.joining();
         final MovementProfile profile = reach.profile(size);
         final MoveGenerator generator = new MoveGenerator(view, profile);
         final int baseX = (int) pos.blockX();
@@ -294,18 +295,28 @@ public final class ChunkGroups {
             moves.add(out);
             for (Move move : out) {
                 final int to = inChunk(pos, move);
-                if (to != NONE && common.covers(Reach.of(move, x, z, feet[i]))) {
+                if (to != NONE && joined.covers(Reach.of(move, x, z, feet[i]))) {
                     walks.add(pair(i, to));
                 }
             }
         }
         // Level 1: moves both ways inside a box, which only boxes built again need
         walks.seal();
+        final int[] marks = new int[CELLS];
+        for (int i = 0; i < CELLS; ++i) {
+            if (isPlace[i]) {
+                marks[i] =
+                        view.marks(size, baseX + indexX(i), baseY + indexY(i), baseZ + indexZ(i));
+            }
+        }
         for (int w = 0; w < walks.size(); ++w) {
             final long walk = walks.get(w);
             final int from = (int) (walk >> Integer.SIZE);
             final int to = (int) walk;
-            if (box(from) == box(to) && walks.contains(pair(to, from))) {
+            if (box(from) == box(to)
+                    && entered(marks[from], marks[to]) == 0
+                    && entered(marks[to], marks[from]) == 0
+                    && walks.contains(pair(to, from))) {
                 cells.union(from, to);
             }
         }
@@ -335,7 +346,31 @@ public final class ChunkGroups {
         for (int i = 0; i < CELLS; ++i) {
             if (isPlace[i] && !fresh[i] && !kept[level1[i]]) {
                 kept[level1[i]] = true;
-                links1.get(level1[i]).addAll(old.links1(old.level1[i]));
+                // What a link needs depends on where it lands, which may have changed
+                for (Link link : old.links1(old.level1[i])) {
+                    final int fx = NavView.unpackX(link.from());
+                    final int fz = NavView.unpackZ(link.from());
+                    final int from =
+                            index(fx - baseX, NavView.unpackY(link.from()) - baseY, fz - baseZ);
+                    final Move move = link.move();
+                    final int to = inChunk(pos, move);
+                    final int into =
+                            to != NONE ? marks[to] : view.marks(size, move.x(), move.y(), move.z());
+                    links1.get(level1[i])
+                            .add(
+                                    new Link(
+                                            link.from(),
+                                            move,
+                                            Reach.of(
+                                                            move,
+                                                            fx,
+                                                            fz,
+                                                            view.heldFeet(
+                                                                    fx,
+                                                                    NavView.unpackY(link.from()),
+                                                                    fz))
+                                                    .entering(entered(marks[from], into))));
+                }
             }
         }
         for (int i = 0; i < CELLS; ++i) {
@@ -347,12 +382,15 @@ public final class ChunkGroups {
                 if (to != NONE && level1[to] == level1[i]) {
                     continue;
                 }
+                final int into =
+                        to != NONE ? marks[to] : view.marks(size, move.x(), move.y(), move.z());
                 final Link link =
                         new Link(
                                 NavView.pack(
                                         baseX + indexX(i), baseY + indexY(i), baseZ + indexZ(i)),
                                 move,
-                                Reach.of(move, baseX + indexX(i), baseZ + indexZ(i), feet[i]));
+                                Reach.of(move, baseX + indexX(i), baseZ + indexZ(i), feet[i])
+                                        .entering(entered(marks[i], into)));
                 links1.get(level1[i]).add(link);
             }
         }
@@ -360,7 +398,7 @@ public final class ChunkGroups {
         for (int g = 0; g < count1; ++g) {
             for (Link link : links1.get(g)) {
                 final int to = inChunk(pos, link.move());
-                if (to != NONE && level1[to] != NONE && common.covers(link.need())) {
+                if (to != NONE && level1[to] != NONE && joined.covers(link.need())) {
                     groupWalks.add(pair(g, level1[to]));
                 }
             }
@@ -428,6 +466,19 @@ public final class ChunkGroups {
                 freeze(links1),
                 freeze(links2),
                 places1);
+    }
+
+    /**
+     * The kinds of place a move goes into that it wasn't in: a door or harmful place entered from
+     * outside one. Only entering needs anything, so a body can always leave, and a stretch of
+     * harmful ground or a double door is one group.
+     *
+     * @param from The {@link NavView#marks} of the place it starts at.
+     * @param to The marks of the place it ends at.
+     * @return The {@link NavView#KIND} bits entered.
+     */
+    static int entered(int from, int to) {
+        return to & ~from & NavView.KIND;
     }
 
     /**

@@ -170,7 +170,7 @@ public final class Hierarchy {
         }
         this.size = size;
         this.reach = reach;
-        this.common = common;
+        this.common = common.joining();
         this.top = top;
         this.navChunks = navChunks;
         this.occupied = occupied;
@@ -229,6 +229,32 @@ public final class Hierarchy {
      */
     public boolean serves(@NonNull Reach body) {
         return reach.covers(body) && body.covers(common);
+    }
+
+    /**
+     * A view of the nav chunks this is built from, for one thread to read.
+     *
+     * @return A new view.
+     */
+    public NavView view() {
+        return new NavView(navChunks);
+    }
+
+    /**
+     * Whether a body with a reach makes a link now: it covers the link's need, or the link goes
+     * into a door that is open now.
+     *
+     * @param view The world.
+     * @param body The body's reach.
+     * @param link The link.
+     * @return True if it does.
+     */
+    boolean allows(@NonNull NavView view, @NonNull Reach body, @NonNull Link link) {
+        if (body.covers(link.need())) {
+            return true;
+        }
+        final Move move = link.move();
+        return body.allows(link.need(), view.marks(size, move.x(), move.y(), move.z()));
     }
 
     /**
@@ -911,6 +937,7 @@ public final class Hierarchy {
         if (from == null || to == null) {
             return Answer.NO;
         }
+        final NavView view = view();
         final Set<GroupRef> visited = new HashSet<>();
         final ArrayDeque<GroupRef> open = new ArrayDeque<>();
         visited.add(from);
@@ -924,7 +951,7 @@ public final class Hierarchy {
                 return Answer.UNKNOWN;
             }
             for (Link link : links(node)) {
-                if (!bodyReach.covers(link.need())) {
+                if (!allows(view, bodyReach, link)) {
                     continue;
                 }
                 final GroupRef next = resolve(link.move().place(), top);
