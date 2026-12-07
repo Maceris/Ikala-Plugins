@@ -233,7 +233,7 @@ class TestPrediction {
         final long changed = now - 3;
         for (int x = 4; x <= 5; ++x) {
             for (int z = -1; z <= 0; ++z) {
-                prediction.blockChanged(x, 59, z, changed, BlockShape.FULL);
+                prediction.blockChanged(x, 59, z, changed, BlockShape.FULL, BlockShape.FULL);
             }
         }
         removed[0] = true;

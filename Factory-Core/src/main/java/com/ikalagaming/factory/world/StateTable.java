@@ -50,6 +50,9 @@ public final class StateTable {
     /** Each state's turned collision, by state id. */
     private final BlockShape[] shapes;
 
+    /** Each state's outline, turned, by state id. */
+    private final BlockShape[] outlines;
+
     /** Each state's nav shape, by state id. */
     private final NavShape[] navShapes;
 
@@ -80,6 +83,7 @@ public final class StateTable {
         forms = new String[count];
         orientations = new Orientation[count];
         shapes = new BlockShape[count];
+        outlines = new BlockShape[count];
         navShapes = new NavShape[count];
         solidFaces = new int[count];
         final Map<BlockShape, NavShape> navs = new HashMap<>();
@@ -94,6 +98,10 @@ public final class StateTable {
                 forms[id] = states.form(state);
                 orientations[id] = states.orient().orientation(states.list(), state);
                 shapes[id] = definition.formShape(forms[id]).turned(orientations[id]);
+                outlines[id] =
+                        definition.outline() == null
+                                ? shapes[id]
+                                : definition.outline().turned(orientations[id]);
                 navShapes[id] = navs.computeIfAbsent(shapes[id], NavShape::of);
                 solidFaces[id] = shapes[id].solidFaces();
             }
@@ -343,6 +351,16 @@ public final class StateTable {
      */
     public BlockShape shape(int id) {
         return shapes[id];
+    }
+
+    /**
+     * What of a state is aimed at and outlined, turned: its block's outline, or its collision.
+     *
+     * @param id The id.
+     * @return The shape.
+     */
+    public BlockShape outline(int id) {
+        return outlines[id];
     }
 
     /**

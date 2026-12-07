@@ -15,7 +15,8 @@ import java.util.function.Supplier;
 
 /**
  * Outlines the block the player aims at, the one placing builds against, with the boxes of its
- * shape. Drawn each frame from the latest predicted frame. Main thread only.
+ * outline: its collision, or the boxes a block without collision gives. Drawn each frame from the
+ * latest predicted frame. Main thread only.
  */
 public final class AimOutline {
 
@@ -59,7 +60,7 @@ public final class AimOutline {
         if (hit == null) {
             return;
         }
-        final BlockShape shape = playing.shapeAt(hit.x(), hit.y(), hit.z());
+        final BlockShape shape = playing.outlineAt(hit.x(), hit.y(), hit.z());
         final DebugDraw draw = graphics.debug();
         for (int box = 0; box < shape.boxCount(); ++box) {
             draw.draw(

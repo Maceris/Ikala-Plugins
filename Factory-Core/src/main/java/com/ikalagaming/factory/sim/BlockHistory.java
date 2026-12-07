@@ -10,10 +10,10 @@ import lombok.NonNull;
  * the movement of frame F, so movement in frame F sees it only if it is stamped before F. See the
  * Command Frames design doc, "Blocks in Frames".
  *
- * <p>Only each block's shape before is kept, since that is all movement reads. Changes live in
- * primitive arrays used as a ring, oldest first, and a map from each block's packed position to the
- * oldest change with that key, chained to the later ones, so nothing is boxed and adding and
- * forgetting allocate nothing once the ring is big enough. One thread only.
+ * <p>Only each block's shape and outline before are kept, since that is all movement and aiming
+ * read. Changes live in primitive arrays used as a ring, oldest first, and a map from each block's
+ * packed position to the oldest change with that key, chained to the later ones, so nothing is
+ * boxed and adding and forgetting allocate nothing once the ring is big enough. One thread only.
  */
 public final class BlockHistory {
 
@@ -45,6 +45,9 @@ public final class BlockHistory {
 
     /** Each changed block's shape before, by slot. */
     private BlockShape[] shapesBefore = new BlockShape[START_CAPACITY];
+
+    /** Each changed block's outline before, by slot. */
+    private BlockShape[] outlinesBefore = new BlockShape[START_CAPACITY];
 
     /** The slot of the next change with the same key, or {@link #NONE}, by slot. */
     private int[] next = new int[START_CAPACITY];
@@ -90,9 +93,29 @@ public final class BlockHistory {
      * @param y The block's y.
      * @param z The block's z.
      * @param frame The command frame it happened in.
-     * @param shapeBefore The block's shape before.
+     * @param shapeBefore The block's shape before, which was also its outline.
      */
     public void record(int x, int y, int z, long frame, @NonNull BlockShape shapeBefore) {
+        record(x, y, z, frame, shapeBefore, shapeBefore);
+    }
+
+    /**
+     * Keep a change. Changes at one position must come in frame order, as the server sends them.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame it happened in.
+     * @param shapeBefore The block's shape before.
+     * @param outlineBefore The block's outline before.
+     */
+    public void record(
+            int x,
+            int y,
+            int z,
+            long frame,
+            @NonNull BlockShape shapeBefore,
+            @NonNull BlockShape outlineBefore) {
         if (size == frames.length) {
             grow();
         }
@@ -102,6 +125,7 @@ public final class BlockHistory {
         ys[slot] = y;
         zs[slot] = z;
         shapesBefore[slot] = shapeBefore;
+        outlinesBefore[slot] = outlineBefore;
         next[slot] = NONE;
         ++size;
         final long key = key(x, y, z);
@@ -129,6 +153,7 @@ public final class BlockHistory {
         final int[] oldYs = ys;
         final int[] oldZs = zs;
         final BlockShape[] oldShapes = shapesBefore;
+        final BlockShape[] oldOutlines = outlinesBefore;
         final int oldHead = head;
         final int count = size;
         final int capacity = oldFrames.length << 1;
@@ -137,13 +162,20 @@ public final class BlockHistory {
         ys = new int[capacity];
         zs = new int[capacity];
         shapesBefore = new BlockShape[capacity];
+        outlinesBefore = new BlockShape[capacity];
         next = new int[capacity];
         oldest.clear();
         head = 0;
         size = 0;
         for (int i = 0; i < count; ++i) {
             final int from = (oldHead + i) & (oldFrames.length - 1);
-            record(oldXs[from], oldYs[from], oldZs[from], oldFrames[from], oldShapes[from]);
+            record(
+                    oldXs[from],
+                    oldYs[from],
+                    oldZs[from],
+                    oldFrames[from],
+                    oldShapes[from],
+                    oldOutlines[from]);
         }
     }
 
@@ -162,6 +194,7 @@ public final class BlockHistory {
                 oldest.put(key, next[head]);
             }
             shapesBefore[head] = null;
+            outlinesBefore[head] = null;
             head = (head + 1) & (frames.length - 1);
             --size;
         }
@@ -203,17 +236,45 @@ public final class BlockHistory {
      *     as they are now answer.
      */
     BlockShape shapeAt(int x, int y, int z, long frame) {
+        final int at = changeAt(x, y, z, frame);
+        return at == LongIntMap.MISSING ? null : shapesBefore[at];
+    }
+
+    /**
+     * A block's outline for aiming in a frame, if a change since then says.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame being stepped.
+     * @return The outline, or null if no kept change is stamped at or after the frame.
+     */
+    BlockShape outlineAt(int x, int y, int z, long frame) {
+        final int at = changeAt(x, y, z, frame);
+        return at == LongIntMap.MISSING ? null : outlinesBefore[at];
+    }
+
+    /**
+     * The oldest kept change to a block stamped at or after a frame.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame being stepped.
+     * @return Its slot, or {@link LongIntMap#MISSING} if there is none.
+     */
+    private int changeAt(int x, int y, int z, long frame) {
         if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) {
-            return null;
+            return LongIntMap.MISSING;
         }
         int at = oldest.get(key(x, y, z));
         while (at != LongIntMap.MISSING) {
             if (frames[at] >= frame && xs[at] == x && ys[at] == y && zs[at] == z) {
-                return shapesBefore[at];
+                return at;
             }
             at = next[at];
         }
-        return null;
+        return LongIntMap.MISSING;
     }
 
     /**
@@ -255,6 +316,12 @@ public final class BlockHistory {
         public BlockShape shape(int x, int y, int z) {
             final BlockShape then = history.shapeAt(x, y, z, frame);
             return then == null ? now.shape(x, y, z) : then;
+        }
+
+        @Override
+        public BlockShape outline(int x, int y, int z) {
+            final BlockShape then = history.outlineAt(x, y, z, frame);
+            return then == null ? now.outline(x, y, z) : then;
         }
     }
 }

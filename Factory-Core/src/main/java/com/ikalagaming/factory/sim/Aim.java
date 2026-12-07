@@ -4,9 +4,10 @@ import lombok.NonNull;
 
 /**
  * What a player is aiming at: a ray from their eyes along their look, in fixed point, against the
- * same block shapes movement collides with. The server and clients find the same block and face
- * from the same movement and blocks, so placing and breaking can be predicted. See the Block States
- * design doc, "Placing and Breaking".
+ * blocks' outlines, which are the shapes movement collides with except where a block without
+ * collision gives one. The server and clients find the same block and face from the same movement
+ * and blocks, so placing and breaking can be predicted. See the Block States design doc, "Placing
+ * and Breaking".
  */
 public final class Aim {
 
@@ -222,7 +223,7 @@ public final class Aim {
      */
     private static Hit inCell(
             BlockView blocks, long[] origin, long[] dir, long[] cell, long reach) {
-        final BlockShape shape = blocks.shape((int) cell[0], (int) cell[1], (int) cell[2]);
+        final BlockShape shape = blocks.outline((int) cell[0], (int) cell[1], (int) cell[2]);
         Hit best = null;
         for (int box = 0; box < shape.boxCount(); ++box) {
             long enter = Long.MIN_VALUE;

@@ -53,6 +53,24 @@ class TestBlockHistory {
         assertEquals(BlockShape.FULL, view.shape(0, 0, 0));
     }
 
+    /** A change keeps the outline before beside the shape, for aiming in a replayed frame. */
+    @Test
+    void testOutlines() {
+        final BlockShape tuft = BlockShape.of(2, 0, 2, 14, 13, 14);
+        final BlockHistory history = new BlockHistory();
+        history.record(0, 0, 0, 5, BlockShape.EMPTY, tuft);
+        final BlockHistory.AtFrame view = new BlockHistory.AtFrame(NOW, history);
+        view.setFrame(5);
+        assertEquals(BlockShape.EMPTY, view.shape(0, 0, 0));
+        assertEquals(tuft, view.outline(0, 0, 0));
+        view.setFrame(6);
+        assertEquals(BlockShape.FULL, view.outline(0, 0, 0));
+        // Recorded without one, the outline before was the shape
+        history.record(1, 0, 0, 5, BlockShape.EMPTY);
+        view.setFrame(5);
+        assertEquals(BlockShape.EMPTY, view.outline(1, 0, 0));
+    }
+
     /**
      * Blocks far enough apart to share a packed key are still told apart, and the ring grows and
      * forgets in order.

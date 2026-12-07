@@ -8,8 +8,8 @@ import lombok.NonNull;
 import java.util.function.Function;
 
 /**
- * Movement's view of a set of chunks: each block's shape from a {@link BlockShapes} table, and
- * every block of a chunk outside the set full.
+ * Movement's view of a set of chunks: each block's shape and outline from a {@link BlockShapes}
+ * table, and every block of a chunk outside the set full.
  */
 public final class ChunkBlockView implements BlockView {
 
@@ -40,5 +40,14 @@ public final class ChunkBlockView implements BlockView {
             return BlockShape.FULL;
         }
         return shapes.shape(chunk.getBlock(x & IN_CHUNK, y & IN_CHUNK, z & IN_CHUNK));
+    }
+
+    @Override
+    public BlockShape outline(int x, int y, int z) {
+        final Chunk chunk = chunks.apply(ChunkPos.containing(x, y, z));
+        if (chunk == null) {
+            return BlockShape.FULL;
+        }
+        return shapes.outline(chunk.getBlock(x & IN_CHUNK, y & IN_CHUNK, z & IN_CHUNK));
     }
 }

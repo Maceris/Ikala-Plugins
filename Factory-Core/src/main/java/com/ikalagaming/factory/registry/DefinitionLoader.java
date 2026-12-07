@@ -37,7 +37,8 @@ import java.util.*;
  *       collision:"full", medium:"air"}}, every key optional; {@code item} (default true) also
  *       registers the block's item. {@code collision} is {@code full} (the default), {@code none},
  *       or boxes on the 1/16 m grid as the block faces north, such as a slab's {@code
- *       [N;{from:[I;0,0,0], to:[I;16,8,16]}]}. {@code medium} is {@code air} (the default), {@code
+ *       [N;{from:[I;0,0,0], to:[I;16,8,16]}]}. {@code outline} gives other boxes to aim at, as a
+ *       grass tuft without collision does. {@code medium} is {@code air} (the default), {@code
  *       fluid} or {@code thick}.
  *   <li>{@code items/<id>.kvt}: {@code {material:"bronze", tags:[T;...]}}.
  * </ul>
@@ -123,6 +124,9 @@ public class DefinitionLoader {
 
     /** The key of a block's collision. */
     public static final String KEY_COLLISION = "collision";
+
+    /** The key of the boxes a block is aimed at by, when they aren't its collision. */
+    public static final String KEY_OUTLINE = "outline";
 
     /** Milliseconds in a second, for hardness. */
     private static final double MILLIS_PER_SECOND = 1000;
@@ -254,10 +258,16 @@ public class DefinitionLoader {
                                 : states.forms().get(defaultForm);
                 final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
                 final BreakRule breaking = breakRuleOf(values.get(KEY_BREAK));
+                // Left out, or empty, it is aimed at by its collision
+                final BlockShape outline =
+                        values.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()
+                                ? shapeOf(boxes)
+                                : null;
                 blockRegistry.register(
                         id,
                         new BlockDefinition(
-                                modName, name, material, tags, shape, medium, breaking, states));
+                                modName, name, material, tags, shape, medium, breaking, states,
+                                outline));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));

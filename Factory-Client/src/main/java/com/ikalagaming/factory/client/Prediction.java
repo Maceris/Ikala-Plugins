@@ -165,10 +165,16 @@ public final class Prediction {
      * @param z The block's z.
      * @param changedFrame The command frame it happened in.
      * @param shapeBefore The block's shape before.
+     * @param outlineBefore The block's outline before, which aiming reads.
      */
     public void blockChanged(
-            int x, int y, int z, long changedFrame, @NonNull BlockShape shapeBefore) {
-        blockHistory.record(x, y, z, changedFrame, shapeBefore);
+            int x,
+            int y,
+            int z,
+            long changedFrame,
+            @NonNull BlockShape shapeBefore,
+            @NonNull BlockShape outlineBefore) {
+        blockHistory.record(x, y, z, changedFrame, shapeBefore, outlineBefore);
     }
 
     /**

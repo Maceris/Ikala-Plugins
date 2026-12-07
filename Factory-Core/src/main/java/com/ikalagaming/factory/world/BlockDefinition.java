@@ -23,6 +23,9 @@ import java.util.Optional;
  * @param medium What fills the rest of its cell.
  * @param breaking How it is broken.
  * @param states Its states, and how they turn it and pick its form.
+ * @param outline What of it a player aims at and sees outlined, as it is facing north, for every
+ *     form; null to aim at its collision. Blocks without collision, like grass tufts, give one so
+ *     they can be aimed at and broken.
  */
 public record BlockDefinition(
         @NonNull String modName,
@@ -32,7 +35,8 @@ public record BlockDefinition(
         @NonNull BlockShape shape,
         @NonNull Medium medium,
         @NonNull BreakRule breaking,
-        @NonNull States states) {
+        @NonNull States states,
+        BlockShape outline) {
 
     /**
      * A block's states: the keys and values, the rule that turns each state, its forms, and how
@@ -141,6 +145,30 @@ public record BlockDefinition(
     }
 
     /**
+     * Defines a block aimed at by its collision.
+     *
+     * @param modName The name of the mod the item belongs to.
+     * @param blockName The name of the block.
+     * @param material The material the block is mostly made of, or null.
+     * @param tags The tags that are applied to the block by default.
+     * @param shape What of it stops movement, as it is facing north.
+     * @param medium What fills the rest of its cell.
+     * @param breaking How it is broken.
+     * @param states Its states.
+     */
+    public BlockDefinition(
+            @NonNull String modName,
+            @NonNull String blockName,
+            String material,
+            @NonNull List<String> tags,
+            @NonNull BlockShape shape,
+            @NonNull Medium medium,
+            @NonNull BreakRule breaking,
+            @NonNull States states) {
+        this(modName, blockName, material, tags, shape, medium, breaking, states, null);
+    }
+
+    /**
      * Defines a block without states.
      *
      * @param modName The name of the mod the item belongs to.
@@ -206,5 +234,15 @@ public record BlockDefinition(
      */
     public BlockShape formShape(String form) {
         return form == null ? shape : states.forms().getOrDefault(form, shape);
+    }
+
+    /**
+     * What of a form is aimed at, unturned: the block's outline, or else the form's collision.
+     *
+     * @param form The form's name, or null for the block's one form.
+     * @return The shape.
+     */
+    public BlockShape formOutline(String form) {
+        return outline == null ? formShape(form) : outline;
     }
 }

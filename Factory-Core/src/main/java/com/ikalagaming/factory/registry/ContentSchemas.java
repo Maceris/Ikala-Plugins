@@ -123,6 +123,13 @@ public final class ContentSchemas {
                     collision(
                             "What of it stops movement: full (the default), a whole block; none;"
                                     + " or boxes on the 1/16 m grid, as it faces north"),
+                    Field.list(
+                            DefinitionLoader.KEY_OUTLINE,
+                            Field.object(
+                                    "box", ContentSchemas.BOX, "A box within the block's cell"),
+                            "What of it is aimed at and outlined, when that isn't its collision:"
+                                    + " boxes on the 1/16 m grid, as it faces north, for a block"
+                                    + " without collision such as a grass tuft"),
                     Field.map(
                             DefinitionLoader.KEY_STATES,
                             Field.textList("values", null, "The values, the default first"),

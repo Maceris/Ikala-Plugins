@@ -197,7 +197,7 @@ public final class CrackOverlay {
             hide();
             return;
         }
-        final BlockShape shape = playing.shapeAt(state.x(), state.y(), state.z());
+        final BlockShape shape = playing.outlineAt(state.x(), state.y(), state.z());
         if (shape.boxCount() == 0) {
             hide();
             return;

@@ -306,6 +306,44 @@ class TestStateTable {
                 TABLE.navShape(TABLE.id(TABLE.block(STAIRS, "facing=west"))));
     }
 
+    /**
+     * A block's outline turns with its state like its collision, and a block without one is aimed
+     * at by its collision.
+     */
+    @Test
+    void testOutlines() {
+        final String flower = "t:flower";
+        final Map<String, BlockDefinition> blocks = new LinkedHashMap<>();
+        blocks.put(
+                flower,
+                new BlockDefinition(
+                        "t",
+                        "flower",
+                        null,
+                        List.of(),
+                        BlockShape.EMPTY,
+                        Medium.AIR,
+                        BreakRule.DEFAULT,
+                        new BlockDefinition.States(
+                                new StateList(
+                                        List.of(OrientKind.KEY_FACING), List.of(OrientKind.SIDES)),
+                                OrientKind.FACING,
+                                PlaceKind.FACING_PLAYER),
+                        BlockShape.of(2, 0, 0, 14, 13, 4)));
+        blocks.put(STONE, block(BlockShape.FULL, BlockDefinition.States.NONE));
+        final StateTable table = StateTable.of(blocks);
+        final int north = table.id(table.block(flower, ""));
+        final int east = table.id(table.block(flower, "facing=east"));
+        assertEquals(BlockShape.EMPTY, table.shape(east));
+        assertEquals(BlockShape.of(2, 0, 0, 14, 13, 4), table.outline(north));
+        assertEquals(BlockShape.of(12, 0, 2, 16, 13, 14), table.outline(east));
+        assertEquals(BlockShape.EMPTY, table.outline(table.id(table.block(World.AIR_NAME, ""))));
+        assertEquals(BlockShape.FULL, table.outline(table.id(table.block(STONE, ""))));
+        assertEquals(
+                TABLE.shape(TABLE.id(TABLE.block(STAIRS, "facing=west"))),
+                TABLE.outline(TABLE.id(TABLE.block(STAIRS, "facing=west"))));
+    }
+
     /** Kinds turn away states and forms they can't use. */
     @Test
     void testProblems() {

@@ -3,9 +3,10 @@ package com.ikalagaming.factory.sim;
 import lombok.NonNull;
 
 /**
- * What movement sees of the blocks: the shape of each one that stops a moving box. The server's
- * view is the chunks it has sent the player, and the client's the chunks it has received, so that
- * blocks outside them are full on both sides and the two agree at the edge of the loaded area.
+ * What movement and aiming see of the blocks: the shape of each one that stops a moving box, and
+ * the outline each one is aimed at by. The server's view is the chunks it has sent the player, and
+ * the client's the chunks it has received, so that blocks outside them are full on both sides and
+ * the two agree at the edge of the loaded area.
  *
  * <p>A view must answer the same way for the same blocks every time it is asked within a frame, and
  * must not change the simulation.
@@ -52,4 +53,17 @@ public interface BlockView {
      * @return Its shape: {@link BlockShape#FULL} if it is missing.
      */
     BlockShape shape(int x, int y, int z);
+
+    /**
+     * What of a block is aimed at: its outline, which for most blocks is its collision, but which
+     * blocks without collision, like grass tufts, give so they can be aimed at.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return Its outline: its {@link #shape} unless the view knows better.
+     */
+    default BlockShape outline(int x, int y, int z) {
+        return shape(x, y, z);
+    }
 }

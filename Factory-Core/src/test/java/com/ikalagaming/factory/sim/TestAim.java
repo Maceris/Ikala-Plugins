@@ -116,6 +116,53 @@ class TestAim {
         assertEquals(Fixed.ONE * 3 / 2, top.distance());
     }
 
+    /**
+     * A ray meets a block's outline, not its collision, so a grass tuft that stops nothing can
+     * still be aimed at; a view that gives no outline is aimed at by its shapes.
+     */
+    @Test
+    void testOutlines() {
+        final BlockShape tuft = BlockShape.of(2, 0, 2, 14, 13, 14);
+        final BlockView tufts =
+                new BlockView() {
+                    @Override
+                    public BlockShape shape(int x, int y, int z) {
+                        return BlockShape.EMPTY;
+                    }
+
+                    @Override
+                    public BlockShape outline(int x, int y, int z) {
+                        return z == -2 && y == 0 ? tuft : BlockShape.EMPTY;
+                    }
+                };
+        final Aim.Hit hit =
+                Aim.cast(tufts, Fixed.ONE / 2, Fixed.ONE / 4, Fixed.ONE / 2, 0, 0, Fixed.ONE * 4);
+        assertNotNull(hit);
+        assertEquals(-2, hit.z());
+        assertEquals(Aim.SOUTH, hit.face());
+        // The tuft's box stops 2/16 m short of the cell's south face
+        assertEquals(Fixed.ONE * 3 / 2 + Fixed.ONE / 8, hit.distance());
+        // Over its 13/16 m top, the ray misses
+        assertNull(
+                Aim.cast(
+                        tufts,
+                        Fixed.ONE / 2,
+                        Fixed.ONE * 7 / 8,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Fixed.ONE * 4));
+        assertNull(
+                Aim.cast(
+                        (x, y, z) -> BlockShape.EMPTY,
+                        Fixed.ONE / 2,
+                        Fixed.ONE / 4,
+                        Fixed.ONE / 2,
+                        0,
+                        0,
+                        Fixed.ONE * 4));
+    }
+
     /** A block the eyes are inside is looked through. */
     @Test
     void testInside() {

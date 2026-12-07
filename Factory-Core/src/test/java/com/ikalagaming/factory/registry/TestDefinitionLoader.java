@@ -2,6 +2,7 @@ package com.ikalagaming.factory.registry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
@@ -150,6 +151,11 @@ class TestDefinitionLoader {
         write(
                 folder,
                 DefinitionLoader.BLOCKS_FOLDER,
+                "tuft",
+                "{collision:\"none\", outline:[N;{from:[I;2,0,2], to:[I;14,13,14]}]}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
                 "huge",
                 "{collision:[N;{from:[I;0,0,0], to:[I;16,32,16]}]}");
         write(
@@ -167,6 +173,11 @@ class TestDefinitionLoader {
         assertEquals(Medium.AIR, blocks.find("test:stairs").orElseThrow().medium());
         assertEquals(BlockShape.EMPTY, blocks.find("test:water").orElseThrow().shape());
         assertEquals(Medium.FLUID, blocks.find("test:water").orElseThrow().medium());
+        assertNull(blocks.find("test:water").orElseThrow().outline());
+        assertEquals(BlockShape.EMPTY, blocks.find("test:tuft").orElseThrow().shape());
+        assertEquals(
+                BlockShape.of(2, 0, 2, 14, 13, 14),
+                blocks.find("test:tuft").orElseThrow().outline());
         assertEquals(Medium.AIR, blocks.find("test:goo").orElseThrow().medium());
         assertFalse(blocks.containsKey("test:huge"));
         assertFalse(blocks.containsKey("test:bits"));

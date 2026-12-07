@@ -545,7 +545,13 @@ public final class ClientSession implements ClientBoundRequestHandler {
                 changed.put(pos, chunk);
             }
             if (prediction != null) {
-                prediction.blockChanged(x, y, z, request.getFrame(), before.shape(x, y, z));
+                prediction.blockChanged(
+                        x,
+                        y,
+                        z,
+                        request.getFrame(),
+                        before.shape(x, y, z),
+                        before.outline(x, y, z));
             }
             final Block block = request.block(i);
             predicted.serverChanged(x, y, z, block);
@@ -706,6 +712,19 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     /**
+     * What of a block is aimed at and outlined: its collision, or the outline a block without
+     * collision gives.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The outline; full where the chunk isn't here.
+     */
+    public BlockShape outlineAt(int x, int y, int z) {
+        return blocksNow().outline(x, y, z);
+    }
+
+    /**
      * How many block changes are waiting for the server's answer.
      *
      * @return The count.
@@ -820,7 +839,8 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return;
         }
         if (prediction != null) {
-            prediction.blockChanged(x, y, z, frame, blocksNow().shape(x, y, z));
+            final BlockView now = blocksNow();
+            prediction.blockChanged(x, y, z, frame, now.shape(x, y, z), now.outline(x, y, z));
         }
         // A copy, since the renderer may be reading the one it has
         final Chunk chunk = held.get().copy();

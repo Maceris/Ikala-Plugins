@@ -101,6 +101,17 @@ public final class BlockShapes {
     }
 
     /**
+     * What of a block in its state is aimed at and outlined.
+     *
+     * @param block The block.
+     * @return Its outline; full if the table doesn't know it.
+     */
+    public BlockShape outline(@NonNull Block block) {
+        final int id = table.id(block);
+        return id == StateTable.UNKNOWN ? BlockShape.FULL : table.outline(id);
+    }
+
+    /**
      * Whether a block is in the table.
      *
      * @param name The block's full name.
