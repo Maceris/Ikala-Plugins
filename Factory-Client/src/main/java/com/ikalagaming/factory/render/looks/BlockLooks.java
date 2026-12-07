@@ -11,6 +11,7 @@ import com.ikalagaming.graphics.asset.AssetFormat;
 import com.ikalagaming.graphics.asset.MaterialSection;
 import com.ikalagaming.graphics.asset.MeshSection;
 import com.ikalagaming.graphics.asset.Section;
+import com.ikalagaming.graphics.asset.SlotSection;
 import com.ikalagaming.graphics.asset.TextureSection;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MeshData;
@@ -108,6 +109,9 @@ public final class BlockLooks implements AutoCloseable {
     /** Models by name; null for ones that couldn't be loaded. */
     private final Map<String, MeshData> models = new HashMap<>();
 
+    /** Each loaded model's material slots, by model name; empty for models without any. */
+    private final Map<String, List<SlotSection.Slot>> slotLists = new HashMap<>();
+
     /** Materials by name; null for ones that couldn't be read. */
     private final Map<String, Material> materials = new HashMap<>();
 
@@ -196,6 +200,18 @@ public final class BlockLooks implements AutoCloseable {
     }
 
     /**
+     * A model's material slots, from its file's slot section: each slot's name and its range of
+     * triangles, which are sorted by slot. Models made by hand have none and take one material.
+     *
+     * @param name The model's name.
+     * @return The slots, in triangle order; empty if it has none or can't be read.
+     */
+    public List<SlotSection.Slot> slots(@NonNull String name) {
+        model(name);
+        return slotLists.getOrDefault(name, List.of());
+    }
+
+    /**
      * Read a model file.
      *
      * @param name The model's name.
@@ -208,12 +224,15 @@ public final class BlockLooks implements AutoCloseable {
             return null;
         }
         try {
-            final Optional<Section> mesh = AssetFile.open(file.get()).section(MeshSection.TAG);
+            final AssetFile asset = AssetFile.open(file.get());
+            final Optional<Section> mesh = asset.section(MeshSection.TAG);
             if (mesh.isEmpty()) {
                 log.warn("The model {} has no mesh", file.get());
                 return null;
             }
             final MeshData model = MeshSection.decode(mesh.get());
+            final Optional<Section> slots = asset.section(SlotSection.TAG);
+            slotLists.put(name, slots.isEmpty() ? List.of() : SlotSection.decode(slots.get()));
             log.debug("Loaded the model {}: {} triangles", name, model.getIndices().length / 3);
             return model;
         } catch (RuntimeException e) {
@@ -267,12 +286,36 @@ public final class BlockLooks implements AutoCloseable {
      * @return The texture, or null if it is missing or can't be read, which is logged once.
      */
     public TextureHandle texture(@NonNull String name) {
-        if (textures.containsKey(name)) {
-            return textures.get(name);
+        return texture(name, TextureWrap.CLAMP);
+    }
+
+    /**
+     * A texture, loaded the first time it is asked for with that wrap.
+     *
+     * @param name The texture's name, such as {@code lotomation:block/stone}.
+     * @param wrap How it is sampled past its edges: clamped for models that pick parts of it,
+     *     repeating for generated models, whose texture coordinates are positions in meters.
+     * @return The texture, or null if it is missing or can't be read, which is logged once.
+     */
+    public TextureHandle texture(@NonNull String name, @NonNull TextureWrap wrap) {
+        final String key = wrapKey(name, wrap);
+        if (textures.containsKey(key)) {
+            return textures.get(key);
         }
-        final TextureHandle texture = loadTexture(name);
-        textures.put(name, texture);
+        final TextureHandle texture = loadTexture(name, wrap);
+        textures.put(key, texture);
         return texture;
+    }
+
+    /**
+     * The key a texture is kept by: its name, and its wrap unless clamped.
+     *
+     * @param name The texture's name.
+     * @param wrap Its wrap.
+     * @return The key.
+     */
+    private static String wrapKey(@NonNull String name, @NonNull TextureWrap wrap) {
+        return wrap == TextureWrap.CLAMP ? name : name + '#' + wrap;
     }
 
     /**
@@ -283,20 +326,32 @@ public final class BlockLooks implements AutoCloseable {
      * @return The normal map, or null if the texture has none or it can't be read.
      */
     public TextureHandle normalMap(@NonNull String name) {
-        if (normalMaps.containsKey(name)) {
-            return normalMaps.get(name);
+        return normalMap(name, TextureWrap.CLAMP);
+    }
+
+    /**
+     * A texture's normal map, loaded the first time it is asked for with that wrap.
+     *
+     * @param name The texture's name, such as {@code lotomation:block/stone}.
+     * @param wrap How it is sampled past its edges, as its texture is.
+     * @return The normal map, or null if the texture has none or it can't be read.
+     */
+    public TextureHandle normalMap(@NonNull String name, @NonNull TextureWrap wrap) {
+        final String key = wrapKey(name, wrap);
+        if (normalMaps.containsKey(key)) {
+            return normalMaps.get(key);
         }
         final Optional<TextureSection.Stored> file = textureFile(name);
         TextureHandle map = null;
         if (file.isPresent()) {
-            map = upload(name, file.get(), TextureSection.Kind.NORMAL, Format.R8G8B8A8_UNORM);
+            map = upload(name, file.get(), TextureSection.Kind.NORMAL, Format.R8G8B8A8_UNORM, wrap);
         } else {
             final String mapName = name + NORMAL_SUFFIX;
             if (find(mapName, TEXTURES_FOLDER, TEXTURE_EXTENSION).isPresent()) {
-                map = loadImage(mapName, Format.R8G8B8A8_UNORM);
+                map = loadImage(mapName, Format.R8G8B8A8_UNORM, wrap);
             }
         }
-        normalMaps.put(name, map);
+        normalMaps.put(key, map);
         return map;
     }
 
@@ -315,12 +370,13 @@ public final class BlockLooks implements AutoCloseable {
      * Load a texture.
      *
      * @param name The texture's name.
+     * @param wrap How it is sampled past its edges.
      * @return The texture, or null.
      */
-    private TextureHandle loadTexture(@NonNull String name) {
+    private TextureHandle loadTexture(@NonNull String name, @NonNull TextureWrap wrap) {
         final Optional<TextureSection.Stored> file = textureFile(name);
         if (file.isEmpty()) {
-            return loadImage(name, Format.R8G8B8A8_SRGB);
+            return loadImage(name, Format.R8G8B8A8_SRGB, wrap);
         }
         final TextureSection.Stored stored = file.get();
         final Optional<TextureSection.MapData> color = stored.map(TextureSection.Kind.COLOR);
@@ -329,7 +385,7 @@ public final class BlockLooks implements AutoCloseable {
             return null;
         }
         images.put(name, image(stored.width(), stored.height(), stored.topLevel(color.get())));
-        return upload(name, stored, TextureSection.Kind.COLOR, Format.R8G8B8A8_SRGB);
+        return upload(name, stored, TextureSection.Kind.COLOR, Format.R8G8B8A8_SRGB, wrap);
     }
 
     /**
@@ -362,13 +418,15 @@ public final class BlockLooks implements AutoCloseable {
      * @param stored The texture.
      * @param kind Which map.
      * @param format How its values are read.
+     * @param wrap How it is sampled past its edges.
      * @return The texture, or null if it has no such map.
      */
     private TextureHandle upload(
             @NonNull String name,
             @NonNull TextureSection.Stored stored,
             @NonNull TextureSection.Kind kind,
-            @NonNull Format format) {
+            @NonNull Format format,
+            @NonNull TextureWrap wrap) {
         final Optional<TextureSection.MapData> map = stored.map(kind);
         if (map.isEmpty()) {
             return null;
@@ -377,7 +435,6 @@ public final class BlockLooks implements AutoCloseable {
         final ByteBuffer buffer = MemoryUtil.memAlloc(pixels.length);
         try {
             buffer.put(pixels).flip();
-            // Clamped, since a model's faces take parts of it that don't wrap into each other
             return graphics.textures()
                     .load(
                             buffer,
@@ -385,7 +442,7 @@ public final class BlockLooks implements AutoCloseable {
                             stored.width(),
                             stored.height(),
                             stored.levelOffsets(),
-                            TextureWrap.CLAMP,
+                            wrap,
                             TextureFilter.PIXELS);
         } catch (RuntimeException e) {
             log.warn("Couldn't load the {} map of the texture {}", kind, name, e);
@@ -425,9 +482,11 @@ public final class BlockLooks implements AutoCloseable {
      *
      * @param name The image's name, without the extension.
      * @param format How its values are read: sRGB for colors, UNORM for data like normals.
+     * @param wrap How it is sampled past its edges.
      * @return The texture, or null.
      */
-    private TextureHandle loadImage(@NonNull String name, @NonNull Format format) {
+    private TextureHandle loadImage(
+            @NonNull String name, @NonNull Format format, @NonNull TextureWrap wrap) {
         final Optional<Path> file = find(name, TEXTURES_FOLDER, TEXTURE_EXTENSION);
         if (file.isEmpty()) {
             log.warn("The texture {} wasn't found", name);
@@ -451,14 +510,13 @@ public final class BlockLooks implements AutoCloseable {
         final ByteBuffer buffer = MemoryUtil.memAlloc(pixels.length);
         try {
             buffer.put(pixels).flip();
-            // Clamped, since a model's faces take parts of it that don't wrap into each other
             return graphics.textures()
                     .load(
                             buffer,
                             format,
                             image.getWidth(),
                             image.getHeight(),
-                            TextureWrap.CLAMP,
+                            wrap,
                             TextureFilter.PIXELS);
         } finally {
             MemoryUtil.memFree(buffer);
@@ -550,6 +608,7 @@ public final class BlockLooks implements AutoCloseable {
         images.clear();
         textureFiles.clear();
         models.clear();
+        slotLists.clear();
         materials.clear();
         looks.clear();
     }

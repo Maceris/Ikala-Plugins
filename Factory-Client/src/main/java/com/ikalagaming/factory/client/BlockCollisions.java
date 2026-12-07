@@ -3,6 +3,7 @@ package com.ikalagaming.factory.client;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.StateTable;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -16,7 +17,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * until the server sends its definitions when a player joins.
  */
 @Slf4j
-final class BlockCollisions {
+public final class BlockCollisions {
 
     /** Guards loading. */
     private static final ReentrantLock LOCK = new ReentrantLock();
@@ -54,6 +55,16 @@ final class BlockCollisions {
         } finally {
             LOCK.unlock();
         }
+    }
+
+    /**
+     * Every block state, loading the definitions the first time: what the shapes are indexed by,
+     * and what drawing reads each block's form and orientation from.
+     *
+     * @return The states; if the definitions can't be read, only air's.
+     */
+    public static StateTable states() {
+        return shapes().table();
     }
 
     /**

@@ -30,6 +30,30 @@ class TestBlockLook {
         assertNull(bare.material());
     }
 
+    /**
+     * A look may name a model per form, and a texture and material per slot; forms and slots it
+     * leaves out, and slot values it leaves out, take the look's own.
+     */
+    @Test
+    void testFormsAndSlots() {
+        BlockLook look =
+                BlockLook.parse(
+                                "{model:\"lotomation:block/stairs\", texture:\"lotomation:block/t\","
+                                        + " forms:{inner:{model:\"lotomation:block/inner\"}},"
+                                        + " slots:{body:{material:\"lotomation:block/m\"},"
+                                        + " rail:{texture:\"lotomation:block/r\"}}}")
+                        .orElseThrow();
+        assertEquals("lotomation:block/inner", look.modelOf("inner"));
+        assertEquals("lotomation:block/stairs", look.modelOf("outer"));
+        assertEquals("lotomation:block/stairs", look.modelOf(null));
+        assertEquals(
+                new BlockLook.Slot("lotomation:block/t", "lotomation:block/m"), look.slot("body"));
+        assertEquals(new BlockLook.Slot("lotomation:block/r", null), look.slot("rail"));
+        assertEquals(new BlockLook.Slot("lotomation:block/t", null), look.slot("rung"));
+        assertEquals(new BlockLook.Slot("lotomation:block/t", null), look.slot(null));
+        assertThrows(IllegalArgumentException.class, () -> BlockLook.parse("{forms:{inner:{}}}"));
+    }
+
     /** A fluid's model is recognized. */
     @Test
     void testFluid() {

@@ -4,6 +4,7 @@ import com.ikalagaming.factory.client.ClientWorld;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.MeshHandle;
@@ -14,8 +15,6 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,8 +50,14 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     /** Each block's mesh. Main thread only. */
     private final BlockMeshes blockMeshes;
 
-    /** The meshes the worker reads, by block name; filled on the main thread first. */
-    private final Map<String, BlockMeshes.Entry> meshes = new ConcurrentHashMap<>();
+    /** The block states, for each block's form and orientation. */
+    private final StateTable states;
+
+    /**
+     * How each block in each state is drawn, which the worker reads; filled on the main thread
+     * first. Air and fluids have none.
+     */
+    private final Map<Block, BlockMeshes.Drawn> drawn = new ConcurrentHashMap<>();
 
     /** The chunks being drawn, which the worker reads. */
     private final Map<ChunkPos, Chunk> chunks = new ConcurrentHashMap<>();
@@ -85,26 +90,24 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
      * A renderer.
      *
      * @param graphics The plugin's graphics.
+     * @param states The block states, which say how each block is shaped and turned.
      */
-    public WorldRenderer(@NonNull GraphicsContext graphics) {
+    public WorldRenderer(@NonNull GraphicsContext graphics, @NonNull StateTable states) {
         this.graphics = graphics;
+        this.states = states;
         blockMeshes = new BlockMeshes(graphics);
     }
 
     @Override
     public void chunkAdded(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
-        final List<String> names = new ArrayList<>();
         for (Block block : chunk.paletteBlocks()) {
             // Air and fluids have no mesh, so ChunkSections leaves them out and shows the faces
             // beside them; fluids are drawn by the water system
             if (!World.AIR_NAME.equals(block.getName())
-                    && !meshes.containsKey(block.getName())
+                    && !drawn.containsKey(block)
                     && !isFluid(block.getName())) {
-                names.add(block.getName());
+                drawn.put(block, blockMeshes.drawn(block, states));
             }
-        }
-        if (!names.isEmpty()) {
-            meshes.putAll(blockMeshes.meshesFor(names, Set.of()));
         }
         chunks.put(pos, chunk);
         queue(pos);
@@ -123,11 +126,6 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         queue(pos);
     }
 
-    /**
-     * How many chunks have a section.
-     *
-     * @return The count.
-     */
     /**
      * Whether a block is a fluid, drawn by the water system rather than as a block.
      *
@@ -148,6 +146,11 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         return blockMeshes.itemModel(item);
     }
 
+    /**
+     * How many chunks have a section.
+     *
+     * @return The count.
+     */
     public int sectionCount() {
         return sections.size();
     }
@@ -212,7 +215,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     private void compose(@NonNull ChunkPos pos) {
         final Chunk chunk = chunks.get(pos);
         final ChunkSections.Placed placed =
-                chunk == null ? null : ChunkSections.place(chunks::get, meshes, pos, chunk);
+                chunk == null ? null : ChunkSections.place(chunks::get, drawn::get, pos, chunk);
         SectionHandle old;
         if (placed == null) {
             old = sections.remove(pos);
@@ -228,7 +231,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
                             .placements(
                                     handles,
                                     placed.packed(),
-                                    new byte[count],
+                                    placed.rotations(),
                                     placed.faceMasks(),
                                     new short[count])
                             .submit();
@@ -255,7 +258,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         }
         sections.clear();
         chunks.clear();
-        meshes.clear();
+        drawn.clear();
         blockMeshes.close();
     }
 }

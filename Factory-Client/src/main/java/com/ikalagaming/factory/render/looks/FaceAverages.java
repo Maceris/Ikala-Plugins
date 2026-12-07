@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.render.looks;
 
+import com.ikalagaming.factory.sim.Orientation;
 import com.ikalagaming.graphics.graph.MeshData;
 
 import lombok.NonNull;
@@ -68,12 +69,37 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
      * @return The averages.
      */
     public static FaceAverages of(@NonNull MeshData mesh, @NonNull BufferedImage texture) {
+        return of(mesh, texture, 0, mesh.getIndices().length / 3, Orientation.IDENTITY, false);
+    }
+
+    /**
+     * Average a texture over some of a model's faces by the way they point once the model is
+     * turned, as a turned block's faces are drawn: a log lying on its side shows bark on top.
+     *
+     * @param mesh The model.
+     * @param texture The texture, sRGB.
+     * @param firstTriangle The first triangle to count, such as a material slot's.
+     * @param triangleCount How many triangles to count.
+     * @param turn How the model is turned.
+     * @param repeat Whether texture coordinates past 0 and 1 wrap around, as generated models' do,
+     *     rather than clamp to the edge.
+     * @return The averages.
+     */
+    public static FaceAverages of(
+            @NonNull MeshData mesh,
+            @NonNull BufferedImage texture,
+            int firstTriangle,
+            int triangleCount,
+            @NonNull Orientation turn,
+            boolean repeat) {
         final float[] vertices = mesh.getVertexData();
         final int[] indices = mesh.getIndices();
         final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
         final double[][] sums = new double[3][4];
         final float[] linear = linearTable();
-        for (int t = 0; t + 2 < indices.length; t += 3) {
+        final int start = firstTriangle * 3;
+        final int end = Math.min(indices.length, (firstTriangle + triangleCount) * 3);
+        for (int t = start; t + 2 < end; t += 3) {
             final int a = indices[t] * stride;
             final int b = indices[t + 1] * stride;
             final int c = indices[t + 2] * stride;
@@ -81,11 +107,16 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
             if (area <= 0) {
                 continue;
             }
-            final float normalY =
-                    (vertices[a + NORMAL_OFFSET + 1]
-                                    + vertices[b + NORMAL_OFFSET + 1]
-                                    + vertices[c + NORMAL_OFFSET + 1])
-                            / 3;
+            // The turned normal's y: the turn's middle row times the normal
+            float normalY = 0;
+            for (int axis = 0; axis < 3; ++axis) {
+                normalY +=
+                        turn.get(1, axis)
+                                * (vertices[a + NORMAL_OFFSET + axis]
+                                        + vertices[b + NORMAL_OFFSET + axis]
+                                        + vertices[c + NORMAL_OFFSET + axis])
+                                / 3;
+            }
             final double[] sum = sums[normalY >= FACING ? UP : normalY <= -FACING ? DOWN : SIDE];
             final double weight = area / (SAMPLES * (SAMPLES + 1) / 2.0);
             for (int i = 0; i < SAMPLES; ++i) {
@@ -102,7 +133,7 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
                             wa * vertices[a + UV_OFFSET + 1]
                                     + wb * vertices[b + UV_OFFSET + 1]
                                     + wc * vertices[c + UV_OFFSET + 1];
-                    final int argb = texel(texture, u, v);
+                    final int argb = texel(texture, u, v, repeat);
                     if ((argb >>> ALPHA_SHIFT) < HOLE_ALPHA) {
                         continue;
                     }
@@ -134,14 +165,21 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
     }
 
     /**
-     * The texel a texture coordinate lands on, clamped to the texture as the sampler is.
+     * The texel a texture coordinate lands on, clamped to the texture or wrapped around as the
+     * sampler is.
      *
      * @param texture The texture.
      * @param u Across, 0 to 1.
      * @param v Down, 0 to 1.
+     * @param repeat Whether coordinates wrap around rather than clamp.
      * @return The texel, packed ARGB.
      */
-    private static int texel(@NonNull BufferedImage texture, double u, double v) {
+    private static int texel(@NonNull BufferedImage texture, double u, double v, boolean repeat) {
+        if (repeat) {
+            return texture.getRGB(
+                    Math.floorMod((int) Math.floor(u * texture.getWidth()), texture.getWidth()),
+                    Math.floorMod((int) Math.floor(v * texture.getHeight()), texture.getHeight()));
+        }
         final int x =
                 (int) Math.clamp(Math.floor(u * texture.getWidth()), 0, texture.getWidth() - 1);
         final int y =

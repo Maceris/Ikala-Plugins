@@ -3,13 +3,19 @@ package com.ikalagaming.factory.render;
 import com.ikalagaming.factory.render.looks.BlockLook;
 import com.ikalagaming.factory.render.looks.BlockLooks;
 import com.ikalagaming.factory.render.looks.FaceAverages;
+import com.ikalagaming.factory.sim.Orientation;
+import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.gen.debug.Colormaps;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.TextureWrap;
 import com.ikalagaming.graphics.asset.MaterialText;
+import com.ikalagaming.graphics.asset.SlotSection;
 import com.ikalagaming.graphics.bake.BakeSource;
+import com.ikalagaming.graphics.bake.CubeRotations;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
@@ -24,12 +30,17 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Which bakeable mesh each block is drawn with, in the game and the Worldgen Lab's 3D preview.
+ * How each block state is drawn, in the game and the Worldgen Lab's 3D preview: bakeable meshes,
+ * one per material slot of the state's form's model, all turned by the state's orientation.
  *
- * <p>A block with a look file (see {@link BlockLooks}) is drawn as its look says: its model file's
- * mesh with its textures and surface values. Any other is a unit cube in its slice view color, so
- * 2D and 3D agree and new blocks are never invisible; fluids among those are translucent. Fluids,
- * and blocks whose model file is missing, are drawn as a cube made in code.
+ * <p>A block with a look file (see {@link BlockLooks}) is drawn as its look says: the model of its
+ * state's form, each slot with its own texture and surface values. Any other is a unit cube in its
+ * slice view color, so 2D and 3D agree and new blocks are never invisible; fluids among those are
+ * translucent. Fluids, and blocks whose model file is missing, are drawn as a cube made in code.
+ *
+ * <p>Far away a block is flat colors by the way its faces point once turned, so a part's mesh and
+ * material are made per form, slot and which of the model's sides ends up on top: a log lying on
+ * its side shows bark on top, not its end grain. Turns about up share one.
  *
  * <p>Render thread only, except {@link #removeMaterials}.
  */
@@ -68,21 +79,54 @@ public final class BlockMeshes implements AutoCloseable {
     /** One channel's largest value, as a float. */
     private static final float CHANNEL_MAX = 255f;
 
+    /** The baker's rotation for each orientation, by orientation index. */
+    private static final int[] ROTATIONS = rotations();
+
     /**
-     * A block's mesh, and what the baker knows about it.
+     * One mesh of a block, and what the baker knows about it.
      *
      * @param mesh The registered mesh.
      * @param source Its faces, for working out which neighbors hide them.
      * @param material Its material, which is in the scene's material cache.
+     * @param shape Its vertices and triangles, unturned.
      */
     public record Entry(
-            @NonNull MeshHandle mesh, @NonNull BakeSource source, @NonNull Material material) {}
+            @NonNull MeshHandle mesh,
+            @NonNull BakeSource source,
+            @NonNull Material material,
+            @NonNull MeshData shape) {}
+
+    /**
+     * How one block state is drawn.
+     *
+     * @param parts A mesh per material slot of its model, or the one mesh of a model without.
+     * @param whole The whole model's faces, which hide neighbors' faces, unturned.
+     * @param rotation How every part is turned, one of the {@link CubeRotations}.
+     */
+    public record Drawn(Entry @NonNull [] parts, @NonNull BakeSource whole, int rotation) {
+
+        /**
+         * One mesh drawn unturned, as the Worldgen Lab draws every block.
+         *
+         * @param entry The mesh.
+         * @return It drawn alone.
+         */
+        public static Drawn of(@NonNull Entry entry) {
+            return new Drawn(new Entry[] {entry}, entry.source(), CubeRotations.IDENTITY);
+        }
+    }
 
     /** The plugin's graphics context. */
     private final GraphicsContext graphics;
 
-    /** Meshes by block name. */
-    private final Map<String, Entry> entries = new HashMap<>();
+    /** Cubes, for blocks without a model, by block name. */
+    private final Map<String, Entry> cubes = new HashMap<>();
+
+    /** Parts, by block, form, slot and the model side that ends up on top. */
+    private final Map<String, Entry> parts = new HashMap<>();
+
+    /** How states are drawn, by block, form and orientation. */
+    private final Map<String, Drawn> drawn = new HashMap<>();
 
     /** Materials added to the scene, to remove again. */
     private final List<Material> materials = new CopyOnWriteArrayList<>();
@@ -114,6 +158,46 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
+     * The baker's rotation that turns as an orientation does.
+     *
+     * @param turn The orientation.
+     * @return One of the {@link CubeRotations}.
+     */
+    public static int rotationOf(@NonNull Orientation turn) {
+        return ROTATIONS[turn.index()];
+    }
+
+    /**
+     * Match each orientation with the baker's rotation of the same matrix.
+     *
+     * @return The rotations, by orientation index.
+     */
+    private static int[] rotations() {
+        final int[] out = new int[Orientation.ALL.size()];
+        for (Orientation turn : Orientation.ALL) {
+            out[turn.index()] = -1;
+            for (int rotation = 0; rotation < CubeRotations.COUNT; ++rotation) {
+                boolean same = true;
+                for (int row = 0; row < 3 && same; ++row) {
+                    for (int column = 0; column < 3 && same; ++column) {
+                        same =
+                                CubeRotations.element(rotation, row, column)
+                                        == turn.get(row, column);
+                    }
+                }
+                if (same) {
+                    out[turn.index()] = rotation;
+                    break;
+                }
+            }
+            if (out[turn.index()] < 0) {
+                throw new IllegalStateException("No cube rotation matches orientation " + turn);
+            }
+        }
+        return out;
+    }
+
+    /**
      * Whether a block is a fluid by its look, drawn by the water system rather than as a block.
      *
      * @param block The block's name.
@@ -124,35 +208,235 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
-     * Make sure every block has a mesh.
+     * How a block in its state is drawn, made the first time.
+     *
+     * @param block The block.
+     * @param states The block states, which give its form and orientation.
+     * @return How it is drawn.
+     */
+    public Drawn drawn(@NonNull Block block, @NonNull StateTable states) {
+        final int id = states.id(block);
+        if (id == StateTable.UNKNOWN) {
+            return drawn(block.getName(), null, Orientation.IDENTITY, false);
+        }
+        return drawn(block.getName(), states.form(id), states.orientation(id), false);
+    }
+
+    /**
+     * Make sure every block has a mesh, drawn unturned in the look's own model, as the Worldgen Lab
+     * draws them.
      *
      * @param blocks Block names.
      * @param fluids The names of blocks that are fluids.
-     * @return A snapshot of the meshes for those blocks, by name.
+     * @return A snapshot of the meshes for those blocks, by name: each one's first part.
      */
     public Map<String, Entry> meshesFor(
             @NonNull Collection<String> blocks, @NonNull Set<String> fluids) {
         Map<String, Entry> snapshot = new HashMap<>();
-        boolean added = false;
         for (String block : blocks) {
-            Entry entry = entries.get(block);
-            if (entry == null) {
-                entry = meshFor(block, fluids.contains(block));
-                entries.put(block, entry);
-                added = true;
-            }
-            snapshot.put(block, entry);
-        }
-        if (added) {
-            GraphicsManager.getScene().getMaterialCache().setDirty(true);
+            snapshot.put(
+                    block,
+                    drawn(block, null, Orientation.IDENTITY, fluids.contains(block)).parts()[0]);
         }
         return snapshot;
     }
 
     /**
+     * How a block's form is drawn turned one way, made the first time.
+     *
+     * @param block The block's name.
+     * @param form The form's name, or null for the look's own model.
+     * @param turn How it is turned.
+     * @param fluid Whether it is a fluid.
+     * @return How it is drawn.
+     */
+    private Drawn drawn(
+            @NonNull String block, String form, @NonNull Orientation turn, boolean fluid) {
+        final String key = block + '|' + form + '|' + turn.index();
+        final Drawn known = drawn.get(key);
+        if (known != null) {
+            return known;
+        }
+        final Drawn made = makeDrawn(block, form, turn, fluid);
+        drawn.put(key, made);
+        GraphicsManager.getScene().getMaterialCache().setDirty(true);
+        return made;
+    }
+
+    /**
+     * Make how a block's form is drawn turned one way.
+     *
+     * @param block The block's name.
+     * @param form The form's name, or null for the look's own model.
+     * @param turn How it is turned.
+     * @param fluid Whether it is a fluid.
+     * @return How it is drawn.
+     */
+    private Drawn makeDrawn(
+            @NonNull String block, String form, @NonNull Orientation turn, boolean fluid) {
+        final BlockLook look = looks.look(block).orElse(null);
+        final String modelName = look == null || look.isFluid() ? null : look.modelOf(form);
+        final MeshData shape = modelName == null ? null : looks.model(modelName);
+        if (shape == null) {
+            return Drawn.of(cube(block, look, fluid));
+        }
+        final List<SlotSection.Slot> slots = looks.slots(modelName);
+        final Entry[] made;
+        if (slots.isEmpty()) {
+            made =
+                    new Entry[] {
+                        part(block, form, look, shape, null, 0, shape.getIndices().length / 3, turn)
+                    };
+        } else {
+            made = new Entry[slots.size()];
+            for (int i = 0; i < made.length; ++i) {
+                final SlotSection.Slot slot = slots.get(i);
+                made[i] =
+                        part(
+                                block,
+                                form,
+                                look,
+                                shape,
+                                slot.name(),
+                                slot.firstTriangle(),
+                                slot.triangleCount(),
+                                turn);
+            }
+        }
+        final BakeSource whole =
+                made.length == 1 ? made[0].source() : BakeSource.derive(shape, BOX_MIN, BOX_MAX);
+        return new Drawn(made, whole, rotationOf(turn));
+    }
+
+    /**
+     * Which side of a model ends up on top once turned, as a number for keys.
+     *
+     * @param turn The turn.
+     * @return The axis times two, plus one if it is the positive side.
+     */
+    private static int topSide(@NonNull Orientation turn) {
+        for (int axis = 0; axis < 3; ++axis) {
+            final int along = turn.get(1, axis);
+            if (along != 0) {
+                return axis * 2 + (along > 0 ? 1 : 0);
+            }
+        }
+        throw new IllegalStateException("A turn always takes some side to the top");
+    }
+
+    /**
+     * One slot of a form's model, made the first time for the side that ends up on top.
+     *
+     * @param block The block's name.
+     * @param form The form's name, or null.
+     * @param look The block's look.
+     * @param shape The form's model.
+     * @param slot The slot's name, or null for a model without slots.
+     * @param firstTriangle The slot's first triangle.
+     * @param triangleCount How many triangles it has.
+     * @param turn How the block is turned.
+     * @return The part.
+     */
+    private Entry part(
+            @NonNull String block,
+            String form,
+            @NonNull BlockLook look,
+            @NonNull MeshData shape,
+            String slot,
+            int firstTriangle,
+            int triangleCount,
+            @NonNull Orientation turn) {
+        final String key = block + '|' + form + '|' + slot + '|' + topSide(turn);
+        final Entry known = parts.get(key);
+        if (known != null) {
+            return known;
+        }
+        // Generated models have slots, and texture coordinates in meters that tile
+        final boolean repeat = slot != null;
+        final BlockLook.Slot fill = look.slot(slot);
+        final Material material =
+                surface(
+                        fill.texture(),
+                        fill.material(),
+                        false,
+                        repeat ? TextureWrap.REPEAT : TextureWrap.CLAMP);
+        if (fill.texture() != null) {
+            faceVariants(
+                    material, shape, fill.texture(), firstTriangle, triangleCount, turn, repeat);
+        }
+        final int[] indices =
+                firstTriangle == 0 && triangleCount * 3 == shape.getIndices().length
+                        ? shape.getIndices()
+                        : Arrays.copyOfRange(
+                                shape.getIndices(),
+                                firstTriangle * 3,
+                                (firstTriangle + triangleCount) * 3);
+        // Blocks share a model's vertices, each part with its own triangles and material
+        final MeshData mesh =
+                new MeshData(
+                        shape.getAabbMin(),
+                        shape.getAabbMax(),
+                        shape.getVertexCount(),
+                        shape.getVertexData(),
+                        indices,
+                        0,
+                        new byte[0]);
+        mesh.setMaterial(material);
+        final Entry made = register(mesh, material);
+        parts.put(key, made);
+        return made;
+    }
+
+    /**
+     * A block drawn as a cube made in code: a placeholder, a fluid, or a look whose model is
+     * missing.
+     *
+     * @param block The block's name.
+     * @param look Its look, or null.
+     * @param fluid Whether it is a fluid.
+     * @return Its cube.
+     */
+    private Entry cube(@NonNull String block, BlockLook look, boolean fluid) {
+        final Entry known = cubes.get(block);
+        if (known != null) {
+            return known;
+        }
+        final Material material =
+                look == null
+                        ? placeholderMaterial(block, fluid)
+                        : surface(
+                                look.texture(), look.material(), look.isFluid(), TextureWrap.CLAMP);
+        final MeshData mesh =
+                com.ikalagaming.graphics.benchmark.BlockMeshes.box(
+                        new float[] {BOX_MIN.x, BOX_MIN.y, BOX_MIN.z},
+                        new float[] {BOX_MAX.x, BOX_MAX.y, BOX_MAX.z},
+                        material);
+        final Entry made = register(mesh, material);
+        cubes.put(block, made);
+        return made;
+    }
+
+    /**
+     * Register a mesh for baking, and its material and variants with the scene.
+     *
+     * @param mesh The mesh, with its material set.
+     * @param material Its material.
+     * @return Its entry.
+     */
+    private Entry register(@NonNull MeshData mesh, @NonNull Material material) {
+        final Scene scene = GraphicsManager.getScene();
+        for (Material each : faceMaterials(material)) {
+            scene.getMaterialCache().addMaterial(each);
+            materials.add(each);
+        }
+        final MeshHandle handle = graphics.meshes().registerBakeable(mesh, BOX_MIN, BOX_MAX);
+        return new Entry(handle, graphics.meshes().faceInfo(handle), material, mesh);
+    }
+
+    /**
      * The model an item lying in the world is drawn with, made the first time: its block's look
-     * (default state) from the lowest corner of a 1 m cell, or a cube colored from its name, as
-     * blocks without a look are, for items that aren't blocks or have no look yet.
+     * (its own model, unturned) from the lowest corner of a 1 m cell, or a cube colored from its
+     * name, as blocks without a look are, for items that aren't blocks or have no look yet.
      *
      * @param item The item's full name.
      * @return The model, in the scene.
@@ -162,27 +446,19 @@ public final class BlockMeshes implements AutoCloseable {
         if (known != null) {
             return known;
         }
-        final Entry entry = meshesFor(List.of(item), Set.of()).get(item);
-        // Its own copy, not triplanar: that is for the world's sections and their levels of detail
-        final Material material = new Material().setValues(entry.material());
-        material.setTexture(entry.material().getTexture());
-        material.setNormalMap(entry.material().getNormalMap());
-        material.setEmissiveMap(entry.material().getEmissiveMap());
-        material.setTriplanar(false);
-        GraphicsManager.getScene().getMaterialCache().addMaterial(material);
-        GraphicsManager.getScene().getMaterialCache().setDirty(true);
-        materials.add(material);
-        final BlockLook look = looks.look(item).orElse(null);
-        final MeshData shape = look == null || look.isFluid() ? null : looks.model(look.model());
-        final MeshData mesh;
-        if (shape == null) {
-            mesh =
-                    com.ikalagaming.graphics.benchmark.BlockMeshes.box(
-                            new float[] {BOX_MIN.x, BOX_MIN.y, BOX_MIN.z},
-                            new float[] {BOX_MAX.x, BOX_MAX.y, BOX_MAX.z},
-                            material);
-        } else {
-            mesh =
+        final Model model = new Model("lotomation:item/" + item);
+        for (Entry part : drawn(item, null, Orientation.IDENTITY, false).parts()) {
+            // Its own copy, not triplanar: that is for the world's sections and their levels of
+            // detail
+            final Material material = new Material().setValues(part.material());
+            material.setTexture(part.material().getTexture());
+            material.setNormalMap(part.material().getNormalMap());
+            material.setEmissiveMap(part.material().getEmissiveMap());
+            material.setTriplanar(false);
+            GraphicsManager.getScene().getMaterialCache().addMaterial(material);
+            materials.add(material);
+            final MeshData shape = part.shape();
+            final MeshData mesh =
                     new MeshData(
                             shape.getAabbMin(),
                             shape.getAabbMax(),
@@ -192,9 +468,9 @@ public final class BlockMeshes implements AutoCloseable {
                             0,
                             new byte[0]);
             mesh.setMaterial(material);
+            model.getMeshDataList().add(mesh);
         }
-        final Model model = new Model("lotomation:item/" + item);
-        model.getMeshDataList().add(mesh);
+        GraphicsManager.getScene().getMaterialCache().setDirty(true);
         graphics.meshes().register(model);
         GraphicsManager.getScene().addModel(model);
         itemModels.put(item, model);
@@ -202,66 +478,33 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
-     * Register a block's mesh. This is the seam where a definition's own mesh will be loaded.
-     *
-     * @param block The block name.
-     * @param fluid Whether it is a fluid.
-     * @return Its entry.
-     */
-    private Entry meshFor(@NonNull String block, boolean fluid) {
-        final Scene scene = GraphicsManager.getScene();
-        final BlockLook look = looks.look(block).orElse(null);
-        final Material material =
-                look == null ? placeholderMaterial(block, fluid) : lookMaterial(look);
-        final MeshData shape = look == null || look.isFluid() ? null : looks.model(look.model());
-        if (shape != null && look.texture() != null) {
-            faceVariants(material, shape, look.texture());
-        }
-        final MeshData mesh;
-        if (shape == null) {
-            mesh =
-                    com.ikalagaming.graphics.benchmark.BlockMeshes.box(
-                            new float[] {BOX_MIN.x, BOX_MIN.y, BOX_MIN.z},
-                            new float[] {BOX_MAX.x, BOX_MAX.y, BOX_MAX.z},
-                            material);
-        } else {
-            // Blocks share a model's arrays, each with its own material
-            mesh =
-                    new MeshData(
-                            shape.getAabbMin(),
-                            shape.getAabbMax(),
-                            shape.getVertexCount(),
-                            shape.getVertexData(),
-                            shape.getIndices(),
-                            0,
-                            new byte[0]);
-            mesh.setMaterial(material);
-        }
-        for (Material each : faceMaterials(material)) {
-            scene.getMaterialCache().addMaterial(each);
-            materials.add(each);
-        }
-        final MeshHandle handle = graphics.meshes().registerBakeable(mesh, BOX_MIN, BOX_MAX);
-        return new Entry(handle, graphics.meshes().faceInfo(handle), material);
-    }
-
-    /**
-     * Give a material top and bottom variants where its model shows a different part of its texture
-     * on faces pointing up or down, as grass shows its top and its dirt bottom. They draw the same
-     * up close, since the model's texture coordinates choose the part; far away, where a block is
-     * flat colors by direction, each is the color of its own part.
+     * Give a material top and bottom variants where its faces show a different part of its texture
+     * on faces pointing up or down once turned, as grass shows its top and its dirt bottom. They
+     * draw the same up close, since the model's texture coordinates choose the part; far away,
+     * where a block is flat colors by direction, each is the color of its own part.
      *
      * @param material The material, its sides'.
      * @param shape The model.
      * @param texture The texture's name.
+     * @param firstTriangle The first of the material's triangles.
+     * @param triangleCount How many it has.
+     * @param turn How the model is turned.
+     * @param repeat Whether its texture coordinates wrap around.
      */
     private void faceVariants(
-            @NonNull Material material, @NonNull MeshData shape, @NonNull String texture) {
+            @NonNull Material material,
+            @NonNull MeshData shape,
+            @NonNull String texture,
+            int firstTriangle,
+            int triangleCount,
+            @NonNull Orientation turn,
+            boolean repeat) {
         final BufferedImage image = looks.image(texture);
         if (image == null) {
             return;
         }
-        final FaceAverages averages = FaceAverages.of(shape, image);
+        final FaceAverages averages =
+                FaceAverages.of(shape, image, firstTriangle, triangleCount, turn, repeat);
         final Vector3f side = averages.side();
         final boolean upDiffers = averages.up() != null && !FaceAverages.same(averages.up(), side);
         final boolean downDiffers =
@@ -316,26 +559,17 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
-     * The material for a look: its material's values under its texture, which the model's texture
-     * coordinates map onto its faces.
+     * One surface's material: the named material's values under its texture.
      *
-     * @param look The look.
-     * @return The material.
-     */
-    private Material lookMaterial(@NonNull BlockLook look) {
-        return surface(look.texture(), look.material(), look.isFluid());
-    }
-
-    /**
-     * One face's material: the named material's values under the face's texture.
-     *
-     * @param texture The face's texture name, or null for none.
-     * @param named The face's material name, or null for the default.
+     * @param texture The texture name, or null for none.
+     * @param named The material name, or null for the default.
      * @param fluid Whether the block is a fluid, which is see-through without a material.
+     * @param wrap How the texture is sampled past its edges.
      * @return The material: the material file's base color without a texture, or a plain light gray
      *     if the texture is missing.
      */
-    private Material surface(String texture, String named, boolean fluid) {
+    private Material surface(
+            String texture, String named, boolean fluid, @NonNull TextureWrap wrap) {
         final Material values = named == null ? null : looks.material(named);
         final Material material = new Material();
         if (values != null) {
@@ -347,10 +581,10 @@ public final class BlockMeshes implements AutoCloseable {
             }
         }
         if (texture != null) {
-            final TextureHandle handle = looks.texture(texture);
+            final TextureHandle handle = looks.texture(texture, wrap);
             if (handle != null) {
                 material.setTexture(handle);
-                material.setNormalMap(looks.normalMap(texture));
+                material.setNormalMap(looks.normalMap(texture, wrap));
                 material.getBaseColor().set(Material.DEFAULT_COLOR);
             } else {
                 material.getBaseColor().set(MISSING_GRAY, MISSING_GRAY, MISSING_GRAY, 1);
@@ -403,7 +637,8 @@ public final class BlockMeshes implements AutoCloseable {
     @Override
     public void close() {
         if (!graphics.isClosed()) {
-            entries.values().forEach(entry -> graphics.meshes().release(entry.mesh()));
+            cubes.values().forEach(entry -> graphics.meshes().release(entry.mesh()));
+            parts.values().forEach(entry -> graphics.meshes().release(entry.mesh()));
             final Scene scene = GraphicsManager.getScene();
             if (scene != null) {
                 itemModels.values().forEach(model -> scene.removeModel(model.getId()));
@@ -411,7 +646,9 @@ public final class BlockMeshes implements AutoCloseable {
         }
         itemModels.clear();
         looks.close();
-        entries.clear();
+        cubes.clear();
+        parts.clear();
+        drawn.clear();
         removeMaterials();
     }
 }

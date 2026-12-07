@@ -423,7 +423,7 @@ final class LabPreview implements AutoCloseable {
                             .placements(
                                     handles,
                                     blocks.packed(),
-                                    new byte[count],
+                                    blocks.rotations(),
                                     blocks.faceMasks(),
                                     new short[count])
                             .submit());

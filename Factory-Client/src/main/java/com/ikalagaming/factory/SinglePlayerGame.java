@@ -1,5 +1,6 @@
 package com.ikalagaming.factory;
 
+import com.ikalagaming.factory.client.BlockCollisions;
 import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.client.Definitions;
@@ -521,7 +522,10 @@ public final class SinglePlayerGame {
                     chat.add(text);
                     GameScripts.heard(text.plain());
                 });
-        renderer = new WorldRenderer(GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME));
+        renderer =
+                new WorldRenderer(
+                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
+                        BlockCollisions.states());
         joining.getWorld().addListener(renderer);
         itemRenderer =
                 new ItemRenderer(

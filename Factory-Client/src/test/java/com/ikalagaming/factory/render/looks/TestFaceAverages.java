@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.Orientation;
 import com.ikalagaming.graphics.graph.MeshData;
 
 import org.joml.Vector3f;
@@ -64,6 +66,68 @@ class TestFaceAverages {
         assertTrue(FaceAverages.same(new Vector3f(1, 0, 0), averages.side()), "" + averages.side());
         assertNull(averages.down());
         assertFalse(FaceAverages.same(averages.up(), averages.side()));
+    }
+
+    /**
+     * The top and side of the strip test, their texture shifted along by some amount.
+     *
+     * @param shift How far along the texture both squares are moved.
+     * @return The mesh: the top's square, then the side's.
+     */
+    private static MeshData strip(float shift) {
+        final float[] vertices = new float[8 * MeshData.VERTEX_SIZE_IN_FLOATS];
+        square(vertices, 0, true, shift + 1 / 3f, shift + 2 / 3f);
+        square(vertices, 4, false, shift, shift + 1 / 3f);
+        final int[] indices = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+        return new MeshData(new Vector3f(), new Vector3f(1), 8, vertices, indices, 0, new byte[0]);
+    }
+
+    /**
+     * Red, green and blue texels in a row.
+     *
+     * @return The texture.
+     */
+    private static BufferedImage rgb() {
+        final BufferedImage strip = new BufferedImage(3, 1, BufferedImage.TYPE_INT_ARGB);
+        strip.setRGB(0, 0, 0xFFFF0000);
+        strip.setRGB(1, 0, 0xFF00FF00);
+        strip.setRGB(2, 0, 0xFF0000FF);
+        return strip;
+    }
+
+    /**
+     * Turned so the south side is on top, the side's color is the top's, and the top's a side's.
+     */
+    @Test
+    void testTurned() {
+        final FaceAverages averages =
+                FaceAverages.of(strip(0), rgb(), 0, 4, Orientation.northTo(Aim.DOWN), false);
+        assertTrue(FaceAverages.same(new Vector3f(1, 0, 0), averages.up()), "" + averages.up());
+        assertTrue(FaceAverages.same(new Vector3f(0, 1, 0), averages.side()), "" + averages.side());
+        assertNull(averages.down());
+    }
+
+    /** Only the triangles asked for count, as for one material slot. */
+    @Test
+    void testRange() {
+        final FaceAverages averages =
+                FaceAverages.of(strip(0), rgb(), 2, 2, Orientation.IDENTITY, false);
+        assertNull(averages.up());
+        assertTrue(FaceAverages.same(new Vector3f(1, 0, 0), averages.side()), "" + averages.side());
+    }
+
+    /**
+     * Wrapped texture coordinates land where they would a texture further on; clamped, at its edge.
+     */
+    @Test
+    void testRepeat() {
+        final FaceAverages wrapped =
+                FaceAverages.of(strip(1), rgb(), 0, 4, Orientation.IDENTITY, true);
+        assertTrue(FaceAverages.same(new Vector3f(0, 1, 0), wrapped.up()), "" + wrapped.up());
+        assertTrue(FaceAverages.same(new Vector3f(1, 0, 0), wrapped.side()), "" + wrapped.side());
+        final FaceAverages clamped =
+                FaceAverages.of(strip(1), rgb(), 0, 4, Orientation.IDENTITY, false);
+        assertTrue(FaceAverages.same(new Vector3f(0, 0, 1), clamped.up()), "" + clamped.up());
     }
 
     /** Holes count for nothing, and sRGB texels average in linear light. */

@@ -214,6 +214,30 @@ public final class ContentSchemas {
                     Field.textList(
                             DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_FOLDER, "Its tags"));
 
+    /** The key for a look's forms. */
+    public static final String KEY_LOOK_FORMS = "forms";
+
+    /** The key for a look's slots. */
+    public static final String KEY_SLOTS = "slots";
+
+    /** How one form of a block is drawn. */
+    public static final Schema LOOK_FORM =
+            Schema.of(
+                    "look form",
+                    Field.reference(
+                            "model", "models", null, "The form's model, as it faces north"));
+
+    /** What one material slot of a model is drawn with. */
+    public static final Schema SLOT =
+            Schema.of(
+                    "slot",
+                    Field.reference("texture", "textures", null, "The slot's texture"),
+                    Field.reference(
+                            "material",
+                            "render_materials",
+                            null,
+                            "How the slot's surface reflects light; the default is matte"));
+
     /** A block's look: what it is drawn with. */
     public static final Schema LOOK =
             Schema.of(
@@ -228,7 +252,16 @@ public final class ContentSchemas {
                             "material",
                             "render_materials",
                             null,
-                            "How its surface reflects light; the default is matte"));
+                            "How its surface reflects light; the default is matte"),
+                    Field.map(
+                            KEY_LOOK_FORMS,
+                            Field.object("form", LOOK_FORM, "How the form is drawn"),
+                            "A model for each of the block's forms, by form name"),
+                    Field.map(
+                            KEY_SLOTS,
+                            Field.object("slot", SLOT, "What the slot is drawn with"),
+                            "A texture and material for each of the model's slots, by slot name;"
+                                    + " slots left out take the look's own"));
 
     /** How water looks in a biome: what is in it, and how far the wind has blown over it. */
     public static final Schema WATER_LOOK =

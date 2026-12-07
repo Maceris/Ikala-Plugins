@@ -88,7 +88,8 @@ class TestLabLod {
         return new BlockMeshes.Entry(
                 new MeshHandle(0, 0, 0, 0, BOX_MIN, BOX_MAX, MeshKind.STANDARD),
                 BakeSource.derive(mesh, BOX_MIN, BOX_MAX),
-                material);
+                material,
+                mesh);
     }
 
     /**

@@ -246,7 +246,7 @@ final class LabLod implements AutoCloseable {
                                     sources,
                                     blockMaterials,
                                     placed.packed(),
-                                    new byte[count],
+                                    placed.rotations(),
                                     placed.faceMasks(),
                                     new short[count])
                             .get(Material.Transparency.OPAQUE);
