@@ -319,7 +319,13 @@ What the renderer does and the work it builds on.
   through. With `GraphicsSettings.visibilitySampling`, a pixel with more lights than rays picks
   them in proportion to their light, at points spread evenly along their running sum from a blue
   noise offset, so every light is stopped by walls on average; a light with more than a point's
-  share is traced once. The result is noisy until the planned visibility filter smooths it.
+  share is traced once. The sampled lights' light is then left out of the light stage and the
+  noisy share of it that gets through is smoothed by `VisibilityFilter` (on with
+  `GraphicsSettings.visibilityFilter`), after Schied et al., *Spatiotemporal Variance-Guided
+  Filtering*, HPG 2017: a temporal pass keeps each pixel's mean and mean square over up to 32
+  frames, reprojected by depth, then four edge-avoiding 3x3 a trous passes (taps 1 to 8 pixels
+  apart) weigh neighbors by plane distance, normal and how noisy the share still is. The last pass
+  adds the light times the share back into the scene color. About 0.35 ms at 1920 x 1017.
 - A 64 x 64 blue noise tile (`BlueNoise` from the Random plugin, void-and-cluster) shifted by the
   golden ratio each frame, for the shaders' random choices (`blueNoise` in `lighting.glsl`).
 - Contact ambient occlusion from the depth buffer for the creases the occupancy volume's 1 m voxels
@@ -537,7 +543,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
 | `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
 | `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
-| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through. |
+| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |

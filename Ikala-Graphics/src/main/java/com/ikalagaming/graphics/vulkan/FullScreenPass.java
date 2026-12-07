@@ -40,7 +40,27 @@ public final class FullScreenPass {
             long pipelineLayout,
             int colorFormat,
             @Nullable Blend blend) {
-        return create(state, shader, pipelineLayout, colorFormat, blend);
+        return create(state, shader, pipelineLayout, new int[] {colorFormat}, blend);
+    }
+
+    /**
+     * Create a pipeline that draws a quad mesh over the screen into several color targets, each
+     * blended the same way.
+     *
+     * @param state The Vulkan state.
+     * @param shader The vertex and fragment shaders.
+     * @param pipelineLayout The VkPipelineLayout.
+     * @param colorFormats The VkFormat of each color target, in attachment order.
+     * @param blend How to blend the outputs onto the targets, or null to replace them.
+     * @return The VkPipeline.
+     */
+    public static long createPipeline(
+            @NonNull VulkanState state,
+            @NonNull ShaderVulkan shader,
+            long pipelineLayout,
+            int @NonNull [] colorFormats,
+            @Nullable Blend blend) {
+        return create(state, shader, pipelineLayout, colorFormats, blend);
     }
 
     /**
@@ -55,7 +75,7 @@ public final class FullScreenPass {
      */
     public static long createDepthPipeline(
             @NonNull VulkanState state, @NonNull ShaderVulkan shader, long pipelineLayout) {
-        return create(state, shader, pipelineLayout, VK_FORMAT_UNDEFINED, null);
+        return create(state, shader, pipelineLayout, new int[] {VK_FORMAT_UNDEFINED}, null);
     }
 
     /**
@@ -64,18 +84,18 @@ public final class FullScreenPass {
      * @param state The Vulkan state.
      * @param shader The vertex and fragment shaders.
      * @param pipelineLayout The VkPipelineLayout.
-     * @param colorFormat The VkFormat of the one color target, or VK_FORMAT_UNDEFINED to write only
-     *     depth.
-     * @param blend How to blend the output onto the color target, or null to replace it.
+     * @param colorFormats The VkFormat of each color target, or one VK_FORMAT_UNDEFINED to write
+     *     only depth.
+     * @param blend How to blend the outputs onto the color targets, or null to replace them.
      * @return The VkPipeline.
      */
     private static long create(
             @NonNull VulkanState state,
             @NonNull ShaderVulkan shader,
             long pipelineLayout,
-            int colorFormat,
+            int @NonNull [] colorFormats,
             @Nullable Blend blend) {
-        final boolean depthOnly = colorFormat == VK_FORMAT_UNDEFINED;
+        final boolean depthOnly = colorFormats[0] == VK_FORMAT_UNDEFINED;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
 
@@ -127,7 +147,7 @@ public final class FullScreenPass {
             if (depthOnly) {
                 renderingCreateInfo.depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
             } else {
-                renderingCreateInfo.pColorAttachmentFormats(stack.ints(colorFormat));
+                renderingCreateInfo.pColorAttachmentFormats(stack.ints(colorFormats));
             }
             VkPipelineDepthStencilStateCreateInfo depthStencilState =
                     VkPipelineDepthStencilStateCreateInfo.calloc(stack)
@@ -137,24 +157,26 @@ public final class FullScreenPass {
                             .depthCompareOp(VK_COMPARE_OP_ALWAYS);
 
             VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(1, stack);
-            blendAttachments
-                    .get(0)
-                    .blendEnable(blend != null)
-                    .colorWriteMask(
-                            VK_COLOR_COMPONENT_R_BIT
-                                    | VK_COLOR_COMPONENT_G_BIT
-                                    | VK_COLOR_COMPONENT_B_BIT
-                                    | VK_COLOR_COMPONENT_A_BIT);
-            if (blend != null) {
+                    VkPipelineColorBlendAttachmentState.calloc(colorFormats.length, stack);
+            for (int i = 0; i < colorFormats.length; ++i) {
                 blendAttachments
-                        .get(0)
-                        .srcColorBlendFactor(blend.source())
-                        .dstColorBlendFactor(blend.destination())
-                        .colorBlendOp(VK_BLEND_OP_ADD)
-                        .srcAlphaBlendFactor(blend.source())
-                        .dstAlphaBlendFactor(blend.destination())
-                        .alphaBlendOp(VK_BLEND_OP_ADD);
+                        .get(i)
+                        .blendEnable(blend != null)
+                        .colorWriteMask(
+                                VK_COLOR_COMPONENT_R_BIT
+                                        | VK_COLOR_COMPONENT_G_BIT
+                                        | VK_COLOR_COMPONENT_B_BIT
+                                        | VK_COLOR_COMPONENT_A_BIT);
+                if (blend != null) {
+                    blendAttachments
+                            .get(i)
+                            .srcColorBlendFactor(blend.source())
+                            .dstColorBlendFactor(blend.destination())
+                            .colorBlendOp(VK_BLEND_OP_ADD)
+                            .srcAlphaBlendFactor(blend.source())
+                            .dstAlphaBlendFactor(blend.destination())
+                            .alphaBlendOp(VK_BLEND_OP_ADD);
+                }
             }
             VkPipelineColorBlendStateCreateInfo colorBlendState =
                     VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();

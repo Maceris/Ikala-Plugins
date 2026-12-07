@@ -852,6 +852,106 @@ public class ShaderBindings {
         }
     }
 
+    /** The visibility filter's temporal pass's variables, see {@code visibility_temporal.frag}. */
+    public static class VisibilityTemporal {
+        /** From this frame's clip space, without jitter, to last frame's: a mat4. */
+        public static final int PUSH_CONSTANT_REPROJECTION_OFFSET = 0;
+
+        /** The size of the area drawn, in pixels: a vec2. */
+        public static final int PUSH_CONSTANT_SCREEN_SIZE_OFFSET = 4 * 4 * Float.BYTES;
+
+        /** The bindless slot of the light stage's sampled light. */
+        public static final int PUSH_CONSTANT_INPUT_INDEX_OFFSET =
+                PUSH_CONSTANT_SCREEN_SIZE_OFFSET + 2 * Float.BYTES;
+
+        /** The bindless slot of last frame's history. */
+        public static final int PUSH_CONSTANT_HISTORY_INDEX_OFFSET =
+                PUSH_CONSTANT_INPUT_INDEX_OFFSET + Integer.BYTES;
+
+        /** The bindless slot of this frame's depth. */
+        public static final int PUSH_CONSTANT_DEPTH_INDEX_OFFSET =
+                PUSH_CONSTANT_HISTORY_INDEX_OFFSET + Integer.BYTES;
+
+        /** The bindless slot of last frame's depth. */
+        public static final int PUSH_CONSTANT_PREVIOUS_DEPTH_INDEX_OFFSET =
+                PUSH_CONSTANT_DEPTH_INDEX_OFFSET + Integer.BYTES;
+
+        /** The flags, {@link #FLAG_HISTORY}. */
+        public static final int PUSH_CONSTANT_FLAGS_OFFSET =
+                PUSH_CONSTANT_PREVIOUS_DEPTH_INDEX_OFFSET + Integer.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FLAGS_OFFSET + Integer.BYTES;
+
+        /** The flag for when the history can be read. */
+        public static final int FLAG_HISTORY = 1;
+
+        /** Private constructor so this class is not instantiated. */
+        private VisibilityTemporal() {
+            cutItOut();
+        }
+    }
+
+    /** The visibility filter's spatial passes' variables, see {@code visibility_atrous.frag}. */
+    public static class VisibilityAtrous {
+        /** From clip space to view space, jittered as the scene was drawn: a mat4. */
+        public static final int PUSH_CONSTANT_INV_PROJECTION_OFFSET = 0;
+
+        /** The size of the area drawn, in pixels: a vec2. */
+        public static final int PUSH_CONSTANT_SCREEN_SIZE_OFFSET = 4 * 4 * Float.BYTES;
+
+        /** The bindless slot of what the pass filters. */
+        public static final int PUSH_CONSTANT_INPUT_INDEX_OFFSET =
+                PUSH_CONSTANT_SCREEN_SIZE_OFFSET + 2 * Float.BYTES;
+
+        /** The bindless slot of the light stage's sampled light. */
+        public static final int PUSH_CONSTANT_LIGHT_INDEX_OFFSET =
+                PUSH_CONSTANT_INPUT_INDEX_OFFSET + Integer.BYTES;
+
+        /** The bindless slot of this frame's depth. */
+        public static final int PUSH_CONSTANT_DEPTH_INDEX_OFFSET =
+                PUSH_CONSTANT_LIGHT_INDEX_OFFSET + Integer.BYTES;
+
+        /** The bindless slot of this frame's view space normals. */
+        public static final int PUSH_CONSTANT_NORMAL_INDEX_OFFSET =
+                PUSH_CONSTANT_DEPTH_INDEX_OFFSET + Integer.BYTES;
+
+        /** How far apart the taps are, in pixels. */
+        public static final int PUSH_CONSTANT_STEP_OFFSET =
+                PUSH_CONSTANT_NORMAL_INDEX_OFFSET + Integer.BYTES;
+
+        /**
+         * Which pass this is, {@link #MODE_HISTORY}, {@link #MODE_MIDDLE} or {@link
+         * #MODE_COMPOSITE}.
+         */
+        public static final int PUSH_CONSTANT_MODE_OFFSET =
+                PUSH_CONSTANT_STEP_OFFSET + Integer.BYTES;
+
+        /** The flags, {@link #FLAG_VIEW}. */
+        public static final int PUSH_CONSTANT_FLAGS_OFFSET =
+                PUSH_CONSTANT_MODE_OFFSET + Integer.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FLAGS_OFFSET + Integer.BYTES;
+
+        /** The first pass, which reads the temporal pass's history. */
+        public static final int MODE_HISTORY = 0;
+
+        /** A pass between the first and the last. */
+        public static final int MODE_MIDDLE = 1;
+
+        /** The last pass, which adds the smoothed light to the scene color. */
+        public static final int MODE_COMPOSITE = 2;
+
+        /** The flag for showing the share in gray. */
+        public static final int FLAG_VIEW = 1;
+
+        /** Private constructor so this class is not instantiated. */
+        private VisibilityAtrous() {
+            cutItOut();
+        }
+    }
+
     /** Contact ambient occlusion shader variables, see {@code contact_ao.frag}. */
     public static class ContactAo {
         /** The inverse of the jittered projection, a mat4. */
@@ -1573,6 +1673,12 @@ public class ShaderBindings {
 
         /** The offset into the uniforms for the frame number, which shifts the blue noise. */
         public static final int FRAME_NUMBER_OFFSET = BLUE_NOISE_INDEX_OFFSET + Integer.BYTES;
+
+        /**
+         * The visibility sampling value for the sampled lights' light to be left out for the
+         * visibility filter, see {@code lights.frag}.
+         */
+        public static final int VISIBILITY_SPLIT = 2;
 
         /**
          * The offset into the uniforms for whether lights without a shadow map are sampled for

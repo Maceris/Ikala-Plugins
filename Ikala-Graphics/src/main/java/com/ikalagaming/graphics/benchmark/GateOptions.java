@@ -237,6 +237,11 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "visibilitySampling")) {
             settings.visibilitySampling = true;
         }
+        // Off, the sampled lights' share is left noisy
+        final String visibilityFilter = System.getProperty(prefix + "visibilityFilter");
+        if (visibilityFilter != null) {
+            settings.visibilityFilter = Boolean.parseBoolean(visibilityFilter);
+        }
         // Off, no temporal anti-aliasing; the view shows each pixel's history
         final String taa = System.getProperty(prefix + "taa");
         if (taa != null) {

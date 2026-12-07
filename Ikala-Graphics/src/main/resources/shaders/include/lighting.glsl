@@ -622,6 +622,13 @@ bool occupancyDetail = true;
 bool stochasticRays = false;
 // The pixel whose blue noise the samples start from, or negative for the middle threshold
 ivec2 noisePixel = ivec2(-1);
+// Whether the sampled lights' light is left out of lightSurface's color for the visibility filter
+// to add back, see VisibilityFilter: their unshadowed light goes to sampledLight and the noisy
+// share of it that gets through to sampledVisibility. sampledLight stays black where nothing was
+// sampled.
+bool splitVisibility = false;
+vec3 sampledLight = vec3(0.0);
+float sampledVisibility = 1.0;
 
 // The blue noise threshold at a pixel this frame, from 0 to 1: the tile's value shifted by the
 // golden ratio a frame, in fixed point so it keeps its precision however many frames pass
@@ -781,7 +788,13 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         // Rounding can leave the last point just past the end of the sum
         through += float(rayBudget - picked) * last;
         float visible = through / float(rayBudget);
-        color -= candidateLit * (1.0 - visible);
+        if (splitVisibility) {
+            color -= candidateLit;
+            sampledLight = candidateLit;
+            sampledVisibility = visible;
+        } else {
+            color -= candidateLit * (1.0 - visible);
+        }
         lastRayVisibility = visible;
     } else {
         // Take away what the volume keeps from reaching the surface

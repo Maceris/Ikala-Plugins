@@ -18,6 +18,13 @@
 
 layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 fragColor;
+// With visibilitySampling VISIBILITY_SPLIT, the sampled lights' light, seen through the fog (rgb),
+// and the noisy share of it that gets through (a), for the visibility filter to smooth and add back,
+// see visibility_temporal.frag; black where nothing was sampled. Not written otherwise.
+layout(location = 1) out vec4 visibilityOut;
+
+// visibilitySampling's value for the sampled light to be left out for the visibility filter
+const int VISIBILITY_SPLIT = 2;
 
 // The least cosine between the normal rebuilt from depth and the g-buffer's for the first to be
 // trusted
@@ -169,19 +176,28 @@ void main()
     // A whole screen of pixels to spread blue noise over, so lights past the ray budget can be
     // sampled
     stochasticRays = visibilitySampling != 0;
+    splitVisibility = visibilitySampling == VISIBILITY_SPLIT;
     noisePixel = ivec2(gl_FragCoord.xy);
     uint clusterLights;
     vec3 finalColor = lightSurface(baseColor, material, viewPosition, renderPosition.xyz, normal,
         geometricNormal, tangent, bitangent, outTextCoord, clusterLights);
 
-    // Seen through the fog in front of it
+    // Seen through the fog in front of it, the sampled light as well: the fog is linear in the light
+    // behind it, so the filter can add it back after
     if ((fog.enabled & FOG_ENABLED) != 0) {
-        finalColor = fogApply(finalColor, gl_FragCoord.xy, -viewPosition.z, fog.logScale);
+        FogSeen seen = fogInFront(gl_FragCoord.xy, -viewPosition.z, fog.logScale);
+        finalColor = finalColor * seen.through + seen.light;
+        sampledLight *= seen.through;
     }
 
     if (clusterHeatMap != 0 && clusterLights > 0) {
         finalColor = mix(finalColor, heatColor(clusterLights), HEAT_MAP_OPACITY);
+        sampledLight *= 1.0 - HEAT_MAP_OPACITY;
     }
+    // The debug views below replace the color; only the rays view keeps the sampled light, for the
+    // filter to show its share in gray
+    bool debugView = occupancyView != 0 || occupancyAoView != 0 || contactAoView != 0
+        || skyOcclusionView != 0;
     if (occupancyView != 0) {
         vec3 renderNormal = normalize((invViewMatrix * vec4(normal, 0)).xyz);
         finalColor = occupancyViewColor(renderPosition.xyz, renderNormal);
@@ -193,6 +209,9 @@ void main()
     if (occupancyRayView != 0) {
         // Gray for how much of the marched lights' light gets through, blue where none reaches
         finalColor = lastRayVisibility < 0.0 ? vec3(0.0, 0.0, 0.25) : vec3(lastRayVisibility);
+        if (dot(sampledLight, RAY_LUMINANCE) > 0.0) {
+            finalColor = vec3(0.0);
+        }
     }
     if (contactAoView != 0) {
         finalColor = vec3(contact);
@@ -205,4 +224,5 @@ void main()
 
     // Linear light into the HDR scene color, tone mapped later
     fragColor = vec4(finalColor, 1.0);
+    visibilityOut = debugView ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(sampledLight, sampledVisibility);
 }

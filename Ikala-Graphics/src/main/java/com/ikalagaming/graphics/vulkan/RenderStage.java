@@ -44,6 +44,8 @@ public interface RenderStage {
         INSTANCES,
         LIGHT,
         CONTACT_AO,
+        VISIBILITY_TEMPORAL,
+        VISIBILITY_ATROUS,
         LIGHT_CULL,
         SCENE,
         SCENE_BAKED,

@@ -290,6 +290,13 @@ public class GraphicsSettings {
     public boolean visibilitySampling = false;
 
     /**
+     * Whether the visibility filter smooths the sampled lights' share that gets through, over
+     * frames and then across the screen, see {@code VisibilityFilter}. Only matters with {@link
+     * #visibilitySampling} on; off, each pixel keeps its own noisy share.
+     */
+    public boolean visibilityFilter = true;
+
+    /**
      * How far from the observer, in meters, sections draw their own cut out and translucent blocks,
      * like leaves and glass. Further away, a volume of each section's blocks is ray marched in
      * their place, the two blended over a stretch centered here. 0 or less draws every section's

@@ -316,6 +316,31 @@ public class PerFrameData {
     public boolean contactAoWritten;
 
     /**
+     * The light the light stage left out for the visibility filter: the sampled lights' unshadowed
+     * light, seen through the fog (rgb), and the noisy share of it that gets through (a), see
+     * {@code visibility_temporal.frag}. Registered in the bindless array.
+     */
+    public TextureInfoVulkan visibilityInput;
+
+    /**
+     * The visibility filter's history, written this frame and read by the next: the share's mean
+     * and mean square, how many frames it holds, and the sampled light's luminance. Registered in
+     * the bindless array.
+     */
+    public TextureInfoVulkan visibilityHistory;
+
+    /**
+     * The visibility filter's spatial passes' targets, in turn. Registered in the bindless array.
+     */
+    public TextureInfoVulkan visibilityPing;
+
+    /** The other of the visibility filter's spatial passes' targets. */
+    public TextureInfoVulkan visibilityPong;
+
+    /** Whether the light stage left sampled light out for the visibility filter this frame. */
+    public boolean visibilitySplit;
+
+    /**
      * The translucent layers' lit color times opacity times weight, and opacity times weight, added
      * up by the transparent stage and read by the resolve. Registered in the bindless array.
      */

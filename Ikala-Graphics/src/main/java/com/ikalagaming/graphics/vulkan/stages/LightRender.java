@@ -163,7 +163,10 @@ public class LightRender implements RenderStage {
                         vulkanState,
                         shader,
                         pipelineLayout,
-                        PipelineManagerVulkan.SCENE_COLOR_FORMAT,
+                        new int[] {
+                            PipelineManagerVulkan.SCENE_COLOR_FORMAT,
+                            PipelineManagerVulkan.VISIBILITY_INPUT_FORMAT
+                        },
                         null);
         fogRender.initialize(vulkanState, descriptorSetLayout);
         particleLight.initialize(vulkanState, descriptorSetLayout);
@@ -205,6 +208,8 @@ public class LightRender implements RenderStage {
                         || !renderConfig.preview()
                                 && vulkanState.particlesFor(scene) != null
                                 && vulkanState.particlesFor(scene).readVolumetricCount() > 0;
+        // The sampled lights' light is left out for the visibility filter to smooth and add back
+        frameData.visibilitySplit = VisibilityFilter.splits(renderConfig);
         // The light cull stage wrote the lights and sorted them into clusters
         updateUniforms(scene, vulkanState, frameData, frameData.lightCount, renderConfig.preview());
         SceneRender.writeStorageBindings(
@@ -246,9 +251,24 @@ public class LightRender implements RenderStage {
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-            // Cleared, so the sky's pixels are empty until the skybox draws them
+            if (frameData.visibilitySplit) {
+                // Last read by this frame slot's visibility filter, a frame or more ago
+                Commands.imageBarrier(
+                        commandBuffer,
+                        frameData.visibilityInput.texture,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        VK_ACCESS_2_NONE,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            }
+
+            // Cleared, so the sky's pixels are empty until the skybox draws them. The sampled
+            // light is cleared to nothing sampled, and goes nowhere when it isn't split out.
             VkRenderingAttachmentInfo.Buffer colorAttachments =
-                    VkRenderingAttachmentInfo.calloc(1, stack);
+                    VkRenderingAttachmentInfo.calloc(2, stack);
             colorAttachments
                     .get(0)
                     .sType$Default()
@@ -256,6 +276,17 @@ public class LightRender implements RenderStage {
                     .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+            colorAttachments
+                    .get(1)
+                    .sType$Default()
+                    .imageView(
+                            frameData.visibilitySplit
+                                    ? frameData.visibilityInput.view
+                                    : VK_NULL_HANDLE)
+                    .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                    .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+            colorAttachments.get(1).clearValue().color().float32(3, 1.0f);
             VkRenderingInfo renderingInfo =
                     Commands.renderArea(
                                     VkRenderingInfo.calloc(stack).sType$Default(), width, height)
@@ -435,7 +466,9 @@ public class LightRender implements RenderStage {
         uniformData.putInt(ShaderBindings.Light.FRAME_NUMBER_OFFSET, (int) vulkanState.frameNumber);
         uniformData.putInt(
                 ShaderBindings.Light.VISIBILITY_SAMPLING_OFFSET,
-                GraphicsManager.getSettings().visibilitySampling ? 1 : 0);
+                frameData.visibilitySplit
+                        ? ShaderBindings.Light.VISIBILITY_SPLIT
+                        : !preview && GraphicsManager.getSettings().visibilitySampling ? 1 : 0);
         uniformData.putInt(
                 ShaderBindings.Light.OCCUPANCY_RAYS_OFFSET,
                 GraphicsManager.getSettings().occupancyLightRays

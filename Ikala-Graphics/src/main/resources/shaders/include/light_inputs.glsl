@@ -138,7 +138,9 @@ layout(set = 0, binding = 0) uniform Uniforms {
     int blueNoiseIndex;
     uint frameNumber;
     // Nonzero for the lights without a shadow map to be sampled in proportion to their light for
-    // occupancy rays, rather than the strongest few traced and the rest shining through
+    // occupancy rays, rather than the strongest few traced and the rest shining through: 1 to take
+    // what is hidden away at once, VISIBILITY_SPLIT to leave the sampled light out for the
+    // visibility filter, see lights.frag
     int visibilitySampling;
 };
 

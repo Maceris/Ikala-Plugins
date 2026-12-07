@@ -96,6 +96,21 @@ public class PipelineManagerVulkan {
     /** The format contact ambient occlusion is kept in: how much is open, 0 to 1. */
     public static final int CONTACT_AO_FORMAT = VK_FORMAT_R8_UNORM;
 
+    /**
+     * The format the light stage hands sampled light to the visibility filter in: the sampled
+     * lights' unshadowed light (rgb) and the noisy share of it that gets through (a).
+     */
+    public static final int VISIBILITY_INPUT_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+    /**
+     * The format the visibility filter's history is kept in: the share's mean and mean square, how
+     * many frames it holds, and the sampled light's luminance.
+     */
+    public static final int VISIBILITY_HISTORY_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+    /** The format the visibility filter's spatial passes work in: the share and its variance. */
+    public static final int VISIBILITY_FILTER_FORMAT = VK_FORMAT_R16G16_SFLOAT;
+
     /** The texture we store the font atlas on. */
     private TextureHandle fontAtlas;
 
@@ -164,6 +179,11 @@ public class PipelineManagerVulkan {
 
     /** Contact ambient occlusion, before the light stage. */
     private final ContactAo stageContactAo;
+
+    /**
+     * Smooths the sampled lights' share that gets through and adds it back, after the light stage.
+     */
+    private final VisibilityFilter stageVisibilityFilter;
 
     /** Adds translucent surfaces' extinction into the transparency volume. */
     private final OitSplat stageOitSplat;
@@ -403,6 +423,12 @@ public class PipelineManagerVulkan {
         stageOitResolve.initialize(state);
         stageContactAo = new ContactAo(shaders.getShader(RenderStage.Type.CONTACT_AO), quadMesh);
         stageContactAo.initialize(state);
+        stageVisibilityFilter =
+                new VisibilityFilter(
+                        shaders.getShader(RenderStage.Type.VISIBILITY_TEMPORAL),
+                        shaders.getShader(RenderStage.Type.VISIBILITY_ATROUS),
+                        quadMesh);
+        stageVisibilityFilter.initialize(state);
         final List<RenderStage> chain =
                 List.of(
                         stageOitSplat,
@@ -542,6 +568,8 @@ public class PipelineManagerVulkan {
             // What is close around each surface, for the light from all around
             stages.add(stageContactAo);
             stages.add(stageLightRender);
+            // The sampled lights' light, smoothed for what hides it, back into the scene color
+            stages.add(stageVisibilityFilter);
             // The sky the world is lit by, behind it
             stages.add(stageSkyboxRender);
             // Distant cut out and translucent blocks as volumes: their bricks, and the solid faces
@@ -1152,6 +1180,12 @@ public class PipelineManagerVulkan {
                         VK_FILTER_NEAREST,
                         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         state.bindlessTextures.register(state, data.contactAo);
+        // Full size, read through the bindless array by the visibility filter's passes
+        data.visibilityInput = createVisibilityTarget(state, imageExtent, VISIBILITY_INPUT_FORMAT);
+        data.visibilityHistory =
+                createVisibilityTarget(state, imageExtent, VISIBILITY_HISTORY_FORMAT);
+        data.visibilityPing = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
+        data.visibilityPong = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
         data.oitCullDepth =
                 createRenderTarget(
                         state,
@@ -1220,6 +1254,7 @@ public class PipelineManagerVulkan {
         stageTaa.cleanup(state);
         stageOitResolve.cleanup(state);
         stageContactAo.cleanup(state);
+        stageVisibilityFilter.cleanup(state);
         stageTranslucentRender.cleanup(state);
         stageOitSplat.cleanup(state);
         stageParticleUpdate.cleanup(state);
@@ -1327,6 +1362,10 @@ public class PipelineManagerVulkan {
             data.oitCullDepth.destroy(state);
             data.oitCullDepth = null;
         }
+        data.visibilityInput = releaseTarget(state, data.visibilityInput);
+        data.visibilityHistory = releaseTarget(state, data.visibilityHistory);
+        data.visibilityPing = releaseTarget(state, data.visibilityPing);
+        data.visibilityPong = releaseTarget(state, data.visibilityPong);
         if (data.contactAo != null) {
             state.bindlessTextures.release(state, data.contactAo);
             data.contactAo.destroy(state);
@@ -1468,6 +1507,46 @@ public class PipelineManagerVulkan {
         } finally {
             MemoryUtil.memFree(texels);
         }
+    }
+
+    /**
+     * Make a full size target for the visibility filter, registered in the bindless array.
+     *
+     * @param state The Vulkan state.
+     * @param imageExtent The scene's size.
+     * @param format Its VkFormat.
+     * @return The target.
+     */
+    private TextureInfoVulkan createVisibilityTarget(
+            @NonNull VulkanState state, @NonNull VkExtent3D imageExtent, int format) {
+        final TextureInfoVulkan target =
+                createRenderTarget(
+                        state,
+                        imageExtent.width(),
+                        imageExtent.height(),
+                        format,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_FILTER_NEAREST,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        state.bindlessTextures.register(state, target);
+        return target;
+    }
+
+    /**
+     * Release a target from the bindless array and destroy it, if there is one.
+     *
+     * @param state The Vulkan state.
+     * @param target The target, or null.
+     * @return Null, to clear the field it came from.
+     */
+    private static TextureInfoVulkan releaseTarget(
+            @NonNull VulkanState state, TextureInfoVulkan target) {
+        if (target != null) {
+            state.bindlessTextures.release(state, target);
+            target.destroy(state);
+        }
+        return null;
     }
 
     private void createGuiFont() {
