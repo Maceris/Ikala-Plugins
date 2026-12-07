@@ -41,6 +41,12 @@ lotomation.command.bot:
 lotomation.command.nav:
   description: Show what navigation knows
   default: op
+lotomation.command.tp:
+  description: Send yourself somewhere
+  default: op
+lotomation.command.tp.others:
+  description: Send other players somewhere
+  default: op
 lotomation.admin:
   description: Everything an operator can do
   default: op
@@ -57,3 +63,5 @@ lotomation.admin:
     lotomation.command.give: true
     lotomation.command.bot: true
     lotomation.command.nav: true
+    lotomation.command.tp: true
+    lotomation.command.tp.others: true

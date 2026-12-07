@@ -1476,8 +1476,8 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Move a player somewhere at once, standing still. Their client learns it from the next state
-     * it gets. Tick thread only.
+     * Move a player somewhere at once, standing still and looking the same way. Their client learns
+     * it from the next state it gets, and its prediction starts again from there. Tick thread only.
      *
      * @param player The player.
      * @param x Where, in meters.
@@ -1489,11 +1489,17 @@ public final class ServerWorld implements AutoCloseable {
         sim.set(
                 PlayerSimulation.MOVEMENT,
                 player.getEntity(),
-                Movement.at(
+                new Movement(
                         movement == null ? MoveMode.WALKING : movement.mode(),
                         Math.round(x * Fixed.ONE),
                         Math.round(y * Fixed.ONE),
-                        Math.round(z * Fixed.ONE)));
+                        Math.round(z * Fixed.ONE),
+                        0,
+                        0,
+                        0,
+                        movement == null ? 0 : movement.yaw(),
+                        movement == null ? 0 : movement.pitch(),
+                        false));
         player.moveTo(x, y, z);
     }
 

@@ -14,6 +14,7 @@ import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.gen.WorldType;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.LongUnaryOperator;
+import java.util.regex.Pattern;
 
 /**
  * The commands players type in chat after {@code /}, and the server console runs without it. Each
@@ -55,6 +57,23 @@ public final class ServerCommands {
 
     public static final String BOT = "lotomation.command.bot";
     public static final String NAV = "lotomation.command.nav";
+    public static final String TP = "lotomation.command.tp";
+    public static final String TP_OTHERS = "lotomation.command.tp.others";
+
+    /** The tp command's name. */
+    private static final String TP_COMMAND = "tp";
+
+    /**
+     * The furthest from the middle of the world a player can be sent along any axis, in meters, so
+     * every cell they can reach has whole-number coordinates.
+     */
+    static final double MAX_TP = WorldType.MAX_BORDER;
+
+    /** A decimal number as /tp takes it: no exponent, hex or infinity. */
+    private static final Pattern DECIMAL = Pattern.compile("[-+]?[0-9]*\\.?[0-9]+");
+
+    /** Where in a cell a whole-number coordinate sends a player across: its middle. */
+    private static final double CELL_MIDDLE = 0.5;
 
     /** The nav command's name. */
     private static final String NAV_COMMAND = "nav";
@@ -197,6 +216,13 @@ public final class ServerCommands {
                         "/nav <path <x> <y> <z> | places [radius] | clear>",
                         "Show what navigation knows around you",
                         this::nav));
+        add(
+                new Command(
+                        TP_COMMAND,
+                        TP,
+                        "/tp <x> <y> <z> | <player> | <player> <x> <y> <z> | <player> <to player>",
+                        "Send yourself or a player somewhere; ~ is relative",
+                        this::teleport));
     }
 
     /**
@@ -833,6 +859,113 @@ public final class ServerCommands {
                 ChatText.of(
                         "Showing " + lines.size() + " lines for the places nearby.",
                         ChatText.GREY));
+    }
+
+    /**
+     * Send the sender or another player to a place or to another player. Sending anyone but
+     * yourself needs {@link #TP_OTHERS}.
+     *
+     * @param sender Who asked.
+     * @param args A place, a player to go to, a player and a place, or two players.
+     */
+    private void teleport(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.isEmpty() || args.size() > 4) {
+            usage(sender, TP_COMMAND);
+            return;
+        }
+        // One word or two are players; three are a place; four are a player and a place
+        final boolean namesWho = args.size() == 2 || args.size() == 4;
+        final ServerPlayer who = namesWho ? online(args.get(0)) : sender.player();
+        if (who == null) {
+            sender.reply(
+                    ChatText.of(
+                            namesWho
+                                    ? args.get(0) + " isn't playing."
+                                    : "Name a player: /tp <player> <x> <y> <z>",
+                            ChatText.RED));
+            return;
+        }
+        if (who != sender.player() && !world.permissions().has(sender.subject(), TP_OTHERS)) {
+            sender.reply(
+                    ChatText.of("You don't have permission to send other players.", ChatText.RED));
+            return;
+        }
+        final double[] to;
+        final String where;
+        if (args.size() == 1 || args.size() == 2) {
+            final String targetName = args.get(args.size() - 1);
+            final ServerPlayer target = online(targetName);
+            if (target == null) {
+                sender.reply(ChatText.of(targetName + " isn't playing.", ChatText.RED));
+                return;
+            }
+            to = new double[] {target.getX(), target.getY(), target.getZ()};
+            where = target.getName();
+        } else {
+            to = place(who, args.subList(args.size() - 3, args.size()));
+            if (to == null) {
+                usage(sender, TP_COMMAND);
+                return;
+            }
+            // Players may wander past the border, but nothing sends them there
+            if (!world.getGenerator()
+                    .getWorldType()
+                    .inside(
+                            (long) Math.floor(to[0]),
+                            (long) Math.floor(to[1]),
+                            (long) Math.floor(to[2]))) {
+                sender.reply(ChatText.of("That's outside the world border.", ChatText.RED));
+                return;
+            }
+            where = String.format(Locale.ROOT, "%.2f, %.2f, %.2f", to[0], to[1], to[2]);
+        }
+        world.teleport(who, to[0], to[1], to[2]);
+        if (who != sender.player()) {
+            world.tell(
+                    who, ChatText.of(sender.name() + " sent you to " + where + ".", ChatText.GREY));
+        }
+        sender.reply(
+                ChatText.of(
+                        (who == sender.player() ? "You went" : "Sent " + who.getName())
+                                + " to "
+                                + where
+                                + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * A place to send a player, from three coordinates: each a number, or {@code ~} and an optional
+     * offset from where the player is. A whole number is the middle of that cell across, and its
+     * bottom up.
+     *
+     * @param who The player being sent, whom {@code ~} is relative to.
+     * @param args The x, y and z.
+     * @return The place's x, y and z in meters, or null if they aren't coordinates or are too far
+     *     out.
+     */
+    static double[] place(@NonNull ServerPlayer who, @NonNull List<String> args) {
+        final double[] here = {who.getX(), who.getY(), who.getZ()};
+        final double[] place = new double[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            final String text = args.get(axis).strip();
+            final boolean relative = text.startsWith(RELATIVE);
+            final String number = relative ? text.substring(RELATIVE.length()) : text;
+            final double value;
+            if (relative && number.isEmpty()) {
+                value = 0;
+            } else {
+                if (!DECIMAL.matcher(number).matches()) {
+                    return null;
+                }
+                value = Double.parseDouble(number);
+            }
+            final boolean middle = !relative && axis != 1 && value == Math.floor(value);
+            place[axis] = relative ? here[axis] + value : middle ? value + CELL_MIDDLE : value;
+            if (Math.abs(place[axis]) > MAX_TP) {
+                return null;
+            }
+        }
+        return place;
     }
 
     /**
