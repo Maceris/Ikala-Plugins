@@ -133,6 +133,13 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // -1 for none, and nonzero to show it in gray
     int contactAoIndex;
     int contactAoView;
+    // A wrapping tile of blue noise thresholds, its bindless index, and the frame number that
+    // shifts them, see blueNoise in lighting.glsl
+    int blueNoiseIndex;
+    uint frameNumber;
+    // Nonzero for the lights without a shadow map to be sampled in proportion to their light for
+    // occupancy rays, rather than the strongest few traced and the rest shining through
+    int visibilitySampling;
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

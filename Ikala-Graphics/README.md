@@ -315,7 +315,13 @@ What the renderer does and the work it builds on.
 - An occupancy volume around the camera (which voxels hold something static) for ambient
   occlusion and for marching rays toward lights without shadow maps. Visibility is estimated as a
   ratio (Heitz, Hill and McGuire, *Combining Analytic Direct Illumination and Stochastic Shadows*,
-  I3D 2018).
+  I3D 2018). By default the strongest few lights at each pixel march rays and the rest shine
+  through. With `GraphicsSettings.visibilitySampling`, a pixel with more lights than rays picks
+  them in proportion to their light, at points spread evenly along their running sum from a blue
+  noise offset, so every light is stopped by walls on average; a light with more than a point's
+  share is traced once. The result is noisy until the planned visibility filter smooths it.
+- A 64 x 64 blue noise tile (`BlueNoise` from the Random plugin, void-and-cluster) shifted by the
+  golden ratio each frame, for the shaders' random choices (`blueNoise` in `lighting.glsl`).
 - Contact ambient occlusion from the depth buffer for the creases the occupancy volume's 1 m voxels
   are too coarse for, such as where a terrace meets the riser above it: ground truth ambient
   occlusion (Jimenez et al., *Practical Real-Time Strategies for Accurate Indirect Occlusion*,
@@ -531,6 +537,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
 | `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
 | `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
+| `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |

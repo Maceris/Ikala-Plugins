@@ -1568,8 +1568,20 @@ public class ShaderBindings {
         /** The offset into the uniforms for whether to show the contact occlusion in gray. */
         public static final int CONTACT_AO_VIEW_OFFSET = CONTACT_AO_INDEX_OFFSET + Integer.BYTES;
 
+        /** The offset into the uniforms for the blue noise tile's bindless index. */
+        public static final int BLUE_NOISE_INDEX_OFFSET = CONTACT_AO_VIEW_OFFSET + Integer.BYTES;
+
+        /** The offset into the uniforms for the frame number, which shifts the blue noise. */
+        public static final int FRAME_NUMBER_OFFSET = BLUE_NOISE_INDEX_OFFSET + Integer.BYTES;
+
+        /**
+         * The offset into the uniforms for whether lights without a shadow map are sampled for
+         * occupancy rays in proportion to their light, rather than the strongest few traced.
+         */
+        public static final int VISIBILITY_SAMPLING_OFFSET = FRAME_NUMBER_OFFSET + Integer.BYTES;
+
         /** The size of the uniforms buffer: where its last member ends. */
-        public static final int UNIFORMS_BUFFER_SIZE = CONTACT_AO_VIEW_OFFSET + Integer.BYTES;
+        public static final int UNIFORMS_BUFFER_SIZE = VISIBILITY_SAMPLING_OFFSET + Integer.BYTES;
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;

@@ -282,6 +282,14 @@ public class GraphicsSettings {
     public int occupancyRaysPerPixel = 8;
 
     /**
+     * Whether a pixel with more lights without a shadow map than {@link #occupancyRaysPerPixel}
+     * picks which to march rays for at random, in proportion to their light, so every light is
+     * stopped by walls on average. Off, the strongest are traced and the rest shine through. The
+     * picks are noisy until the visibility filter smooths them.
+     */
+    public boolean visibilitySampling = false;
+
+    /**
      * How far from the observer, in meters, sections draw their own cut out and translucent blocks,
      * like leaves and glass. Further away, a volume of each section's blocks is ray marched in
      * their place, the two blended over a stretch centered here. 0 or less draws every section's

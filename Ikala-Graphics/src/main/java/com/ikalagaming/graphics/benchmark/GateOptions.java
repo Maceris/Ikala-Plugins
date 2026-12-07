@@ -233,6 +233,10 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "rayView")) {
             debug.setOccupancyRayView(true);
         }
+        // On, lights past the ray budget are sampled in proportion to their light
+        if (Boolean.getBoolean(prefix + "visibilitySampling")) {
+            settings.visibilitySampling = true;
+        }
         // Off, no temporal anti-aliasing; the view shows each pixel's history
         final String taa = System.getProperty(prefix + "taa");
         if (taa != null) {

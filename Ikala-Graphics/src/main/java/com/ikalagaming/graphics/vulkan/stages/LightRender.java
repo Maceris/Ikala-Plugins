@@ -430,6 +430,13 @@ public class LightRender implements RenderStage {
                 ShaderBindings.Light.CONTACT_AO_VIEW_OFFSET,
                 scene.getDebugVisualizers().isContactAoView() ? 1 : 0);
         uniformData.putInt(
+                ShaderBindings.Light.BLUE_NOISE_INDEX_OFFSET,
+                vulkanState.textureRegistry.slotOrDefault(vulkanState.blueNoise));
+        uniformData.putInt(ShaderBindings.Light.FRAME_NUMBER_OFFSET, (int) vulkanState.frameNumber);
+        uniformData.putInt(
+                ShaderBindings.Light.VISIBILITY_SAMPLING_OFFSET,
+                GraphicsManager.getSettings().visibilitySampling ? 1 : 0);
+        uniformData.putInt(
                 ShaderBindings.Light.OCCUPANCY_RAYS_OFFSET,
                 GraphicsManager.getSettings().occupancyLightRays
                         ? Math.clamp(

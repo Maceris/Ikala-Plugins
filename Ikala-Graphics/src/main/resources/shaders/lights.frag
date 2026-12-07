@@ -166,6 +166,10 @@ void main()
     // Render space is world space moved so the camera is at the origin
     vec4 renderPosition = invViewMatrix * vec4(viewPosition, 1);
 
+    // A whole screen of pixels to spread blue noise over, so lights past the ray budget can be
+    // sampled
+    stochasticRays = visibilitySampling != 0;
+    noisePixel = ivec2(gl_FragCoord.xy);
     uint clusterLights;
     vec3 finalColor = lightSurface(baseColor, material, viewPosition, renderPosition.xyz, normal,
         geometricNormal, tangent, bitangent, outTextCoord, clusterLights);

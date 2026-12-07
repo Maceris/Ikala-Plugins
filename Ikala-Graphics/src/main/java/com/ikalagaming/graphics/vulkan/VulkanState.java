@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK13.VK_NULL_HANDLE;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshKind;
+import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.Window;
 import com.ikalagaming.graphics.bake.BakeSources;
 import com.ikalagaming.graphics.graph.SkyOcclusion;
@@ -73,6 +74,12 @@ public class VulkanState {
 
     /** The prints pressed into soft surfaces around the camera. */
     public DeformationField deformation = null;
+
+    /**
+     * A wrapping tile of blue noise, one 16-bit threshold a texel, for the shaders' random choices,
+     * see {@code BlueNoise}. Null until the pipelines are made.
+     */
+    public TextureHandle blueNoise = null;
 
     /** The light the sky gives, for image-based lighting, see {@link Environment}. */
     public Environment environment = null;

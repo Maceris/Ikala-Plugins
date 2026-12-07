@@ -617,6 +617,24 @@ float lastRayVisibility = -1.0;
 // and light rays. A caller turns it off for a surface too hidden behind others for those to show;
 // it is then lit as if nothing nearby were in the way.
 bool occupancyDetail = true;
+// Whether lights without a shadow map past the ray budget are sampled in proportion to their light,
+// see lightSurface; a caller with a pixel to draw blue noise for turns it on
+bool stochasticRays = false;
+// The pixel whose blue noise the samples start from, or negative for the middle threshold
+ivec2 noisePixel = ivec2(-1);
+
+// The blue noise threshold at a pixel this frame, from 0 to 1: the tile's value shifted by the
+// golden ratio a frame, in fixed point so it keeps its precision however many frames pass
+float blueNoise(ivec2 pixel)
+{
+    if (blueNoiseIndex < 0 || pixel.x < 0) {
+        return 0.5;
+    }
+    ivec2 size = textureSize(bindlessTextures[nonuniformEXT(blueNoiseIndex)], 0);
+    float threshold = texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], pixel % size, 0).r;
+    float shift = float(frameNumber * 2654435769u) * (1.0 / 4294967296.0);
+    return fract(threshold + shift);
+}
 #endif
 
 // Light a surface, in linear light. Positions, normals and tangents are in view space, except the
@@ -681,6 +699,10 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     uint rayLights[OCCUPANCY_MAX_RAYS];
     vec3 rayLit[OCCUPANCY_MAX_RAYS];
     float rayStrength[OCCUPANCY_MAX_RAYS];
+    // Every light that could march a ray: how many, their light and their summed luminance
+    uint candidates = 0;
+    vec3 candidateLit = vec3(0.0);
+    float candidateStrength = 0.0;
 #endif
 
     // Only the lights light_cull.comp found can reach this pixel's cluster
@@ -701,6 +723,9 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         else if (rayBudget > 0) {
             // Keep it among the strongest, in order, if it is strong enough
             float strength = dot(lit, RAY_LUMINANCE);
+            ++candidates;
+            candidateLit += lit;
+            candidateStrength += strength;
             if (rayCount < rayBudget || strength > rayStrength[rayCount - 1]) {
                 int at = min(rayCount, rayBudget - 1);
                 while (at > 0 && rayStrength[at - 1] < strength) {
@@ -719,17 +744,58 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         color += lit;
     }
 #ifdef OCCUPANCY_SET
-    // Take away what the volume keeps from reaching the surface
-    float rayLight = 0.0;
-    float rayThrough = 0.0;
-    for (int r = 0; r < rayCount; ++r) {
-        vec3 renderLight = (invViewMatrix * vec4(lights[rayLights[r]].position, 1)).xyz;
-        float through = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
-        color -= rayLit[r] * (1.0 - through);
-        rayLight += rayStrength[r];
-        rayThrough += rayStrength[r] * through;
+    if (stochasticRays && candidates > uint(rayCount) && candidateStrength > 0.0) {
+        // More lights than rays: the share of their light that gets through, estimated without
+        // bias from rays toward lights picked in proportion to their light. The picks are points
+        // spread evenly along the running sum, starting at the pixel's blue noise, so a light
+        // with more than a point's share is traced once for all its points, and the walk ends at
+        // the last point.
+        float spacing = candidateStrength / float(rayBudget);
+        float next = blueNoise(noisePixel) * spacing;
+        float running = 0.0;
+        float through = 0.0;
+        float last = 1.0;
+        int picked = 0;
+        for (uint i = 0; i < clusterLights && picked < rayBudget; ++i) {
+            Light light = lights[clusterData[firstIndex + i]];
+            if (light.shadowMap >= 0) {
+                continue;
+            }
+            // The same light, the same order and the same sums as the first walk
+            vec3 lit = calcLight(baseColor.xyz, material, light, viewPosition, normal, tangent,
+                bitangent);
+            if (!any(greaterThan(lit, vec3(0)))) {
+                continue;
+            }
+            running += dot(lit, RAY_LUMINANCE);
+            if (next < running) {
+                vec3 renderLight = (invViewMatrix * vec4(light.position, 1)).xyz;
+                last = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+                while (picked < rayBudget && next < running) {
+                    through += last;
+                    ++picked;
+                    next += spacing;
+                }
+            }
+        }
+        // Rounding can leave the last point just past the end of the sum
+        through += float(rayBudget - picked) * last;
+        float visible = through / float(rayBudget);
+        color -= candidateLit * (1.0 - visible);
+        lastRayVisibility = visible;
+    } else {
+        // Take away what the volume keeps from reaching the surface
+        float rayLight = 0.0;
+        float rayThrough = 0.0;
+        for (int r = 0; r < rayCount; ++r) {
+            vec3 renderLight = (invViewMatrix * vec4(lights[rayLights[r]].position, 1)).xyz;
+            float through = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+            color -= rayLit[r] * (1.0 - through);
+            rayLight += rayStrength[r];
+            rayThrough += rayStrength[r] * through;
+        }
+        lastRayVisibility = rayLight > 0.0 ? rayThrough / rayLight : -1.0;
     }
-    lastRayVisibility = rayLight > 0.0 ? rayThrough / rayLight : -1.0;
 #endif
     // Ambient light arrives equally from everywhere the sky can be seen, and dimly under cover, less
     // what is in the way nearby

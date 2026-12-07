@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.graph.SunShadowCache;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.FontAtlas;
 import com.ikalagaming.graphics.vulkan.stages.*;
+import com.ikalagaming.random.BlueNoise;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
+import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.*;
 
@@ -30,6 +32,15 @@ public class PipelineManagerVulkan {
 
     /** The size of a 4x4 model matrix ({@value}). */
     public static final int MODEL_MATRIX_SIZE = 4 * 4;
+
+    /** How many texels a side the blue noise tile has, see {@link VulkanState#blueNoise}. */
+    private static final int BLUE_NOISE_SIZE = 64;
+
+    /** The blue noise tile's seed: fixed, so every run's noise is the same. */
+    private static final long BLUE_NOISE_SEED = 0x1CA1A;
+
+    /** The largest R16_UNORM value. */
+    private static final double UNORM16_MAX = 65_535;
 
     /**
      * Format of the base color, normal, and tangent textures in the g-buffer: half floats, which
@@ -232,6 +243,8 @@ public class PipelineManagerVulkan {
         log.trace("Created shader data");
         createGuiFont();
         log.trace("Created GUI font");
+        createBlueNoise(state);
+        log.trace("Created blue noise");
         skybox = new SkyboxModel(state);
         quadMesh = QuadMesh.getInstance(state);
 
@@ -1262,6 +1275,11 @@ public class PipelineManagerVulkan {
             IkGui.getIO().fonts.texture = null;
         }
         fontAtlas = null;
+        TextureInfoVulkan blueNoiseInfo = state.textureRegistry.remove(state.blueNoise);
+        if (blueNoiseInfo != null) {
+            GraphicsManager.getDeletionQueue().add(blueNoiseInfo);
+        }
+        state.blueNoise = null;
         skybox.cleanup(state);
         skybox = null;
         quadMesh.cleanup(state);
@@ -1418,6 +1436,38 @@ public class PipelineManagerVulkan {
         data.cascadeShadowSplits = null;
 
         cleanupIntermediaryTextures(state, data);
+    }
+
+    /**
+     * Make the blue noise tile the shaders draw their random choices from, the same every run.
+     *
+     * @param state The Vulkan state.
+     */
+    private void createBlueNoise(@NonNull VulkanState state) {
+        final BlueNoise noise = new BlueNoise(BLUE_NOISE_SIZE);
+        noise.generate(BLUE_NOISE_SEED);
+        final int count = BLUE_NOISE_SIZE * BLUE_NOISE_SIZE;
+        final ByteBuffer texels = MemoryUtil.memAlloc(count * Short.BYTES);
+        try {
+            for (int y = 0; y < BLUE_NOISE_SIZE; ++y) {
+                for (int x = 0; x < BLUE_NOISE_SIZE; ++x) {
+                    // The middle of the rank's step, as R16_UNORM
+                    final int value = (int) Math.round(noise.value(x, y) * UNORM16_MAX);
+                    texels.putShort((y * BLUE_NOISE_SIZE + x) * Short.BYTES, (short) value);
+                }
+            }
+            state.blueNoise =
+                    GraphicsManager.getRenderInstance()
+                            .getTextureLoader()
+                            .loadNow(
+                                    GraphicsPlugin.PLUGIN_NAME,
+                                    texels,
+                                    Format.R16_UNORM,
+                                    BLUE_NOISE_SIZE,
+                                    BLUE_NOISE_SIZE);
+        } finally {
+            MemoryUtil.memFree(texels);
+        }
     }
 
     private void createGuiFont() {
