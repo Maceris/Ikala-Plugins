@@ -77,8 +77,15 @@ public class VisibilityFilter implements RenderStage {
     /** VkPipelineLayout for the spatial passes, VK_NULL_HANDLE if not set up. */
     private long atrousLayout;
 
-    /** VkPipeline for the temporal pass. */
+    /** VkPipeline for the temporal pass, writing why the history started over too. */
     private long temporalPipeline;
+
+    /**
+     * VkPipeline for the temporal pass into the history alone, when the history view is off. A
+     * missing attachment needs the pipeline made without it, unless the device enables
+     * dynamicRenderingUnusedAttachments.
+     */
+    private long temporalHistoryPipeline;
 
     /** VkPipeline for the spatial passes into the filter targets. */
     private long atrousPipeline;
@@ -138,6 +145,7 @@ public class VisibilityFilter implements RenderStage {
         temporalLayout = VK_NULL_HANDLE;
         atrousLayout = VK_NULL_HANDLE;
         temporalPipeline = VK_NULL_HANDLE;
+        temporalHistoryPipeline = VK_NULL_HANDLE;
         atrousPipeline = VK_NULL_HANDLE;
         compositePipeline = VK_NULL_HANDLE;
     }
@@ -156,6 +164,13 @@ public class VisibilityFilter implements RenderStage {
                             PipelineManagerVulkan.VISIBILITY_HISTORY_FORMAT,
                             PipelineManagerVulkan.VISIBILITY_REASON_FORMAT
                         },
+                        null);
+        temporalHistoryPipeline =
+                FullScreenPass.createPipeline(
+                        state,
+                        temporalShader,
+                        temporalLayout,
+                        PipelineManagerVulkan.VISIBILITY_HISTORY_FORMAT,
                         null);
         atrousPipeline =
                 FullScreenPass.createPipeline(
@@ -204,6 +219,8 @@ public class VisibilityFilter implements RenderStage {
     public void cleanup(@NonNull VulkanState state) {
         vkDestroyPipeline(state.device.logical, temporalPipeline, null);
         temporalPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(state.device.logical, temporalHistoryPipeline, null);
+        temporalHistoryPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(state.device.logical, atrousPipeline, null);
         atrousPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(state.device.logical, compositePipeline, null);
@@ -291,7 +308,10 @@ public class VisibilityFilter implements RenderStage {
 
             // Temporal, and why the history started over only for the history view
             beginTemporal(commandBuffer, frameData, showHistory, width, height, stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, temporalPipeline);
+            vkCmdBindPipeline(
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    showHistory ? temporalPipeline : temporalHistoryPipeline);
             Commands.bindDescriptorSets(
                     commandBuffer,
                     VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -493,7 +513,7 @@ public class VisibilityFilter implements RenderStage {
             int height,
             @NonNull MemoryStack stack) {
         VkRenderingAttachmentInfo.Buffer colorAttachments =
-                VkRenderingAttachmentInfo.calloc(2, stack);
+                VkRenderingAttachmentInfo.calloc(showHistory ? 2 : 1, stack);
         colorAttachments
                 .get(0)
                 .sType$Default()
@@ -501,13 +521,15 @@ public class VisibilityFilter implements RenderStage {
                 .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
                 .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
                 .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-        colorAttachments
-                .get(1)
-                .sType$Default()
-                .imageView(showHistory ? frameData.visibilityReason.view : VK_NULL_HANDLE)
-                .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
-                .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+        if (showHistory) {
+            colorAttachments
+                    .get(1)
+                    .sType$Default()
+                    .imageView(frameData.visibilityReason.view)
+                    .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                    .loadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+        }
         VkRenderingInfo renderingInfo =
                 Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), width, height)
                         .layerCount(1)

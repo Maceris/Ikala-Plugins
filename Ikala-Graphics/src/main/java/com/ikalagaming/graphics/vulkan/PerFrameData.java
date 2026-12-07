@@ -47,6 +47,9 @@ public class PerFrameData {
     /** The point lights and spotlights, in view space, read by the light stage. */
     public SharedBuffer lights;
 
+    /** The light tree over {@link #lights}, see LightHierarchy, read by light culling. */
+    public SharedBuffer lightTree;
+
     /** How many lights the light cull stage wrote into {@link #lights} this frame. */
     public int lightCount;
 

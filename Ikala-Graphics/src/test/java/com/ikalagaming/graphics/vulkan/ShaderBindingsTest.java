@@ -310,6 +310,19 @@ class ShaderBindingsTest {
                                                         shader(LIGHTS_FRAG).struct("Lights"),
                                                         "lights")),
                         Set.of("FLAG_MOVED")),
+                struct(
+                        "light tree node",
+                        ShaderBindings.LightTreeNode.class,
+                        "light_cull.comp",
+                        "LightTreeNode",
+                        struct ->
+                                shader("light_cull.comp")
+                                        .stride(
+                                                member(
+                                                        shader("light_cull.comp")
+                                                                .struct("LightTree"),
+                                                        "nodes")),
+                        Set.of()),
                 pushConstants("TAA", ShaderBindings.Taa.class, "taa.frag"),
                 pushConstants(
                         "visibility temporal",

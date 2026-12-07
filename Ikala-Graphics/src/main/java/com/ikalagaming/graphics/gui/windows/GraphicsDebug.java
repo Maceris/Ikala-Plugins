@@ -890,6 +890,7 @@ public class GraphicsDebug extends GuiWindow {
      * @param scene The scene.
      */
     private static void drawLights(@NonNull Scene scene) {
+        final var settings = GraphicsManager.getSettings();
         IkGui.text(
                 String.format(
                         "Point and spot lights: %,d", scene.getLightRegistry().getLightCount()));
@@ -915,10 +916,19 @@ public class GraphicsDebug extends GuiWindow {
                         0.4f,
                         1,
                         String.format(
-                                "%,d clusters touch too many lights; some are dropped",
+                                settings.lightCuts
+                                        ? "%,d clusters filled their list; the rest stay merged"
+                                        : "%,d clusters touch too many lights; the weakest are"
+                                                + " dropped",
                                 stats.overflowing()));
             }
         }
+        if (IkGui.checkbox("Lightcuts", settings.lightCuts)) {
+            settings.lightCuts = !settings.lightCuts;
+        }
+        IkGui.setItemTooltip(
+                "List far groups of lights as one merged light, splitting the groups that matter"
+                        + " most to each cluster.");
         final DebugVisualizers visualizers = scene.getDebugVisualizers();
         if (IkGui.checkbox("Cluster heat map", visualizers.isClusterHeatMap())) {
             visualizers.setClusterHeatMap(!visualizers.isClusterHeatMap());
@@ -929,7 +939,6 @@ public class GraphicsDebug extends GuiWindow {
                         + " or more.");
 
         // Sky light under cover, from the sky occlusion map
-        final var settings = GraphicsManager.getSettings();
         if (IkGui.checkbox("Light from the sky", settings.environmentLighting)) {
             settings.environmentLighting = !settings.environmentLighting;
         }

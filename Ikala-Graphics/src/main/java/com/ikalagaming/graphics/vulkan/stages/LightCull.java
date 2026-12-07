@@ -3,12 +3,16 @@ package com.ikalagaming.graphics.vulkan.stages;
 import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Projection;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.LightRegistry;
+import com.ikalagaming.graphics.scene.lights.LightType;
 import com.ikalagaming.graphics.vulkan.ClusterMath;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.LightHierarchy;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PointShadows;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -150,6 +154,18 @@ public class LightCull implements RenderStage {
                     ClusterMath.logScale(scene.getViewDistance()));
             constants.putFloat(
                     ShaderBindings.LightCull.PUSH_CONSTANT_FAR_PLANE_OFFSET, Projection.Z_FAR);
+            final GraphicsSettings settings = GraphicsManager.getSettings();
+            final boolean useTree = settings.lightCuts && hierarchy.getLightCount() > 0;
+            constants.putLong(
+                    ShaderBindings.LightCull.PUSH_CONSTANT_TREE_OFFSET,
+                    frameData.lightTree.deviceAddress);
+            constants.putInt(
+                    ShaderBindings.LightCull.PUSH_CONSTANT_ROOT_OFFSET, hierarchy.getRoot());
+            constants.putInt(
+                    ShaderBindings.LightCull.PUSH_CONSTANT_USE_TREE_OFFSET, useTree ? 1 : 0);
+            constants.putFloat(
+                    ShaderBindings.LightCull.PUSH_CONSTANT_CUT_ERROR_OFFSET,
+                    Math.max(settings.lightCutError, 0));
 
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
             vkCmdPushConstants(
@@ -197,8 +213,19 @@ public class LightCull implements RenderStage {
         MemoryUtil.memSet(stats, 0, (long) ShaderBindings.LightCull.STATS_COUNT * Integer.BYTES);
     }
 
+    /** The tree over this frame's lights, rebuilt each frame. Render thread. */
+    private final LightHierarchy hierarchy = new LightHierarchy();
+
+    /** Scratch for adding lights to {@link #hierarchy}, so none are allocated per light. */
+    private final float[] viewScratch = new float[AXES];
+
+    private final double[] worldScratch = new double[AXES];
+
+    private final float[] colorScratch = new float[AXES];
+
     /**
-     * Write the point lights and spotlights, in view space, into this frame's buffer.
+     * Write the point lights and spotlights, in view space, into this frame's buffer, then the
+     * merged lights of the light tree after them and the tree into its own buffer.
      *
      * @param scene The scene to fetch lights from.
      * @param state The Vulkan state.
@@ -211,14 +238,19 @@ public class LightCull implements RenderStage {
         final double[] last = lastPositions(registry);
         // Lights added after this are left for the next frame, so the buffer can't overflow
         final int capacity = registry.getLightCount();
+        hierarchy.clear();
+        // Room for the merged lights, one fewer than the lights
+        final int slots = Math.max(2 * capacity - 1, 1);
         frameData.lights.ensureCapacity(
-                (long) Math.max(capacity, 1) * ShaderBindings.Light.LightStruct.SIZEOF, state);
+                (long) slots * ShaderBindings.Light.LightStruct.SIZEOF, state);
+        frameData.lightTree.ensureCapacity(
+                (long) Math.max(capacity - 1, 1) * ShaderBindings.LightTreeNode.SIZEOF, state);
         if (capacity == 0) {
             return 0;
         }
 
         final ByteBuffer buffer =
-                frameData.lights.mapped(capacity * ShaderBindings.Light.LightStruct.SIZEOF);
+                frameData.lights.mapped(slots * ShaderBindings.Light.LightStruct.SIZEOF);
         final Matrix4f viewMatrix = scene.getCamera().getViewMatrix();
         final Vector3dc origin = scene.getCamera().getPosition();
         final Vector4f scratch = new Vector4f();
@@ -240,15 +272,77 @@ public class LightCull implements RenderStage {
                                 scratch,
                                 state.pointShadows,
                                 scene.getPreExposure());
-                        buffer.putInt(
-                                offset + ShaderBindings.Light.LightStruct.FLAGS,
+                        final int flags =
                                 moved(registry, last, light)
                                         ? ShaderBindings.Light.LightStruct.FLAG_MOVED
-                                        : 0);
+                                        : 0;
+                        buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, flags);
+                        addToHierarchy(
+                                light,
+                                flags,
+                                viewMatrix,
+                                origin,
+                                scratch,
+                                state.pointShadows,
+                                scene.getPreExposure());
                         written[0] += 1;
                     }
                 });
+        hierarchy.build();
+        hierarchy.writeMergedLights(buffer);
+        hierarchy.writeNodes(
+                frameData.lightTree.mapped(
+                        Math.max(hierarchy.getNodeCount(), 1)
+                                * ShaderBindings.LightTreeNode.SIZEOF));
         return written[0];
+    }
+
+    /**
+     * Add a light to the light tree, as {@link #putLight} wrote it. Worked out again rather than
+     * read back, as the lights buffer is mapped memory that is slow to read.
+     *
+     * @param light The light.
+     * @param flags Its light flags.
+     * @param viewMatrix The camera view matrix, from render space to view space.
+     * @param origin The world position of the render space origin, the camera position.
+     * @param scratch A vector to do math in.
+     * @param shadows Which point shadow map each light uses this frame.
+     * @param preExposure What the light's intensity is multiplied by.
+     */
+    private void addToHierarchy(
+            @NonNull LightRegistry.View light,
+            int flags,
+            @NonNull Matrix4f viewMatrix,
+            @NonNull Vector3dc origin,
+            @NonNull Vector4f scratch,
+            @NonNull PointShadows shadows,
+            float preExposure) {
+        final Vector3dc position = light.position();
+        scratch.set(
+                        (float) (position.x() - origin.x()),
+                        (float) (position.y() - origin.y()),
+                        (float) (position.z() - origin.z()),
+                        1)
+                .mul(viewMatrix);
+        viewScratch[0] = scratch.x;
+        viewScratch[1] = scratch.y;
+        viewScratch[2] = scratch.z;
+        worldScratch[0] = position.x();
+        worldScratch[1] = position.y();
+        worldScratch[2] = position.z();
+        colorScratch[0] = light.color().x();
+        colorScratch[1] = light.color().y();
+        colorScratch[2] = light.color().z();
+        final boolean alwaysSplit =
+                light.type() == LightType.SPOT || shadows.mapOf(light.slot()) >= 0;
+        hierarchy.add(
+                viewScratch,
+                worldScratch,
+                light.range(),
+                light.intensity() * preExposure,
+                colorScratch,
+                flags,
+                alwaysSplit);
     }
 
     /**

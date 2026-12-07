@@ -3,19 +3,36 @@
 #extension GL_GOOGLE_include_directive : require
 
 // Sorts the point lights and spotlights into clusters of the view, so the light stage only looks at
-// the lights that can reach each pixel. Each thread takes one cluster, builds its view space box,
-// and tests every light against it, the lights read in batches through shared memory.
+// the lights that can reach each pixel. Each thread takes one cluster and builds its view space box.
+//
+// With useTree, the cluster lists a lightcut of the light tree (Walter et al. 2005): starting from
+// the whole tree as one merged light, it splits the group that could bring the most light, until
+// the list is full or every merged group could bring at most cutError of the cluster's light. The
+// bound for a group is its power at the nearest point of the cluster's box, so groups that touch
+// the cluster split down to single lights. Groups holding spotlights or shadowed lights always
+// split.
+//
+// Without it, the cluster tests every light, the lights read in batches through shared memory. It
+// lists at most MAX_LIGHTS_PER_CLUSTER lights. When more reach it, it keeps the strongest:
+// the first pass counts each cluster's lights by their strength there, in STRENGTH_BUCKETS half
+// octave buckets, and if any cluster of the group overflowed, a second pass lists again from the
+// strongest bucket down. The bucket where the list fills up is kept in buffer order.
 //
 // ClusterMath has the grid and the tests in Java, with tests; keep them in step. lights.frag finds
 // a pixel's cluster the same way.
 
 #include "clusters.glsl"
 #include "light_struct.glsl"
+#include "light_tree.glsl"
 
 const uint GROUP_SIZE = 64;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Lights {
     Light lights[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LightTree {
+    LightTreeNode nodes[];
 };
 
 // How many lights each cluster has, CLUSTER_COUNT of them, then MAX_LIGHTS_PER_CLUSTER light
@@ -44,6 +61,13 @@ layout(push_constant) uniform Constants {
     float logScale;
     // The far plane, where the last slice ends
     float farPlane;
+    LightTree tree;
+    // The top of the tree, a group or a light marked with LIGHT_TREE_LEAF
+    uint root;
+    // 1 to list a lightcut of the tree, 0 to test every light
+    uint useTree;
+    // The share of the cluster's light a group may bring, at most, and stay merged
+    float cutError;
 };
 
 layout(local_size_x = GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
@@ -52,6 +76,13 @@ layout(local_size_x = GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
 // is below -1 for point lights so the cone test passes
 shared vec4 batchSpheres[GROUP_SIZE];
 shared vec4 batchCones[GROUP_SIZE];
+// Each batch light's intensity times the luminance of its color
+shared float batchPower[GROUP_SIZE];
+// How many lights of each strength reach each cluster of the group, bucket major so the threads
+// of a group touch neighboring words
+shared uint histogram[STRENGTH_BUCKETS * GROUP_SIZE];
+// Whether any cluster of the group touches more lights than it can list
+shared uint groupOverflowed;
 
 float sliceStart(uint slice) {
     return slice == 0 ? 0.0 : FIRST_SLICE_DEPTH * exp(float(slice - 1) / logScale);
@@ -69,9 +100,41 @@ vec3 ray(float u, float v) {
     return direction / -direction.z;
 }
 
-bool sphereTouchesBox(vec3 center, float radius, vec3 boxMin, vec3 boxMax) {
-    vec3 outside = max(max(boxMin - center, vec3(0)), center - boxMax);
-    return dot(outside, outside) <= radius * radius;
+// The squared distance from a point to the nearest point of a box, 0 inside it
+float distanceToBoxSquared(vec3 point, vec3 boxMin, vec3 boxMax) {
+    vec3 outside = max(max(boxMin - point, vec3(0)), point - boxMax);
+    return dot(outside, outside);
+}
+
+// How strongly a light can reach a cluster, as a bucket: its power with the falloff at the nearest
+// point of the box, the distance held to at least NEAREST_STRENGTH_DISTANCE. Matches
+// ClusterMath.strengthBucket
+int strengthBucket(float power, float distanceSquared, float range) {
+    float distance = max(sqrt(distanceSquared), NEAREST_STRENGTH_DISTANCE);
+    float ratio = distance / range;
+    float r2 = ratio * ratio;
+    float strength = power * clamp(1.0 - r2 * r2, 0.0, 1.0) / (distance * distance);
+    if (strength <= 0.0) {
+        return 0;
+    }
+    int bucket = int(floor(2.0 * log2(strength))) + STRENGTH_BUCKET_OFFSET;
+    return clamp(bucket, 0, int(STRENGTH_BUCKETS) - 1);
+}
+
+// Every thread loads one light of the batch, even past the last cluster, then waits for the rest
+void loadBatch(uint first) {
+    // Nothing may still be reading the last batch
+    barrier();
+    uint load = first + gl_LocalInvocationID.x;
+    if (load < lightCount) {
+        Light light = lightBuffer.lights[load];
+        bool spot = light.type == LIGHT_TYPE_SPOT && light.intensity > 0;
+        batchSpheres[gl_LocalInvocationID.x] =
+            vec4(light.position, light.intensity > 0 ? light.range : -1.0);
+        batchCones[gl_LocalInvocationID.x] = vec4(light.direction, spot ? light.cosOuter : -2.0);
+        batchPower[gl_LocalInvocationID.x] = light.intensity * dot(light.color, STRENGTH_LUMINANCE);
+    }
+    barrier();
 }
 
 // Against the sphere around the box: inside the cone's angle, and not behind the light
@@ -88,6 +151,143 @@ bool coneTouchesBox(vec3 position, vec3 direction, float cosOuter, vec3 boxMin, 
     // A cone wider than a half sphere also reaches behind the light
     bool behind = cosOuter >= 0.0 && along < -radius;
     return distance <= radius && !behind;
+}
+
+// How much light a light or group could bring to the cluster: its power with the falloff at the
+// nearest point of the box, the distance held to at least NEAREST_STRENGTH_DISTANCE
+float strengthAt(float power, float distance, float range) {
+    float near = max(distance, NEAREST_STRENGTH_DISTANCE);
+    float ratio = near / range;
+    float r2 = ratio * ratio;
+    return power * clamp(1.0 - r2 * r2, 0.0, 1.0) / (near * near);
+}
+
+// The groups of the cut still able to split, a max heap by key: their strength, or MUST_SPLIT_KEY
+const float MUST_SPLIT_KEY = 3.0e38;
+uint heapNodes[MAX_LIGHTS_PER_CLUSTER];
+float heapKeys[MAX_LIGHTS_PER_CLUSTER];
+float heapStrengths[MAX_LIGHTS_PER_CLUSTER];
+uint heapSize;
+
+void heapPush(uint node, float key, float strength) {
+    uint at = heapSize++;
+    while (at > 0) {
+        uint parent = (at - 1) / 2;
+        if (heapKeys[parent] >= key) {
+            break;
+        }
+        heapNodes[at] = heapNodes[parent];
+        heapKeys[at] = heapKeys[parent];
+        heapStrengths[at] = heapStrengths[parent];
+        at = parent;
+    }
+    heapNodes[at] = node;
+    heapKeys[at] = key;
+    heapStrengths[at] = strength;
+}
+
+void heapPop() {
+    uint size = --heapSize;
+    uint node = heapNodes[size];
+    float key = heapKeys[size];
+    float strength = heapStrengths[size];
+    uint at = 0;
+    while (true) {
+        uint child = at * 2 + 1;
+        if (child >= size) {
+            break;
+        }
+        if (child + 1 < size && heapKeys[child + 1] > heapKeys[child]) {
+            child += 1;
+        }
+        if (heapKeys[child] <= key) {
+            break;
+        }
+        heapNodes[at] = heapNodes[child];
+        heapKeys[at] = heapKeys[child];
+        heapStrengths[at] = heapStrengths[child];
+        at = child;
+    }
+    heapNodes[at] = node;
+    heapKeys[at] = key;
+    heapStrengths[at] = strength;
+}
+
+// The cut so far: lights listed, and the summed strength of everything in it
+uint cutListed;
+float cutTotal;
+
+// Take a light or group into the cut if it reaches the cluster: a light is listed, a group goes on
+// the heap to maybe split
+void consider(uint child, uint cluster, vec3 boxMin, vec3 boxMax) {
+    if ((child & LIGHT_TREE_LEAF) != 0) {
+        uint index = child & ~LIGHT_TREE_LEAF;
+        Light light = lightBuffer.lights[index];
+        if (light.intensity <= 0.0) {
+            return;
+        }
+        float distanceSquared = distanceToBoxSquared(light.position, boxMin, boxMax);
+        bool spot = light.type == LIGHT_TYPE_SPOT;
+        if (distanceSquared > light.range * light.range
+                || !coneTouchesBox(light.position, light.direction, spot ? light.cosOuter : -2.0,
+                    boxMin, boxMax)) {
+            return;
+        }
+        clusters.clusterData[CLUSTER_COUNT + cluster * MAX_LIGHTS_PER_CLUSTER + cutListed] = index;
+        cutListed += 1;
+        float power = light.intensity * dot(light.color, STRENGTH_LUMINANCE);
+        cutTotal += strengthAt(power, sqrt(distanceSquared), light.range);
+        return;
+    }
+    LightTreeNode node = tree.nodes[child];
+    float distance = sqrt(distanceToBoxSquared(node.center, boxMin, boxMax)) - node.radius;
+    if (distance > node.range) {
+        return;
+    }
+    float strength = strengthAt(node.power, max(distance, 0.0), node.range);
+    cutTotal += strength;
+    heapPush(child, (node.flags & LIGHT_TREE_MUST_SPLIT) != 0 ? MUST_SPLIT_KEY : strength, strength);
+}
+
+// List a lightcut of the tree for a cluster, and count it in the stats
+void listByCut(uint cluster, vec3 boxMin, vec3 boxMax) {
+    heapSize = 0;
+    cutListed = 0;
+    cutTotal = 0.0;
+    bool full = false;
+    if (lightCount > 0) {
+        consider(root, cluster, boxMin, boxMax);
+    }
+    while (heapSize > 0) {
+        bool must = heapKeys[0] >= MUST_SPLIT_KEY;
+        float strength = heapStrengths[0];
+        if (!must && strength <= cutError * cutTotal) {
+            break;
+        }
+        // Splitting takes one group out and puts at most two in
+        if (cutListed + heapSize >= MAX_LIGHTS_PER_CLUSTER) {
+            full = true;
+            break;
+        }
+        uint node = heapNodes[0];
+        heapPop();
+        cutTotal -= strength;
+        LightTreeNode split = tree.nodes[node];
+        consider(split.left, cluster, boxMin, boxMax);
+        consider(split.right, cluster, boxMin, boxMax);
+    }
+    // What is left stays merged, each group as its merged light
+    uint first = CLUSTER_COUNT + cluster * MAX_LIGHTS_PER_CLUSTER;
+    for (uint i = 0; i < heapSize; ++i) {
+        clusters.clusterData[first + cutListed + i] = lightCount + heapNodes[i];
+    }
+    uint listed = cutListed + heapSize;
+    clusters.clusterData[cluster] = listed;
+    atomicMax(stats.busiest, listed);
+    atomicAdd(stats.listed, listed);
+    if (full) {
+        atomicAdd(stats.overflowing, 1);
+    }
 }
 
 void main() {
@@ -111,37 +311,102 @@ void main() {
         }
     }
 
+    // The same for the whole dispatch, so whole groups leave together
+    if (useTree != 0) {
+        if (inGrid) {
+            listByCut(cluster, boxMin, boxMax);
+        }
+        return;
+    }
+
+    uint thread = gl_LocalInvocationID.x;
+    for (uint bucket = 0; bucket < STRENGTH_BUCKETS; ++bucket) {
+        histogram[bucket * GROUP_SIZE + thread] = 0;
+    }
+    if (thread == 0) {
+        groupOverflowed = 0;
+    }
+
+    // First pass: list lights in buffer order, and count them by strength
     uint count = 0;
     for (uint first = 0; first < lightCount; first += GROUP_SIZE) {
-        // Every thread loads one light of the batch, even past the last cluster
-        uint load = first + gl_LocalInvocationID.x;
-        if (load < lightCount) {
-            Light light = lightBuffer.lights[load];
-            bool spot = light.type == LIGHT_TYPE_SPOT && light.intensity > 0;
-            batchSpheres[gl_LocalInvocationID.x] =
-                vec4(light.position, light.intensity > 0 ? light.range : -1.0);
-            batchCones[gl_LocalInvocationID.x] =
-                vec4(light.direction, spot ? light.cosOuter : -2.0);
-        }
-        barrier();
-
+        loadBatch(first);
         if (inGrid) {
             uint batchSize = min(GROUP_SIZE, lightCount - first);
             for (uint i = 0; i < batchSize; ++i) {
                 vec4 sphere = batchSpheres[i];
                 vec4 cone = batchCones[i];
-                if (sphere.w > 0.0
-                        && sphereTouchesBox(sphere.xyz, sphere.w, boxMin, boxMax)
+                if (sphere.w <= 0.0) {
+                    continue;
+                }
+                float distanceSquared = distanceToBoxSquared(sphere.xyz, boxMin, boxMax);
+                if (distanceSquared <= sphere.w * sphere.w
                         && coneTouchesBox(sphere.xyz, cone.xyz, cone.w, boxMin, boxMax)) {
                     if (count < MAX_LIGHTS_PER_CLUSTER) {
                         clusters.clusterData[CLUSTER_COUNT + cluster * MAX_LIGHTS_PER_CLUSTER + count] =
                             first + i;
                     }
                     count += 1;
+                    uint bucket = uint(strengthBucket(batchPower[i], distanceSquared, sphere.w));
+                    histogram[bucket * GROUP_SIZE + thread] += 1;
                 }
             }
         }
-        barrier();
+    }
+
+    bool overflowed = inGrid && count > MAX_LIGHTS_PER_CLUSTER;
+    if (overflowed) {
+        atomicOr(groupOverflowed, 1u);
+    }
+    barrier();
+
+    // Second pass, only for groups with a full cluster: list again from the strongest bucket down
+    if (groupOverflowed != 0) {
+        // The weakest bucket kept, and how many of its lights still fit
+        int cutoff = int(STRENGTH_BUCKETS);
+        uint room = 0;
+        if (overflowed) {
+            uint kept = 0;
+            for (int bucket = int(STRENGTH_BUCKETS) - 1; bucket >= 0; --bucket) {
+                uint here = histogram[uint(bucket) * GROUP_SIZE + thread];
+                cutoff = bucket;
+                if (kept + here >= MAX_LIGHTS_PER_CLUSTER) {
+                    room = MAX_LIGHTS_PER_CLUSTER - kept;
+                    break;
+                }
+                kept += here;
+            }
+        }
+        uint listing = 0;
+        for (uint first = 0; first < lightCount; first += GROUP_SIZE) {
+            loadBatch(first);
+            if (overflowed) {
+                uint batchSize = min(GROUP_SIZE, lightCount - first);
+                for (uint i = 0; i < batchSize; ++i) {
+                    vec4 sphere = batchSpheres[i];
+                    vec4 cone = batchCones[i];
+                    if (sphere.w <= 0.0) {
+                        continue;
+                    }
+                    float distanceSquared = distanceToBoxSquared(sphere.xyz, boxMin, boxMax);
+                    if (distanceSquared > sphere.w * sphere.w
+                            || !coneTouchesBox(sphere.xyz, cone.xyz, cone.w, boxMin, boxMax)) {
+                        continue;
+                    }
+                    int bucket = strengthBucket(batchPower[i], distanceSquared, sphere.w);
+                    bool keep = bucket > cutoff;
+                    if (bucket == cutoff && room > 0) {
+                        keep = true;
+                        room -= 1;
+                    }
+                    if (keep) {
+                        clusters.clusterData[CLUSTER_COUNT + cluster * MAX_LIGHTS_PER_CLUSTER + listing] =
+                            first + i;
+                        listing += 1;
+                    }
+                }
+            }
+        }
     }
 
     if (inGrid) {

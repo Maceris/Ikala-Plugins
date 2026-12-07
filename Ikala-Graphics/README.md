@@ -298,7 +298,21 @@ What the renderer does and the work it builds on.
 - Ambient specular by the split sum (Karis, *Real Shading in Unreal Engine 4*, SIGGRAPH 2013) with
   multiple-scattering compensation.
 - Clustered light culling, 16x9x24 clusters (Olsson, Billeter and Assarsson, *Clustered Deferred
-  and Forward Shading*, HPG 2012).
+  and Forward Shading*, HPG 2012), each listing up to 256 lights. With
+  `GraphicsSettings.lightCuts` (on by default) a cluster lists a lightcut of a light tree (Walter et
+  al., *Lightcuts*, SIGGRAPH 2005) instead of every light that reaches it. `LightHierarchy` builds
+  the tree on the CPU each frame: lights sorted along a Morton curve through their world positions,
+  each group split where its lights' codes first differ (Karras, HPG 2012), so its shape doesn't
+  change as the camera moves. Each group is also a merged light after the real ones, at its lights'
+  center weighted by intensity, with their total intensity, so the light stage shades it like any
+  other light. `light_cull.comp` starts from the whole tree and splits the group that could bring a
+  cluster the most light, until the list is full or every merged group could bring at most
+  `GraphicsSettings.lightCutError` (2%) of the cluster's light. Groups holding spotlights or lights
+  with shadow maps always split. A visibility ray toward a merged light walks down its group to one
+  of its lights, picked in proportion to how much each lights the point (stochastic lightcuts,
+  Yuksel, *Stochastic Lightcuts*, HPG 2019), so walls between a group's lights still count. With
+  lightcuts off, every light is tested against every cluster, and a cluster with more than 256
+  keeps the strongest.
 - Cascaded sun shadows with PCF; the middle and far cascades are kept in place in the world and
   redrawn only where something changes.
 - Colored shadows through glass and other see-through surfaces, and far glass and water voxels:
@@ -548,6 +562,9 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
 | `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
 | `-Dikala.benchmark.visibilitySampling=true` | `false` | Picks which lights without a shadow map march occupancy rays at random, in proportion to their light, instead of the strongest few. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy, and `.visibilityHistoryView=true` shows the filter's history. |
+| `-Dikala.benchmark.lightColors=random` | torch orange | Gives the scattered torches (`.lights`) and the grid's random colors, from their own seed so the torches stay where they are. |
+| `-Dikala.benchmark.torchGrid=<spacing>` | off | Puts a torch over every column this many blocks apart within the radius, up to 64,512, to stress dense lights. |
+| `-Dikala.benchmark.lightCuts=false` | `true` | Tests every light against every cluster instead of listing lightcuts. `.lightCutError=<share>` sets the share of a cluster's light a merged group may bring (default `0.02`). |
 | `-Dikala.benchmark.hutWall=true` | off | Puts a row of torches inside the east wall of the hut nearest the origin (or `x,z`) and another just outside it, to check light through walls. `.movingTorch=<seconds>` adds a torch walking along the west wall and back over that time. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
@@ -602,8 +619,8 @@ Results are logged and shown in the Graphics Debug window. Each report has:
   time. *Wait* is how long a frame waits for its fence and swapchain image before recording (where vsync
   and a GPU running behind show), and *Between frames* is the rest of the main loop.
 - **Lights** shows how many lights there are, how they were sorted into clusters (the busiest cluster, and
-  whether any had more lights than it can list), and a *Cluster heat map* that tints each pixel by how many
-  lights can reach it.
+  how many filled their list), a *Lightcuts* toggle, and a *Cluster heat map* that tints each pixel by how
+  many lights or merged groups its cluster lists.
 - **Benchmark** picks the recipe, radius and number of lights, and has Run and Stop buttons.
   - *Keep world* leaves the finished world in place, and *Remove world* takes it away.
   - *Hide plugin UI* hides plugin menus so the scene behind them can be seen.

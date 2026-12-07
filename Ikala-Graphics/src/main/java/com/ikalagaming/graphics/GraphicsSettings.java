@@ -297,6 +297,20 @@ public class GraphicsSettings {
     public boolean visibilityFilter = true;
 
     /**
+     * Whether light culling lists far groups of lights as one merged light (lightcuts), splitting
+     * the groups that matter most to each cluster until its list is full or the rest are below
+     * {@link #lightCutError}. Off, every light is tested against every cluster, and a cluster with
+     * more lights than its list holds keeps the strongest.
+     */
+    public boolean lightCuts = true;
+
+    /**
+     * With {@link #lightCuts}, the share of a cluster's light, at most, that a group may bring and
+     * stay merged. Smaller splits more and shades slower; 0 splits until the list is full.
+     */
+    public float lightCutError = 0.02f;
+
+    /**
      * How far from the observer, in meters, sections draw their own cut out and translucent blocks,
      * like leaves and glass. Further away, a volume of each section's blocks is ray marched in
      * their place, the two blended over a stretch centered here. 0 or less draws every section's

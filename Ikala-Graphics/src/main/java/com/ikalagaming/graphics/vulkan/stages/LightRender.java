@@ -71,7 +71,7 @@ public class LightRender implements RenderStage {
     private final long[] lightingSets = new long[5];
 
     /** The storage buffers, kept. */
-    private final SharedBuffer[] storageBuffers = new SharedBuffer[4];
+    private final SharedBuffer[] storageBuffers = new SharedBuffer[5];
 
     /**
      * The frame's storage buffers, in the order of {@link #STORAGE_BINDINGS}.
@@ -84,6 +84,7 @@ public class LightRender implements RenderStage {
         storageBuffers[1] = frameData.materials;
         storageBuffers[2] = frameData.lightClusters;
         storageBuffers[3] = frameData.pointShadowMaps;
+        storageBuffers[4] = frameData.lightTree;
         return storageBuffers;
     }
 
@@ -92,7 +93,8 @@ public class LightRender implements RenderStage {
         ShaderBindings.Light.LIGHTS_BINDING,
         ShaderBindings.Light.MATERIALS_BINDING,
         ShaderBindings.Light.CLUSTERS_BINDING,
-        ShaderBindings.Light.POINT_SHADOWS_BINDING
+        ShaderBindings.Light.POINT_SHADOWS_BINDING,
+        ShaderBindings.Light.LIGHT_TREE_BINDING
     };
 
     /** The shader to use for rendering. */

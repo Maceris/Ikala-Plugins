@@ -992,6 +992,8 @@ public class PipelineManagerVulkan {
                                 ShaderBindings.Light.UNIFORMS_BUFFER_SIZE, state, UNIFORM);
                 state.perFrameData[i].lights =
                         SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
+                state.perFrameData[i].lightTree =
+                        SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
                 state.perFrameData[i].pointShadowMaps =
                         SharedBuffer.allocate(
                                 (long) PointShadows.MAX_MAPS * PointShadows.MAP_ENTRY_SIZE,
@@ -1437,6 +1439,8 @@ public class PipelineManagerVulkan {
         data.lightUniforms = null;
         SharedBuffer.free(data.lights, state);
         data.lights = null;
+        SharedBuffer.free(data.lightTree, state);
+        data.lightTree = null;
         SharedBuffer.free(data.pointShadowMaps, state);
         data.pointShadowMaps = null;
         SharedBuffer.free(data.materialTransparency, state);

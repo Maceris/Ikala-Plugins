@@ -162,4 +162,58 @@ class ClusterMathTest {
         // Out of reach, however it points
         assertFalse(ClusterMath.coneTouchesBox(position, towards, 5, cos30, min, max));
     }
+
+    @Test
+    void strengthBucketsFollowPowerAndDistance() {
+        final float range = 16;
+        assertEquals(
+                ClusterMath.STRENGTH_BUCKET_OFFSET,
+                ClusterMath.strengthBucket(1.001f, 1, Float.POSITIVE_INFINITY),
+                "A light of power 1 at a meter");
+        int previous = ClusterMath.STRENGTH_BUCKETS;
+        for (float distance = 0; distance < range; distance += 0.5f) {
+            int bucket = ClusterMath.strengthBucket(1, distance, range);
+            assertTrue(bucket <= previous, "Weaker farther out, at " + distance);
+            previous = bucket;
+        }
+        assertEquals(
+                ClusterMath.strengthBucket(1, 0, range),
+                ClusterMath.strengthBucket(1, ClusterMath.NEAREST_STRENGTH_DISTANCE, range),
+                "Inside the box counts as the nearest distance");
+        assertEquals(
+                ClusterMath.strengthBucket(1, 2, range) + 2,
+                ClusterMath.strengthBucket(2, 2, range),
+                "Twice the power is two half octaves up");
+        assertEquals(0, ClusterMath.strengthBucket(1, range, range), "Nothing at its range");
+        assertEquals(0, ClusterMath.strengthBucket(0, 1, range));
+        assertEquals(ClusterMath.STRENGTH_BUCKETS - 1, ClusterMath.strengthBucket(1e12f, 1, range));
+    }
+
+    @Test
+    void aFullClusterKeepsItsStrongestLights() {
+        // Twelve lights, strongest last, so buffer order would keep the weakest
+        int[] buckets = {10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40};
+        boolean[] kept = ClusterMath.keptLights(buckets, 7);
+        int count = 0;
+        for (int i = 0; i < buckets.length; ++i) {
+            if (kept[i]) {
+                ++count;
+                assertTrue(buckets[i] >= 20, "Kept a weak light " + i);
+            }
+        }
+        assertEquals(7, count);
+        assertTrue(kept[3], "The bucket that fills the list is kept in buffer order");
+        assertFalse(kept[4]);
+        for (int i = 6; i < buckets.length; ++i) {
+            assertTrue(kept[i], "Dropped a strong light " + i);
+        }
+
+        boolean[] all = ClusterMath.keptLights(new int[] {1, 2, 3}, 7);
+        assertTrue(all[0] && all[1] && all[2], "Keeps everything when it fits");
+
+        boolean[] exact = ClusterMath.keptLights(buckets, 9);
+        for (int i = 0; i < buckets.length; ++i) {
+            assertEquals(i >= 3, exact[i], "A bucket that exactly fills the list, light " + i);
+        }
+    }
 }

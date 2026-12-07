@@ -8,6 +8,8 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
+import java.util.Arrays;
+
 /**
  * The grid of clusters lights are sorted into, and the tests that decide which clusters a light
  * touches. {@code light_cull.comp} and {@code lights.frag} work these out the same way; keep them
@@ -34,10 +36,28 @@ public final class ClusterMath {
     public static final int COUNT = X * Y * Z;
 
     /**
-     * The most lights one cluster lists. A cluster that touches more keeps the first ones, by their
-     * order in the light buffer, and the overflow is counted for the debug window.
+     * The most lights one cluster lists. A cluster that touches more keeps the strongest, judged by
+     * {@link #strengthBucket(float, float, float)}, and the overflow is counted for the debug
+     * window. Keeping the first ones in buffer order instead dropped near lights for far ones,
+     * which showed as hard edges along the cluster tiles.
      */
     public static final int MAX_LIGHTS_PER_CLUSTER = 256;
+
+    /** How many strength buckets a full cluster sorts its lights into, half an octave each. */
+    public static final int STRENGTH_BUCKETS = 64;
+
+    /**
+     * Added to twice the log2 of a strength to get its bucket. Intensities are pre-exposed, so a
+     * well exposed light at a meter is near 1, bucket 48; the buckets reach 2^-24 below that and
+     * 2^8 above, and anything outside lands in the end buckets.
+     */
+    public static final int STRENGTH_BUCKET_OFFSET = 48;
+
+    /**
+     * The nearest a light is taken to be when judging its strength, in meters, so lights inside a
+     * cluster don't all land in the top bucket.
+     */
+    public static final float NEAREST_STRENGTH_DISTANCE = 0.25f;
 
     /**
      * Where the first slice ends, in meters. Exponential slices starting at the near plane would
@@ -221,6 +241,69 @@ public final class ClusterMath {
         // A cone wider than a half sphere also reaches behind the light
         final boolean behind = cosOuter >= 0 && along < -radius;
         return distance <= radius && !behind;
+    }
+
+    /**
+     * How strongly a light can reach a cluster, as a bucket: its power with the windowed falloff at
+     * the nearest point of the cluster's box. Stronger lights get higher buckets.
+     *
+     * @param power The light's pre-exposed intensity times the luminance of its color.
+     * @param distance The distance from the light to the nearest point of the box, 0 inside it.
+     * @param range How far the light reaches.
+     * @return The bucket, from 0 to {@code STRENGTH_BUCKETS - 1}.
+     */
+    public static int strengthBucket(float power, float distance, float range) {
+        final float near = Math.max(distance, NEAREST_STRENGTH_DISTANCE);
+        final float ratio = near / range;
+        final float r2 = ratio * ratio;
+        final float strength = power * Math.clamp(1 - r2 * r2, 0.0f, 1.0f) / (near * near);
+        if (strength <= 0) {
+            return 0;
+        }
+        final int bucket =
+                (int) Math.floor(2 * Math.log(strength) / Math.log(2)) + STRENGTH_BUCKET_OFFSET;
+        return Math.clamp(bucket, 0, STRENGTH_BUCKETS - 1);
+    }
+
+    /**
+     * Which lights a full cluster keeps, the way {@code light_cull.comp} picks them: every light in
+     * a bucket above the one where the list fills up, and that bucket's lights in order until it is
+     * full.
+     *
+     * @param buckets Each light's {@link #strengthBucket(float, float, float)}, in buffer order.
+     * @param limit The most lights to keep.
+     * @return Whether each light is kept.
+     */
+    public static boolean[] keptLights(int @NonNull [] buckets, int limit) {
+        final boolean[] kept = new boolean[buckets.length];
+        if (buckets.length <= limit) {
+            Arrays.fill(kept, true);
+            return kept;
+        }
+        final int[] histogram = new int[STRENGTH_BUCKETS];
+        for (int bucket : buckets) {
+            ++histogram[bucket];
+        }
+        int cutoff = STRENGTH_BUCKETS;
+        int room = 0;
+        int counted = 0;
+        for (int bucket = STRENGTH_BUCKETS - 1; bucket >= 0; --bucket) {
+            cutoff = bucket;
+            if (counted + histogram[bucket] >= limit) {
+                room = limit - counted;
+                break;
+            }
+            counted += histogram[bucket];
+        }
+        for (int i = 0; i < buckets.length; ++i) {
+            if (buckets[i] > cutoff) {
+                kept[i] = true;
+            } else if (buckets[i] == cutoff && room > 0) {
+                kept[i] = true;
+                --room;
+            }
+        }
+        return kept;
     }
 
     private ClusterMath() {

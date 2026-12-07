@@ -401,6 +401,41 @@ public class ShaderBindings {
     }
 
     /**
+     * Offsets into a node of the light tree, see {@link LightHierarchy} and {@code
+     * light_tree.glsl}, following std430 rules.
+     */
+    public static class LightTreeNode {
+        /** The center of the box around the group's lights, in view space. */
+        public static final int CENTER = 0;
+
+        /** The radius of the sphere around that box. */
+        public static final int RADIUS = 3 * Float.BYTES;
+
+        /** How far the farthest reaching light of the group reaches. */
+        public static final int RANGE = 4 * Float.BYTES;
+
+        /** The total of its lights' intensity times the luminance of their color. */
+        public static final int POWER = 5 * Float.BYTES;
+
+        /** The first child, a group or a light marked with {@link LightHierarchy#LEAF}. */
+        public static final int LEFT = 6 * Float.BYTES;
+
+        /** The second child. */
+        public static final int RIGHT = 7 * Float.BYTES;
+
+        /** {@link LightHierarchy#FLAG_MUST_SPLIT} or 0. */
+        public static final int FLAGS = 8 * Float.BYTES;
+
+        /** The size of a node, padded to 16 bytes by std430. */
+        public static final int SIZEOF = 12 * Float.BYTES;
+
+        /** Private constructor so this class is not instantiated. */
+        private LightTreeNode() {
+            cutItOut();
+        }
+    }
+
+    /**
      * Light culling shader variables, see {@code light_cull.comp}. Every buffer is passed by
      * address.
      */
@@ -433,8 +468,31 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_FAR_PLANE_OFFSET =
                 PUSH_CONSTANT_LOG_SCALE_OFFSET + Float.BYTES;
 
+        /**
+         * The address of the light tree, see {@link LightHierarchy}, after 4 bytes of padding to
+         * align it to 8.
+         */
+        public static final int PUSH_CONSTANT_TREE_OFFSET =
+                PUSH_CONSTANT_FAR_PLANE_OFFSET + Float.BYTES + Integer.BYTES;
+
+        /**
+         * The top of the light tree, a group or a light marked with {@link LightHierarchy#LEAF}.
+         */
+        public static final int PUSH_CONSTANT_ROOT_OFFSET = PUSH_CONSTANT_TREE_OFFSET + Long.BYTES;
+
+        /** Whether to list lights by lightcuts over the tree, 1, or test each light, 0. */
+        public static final int PUSH_CONSTANT_USE_TREE_OFFSET =
+                PUSH_CONSTANT_ROOT_OFFSET + Integer.BYTES;
+
+        /**
+         * The share of a cluster's light below which a group stays merged, see {@link
+         * com.ikalagaming.graphics.GraphicsSettings#lightCutError}.
+         */
+        public static final int PUSH_CONSTANT_CUT_ERROR_OFFSET =
+                PUSH_CONSTANT_USE_TREE_OFFSET + Integer.BYTES;
+
         /** The size of the push constants in bytes. */
-        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FAR_PLANE_OFFSET + Float.BYTES;
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_CUT_ERROR_OFFSET + Float.BYTES;
 
         /** How many clusters each workgroup handles. */
         public static final int WORKGROUP_SIZE = 64;
@@ -1741,6 +1799,12 @@ public class ShaderBindings {
 
         /** The point shadow map entries binding, see {@link PointShadows}. */
         public static final int POINT_SHADOWS_BINDING = 4;
+
+        /**
+         * The light tree binding, see {@link LightHierarchy}: rays toward a merged light walk it
+         * down to one of the group's lights.
+         */
+        public static final int LIGHT_TREE_BINDING = 5;
 
         /** Private constructor so this class is not instantiated. */
         private Light() {

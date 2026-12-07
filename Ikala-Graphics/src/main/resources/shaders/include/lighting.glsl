@@ -669,6 +669,56 @@ float blueNoise(ivec2 pixel)
     float shift = float(frameNumber * 2654435769u) * (1.0 / 4294967296.0);
     return fract(threshold + shift);
 }
+
+// How much a light or group of the light tree could light a point, for picking among them: power
+// over the squared distance, no nearer than the group's radius or NEAREST_STRENGTH_DISTANCE
+float treeWeight(uint child, vec3 viewPosition)
+{
+    if ((child & LIGHT_TREE_LEAF) != 0) {
+        Light light = lights[child & ~LIGHT_TREE_LEAF];
+        vec3 apart = light.position - viewPosition;
+        float squared = max(dot(apart, apart), NEAREST_STRENGTH_DISTANCE * NEAREST_STRENGTH_DISTANCE);
+        return light.intensity * dot(light.color, STRENGTH_LUMINANCE) / squared;
+    }
+    LightTreeNode node = lightTree[child];
+    vec3 apart = node.center - viewPosition;
+    float near = max(node.radius, NEAREST_STRENGTH_DISTANCE);
+    return node.power / max(dot(apart, apart), near * near);
+}
+
+// Where a visibility ray toward a listed light goes. A real light is itself; a merged group walks
+// down the tree to one of its lights, each step picking a child in proportion to its weight, so
+// over many pixels and frames every light of the group is tested about as often as it matters
+// (stochastic lightcuts, Yuksel 2019). The walk's random number is u, from 0 to 1, rescaled at each
+// step so one number makes every pick.
+vec3 rayTarget(uint index, vec3 viewPosition, float u)
+{
+    if (index < uint(lightCount)) {
+        return lights[index].position;
+    }
+    uint node = index - uint(lightCount);
+    // The tree is at most 64 deep, the bits of its sort keys
+    for (int depth = 0; depth < 64; ++depth) {
+        LightTreeNode group = lightTree[node];
+        float left = treeWeight(group.left, viewPosition);
+        float right = treeWeight(group.right, viewPosition);
+        float chance = left + right > 0.0 ? left / (left + right) : 0.5;
+        uint next;
+        if (u < chance) {
+            next = group.left;
+            u = u / chance;
+        } else {
+            next = group.right;
+            u = (u - chance) / (1.0 - chance);
+        }
+        u = clamp(u, 0.0, 0.99999);
+        if ((next & LIGHT_TREE_LEAF) != 0) {
+            return lights[next & ~LIGHT_TREE_LEAF].position;
+        }
+        node = next;
+    }
+    return lights[index].position;
+}
 #endif
 
 // Light a surface, in linear light. Positions, normals and tangents are in view space, except the
@@ -740,7 +790,8 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     float movingStrength = 0.0;
 #endif
 
-    // Only the lights light_cull.comp found can reach this pixel's cluster
+    // Only the lights light_cull.comp found can reach this pixel's cluster, some of them merged
+    // groups standing in for many
     uint cluster = findCluster(screen, -viewPosition.z);
     clusterLights = clusterData[cluster];
     uint firstIndex = CLUSTER_COUNT + cluster * MAX_LIGHTS_PER_CLUSTER;
@@ -805,9 +856,14 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             if (!any(greaterThan(lit, vec3(0)))) {
                 continue;
             }
-            running += dot(lit, RAY_LUMINANCE);
+            float strength = dot(lit, RAY_LUMINANCE);
+            running += strength;
             if (next < running) {
-                vec3 renderLight = (invViewMatrix * vec4(light.position, 1)).xyz;
+                // Where the first point falls in this light's share is as random as the point, so
+                // it picks which of a merged group's lights the ray goes to
+                float within = clamp((next - (running - strength)) / strength, 0.0, 0.99999);
+                vec3 renderLight = (invViewMatrix
+                    * vec4(rayTarget(clusterData[firstIndex + i], viewPosition, within), 1)).xyz;
                 last = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
                 if (splitVisibility && !sampledChanged && changedBoxCount > 0) {
                     sampledChanged = crossesChange(renderPosition, renderLight);
@@ -836,7 +892,9 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         float rayLight = 0.0;
         float rayThrough = 0.0;
         for (int r = 0; r < rayCount; ++r) {
-            vec3 renderLight = (invViewMatrix * vec4(lights[rayLights[r]].position, 1)).xyz;
+            // The middle of a merged group, by weight, so the same light every frame
+            vec3 renderLight = (invViewMatrix
+                * vec4(rayTarget(rayLights[r], viewPosition, 0.5), 1)).xyz;
             float through = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
             color -= rayLit[r] * (1.0 - through);
             rayLight += rayStrength[r];

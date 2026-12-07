@@ -16,6 +16,7 @@ import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.lod.LodStore;
 import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.scene.lights.LightRegistry;
 import com.ikalagaming.util.IntArrayList;
 
 import lombok.Getter;
@@ -582,6 +583,13 @@ final class GateWorld {
         if (hutWall != null && !"false".equalsIgnoreCase(hutWall)) {
             placeHutWall(terrain, hutWall);
         }
+        // Their own random numbers, so the torches stand where they always have
+        final boolean randomColors = "random".equalsIgnoreCase(options.get("lightColors"));
+        final SplittableRandom colors = new SplittableRandom(GateBenchmark.SEED + 1);
+        final String grid = options.get("torchGrid");
+        if (grid != null) {
+            placeTorchGrid(terrain, building, Integer.parseInt(grid.trim()), randomColors, colors);
+        }
         final SplittableRandom random = new SplittableRandom(GateBenchmark.SEED);
         final double reach = (double) radius * SyntheticTerrain.SECTION;
         for (int i = 0; i < torches && building.getAsBoolean(); ++i) {
@@ -598,7 +606,7 @@ final class GateWorld {
                     graphics.lights()
                             .point(
                                     new Vector3d(x + 0.5, y + 1 + TORCH_HEIGHT, z + 0.5),
-                                    TORCH_COLOR,
+                                    randomColors ? randomColor(colors) : TORCH_COLOR,
                                     TORCH_INTENSITY);
             if (LIGHT_SHADOWS) {
                 graphics.lights().setCastsShadows(light, true);
@@ -643,6 +651,77 @@ final class GateWorld {
         log.info("Gate benchmark hut torch at ({}, {}, {})", at.x, at.y, at.z);
         keepLight(light);
     }
+
+    /**
+     * A torch over every so many columns of the world, from the {@code .torchGrid=spacing} option,
+     * 1 for every column, out to the run's radius, up to the most lights a scene can hold. On the
+     * builder.
+     *
+     * @param terrain The world.
+     * @param building Whether the run is still building, asked before each torch.
+     * @param spacing How many blocks apart the torches stand.
+     * @param randomColors Whether each takes a random color, rather than the torch color.
+     * @param colors The random numbers for the colors.
+     */
+    private void placeTorchGrid(
+            @NonNull SyntheticTerrain terrain,
+            @NonNull BooleanSupplier building,
+            int spacing,
+            boolean randomColors,
+            @NonNull SplittableRandom colors) {
+        final int step = Math.max(1, spacing);
+        final int reach = radius * SyntheticTerrain.SECTION;
+        int placed = 0;
+        for (int x = -reach; x < reach && building.getAsBoolean(); x += step) {
+            for (int z = -reach; z < reach; z += step) {
+                if ((long) x * x + (long) z * z > (long) reach * reach
+                        || placed >= LightRegistry.MAX_LIGHTS - GRID_LIGHTS_SPARE) {
+                    continue;
+                }
+                final int y = terrain.top(x, z);
+                keepLight(
+                        graphics.lights()
+                                .point(
+                                        new Vector3d(x + 0.5, y + 1 + TORCH_HEIGHT, z + 0.5),
+                                        randomColors ? randomColor(colors) : TORCH_COLOR,
+                                        TORCH_INTENSITY));
+                ++placed;
+            }
+        }
+        log.info("Gate benchmark placed {} torches {} blocks apart", placed, step);
+    }
+
+    /**
+     * A bright color of a random hue.
+     *
+     * @param random The random numbers.
+     * @return The color.
+     */
+    private static Vector3f randomColor(@NonNull SplittableRandom random) {
+        final double hue = random.nextDouble() * HUE_SECTORS;
+        final int sector = (int) hue;
+        final float rising = (float) (hue - sector);
+        final float low = 1 - RANDOM_SATURATION;
+        final float up = low + (1 - low) * rising;
+        final float down = 1 - (1 - low) * rising;
+        return switch (sector) {
+            case 0 -> new Vector3f(1, up, low);
+            case 1 -> new Vector3f(down, 1, low);
+            case 2 -> new Vector3f(low, 1, up);
+            case 3 -> new Vector3f(low, down, 1);
+            case 4 -> new Vector3f(up, low, 1);
+            default -> new Vector3f(1, low, down);
+        };
+    }
+
+    /** The sectors of the color wheel a random hue falls in. */
+    private static final int HUE_SECTORS = 6;
+
+    /** How saturated random colors are, from 0 to 1. */
+    private static final float RANDOM_SATURATION = 0.8f;
+
+    /** How many lights the torch grid leaves room for, for the run's other lights. */
+    private static final int GRID_LIGHTS_SPARE = 1024;
 
     /**
      * A test of light through walls, from the {@code .hutWall} option: at the hut nearest the

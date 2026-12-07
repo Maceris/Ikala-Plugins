@@ -237,6 +237,15 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "visibilitySampling")) {
             settings.visibilitySampling = true;
         }
+        // Off, every light is tested against every cluster
+        final String lightCuts = System.getProperty(prefix + "lightCuts");
+        if (lightCuts != null) {
+            settings.lightCuts = Boolean.parseBoolean(lightCuts);
+        }
+        final String lightCutError = System.getProperty(prefix + "lightCutError");
+        if (lightCutError != null) {
+            settings.lightCutError = Float.parseFloat(lightCutError);
+        }
         if (Boolean.getBoolean(prefix + "visibilityHistoryView")) {
             debug.setVisibilityHistoryView(true);
         }

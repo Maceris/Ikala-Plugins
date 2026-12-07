@@ -7,6 +7,7 @@
 
 #include "clusters.glsl"
 #include "light_struct.glsl"
+#include "light_tree.glsl"
 #include "material.glsl"
 
 const int NUM_CASCADES = 3;
@@ -183,6 +184,11 @@ layout(std430, set = 0, binding = 4) readonly buffer PointShadowMaps {
 
 layout(std430, set = 0, binding = 1) readonly buffer Lights {
     Light lights[];
+};
+
+// The groups of lights behind the merged lights, which come after the lightCount real ones
+layout(std430, set = 0, binding = 5) readonly buffer LightTreeNodes {
+    LightTreeNode lightTree[];
 };
 
 layout(std430, set = 0, binding = 2) readonly buffer Materials {
