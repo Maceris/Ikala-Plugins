@@ -26,6 +26,8 @@ import java.util.Optional;
  * @param outline What of it a player aims at and sees outlined, as it is facing north, for every
  *     form; null to aim at its collision. Blocks without collision, like grass tufts, give one so
  *     they can be aimed at and broken.
+ * @param climb The faces a body in its cell climbs by, as it is facing north: a mask of {@code 1 <<
+ *     face}, faces numbered as {@code Aim.WEST} to {@code Aim.SOUTH}; 0 for a block nothing climbs.
  */
 public record BlockDefinition(
         @NonNull String modName,
@@ -36,7 +38,8 @@ public record BlockDefinition(
         @NonNull Medium medium,
         @NonNull BreakRule breaking,
         @NonNull States states,
-        BlockShape outline) {
+        BlockShape outline,
+        int climb) {
 
     /**
      * A block's states: the keys and values, the rule that turns each state, its forms, and how
@@ -142,6 +145,32 @@ public record BlockDefinition(
             final String key = formKey(list, forms);
             return formName(key, list.value(state, key), forms);
         }
+    }
+
+    /**
+     * Defines a block nothing climbs.
+     *
+     * @param modName The name of the mod the item belongs to.
+     * @param blockName The name of the block.
+     * @param material The material the block is mostly made of, or null.
+     * @param tags The tags that are applied to the block by default.
+     * @param shape What of it stops movement, as it is facing north.
+     * @param medium What fills the rest of its cell.
+     * @param breaking How it is broken.
+     * @param states Its states.
+     * @param outline What of it is aimed at, or null for its collision.
+     */
+    public BlockDefinition(
+            @NonNull String modName,
+            @NonNull String blockName,
+            String material,
+            @NonNull List<String> tags,
+            @NonNull BlockShape shape,
+            @NonNull Medium medium,
+            @NonNull BreakRule breaking,
+            @NonNull States states,
+            BlockShape outline) {
+        this(modName, blockName, material, tags, shape, medium, breaking, states, outline, 0);
     }
 
     /**

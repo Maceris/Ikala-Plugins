@@ -112,6 +112,17 @@ public final class BlockShapes {
     }
 
     /**
+     * The faces of a block's cell a body inside climbs by, as its state turns them.
+     *
+     * @param block The block.
+     * @return A mask of {@code 1 << face}; 0 if the table doesn't know it.
+     */
+    public int climbFaces(@NonNull Block block) {
+        final int id = table.id(block);
+        return id == StateTable.UNKNOWN ? 0 : table.climbFaces(id);
+    }
+
+    /**
      * Whether a block is in the table.
      *
      * @param name The block's full name.

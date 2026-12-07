@@ -66,6 +66,15 @@ public final class PlayerSimulation {
     /** The speed a jump starts with: 8.3 m/s, which rises a little over 1.3 m. */
     public static final long JUMP_SPEED = Fixed.perFrame(83, 10);
 
+    /** Climbing up a ladder: 2.35 m/s, as in Minecraft. */
+    public static final long CLIMB_SPEED = Fixed.perFrame(235, 100);
+
+    /** The fastest slide down a ladder: 3 m/s. */
+    public static final long CLIMB_SLIDE_SPEED = Fixed.perFrame(3, 1);
+
+    /** The fastest move across a ladder, along each of x and z: 3 m/s. */
+    static final long CLIMB_SIDE_SPEED = Fixed.perFrame(3, 1);
+
     /** Flying speed: 10 m/s. */
     static final long FLY_SPEED = Fixed.perFrame(10, 1);
 
@@ -153,17 +162,54 @@ public final class PlayerSimulation {
         };
     }
 
+    /**
+     * One frame on foot: walking, jumping and falling, or climbing while the feet are in a cell
+     * with a climbable face, as a ladder's.
+     *
+     * <ul>
+     *   <li>Climbing caps the speed across the ladder at {@link #CLIMB_SIDE_SPEED} along each of x
+     *       and z;
+     *   <li>moving into a climbable face, or holding jump, climbs up at {@link #CLIMB_SPEED};
+     *   <li>sneaking (holding down) holds the body where it is;
+     *   <li>with neither, it slides down, at most at {@link #CLIMB_SLIDE_SPEED}.
+     * </ul>
+     *
+     * <p>At the top, climbing lifts the feet out of the ladder's cell, and moving on walks onto the
+     * block above the wall.
+     *
+     * @param before The movement before.
+     * @param input The input.
+     * @param blocks The blocks.
+     * @return The movement after.
+     */
     static Movement walk(Movement before, PlayerInput input, BlockView blocks) {
         final long speed = input.held(PlayerInput.SPRINT) ? SPRINT_SPEED : WALK_SPEED;
         final long[] wanted = direction(input, speed);
-        final long control = before.onGround() ? GROUND_CONTROL : AIR_CONTROL;
+        final int climb =
+                blocks.climbFaces(
+                        (int) (before.x() >> Fixed.SHIFT),
+                        (int) (before.y() >> Fixed.SHIFT),
+                        (int) (before.z() >> Fixed.SHIFT));
+        final long control = before.onGround() || climb != 0 ? GROUND_CONTROL : AIR_CONTROL;
         long vx = approach(before.vx(), wanted[0], control);
         long vz = approach(before.vz(), wanted[1], control);
         long vy = before.mode() == MoveMode.WALKING ? before.vy() : 0;
-        if (before.onGround() && input.held(PlayerInput.UP)) {
-            vy = JUMP_SPEED;
+        if (climb != 0) {
+            vx = Math.clamp(vx, -CLIMB_SIDE_SPEED, CLIMB_SIDE_SPEED);
+            vz = Math.clamp(vz, -CLIMB_SIDE_SPEED, CLIMB_SIDE_SPEED);
+            if (input.held(PlayerInput.UP) || into(climb, wanted)) {
+                vy = CLIMB_SPEED;
+            } else if (input.held(PlayerInput.DOWN)) {
+                vy = 0;
+            } else {
+                vy = Math.max(vy - GRAVITY, -CLIMB_SLIDE_SPEED);
+            }
+        } else {
+            if (before.onGround() && input.held(PlayerInput.UP)) {
+                vy = JUMP_SPEED;
+            }
+            vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
         }
-        vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
 
         final long[] min = {before.x() - HALF_WIDTH, before.y(), before.z() - HALF_WIDTH};
         final long[] max = {before.x() + HALF_WIDTH, before.y() + HEIGHT, before.z() + HALF_WIDTH};
@@ -208,6 +254,20 @@ public final class PlayerSimulation {
                 input.yaw(),
                 input.pitch(),
                 onGround);
+    }
+
+    /**
+     * Whether the keys move toward one of a cell's climbable faces.
+     *
+     * @param faces The faces, a mask of {@code 1 << face}.
+     * @param wanted The wanted x and z speed.
+     * @return True if the move has a part toward one of them.
+     */
+    private static boolean into(int faces, long[] wanted) {
+        return (faces & 1 << Aim.WEST) != 0 && wanted[0] < 0
+                || (faces & 1 << Aim.EAST) != 0 && wanted[0] > 0
+                || (faces & 1 << Aim.NORTH) != 0 && wanted[1] < 0
+                || (faces & 1 << Aim.SOUTH) != 0 && wanted[1] > 0;
     }
 
     /**

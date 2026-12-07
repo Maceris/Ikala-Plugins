@@ -344,6 +344,36 @@ class TestStateTable {
                 TABLE.outline(TABLE.id(TABLE.block(STAIRS, "facing=west"))));
     }
 
+    /** A ladder's climbable front turns with its facing; other blocks climb by nothing. */
+    @Test
+    void testClimbFaces() {
+        final String ladder = "t:climb";
+        final Map<String, BlockDefinition> blocks = new LinkedHashMap<>();
+        blocks.put(
+                ladder,
+                new BlockDefinition(
+                        "t",
+                        "climb",
+                        null,
+                        List.of(),
+                        BOARD,
+                        Medium.AIR,
+                        BreakRule.DEFAULT,
+                        new BlockDefinition.States(
+                                new StateList(
+                                        List.of(OrientKind.KEY_FACING), List.of(OrientKind.SIDES)),
+                                OrientKind.FACING,
+                                PlaceKind.FACING_FACE),
+                        null,
+                        1 << RelativeFace.FRONT.face()));
+        final StateTable table = StateTable.of(blocks);
+        assertEquals(1 << Aim.NORTH, table.climbFaces(table.id(table.block(ladder, ""))));
+        assertEquals(1 << Aim.EAST, table.climbFaces(table.id(table.block(ladder, "facing=east"))));
+        assertEquals(1 << Aim.WEST, table.climbFaces(table.id(table.block(ladder, "facing=west"))));
+        assertEquals(0, table.climbFaces(table.id(table.block(World.AIR_NAME, ""))));
+        assertEquals(0, TABLE.climbFaces(TABLE.id(TABLE.block(STONE, ""))));
+    }
+
     /** Kinds turn away states and forms they can't use. */
     @Test
     void testProblems() {

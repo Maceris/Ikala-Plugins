@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.sim.Angle;
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
@@ -233,7 +232,7 @@ class TestPrediction {
         final long changed = now - 3;
         for (int x = 4; x <= 5; ++x) {
             for (int z = -1; z <= 0; ++z) {
-                prediction.blockChanged(x, 59, z, changed, BlockShape.FULL, BlockShape.FULL);
+                prediction.blockChanged(x, 59, z, changed, BlockView.SOLID);
             }
         }
         removed[0] = true;

@@ -53,6 +53,12 @@ public final class StateTable {
     /** Each state's outline, turned, by state id. */
     private final BlockShape[] outlines;
 
+    /** How many faces a cell has. */
+    private static final int FACE_COUNT = 6;
+
+    /** Each state's climbable faces, turned, by state id. */
+    private final int[] climbFaces;
+
     /** Each state's nav shape, by state id. */
     private final NavShape[] navShapes;
 
@@ -84,6 +90,7 @@ public final class StateTable {
         orientations = new Orientation[count];
         shapes = new BlockShape[count];
         outlines = new BlockShape[count];
+        climbFaces = new int[count];
         navShapes = new NavShape[count];
         solidFaces = new int[count];
         final Map<BlockShape, NavShape> navs = new HashMap<>();
@@ -102,6 +109,7 @@ public final class StateTable {
                         definition.outline() == null
                                 ? shapes[id]
                                 : definition.outline().turned(orientations[id]);
+                climbFaces[id] = turnedFaces(definition.climb(), orientations[id]);
                 navShapes[id] = navs.computeIfAbsent(shapes[id], NavShape::of);
                 solidFaces[id] = shapes[id].solidFaces();
             }
@@ -361,6 +369,34 @@ public final class StateTable {
      */
     public BlockShape outline(int id) {
         return outlines[id];
+    }
+
+    /**
+     * The faces of a state's cell a body inside climbs by, turned: a ladder's board.
+     *
+     * @param id The id.
+     * @return A mask of {@code 1 << face}, faces as {@link com.ikalagaming.factory.sim.Aim#WEST} to
+     *     {@link com.ikalagaming.factory.sim.Aim#SOUTH}; 0 if nothing climbs it.
+     */
+    public int climbFaces(int id) {
+        return climbFaces[id];
+    }
+
+    /**
+     * Turn a mask of faces.
+     *
+     * @param faces The faces as written, a mask of {@code 1 << face}.
+     * @param orientation The turn.
+     * @return The turned mask.
+     */
+    private static int turnedFaces(int faces, Orientation orientation) {
+        int out = 0;
+        for (int face = 0; face < FACE_COUNT; ++face) {
+            if ((faces & 1 << face) != 0) {
+                out |= 1 << orientation.face(face);
+            }
+        }
+        return out;
     }
 
     /**

@@ -10,10 +10,11 @@ import lombok.NonNull;
  * the movement of frame F, so movement in frame F sees it only if it is stamped before F. See the
  * Command Frames design doc, "Blocks in Frames".
  *
- * <p>Only each block's shape and outline before are kept, since that is all movement and aiming
- * read. Changes live in primitive arrays used as a ring, oldest first, and a map from each block's
- * packed position to the oldest change with that key, chained to the later ones, so nothing is
- * boxed and adding and forgetting allocate nothing once the ring is big enough. One thread only.
+ * <p>Only each block's shape, outline and climbable faces before are kept, since that is all
+ * movement and aiming read. Changes live in primitive arrays used as a ring, oldest first, and a
+ * map from each block's packed position to the oldest change with that key, chained to the later
+ * ones, so nothing is boxed and adding and forgetting allocate nothing once the ring is big enough.
+ * One thread only.
  */
 public final class BlockHistory {
 
@@ -48,6 +49,9 @@ public final class BlockHistory {
 
     /** Each changed block's outline before, by slot. */
     private BlockShape[] outlinesBefore = new BlockShape[START_CAPACITY];
+
+    /** Each changed block's climbable faces before, by slot. */
+    private int[] climbsBefore = new int[START_CAPACITY];
 
     /** The slot of the next change with the same key, or {@link #NONE}, by slot. */
     private int[] next = new int[START_CAPACITY];
@@ -116,6 +120,48 @@ public final class BlockHistory {
             long frame,
             @NonNull BlockShape shapeBefore,
             @NonNull BlockShape outlineBefore) {
+        record(x, y, z, frame, shapeBefore, outlineBefore, 0);
+    }
+
+    /**
+     * Keep a change, reading the block as it was from a view of the blocks before it.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame it happened in.
+     * @param before The blocks before the change.
+     */
+    public void record(int x, int y, int z, long frame, @NonNull BlockView before) {
+        record(
+                x,
+                y,
+                z,
+                frame,
+                before.shape(x, y, z),
+                before.outline(x, y, z),
+                before.climbFaces(x, y, z));
+    }
+
+    /**
+     * Keep a change. Changes at one position must come in frame order, as the server sends them.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame it happened in.
+     * @param shapeBefore The block's shape before.
+     * @param outlineBefore The block's outline before.
+     * @param climbBefore The block's climbable faces before.
+     */
+    public void record(
+            int x,
+            int y,
+            int z,
+            long frame,
+            @NonNull BlockShape shapeBefore,
+            @NonNull BlockShape outlineBefore,
+            int climbBefore) {
         if (size == frames.length) {
             grow();
         }
@@ -126,6 +172,7 @@ public final class BlockHistory {
         zs[slot] = z;
         shapesBefore[slot] = shapeBefore;
         outlinesBefore[slot] = outlineBefore;
+        climbsBefore[slot] = climbBefore;
         next[slot] = NONE;
         ++size;
         final long key = key(x, y, z);
@@ -154,6 +201,7 @@ public final class BlockHistory {
         final int[] oldZs = zs;
         final BlockShape[] oldShapes = shapesBefore;
         final BlockShape[] oldOutlines = outlinesBefore;
+        final int[] oldClimbs = climbsBefore;
         final int oldHead = head;
         final int count = size;
         final int capacity = oldFrames.length << 1;
@@ -163,6 +211,7 @@ public final class BlockHistory {
         zs = new int[capacity];
         shapesBefore = new BlockShape[capacity];
         outlinesBefore = new BlockShape[capacity];
+        climbsBefore = new int[capacity];
         next = new int[capacity];
         oldest.clear();
         head = 0;
@@ -175,7 +224,8 @@ public final class BlockHistory {
                     oldZs[from],
                     oldFrames[from],
                     oldShapes[from],
-                    oldOutlines[from]);
+                    oldOutlines[from],
+                    oldClimbs[from]);
         }
     }
 
@@ -255,6 +305,20 @@ public final class BlockHistory {
     }
 
     /**
+     * A block's climbable faces in a frame, if a change since then says.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame being stepped.
+     * @return The faces, or -1 if no kept change is stamped at or after the frame.
+     */
+    int climbFacesAt(int x, int y, int z, long frame) {
+        final int at = changeAt(x, y, z, frame);
+        return at == LongIntMap.MISSING ? -1 : climbsBefore[at];
+    }
+
+    /**
      * The oldest kept change to a block stamped at or after a frame.
      *
      * @param x The block's x.
@@ -322,6 +386,12 @@ public final class BlockHistory {
         public BlockShape outline(int x, int y, int z) {
             final BlockShape then = history.outlineAt(x, y, z, frame);
             return then == null ? now.outline(x, y, z) : then;
+        }
+
+        @Override
+        public int climbFaces(int x, int y, int z) {
+            final int then = history.climbFacesAt(x, y, z, frame);
+            return then < 0 ? now.climbFaces(x, y, z) : then;
         }
     }
 }

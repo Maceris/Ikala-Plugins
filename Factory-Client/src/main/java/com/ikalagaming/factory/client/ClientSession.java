@@ -545,13 +545,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
                 changed.put(pos, chunk);
             }
             if (prediction != null) {
-                prediction.blockChanged(
-                        x,
-                        y,
-                        z,
-                        request.getFrame(),
-                        before.shape(x, y, z),
-                        before.outline(x, y, z));
+                prediction.blockChanged(x, y, z, request.getFrame(), before);
             }
             final Block block = request.block(i);
             predicted.serverChanged(x, y, z, block);
@@ -839,8 +833,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return;
         }
         if (prediction != null) {
-            final BlockView now = blocksNow();
-            prediction.blockChanged(x, y, z, frame, now.shape(x, y, z), now.outline(x, y, z));
+            prediction.blockChanged(x, y, z, frame, blocksNow());
         }
         // A copy, since the renderer may be reading the one it has
         final Chunk chunk = held.get().copy();

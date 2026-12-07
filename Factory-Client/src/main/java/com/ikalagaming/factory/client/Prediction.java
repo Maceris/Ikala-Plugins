@@ -5,7 +5,6 @@ import com.ikalagaming.ecs.Snapshot;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
 import com.ikalagaming.factory.sim.BlockHistory;
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.GameMode;
@@ -164,17 +163,11 @@ public final class Prediction {
      * @param y The block's y.
      * @param z The block's z.
      * @param changedFrame The command frame it happened in.
-     * @param shapeBefore The block's shape before.
-     * @param outlineBefore The block's outline before, which aiming reads.
+     * @param before The blocks before the change, read for the block's shape, outline and climbable
+     *     faces.
      */
-    public void blockChanged(
-            int x,
-            int y,
-            int z,
-            long changedFrame,
-            @NonNull BlockShape shapeBefore,
-            @NonNull BlockShape outlineBefore) {
-        blockHistory.record(x, y, z, changedFrame, shapeBefore, outlineBefore);
+    public void blockChanged(int x, int y, int z, long changedFrame, @NonNull BlockView before) {
+        blockHistory.record(x, y, z, changedFrame, before);
     }
 
     /**

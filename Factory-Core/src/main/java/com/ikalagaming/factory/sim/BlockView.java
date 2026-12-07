@@ -66,4 +66,17 @@ public interface BlockView {
     default BlockShape outline(int x, int y, int z) {
         return shape(x, y, z);
     }
+
+    /**
+     * The faces of a block's cell a body inside climbs by, like a ladder's board.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return A mask of {@code 1 << face}, faces as {@link Aim#WEST} to {@link Aim#SOUTH}; 0 unless
+     *     the view knows better.
+     */
+    default int climbFaces(int x, int y, int z) {
+        return 0;
+    }
 }

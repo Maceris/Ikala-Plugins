@@ -65,6 +65,25 @@ class TestBlockHistory {
         assertEquals(tuft, view.outline(0, 0, 0));
         view.setFrame(6);
         assertEquals(BlockShape.FULL, view.outline(0, 0, 0));
+        // Read from a view, the climbable faces before come too
+        final BlockView ladder =
+                new BlockView() {
+                    @Override
+                    public BlockShape shape(int x, int y, int z) {
+                        return BlockShape.EMPTY;
+                    }
+
+                    @Override
+                    public int climbFaces(int x, int y, int z) {
+                        return 1 << Aim.NORTH;
+                    }
+                };
+        history.record(2, 0, 0, 5, ladder);
+        view.setFrame(5);
+        assertEquals(1 << Aim.NORTH, view.climbFaces(2, 0, 0));
+        assertEquals(0, view.climbFaces(0, 0, 0));
+        view.setFrame(6);
+        assertEquals(0, view.climbFaces(2, 0, 0));
         // Recorded without one, the outline before was the shape
         history.record(1, 0, 0, 5, BlockShape.EMPTY);
         view.setFrame(5);

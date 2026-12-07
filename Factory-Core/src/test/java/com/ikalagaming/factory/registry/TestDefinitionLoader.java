@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BreakRule;
@@ -156,6 +157,11 @@ class TestDefinitionLoader {
         write(
                 folder,
                 DefinitionLoader.BLOCKS_FOLDER,
+                "ladder",
+                "{collision:[N;{from:[I;0,0,0], to:[I;16,16,2]}], climb:\"front\"}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
                 "huge",
                 "{collision:[N;{from:[I;0,0,0], to:[I;16,32,16]}]}");
         write(
@@ -174,6 +180,8 @@ class TestDefinitionLoader {
         assertEquals(BlockShape.EMPTY, blocks.find("test:water").orElseThrow().shape());
         assertEquals(Medium.FLUID, blocks.find("test:water").orElseThrow().medium());
         assertNull(blocks.find("test:water").orElseThrow().outline());
+        assertEquals(0, blocks.find("test:water").orElseThrow().climb());
+        assertEquals(1 << Aim.NORTH, blocks.find("test:ladder").orElseThrow().climb());
         assertEquals(BlockShape.EMPTY, blocks.find("test:tuft").orElseThrow().shape());
         assertEquals(
                 BlockShape.of(2, 0, 2, 14, 13, 14),

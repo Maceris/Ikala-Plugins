@@ -3,12 +3,15 @@ package com.ikalagaming.factory.registry;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
+import com.ikalagaming.factory.world.RelativeFace;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -130,6 +133,12 @@ public final class ContentSchemas {
                             "What of it is aimed at and outlined, when that isn't its collision:"
                                     + " boxes on the 1/16 m grid, as it faces north, for a block"
                                     + " without collision such as a grass tuft"),
+                    Field.choice(
+                            DefinitionLoader.KEY_CLIMB,
+                            DefinitionLoader.CLIMB_NONE,
+                            "The face of its cell a body inside climbs by, as it faces north:"
+                                    + " front for a ladder against the wall it faces",
+                            climbNames()),
                     Field.map(
                             DefinitionLoader.KEY_STATES,
                             Field.textList("values", null, "The values, the default first"),
@@ -189,6 +198,20 @@ public final class ContentSchemas {
                         "boxes",
                         Field.object("box", ContentSchemas.BOX, "A box within the block's cell"),
                         "Boxes within the block's cell"));
+    }
+
+    /**
+     * The names a block's climb may take: none, or a face.
+     *
+     * @return The names.
+     */
+    private static String[] climbNames() {
+        final List<String> names = new ArrayList<>();
+        names.add(DefinitionLoader.CLIMB_NONE);
+        for (RelativeFace face : RelativeFace.values()) {
+            names.add(face.fileName());
+        }
+        return names.toArray(String[]::new);
     }
 
     /**

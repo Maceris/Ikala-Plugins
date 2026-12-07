@@ -12,6 +12,7 @@ import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
+import com.ikalagaming.factory.world.RelativeFace;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.util.schema.Schema;
@@ -38,8 +39,9 @@ import java.util.*;
  *       registers the block's item. {@code collision} is {@code full} (the default), {@code none},
  *       or boxes on the 1/16 m grid as the block faces north, such as a slab's {@code
  *       [N;{from:[I;0,0,0], to:[I;16,8,16]}]}. {@code outline} gives other boxes to aim at, as a
- *       grass tuft without collision does. {@code medium} is {@code air} (the default), {@code
- *       fluid} or {@code thick}.
+ *       grass tuft without collision does. {@code climb} names the face of its cell a body inside
+ *       climbs by, as the block faces north: {@code front} for a ladder. {@code medium} is {@code
+ *       air} (the default), {@code fluid} or {@code thick}.
  *   <li>{@code items/<id>.kvt}: {@code {material:"bronze", tags:[T;...]}}.
  * </ul>
  *
@@ -124,6 +126,12 @@ public class DefinitionLoader {
 
     /** The key of a block's collision. */
     public static final String KEY_COLLISION = "collision";
+
+    /** The key of the face of a block's cell a body inside climbs by. */
+    public static final String KEY_CLIMB = "climb";
+
+    /** The climb of a block nothing climbs. */
+    public static final String CLIMB_NONE = "none";
 
     /** The key of the boxes a block is aimed at by, when they aren't its collision. */
     public static final String KEY_OUTLINE = "outline";
@@ -263,11 +271,15 @@ public class DefinitionLoader {
                         values.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()
                                 ? shapeOf(boxes)
                                 : null;
+                final int climb =
+                        RelativeFace.named(values.text(KEY_CLIMB))
+                                .map(face -> 1 << face.face())
+                                .orElse(0);
                 blockRegistry.register(
                         id,
                         new BlockDefinition(
                                 modName, name, material, tags, shape, medium, breaking, states,
-                                outline));
+                                outline, climb));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
