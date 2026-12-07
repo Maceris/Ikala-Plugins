@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.client;
 
+import com.ikalagaming.factory.world.Block;
+
 import lombok.NonNull;
 
 import java.util.ArrayList;
@@ -23,9 +25,9 @@ final class PredictedBlocks {
      * @param x The block's x.
      * @param y The block's y.
      * @param z The block's z.
-     * @param block The block's full name on the server.
+     * @param block The block on the server, with its state.
      */
-    record Settled(int x, int y, int z, @NonNull String block) {}
+    record Settled(int x, int y, int z, @NonNull Block block) {}
 
     /** Where a predicted block is. */
     private record Position(int x, int y, int z) {}
@@ -36,7 +38,7 @@ final class PredictedBlocks {
         private long frame;
 
         /** What the server last said the block is. */
-        private String server;
+        private Block server;
 
         /**
          * A change.
@@ -44,7 +46,7 @@ final class PredictedBlocks {
          * @param frame Its frame.
          * @param server What the server has there.
          */
-        private Waiting(long frame, String server) {
+        private Waiting(long frame, Block server) {
             this.frame = frame;
             this.server = server;
         }
@@ -62,7 +64,7 @@ final class PredictedBlocks {
      * @param frame The command frame it changed in.
      * @param before The block before, which the server has unless it says otherwise.
      */
-    void predicted(int x, int y, int z, long frame, @NonNull String before) {
+    void predicted(int x, int y, int z, long frame, @NonNull Block before) {
         final Waiting already = waiting.get(new Position(x, y, z));
         if (already != null) {
             // The server still has what it had before the first change
@@ -78,9 +80,9 @@ final class PredictedBlocks {
      * @param x The block's x.
      * @param y The block's y.
      * @param z The block's z.
-     * @param block The block's full name now, on the server.
+     * @param block The block now on the server, with its state.
      */
-    void serverChanged(int x, int y, int z, @NonNull String block) {
+    void serverChanged(int x, int y, int z, @NonNull Block block) {
         final Waiting change = waiting.get(new Position(x, y, z));
         if (change != null) {
             change.server = block;

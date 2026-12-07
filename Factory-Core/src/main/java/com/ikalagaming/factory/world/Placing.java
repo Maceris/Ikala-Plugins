@@ -2,6 +2,7 @@ package com.ikalagaming.factory.world;
 
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
@@ -11,6 +12,7 @@ import com.ikalagaming.factory.sim.PlayerSimulation;
 import lombok.NonNull;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +44,26 @@ public final class Placing {
         String name(int x, int y, int z);
     }
 
+    /** The blocks at positions, with their states. */
+    @FunctionalInterface
+    public interface BlockAt {
+        /**
+         * The block at a position.
+         *
+         * @param x Its x.
+         * @param y Its y.
+         * @param z Its z.
+         * @return The block, or null where the blocks aren't known.
+         */
+        Block block(int x, int y, int z);
+    }
+
+    /** Each side's step in x, by its index in {@link OrientKind#SIDES}. */
+    private static final int[] SIDE_X = {0, 1, 0, -1};
+
+    /** Each side's step in z, by its index in {@link OrientKind#SIDES}. */
+    private static final int[] SIDE_Z = {-1, 0, 1, 0};
+
     /**
      * Where a block goes.
      *
@@ -57,6 +79,9 @@ public final class Placing {
     /** Blocks a placed block takes the place of, besides air. */
     private final Set<String> replaceable;
 
+    /** The blocks' states, for working out the state a block is placed in. */
+    private final StateTable states;
+
     /**
      * Rules from lists of blocks.
      *
@@ -64,8 +89,23 @@ public final class Placing {
      * @param replaceable The blocks a placed block may take the place of; air always is.
      */
     public Placing(@NonNull Set<String> placeable, @NonNull Set<String> replaceable) {
+        this(placeable, replaceable, StateTable.of(Map.of()));
+    }
+
+    /**
+     * Rules from lists of blocks and their states.
+     *
+     * @param placeable The blocks that can be placed, each from the item of its name.
+     * @param replaceable The blocks a placed block may take the place of; air always is.
+     * @param states The blocks' states and how placing sets them.
+     */
+    public Placing(
+            @NonNull Set<String> placeable,
+            @NonNull Set<String> replaceable,
+            @NonNull StateTable states) {
         this.placeable = Set.copyOf(placeable);
         this.replaceable = Set.copyOf(replaceable);
+        this.states = states;
     }
 
     /**
@@ -90,7 +130,153 @@ public final class Placing {
                 replaceable.add(name);
             }
         }
-        return new Placing(placeable, replaceable);
+        return new Placing(placeable, replaceable, StateTable.of(blocks));
+    }
+
+    /**
+     * The block a placed item becomes, in the state its place kind works out from how it was
+     * placed. See the Block States design doc, "Placement Rules".
+     *
+     * @param item The item's full name, which is also the block's.
+     * @param hit The block aimed at, and the face and height the aim went in at.
+     * @param target Where the block goes.
+     * @param yaw Which way the player looks, in binary angles.
+     * @param blocks The blocks around, for stairs to find their neighbors.
+     * @return The block, or null if it can't be placed this way, like a ladder on a floor.
+     */
+    public Block placed(
+            @NonNull String item,
+            @NonNull Aim.Hit hit,
+            @NonNull Target target,
+            int yaw,
+            @NonNull BlockAt blocks) {
+        final BlockDefinition definition = states.definition(item).orElse(null);
+        if (definition == null) {
+            return new Block(item, null);
+        }
+        final StateList list = definition.states().list();
+        final int face = hit.face();
+        final int looking = side(yaw);
+        int state = 0;
+        switch (definition.states().place()) {
+            case PLAIN -> {
+                // The default state
+            }
+            case FACING_PLAYER ->
+                    state = list.with(state, OrientKind.KEY_FACING, OrientKind.SIDES.get(looking));
+            case FACING_FACE -> {
+                if (face == Aim.UP || face == Aim.DOWN) {
+                    return null;
+                }
+                // Into the face: toward the block the face belongs to
+                state = list.with(state, OrientKind.KEY_FACING, OrientKind.facingOf(face ^ 1));
+            }
+            case AXIS_FACE ->
+                    state = list.with(state, OrientKind.KEY_AXIS, OrientKind.AXES.get(face / 2));
+            case SLAB -> state = list.with(state, OrientKind.KEY_HALF, half(hit, target));
+            case STAIRS -> {
+                state = list.with(state, OrientKind.KEY_FACING, OrientKind.SIDES.get(looking));
+                final String half = half(hit, target);
+                state = list.with(state, OrientKind.KEY_HALF, half);
+                state =
+                        list.with(
+                                state,
+                                OrientKind.KEY_SHAPE,
+                                stairShape(looking, half, target, blocks));
+            }
+        }
+        return states.block(states.id(item, state));
+    }
+
+    /**
+     * The side a player looks toward.
+     *
+     * @param yaw Which way they look, in binary angles.
+     * @return The side's index in {@link OrientKind#SIDES}.
+     */
+    static int side(int yaw) {
+        return Math.floorMod(Math.floorDiv(yaw + Angle.QUARTER / 2, Angle.QUARTER), 4);
+    }
+
+    /**
+     * The half a stair or slab is placed in: the top against the underside of a block or the upper
+     * half of a side, else the bottom.
+     *
+     * @param hit The block aimed at.
+     * @param target Where the block goes.
+     * @return {@link OrientKind#TOP} or {@link OrientKind#BOTTOM}.
+     */
+    private static String half(Aim.Hit hit, Target target) {
+        final boolean top =
+                hit.face() == Aim.DOWN
+                        || (hit.face() != Aim.UP
+                                && hit.hitY() - ((long) target.y() << Fixed.SHIFT) > Fixed.ONE / 2);
+        return top ? OrientKind.TOP : OrientKind.BOTTOM;
+    }
+
+    /**
+     * The shape a stair takes from the stairs in front of and behind it, as Minecraft works it out:
+     * a stair behind it turned across makes an outer corner, one in front turned across an inner
+     * corner, unless a stair beside it already lines up with this one.
+     *
+     * @param facing The new stair's facing, as an index in {@link OrientKind#SIDES}.
+     * @param half Its half.
+     * @param at Where it goes.
+     * @param blocks The blocks around.
+     * @return The shape, from {@link OrientKind#STAIR_SHAPES}.
+     */
+    private String stairShape(int facing, String half, Target at, BlockAt blocks) {
+        final int counterclockwise = (facing + 3) % 4;
+        final int behind = stairFacing(blocks, at, facing, half);
+        if (behind >= 0
+                && behind % 2 != facing % 2
+                && canTurn(blocks, at, (behind + 2) % 4, facing, half)) {
+            return behind == counterclockwise ? OrientKind.OUTER_LEFT : OrientKind.OUTER_RIGHT;
+        }
+        final int front = stairFacing(blocks, at, (facing + 2) % 4, half);
+        if (front >= 0 && front % 2 != facing % 2 && canTurn(blocks, at, front, facing, half)) {
+            return front == counterclockwise ? OrientKind.INNER_LEFT : OrientKind.INNER_RIGHT;
+        }
+        return OrientKind.STRAIGHT;
+    }
+
+    /**
+     * Whether a stair may turn a corner toward a side: not when the stair on that side lines up
+     * with it already.
+     *
+     * @param blocks The blocks around.
+     * @param at The stair.
+     * @param side The side, as an index in {@link OrientKind#SIDES}.
+     * @param facing The stair's facing.
+     * @param half Its half.
+     * @return True if it may.
+     */
+    private boolean canTurn(BlockAt blocks, Target at, int side, int facing, String half) {
+        return stairFacing(blocks, at, side, half) != facing;
+    }
+
+    /**
+     * The facing of a stair beside a position, when it is in the same half.
+     *
+     * @param blocks The blocks around.
+     * @param at The position.
+     * @param side Which side to look, as an index in {@link OrientKind#SIDES}.
+     * @param half The half it must be in.
+     * @return Its facing as an index in {@link OrientKind#SIDES}, or -1 if there is no such stair.
+     */
+    private int stairFacing(BlockAt blocks, Target at, int side, String half) {
+        final Block block = blocks.block(at.x() + SIDE_X[side], at.y(), at.z() + SIDE_Z[side]);
+        if (block == null) {
+            return -1;
+        }
+        final int id = states.id(block);
+        if (id == StateTable.UNKNOWN
+                || states.definition(block.getName()).orElseThrow().states().orient()
+                        != OrientKind.STAIRS
+                || !half.equals(states.value(id, OrientKind.KEY_HALF))) {
+            return -1;
+        }
+        return OrientKind.SIDES.indexOf(states.value(id, OrientKind.KEY_FACING));
     }
 
     /**

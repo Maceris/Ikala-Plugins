@@ -170,8 +170,8 @@ public final class ServerCommands {
                 new Command(
                         "setblock",
                         SETBLOCK,
-                        "/setblock <x> <y> <z> <block>",
-                        "Change one block; ~ is relative to you",
+                        "/setblock <x> <y> <z> <block>[key=value,...]",
+                        "Change one block, maybe in a state; ~ is relative to you",
                         this::setBlock));
         add(
                 new Command(
@@ -562,12 +562,28 @@ public final class ServerCommands {
             usage(sender, "setblock");
             return;
         }
-        final Optional<String> block = world.blockNamed(args.get(3));
-        if (block.isEmpty()) {
-            sender.reply(ChatText.of("There's no block named " + args.get(3) + ".", ChatText.RED));
+        // The block, then maybe its state in brackets: oak_stairs[facing=east,half=top]
+        final String typed = args.get(3);
+        final int bracket = typed.indexOf('[');
+        if (bracket >= 0 && !typed.endsWith("]")) {
+            usage(sender, "setblock");
             return;
         }
-        if (!world.setBlock(cell[0], cell[1], cell[2], new Block(block.get(), null))) {
+        final String name = bracket < 0 ? typed : typed.substring(0, bracket);
+        final String values = bracket < 0 ? "" : typed.substring(bracket + 1, typed.length() - 1);
+        final Optional<String> found = world.blockNamed(name);
+        if (found.isEmpty()) {
+            sender.reply(ChatText.of("There's no block named " + name + ".", ChatText.RED));
+            return;
+        }
+        final Block block;
+        try {
+            block = world.blockInState(found.get(), values);
+        } catch (IllegalArgumentException e) {
+            sender.reply(ChatText.of(e.getMessage() + ".", ChatText.RED));
+            return;
+        }
+        if (!world.setBlock(cell[0], cell[1], cell[2], block)) {
             sender.reply(ChatText.of("That block isn't loaded.", ChatText.RED));
             return;
         }
@@ -575,11 +591,12 @@ public final class ServerCommands {
                 ChatText.of(
                         String.format(
                                 Locale.ROOT,
-                                "Set %d, %d, %d to %s.",
+                                "Set %d, %d, %d to %s%s.",
                                 cell[0],
                                 cell[1],
                                 cell[2],
-                                block.get()),
+                                found.get(),
+                                values.isBlank() ? "" : "[" + values + "]"),
                         ChatText.GREY));
     }
 

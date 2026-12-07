@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.client;
 
+import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
@@ -70,14 +71,26 @@ public final class ClientWorld {
      * @return The block's name, or null if its chunk isn't here.
      */
     public String blockName(long x, long y, long z) {
+        final Block block = block(x, y, z);
+        return block == null ? null : block.getName();
+    }
+
+    /**
+     * The block at a position, with its state, if its chunk is here.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The block, or null if its chunk isn't here.
+     */
+    public Block block(long x, long y, long z) {
         final Chunk chunk = chunks.get(ChunkPos.containing(x, y, z));
         return chunk == null
                 ? null
                 : chunk.getBlock(
-                                (int) Math.floorMod(x, World.CHUNK_SIZE),
-                                (int) Math.floorMod(y, World.CHUNK_SIZE),
-                                (int) Math.floorMod(z, World.CHUNK_SIZE))
-                        .getName();
+                        (int) Math.floorMod(x, World.CHUNK_SIZE),
+                        (int) Math.floorMod(y, World.CHUNK_SIZE),
+                        (int) Math.floorMod(z, World.CHUNK_SIZE));
     }
 
     /**

@@ -48,6 +48,7 @@ import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.SpawnPlatform;
@@ -203,8 +204,8 @@ public final class ServerWorld implements AutoCloseable {
     /** The frame the pending block changes are stamped with. */
     private long pendingStamp = -1;
 
-    /** The block names of {@link #pendingChanges}, in the same order. */
-    private final Map<ChunkPos, List<String>> pendingNames = new HashMap<>();
+    /** The blocks of {@link #pendingChanges}, with their states, in the same order. */
+    private final Map<ChunkPos, List<Block>> pendingNames = new HashMap<>();
 
     /**
      * Chunks changed since they were generated, which are kept loaded until changes can be saved,
@@ -725,7 +726,9 @@ public final class ServerWorld implements AutoCloseable {
      * @param block The new block.
      * @return False if the chunk isn't loaded, so nothing changed.
      */
-    public boolean setBlock(int x, int y, int z, @NonNull Block block) {
+    public boolean setBlock(int x, int y, int z, @NonNull Block given) {
+        // Every state value written out, so equal states make equal blocks in the palette
+        final Block block = shapes.table().canonical(given);
         final ChunkPos pos = ChunkPos.containing(x, y, z);
         final Optional<Chunk> loaded = loadedChunk(pos);
         if (loaded.isEmpty()) {
@@ -751,7 +754,7 @@ public final class ServerWorld implements AutoCloseable {
             pendingStamp = blockStamp;
         }
         pendingChanges.computeIfAbsent(pos, key -> new ArrayList<>()).add(new int[] {x, y, z});
-        pendingNames.computeIfAbsent(pos, key -> new ArrayList<>()).add(block.getName());
+        pendingNames.computeIfAbsent(pos, key -> new ArrayList<>()).add(block);
         return true;
     }
 
@@ -775,6 +778,19 @@ public final class ServerWorld implements AutoCloseable {
                         .filter(full -> full.substring(full.indexOf(':') + 1).equals(wanted))
                         .toList();
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
+    /**
+     * A block in a state, as {@code /setblock} takes it.
+     *
+     * @param name The block's full name.
+     * @param values Its state values, like {@code facing=east,half=top}; keys left out take their
+     *     defaults.
+     * @return The block.
+     * @throws IllegalArgumentException If the block has no such key or value.
+     */
+    public Block blockInState(@NonNull String name, @NonNull String values) {
+        return shapes.table().block(name, values);
     }
 
     /**
@@ -813,10 +829,17 @@ public final class ServerWorld implements AutoCloseable {
                 if (message == null) {
                     message = new BlockChanges(pendingStamp);
                 }
-                final List<String> names = pendingNames.get(entry.getKey());
+                final List<Block> blocks = pendingNames.get(entry.getKey());
                 for (int i = 0; i < entry.getValue().size(); ++i) {
                     final int[] at = entry.getValue().get(i);
-                    message.add(at[0], at[1], at[2], names.get(i));
+                    final Block block = blocks.get(i);
+                    final int id = shapes.table().id(block);
+                    message.add(
+                            at[0],
+                            at[1],
+                            at[2],
+                            block.getName(),
+                            id == StateTable.UNKNOWN ? "" : shapes.table().text(id));
                 }
             }
             if (message != null) {
@@ -1572,7 +1595,16 @@ public final class ServerWorld implements AutoCloseable {
         if (target == null) {
             return;
         }
-        final Block block = new Block(item, null);
+        final Block block =
+                placing.placed(
+                        item,
+                        hit,
+                        target,
+                        sim.get(PlayerSimulation.MOVEMENT, entity).yaw(),
+                        (x, y, z) -> sentBlock(player, x, y, z));
+        if (block == null) {
+            return;
+        }
         final BlockShape shape = shapes.shape(block);
         for (ServerPlayer other : players.values()) {
             if (Placing.overlaps(
@@ -1802,14 +1834,27 @@ public final class ServerWorld implements AutoCloseable {
      * @return The block's full name, or null if they haven't been sent its chunk.
      */
     private String sentBlockName(@NonNull ServerPlayer player, int x, int y, int z) {
+        final Block block = sentBlock(player, x, y, z);
+        return block == null ? null : block.getName();
+    }
+
+    /**
+     * The block at a position, with its state, as a player has been sent it. Tick thread only.
+     *
+     * @param player The player.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The block, or null if they haven't been sent its chunk.
+     */
+    private Block sentBlock(@NonNull ServerPlayer player, int x, int y, int z) {
         final Chunk chunk = sentChunk(player, ChunkPos.containing(x, y, z));
         return chunk == null
                 ? null
                 : chunk.getBlock(
-                                Math.floorMod(x, com.ikalagaming.factory.world.World.CHUNK_SIZE),
-                                Math.floorMod(y, com.ikalagaming.factory.world.World.CHUNK_SIZE),
-                                Math.floorMod(z, com.ikalagaming.factory.world.World.CHUNK_SIZE))
-                        .getName();
+                        Math.floorMod(x, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                        Math.floorMod(y, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                        Math.floorMod(z, com.ikalagaming.factory.world.World.CHUNK_SIZE));
     }
 
     /**

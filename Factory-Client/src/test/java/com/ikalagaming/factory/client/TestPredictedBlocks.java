@@ -42,6 +42,9 @@ class TestPredictedBlocks {
     /** What is placed. */
     private static final String DIRT = "t:dirt";
 
+    /** Dirt, as a block. */
+    private static final Block DIRT_BLOCK = new Block(DIRT, null);
+
     /** Where the known hosts file would go. */
     @TempDir Path folder;
 
@@ -49,18 +52,18 @@ class TestPredictedBlocks {
     @Test
     void testSettling() {
         final PredictedBlocks predicted = new PredictedBlocks();
-        predicted.predicted(1, 2, 3, 10, World.AIR_NAME);
-        predicted.predicted(4, 5, 6, 12, World.AIR_NAME);
-        predicted.serverChanged(1, 2, 3, DIRT);
-        predicted.serverChanged(7, 7, 7, DIRT);
+        predicted.predicted(1, 2, 3, 10, World.AIR);
+        predicted.predicted(4, 5, 6, 12, World.AIR);
+        predicted.serverChanged(1, 2, 3, DIRT_BLOCK);
+        predicted.serverChanged(7, 7, 7, DIRT_BLOCK);
         assertEquals(List.of(), predicted.answered(9));
-        assertEquals(List.of(new PredictedBlocks.Settled(1, 2, 3, DIRT)), predicted.answered(11));
+        assertEquals(
+                List.of(new PredictedBlocks.Settled(1, 2, 3, DIRT_BLOCK)), predicted.answered(11));
         // Changed again before the answer: still what the server had at first
-        predicted.predicted(4, 5, 6, 20, DIRT);
+        predicted.predicted(4, 5, 6, 20, DIRT_BLOCK);
         assertEquals(List.of(), predicted.answered(12));
         assertEquals(
-                List.of(new PredictedBlocks.Settled(4, 5, 6, World.AIR_NAME)),
-                predicted.expire(21));
+                List.of(new PredictedBlocks.Settled(4, 5, 6, World.AIR)), predicted.expire(21));
         assertEquals(0, predicted.size());
     }
 

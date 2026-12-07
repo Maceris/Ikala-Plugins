@@ -77,12 +77,13 @@ class TestRequestCodec {
         assertTrue(receiver.isOpen());
     }
 
-    /** Block changes, with negative positions, arrive as they were sent. */
+    /** Block changes, with negative positions and states, arrive as they were sent. */
     @Test
     void blockChangesRoundTrip() {
         final BlockChanges changes = new BlockChanges(123_456_789_012L);
         changes.add(-5, 63, 1_000_000, "lotomation:bronze");
         changes.add(0, -64, -1, "factory:air");
+        changes.add(1, 2, 3, "lotomation:oak_stairs", "facing=east,half=top,shape=straight");
         EmbeddedChannel sender = channel();
         assertTrue(sender.writeOutbound(changes));
         EmbeddedChannel receiver = channel();

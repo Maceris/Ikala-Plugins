@@ -57,8 +57,23 @@ public final class Aim {
      * @param z The block's z.
      * @param face The face the ray went in through, from {@link #WEST} to {@link #SOUTH}.
      * @param distance How far along the ray it is, in fixed point meters.
+     * @param hitY The height the ray went in at, in fixed point meters, for placing the top or
+     *     bottom half of a block.
      */
-    public record Hit(int x, int y, int z, int face, long distance) {
+    public record Hit(int x, int y, int z, int face, long distance, long hitY) {
+
+        /**
+         * A block aimed at through the middle of its height.
+         *
+         * @param x The block's x.
+         * @param y The block's y.
+         * @param z The block's z.
+         * @param face The face the ray went in through.
+         * @param distance How far along the ray it is, in fixed point meters.
+         */
+        public Hit(int x, int y, int z, int face, long distance) {
+            this(x, y, z, face, distance, ((long) y << Fixed.SHIFT) + Fixed.ONE / 2);
+        }
 
         /**
          * The x of the block beside the face aimed at.
@@ -239,7 +254,14 @@ public final class Aim {
                 continue;
             }
             if (best == null || enter < best.distance()) {
-                best = new Hit((int) cell[0], (int) cell[1], (int) cell[2], face, enter);
+                best =
+                        new Hit(
+                                (int) cell[0],
+                                (int) cell[1],
+                                (int) cell[2],
+                                face,
+                                enter,
+                                origin[1] + Fixed.mul(dir[1], enter));
             }
         }
         return best;

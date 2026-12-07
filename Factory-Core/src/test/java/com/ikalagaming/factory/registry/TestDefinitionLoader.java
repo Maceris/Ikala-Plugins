@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.OrientKind;
+import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.gen.WorldgenFixtures;
 
@@ -225,6 +228,64 @@ class TestDefinitionLoader {
                 new BreakRule(BreakRule.BREAK, 1, 5000),
                 blocks.find("test:steel").orElseThrow().breaking());
         assertEquals(BreakRule.DEFAULT, blocks.find("test:plain").orElseThrow().breaking());
+        assertFalse(blocks.containsKey("test:odd"));
+    }
+
+    /**
+     * States, orient kinds, forms and place kinds load; a block whose kind lacks what it needs, or
+     * names a kind there isn't, is left out.
+     *
+     * @param base A temporary folder, holding the {@code Test} plugin's folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testStates(@TempDir Path base) throws IOException {
+        final Path folder = base.resolve("Test/data");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "stairs",
+                "{states:{facing:[T;\"north\",\"east\",\"south\",\"west\"],"
+                        + " half:[T;\"bottom\",\"top\"],"
+                        + " shape:[T;\"straight\",\"inner_left\",\"inner_right\","
+                        + "\"outer_left\",\"outer_right\"]},"
+                        + " orient:\"stairs\", place:\"stairs\","
+                        + " forms:{straight:{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
+                        + " {from:[I;0,8,0], to:[I;16,16,8]}]},"
+                        + " inner:{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
+                        + " {from:[I;0,8,0], to:[I;16,16,8]}, {from:[I;0,8,8], to:[I;8,16,16]}]},"
+                        + " outer:{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
+                        + " {from:[I;0,8,0], to:[I;8,16,8]}]}}}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "log",
+                "{states:{axis:[T;\"y\",\"x\",\"z\"]}, orient:\"axis\", place:\"axis_face\"}");
+        write(
+                folder,
+                DefinitionLoader.BLOCKS_FOLDER,
+                "broken_stairs",
+                "{states:{facing:[T;\"north\"]}, orient:\"stairs\"}");
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, "odd", "{orient:\"sideways\"}");
+        final Registries registries = new Registries();
+        DefinitionLoader.loadAll(List.of(folder), registries);
+        final BlockRegistry blocks = registries.getBlockRegistry();
+
+        final BlockDefinition stairs = blocks.find("test:stairs").orElseThrow();
+        assertEquals(OrientKind.STAIRS, stairs.states().orient());
+        assertEquals(PlaceKind.STAIRS, stairs.states().place());
+        assertEquals(40, stairs.states().list().count());
+        assertEquals("north", stairs.states().list().value(0, OrientKind.KEY_FACING));
+        assertEquals(
+                Set.of(OrientKind.STRAIGHT, OrientKind.INNER, OrientKind.OUTER),
+                stairs.states().forms().keySet());
+        // The default state's form is the block's shape
+        assertEquals(stairs.states().forms().get(OrientKind.STRAIGHT), stairs.shape());
+        final BlockDefinition log = blocks.find("test:log").orElseThrow();
+        assertEquals(OrientKind.AXIS, log.states().orient());
+        assertEquals(PlaceKind.AXIS_FACE, log.states().place());
+        assertEquals(BlockShape.FULL, log.shape());
+        assertFalse(blocks.containsKey("test:broken_stairs"));
         assertFalse(blocks.containsKey("test:odd"));
     }
 

@@ -60,6 +60,9 @@ public final class BlockShape {
     /** Its kind, worked out once. */
     private final Kind kind;
 
+    /** The faces of the cell it covers entirely, see {@link #solidFaces()}. */
+    private final int solidFaces;
+
     /**
      * A shape from checked boxes.
      *
@@ -68,6 +71,7 @@ public final class BlockShape {
     private BlockShape(int[] boxes) {
         this.boxes = boxes;
         kind = boxes.length == 0 ? Kind.OPEN : coversCell(boxes) ? Kind.FULL : Kind.SHAPED;
+        solidFaces = solidFacesOf(boxes);
     }
 
     /**
@@ -163,25 +167,88 @@ public final class BlockShape {
      * @return The turned shape.
      */
     public BlockShape turned(int quarterTurns) {
-        final int turns = Math.floorMod(quarterTurns, 4);
-        if (turns == 0 || kind != Kind.SHAPED) {
+        return turned(Orientation.aboutUp(quarterTurns));
+    }
+
+    /**
+     * The shape turned about the cell's middle. Every box stays on the grid, since each of the 24
+     * turns maps the grid onto itself.
+     *
+     * @param orientation The turn.
+     * @return The turned shape.
+     */
+    public BlockShape turned(@NonNull Orientation orientation) {
+        if (Orientation.IDENTITY.equals(orientation) || kind != Kind.SHAPED) {
             return this;
         }
-        int[] out = boxes.clone();
-        for (int turn = 0; turn < turns; ++turn) {
-            final int[] next = new int[out.length];
-            for (int box = 0; box < out.length; box += BOX_SIZE) {
-                // (x, z) to (CELL - z, x), which takes -z to +x
-                next[box + MIN_X] = CELL - out[box + MAX_Z];
-                next[box + MAX_X] = CELL - out[box + MIN_Z];
-                next[box + MIN_Z] = out[box + MIN_X];
-                next[box + MAX_Z] = out[box + MAX_X];
-                next[box + MIN_Y] = out[box + MIN_Y];
-                next[box + MAX_Y] = out[box + MAX_Y];
+        final int half = CELL / 2;
+        final int[] out = new int[boxes.length];
+        for (int box = 0; box < boxes.length; box += BOX_SIZE) {
+            for (int row = 0; row < 3; ++row) {
+                // Each out axis comes from one in axis, maybe reversed, about the middle
+                for (int column = 0; column < 3; ++column) {
+                    final int sign = orientation.get(row, column);
+                    if (sign == 0) {
+                        continue;
+                    }
+                    final int low = boxes[box + MIN_X + column] - half;
+                    final int high = boxes[box + MAX_X + column] - half;
+                    out[box + MIN_X + row] = half + (sign > 0 ? low : -high);
+                    out[box + MAX_X + row] = half + (sign > 0 ? high : -low);
+                }
             }
-            out = next;
         }
         return new BlockShape(out);
+    }
+
+    /**
+     * Which faces of the cell the boxes cover entirely, so a ladder can hang on them or a
+     * neighbor's face hides behind them.
+     *
+     * @return A mask with bit {@code 1 << face} set for each covered face, faces as in {@link Aim}.
+     */
+    public int solidFaces() {
+        return solidFaces;
+    }
+
+    /**
+     * Work out which faces of the cell boxes cover entirely.
+     *
+     * @param boxes The boxes.
+     * @return The mask, as {@link #solidFaces()}.
+     */
+    private static int solidFacesOf(int[] boxes) {
+        int mask = 0;
+        for (int face = 0; face < 6; ++face) {
+            final int axis = face / 2;
+            final int plane = face % 2 == 0 ? 0 : CELL;
+            // The two other axes span the face
+            final int u = (axis + 1) % 3;
+            final int v = (axis + 2) % 3;
+            final boolean[] covered = new boolean[CELL * CELL];
+            for (int box = 0; box < boxes.length; box += BOX_SIZE) {
+                final boolean touches =
+                        plane == 0
+                                ? boxes[box + MIN_X + axis] == 0
+                                : boxes[box + MAX_X + axis] == CELL;
+                if (!touches) {
+                    continue;
+                }
+                for (int a = boxes[box + MIN_X + u]; a < boxes[box + MAX_X + u]; ++a) {
+                    for (int b = boxes[box + MIN_X + v]; b < boxes[box + MAX_X + v]; ++b) {
+                        covered[a * CELL + b] = true;
+                    }
+                }
+            }
+            boolean all = true;
+            for (boolean cell : covered) {
+                all &= cell;
+            }
+            if (all) {
+                mask |= 1 << face;
+            }
+        }
+        return mask;
     }
 
     @Override

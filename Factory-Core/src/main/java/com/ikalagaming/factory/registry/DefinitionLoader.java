@@ -10,7 +10,10 @@ import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.OrientKind;
+import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.SizeClass;
+import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -136,6 +139,18 @@ public class DefinitionLoader {
     /** The key of how many seconds a block takes to break with the right tool. */
     public static final String KEY_HARDNESS = "hardness";
 
+    /** The key of a block's state keys and their values. */
+    public static final String KEY_STATES = "states";
+
+    /** The key of how a block's state turns it. */
+    public static final String KEY_ORIENT = "orient";
+
+    /** The key of a block's forms. */
+    public static final String KEY_FORMS = "forms";
+
+    /** The key of how placing sets a block's state. */
+    public static final String KEY_PLACE = "place";
+
     /**
      * Load every definition from some content folders, in order.
      *
@@ -231,13 +246,18 @@ public class DefinitionLoader {
                         values(root.get(), ContentSchemas.BLOCK, id, KEY_COLLISION, KEY_MEDIUM);
                 final String material = values.text(KEY_MATERIAL);
                 final List<String> tags = values.texts(KEY_TAGS);
-                final BlockShape shape = shapeOf(values.get(KEY_COLLISION));
+                final BlockDefinition.States states = statesOf(values);
+                final String defaultForm = states.form(0);
+                final BlockShape shape =
+                        defaultForm == null
+                                ? shapeOf(values.get(KEY_COLLISION))
+                                : states.forms().get(defaultForm);
                 final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
                 final BreakRule breaking = breakRuleOf(values.get(KEY_BREAK));
                 blockRegistry.register(
                         id,
                         new BlockDefinition(
-                                modName, name, material, tags, shape, medium, breaking));
+                                modName, name, material, tags, shape, medium, breaking, states));
                 if (values.flag(KEY_ITEM)) {
                     itemRegistry.register(
                             id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
@@ -481,6 +501,52 @@ public class DefinitionLoader {
                         ? Math.round(number.doubleValue() * MILLIS_PER_SECOND)
                         : BreakRule.DEFAULT.hardnessMillis();
         return new BreakRule(action, tier, millis);
+    }
+
+    /**
+     * A block's states from its file's values.
+     *
+     * @param values The block's values.
+     * @return The states; none when the file lists none.
+     * @throws IllegalArgumentException If the states, orient kind and forms don't fit together.
+     */
+    static BlockDefinition.States statesOf(@NonNull Schema.Values values) {
+        final Map<String, List<String>> keys = new LinkedHashMap<>();
+        if (values.get(KEY_STATES) instanceof Map<?, ?> states) {
+            for (Map.Entry<?, ?> entry : states.entrySet()) {
+                if (!(entry.getValue() instanceof List<?> list)) {
+                    throw new IllegalArgumentException(
+                            "State " + entry.getKey() + " needs a list of values");
+                }
+                keys.put(
+                        String.valueOf(entry.getKey()),
+                        list.stream().map(String::valueOf).toList());
+            }
+        }
+        final Map<String, BlockShape> forms = new LinkedHashMap<>();
+        if (values.get(KEY_FORMS) instanceof Map<?, ?> found) {
+            for (Map.Entry<?, ?> entry : found.entrySet()) {
+                final Object collision =
+                        entry.getValue() instanceof Map<?, ?> form ? form.get(KEY_COLLISION) : null;
+                forms.put(String.valueOf(entry.getKey()), shapeOf(collision));
+            }
+        }
+        final String orientName = values.text(KEY_ORIENT);
+        final OrientKind orient =
+                OrientKind.named(orientName == null ? OrientKind.NONE.fileName() : orientName)
+                        .orElseThrow(
+                                () -> new IllegalArgumentException("No orient kind " + orientName));
+        final String placeName = values.text(KEY_PLACE);
+        final PlaceKind place =
+                PlaceKind.named(placeName == null ? PlaceKind.PLAIN.fileName() : placeName)
+                        .orElseThrow(
+                                () -> new IllegalArgumentException("No place kind " + placeName));
+        if (keys.isEmpty() && forms.isEmpty() && orient == OrientKind.NONE) {
+            return place == PlaceKind.PLAIN
+                    ? BlockDefinition.States.NONE
+                    : new BlockDefinition.States(StateList.NONE, orient, place);
+        }
+        return new BlockDefinition.States(StateList.of(keys), orient, forms, place);
     }
 
     /**

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.MoveMode;
@@ -80,5 +81,141 @@ class TestPlacing {
     @Test
     void testRepeat() {
         assertEquals(12, Placing.REPEAT_FRAMES);
+    }
+
+    /** The blocks with states from {@link TestStateTable}. */
+    private static final StateTable STATES = StateTable.of(TestStateTable.definitions());
+
+    /** Rules that place them. */
+    private static final Placing STATE_RULES =
+            new Placing(
+                    Set.of(
+                            TestStateTable.STAIRS,
+                            TestStateTable.LADDER,
+                            TestStateTable.LOG,
+                            TestStateTable.SLAB),
+                    Set.of(),
+                    STATES);
+
+    /** Where the tests place: the cell at the origin. */
+    private static final Placing.Target ORIGIN = new Placing.Target(0, 0, 0);
+
+    /** Nothing around. */
+    private static final Placing.BlockAt EMPTY = (x, y, z) -> World.AIR;
+
+    /**
+     * A hit on a face of the block beside the origin, at a height.
+     *
+     * @param face The face aimed at; the block hit is on the other side of it from the origin.
+     * @param height How far up the origin's cell the aim went in, in sixteenths.
+     * @return The hit.
+     */
+    private static Aim.Hit hit(int face, int height) {
+        final int[][] steps = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        final int[] step = steps[face];
+        return new Aim.Hit(step[0], step[1], step[2], face, Fixed.ONE, (long) height * Fixed.GRID);
+    }
+
+    /**
+     * Place a block and give its state as text.
+     *
+     * @param block The block.
+     * @param hit The hit.
+     * @param yaw Which way the player looks.
+     * @param around The blocks around.
+     * @return The state's values as text, or null if refused.
+     */
+    private static String place(String block, Aim.Hit hit, int yaw, Placing.BlockAt around) {
+        final Block placed = STATE_RULES.placed(block, hit, ORIGIN, yaw, around);
+        return placed == null ? null : STATES.text(STATES.id(placed));
+    }
+
+    /** The side looked toward is the nearest of the four. */
+    @Test
+    void testSide() {
+        assertEquals(0, Placing.side(0));
+        assertEquals(1, Placing.side(Angle.QUARTER));
+        assertEquals(2, Placing.side(2 * Angle.QUARTER));
+        assertEquals(3, Placing.side(-Angle.QUARTER));
+        assertEquals(0, Placing.side(Angle.QUARTER / 2 - 1));
+        assertEquals(1, Placing.side(Angle.QUARTER / 2));
+    }
+
+    /** Ladders face into the face clicked and refuse floors and ceilings; logs lie along it. */
+    @Test
+    void testFacingFaceAndAxis() {
+        // The wall is to the north, so its south face was clicked
+        assertEquals("facing=north", place(TestStateTable.LADDER, hit(Aim.SOUTH, 8), 0, EMPTY));
+        assertEquals("facing=west", place(TestStateTable.LADDER, hit(Aim.EAST, 8), 0, EMPTY));
+        assertNull(place(TestStateTable.LADDER, hit(Aim.UP, 8), 0, EMPTY));
+        assertNull(place(TestStateTable.LADDER, hit(Aim.DOWN, 8), 0, EMPTY));
+        assertEquals("axis=y", place(TestStateTable.LOG, hit(Aim.UP, 0), 0, EMPTY));
+        assertEquals("axis=x", place(TestStateTable.LOG, hit(Aim.WEST, 8), 0, EMPTY));
+        assertEquals("axis=z", place(TestStateTable.LOG, hit(Aim.NORTH, 8), 0, EMPTY));
+    }
+
+    /** Halves: on top of a block the bottom, under one the top, on a side by the height. */
+    @Test
+    void testHalves() {
+        assertEquals("half=bottom", place(TestStateTable.SLAB, hit(Aim.UP, 0), 0, EMPTY));
+        assertEquals("half=top", place(TestStateTable.SLAB, hit(Aim.DOWN, 16), 0, EMPTY));
+        assertEquals("half=bottom", place(TestStateTable.SLAB, hit(Aim.EAST, 7), 0, EMPTY));
+        assertEquals("half=top", place(TestStateTable.SLAB, hit(Aim.EAST, 9), 0, EMPTY));
+        assertEquals(
+                "facing=east,half=top,shape=straight",
+                place(TestStateTable.STAIRS, hit(Aim.DOWN, 16), Angle.QUARTER, EMPTY));
+    }
+
+    /**
+     * Stairs turn a corner toward stairs behind or in front turned across them, as Minecraft's do.
+     */
+    @Test
+    void testStairCorners() {
+        final Block west = STATES.block(TestStateTable.STAIRS, "facing=west");
+        final Block north = STATES.block(TestStateTable.STAIRS, "facing=north");
+        final Block westTop = STATES.block(TestStateTable.STAIRS, "facing=west,half=top");
+        final Aim.Hit floor = hit(Aim.UP, 0);
+        // Behind, to the north, a stair facing west: an outer corner on the left
+        final Placing.BlockAt behind = (x, y, z) -> x == 0 && y == 0 && z == -1 ? west : World.AIR;
+        assertEquals(
+                "facing=north,half=bottom,shape=outer_left",
+                place(TestStateTable.STAIRS, floor, 0, behind));
+        // In front, to the south: an inner corner on the left
+        final Placing.BlockAt front = (x, y, z) -> x == 0 && y == 0 && z == 1 ? west : World.AIR;
+        assertEquals(
+                "facing=north,half=bottom,shape=inner_left",
+                place(TestStateTable.STAIRS, floor, 0, front));
+        // Facing east instead, so the one in front turns right
+        final Placing.BlockAt frontEast =
+                (x, y, z) ->
+                        x == 0 && y == 0 && z == 1
+                                ? STATES.block(TestStateTable.STAIRS, "facing=east")
+                                : World.AIR;
+        assertEquals(
+                "facing=north,half=bottom,shape=inner_right",
+                place(TestStateTable.STAIRS, floor, 0, frontEast));
+        // A stair in the other half doesn't count
+        final Placing.BlockAt otherHalf =
+                (x, y, z) -> x == 0 && y == 0 && z == -1 ? westTop : World.AIR;
+        assertEquals(
+                "facing=north,half=bottom,shape=straight",
+                place(TestStateTable.STAIRS, floor, 0, otherHalf));
+        // Nor one lined up with the corner's other side already: a stair to the east facing north
+        final Placing.BlockAt linedUp =
+                (x, y, z) -> {
+                    if (x == 0 && y == 0 && z == -1) {
+                        return west;
+                    }
+                    return x == 1 && y == 0 && z == 0 ? north : World.AIR;
+                };
+        assertEquals(
+                "facing=north,half=bottom,shape=straight",
+                place(TestStateTable.STAIRS, floor, 0, linedUp));
+    }
+
+    /** A block without states, or one the rules don't know, is placed plain. */
+    @Test
+    void testPlain() {
+        assertEquals(new Block(STONE, null), RULES.placed(STONE, hit(Aim.UP, 0), ORIGIN, 0, EMPTY));
     }
 }

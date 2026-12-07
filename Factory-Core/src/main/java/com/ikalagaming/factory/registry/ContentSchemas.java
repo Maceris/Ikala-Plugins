@@ -1,11 +1,14 @@
 package com.ikalagaming.factory.registry;
 
 import com.ikalagaming.factory.world.BreakRule;
+import com.ikalagaming.factory.world.OrientKind;
+import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
 
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 
@@ -100,6 +103,10 @@ public final class ContentSchemas {
                             MAX_HARDNESS,
                             "Seconds to break with the right tool at speed 1; 0 breaks at once"));
 
+    /** One form of a block: a shape its states may take. */
+    public static final Schema FORM =
+            Schema.of("form", collision("What of this form stops movement, as it faces north"));
+
     /** A block. */
     public static final Schema BLOCK =
             Schema.of(
@@ -113,23 +120,31 @@ public final class ContentSchemas {
                             DefinitionLoader.KEY_TAGS,
                             DefinitionLoader.TAGS_FOLDER,
                             "Its own tags, beside its material's"),
-                    Field.union(
-                            DefinitionLoader.KEY_COLLISION,
+                    collision(
                             "What of it stops movement: full (the default), a whole block; none;"
-                                    + " or boxes on the 1/16 m grid, as it faces north",
-                            Field.choice(
-                                    "name",
-                                    DefinitionLoader.COLLISION_FULL,
-                                    "A whole block, or none",
-                                    DefinitionLoader.COLLISION_FULL,
-                                    DefinitionLoader.COLLISION_NONE),
-                            Field.list(
-                                    "boxes",
-                                    Field.object(
-                                            "box",
-                                            ContentSchemas.BOX,
-                                            "A box within the block's cell"),
-                                    "Boxes within the block's cell")),
+                                    + " or boxes on the 1/16 m grid, as it faces north"),
+                    Field.map(
+                            DefinitionLoader.KEY_STATES,
+                            Field.textList("values", null, "The values, the default first"),
+                            "Its state keys, each with the values it can take"),
+                    Field.choice(
+                            DefinitionLoader.KEY_ORIENT,
+                            OrientKind.NONE.fileName(),
+                            "How its state turns it: none; facing (north, east, south, west);"
+                                    + " facing6 (the four and up, down); axis (x, y, z); stairs"
+                                    + " (facing, half, shape); slab (half)",
+                            orientNames()),
+                    Field.map(
+                            DefinitionLoader.KEY_FORMS,
+                            Field.object("form", FORM, "A form and its collision"),
+                            "Its forms, when its states take different shapes; a state key picks"
+                                    + " one by value, or stairs by shape"),
+                    Field.choice(
+                            DefinitionLoader.KEY_PLACE,
+                            PlaceKind.PLAIN.fileName(),
+                            "How placing it sets its state: plain; facing_player; facing_face;"
+                                    + " axis_face; stairs; slab",
+                            placeNames()),
                     Field.choice(
                             DefinitionLoader.KEY_MEDIUM,
                             "air",
@@ -146,6 +161,46 @@ public final class ContentSchemas {
                             DefinitionLoader.KEY_BREAK,
                             BREAK,
                             "How it is broken; 1 s with a pick, 5 s by hand when left out"));
+
+    /**
+     * A collision field: a whole block, none, or boxes.
+     *
+     * @param description What it is.
+     * @return The field.
+     */
+    private static Field collision(@NonNull String description) {
+        return Field.union(
+                DefinitionLoader.KEY_COLLISION,
+                description,
+                Field.choice(
+                        "name",
+                        DefinitionLoader.COLLISION_FULL,
+                        "A whole block, or none",
+                        DefinitionLoader.COLLISION_FULL,
+                        DefinitionLoader.COLLISION_NONE),
+                Field.list(
+                        "boxes",
+                        Field.object("box", ContentSchemas.BOX, "A box within the block's cell"),
+                        "Boxes within the block's cell"));
+    }
+
+    /**
+     * The names of the orient kinds.
+     *
+     * @return The names.
+     */
+    private static String[] orientNames() {
+        return Arrays.stream(OrientKind.values()).map(OrientKind::fileName).toArray(String[]::new);
+    }
+
+    /**
+     * The names of the place kinds.
+     *
+     * @return The names.
+     */
+    private static String[] placeNames() {
+        return Arrays.stream(PlaceKind.values()).map(PlaceKind::fileName).toArray(String[]::new);
+    }
 
     /** An item that isn't a block. */
     public static final Schema ITEM =

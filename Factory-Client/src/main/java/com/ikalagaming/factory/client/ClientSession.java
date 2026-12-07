@@ -538,12 +538,13 @@ public final class ClientSession implements ClientBoundRequestHandler {
             if (prediction != null) {
                 prediction.blockChanged(x, y, z, request.getFrame(), before.shape(x, y, z));
             }
-            predicted.serverChanged(x, y, z, request.getBlocks().get(i));
+            final Block block = request.block(i);
+            predicted.serverChanged(x, y, z, block);
             chunk.setBlock(
                     Math.floorMod(x, World.CHUNK_SIZE),
                     Math.floorMod(y, World.CHUNK_SIZE),
                     Math.floorMod(z, World.CHUNK_SIZE),
-                    new Block(request.getBlocks().get(i), null));
+                    block);
         }
         changed.forEach(world::put);
     }
@@ -588,11 +589,14 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return null;
         }
         final Placing.Target target = rules.target(hit, this::knownBlock);
-        final Block block = new Block(item, null);
-        if (target == null || Placing.overlaps(blockShapes().shape(block), target, movement)) {
+        if (target == null) {
             return null;
         }
-        final String before = knownBlock(target.x(), target.y(), target.z());
+        final Block block = rules.placed(item, hit, target, movement.yaw(), this::knownBlockAt);
+        if (block == null || Placing.overlaps(blockShapes().shape(block), target, movement)) {
+            return null;
+        }
+        final Block before = knownBlockAt(target.x(), target.y(), target.z());
         changeLocally(target.x(), target.y(), target.z(), block, frame);
         predicted.predicted(target.x(), target.y(), target.z(), frame, before);
         return target;
@@ -613,7 +617,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
         if (!state.broke()) {
             return false;
         }
-        final String before = knownBlock(state.x(), state.y(), state.z());
+        final Block before = knownBlockAt(state.x(), state.y(), state.z());
         if (before == null) {
             return false;
         }
@@ -744,6 +748,18 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     /**
+     * The block at a position, with its state, as this client has it.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The block, or null if its chunk isn't here.
+     */
+    private Block knownBlockAt(int x, int y, int z) {
+        return world.block(x, y, z);
+    }
+
+    /**
      * Put back blocks the server has answered for where they differ from what it has.
      *
      * @param settled The blocks, as the server has them.
@@ -751,10 +767,9 @@ public final class ClientSession implements ClientBoundRequestHandler {
      */
     private void settle(@NonNull List<PredictedBlocks.Settled> settled, long frame) {
         for (PredictedBlocks.Settled block : settled) {
-            final String now = knownBlock(block.x(), block.y(), block.z());
+            final Block now = knownBlockAt(block.x(), block.y(), block.z());
             if (now != null && !now.equals(block.block())) {
-                changeLocally(
-                        block.x(), block.y(), block.z(), new Block(block.block(), null), frame);
+                changeLocally(block.x(), block.y(), block.z(), block.block(), frame);
             }
         }
     }

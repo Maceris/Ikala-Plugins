@@ -4,7 +4,11 @@ import com.ikalagaming.factory.sim.BlockShape;
 
 import lombok.NonNull;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Defines a block.
@@ -14,10 +18,11 @@ import java.util.List;
  * @param material The material that the block is primarily composed of. May be null if we don't
  *     care or can't reasonably define that.
  * @param tags The tags that are applied to the block by default.
- * @param shape What of it stops movement, as it is facing north; see {@link BlockShapes} for other
- *     facings.
+ * @param shape What of it stops movement, as it is facing north, for a block with one form; a block
+ *     with forms has the first form's here.
  * @param medium What fills the rest of its cell.
  * @param breaking How it is broken.
+ * @param states Its states, and how they turn it and pick its form.
  */
 public record BlockDefinition(
         @NonNull String modName,
@@ -26,7 +31,136 @@ public record BlockDefinition(
         @NonNull List<String> tags,
         @NonNull BlockShape shape,
         @NonNull Medium medium,
-        @NonNull BreakRule breaking) {
+        @NonNull BreakRule breaking,
+        @NonNull States states) {
+
+    /**
+     * A block's states: the keys and values, the rule that turns each state, its forms, and how
+     * placing sets the state. See the Block States design doc.
+     *
+     * @param list The state keys and values.
+     * @param orient How a state turns the block.
+     * @param forms The forms by name, each a shape written facing north; empty for one unnamed
+     *     form, the block's {@code shape}.
+     * @param place How placing sets the state.
+     */
+    public record States(
+            @NonNull StateList list,
+            @NonNull OrientKind orient,
+            @NonNull Map<String, BlockShape> forms,
+            @NonNull PlaceKind place) {
+        /** No states: one form, never turned, placed as it is. */
+        public static final States NONE =
+                new States(StateList.NONE, OrientKind.NONE, Map.of(), PlaceKind.PLAIN);
+
+        /**
+         * Copy the forms and check everything fits.
+         *
+         * @throws IllegalArgumentException If the orient kind lacks the states or forms it needs,
+         *     or the forms can't be picked by a state.
+         */
+        public States {
+            forms = new LinkedHashMap<>(forms);
+            final Optional<String> problem = orient.problem(list, forms.keySet());
+            if (problem.isPresent()) {
+                throw new IllegalArgumentException(problem.get());
+            }
+            if (forms.size() > 1 && orient.form(list, 0) == null && formKey(list, forms) == null) {
+                throw new IllegalArgumentException(
+                        "No state picks the form: one key's values must each name a form, as value"
+                                + " or key_value");
+            }
+            forms = Collections.unmodifiableMap(forms);
+        }
+
+        /**
+         * Simple states: keys and a rule to turn them, one form.
+         *
+         * @param list The state keys and values.
+         * @param orient How a state turns the block.
+         * @param place How placing sets the state.
+         */
+        public States(
+                @NonNull StateList list, @NonNull OrientKind orient, @NonNull PlaceKind place) {
+            this(list, orient, Map.of(), place);
+        }
+
+        /**
+         * The key whose values name the forms, as {@code value} or {@code key_value}.
+         *
+         * @param list The state keys and values.
+         * @param forms The forms.
+         * @return The key, or null if none does.
+         */
+        private static String formKey(StateList list, Map<String, BlockShape> forms) {
+            for (String key : list.keys()) {
+                if (list.valuesOf(key).stream()
+                        .allMatch(value -> formName(key, value, forms) != null)) {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * The form a key's value names.
+         *
+         * @param key The key.
+         * @param value The value.
+         * @param forms The forms.
+         * @return The form's name, or null if it names none.
+         */
+        private static String formName(String key, String value, Map<String, BlockShape> forms) {
+            if (forms.containsKey(value)) {
+                return value;
+            }
+            final String joined = key + "_" + value;
+            return forms.containsKey(joined) ? joined : null;
+        }
+
+        /**
+         * The form a state has.
+         *
+         * @param state The state's number.
+         * @return The form's name, or null for a block with one unnamed form.
+         */
+        public String form(int state) {
+            if (forms.isEmpty()) {
+                return null;
+            }
+            final String picked = orient.form(list, state);
+            if (picked != null) {
+                return picked;
+            }
+            if (forms.size() == 1) {
+                return forms.keySet().iterator().next();
+            }
+            final String key = formKey(list, forms);
+            return formName(key, list.value(state, key), forms);
+        }
+    }
+
+    /**
+     * Defines a block without states.
+     *
+     * @param modName The name of the mod the item belongs to.
+     * @param blockName The name of the block.
+     * @param material The material the block is mostly made of, or null.
+     * @param tags The tags that are applied to the block by default.
+     * @param shape What of it stops movement.
+     * @param medium What fills the rest of its cell.
+     * @param breaking How it is broken.
+     */
+    public BlockDefinition(
+            @NonNull String modName,
+            @NonNull String blockName,
+            String material,
+            @NonNull List<String> tags,
+            @NonNull BlockShape shape,
+            @NonNull Medium medium,
+            @NonNull BreakRule breaking) {
+        this(modName, blockName, material, tags, shape, medium, breaking, States.NONE);
+    }
 
     /**
      * Defines a block broken the default way.
@@ -62,5 +196,15 @@ public record BlockDefinition(
             String material,
             @NonNull List<String> tags) {
         this(modName, blockName, material, tags, BlockShape.FULL, Medium.AIR);
+    }
+
+    /**
+     * The shape of a form, unturned.
+     *
+     * @param form The form's name, or null for the block's one form.
+     * @return The shape.
+     */
+    public BlockShape formShape(String form) {
+        return form == null ? shape : states.forms().getOrDefault(form, shape);
     }
 }

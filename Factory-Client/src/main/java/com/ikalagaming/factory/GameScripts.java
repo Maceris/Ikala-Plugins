@@ -12,6 +12,8 @@ import com.ikalagaming.factory.saves.SaveUtil;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.graphics.GraphicsManager;
@@ -639,6 +641,37 @@ public final class GameScripts {
                     final String name =
                             session == null ? null : session.getWorld().blockName(x, y, z);
                     return name == null ? "" : name;
+                },
+                "");
+    }
+
+    /**
+     * A block's state values as the client has it, as {@code /setblock} takes them.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The values, like {@code facing=east,half=bottom}, in key order; empty for a block
+     *     without states, or if its chunk isn't here or outside a game.
+     */
+    public static String blockState(int x, int y, int z) {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    final Block block = session == null ? null : session.getWorld().block(x, y, z);
+                    if (block == null) {
+                        return "";
+                    }
+                    final StringBuilder text = new StringBuilder();
+                    StateList.valuesIn(block.getData())
+                            .forEach(
+                                    (key, value) -> {
+                                        if (!text.isEmpty()) {
+                                            text.append(',');
+                                        }
+                                        text.append(key).append('=').append(value);
+                                    });
+                    return text.toString();
                 },
                 "");
     }

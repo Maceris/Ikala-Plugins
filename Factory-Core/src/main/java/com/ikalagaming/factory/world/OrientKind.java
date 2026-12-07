@@ -1,0 +1,269 @@
+package com.ikalagaming.factory.world;
+
+import com.ikalagaming.factory.sim.Aim;
+import com.ikalagaming.factory.sim.Orientation;
+
+import lombok.NonNull;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * How a block's state turns it: a short rule per kind, so content doesn't spell out 24 rotations,
+ * as a block file's {@code orient} names it. See the Block States design doc, "Orientation".
+ */
+public enum OrientKind {
+    /** Never turned. */
+    NONE,
+    /** {@code facing}: north, east, south or west, by quarter turns about up. */
+    FACING,
+    /** {@code facing}: any of the 6 faces; north turned to it. */
+    FACING6,
+    /** {@code axis}: x, y or z; the form, standing along y, laid along it. */
+    AXIS,
+    /**
+     * Stairs: {@code facing} as {@link #FACING}, {@code half} turns the bottom form upside down
+     * about its front-back line, and {@code shape} picks the straight, inner or outer form.
+     */
+    STAIRS,
+    /** {@code half}: bottom, or top, the bottom form turned upside down. */
+    SLAB;
+
+    /** The state key of facing. */
+    public static final String KEY_FACING = "facing";
+
+    /** The state key of an axis. */
+    public static final String KEY_AXIS = "axis";
+
+    /** The state key of a stair's or slab's half. */
+    public static final String KEY_HALF = "half";
+
+    /** The state key of a stair's shape. */
+    public static final String KEY_SHAPE = "shape";
+
+    /** The bottom half. */
+    public static final String BOTTOM = "bottom";
+
+    /** The top half. */
+    public static final String TOP = "top";
+
+    /** The four sides, as {@code facing} values, clockwise from north. */
+    public static final List<String> SIDES = List.of("north", "east", "south", "west");
+
+    /** The six faces, as {@code facing6} values. */
+    public static final List<String> FACES =
+            List.of("north", "east", "south", "west", "up", "down");
+
+    /** The three axes. */
+    public static final List<String> AXES = List.of("x", "y", "z");
+
+    /** The two halves. */
+    public static final List<String> HALVES = List.of(BOTTOM, TOP);
+
+    /** A straight stair, and its form. */
+    public static final String STRAIGHT = "straight";
+
+    /** An inner corner on the left. */
+    public static final String INNER_LEFT = "inner_left";
+
+    /** An inner corner on the right. */
+    public static final String INNER_RIGHT = "inner_right";
+
+    /** An outer corner on the left. */
+    public static final String OUTER_LEFT = "outer_left";
+
+    /** An outer corner on the right. */
+    public static final String OUTER_RIGHT = "outer_right";
+
+    /** The five stair shapes. */
+    public static final List<String> STAIR_SHAPES =
+            List.of(STRAIGHT, INNER_LEFT, INNER_RIGHT, OUTER_LEFT, OUTER_RIGHT);
+
+    /** The form of both inner corners. */
+    public static final String INNER = "inner";
+
+    /** The form of both outer corners. */
+    public static final String OUTER = "outer";
+
+    /** The forms stairs need. */
+    public static final Set<String> STAIR_FORMS = Set.of(STRAIGHT, INNER, OUTER);
+
+    /**
+     * The kind a block file names.
+     *
+     * @param name The name, like {@code facing} or {@code stairs}.
+     * @return The kind, or empty if there is none by that name.
+     */
+    public static Optional<OrientKind> named(@NonNull String name) {
+        for (OrientKind kind : values()) {
+            if (kind.fileName().equals(name)) {
+                return Optional.of(kind);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Its name in block files.
+     *
+     * @return The name, like {@code facing6}.
+     */
+    public String fileName() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * What is wrong with a block's states and forms for this kind.
+     *
+     * @param states The block's states.
+     * @param forms The names of the block's forms; empty for one unnamed form.
+     * @return A message, or empty if they suit it.
+     */
+    public Optional<String> problem(@NonNull StateList states, @NonNull Set<String> forms) {
+        return switch (this) {
+            case NONE -> Optional.empty();
+            case FACING -> needs(states, KEY_FACING, SIDES);
+            case FACING6 -> needs(states, KEY_FACING, FACES);
+            case AXIS -> needs(states, KEY_AXIS, AXES);
+            case SLAB -> needs(states, KEY_HALF, HALVES);
+            case STAIRS -> {
+                final Optional<String> problem =
+                        needs(states, KEY_FACING, SIDES)
+                                .or(() -> needs(states, KEY_HALF, HALVES))
+                                .or(() -> needs(states, KEY_SHAPE, STAIR_SHAPES));
+                yield problem.isPresent() || forms.containsAll(STAIR_FORMS)
+                        ? problem
+                        : Optional.of("Stairs need the forms straight, inner and outer");
+            }
+        };
+    }
+
+    /**
+     * What is wrong with a key's values.
+     *
+     * @param states The block's states.
+     * @param key The key the kind reads.
+     * @param allowed The values it may take.
+     * @return A message, or empty if it has the key with only allowed values.
+     */
+    private static Optional<String> needs(StateList states, String key, List<String> allowed) {
+        final List<String> values = states.valuesOf(key);
+        if (values.isEmpty()) {
+            return Optional.of("Needs the state " + key);
+        }
+        return allowed.containsAll(values)
+                ? Optional.empty()
+                : Optional.of("State " + key + " may only be " + String.join(", ", allowed));
+    }
+
+    /**
+     * How a state is turned.
+     *
+     * @param states The block's states.
+     * @param state The state's number.
+     * @return The orientation.
+     */
+    public Orientation orientation(@NonNull StateList states, int state) {
+        return switch (this) {
+            case NONE -> Orientation.IDENTITY;
+            case FACING -> facing(states, state);
+            case FACING6 -> Orientation.northTo(faceOf(states.value(state, KEY_FACING)));
+            case AXIS ->
+                    Orientation.upAlong(Math.max(AXES.indexOf(states.value(state, KEY_AXIS)), 0));
+            case SLAB -> top(states, state) ? Orientation.upsideDown() : Orientation.IDENTITY;
+            case STAIRS -> {
+                final String shape = states.value(state, KEY_SHAPE);
+                final boolean right = INNER_RIGHT.equals(shape) || OUTER_RIGHT.equals(shape);
+                final boolean corner = !STRAIGHT.equals(shape);
+                Orientation turn = Orientation.IDENTITY;
+                if (top(states, state)) {
+                    // Upside down about the front-back line swaps left and right, so the other
+                    // hand's corner is turned over
+                    if (corner && !right) {
+                        turn = Orientation.aboutUp(1);
+                    }
+                    turn = turn.then(Orientation.upsideDown());
+                } else if (right) {
+                    turn = Orientation.aboutUp(1);
+                }
+                yield turn.then(facing(states, state));
+            }
+        };
+    }
+
+    /**
+     * The form a state draws and collides with, for kinds that pick it.
+     *
+     * @param states The block's states.
+     * @param state The state's number.
+     * @return The form's name, or null when the kind doesn't pick one.
+     */
+    public String form(@NonNull StateList states, int state) {
+        if (this != STAIRS) {
+            return null;
+        }
+        final String shape = states.value(state, KEY_SHAPE);
+        if (shape == null || STRAIGHT.equals(shape)) {
+            return STRAIGHT;
+        }
+        return shape.startsWith(INNER) ? INNER : OUTER;
+    }
+
+    /**
+     * The quarter turns of a state's {@code facing}.
+     *
+     * @param states The block's states.
+     * @param state The state's number.
+     * @return The orientation about up.
+     */
+    private static Orientation facing(StateList states, int state) {
+        return Orientation.aboutUp(Math.max(SIDES.indexOf(states.value(state, KEY_FACING)), 0));
+    }
+
+    /**
+     * Whether a state is the top half.
+     *
+     * @param states The block's states.
+     * @param state The state's number.
+     * @return True for {@code half:"top"}.
+     */
+    private static boolean top(StateList states, int state) {
+        return TOP.equals(states.value(state, KEY_HALF));
+    }
+
+    /**
+     * The face a facing value names.
+     *
+     * @param facing The value, from {@link #FACES}.
+     * @return The face, as in {@link Aim}.
+     */
+    public static int faceOf(String facing) {
+        return switch (facing == null ? "north" : facing) {
+            case "east" -> Aim.EAST;
+            case "south" -> Aim.SOUTH;
+            case "west" -> Aim.WEST;
+            case "up" -> Aim.UP;
+            case "down" -> Aim.DOWN;
+            default -> Aim.NORTH;
+        };
+    }
+
+    /**
+     * The side value for a face.
+     *
+     * @param face A face, as in {@link Aim}.
+     * @return Its name, from {@link #FACES}.
+     */
+    public static String facingOf(int face) {
+        return switch (face) {
+            case Aim.EAST -> "east";
+            case Aim.SOUTH -> "south";
+            case Aim.WEST -> "west";
+            case Aim.UP -> "up";
+            case Aim.DOWN -> "down";
+            default -> "north";
+        };
+    }
+}

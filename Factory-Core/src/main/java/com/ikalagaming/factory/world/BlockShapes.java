@@ -1,6 +1,5 @@
 package com.ikalagaming.factory.world;
 
-import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.registry.BlockRegistry;
 import com.ikalagaming.factory.sim.BlockShape;
 
@@ -12,112 +11,120 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Every block's shape by name and facing, shared by the movement views of the server and clients.
- *
- * <p>A definition's shape is as the block faces north. A block whose state has a {@value
- * #KEY_FACING} of {@code east}, {@code south} or {@code west} gets it turned clockwise, seen from
- * above, by one, two or three quarter turns. Air is empty, and a block the definitions don't name
- * is full.
+ * Every block's shape by its state, shared by the movement views of the server and clients: the
+ * collision of the state's form, turned by its orientation, from a {@link StateTable}. Air is
+ * empty, and a block the table doesn't know is full.
  */
 public final class BlockShapes {
 
     /** The state key of which way a block faces. */
-    public static final String KEY_FACING = "facing";
+    public static final String KEY_FACING = OrientKind.KEY_FACING;
 
     /** The facings, in clockwise order from the one shapes are written for. */
-    public static final List<String> FACINGS = List.of("north", "east", "south", "west");
+    public static final List<String> FACINGS = OrientKind.SIDES;
 
-    /** Each block's shape for each facing, by name. */
-    private final Map<String, BlockShape[]> byName;
+    /** The states and what each works out to. */
+    private final StateTable table;
 
     /**
-     * A table.
+     * Shapes from a table of states.
      *
-     * @param byName Each block's shape for each facing, by name, not shared.
+     * @param table The table.
      */
-    private BlockShapes(Map<String, BlockShape[]> byName) {
-        this.byName = byName;
+    private BlockShapes(@NonNull StateTable table) {
+        this.table = table;
     }
 
     /**
-     * The shapes of every defined block, with air.
+     * The shapes of a registry's blocks.
      *
-     * @param blocks The block definitions.
-     * @return A table to share between views.
+     * @param blocks The blocks.
+     * @return The table.
      */
     public static BlockShapes of(@NonNull BlockRegistry blocks) {
-        final Map<String, BlockShape> shapes = new HashMap<>();
-        for (String name : blocks.getNames()) {
-            blocks.find(name).ifPresent(definition -> shapes.put(name, definition.shape()));
-        }
-        return of(shapes);
+        return new BlockShapes(StateTable.of(blocks));
     }
 
     /**
-     * The shapes of some blocks, by name as they face north, with air.
+     * Shapes from a table of states.
      *
-     * @param shapes The shapes.
-     * @return A table.
+     * @param table The table.
+     * @return The shapes.
+     */
+    public static BlockShapes of(@NonNull StateTable table) {
+        return new BlockShapes(table);
+    }
+
+    /**
+     * A table from shapes by block name, as written facing north. Shaped blocks turn by a {@value
+     * #KEY_FACING} state of north, east, south or west, as {@link OrientKind#FACING}; whole and
+     * empty blocks have no states.
+     *
+     * @param shapes Each block's shape by full name.
+     * @return The table.
      */
     public static BlockShapes of(@NonNull Map<String, BlockShape> shapes) {
-        final Map<String, BlockShape[]> byName = new HashMap<>();
+        final Map<String, BlockDefinition> definitions = new HashMap<>();
+        final StateList facing = new StateList(List.of(KEY_FACING), List.of(FACINGS));
         shapes.forEach(
                 (name, shape) -> {
-                    final BlockShape[] turned = new BlockShape[FACINGS.size()];
-                    for (int turns = 0; turns < turned.length; ++turns) {
-                        turned[turns] = shape.turned(turns);
-                    }
-                    byName.put(name, turned);
+                    final int colon = name.indexOf(':');
+                    final BlockDefinition.States states =
+                            shape.kind() == BlockShape.Kind.SHAPED
+                                    ? new BlockDefinition.States(
+                                            facing, OrientKind.FACING, PlaceKind.FACING_PLAYER)
+                                    : BlockDefinition.States.NONE;
+                    definitions.put(
+                            name,
+                            new BlockDefinition(
+                                    name.substring(0, Math.max(colon, 0)),
+                                    name.substring(colon + 1),
+                                    null,
+                                    List.of(),
+                                    shape,
+                                    Medium.AIR,
+                                    BreakRule.DEFAULT,
+                                    states));
                 });
-        byName.put(World.AIR_NAME, new BlockShape[] {BlockShape.EMPTY});
-        return new BlockShapes(byName);
+        return new BlockShapes(StateTable.of(definitions));
     }
 
     /**
-     * A block's shape.
-     *
-     * @param block The block, with its state.
-     * @return Its shape, turned by its facing; {@link BlockShape#FULL} if it isn't defined.
-     */
-    public BlockShape shape(@NonNull Block block) {
-        final BlockShape[] turned = byName.get(block.getName());
-        if (turned == null) {
-            return BlockShape.FULL;
-        }
-        return turned.length == 1 ? turned[0] : turned[quarterTurns(block)];
-    }
-
-    /**
-     * Whether a block is defined, air included.
-     *
-     * @param name The block's full name.
-     * @return True if it is.
-     */
-    public boolean contains(@NonNull String name) {
-        return byName.containsKey(name);
-    }
-
-    /**
-     * Every defined block's name, air included.
-     *
-     * @return The names.
-     */
-    public Set<String> names() {
-        return Set.copyOf(byName.keySet());
-    }
-
-    /**
-     * How many quarter turns clockwise a block's facing is from north.
+     * The shape of a block in its state.
      *
      * @param block The block.
-     * @return 0 to 3; 0 without a facing or with one that isn't known.
+     * @return Its shape; full if the table doesn't know it.
      */
-    static int quarterTurns(@NonNull Block block) {
-        if (block.getData() instanceof Node state && state.hasChild(KEY_FACING)) {
-            final Object facing = state.get(KEY_FACING);
-            final int turns = FACINGS.indexOf(String.valueOf(facing));
-            return Math.max(turns, 0);
-        }
-        return 0;
+    public BlockShape shape(@NonNull Block block) {
+        final int id = table.id(block);
+        return id == StateTable.UNKNOWN ? BlockShape.FULL : table.shape(id);
+    }
+
+    /**
+     * Whether a block is in the table.
+     *
+     * @param name The block's full name.
+     * @return True if it has a shape here.
+     */
+    public boolean contains(@NonNull String name) {
+        return table.contains(name);
+    }
+
+    /**
+     * The names of the blocks in the table.
+     *
+     * @return The full names, air included.
+     */
+    public Set<String> names() {
+        return table.names();
+    }
+
+    /**
+     * The states behind the shapes.
+     *
+     * @return The table.
+     */
+    public StateTable table() {
+        return table;
     }
 }

@@ -12,12 +12,18 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
+import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.OrientKind;
+import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.StateList;
+import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 
@@ -157,6 +163,94 @@ class TestPlayerPlacing {
             skip(world, Placing.REPEAT_FRAMES);
             place(world, player, 3);
             assertEquals(World.AIR, block(world, 0, 65, -1));
+        }
+    }
+
+    /**
+     * Placing works out the state, and the change carries it; {@code /setblock} takes a state and
+     * turns away keys and values the block doesn't have.
+     */
+    @Test
+    void testStates() throws Exception {
+        final String ladder = "t:ladder";
+        final StateTable states =
+                StateTable.of(
+                        Map.of(
+                                STONE,
+                                new BlockDefinition("t", "stone", null, List.of()),
+                                ladder,
+                                new BlockDefinition(
+                                        "t",
+                                        "ladder",
+                                        null,
+                                        List.of(),
+                                        BlockShape.of(0, 0, 0, 16, 16, 1),
+                                        Medium.AIR,
+                                        BreakRule.DEFAULT,
+                                        new BlockDefinition.States(
+                                                new StateList(
+                                                        List.of(OrientKind.KEY_FACING),
+                                                        List.of(OrientKind.SIDES)),
+                                                OrientKind.FACING,
+                                                PlaceKind.FACING_FACE))));
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(states))) {
+            world.setItems(List.of(STONE, ladder));
+            world.setPlacing(new Placing(Set.of(STONE, ladder), Set.of(), states));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            final ChunkPos here = ChunkPos.containing(0, 64, 0);
+            tickUntil(world, () -> player.sent.contains(here));
+            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
+            world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
+            world.post(() -> world.setHotbarSlot(player, 0, ladder));
+            world.frame();
+
+            // Looking north at the wall's south face: the ladder faces north, into the wall
+            place(world, player, 0);
+            assertEquals(states.block(ladder, "facing=north"), block(world, 0, 65, -2));
+            final BlockChanges changes = lastChanges(client);
+            assertEquals(List.of("facing=north"), changes.getStates());
+            assertEquals(states.block(ladder, "facing=north"), changes.block(0));
+
+            // A state by command, then a value and a key it doesn't have
+            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[facing=east]"));
+            world.frame();
+            assertEquals(states.block(ladder, "facing=east"), block(world, 0, 65, -1));
+            assertEquals(List.of("facing=east"), lastChanges(client).getStates());
+            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[facing=up]"));
+            world.frame();
+            assertTrue(client.last().plain().startsWith("facing can't be up"));
+            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[colour=red]"));
+            world.frame();
+            assertEquals("t:ladder has no state colour.", client.last().plain());
+            assertEquals(states.block(ladder, "facing=east"), block(world, 0, 65, -1));
+            // Without a state, the default; a block without states has no data
+            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder"));
+            world.post(() -> world.chat(player, "/setblock 0 66 -1 stone[facing=east]"));
+            world.frame();
+            assertEquals(states.block(ladder, "facing=north"), block(world, 0, 65, -1));
+            assertEquals(World.AIR, block(world, 0, 66, -1));
         }
     }
 
