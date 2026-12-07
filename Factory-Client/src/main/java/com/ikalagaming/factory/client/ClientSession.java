@@ -153,6 +153,12 @@ public final class ClientSession implements ClientBoundRequestHandler {
     /** Whether the session was refused, so nothing more is handled. */
     private boolean refused;
 
+    /**
+     * Whether the session was closed, so messages that arrived before it closed and still wait for
+     * the main thread are dropped rather than handled against a world being torn down.
+     */
+    private boolean closed;
+
     /** Shows lines of chat. */
     private Consumer<ChatText> onChat = text -> {};
 
@@ -395,7 +401,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
     public void process(@NonNull Request request) {
         mainThread.execute(
                 () -> {
-                    if (!refused) {
+                    if (!refused && !closed) {
                         request.handleUsing(this);
                     }
                 });
@@ -429,11 +435,14 @@ public final class ClientSession implements ClientBoundRequestHandler {
     @Override
     public void handle(@NonNull ChunkData request) {
         final ChunkPos pos = new ChunkPos(request.getX(), request.getY(), request.getZ());
+        final Chunk chunk;
         try {
-            world.put(pos, ChunkCodec.decode(request.getChunk()));
+            chunk = ChunkCodec.decode(request.getChunk());
         } catch (RuntimeException e) {
             log.warn("The server sent chunk {} in a form this can't read", pos, e);
+            return;
         }
+        world.put(pos, chunk);
     }
 
     @Override
@@ -848,6 +857,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /** Drop everything, as when leaving the world. */
     public void close() {
+        closed = true;
         world.clear();
         if (toServer != null) {
             toServer.disconnect();

@@ -188,6 +188,10 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
      * @param pos The chunk.
      */
     private void queue(@NonNull ChunkPos pos) {
+        // Closed: the world is being left, so there is nothing left to draw it in
+        if (worker.isShutdown()) {
+            return;
+        }
         if (queued.add(pos)) {
             worker.execute(
                     () -> {
