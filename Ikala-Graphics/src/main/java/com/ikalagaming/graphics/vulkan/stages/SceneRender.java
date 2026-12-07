@@ -211,6 +211,15 @@ public class SceneRender implements RenderStage {
         materialData.putFloat(material.getPressedDepth());
         materialData.putFloat(material.getGlint());
         materialData.putFloat(material.getGlintDensity());
+        materialData.putFloat(material.getFurLength());
+        materialData.putFloat(material.getFurDensity());
+        materialData.putFloat(material.getFurThickness());
+        materialData.putFloat(material.getFurLean());
+        materialData.putInt(textures.slotOrDefault(material.getFurMap()));
+        final Vector3f furRootTint = material.getFurRootTint();
+        materialData.putFloat(furRootTint.x);
+        materialData.putFloat(furRootTint.y);
+        materialData.putFloat(furRootTint.z);
         // Padding to the struct's size
         materialData.putFloat(0);
     }
@@ -294,6 +303,18 @@ public class SceneRender implements RenderStage {
     /** The shader for skinned meshes. */
     @NonNull private final ShaderVulkan skinnedShader;
 
+    /** The shader for standard meshes' fur layers. */
+    @NonNull private final ShaderVulkan furShader;
+
+    /** The shader for skinned meshes' fur layers. */
+    @NonNull private final ShaderVulkan skinnedFurShader;
+
+    /** VkPipeline for standard meshes' fur layers, see {@code scene_fur.frag}. */
+    private long furPipeline;
+
+    /** VkPipeline for skinned meshes' fur layers. */
+    private long skinnedFurPipeline;
+
     /** VkPipeline for skinned meshes, alpha tested like standard meshes. */
     private long skinnedPipeline;
 
@@ -361,6 +382,8 @@ public class SceneRender implements RenderStage {
      * @param volumeShader The shader for coverage volumes' bricks.
      * @param skinnedShader The shader for skinned meshes.
      * @param patchShader The shader for displaced surface patches.
+     * @param furShader The shader for standard meshes' fur layers.
+     * @param skinnedFurShader The shader for skinned meshes' fur layers.
      */
     public SceneRender(
             final @NonNull ShaderVulkan shader,
@@ -368,7 +391,13 @@ public class SceneRender implements RenderStage {
             final @NonNull ShaderVulkan lodShader,
             final @NonNull ShaderVulkan volumeShader,
             final @NonNull ShaderVulkan skinnedShader,
-            final @NonNull ShaderVulkan patchShader) {
+            final @NonNull ShaderVulkan patchShader,
+            final @NonNull ShaderVulkan furShader,
+            final @NonNull ShaderVulkan skinnedFurShader) {
+        this.furShader = furShader;
+        this.skinnedFurShader = skinnedFurShader;
+        this.furPipeline = VK_NULL_HANDLE;
+        this.skinnedFurPipeline = VK_NULL_HANDLE;
         this.patchShader = patchShader;
         this.patchPipeline = VK_NULL_HANDLE;
         this.skinnedShader = skinnedShader;
@@ -417,6 +446,10 @@ public class SceneRender implements RenderStage {
                 createPipeline(vulkanState, skinnedShader, VertexFormat.SKINNED, false, true);
         this.patchPipeline =
                 createPipeline(vulkanState, patchShader, VertexFormat.PATCH, false, false);
+        this.furPipeline =
+                createPipeline(vulkanState, furShader, VertexFormat.STANDARD, false, false);
+        this.skinnedFurPipeline =
+                createPipeline(vulkanState, skinnedFurShader, VertexFormat.SKINNED, false, false);
     }
 
     @Override
@@ -445,6 +478,10 @@ public class SceneRender implements RenderStage {
         skinnedPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, patchPipeline, null);
         patchPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(vulkanState.device.logical, furPipeline, null);
+        furPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(vulkanState.device.logical, skinnedFurPipeline, null);
+        skinnedFurPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
@@ -577,7 +614,10 @@ public class SceneRender implements RenderStage {
         final boolean anySkinned =
                 list == InstanceDrawUpdate.LIST_SCENE_EARLY
                         && state.skins.hasSceneDraws(state.frameIndex);
-        if ((anyCulled || anyListed || anyLod || anySkinned) && width > 0 && height > 0) {
+        final boolean anyFur = list == InstanceDrawUpdate.LIST_SCENE_LATE && hasFur(state);
+        if ((anyCulled || anyListed || anyLod || anySkinned || anyFur)
+                && width > 0
+                && height > 0) {
             drawModels(
                     commandBuffer,
                     state,
@@ -746,6 +786,71 @@ public class SceneRender implements RenderStage {
         if (skinned) {
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, skinnedPipeline);
             state.skins.drawScene(
+                    commandBuffer,
+                    state.frameIndex,
+                    pipelineLayout,
+                    ShaderBindings.Scene.PUSH_CONSTANT_LOD_WORLDS_OFFSET);
+        }
+
+        // Fur layers last, over everything the scene drew, so their marches stop at what is in
+        // front. Never wireframe.
+        if (list == InstanceDrawUpdate.LIST_SCENE_LATE && !wireframe) {
+            drawFur(commandBuffer, state, frameData, vertexBuffers, vertexOffsets);
+        }
+    }
+
+    /**
+     * Whether this frame draws any fur layer.
+     *
+     * @param state The Vulkan state.
+     * @return True if a standard mesh's material or a skinned draw has fur.
+     */
+    private static boolean hasFur(@NonNull VulkanState state) {
+        final PerFrameData frameData = state.perFrameData[state.frameIndex];
+        return (frameData.anyFur && frameData.meshSlotCount > 0)
+                || state.skins.hasFurDraws(state.frameIndex);
+    }
+
+    /**
+     * Draw the fur layers: standard meshes from the fur list culling filled, then skinned meshes
+     * from the commands their packer wrote. Animated models drawn from the CPU's commands have
+     * none.
+     *
+     * @param commandBuffer The command buffer to record into.
+     * @param state The Vulkan state.
+     * @param frameData This frame's data.
+     * @param vertexBuffers Scratch for the vertex buffer to bind.
+     * @param vertexOffsets Scratch for its offset.
+     */
+    private void drawFur(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            @NonNull PerFrameData frameData,
+            @NonNull LongBuffer vertexBuffers,
+            @NonNull LongBuffer vertexOffsets) {
+        if (frameData.anyFur && frameData.meshSlotCount > 0) {
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, furPipeline);
+            final GeometryArena arena = state.arenaFor(MeshKind.STANDARD);
+            vkCmdBindIndexBuffer(commandBuffer, arena.getIndices().buffer, 0, VK_INDEX_TYPE_UINT32);
+            vertexBuffers.put(0, arena.getVertices().buffer);
+            vkCmdBindVertexBuffers(commandBuffer, 0, vertexBuffers, vertexOffsets);
+            vkCmdDrawIndexedIndirect(
+                    commandBuffer,
+                    frameData.sceneDrawCommands.buffer,
+                    (long)
+                                    InstanceDrawUpdate.commandIndex(
+                                            MeshKind.STANDARD,
+                                            InstanceDrawUpdate.LIST_FUR,
+                                            0,
+                                            frameData.meshSlotCount,
+                                            frameData.bakedSlotCount)
+                            * InstanceDrawUpdate.DRAW_COMMAND_SIZE,
+                    frameData.meshSlotCount,
+                    InstanceDrawUpdate.DRAW_COMMAND_SIZE);
+        }
+        if (state.skins.hasFurDraws(state.frameIndex)) {
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, skinnedFurPipeline);
+            state.skins.drawFur(
                     commandBuffer,
                     state.frameIndex,
                     pipelineLayout,

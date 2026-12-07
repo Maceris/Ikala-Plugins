@@ -322,7 +322,9 @@ public class PipelineManagerVulkan {
                         shaders.getShader(RenderStage.Type.SCENE_LOD),
                         shaders.getShader(RenderStage.Type.SCENE_VOLUME),
                         shaders.getShader(RenderStage.Type.SCENE_SKINNED),
-                        shaders.getShader(RenderStage.Type.SCENE_SURFACE_PATCH));
+                        shaders.getShader(RenderStage.Type.SCENE_SURFACE_PATCH),
+                        shaders.getShader(RenderStage.Type.SCENE_FUR),
+                        shaders.getShader(RenderStage.Type.SCENE_SKINNED_FUR));
         stageSceneRender.initialize(state);
         stageGuiRender = new GuiRender(shaders.getShader(RenderStage.Type.GUI), fontAtlas);
         stageGuiRender.initialize(state);
@@ -1009,7 +1011,7 @@ public class PipelineManagerVulkan {
                                 (long) PointShadows.MAX_MAPS * PointShadows.MAP_ENTRY_SIZE,
                                 state,
                                 STORAGE);
-                state.perFrameData[i].materialTransparency =
+                state.perFrameData[i].materialFlags =
                         SharedBuffer.allocate(DEFERRED_UNTIL_LATER, state, STORAGE);
                 state.perFrameData[i].lightClusters =
                         SharedBuffer.allocateDeviceLocal(
@@ -1455,8 +1457,8 @@ public class PipelineManagerVulkan {
         data.lightTree = null;
         SharedBuffer.free(data.pointShadowMaps, state);
         data.pointShadowMaps = null;
-        SharedBuffer.free(data.materialTransparency, state);
-        data.materialTransparency = null;
+        SharedBuffer.free(data.materialFlags, state);
+        data.materialFlags = null;
         SharedBuffer.free(data.lightClusters, state);
         data.lightClusters = null;
         SharedBuffer.free(data.lightClusterStats, state);

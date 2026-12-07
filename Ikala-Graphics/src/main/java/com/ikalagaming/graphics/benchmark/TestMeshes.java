@@ -82,6 +82,19 @@ public final class TestMeshes {
      * @return The mesh.
      */
     public static MeshData torus(@NonNull Material material) {
+        return torus(material, false);
+    }
+
+    /**
+     * An upright torus as {@link #torus(Material)} makes, its texture coordinates around the tube
+     * scaled, if asked, so a texel is as long around the tube as around the ring at its middle.
+     *
+     * @param material Its material.
+     * @param evenTexels Whether to scale the coordinates around the tube.
+     * @return The mesh.
+     */
+    public static MeshData torus(@NonNull Material material, boolean evenTexels) {
+        final float tubeScale = evenTexels ? MINOR / MAJOR : 1;
         final int columns = MAJOR_SEGMENTS + 1;
         final int rows = MINOR_SEGMENTS + 1;
         final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
@@ -106,7 +119,7 @@ public final class TestMeshes {
                 System.arraycopy(tangent, 0, vertices, at + TANGENT, AXES);
                 System.arraycopy(bitangent, 0, vertices, at + BITANGENT, AXES);
                 vertices[at + UV] = (float) i / MAJOR_SEGMENTS;
-                vertices[at + UV + 1] = (float) j / MINOR_SEGMENTS;
+                vertices[at + UV + 1] = tubeScale * j / MINOR_SEGMENTS;
             }
         }
         final int[] indices = new int[MAJOR_SEGMENTS * MINOR_SEGMENTS * QUAD_INDICES];

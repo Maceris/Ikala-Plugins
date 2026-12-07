@@ -59,6 +59,16 @@ color, the roughness how wide their highlights are along them, the specular how 
 reflected highlight is (0.5 the usual), and the subsurface how much of the light scatters between
 fibers, 0 for a lone strand's look to 1 for a soft, even coat.
 
+A `Material` with a `furLength` above 0, in meters, grows fur over the mesh, lit as fibers. The
+`furDensity` is how many strands grow across the width of its texture, the `furThickness` a
+strand's width at its root against the space between strands, the `furLean` how far strands lean
+along the comb at their tips against their length, and the `furRootTint` how much darker a
+strand's color is at its root. The optional `fur` texture, linear, gives the fur's length against
+`furLength` in red, how much of the skin grows strands in green, and the comb's direction in
+texture coordinates in blue and alpha (0.5 none); without it strands lean along the tangent. Fur
+casts the shadow of the mesh under it, not of its strands. Models drawn from a list, such as
+animated ones, get no fur; skinned meshes do.
+
 ```java
 graphics.surfaces().setRefillRate(snow, 0.002f);
 graphics.surfaces().setBlendTime(snow, 4);

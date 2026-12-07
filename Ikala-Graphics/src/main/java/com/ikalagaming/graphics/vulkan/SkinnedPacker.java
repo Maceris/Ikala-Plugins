@@ -134,10 +134,19 @@ public final class SkinnedPacker {
      * @param sceneCommands How many scene draw commands there are, from the first.
      * @param shadowFirst The index of the first shadow draw command.
      * @param shadowCommands How many shadow draw commands there are.
+     * @param furFirst The index of the first fur layer draw command.
+     * @param furCommands How many fur layer draw commands there are: one for each scene draw whose
+     *     material has fur, drawn again for its fur layer.
      */
-    public record Counts(int instances, int sceneCommands, int shadowFirst, int shadowCommands) {
+    public record Counts(
+            int instances,
+            int sceneCommands,
+            int shadowFirst,
+            int shadowCommands,
+            int furFirst,
+            int furCommands) {
         /** Nothing packed. */
-        public static final Counts NONE = new Counts(0, 0, 0, 0);
+        public static final Counts NONE = new Counts(0, 0, 0, 0, 0, 0);
     }
 
     /** Scratch for each instance's model matrix. */
@@ -303,10 +312,12 @@ public final class SkinnedPacker {
                         .order(ByteOrder.LITTLE_ENDIAN);
         final ByteBuffer drawRecords =
                 buffers.draws((long) draws * DRAW_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        // The scene's commands, every caster's shadow commands, then room for each shadow map's
+        // The scene's commands, every caster's shadow commands, room for each shadow map's, then
+        // the fur layers'
         final ByteBuffer commands =
-                buffers.commands((2L + SHADOW_MAPS) * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
+                buffers.commands((3L + SHADOW_MAPS) * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
                         .order(ByteOrder.LITTLE_ENDIAN);
+        final int furFirst = (2 + SHADOW_MAPS) * draws;
         packedDraws = draws;
         if (shadowWords.length < draws * COMMAND_INTS) {
             shadowWords = new int[draws * 2 * COMMAND_INTS];
@@ -318,6 +329,7 @@ public final class SkinnedPacker {
         int draw = 0;
         int sceneCommands = 0;
         int shadowCommands = 0;
+        int furCommands = 0;
         for (int i = 0; i < entries.size(); ++i) {
             SkinnedRegistry.Entry entry = entries.get(i);
             final boolean shadows = entry.castsShadows;
@@ -364,6 +376,10 @@ public final class SkinnedPacker {
                 final int indexCount = part.mesh().mesh().indexCount();
                 if (seen[i] && !part.shadowOnly()) {
                     writeCommand(commands, sceneCommands++, indexCount, location, draw);
+                    if (part.material() != null && part.material().hasFur()) {
+                        writeCommand(
+                                commands, furFirst + furCommands++, indexCount, location, draw);
+                    }
                 }
                 if (shadows) {
                     final int word = shadowCommands * COMMAND_INTS;
@@ -383,7 +399,7 @@ public final class SkinnedPacker {
             ++instance;
             paletteMatrix += entry.boneCount;
         }
-        return new Counts(instance, sceneCommands, draws, shadowCommands);
+        return new Counts(instance, sceneCommands, draws, shadowCommands, furFirst, furCommands);
     }
 
     /**

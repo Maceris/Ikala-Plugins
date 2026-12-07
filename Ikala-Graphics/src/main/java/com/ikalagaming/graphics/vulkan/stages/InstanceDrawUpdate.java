@@ -59,8 +59,9 @@ import java.util.Map;
  *
  * <p>There are more visible lists than passes, since the scene is culled in two phases, see {@code
  * cull.comp}: the early scene list, the late scene list, a list for each cascade, then the
- * translucent list the transparent stage draws. Whether a mesh is translucent comes from its
- * material, so this stage also writes each material's transparency for culling to read.
+ * translucent list the transparent stage draws, and the fur list the scene draws fur layers from.
+ * Whether a mesh is translucent or furred comes from its material, so this stage also writes each
+ * material's flags for culling to read.
  *
  * <p>Each {@link MeshKind} has its own block of commands, since each is drawn with its own pipeline
  * from its own buffers: by kind, then list, then mesh slot, see {@link #commandIndex}. Standard
@@ -287,8 +288,21 @@ public class InstanceDrawUpdate implements RenderStage {
      */
     public static final int LIST_TRANSLUCENT_SHADOW = LIST_TRANSLUCENT + 1;
 
+    /**
+     * The visible list of standard meshes whose material has fur, in the scene's view, culled in
+     * the early phase without the occlusion test and drawn again by the scene with the fur pipeline
+     * after everything else, see {@code scene_fur.frag}.
+     */
+    public static final int LIST_FUR = LIST_TRANSLUCENT_SHADOW + 1;
+
     /** How many visible lists there are, each with its own draw commands. */
-    public static final int LIST_COUNT = LIST_TRANSLUCENT_SHADOW + 1;
+    public static final int LIST_COUNT = LIST_FUR + 1;
+
+    /** A material flag for culling: the material is translucent. */
+    public static final int MATERIAL_TRANSLUCENT = 1;
+
+    /** A material flag for culling: the material has fur. */
+    public static final int MATERIAL_FUR = 2;
 
     /** The counter of meshes the occlusion test hid, after one counter per list. */
     public static final int COUNTER_OCCLUDED = LIST_COUNT;
@@ -297,30 +311,34 @@ public class InstanceDrawUpdate implements RenderStage {
     public static final int COUNTER_COUNT = COUNTER_OCCLUDED + 1;
 
     /**
-     * Write whether each material is translucent, by material index, for culling to route meshes
-     * into the translucent list, and note whether any is. Written before culling records, so the
-     * buffer's address is final.
+     * Write each material's flags, by material index, for culling to route meshes into the
+     * translucent and fur lists, and note whether any is translucent or has fur. Written before
+     * culling records, so the buffer's address is final.
      *
      * @param scene The scene.
      * @param state The Vulkan state.
      * @param frameData This frame's data.
      */
-    private static void writeMaterialTransparency(
+    private static void writeMaterialFlags(
             @NonNull Scene scene, @NonNull VulkanState state, @NonNull PerFrameData frameData) {
         final MaterialCache cache = scene.getMaterialCache();
         final int count = cache.getMaterialCount();
-        frameData.materialTransparency.ensureCapacity(
-                (long) Math.max(count, 1) * Integer.BYTES, state);
-        final IntBuffer translucent = frameData.materialTransparency.mappedInts(count);
+        frameData.materialFlags.ensureCapacity((long) Math.max(count, 1) * Integer.BYTES, state);
+        final IntBuffer flags = frameData.materialFlags.mappedInts(count);
         boolean any = false;
+        boolean anyFur = false;
         for (int i = 0; i < count; ++i) {
+            final Material material = cache.getMaterial(i);
             final boolean isTranslucent =
-                    cache.getMaterial(i).getTransparency() == Material.Transparency.TRANSLUCENT;
-            translucent.put(i, isTranslucent ? 1 : 0);
+                    material.getTransparency() == Material.Transparency.TRANSLUCENT;
+            final boolean hasFur = material.hasFur();
+            flags.put(i, (isTranslucent ? MATERIAL_TRANSLUCENT : 0) | (hasFur ? MATERIAL_FUR : 0));
             any |= isTranslucent;
+            anyFur |= hasFur;
         }
         frameData.translucentShadowCasters =
                 any && GraphicsManager.getSettings().translucentShadows;
+        frameData.anyFur = anyFur;
     }
 
     /**
@@ -608,7 +626,7 @@ public class InstanceDrawUpdate implements RenderStage {
                 (long) FRUSTA_COUNT * ShaderBindings.Cull.PLANES_PER_PASS * 4 * Float.BYTES,
                 vulkanState);
         frameData.cullCounters.ensureCapacity((long) COUNTER_COUNT * Integer.BYTES, vulkanState);
-        writeMaterialTransparency(scene, vulkanState, frameData);
+        writeMaterialFlags(scene, vulkanState, frameData);
 
         // The buffers are host coherent and the GPU is done with this frame's copies
         final ByteBuffer commands =

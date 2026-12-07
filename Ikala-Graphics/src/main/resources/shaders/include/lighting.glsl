@@ -230,10 +230,12 @@ const float FIBER_IOR = 1.55;
 const float FIBER_SHIFT = 0.035;
 const float FIBER_MIN_ROUGHNESS = 1.0 / 255.0;
 
-// Whether a surface is lit as fibers: its material says so and it has a tangent to lie along
+// Whether a surface is lit as fibers: its material says so, or has fur, and it has a tangent to
+// lie along
 bool isFiber(Material material, vec3 tangent)
 {
-    return (material.flags & MATERIAL_FLAG_FIBER) != 0 && dot(tangent, tangent) > 1e-6;
+    return ((material.flags & MATERIAL_FLAG_FIBER) != 0 || material.furLength > 0.0)
+        && dot(tangent, tangent) > 1e-6;
 }
 
 float fiberGaussian(float width, float x)

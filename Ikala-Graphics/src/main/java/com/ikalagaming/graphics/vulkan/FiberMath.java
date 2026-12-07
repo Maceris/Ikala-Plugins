@@ -5,15 +5,15 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 /**
- * The fiber model as {@code lighting.glsl} shades it, for one color channel; keep them in step
- * with this.
+ * The fiber model as {@code lighting.glsl} shades it, for one color channel; keep them in step with
+ * this.
  *
  * <p>Fibers, such as fur, after Karis ("Physically Based Hair Shading in Unreal", 2016): the three
  * paths Marschner found off a fiber, R reflected off its surface, TT through it and TRT in and back
  * out, each a Gaussian in the angle along the fiber times a fit around it. Light scattered between
  * many fibers takes the subsurface's share of it, spread as Karis's wrapped diffuse, normalized, in
- * the base color. The result includes the cosine toward the light, so it sums over the whole
- * sphere of light directions, not a hemisphere.
+ * the base color. The result includes the cosine toward the light, so it sums over the whole sphere
+ * of light directions, not a hemisphere.
  */
 public final class FiberMath {
 
@@ -39,8 +39,8 @@ public final class FiberMath {
     public static final int PATHS_ALL = PATH_R | PATH_TT | PATH_TRT;
 
     /**
-     * The light a lone fiber sends toward the eye by some of its paths, times the cosine toward
-     * the light.
+     * The light a lone fiber sends toward the eye by some of its paths, times the cosine toward the
+     * light.
      *
      * @param color The fiber's color in this channel, linear, 0 to 1.
      * @param roughness The material's roughness, which widens the highlights along the fiber.

@@ -356,6 +356,39 @@ public final class SkinnedRenderer {
     }
 
     /**
+     * Whether this frame draws any skinned instance's fur layer.
+     *
+     * @param frameIndex The frame in flight.
+     * @return True if there are fur draws.
+     */
+    public boolean hasFurDraws(int frameIndex) {
+        return counts[frameIndex].furCommands() > 0;
+    }
+
+    /**
+     * Draw the fur layers of this frame's skinned instances whose materials have fur. The skinned
+     * fur pipeline must be bound.
+     *
+     * @param commandBuffer The command buffer, inside the rendering.
+     * @param frameIndex The frame in flight.
+     * @param pipelineLayout The pipeline layout, for the push constants.
+     * @param pushOffset Where the shader's two buffer addresses go in the push constants.
+     */
+    public void drawFur(
+            @NonNull VkCommandBuffer commandBuffer,
+            int frameIndex,
+            long pipelineLayout,
+            int pushOffset) {
+        draw(
+                commandBuffer,
+                frameIndex,
+                pipelineLayout,
+                pushOffset,
+                counts[frameIndex].furFirst(),
+                counts[frameIndex].furCommands());
+    }
+
+    /**
      * Draw this frame's shadow casting skinned instances into a shadow map: those inside its
      * volume, if {@link #prepareShadows} culled them into it, else all of them. The skinned shadow
      * pipeline must be bound.

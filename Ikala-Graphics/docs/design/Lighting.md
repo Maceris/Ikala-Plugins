@@ -153,6 +153,32 @@ share. The flag is a bit in the asset's existing flags, so the format's version 
 along the tangent; a mesh without tangents is lit as a surface. Light from well behind the surface
 fades out, as the body under the fibers would hide it from lights that cast no shadows.
 
+## Fur
+
+Fur is one layer, the mesh pushed out along its normals by the fur's length and drawn after the
+rest of the scene, whose pixels march down to the skin through a field of strands. Stacked shells
+were the other choice: tens of draws of the whole mesh, slices that show at the silhouette, and
+fins to hide them. Strands as geometry were ruled out, as was fur casting soft shadows of its own:
+the budget is about 0.3 ms for fur filling a quarter of the screen. The gate's cuffs cost about
+0.05 ms seen from a few meters and 0.11 ms filling much of the screen.
+
+The field lives in texture coordinates, so it follows skinning and stretching for free, and the
+density counts strands across the texture's width, not a meter; content paints the length map to
+match. Each pixel finds how texture coordinates change a meter along the surface from screen
+derivatives, the full two by two, so stretched texturing keeps round strands. Eight steps a ray,
+started at a jittered point each frame, give a soft edge that temporal antialiasing smooths and
+bound the cost of rays that graze the layer.
+
+A ray that kept going past a curved surface's silhouette as if it were flat met strand roots that
+aren't there and drew a dark band. The march bends the skin away under the ray by the surface's
+curvature, from how the normal turns across the pixel, and stops a ray once it leaves the top of
+the layer.
+
+Strands are lit as fibers along their own direction, the comb bending them as they lean. Their
+roots are darkened by the root tint and get less ambient light, through the strands above, but
+direct light isn't darkened: the shadow maps see only the mesh, so the fur's own shadowing would be
+the soft shadows the budget leaves out.
+
 ## Conventions
 
 y is flipped in the projection and depth runs 0 to 1. Colors are authored in sRGB and decoded exactly; lighting is

@@ -93,7 +93,8 @@ class FiberMathTest {
         for (double color : new double[] {1, 0.5, 0.1}) {
             final double total =
                     integrate(
-                            toLight -> FiberMath.bsdf(color, 0.5, 0.5, 0.5, toLight, toView, FIBER));
+                            toLight ->
+                                    FiberMath.bsdf(color, 0.5, 0.5, 0.5, toLight, toView, FIBER));
             assertTrue(total < last, "color " + color + " sums to " + total);
             last = total;
         }
@@ -111,12 +112,7 @@ class FiberMathTest {
                                         -Math.min(
                                                 0,
                                                 FiberMath.bsdf(
-                                                        0.3,
-                                                        roughness,
-                                                        0.5,
-                                                        0.5,
-                                                        toLight,
-                                                        toView,
+                                                        0.3, roughness, 0.5, 0.5, toLight, toView,
                                                         FIBER)));
                 assertTrue(least >= 0, "view " + angle + " roughness " + roughness);
             }

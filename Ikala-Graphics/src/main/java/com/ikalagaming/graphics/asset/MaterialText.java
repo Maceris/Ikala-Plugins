@@ -44,11 +44,17 @@ import java.util.Set;
  * pressedDepth: 0.05        # how deep a press reaches the full pressed look, in meters
  * glint: 0                  # how much of the sun's highlight comes as glints off facets
  * glintDensity: 100000      # how many glinting facets a square meter holds
+ * furLength: 0              # how long fur over the surface is, in meters, 0 for none
+ * furDensity: 256           # how many fur strands grow across the texture's width
+ * furThickness: 0.6         # how wide a strand is at its root, against its room
+ * furLean: 0.4              # how far strands' tips lean along the comb, against their length
+ * furRootTint: [0.4, 0.4, 0.4] # linear multiplier on the fur's color at its roots
  * textures:                 # names, as the loader resolves them; leave one out for none
  *   baseColor: stone.png
  *   normal: stone.normal.png
  *   packed: stone.orm.png
  *   emissive: stone.emissive.png
+ *   fur: fox.fur.png         # length, how many strands, comb direction; linear
  * </pre>
  */
 public final class MaterialText {
@@ -119,6 +125,21 @@ public final class MaterialText {
     /** The key for how many glinting facets a square meter holds. */
     public static final String KEY_GLINT_DENSITY = "glintDensity";
 
+    /** The key for how long fur is. */
+    public static final String KEY_FUR_LENGTH = "furLength";
+
+    /** The key for how many fur strands grow across the texture. */
+    public static final String KEY_FUR_DENSITY = "furDensity";
+
+    /** The key for how wide a fur strand is at its root. */
+    public static final String KEY_FUR_THICKNESS = "furThickness";
+
+    /** The key for how far fur strands lean along the comb. */
+    public static final String KEY_FUR_LEAN = "furLean";
+
+    /** The key for the fur's color at its roots. */
+    public static final String KEY_FUR_ROOT_TINT = "furRootTint";
+
     /** The key for the texture names. */
     public static final String KEY_TEXTURES = "textures";
 
@@ -133,6 +154,15 @@ public final class MaterialText {
 
     /** The texture key for the emission map. */
     public static final String TEXTURE_EMISSIVE = "emissive";
+
+    /** The fur map's key under {@link #KEY_TEXTURES}. */
+    public static final String TEXTURE_FUR = "fur";
+
+    /** The longest fur, in meters. */
+    public static final float MAX_FUR_LENGTH = 1f;
+
+    /** The most fur strands across a texture. */
+    public static final float MAX_FUR_DENSITY = 16_384f;
 
     /** Roughness when a file doesn't say: matte. */
     public static final float DEFAULT_ROUGHNESS = 0.85f;
@@ -174,11 +204,21 @@ public final class MaterialText {
                     KEY_PRESSED_DEPTH,
                     KEY_GLINT,
                     KEY_GLINT_DENSITY,
+                    KEY_FUR_LENGTH,
+                    KEY_FUR_DENSITY,
+                    KEY_FUR_THICKNESS,
+                    KEY_FUR_LEAN,
+                    KEY_FUR_ROOT_TINT,
                     KEY_TEXTURES);
 
     /** Every key the textures may have. */
     private static final Set<String> TEXTURE_KEYS =
-            Set.of(TEXTURE_BASE_COLOR, TEXTURE_NORMAL, TEXTURE_PACKED, TEXTURE_EMISSIVE);
+            Set.of(
+                    TEXTURE_BASE_COLOR,
+                    TEXTURE_NORMAL,
+                    TEXTURE_PACKED,
+                    TEXTURE_EMISSIVE,
+                    TEXTURE_FUR);
 
     /**
      * A matte non-metal, what a file with no values gives: the defaults above.
@@ -256,6 +296,14 @@ public final class MaterialText {
         material.setPressedDepth(number(map, KEY_PRESSED_DEPTH, material.getPressedDepth()));
         material.setGlint(number(map, KEY_GLINT, material.getGlint()));
         material.setGlintDensity(number(map, KEY_GLINT_DENSITY, material.getGlintDensity()));
+        material.setFurLength(number(map, KEY_FUR_LENGTH, material.getFurLength()));
+        material.setFurDensity(number(map, KEY_FUR_DENSITY, material.getFurDensity()));
+        material.setFurThickness(number(map, KEY_FUR_THICKNESS, material.getFurThickness()));
+        material.setFurLean(number(map, KEY_FUR_LEAN, material.getFurLean()));
+        final float[] furRootTint = numbers(map, KEY_FUR_ROOT_TINT, 3);
+        if (furRootTint != null) {
+            material.getFurRootTint().set(furRootTint[0], furRootTint[1], furRootTint[2]);
+        }
         MaterialSection.Textures textures = MaterialSection.Textures.NONE;
         if (map.containsKey(KEY_TEXTURES) && map.get(KEY_TEXTURES) != null) {
             final Map<?, ?> named = asMap(map.get(KEY_TEXTURES), KEY_TEXTURES);
@@ -265,7 +313,8 @@ public final class MaterialText {
                             name(named, TEXTURE_BASE_COLOR),
                             name(named, TEXTURE_NORMAL),
                             name(named, TEXTURE_PACKED),
-                            name(named, TEXTURE_EMISSIVE));
+                            name(named, TEXTURE_EMISSIVE),
+                            name(named, TEXTURE_FUR));
         }
         return new MaterialSection.Stored(material, textures);
     }
@@ -357,7 +406,38 @@ public final class MaterialText {
                             Material.DEFAULT_GLINT_DENSITY,
                             1,
                             MAX_GLINT_DENSITY,
-                            "How many glinting facets a square meter holds"));
+                            "How many glinting facets a square meter holds"),
+                    Field.number(
+                            KEY_FUR_LENGTH,
+                            0,
+                            0,
+                            MAX_FUR_LENGTH,
+                            "How long fur over the surface is, in meters, 0 for none"),
+                    Field.number(
+                            KEY_FUR_DENSITY,
+                            Material.DEFAULT_FUR_DENSITY,
+                            1,
+                            MAX_FUR_DENSITY,
+                            "How many fur strands grow across the texture's width"),
+                    Field.number(
+                            KEY_FUR_THICKNESS,
+                            Material.DEFAULT_FUR_THICKNESS,
+                            0.05,
+                            1,
+                            "How wide a fur strand is at its root, against its room"),
+                    Field.number(
+                            KEY_FUR_LEAN,
+                            Material.DEFAULT_FUR_LEAN,
+                            0,
+                            1,
+                            "How far fur strands' tips lean along the comb"),
+                    Field.numbers(
+                            KEY_FUR_ROOT_TINT,
+                            List.of(
+                                    (double) Material.DEFAULT_FUR_ROOT_TINT,
+                                    (double) Material.DEFAULT_FUR_ROOT_TINT,
+                                    (double) Material.DEFAULT_FUR_ROOT_TINT),
+                            "Linear multiplier on the fur's color at its roots"));
 
     /**
      * A material's values as {@link #SCHEMA} has them.
@@ -405,6 +485,16 @@ public final class MaterialText {
         values.put(KEY_PRESSED_DEPTH, (double) material.getPressedDepth());
         values.put(KEY_GLINT, (double) material.getGlint());
         values.put(KEY_GLINT_DENSITY, (double) material.getGlintDensity());
+        values.put(KEY_FUR_LENGTH, (double) material.getFurLength());
+        values.put(KEY_FUR_DENSITY, (double) material.getFurDensity());
+        values.put(KEY_FUR_THICKNESS, (double) material.getFurThickness());
+        values.put(KEY_FUR_LEAN, (double) material.getFurLean());
+        values.put(
+                KEY_FUR_ROOT_TINT,
+                List.of(
+                        (double) material.getFurRootTint().x,
+                        (double) material.getFurRootTint().y,
+                        (double) material.getFurRootTint().z));
         return values;
     }
 
@@ -446,6 +536,13 @@ public final class MaterialText {
         material.setPressedDepth((float) read.number(KEY_PRESSED_DEPTH));
         material.setGlint((float) read.number(KEY_GLINT));
         material.setGlintDensity((float) read.number(KEY_GLINT_DENSITY));
+        material.setFurLength((float) read.number(KEY_FUR_LENGTH));
+        material.setFurDensity((float) read.number(KEY_FUR_DENSITY));
+        material.setFurThickness((float) read.number(KEY_FUR_THICKNESS));
+        material.setFurLean((float) read.number(KEY_FUR_LEAN));
+        final List<?> furRootTint = (List<?>) read.get(KEY_FUR_ROOT_TINT);
+        material.getFurRootTint()
+                .set(number(furRootTint, 0), number(furRootTint, 1), number(furRootTint, 2));
         return material;
     }
 
@@ -535,8 +632,19 @@ public final class MaterialText {
         line(text, KEY_PRESSED_DEPTH, number(material.getPressedDepth()));
         line(text, KEY_GLINT, number(material.getGlint()));
         line(text, KEY_GLINT_DENSITY, number(material.getGlintDensity()));
+        line(text, KEY_FUR_LENGTH, number(material.getFurLength()));
+        line(text, KEY_FUR_DENSITY, number(material.getFurDensity()));
+        line(text, KEY_FUR_THICKNESS, number(material.getFurThickness()));
+        line(text, KEY_FUR_LEAN, number(material.getFurLean()));
+        line(
+                text,
+                KEY_FUR_ROOT_TINT,
+                list(
+                        material.getFurRootTint().x,
+                        material.getFurRootTint().y,
+                        material.getFurRootTint().z));
         final String[] keys = {
-            TEXTURE_BASE_COLOR, TEXTURE_NORMAL, TEXTURE_PACKED, TEXTURE_EMISSIVE
+            TEXTURE_BASE_COLOR, TEXTURE_NORMAL, TEXTURE_PACKED, TEXTURE_EMISSIVE, TEXTURE_FUR
         };
         final String[] names = textures.slots();
         boolean any = false;

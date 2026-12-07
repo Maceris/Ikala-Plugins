@@ -79,6 +79,13 @@ What the renderer does and the work it builds on.
   the R, TT and TRT paths off a fiber lying along the tangent, with the subsurface's share of the
   light scattered between fibers as a normalized wrapped diffuse. Ambient light uses fits to the
   paths summed over the sphere. `FiberMath` mirrors it in Java.
+- Fur as a shell of strands marched per pixel: the mesh pushed out by the fur's length is drawn
+  after the rest of the scene, and each pixel steps down its eye ray through a field of tapering,
+  leaning strands, one to a cell of a grid in texture coordinates, placed by a PCG hash (Jarzynski
+  and Olano, *Hash Functions for GPU Rendering*, JCGT 2020). The first strand met writes the
+  g-buffer and its depth and is lit as a fiber along the strand; a ray that meets none is
+  discarded. The steps start at a new point each frame for temporal antialiasing to average.
+  `FurMath` mirrors the field in Java.
 - Ambient specular by the split sum (Karis, *Real Shading in Unreal Engine 4*, SIGGRAPH 2013) with
   multiple-scattering compensation.
 - Clustered light culling, 16x9x24 clusters (Olsson, Billeter and Assarsson, *Clustered Deferred

@@ -9,10 +9,10 @@ import org.joml.Vector3fc;
  *
  * <p>Sheen is a layer of fine fibers over a surface, as on velvet, felt and wool (Zeltner, Burley
  * and Chiang, "Practical Multiple-Scattering Sheen Using Linearly Transformed Cosines", 2022). Its
- * lobe is a clamped cosine stretched by a linear transform, whose two coefficients, and the
- * layer's albedo, come from Zeltner's rational and Gaussian fits to his tables, as MaterialX has
- * them. The layer reflects its color times that albedo, and what it doesn't reflect reaches the
- * surface under it.
+ * lobe is a clamped cosine stretched by a linear transform, whose two coefficients, and the layer's
+ * albedo, come from Zeltner's rational and Gaussian fits to his tables, as MaterialX has them. The
+ * layer reflects its color times that albedo, and what it doesn't reflect reaches the surface under
+ * it.
  */
 public final class SheenMath {
 
@@ -30,11 +30,15 @@ public final class SheenMath {
     public static float albedo(float nDotV, float roughness) {
         final double x = nDotV;
         final double y = roughness;
-        final double s = y * (0.0206607 + 1.58491 * y) / (0.0379424 + y * (1.32227 + y));
+        final double s = y * (0.020_660_7 + 1.584_91 * y) / (0.037_942_4 + y * (1.322_27 + y));
         final double m =
-                y * (-0.193854 + y * (-1.14885 + y * (1.7932 - 0.95943 * y * y))) / (0.046391 + y);
+                y
+                        * (-0.193_854 + y * (-1.148_85 + y * (1.7932 - 0.959_43 * y * y)))
+                        / (0.046_391 + y);
         final double o =
-                y * (0.000654023 + (-0.0207818 + 0.119681 * y) * y) / (1.26264 + y * (-1.92021 + y));
+                y
+                        * (0.000_654_023 + (-0.020_781_8 + 0.119_681 * y) * y)
+                        / (1.262_64 + y * (-1.920_21 + y));
         final double z = (x - m) / s;
         final double fit = Math.exp(-0.5 * z * z) / (s * Math.sqrt(2 * Math.PI)) + o;
         return (float) Math.clamp(fit, 0, 1);
@@ -73,15 +77,20 @@ public final class SheenMath {
         final double wy = toLight.dot(y);
         final double wz = toLight.dot(normal);
         final double r = roughness;
-        final double aInv = (2.58126 * nDotV + 0.813703 * r) * r / (1 + 0.310327 * nDotV * nDotV
-                + 2.60994 * nDotV * r);
+        final double aInv =
+                (2.581_26 * nDotV + 0.813_703 * r)
+                        * r
+                        / (1 + 0.310_327 * nDotV * nDotV + 2.609_94 * nDotV * r);
         final double bInv =
                 Math.sqrt(1 - nDotV)
                         * (r - 1)
                         * r
                         * r
                         * r
-                        / (0.0000254053 + 1.71228 * nDotV - 1.71506 * nDotV * r + 1.34174 * r * r);
+                        / (0.000_025_405_3
+                                + 1.712_28 * nDotV
+                                - 1.715_06 * nDotV * r
+                                + 1.341_74 * r * r);
         // Back to the clamped cosine, whose density scales by the transform's determinant
         final double ox = aInv * wx + bInv * wz;
         final double oy = aInv * wy;

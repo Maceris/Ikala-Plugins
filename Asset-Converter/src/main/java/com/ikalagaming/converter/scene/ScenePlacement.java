@@ -659,6 +659,7 @@ public final class ScenePlacement {
         copy.setNormalMap(source.getNormalMap());
         copy.setOcclusionRoughnessMetal(source.getOcclusionRoughnessMetal());
         copy.setEmissiveMap(source.getEmissiveMap());
+        copy.setFurMap(source.getFurMap());
         if (source.getTop() != null) {
             copy.setTop(snapshot(source.getTop()));
         }

@@ -19,14 +19,16 @@ import java.nio.charset.StandardCharsets;
  * <ol>
  *   <li>A fixed record: its own size in bytes (int), the transparency (int: 0 opaque, 1 cut out, 2
  *       translucent), flags (int, {@link #FLAG_NORMAL_GREEN_DOWN}, {@link #FLAG_PACKED_OCCLUSION},
- *       {@link #FLAG_TRIPLANAR}, {@link #FLAG_FIBER}), the base color (4 floats, sRGB, alpha), the emission (3 floats,
- *       linear), then anisotropic, clearcoat, clearcoat gloss, metallic, roughness, sheen, sheen
- *       tint, specular, specular tint and subsurface (10 floats), then the pressed tint (3 floats,
- *       linear), pressed smoothing, pressed depth, glint and glint density (4 floats). Records
- *       written before the pressed look and glints end after subsurface, and read with their
- *       defaults.
- *   <li>The texture names, for base color, normal, packed occlusion/roughness/metal and emission in
- *       that order: each a byte length (int), 0 for none, then that many bytes of UTF-8.
+ *       {@link #FLAG_TRIPLANAR}, {@link #FLAG_FIBER}), the base color (4 floats, sRGB, alpha), the
+ *       emission (3 floats, linear), then anisotropic, clearcoat, clearcoat gloss, metallic,
+ *       roughness, sheen, sheen tint, specular, specular tint and subsurface (10 floats), then the
+ *       pressed tint (3 floats, linear), pressed smoothing, pressed depth, glint and glint density
+ *       (4 floats), then the fur's length, density, thickness and lean and its root tint (3 floats,
+ *       linear). Records written before the pressed look and glints end after subsurface, and those
+ *       written before fur after glint density; both read with the defaults for what they lack.
+ *   <li>The texture names, for base color, normal, packed occlusion/roughness/metal, emission and
+ *       fur in that order: each a byte length (int), 0 for none, then that many bytes of UTF-8.
+ *       Sections written before fur end after the emission's name.
  * </ol>
  *
  * <p>Readers skip fields past the ones they know, using the record's size, so later versions can
@@ -55,8 +57,14 @@ public final class MaterialSection {
     /** The size of the fixed record before the pressed look and glints were added. */
     static final int FIRST_RECORD_SIZE = 3 * Integer.BYTES + 17 * Float.BYTES;
 
+    /** The size of the fixed record before fur was added. */
+    static final int SECOND_RECORD_SIZE = FIRST_RECORD_SIZE + 7 * Float.BYTES;
+
     /** The size of the fixed record this version writes. */
-    static final int RECORD_SIZE = FIRST_RECORD_SIZE + 7 * Float.BYTES;
+    static final int RECORD_SIZE = SECOND_RECORD_SIZE + 7 * Float.BYTES;
+
+    /** How many texture names sections written before fur hold. */
+    static final int FIRST_TEXTURE_COUNT = 4;
 
     /** The longest texture name, in bytes. */
     static final int MAX_NAME = 4096;
@@ -68,18 +76,32 @@ public final class MaterialSection {
      * @param normal The normal map.
      * @param packed The packed occlusion, roughness and metal map.
      * @param emissive The emission map, sRGB.
+     * @param fur The fur map, linear, see {@link Material#getFurMap()}.
      */
-    public record Textures(String baseColor, String normal, String packed, String emissive) {
+    public record Textures(
+            String baseColor, String normal, String packed, String emissive, String fur) {
         /** No textures. */
-        public static final Textures NONE = new Textures(null, null, null, null);
+        public static final Textures NONE = new Textures(null, null, null, null, null);
+
+        /**
+         * The names of a material's textures, with no fur map.
+         *
+         * @param baseColor The base color, sRGB.
+         * @param normal The normal map.
+         * @param packed The packed occlusion, roughness and metal map.
+         * @param emissive The emission map, sRGB.
+         */
+        public Textures(String baseColor, String normal, String packed, String emissive) {
+            this(baseColor, normal, packed, emissive, null);
+        }
 
         /**
          * The names in slot order.
          *
-         * @return Base color, normal, packed and emissive.
+         * @return Base color, normal, packed, emissive and fur.
          */
         String[] slots() {
-            return new String[] {baseColor, normal, packed, emissive};
+            return new String[] {baseColor, normal, packed, emissive, fur};
         }
     }
 
@@ -156,6 +178,13 @@ public final class MaterialSection {
                 .putFloat(material.getPressedDepth())
                 .putFloat(material.getGlint())
                 .putFloat(material.getGlintDensity());
+        out.putFloat(material.getFurLength())
+                .putFloat(material.getFurDensity())
+                .putFloat(material.getFurThickness())
+                .putFloat(material.getFurLean())
+                .putFloat(material.getFurRootTint().x)
+                .putFloat(material.getFurRootTint().y)
+                .putFloat(material.getFurRootTint().z);
         for (byte[] name : bytes) {
             out.putInt(name.length).put(name);
         }
@@ -215,16 +244,27 @@ public final class MaterialSection {
         material.setSpecular(in.getFloat());
         material.setSpecularTint(in.getFloat());
         material.setSubsurface(in.getFloat());
-        if (recordSize >= RECORD_SIZE) {
+        if (recordSize >= SECOND_RECORD_SIZE) {
             material.getPressedTint().set(in.getFloat(), in.getFloat(), in.getFloat());
             material.setPressedSmoothing(in.getFloat());
             material.setPressedDepth(in.getFloat());
             material.setGlint(in.getFloat());
             material.setGlintDensity(in.getFloat());
         }
+        if (recordSize >= RECORD_SIZE) {
+            material.setFurLength(in.getFloat());
+            material.setFurDensity(in.getFloat());
+            material.setFurThickness(in.getFloat());
+            material.setFurLean(in.getFloat());
+            material.getFurRootTint().set(in.getFloat(), in.getFloat(), in.getFloat());
+        }
         in.position(start + recordSize);
-        final String[] names = new String[4];
+        final String[] names = new String[Textures.NONE.slots().length];
         for (int i = 0; i < names.length; ++i) {
+            if (i >= FIRST_TEXTURE_COUNT && in.remaining() == 0) {
+                // Written before fur
+                break;
+            }
             if (in.remaining() < Integer.BYTES) {
                 throw new AssetFormatException("The MATL texture names are cut short");
             }
@@ -238,7 +278,7 @@ public final class MaterialSection {
                 names[i] = new String(bytes, StandardCharsets.UTF_8);
             }
         }
-        return new Stored(material, new Textures(names[0], names[1], names[2], names[3]));
+        return new Stored(material, new Textures(names[0], names[1], names[2], names[3], names[4]));
     }
 
     /**

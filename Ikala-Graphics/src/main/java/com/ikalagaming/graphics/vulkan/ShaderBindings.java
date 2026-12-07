@@ -110,13 +110,13 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_BAKED_MESHES_OFFSET =
                 PUSH_CONSTANT_BAKED_SLOT_COUNT_OFFSET + Integer.BYTES;
 
-        /** The address of whether each material is translucent, by material index. */
-        public static final int PUSH_CONSTANT_MATERIAL_TRANSPARENCY_OFFSET =
+        /** The address of each material's flags, by material index, see Cull.comp. */
+        public static final int PUSH_CONSTANT_MATERIAL_FLAGS_OFFSET =
                 PUSH_CONSTANT_BAKED_MESHES_OFFSET + Long.BYTES;
 
         /** The size of the push constants in bytes. */
         public static final int PUSH_CONSTANTS_SIZE =
-                PUSH_CONSTANT_MATERIAL_TRANSPARENCY_OFFSET + Long.BYTES;
+                PUSH_CONSTANT_MATERIAL_FLAGS_OFFSET + Long.BYTES;
 
         /** The phase that culls the shadow cascades, and the scene by last frame's history. */
         public static final int PHASE_EARLY = 0;
@@ -2002,8 +2002,27 @@ public class ShaderBindings {
             /** Offset in bytes to how many glinting facets a square meter holds. */
             public static final int GLINT_DENSITY = GLINT + Float.BYTES;
 
+            /** Offset in bytes to how long the fur is, in meters, 0 for none. */
+            public static final int FUR_LENGTH = GLINT_DENSITY + Float.BYTES;
+
+            /** Offset in bytes to how many fur strands grow across the texture. */
+            public static final int FUR_DENSITY = FUR_LENGTH + Float.BYTES;
+
+            /** Offset in bytes to how wide a fur strand is at its root, against its cell. */
+            public static final int FUR_THICKNESS = FUR_DENSITY + Float.BYTES;
+
+            /** Offset in bytes to how far fur strands' tips lean along the comb. */
+            public static final int FUR_LEAN = FUR_THICKNESS + Float.BYTES;
+
+            /** Offset in bytes to the fur map's bindless index, 0 for none. */
+            public static final int FUR_MAP_INDEX = FUR_LEAN + Float.BYTES;
+
+            /** Offset in bytes to the fur's root tint, a linear vec3, aligned to 16 bytes. */
+            public static final int FUR_ROOT_TINT = FUR_MAP_INDEX + Integer.BYTES;
+
             /** Total size of the struct in bytes, padded to 16 bytes. */
-            public static final int SIZEOF = (int) SharedBuffer.align(GLINT_DENSITY + Float.BYTES);
+            public static final int SIZEOF =
+                    (int) SharedBuffer.align(FUR_ROOT_TINT + 3 * Float.BYTES);
 
             /** Private constructor so this class is not instantiated. */
             private Material() {

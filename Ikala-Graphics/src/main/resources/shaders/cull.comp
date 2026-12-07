@@ -77,13 +77,13 @@ layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Vi
     uvec2 visible[];
 };
 
-// The frustum planes of each pass, six per pass, in render space. A point p is inside a plane
-// when dot(plane.xyz, p) + plane.w >= 0.
-// Whether each material is translucent, by material index
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MaterialTransparency {
-    uint translucent[];
+// Each material's flags, MATERIAL_TRANSLUCENT and MATERIAL_FUR, by material index
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MaterialFlags {
+    uint flags[];
 };
 
+// The frustum planes of each pass, six per pass, in render space. A point p is inside a plane
+// when dot(plane.xyz, p) + plane.w >= 0.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frusta {
     vec4 planes[];
 };
@@ -137,7 +137,7 @@ layout(push_constant) uniform Constants {
     uint bakedSlotCount;
     // The mesh table of baked sections
     Meshes bakedMeshes;
-    MaterialTransparency materialTransparency;
+    MaterialFlags materialFlags;
 };
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
@@ -163,7 +163,12 @@ const uint LIST_SCENE_LATE = 1;
 const uint LIST_FIRST_CASCADE = 2;
 const uint LIST_TRANSLUCENT = 6;
 const uint LIST_TRANSLUCENT_SHADOW = 7;
-const uint LIST_COUNT = 8;
+const uint LIST_FUR = 8;
+const uint LIST_COUNT = 9;
+
+// The material flags, see InstanceDrawUpdate
+const uint MATERIAL_TRANSLUCENT = 1;
+const uint MATERIAL_FUR = 2;
 
 // The passes: the scene, each shadow cascade, then the sky map, which draws to the list after the
 // cascades'. The frusta buffer holds each pass's planes, then
@@ -336,7 +341,8 @@ void main()
         // only against the finished pyramid; for their shadows, they are listed once if any
         // cascade sees them, by the first cascade's thread, against every cascade's whole frustum
         bool translucent = modelMesh.kind == KIND_BAKED_TRANSLUCENT
-            || (modelMesh.kind == KIND_STANDARD && materialTransparency.translucent[material] != 0);
+            || (modelMesh.kind == KIND_STANDARD
+                && (materialFlags.flags[material] & MATERIAL_TRANSLUCENT) != 0);
         if (translucent) {
             if (phase == PHASE_EARLY && pass == 1) {
                 bool inCascade = false;
@@ -362,6 +368,12 @@ void main()
                 continue;
             }
             if (pass == 0) {
+                // Fur layers are drawn after the late half, for everything in view: their meshes'
+                // own depth decides what shows
+                if (modelMesh.kind == KIND_STANDARD
+                        && (materialFlags.flags[material] & MATERIAL_FUR) != 0) {
+                    draw(LIST_FUR, modelMesh.kind, modelMesh.slot, slot, material);
+                }
                 // With occlusion on, what wasn't visible last frame waits for the late test
                 if ((view.flags & FLAG_OCCLUSION) == 0 || history.history[entry] != 0) {
                     draw(LIST_SCENE_EARLY, modelMesh.kind, modelMesh.slot, slot, material);
