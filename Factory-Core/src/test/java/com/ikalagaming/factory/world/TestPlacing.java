@@ -14,6 +14,7 @@ import com.ikalagaming.factory.sim.Movement;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
 
 /** Tests for {@link Placing}. */
@@ -211,6 +212,49 @@ class TestPlacing {
         assertEquals(
                 "facing=north,half=bottom,shape=straight",
                 place(TestStateTable.STAIRS, floor, 0, linedUp));
+    }
+
+    /**
+     * Stairs already placed follow their neighbors: a stair set beside one turns its corner, and
+     * taking that stair away straightens it again. Blocks that aren't stairs, and stairs whose
+     * shape stays, aren't changes.
+     */
+    @Test
+    void testReshapedAround() {
+        final Block north = STATES.block(TestStateTable.STAIRS, "facing=north");
+        final Block west = STATES.block(TestStateTable.STAIRS, "facing=west");
+        final Block outer = STATES.block(TestStateTable.STAIRS, "facing=north,shape=outer_left");
+        // A north stair at the origin, and a west stair just set behind it to the north
+        final Placing.BlockAt set =
+                (x, y, z) -> {
+                    if (x == 0 && y == 0 && z == 0) {
+                        return north;
+                    }
+                    return x == 0 && y == 0 && z == -1 ? west : World.AIR;
+                };
+        assertEquals(
+                List.of(new Placing.Change(0, 0, 0, outer)),
+                STATE_RULES.reshapedAround(0, 0, -1, set));
+        // The west stair taken away again
+        final Placing.BlockAt taken = (x, y, z) -> x == 0 && y == 0 && z == 0 ? outer : World.AIR;
+        assertEquals(
+                List.of(new Placing.Change(0, 0, 0, north)),
+                STATE_RULES.reshapedAround(0, 0, -1, taken));
+        // Already in the shape its neighbors give it, or not a stair: nothing changes
+        final Placing.BlockAt settled =
+                (x, y, z) -> {
+                    if (x == 0 && y == 0 && z == 0) {
+                        return outer;
+                    }
+                    return x == 0 && y == 0 && z == -1 ? west : World.AIR;
+                };
+        assertEquals(List.of(), STATE_RULES.reshapedAround(0, 0, -1, settled));
+        final Placing.BlockAt log =
+                (x, y, z) ->
+                        x == 0 && y == 0 && z == 0
+                                ? STATES.block(TestStateTable.LOG, "axis=z")
+                                : World.AIR;
+        assertEquals(List.of(), STATE_RULES.reshapedAround(0, 0, -1, log));
     }
 
     /** A block without states, or one the rules don't know, is placed plain. */

@@ -599,6 +599,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
         final Block before = knownBlockAt(target.x(), target.y(), target.z());
         changeLocally(target.x(), target.y(), target.z(), block, frame);
         predicted.predicted(target.x(), target.y(), target.z(), frame, before);
+        reshapeAround(rules, target.x(), target.y(), target.z(), frame);
         return target;
     }
 
@@ -623,7 +624,26 @@ public final class ClientSession implements ClientBoundRequestHandler {
         }
         changeLocally(state.x(), state.y(), state.z(), World.AIR, frame);
         predicted.predicted(state.x(), state.y(), state.z(), frame, before);
+        reshapeAround(placingRules(), state.x(), state.y(), state.z(), frame);
         return true;
+    }
+
+    /**
+     * Give the stairs beside a changed block the corners the server will, as predicted changes of
+     * their own, so they go back with it if the server refuses the change.
+     *
+     * @param rules The placing rules.
+     * @param x The changed block's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param frame The command frame it changed in.
+     */
+    private void reshapeAround(@NonNull Placing rules, int x, int y, int z, long frame) {
+        for (Placing.Change change : rules.reshapedAround(x, y, z, this::knownBlockAt)) {
+            final Block before = knownBlockAt(change.x(), change.y(), change.z());
+            changeLocally(change.x(), change.y(), change.z(), change.block(), frame);
+            predicted.predicted(change.x(), change.y(), change.z(), frame, before);
+        }
     }
 
     /**

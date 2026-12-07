@@ -11,7 +11,9 @@ import com.ikalagaming.factory.sim.PlayerSimulation;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,6 +74,16 @@ public final class Placing {
      * @param z Its z.
      */
     public record Target(int x, int y, int z) {}
+
+    /**
+     * A block a change beside it changes in turn.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param block What it becomes.
+     */
+    public record Change(int x, int y, int z, @NonNull Block block) {}
 
     /** Blocks that can be placed: those with an item of the same name. */
     private final Set<String> placeable;
@@ -238,6 +250,66 @@ public final class Placing {
             return front == counterclockwise ? OrientKind.INNER_LEFT : OrientKind.INNER_RIGHT;
         }
         return OrientKind.STRAIGHT;
+    }
+
+    /**
+     * The stairs beside a cell that take a new shape now that the cell changed, as Minecraft's
+     * stairs follow their neighbors: a stair's shape comes only from the facing and half of the
+     * stairs on its four sides, so the stairs beside the changed cell are all that can change, and
+     * their new shapes change nothing further.
+     *
+     * @param x The changed cell's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param blocks The blocks, with the change made.
+     * @return The stairs that change, with their new shapes; empty if none do.
+     */
+    public List<Change> reshapedAround(int x, int y, int z, @NonNull BlockAt blocks) {
+        List<Change> out = List.of();
+        for (int side = 0; side < SIDE_X.length; ++side) {
+            final int sideX = x + SIDE_X[side];
+            final int sideZ = z + SIDE_Z[side];
+            final Block reshaped = reshaped(sideX, y, sideZ, blocks);
+            if (reshaped != null) {
+                if (out.isEmpty()) {
+                    out = new ArrayList<>();
+                }
+                out.add(new Change(sideX, y, sideZ, reshaped));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A stair with the shape its neighbors give it now.
+     *
+     * @param x The stair's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @param blocks The blocks around.
+     * @return The stair in its new shape, or null if it isn't a stair or its shape doesn't change.
+     */
+    private Block reshaped(int x, int y, int z, @NonNull BlockAt blocks) {
+        final Block block = blocks.block(x, y, z);
+        if (block == null) {
+            return null;
+        }
+        final int id = states.id(block);
+        if (id == StateTable.UNKNOWN
+                || states.definition(block.getName()).orElseThrow().states().orient()
+                        != OrientKind.STAIRS) {
+            return null;
+        }
+        final int facing = OrientKind.SIDES.indexOf(states.value(id, OrientKind.KEY_FACING));
+        final String half = states.value(id, OrientKind.KEY_HALF);
+        final String shape = stairShape(facing, half, new Target(x, y, z), blocks);
+        if (shape.equals(states.value(id, OrientKind.KEY_SHAPE))) {
+            return null;
+        }
+        final StateList list = states.definition(block.getName()).orElseThrow().states().list();
+        return states.block(
+                states.id(
+                        block.getName(), list.with(states.state(id), OrientKind.KEY_SHAPE, shape)));
     }
 
     /**

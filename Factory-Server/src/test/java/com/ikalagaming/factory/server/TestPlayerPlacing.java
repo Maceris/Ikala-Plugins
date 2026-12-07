@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -251,6 +252,88 @@ class TestPlayerPlacing {
             world.frame();
             assertEquals(states.block(ladder, "facing=north"), block(world, 0, 65, -1));
             assertEquals(World.AIR, block(world, 0, 66, -1));
+        }
+    }
+
+    /**
+     * Stairs follow their neighbors: setting a stair beside one turns that one's corner, players
+     * are sent both, and taking the stair away straightens it again.
+     */
+    @Test
+    void testStairsFollowNeighbors() throws Exception {
+        final String stairs = "t:stairs";
+        final Map<String, BlockShape> forms = new LinkedHashMap<>();
+        forms.put(OrientKind.STRAIGHT, BlockShape.FULL);
+        forms.put(OrientKind.INNER, BlockShape.FULL);
+        forms.put(OrientKind.OUTER, BlockShape.FULL);
+        final StateTable states =
+                StateTable.of(
+                        Map.of(
+                                stairs,
+                                new BlockDefinition(
+                                        "t",
+                                        "stairs",
+                                        null,
+                                        List.of(),
+                                        BlockShape.FULL,
+                                        Medium.AIR,
+                                        BreakRule.DEFAULT,
+                                        new BlockDefinition.States(
+                                                new StateList(
+                                                        List.of(
+                                                                OrientKind.KEY_FACING,
+                                                                OrientKind.KEY_HALF,
+                                                                OrientKind.KEY_SHAPE),
+                                                        List.of(
+                                                                OrientKind.SIDES,
+                                                                OrientKind.HALVES,
+                                                                OrientKind.STAIR_SHAPES)),
+                                                OrientKind.STAIRS,
+                                                forms,
+                                                PlaceKind.STAIRS))));
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(states))) {
+            world.setPlacing(new Placing(Set.of(stairs), Set.of(), states));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            final Block north = states.block(stairs, "facing=north");
+            world.post(() -> world.setBlock(0, 65, -1, north));
+            world.frame();
+            // A west stair behind it, to the north: it turns an outer corner on the left
+            world.post(() -> world.setBlock(0, 65, -2, states.block(stairs, "facing=west")));
+            world.frame();
+            final Block outer = states.block(stairs, "facing=north,shape=outer_left");
+            assertEquals(outer, block(world, 0, 65, -1));
+            final BlockChanges changes = lastChanges(client);
+            assertEquals(2, changes.size());
+            assertTrue(
+                    List.of(changes.block(0), changes.block(1)).contains(outer),
+                    "the corner was sent");
+            // Taken away, it is straight again
+            world.post(() -> world.setBlock(0, 65, -2, World.AIR));
+            world.frame();
+            assertEquals(north, block(world, 0, 65, -1));
         }
     }
 

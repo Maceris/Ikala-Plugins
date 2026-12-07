@@ -716,17 +716,61 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Change a block in a loaded chunk, and tell the players who have that chunk at the end of the
-     * frame. Changes made before a frame's players move are stamped with the frame before, since
-     * that movement already sees them. Tick thread only.
+     * Change a block in a loaded chunk, and the stairs beside it whose corners that changes, and
+     * tell the players who have those chunks at the end of the frame. Changes made before a frame's
+     * players move are stamped with the frame before, since that movement already sees them. Tick
+     * thread only.
      *
      * @param x The block's x.
      * @param y The block's y.
      * @param z The block's z.
-     * @param block The new block.
+     * @param given The new block.
      * @return False if the chunk isn't loaded, so nothing changed.
      */
     public boolean setBlock(int x, int y, int z, @NonNull Block given) {
+        if (!put(x, y, z, given)) {
+            return false;
+        }
+        // Stairs beside it take the corners their neighbors now give them, as in Minecraft
+        for (Placing.Change change : placing.reshapedAround(x, y, z, this::loadedBlock)) {
+            put(change.x(), change.y(), change.z(), change.block());
+        }
+        return true;
+    }
+
+    /**
+     * The block at a position in the loaded world. Tick thread only.
+     *
+     * @param x The block's x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The block, or null if its chunk isn't loaded.
+     */
+    private Block loadedBlock(int x, int y, int z) {
+        return loadedChunk(ChunkPos.containing(x, y, z))
+                .map(
+                        chunk ->
+                                chunk.getBlock(
+                                        Math.floorMod(
+                                                x, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                                        Math.floorMod(
+                                                y, com.ikalagaming.factory.world.World.CHUNK_SIZE),
+                                        Math.floorMod(
+                                                z, com.ikalagaming.factory.world.World.CHUNK_SIZE)))
+                .orElse(null);
+    }
+
+    /**
+     * Change one block, sending the change to players with its chunk, without changing the blocks
+     * around it. Tick thread only.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param given The new block.
+     * @return False if the chunk isn't loaded, so nothing changed.
+     */
+    private boolean put(int x, int y, int z, @NonNull Block given) {
         // Every state value written out, so equal states make equal blocks in the palette
         final Block block = shapes.table().canonical(given);
         final ChunkPos pos = ChunkPos.containing(x, y, z);
