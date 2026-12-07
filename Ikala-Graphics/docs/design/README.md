@@ -1,7 +1,7 @@
 # Ikala-Graphics design notes
 
 Why Ikala-Graphics is built the way it is: the decisions behind each part, and the reasons for them. The
-[Ikala-Graphics README](../../README.md) says what exists and how to use it. These notes say why it was built that
+[Ikala-Graphics README](../../README.md) says what exists, and the [docs](../README.md) how to use it. These notes say why it was built that
 way, so later work doesn't undo a choice without knowing what it was for. Plans and loose ends live in the
 "Ikala-Graphics: Vulkan-Only Architecture" Claude doc, and git history has the step-by-step record.
 

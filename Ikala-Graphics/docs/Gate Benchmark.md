@@ -1,0 +1,125 @@
+# Gate benchmark
+
+The gate benchmark measures how long the renderer takes to draw a made-up world at a view distance.
+It builds a deterministic synthetic terrain out to a radius, bakes every section with something in it,
+waits for everything to be on the GPU, then turns the camera once around while recording how long each
+frame takes on the GPU (from timestamps around each render stage) and on the CPU. It passes if the GPU's
+95th percentile frame is within 8 ms. With `-Dikala.benchmark.gate=true` it also checks level of detail
+cuts for cracks from several views, times edits until they are drawn, and reloads the world from the
+level of detail cache.
+
+It can be run from the Benchmark section of the Graphics Debug window, or from the command line.
+
+Ready-made runs, `GateBenchmark.PRESETS`, pair a world with its scene options and places to look
+from, and keep the world to look around in once measured; the asset editor's main menu lists them
+under Benchmarks, and `GateBenchmark.start(preset)` opens one. There is one per landscape, with
+every feature in it, and two worst cases:
+- *Island*: the sea with wind waves and a figure eight path offshore, the stepped fountain, a glass
+  wall with smoke behind it, and a glass dome on the sea floor; views of the shore, the fountain,
+  the glass and water, the figure eight and under the sea. The sea reaches 512 m each way.
+- *Rough sea*: the island in a gale, 15 m/s with a 2 m, 13 s swell, green water along its coast
+  blending into the open sea, which reaches a kilometer each way; views offshore, from above and by
+  the coast.
+- *Hills*: hills with trees, huts with glass, lakes as water tiles and caves, under a hazy physical
+  sky; views from above, from the middle, over a lake and by the huts. *Hills, streaming* is the
+  same out to 512 m with level of detail, generated around the camera as it moves: sections and lake
+  tiles coming within the view distance are composed nearest first, and those 2 sections past it
+  removed, so the camera can fly anywhere and the world is built the way a game streams it.
+- *Caves*, and the worst cases *Glass* (transparency) and *Jumble* (culling and level of detail on
+  real shapes).
+
+Weather, particle effects, the water body, fog, haze and the sky are changed from the debug window
+while the world is kept, see below, or as startup properties for timing: for every water feature at
+once, run the island with `.wind=12,30`, `.loopWaves=6`, `.ripples=0,40,1,0.05,1` and
+`.weather=rain`, and add `.turnAt=0,-3,72` to time it from under the sea, by the glass dome.
+
+## Command line options
+
+These are Java system properties, given before `-jar`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-Dikala.benchmark=<recipe>` | not set | Runs the benchmark at startup. `<recipe>` is the world: `TERRAIN` (hills, caves, plants and trees, tuned to the expected load), `CHECKERBOARD` (a block in every other cell, the worst case for face culling), `CAVES` (rock full of caves under a solid roof, the worst case for occlusion) `GLASS` (walls of clear and tinted glass every few blocks, the worst case for transparency), `ISLAND` (a small hilly island in a wide sea, its water drawn as water tiles; see `.waterBody`) or `JUMBLE` (the hills, their top six blocks an even mix of cubes, slabs, stairs of every shape and facing, glass panes, lecterns and chests, the worst case for face culling and level of detail on real shapes). |
+| `-Dikala.benchmark.radius=<sections>` | `12` | The view distance, in 16-block sections. |
+| `-Dikala.benchmark.lights=<count>` | `0` | Scatters this many torches (point lights reaching 10 m) over the ground, the same ones every run, to measure many lights. |
+| `-Dikala.benchmark.lod=true` | `false` | Draws far sections through level of detail, built live from the sections, and frees their own opaque meshes on the GPU. Without it every section's meshes stay on the GPU, which dense worlds like `JUMBLE` outgrow past a small radius (the run fails with sections that didn't fit in the baked geometry buffers). |
+| `-Dikala.benchmark.average=<true or false>` | `true` | With level of detail, whether far groups blend their materials' looks per vertex. |
+| `-Dikala.benchmark.keep=true` | `false` | Keeps the world once the run finishes, so you can fly around it, and hides plugin menus that would cover it. Without this, the app closes when the run finishes. |
+| `-Dikala.benchmark.gate=true` | `false` | Runs the full gate after measuring: crack checks, timed edits and a reload from the cache. |
+| `-Dikala.benchmark.walk=<m/s>` | `0` | Walks the camera along x while it turns, at this speed, to measure streaming. |
+| `-Dikala.benchmark.stream=true` | `false` | Streams the world around the camera once the first one is drawn, as *Hills, streaming* does; with `.walk` and `.seconds` the camera flies past what was first laid out, and the log shows every 2 s how far behind composing and baking are. |
+| `-Dikala.benchmark.cracks=<views>` | `4` | With the gate, checks only the first this many views for cracks, 0 to skip them; each takes minutes at a large radius. |
+| `-Dikala.benchmark.editCracks=false` | `true` | With the gate, skips the crack check over the edits; the edits are still made and timed. A run that checks nothing reports "Cracks: not checked". |
+| `-Dikala.benchmark.coarseBricks=false` | `true` | Turns coarse volume bricks off, for comparing. |
+| `-Dikala.benchmark.translucentShadows=false` | `true` | Turns shadows through glass and other see-through surfaces off, for comparing. |
+| `-Dikala.benchmark.contactAo=false` | `true` | Turns contact ambient occlusion off, for comparing. |
+| `-Dikala.benchmark.contactAoView=true` | `false` | Shows contact ambient occlusion alone, white where nothing nearby is in the way. |
+| `-Dikala.benchmark.visibilitySampling=false` | `true` | Traces the strongest few lights without a shadow map and lets the rest shine through, instead of picking which march occupancy rays at random, in proportion to their light. `.raysPerPixel=<n>` sets how many rays, and `.rayView=true` shows the share of their light that gets through, filtered. `.visibilityFilter=false` leaves it noisy, and `.visibilityHistoryView=true` shows the filter's history. |
+| `-Dikala.benchmark.lightColors=random` | torch orange | Gives the scattered torches (`.lights`) and the grid's random colors, from their own seed so the torches stay where they are. |
+| `-Dikala.benchmark.torchGrid=<spacing>` | off | Puts a torch over every column this many blocks apart within the radius, up to 64,512, to stress dense lights. |
+| `-Dikala.benchmark.lightCuts=false` | `true` | Tests every light against every cluster instead of listing lightcuts. `.lightCutError=<share>` sets the share of a cluster's light a merged group may bring (default `0.02`). |
+| `-Dikala.benchmark.hutWall=true` | off | Puts a row of torches inside the east wall of the hut nearest the origin (or `x,z`) and another just outside it, to check light through walls. `.movingTorch=<seconds>` adds a torch walking along the west wall and back over that time. |
+| `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
+| `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
+| `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |
+| `-Dikala.benchmark.particles=<x>,<y>,<z>` | not set | Places test particle emitters: a fountain there, sparks 6 m along x, smoke puffs 6 m along -x, thick smoke drawn in the fog volume 8 m along -z and a fire 6 m along z. |
+| `-Dikala.benchmark.fxTest=<x>,<y>,<z>` | not set | Places emitters moving as a character's effects do, round a point 1.5 m over that one: a blade swung at about 20 m/s at its tip leaving a trail swept along its line, sparks thrown off its tip with its velocity, an aura whose motes go along with it, and a bar of particles spinning in place. |
+| `-Dikala.benchmark.weather=<rain or snow>` | not set | Makes it rain or snow around the camera, stopped by roofs and the ground. |
+| `-Dikala.benchmark.waterBody=<ocean, green or muddy>` | `ocean` | What the `ISLAND` recipe's sea holds: clear ocean, a green lake's phytoplankton, or a muddy river's sediment, each with its own wind. |
+| `-Dikala.benchmark.wind=<m/s>[,<degrees>[,<fetch>]]` | the body's | The `ISLAND` recipe's sea's wind: its speed 10 m up, the way it blows in degrees from +x toward +z, and how far it has blown over the water in meters (the open sea if not given). 0 for still water. |
+| `-Dikala.benchmark.current=<m/s>[,<degrees>]` | not set | Makes the `ISLAND` recipe's sea flow this fast, the way given in degrees from +x toward +z. |
+| `-Dikala.benchmark.loop=<circle or infinity>` | not set | Makes the sea off the `ISLAND` recipe's island flow round a circle or a figure eight, to watch waves and ripples carried round bends. |
+| `-Dikala.benchmark.loopSpeed=<m/s>` | `1` | How fast the loop flows in its middle; it slows to nothing at its edges, and a negative speed runs it the other way round. |
+| `-Dikala.benchmark.loopWaves=<share>` | `0` | Paints waves going along the loop every frame, as tall as this share of the wind's own; 0 for none. |
+| `-Dikala.benchmark.fountain=true` | `false` | Adds stepped stone pools to the `ISLAND` recipe's island, water falling off every side of each into the next. |
+| `-Dikala.benchmark.glassTest=true` | `false` | Adds a glass wall to the `ISLAND` recipe's island in front of the fountain, a column of smoke behind it and a glass dome on the sea floor, for glass, smoke and water seen through one another. |
+| `-Dikala.benchmark.turnAt=<x>,<y>,<z>` | over the middle | Where the camera turns while measuring, as under the sea. |
+| `-Dikala.benchmark.swell=<m>,<s>[,<deg>[,<deg>]]` | none | A swell on the sea: height, period, the way it travels and its spread (11 degrees). |
+| `-Dikala.benchmark.mixedWater=ocean\|green\|muddy` | none | Every other tile of the `ISLAND` sea holds this water instead, a checkerboard, to see waters blend where they meet. |
+| `-Dikala.benchmark.mixedWind=<m/s>[,<degrees>[,<fetch>]]` | none | Every other tile of the `ISLAND` sea in this wind instead, a checkerboard, to see winds meet. |
+| `-Dikala.benchmark.surface=<meters>` | none | Snow that deep on every full block with an empty cell above, the highest in each section's columns, as a soft surface layer. |
+| `-Dikala.benchmark.stampTest=<x>,<y>,<z>[;<x>,<y>,<z>...]` | none | Presses prints into the surfaces around each point at the height they meet it: a walker's feet on a 4 m circle, a sled's track on a 7 m one, and a crate in the middle. `.refill=<m/s>` (0.002) sets how fast they fill back in. |
+| `-Dikala.benchmark.walkFeet=true` | `false` | With `.walk` and `.surface`, a walker's feet press into the surface under the walking camera, a stride apart on alternating sides of its way. |
+| `-Dikala.benchmark.roofTest=<x>,<y>,<z>` | none | Lays a plank roof at block y, 13 blocks square about x and z, on pillars at its corners. A roof a section above the ground has its own snow over the ground's, to test stacked surfaces with `.stampTest` points on it and under it. |
+| `-Dikala.benchmark.snowRise=<s>[,<blend s>[,<steps>]]` | none | That many seconds after every section is drawn, the `.surface` snow grows that many steps deeper (one), easing up over the blend time. |
+| `-Dikala.benchmark.deformShot=<file.png>` | none | Saves the deformation field when the run finishes: red for press depth, green for rims, blue for which surface was pressed. |
+| `-Dikala.benchmark.seaReach=<meters>` | the view distance | How far the `ISLAND` sea reaches from the middle, past the land's view distance. |
+| `-Dikala.benchmark.coastWater=ocean\|green\|muddy` | none | The `ISLAND` sea's tiles touching the island, and those around them, hold this water. |
+| `-Dikala.benchmark.shot=<file.png>` | none | Saves the frame measuring starts on, without the window in front. |
+| `-Dikala.benchmark.shotEnd=<file.png>` | none | Saves the first frame after measuring stops, the camera where the turn left it. |
+| `-Dikala.benchmark.view=<x>,<y>,<z>,<pitch>,<yaw>` | not set | Places the camera there once the world is loaded, its pitch and yaw in radians. |
+| `-Dikala.benchmark.ripples=<x>,<z>,<radius>,<strength>,<seconds>` | not set | Disturbs the water at x, z every so many seconds, its ripples starting that high in meters over that radius, to watch them spread and reflect off shores. |
+| `-Dikala.benchmark.water=<x>,<y>,<z>` | not set | Places test water tiles with a corner there, on the ground at y: a 3 by 3 grid of 6 m tiles 12 m apart (between the `HUTS` recipe's huts at 9,1,9), clear ocean, green and muddy water along z, 0.5, 2 and 6 m deep along x. |
+| `-Dikala.vulkan.validation=false` | `true` | Not a benchmark option: runs without the Vulkan validation layers. Their checks can cost milliseconds of CPU a frame, so time the CPU without them, and keep them for correctness runs. |
+
+For example, from the asset editor's folder:
+
+```sh
+java -Dikala.benchmark=TERRAIN -Dikala.benchmark.radius=12 -jar Ikala-Core-0.6.0.jar
+```
+
+## Results
+
+Results are logged and shown in the Graphics Debug window. Each report has:
+- the world, radius, light count, seed and resolution;
+- the load: sections in range, sections with content, placements and triangles;
+- the average, 95th percentile and worst time for the whole GPU frame, the CPU, and each render stage;
+- whether it passed.
+
+## In the Graphics Debug window
+
+- **Frame timing** shows each render stage's GPU time and the CPU time, over the last 120 frames, at any
+  time. *Wait* is how long a frame waits for its fence and swapchain image before recording (where vsync
+  and a GPU running behind show), and *Between frames* is the rest of the main loop.
+- **Lights** shows how many lights there are, how they were sorted into clusters (the busiest cluster, and
+  how many filled their list), a *Lightcuts* toggle, and a *Cluster heat map* that tints each pixel by how
+  many lights or merged groups its cluster lists.
+- **Benchmark** picks the recipe, radius and number of lights, and has Run and Stop buttons.
+  - *Keep world* leaves the finished world in place, and *Remove world* takes it away.
+  - *Hide plugin UI* hides plugin menus so the scene behind them can be seen.
+  - On the `ISLAND` recipe, *Flowing path* picks a loop for the sea, and while a run is going, the
+    *Water* sliders change the wind, the sea's current, and the loop's flow and painted waves.
+  - While a world is kept, *View* jumps to the run's places to look from, *Weather* makes it rain
+    or snow, *Particle effects* puts a fountain, sparks, smoke and a fire in front of the camera, and
+    *Water body* changes what the sea or lakes hold. Fog, haze and the sky are under Scene
+    Controls.
