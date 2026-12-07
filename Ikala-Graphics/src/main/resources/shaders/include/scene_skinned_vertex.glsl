@@ -4,7 +4,7 @@
 // The scene vertex shader for skinned meshes: scene_vertex.glsl, with each vertex moved by its
 // bones first. Drawn with scene.frag, so skinned meshes shade like everything else.
 // FUR_LAYER: defined for the fur layer's top, scene_skinned_fur.vert: each vertex is pushed out
-// along its normal by its material's fur length
+// along its normal by its material's fur length, scaled by its part's fur scales
 
 #include "skinning.glsl"
 #ifdef FUR_LAYER
@@ -42,6 +42,10 @@ layout(location = 12) flat out uvec4 outDecal;
 // scene.frag's motion vectors: last frame's pose and model matrix give where it was
 layout(location = 13) out vec4 outSeenNow;
 layout(location = 14) out vec4 outSeenBefore;
+#ifdef FUR_LAYER
+// How much of its fur's length the vertex keeps, see SkinnedPart.furScales
+layout(location = 15) out float outFurScale;
+#endif
 
 layout(set = 0, binding = 0) uniform Uniforms {
     mat4 projectionMatrix;
@@ -87,7 +91,8 @@ void main()
     mat4 modelViewMatrix = viewMatrix * modelMatrix;
     outWorldPosition = modelMatrix * vec4(position, 1.0);
 #ifdef FUR_LAYER
-    float furLength = materials[draw.y].furLength;
+    outFurScale = furScale(data, draws.draws[drawRecord(gl_InstanceIndex) + 2u]);
+    float furLength = materials[draw.y].furLength * outFurScale;
     outWorldPosition.xyz += normalize(mat3(modelMatrix) * normal) * furLength;
 #endif
     outViewPosition = viewMatrix * outWorldPosition;

@@ -179,6 +179,14 @@ roots are darkened by the root tint and get less ambient light, through the stra
 direct light isn't darkened: the shadow maps see only the mesh, so the fur's own shadowing would be
 the soft shadows the budget leaves out.
 
+Clothing over fur presses it down rather than sitting past its full length, so a sleeve over a
+furry arm doesn't look padded. The fur layer can't know what is over it, so each skinned part
+scales its fur's length per joint, a byte each, blended by the skin weights as the joints'
+matrices are. One scale per part wasn't enough: one part often runs past where clothing ends, a
+sleeve over the arm and a bare paw, and blending by weight fades the fur back up at the cuff
+without a mask. A scale per clothing slot would have needed a slot on every vertex. The character
+runtime sets the scales from what is worn over each part.
+
 ## Conventions
 
 y is flipped in the projection and depth runs 0 to 1. Colors are authored in sRGB and decoded exactly; lighting is

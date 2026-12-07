@@ -36,18 +36,24 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Sk
     mat4 matrices[];
 };
 
-// Two uvec4s per drawn part, see SkinnedPacker: its instance, its material, which tint slot each
+// Three uvec4s per drawn part, see SkinnedPacker: its instance, its material, which tint slot each
 // tint mask channel takes, a byte each from red up, 255 for none, and its tint mask's bindless
-// index, 0 for none; then the color each mask channel takes where its slot is unset. A draw's
-// first instance is its record's index.
+// index, 0 for none; then the color each mask channel takes where its slot is unset; then where
+// its fur scales start, in words of the data buffer, 0 for none, and how many joints have one. A
+// draw's first instance is its record's index.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SkinnedDraws {
     uvec4 draws[];
 };
 
 // Where a draw's record starts in SkinnedDraws; its fallback colors follow
 uint drawRecord(uint index) {
-    return 2u * index;
+    return 3u * index;
 }
+
+// The same buffer as SkinnedInstances read as words, for the fur scales after the palettes
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SkinnedWords {
+    uint words[];
+};
 
 // The bit of a draw record's instance word marking parts that take decals, see SkinnedPacker
 const uint DECAL_BIT = 0x80000000u;
@@ -141,6 +147,28 @@ mat4 blendedSkin(SkinnedInstances data, uint first) {
         + palette.matrices[first + joints.y] * weights.y
         + palette.matrices[first + joints.z] * weights.z
         + palette.matrices[first + joints.w] * weights.w;
+}
+
+// One joint's fur scale, a byte of the part's run, 1 for joints past its end
+float jointFurScale(SkinnedWords words, uvec2 scales, uint joint) {
+    if (joint >= scales.y) {
+        return 1.0;
+    }
+    return float((words.words[scales.x + joint / 4u] >> (8u * (joint % 4u))) & 0xFFu) / 255.0;
+}
+
+// How much of its fur's length the vertex keeps, its joints' scales blended by its weights, from
+// a draw record's third uvec4
+float furScale(SkinnedInstances data, uvec4 furRecord) {
+    if (furRecord.x == 0u) {
+        return 1.0;
+    }
+    SkinnedWords words = SkinnedWords(data);
+    uvec2 scales = furRecord.xy;
+    return jointFurScale(words, scales, joints.x) * weights.x
+        + jointFurScale(words, scales, joints.y) * weights.y
+        + jointFurScale(words, scales, joints.z) * weights.z
+        + jointFurScale(words, scales, joints.w) * weights.w;
 }
 
 // The vertex's blended skinning matrix, from model space at rest to model space posed

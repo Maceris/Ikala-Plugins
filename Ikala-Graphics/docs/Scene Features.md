@@ -67,7 +67,9 @@ strand's color is at its root. The optional `fur` texture, linear, gives the fur
 `furLength` in red, how much of the skin grows strands in green, and the comb's direction in
 texture coordinates in blue and alpha (0.5 none); without it strands lean along the tangent. Fur
 casts the shadow of the mesh under it, not of its strands. Models drawn from a list, such as
-animated ones, get no fur; skinned meshes do.
+animated ones, get no fur; skinned meshes do. A `SkinnedPart`'s `withFurScales` scales its fur's
+length per joint of the skeleton, 0 to 1, blended by the skin weights, so clothing over some bones
+presses the fur there down while the rest keeps its full length.
 
 ```java
 graphics.surfaces().setRefillRate(snow, 0.002f);

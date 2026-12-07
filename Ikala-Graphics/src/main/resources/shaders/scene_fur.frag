@@ -26,6 +26,8 @@ layout(location = 9) flat in uvec4 outTint;
 layout(location = 10) flat in uint outTintMask;
 layout(location = 13) in vec4 outSeenNow;
 layout(location = 14) in vec4 outSeenBefore;
+// How much of its fur's length the surface keeps, pressed down under clothing; see SkinnedPart
+layout(location = 15) in float outFurScale;
 
 // Whether the surface takes its instance's tint colors, as scene.frag does: the skinned pipeline's
 layout(constant_id = 3) const bool TINTED = false;
@@ -67,6 +69,8 @@ const float FUR_MIN_CROSSING = 0.25;
 const float FUR_MAX_CURVATURE = 100.0;
 // How much ambient light reaches a strand's root against its tip, through the strands above
 const float FUR_ROOT_OCCLUSION = 0.3;
+// The shortest fur drawn, in meters: fur pressed shorter than this isn't
+const float FUR_MIN_DEPTH = 1e-4;
 // The g-buffer normal's w for the material's own roughness, see scene.frag
 const float NO_OVERRIDE = -1.0;
 
@@ -126,7 +130,11 @@ void main()
 
     // The ray in the surface's frame, meters along the tangent, bitangent and normal
     vec3 local = vec3(dot(ray, tangent), dot(ray, bitangent), dot(ray, normal));
-    float depth = material.furLength;
+    float depth = material.furLength * outFurScale;
+    // Fur pressed flat is left to the skin under it
+    if (depth < FUR_MIN_DEPTH) {
+        discard;
+    }
     float crossing = max(-local.z, FUR_MIN_CROSSING);
     float stepLength = depth / crossing / float(FUR_STEPS);
     // Where along the first step to start, new each frame

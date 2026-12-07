@@ -44,6 +44,10 @@ layout(location = 12) flat out uvec4 outDecal;
 // scene.frag's motion vectors, see GBuffer.MOTION
 layout(location = 13) out vec4 outSeenNow;
 layout(location = 14) out vec4 outSeenBefore;
+#ifdef FUR_LAYER
+// How much of its fur's length the vertex keeps: all of it, see scene_skinned_vertex.glsl
+layout(location = 15) out float outFurScale;
+#endif
 #endif
 
 layout(set = SCENE_SET, binding = 0) uniform Uniforms {
@@ -100,6 +104,7 @@ void main()
     mat4 modelViewMatrix = viewMatrix * modelMatrix;
     outWorldPosition = modelMatrix * initPos;
 #ifdef FUR_LAYER
+    outFurScale = 1.0;
     float furLength = materials[instance.y].furLength;
     outWorldPosition.xyz += normalize(mat3(modelMatrix) * normal) * furLength;
 #endif
