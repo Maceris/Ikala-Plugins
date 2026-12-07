@@ -47,35 +47,12 @@ class MaterialSectionTest {
         material.setPressedDepth(0.25f);
         material.setGlint(0.26f);
         material.setGlintDensity(27_000f);
-        material.setFurLength(0.028f);
-        material.setFurDensity(300f);
-        material.setFurThickness(0.29f);
-        material.setFurLean(0.3f);
-        material.getFurRootTint().set(0.31f, 0.32f, 0.33f);
         return material;
     }
 
     /** The names used with {@link #everything()}. */
     private static final MaterialSection.Textures NAMES =
-            new MaterialSection.Textures(
-                    "color.png", null, "../maps/ä orm.png", "glow.png", "fur.png");
-
-    /** The bytes the fur map's name takes in a section: its length, then the name. */
-    private static final int FUR_NAME_BYTES = Integer.BYTES + "fur.png".length();
-
-    /**
-     * Set a material's fur to the defaults, as a section written before fur reads.
-     *
-     * @param material The material.
-     */
-    private static void noFur(Material material) {
-        final Material plain = new Material();
-        material.setFurLength(plain.getFurLength());
-        material.setFurDensity(plain.getFurDensity());
-        material.setFurThickness(plain.getFurThickness());
-        material.setFurLean(plain.getFurLean());
-        material.getFurRootTint().set(plain.getFurRootTint());
-    }
+            new MaterialSection.Textures("color.png", null, "../maps/ä orm.png", "glow.png");
 
     /**
      * Check two materials hold the same values.
@@ -106,11 +83,6 @@ class MaterialSectionTest {
         assertEquals(expected.getPressedDepth(), actual.getPressedDepth());
         assertEquals(expected.getGlint(), actual.getGlint());
         assertEquals(expected.getGlintDensity(), actual.getGlintDensity());
-        assertEquals(expected.getFurLength(), actual.getFurLength());
-        assertEquals(expected.getFurDensity(), actual.getFurDensity());
-        assertEquals(expected.getFurThickness(), actual.getFurThickness());
-        assertEquals(expected.getFurLean(), actual.getFurLean());
-        assertEquals(expected.getFurRootTint(), actual.getFurRootTint());
     }
 
     /** Every value and name comes back from a file as it went in. */
@@ -225,36 +197,8 @@ class MaterialSectionTest {
         expected.setPressedDepth(plain.getPressedDepth());
         expected.setGlint(plain.getGlint());
         expected.setGlintDensity(plain.getGlintDensity());
-        noFur(expected);
         assertSame(expected, read.material());
         assertEquals(NAMES, read.textures());
-    }
-
-    /**
-     * A section written before fur, whose record ends after glint density and which names four
-     * textures, reads with no fur and no fur map.
-     */
-    @Test
-    void testBeforeFur() {
-        final ByteBuffer encoded = MaterialSection.encode(everything(), NAMES);
-        final int names = encoded.limit() - MaterialSection.RECORD_SIZE - FUR_NAME_BYTES;
-        final ByteBuffer before =
-                ByteBuffer.allocate(MaterialSection.SECOND_RECORD_SIZE + names)
-                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        before.putInt(MaterialSection.SECOND_RECORD_SIZE);
-        before.put(encoded.slice(4, MaterialSection.SECOND_RECORD_SIZE - 4));
-        before.put(encoded.slice(MaterialSection.RECORD_SIZE, names));
-        final MaterialSection.Stored read =
-                MaterialSection.decode(
-                        new Section(
-                                MaterialSection.TAG, MaterialSection.VERSION, 1, before.flip()));
-        final Material expected = everything();
-        noFur(expected);
-        assertSame(expected, read.material());
-        assertEquals(
-                new MaterialSection.Textures(
-                        NAMES.baseColor(), NAMES.normal(), NAMES.packed(), NAMES.emissive()),
-                read.textures());
     }
 
     /**

@@ -153,39 +153,16 @@ share. The flag is a bit in the asset's existing flags, so the format's version 
 along the tangent; a mesh without tangents is lit as a surface. Light from well behind the surface
 fades out, as the body under the fibers would hide it from lights that cast no shadows.
 
-## Fur
+## No fur geometry
 
-Fur is one layer, the mesh pushed out along its normals by the fur's length and drawn after the
-rest of the scene, whose pixels march down to the skin through a field of strands. Stacked shells
-were the other choice: tens of draws of the whole mesh, slices that show at the silhouette, and
-fins to hide them. Strands as geometry were ruled out, as was fur casting soft shadows of its own:
-the budget is about 0.3 ms for fur filling a quarter of the screen. The gate's cuffs cost about
-0.05 ms seen from a few meters and 0.11 ms filling much of the screen.
-
-The field lives in texture coordinates, so it follows skinning and stretching for free, and the
-density counts strands across the texture's width, not a meter; content paints the length map to
-match. Each pixel finds how texture coordinates change a meter along the surface from screen
-derivatives, the full two by two, so stretched texturing keeps round strands. Eight steps a ray,
-started at a jittered point each frame, give a soft edge that temporal antialiasing smooths and
-bound the cost of rays that graze the layer.
-
-A ray that kept going past a curved surface's silhouette as if it were flat met strand roots that
-aren't there and drew a dark band. The march bends the skin away under the ray by the surface's
-curvature, from how the normal turns across the pixel, and stops a ray once it leaves the top of
-the layer.
-
-Strands are lit as fibers along their own direction, the comb bending them as they lean. Their
-roots are darkened by the root tint and get less ambient light, through the strands above, but
-direct light isn't darkened: the shadow maps see only the mesh, so the fur's own shadowing would be
-the soft shadows the budget leaves out.
-
-Clothing over fur presses it down rather than sitting past its full length, so a sleeve over a
-furry arm doesn't look padded. The fur layer can't know what is over it, so each skinned part
-scales its fur's length per joint, a byte each, blended by the skin weights as the joints'
-matrices are. One scale per part wasn't enough: one part often runs past where clothing ends, a
-sleeve over the arm and a bare paw, and blending by weight fades the fur back up at the cuff
-without a mask. A scale per clothing slot would have needed a slot on every vertex. The character
-runtime sets the scales from what is worn over each part.
+Fur is drawn as the mesh's own surface with the ordinary material: its shape comes from the mesh
+and its look from anisotropy and subsurface, which read as a soft coat at no extra cost. Fur grown
+from the mesh was built and taken out again. A layer pushed out by the fur's length and marched per
+pixel through strands on a texture grid, even as a medium with stochastic transparency, looked like
+cutout flakes on a clear shell rather than hair. Sixteen shells drew combed strands, but as a thin
+noisy skin far less deep than a coat, at 0.50 ms on the gate's fur cuffs against a budget of about
+0.3 ms; a coat deep enough to look real would take many times that. Strands and fur casting its own
+soft shadows were ruled out from the start.
 
 ## Conventions
 

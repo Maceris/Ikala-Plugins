@@ -4,8 +4,6 @@
 // The scene vertex shader for meshes in the full vertex format. The scene stage includes it
 // with SCENE_SET 0, the transparent stage with its own set.
 // SCENE_SET: which descriptor set holds the scene stage's bindings
-// FUR_LAYER: defined for the fur layer's top, scene_fur.vert: each vertex is pushed out along its
-// normal by its material's fur length
 #ifndef SCENE_SET
 #define SCENE_SET 0
 #endif
@@ -44,10 +42,6 @@ layout(location = 12) flat out uvec4 outDecal;
 // scene.frag's motion vectors, see GBuffer.MOTION
 layout(location = 13) out vec4 outSeenNow;
 layout(location = 14) out vec4 outSeenBefore;
-#ifdef FUR_LAYER
-// How much of its fur's length the vertex keeps: all of it, see scene_skinned_vertex.glsl
-layout(location = 15) out float outFurScale;
-#endif
 #endif
 
 layout(set = SCENE_SET, binding = 0) uniform Uniforms {
@@ -103,11 +97,6 @@ void main()
     mat4 modelMatrix = modelMatrices[instance.x];
     mat4 modelViewMatrix = viewMatrix * modelMatrix;
     outWorldPosition = modelMatrix * initPos;
-#ifdef FUR_LAYER
-    outFurScale = 1.0;
-    float furLength = materials[instance.y].furLength;
-    outWorldPosition.xyz += normalize(mat3(modelMatrix) * normal) * furLength;
-#endif
     outViewPosition  = viewMatrix * outWorldPosition;
     gl_Position   = projectionMatrix * outViewPosition;
     outNormal     = normalize(modelViewMatrix * initNormal).xyz;
@@ -116,12 +105,7 @@ void main()
     outTextCoord  = texCoord;
 #ifndef SCENE_TRANSPARENT
     outSeenNow = previousViewProjection * outWorldPosition;
-    mat4 previousModel = previousModelMatrices[instance.x];
-    vec4 before = previousModel * initPos;
-#ifdef FUR_LAYER
-    before.xyz += normalize(mat3(previousModel) * normal) * furLength;
-#endif
-    outSeenBefore = previousViewProjection * before;
+    outSeenBefore = previousViewProjection * (previousModelMatrices[instance.x] * initPos);
 #endif
 }
 

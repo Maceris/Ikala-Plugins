@@ -1766,24 +1766,6 @@ public class VulkanInstance {
         shaderMap.addShader(
                 RenderStage.Type.SCENE_SKINNED, new ShaderVulkan(skinnedModules, state));
 
-        // Fur layers over meshes and skinned meshes, marched through their strands
-        for (boolean skinned : new boolean[] {false, true}) {
-            List<ShaderVulkan.ShaderModuleData> furModules = new ArrayList<>();
-            furModules.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            skinned ? "shaders/scene_skinned_fur.vert" : "shaders/scene_fur.vert",
-                            ShaderVulkan.Type.VERTEX,
-                            ShaderVulkan.Location.BUNDLED));
-            furModules.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            "shaders/scene_fur.frag",
-                            ShaderVulkan.Type.FRAGMENT,
-                            ShaderVulkan.Location.BUNDLED));
-            shaderMap.addShader(
-                    skinned ? RenderStage.Type.SCENE_SKINNED_FUR : RenderStage.Type.SCENE_FUR,
-                    new ShaderVulkan(furModules, state));
-        }
-
         // Displaced surface patches, made from the deformation field, with normals from it
         List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
         patchModules.add(

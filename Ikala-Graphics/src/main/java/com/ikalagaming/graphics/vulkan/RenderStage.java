@@ -52,8 +52,6 @@ public interface RenderStage {
         SCENE_LOD,
         SCENE_VOLUME,
         SCENE_SKINNED,
-        SCENE_FUR,
-        SCENE_SKINNED_FUR,
         SCENE_SURFACE_PATCH,
         SHADOW_BAKED,
         SHADOW_LOD,

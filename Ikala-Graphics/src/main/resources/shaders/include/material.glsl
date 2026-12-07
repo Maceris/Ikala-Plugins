@@ -46,18 +46,6 @@ struct Material
     // facets a square meter holds, see glintScale in lighting.glsl
     float glint;
     float glintDensity;
-    // Fur over the surface, see scene_fur.frag: how long it is, in meters, 0 for none; how many
-    // strands grow across the texture, and as many down it; how wide a strand is at its root,
-    // against its cell; and how far its tip leans along the comb, against its length
-    float furLength;
-    float furDensity;
-    float furThickness;
-    float furLean;
-    // The fur map's bindless index, 0 for none: red scales the length, green is how many strands
-    // grow, blue and alpha the comb direction along u and v, 0 to 1 for -1 to 1
-    int furMapIndex;
-    // What the fur's color is multiplied by at its roots, linear, fading to none at the tips
-    vec3 furRootTint;
 };
 
 // The normal map's green channel points down the texture, as in DirectX

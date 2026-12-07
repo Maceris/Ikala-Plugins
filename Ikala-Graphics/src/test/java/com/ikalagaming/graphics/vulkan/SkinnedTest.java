@@ -525,64 +525,6 @@ class SkinnedTest {
                 0xFF33_2211, SkinnedPart.pack(0x11 / 255f, 0x22 / 255f, 0x33 / 255f));
     }
 
-    /**
-     * Fur scales go after the palettes, a byte a joint, and only for parts whose material has fur;
-     * the draw record says where they start and how many joints have one.
-     */
-    @Test
-    void testPackFurScales() {
-        SkinnedRegistry registry = new SkinnedRegistry();
-        Material fur = new Material();
-        fur.setFurLength(0.02f);
-        float[] scales = {1, 0.5f, 0, 1, 0.2f};
-        SkinnedPart arm = new SkinnedPart(mesh(1, 5, 30), fur).withFurScales(scales);
-        // The part keeps its own copy
-        scales[0] = 0;
-        // Scales on a part without fur are left out
-        SkinnedPart shirt = new SkinnedPart(mesh(2, 5, 12), null).withFurScales(scales);
-        SkinnedPart paw = new SkinnedPart(mesh(3, 5, 12), fur);
-        posed(registry, -10, 5, List.of(arm, shirt, paw));
-
-        Map<Integer, MeshRegistry.Location> locations =
-                Map.of(
-                        1, new MeshRegistry.Location(100, 200),
-                        2, new MeshRegistry.Location(300, 400),
-                        3, new MeshRegistry.Location(500, 600));
-        Heap heap = new Heap();
-        SkinnedPacker.Counts counts =
-                new SkinnedPacker()
-                        .pack(
-                                registry,
-                                part -> locations.get(part.mesh().mesh().slot()),
-                                material -> 0,
-                                texture -> 0,
-                                new Vector3d(),
-                                planes(),
-                                heap);
-        Assertions.assertEquals(2, counts.furCommands(), "the arm and the paw grow fur");
-
-        ByteBuffer draws = heap.draws.order(ByteOrder.LITTLE_ENDIAN);
-        int start = draws.getInt(SkinnedPacker.FUR_SCALES_OFFSET);
-        Assertions.assertNotEquals(0, start);
-        Assertions.assertEquals(5, draws.getInt(SkinnedPacker.FUR_SCALES_OFFSET + 4));
-        Assertions.assertEquals(
-                0, draws.getInt(SkinnedPacker.DRAW_SIZE + SkinnedPacker.FUR_SCALES_OFFSET));
-        Assertions.assertEquals(
-                0, draws.getInt(2 * SkinnedPacker.DRAW_SIZE + SkinnedPacker.FUR_SCALES_OFFSET));
-
-        long paletteStart = SharedBuffer.align(SkinnedPacker.INSTANCE_SIZE, SkinnedPacker.MATRIX_SIZE);
-        Assertions.assertEquals(
-                paletteStart + 2L * 5 * SkinnedPacker.MATRIX_SIZE, (long) start * Integer.BYTES);
-        ByteBuffer data = heap.data.order(ByteOrder.LITTLE_ENDIAN);
-        Assertions.assertEquals(0xFF_00_80_FF, data.getInt(start * Integer.BYTES));
-        // The last word's joints past the end keep all their fur
-        Assertions.assertEquals(0xFF_FF_FF_33, data.getInt((start + 1) * Integer.BYTES));
-
-        Assertions.assertThrows(IllegalArgumentException.class, () -> arm.withFurScales(new float[] {2}));
-        Assertions.assertEquals(1, paw.furScale(3));
-        Assertions.assertEquals(0.5f, arm.furScale(1));
-    }
-
     /** A decal goes after the tints; parts that take it carry the decal bit on their instance. */
     @Test
     void testPackDecal() {

@@ -22,10 +22,6 @@ import lombok.NonNull;
  * channel instead, its fallback: so parts sharing a slot keep their own colors until the slot is
  * set, like two garments in one palette channel that no one has colored yet.
  *
- * <p>A part whose material has fur (see {@link Material#hasFur()}) can scale its fur's length per
- * joint of its instance's skeleton, blended by each vertex's skin weights, so clothing over some of
- * its bones presses the fur there down: a sleeve over the upper and lower arm, and a bare paw.
- *
  * @param mesh The skinned mesh.
  * @param material The material, which must be in the scene's material cache, or null for the
  *     default material.
@@ -38,9 +34,6 @@ import lombok.NonNull;
  *     first-person player's own head, so their shadow is whole.
  * @param decals Whether it shows its instance's decal.
  * @param shadowOnly Whether it only casts shadows, unseen by the camera.
- * @param furScales How much of its fur's length each joint of the skeleton keeps, 0 to 1, by the
- *     joint's index in the palette; joints past the end keep all of it. Null for all of it
- *     everywhere.
  * @see Skins#setParts(SkinnedInstanceHandle, java.util.List)
  */
 public record SkinnedPart(
@@ -50,8 +43,7 @@ public record SkinnedPart(
         int tintSlots,
         int @NonNull [] fallbacks,
         boolean decals,
-        boolean shadowOnly,
-        float[] furScales) {
+        boolean shadowOnly) {
     /** Slots that take no tint for any channel. */
     public static final int NO_TINT = 0xFFFF_FFFF;
 
@@ -62,48 +54,15 @@ public record SkinnedPart(
     public static final int CHANNELS = 4;
 
     /**
-     * Check the fallbacks and fur scales.
+     * Check the fallbacks.
      *
-     * @throws IllegalArgumentException If there isn't one fallback per mask channel, or a fur scale
-     *     is outside 0 to 1.
+     * @throws IllegalArgumentException If there isn't one per mask channel.
      */
     public SkinnedPart {
         if (fallbacks.length != CHANNELS) {
             throw new IllegalArgumentException("A part has one fallback color per mask channel");
         }
         fallbacks = fallbacks.clone();
-        if (furScales != null) {
-            for (float scale : furScales) {
-                if (!(scale >= 0 && scale <= 1)) {
-                    throw new IllegalArgumentException("Fur scales run from 0 to 1");
-                }
-            }
-            furScales = furScales.clone();
-        }
-    }
-
-    /**
-     * A part with its fur at full length.
-     *
-     * @param mesh The skinned mesh.
-     * @param material The material, which must be in the scene's material cache, or null for the
-     *     default material.
-     * @param tintMask The tint mask, linear rather than sRGB, or null for none.
-     * @param tintSlots Which tint color each mask channel takes, from {@link #slots}, or {@link
-     *     #NO_TINT}.
-     * @param fallbacks The color each mask channel takes where its slot's tint is unset.
-     * @param decals Whether it shows its instance's decal.
-     * @param shadowOnly Whether it only casts shadows, unseen by the camera.
-     */
-    public SkinnedPart(
-            @NonNull SkinnedMeshHandle mesh,
-            Material material,
-            TextureHandle tintMask,
-            int tintSlots,
-            int @NonNull [] fallbacks,
-            boolean decals,
-            boolean shadowOnly) {
-        this(mesh, material, tintMask, tintSlots, fallbacks, decals, shadowOnly, null);
     }
 
     /**
@@ -137,50 +96,7 @@ public record SkinnedPart(
     public SkinnedPart withShadowOnly(boolean only) {
         return only == shadowOnly
                 ? this
-                : new SkinnedPart(
-                        mesh, material, tintMask, tintSlots, fallbacks, decals, only, furScales);
-    }
-
-    /**
-     * This part with its fur's length scaled per joint.
-     *
-     * @param scales How much of its fur's length each joint keeps, 0 to 1, by the joint's index in
-     *     the palette, or null for all of it everywhere.
-     * @return The part.
-     * @throws IllegalArgumentException If a scale is outside 0 to 1.
-     */
-    public SkinnedPart withFurScales(float[] scales) {
-        return new SkinnedPart(
-                mesh, material, tintMask, tintSlots, fallbacks, decals, shadowOnly, scales);
-    }
-
-    /**
-     * How much of its fur's length each joint keeps.
-     *
-     * @return A copy of the scales, or null for all of it everywhere.
-     */
-    @Override
-    public float[] furScales() {
-        return furScales == null ? null : furScales.clone();
-    }
-
-    /**
-     * How many joints have their own fur scale, without copying them, for packing each frame.
-     *
-     * @return The count, 0 for none.
-     */
-    public int furScaleCount() {
-        return furScales == null ? 0 : furScales.length;
-    }
-
-    /**
-     * How much of its fur's length a joint keeps, without copying the scales.
-     *
-     * @param joint The joint's index in the palette.
-     * @return The scale, 0 to 1, 1 for joints without one.
-     */
-    public float furScale(int joint) {
-        return furScales == null || joint < 0 || joint >= furScales.length ? 1 : furScales[joint];
+                : new SkinnedPart(mesh, material, tintMask, tintSlots, fallbacks, decals, only);
     }
 
     /**

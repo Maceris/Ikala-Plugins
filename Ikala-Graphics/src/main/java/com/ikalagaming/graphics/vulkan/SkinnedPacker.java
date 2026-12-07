@@ -45,10 +45,7 @@ import java.util.function.ToIntFunction;
  * <p>The draws buffer holds a {@value #DRAW_SIZE} byte record per drawn part: its instance, its
  * material, its packed tint slots, with {@value #DECAL_BIT} set on the instance for parts that take
  * decals, and its tint mask's bindless index, 0 for none, then its four fallback tint colors (see
- * {@link SkinnedPart#fallbacks}), then where its fur scales start in the data buffer, counted in
- * 32-bit words, 0 for none, how many joints have one, and two unused words. Fur scales follow the palettes, one byte a joint
- * (0 to 255 for 0 to 1), four to a word, for parts with fur and scales (see {@link
- * SkinnedPart#furScales}). Each draw command's first instance is its record's index. Scene
+ * {@link SkinnedPart#fallbacks}). Each draw command's first instance is its record's index. Scene
  * commands come first, for the parts of instances the camera can see that aren't shadow-only (see
  * {@link SkinnedPart#shadowOnly}); shadow commands start at {@link Counts#shadowFirst()}, for every
  * instance that casts shadows, seen or not. After those, {@link #packShadowMaps} writes each shadow
@@ -89,10 +86,7 @@ public final class SkinnedPacker {
     private static final int NO_SLOT = 0xFF;
 
     /** The size of one draw record, in bytes. */
-    public static final int DRAW_SIZE = 12 * Integer.BYTES;
-
-    /** Where a draw record's fur scales word is, from the record's start. */
-    public static final int FUR_SCALES_OFFSET = 8 * Integer.BYTES;
+    public static final int DRAW_SIZE = 8 * Integer.BYTES;
 
     /** Finds where a mesh is in the skinned geometry buffers. */
     @FunctionalInterface
@@ -140,19 +134,10 @@ public final class SkinnedPacker {
      * @param sceneCommands How many scene draw commands there are, from the first.
      * @param shadowFirst The index of the first shadow draw command.
      * @param shadowCommands How many shadow draw commands there are.
-     * @param furFirst The index of the first fur layer draw command.
-     * @param furCommands How many fur layer draw commands there are: one for each scene draw whose
-     *     material has fur, drawn again for its fur layer.
      */
-    public record Counts(
-            int instances,
-            int sceneCommands,
-            int shadowFirst,
-            int shadowCommands,
-            int furFirst,
-            int furCommands) {
+    public record Counts(int instances, int sceneCommands, int shadowFirst, int shadowCommands) {
         /** Nothing packed. */
-        public static final Counts NONE = new Counts(0, 0, 0, 0, 0, 0);
+        public static final Counts NONE = new Counts(0, 0, 0, 0);
     }
 
     /** Scratch for each instance's model matrix. */
@@ -283,7 +268,6 @@ public final class SkinnedPacker {
         int instances = 0;
         int matrices = 0;
         int draws = 0;
-        int furWords = 0;
         for (int i = 0; i < entries.size(); ++i) {
             SkinnedRegistry.Entry entry = entries.get(i);
             seen[i] = inView(entry, camera, scenePlanes);
@@ -308,30 +292,21 @@ public final class SkinnedPacker {
             ++instances;
             matrices += entry.boneCount;
             draws += entry.parts.size();
-            for (SkinnedPart part : entry.parts) {
-                if (pressesFur(part)) {
-                    furWords += (part.furScaleCount() + 3) / 4;
-                }
-            }
         }
         if (instances == 0) {
             return Counts.NONE;
         }
 
         final long paletteStart = SharedBuffer.align((long) instances * INSTANCE_SIZE, MATRIX_SIZE);
-        final long furStart = paletteStart + 2L * matrices * MATRIX_SIZE;
         final ByteBuffer data =
-                buffers.data(furStart + (long) furWords * Integer.BYTES)
+                buffers.data(paletteStart + 2L * matrices * MATRIX_SIZE)
                         .order(ByteOrder.LITTLE_ENDIAN);
-        int furWord = (int) (furStart / Integer.BYTES);
         final ByteBuffer drawRecords =
                 buffers.draws((long) draws * DRAW_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        // The scene's commands, every caster's shadow commands, room for each shadow map's, then
-        // the fur layers'
+        // The scene's commands, every caster's shadow commands, then room for each shadow map's
         final ByteBuffer commands =
-                buffers.commands((3L + SHADOW_MAPS) * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
+                buffers.commands((2L + SHADOW_MAPS) * draws * InstanceDrawUpdate.DRAW_COMMAND_SIZE)
                         .order(ByteOrder.LITTLE_ENDIAN);
-        final int furFirst = (2 + SHADOW_MAPS) * draws;
         packedDraws = draws;
         if (shadowWords.length < draws * COMMAND_INTS) {
             shadowWords = new int[draws * 2 * COMMAND_INTS];
@@ -343,7 +318,6 @@ public final class SkinnedPacker {
         int draw = 0;
         int sceneCommands = 0;
         int shadowCommands = 0;
-        int furCommands = 0;
         for (int i = 0; i < entries.size(); ++i) {
             SkinnedRegistry.Entry entry = entries.get(i);
             final boolean shadows = entry.castsShadows;
@@ -387,26 +361,9 @@ public final class SkinnedPacker {
                     drawRecords.putInt(
                             draw * DRAW_SIZE + (4 + c) * Integer.BYTES, part.fallbacks()[c]);
                 }
-                int scalesAt = 0;
-                if (pressesFur(part)) {
-                    scalesAt = furWord;
-                    furWord = writeFurScales(data, furWord, part);
-                }
-                drawRecords.putInt(draw * DRAW_SIZE + FUR_SCALES_OFFSET, scalesAt);
-                drawRecords.putInt(
-                        draw * DRAW_SIZE + FUR_SCALES_OFFSET + Integer.BYTES,
-                        scalesAt == 0 ? 0 : part.furScaleCount());
-                for (int w = 2; w < 4; ++w) {
-                    drawRecords.putInt(
-                            draw * DRAW_SIZE + FUR_SCALES_OFFSET + w * Integer.BYTES, 0);
-                }
                 final int indexCount = part.mesh().mesh().indexCount();
                 if (seen[i] && !part.shadowOnly()) {
                     writeCommand(commands, sceneCommands++, indexCount, location, draw);
-                    if (part.material() != null && part.material().hasFur()) {
-                        writeCommand(
-                                commands, furFirst + furCommands++, indexCount, location, draw);
-                    }
                 }
                 if (shadows) {
                     final int word = shadowCommands * COMMAND_INTS;
@@ -426,39 +383,7 @@ public final class SkinnedPacker {
             ++instance;
             paletteMatrix += entry.boneCount;
         }
-        return new Counts(instance, sceneCommands, draws, shadowCommands, furFirst, furCommands);
-    }
-
-    /**
-     * Whether a part has fur with scales to pack.
-     *
-     * @param part The part.
-     * @return Whether its material has fur and it scales it per joint.
-     */
-    private static boolean pressesFur(SkinnedPart part) {
-        return part.furScaleCount() > 0 && part.material() != null && part.material().hasFur();
-    }
-
-    /**
-     * Write a part's fur scales, a byte a joint, four to a word.
-     *
-     * @param data The data buffer.
-     * @param word The word to start at.
-     * @param part The part.
-     * @return The word after the last one written.
-     */
-    private static int writeFurScales(ByteBuffer data, int word, SkinnedPart part) {
-        final int count = part.furScaleCount();
-        for (int j = 0; j < count; j += 4) {
-            int packed = 0;
-            for (int b = 0; b < 4; ++b) {
-                final float scale = j + b < count ? part.furScale(j + b) : 1;
-                packed |= Math.round(scale * 255) << (8 * b);
-            }
-            data.putInt(word * Integer.BYTES, packed);
-            ++word;
-        }
-        return word;
+        return new Counts(instance, sceneCommands, draws, shadowCommands);
     }
 
     /**

@@ -82,9 +82,7 @@ public class MaterialEditor {
                 Material::getOcclusionRoughnessMetal,
                 Material::setOcclusionRoughnessMetal),
         /** Emissive, sRGB. */
-        EMISSIVE("Emissive", ColorSpace.SRGB, Material::getEmissiveMap, Material::setEmissiveMap),
-        /** Fur: length, how many strands grow, comb direction; linear. */
-        FUR("Fur", ColorSpace.LINEAR, Material::getFurMap, Material::setFurMap);
+        EMISSIVE("Emissive", ColorSpace.SRGB, Material::getEmissiveMap, Material::setEmissiveMap);
 
         /** Its name, for the panel. */
         final String label;
@@ -204,12 +202,31 @@ public class MaterialEditor {
      * @return The copy.
      */
     static Material copy(@NonNull Material source) {
-        final Material material = new Material().setValues(source);
+        Material material = new Material();
+        material.getBaseColor().set(source.getBaseColor());
+        material.setAnisotropic(source.getAnisotropic());
+        material.setClearcoat(source.getClearcoat());
+        material.setClearcoatGloss(source.getClearcoatGloss());
+        material.setMetallic(source.getMetallic());
+        material.setRoughness(source.getRoughness());
+        material.setSheen(source.getSheen());
+        material.setSheenTint(source.getSheenTint());
+        material.setSpecular(source.getSpecular());
+        material.setSpecularTint(source.getSpecularTint());
+        material.setSubsurface(source.getSubsurface());
         material.setTexture(source.getTexture());
         material.setNormalMap(source.getNormalMap());
         material.setOcclusionRoughnessMetal(source.getOcclusionRoughnessMetal());
+        material.setPackedOcclusion(source.isPackedOcclusion());
         material.setEmissiveMap(source.getEmissiveMap());
-        material.setFurMap(source.getFurMap());
+        material.getEmissive().set(source.getEmissive());
+        material.setNormalGreenDown(source.isNormalGreenDown());
+        material.setTransparency(source.getTransparency());
+        material.getPressedTint().set(source.getPressedTint());
+        material.setPressedSmoothing(source.getPressedSmoothing());
+        material.setPressedDepth(source.getPressedDepth());
+        material.setGlint(source.getGlint());
+        material.setGlintDensity(source.getGlintDensity());
         return material;
     }
 
@@ -585,8 +602,7 @@ public class MaterialEditor {
             stored.textures().baseColor(),
             stored.textures().normal(),
             stored.textures().packed(),
-            stored.textures().emissive(),
-            stored.textures().fur()
+            stored.textures().emissive()
         };
         final Slot[] slots = Slot.values();
         for (int i = 0; i < slots.length; ++i) {
@@ -646,7 +662,7 @@ public class MaterialEditor {
             AssetConvert.writeMaterial(
                     file,
                     material,
-                    new MaterialSection.Textures(names[0], names[1], names[2], names[3], names[4]),
+                    new MaterialSection.Textures(names[0], names[1], names[2], names[3]),
                     null);
         } catch (RuntimeException e) {
             log.warn("Couldn't save the material to {}", file, e);

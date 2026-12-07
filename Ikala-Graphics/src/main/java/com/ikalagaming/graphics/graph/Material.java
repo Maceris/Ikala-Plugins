@@ -24,18 +24,6 @@ public class Material {
     /** How many glinting facets a square meter holds unless set. */
     public static final float DEFAULT_GLINT_DENSITY = 100_000f;
 
-    /** How many fur strands grow across the texture's width unless set. */
-    public static final float DEFAULT_FUR_DENSITY = 256f;
-
-    /** How wide a fur strand is at its root, against the room it has, unless set. */
-    public static final float DEFAULT_FUR_THICKNESS = 0.6f;
-
-    /** How far fur strands' tips lean along the comb, against their length, unless set. */
-    public static final float DEFAULT_FUR_LEAN = 0.4f;
-
-    /** What the fur's color is multiplied by at its roots, linear, unless set. */
-    public static final float DEFAULT_FUR_ROOT_TINT = 0.4f;
-
     /** The surface color of the material, usually this would be a texture. */
     private final Vector4f baseColor;
 
@@ -214,37 +202,6 @@ public class Material {
     /** How many facets that glint a square meter holds. */
     private float glintDensity;
 
-    /**
-     * How long fur growing out of the surface is, in meters, or 0 for none. Fur is drawn as a layer
-     * this deep over the mesh, of strands lit by the fiber model, see {@link #fiber}; the mesh
-     * under it shows where no strand is.
-     */
-    private float furLength;
-
-    /**
-     * How many fur strands grow across the texture's width, and as many down its height: the
-     * strands sit on a grid in texture coordinates, so they are as dense as the texture's texels.
-     */
-    private float furDensity;
-
-    /**
-     * How wide a fur strand is at its root, against its grid cell, 0 to 1; strands taper to tips.
-     */
-    private float furThickness;
-
-    /** How far fur strands' tips lean along the comb direction, against their length, 0 to 1. */
-    private float furLean;
-
-    /** What the fur's color is multiplied by at its roots, linear, fading to none at the tips. */
-    private final Vector3f furRootTint;
-
-    /**
-     * The fur map, linear, or null for none: red scales the fur's length, green is how many of the
-     * strands grow, and blue and alpha are the comb direction along the texture's u and v, from 0
-     * to 1 for -1 to 1. Without one, fur is full length everywhere and combed along the tangent.
-     */
-    private TextureHandle furMap;
-
     /** Create a default material with no texture. */
     public Material() {
         baseColor = new Vector4f(Material.DEFAULT_COLOR);
@@ -272,13 +229,6 @@ public class Material {
         pressedDepth = DEFAULT_PRESSED_DEPTH;
         glint = 0;
         glintDensity = DEFAULT_GLINT_DENSITY;
-        furLength = 0;
-        furDensity = DEFAULT_FUR_DENSITY;
-        furThickness = DEFAULT_FUR_THICKNESS;
-        furLean = DEFAULT_FUR_LEAN;
-        furRootTint =
-                new Vector3f(DEFAULT_FUR_ROOT_TINT, DEFAULT_FUR_ROOT_TINT, DEFAULT_FUR_ROOT_TINT);
-        furMap = null;
     }
 
     /**
@@ -312,21 +262,7 @@ public class Material {
         pressedDepth = source.pressedDepth;
         glint = source.glint;
         glintDensity = source.glintDensity;
-        furLength = source.furLength;
-        furDensity = source.furDensity;
-        furThickness = source.furThickness;
-        furLean = source.furLean;
-        furRootTint.set(source.furRootTint);
         return this;
-    }
-
-    /**
-     * Whether the surface has fur over it.
-     *
-     * @return True if its fur is longer than nothing.
-     */
-    public boolean hasFur() {
-        return furLength > 0;
     }
 
     /**

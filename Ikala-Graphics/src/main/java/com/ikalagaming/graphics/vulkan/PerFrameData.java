@@ -39,15 +39,10 @@ public class PerFrameData {
     public SharedBuffer lightUniforms;
 
     /**
-     * Each material's flags, a uint by material index, read by culling: {@link
-     * com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate#MATERIAL_TRANSLUCENT} and {@link
-     * com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate#MATERIAL_FUR}. Host coherent,
-     * written by the instance draw update stage.
+     * Whether each material is translucent, a uint by material index, read by culling. Host
+     * coherent, written by the instance draw update stage.
      */
-    public SharedBuffer materialFlags;
-
-    /** Whether any material this frame has fur, so the scene draws the fur list. */
-    public boolean anyFur;
+    public SharedBuffer materialTransparency;
 
     /** The point lights and spotlights, in view space, read by the light stage. */
     public SharedBuffer lights;
