@@ -73,6 +73,24 @@ final class GateWorld {
     /** How far the walking torch goes each way along the wall from its middle, in meters. */
     private static final double MOVING_REACH = 6;
 
+    /** How far west of the hut's middle the running torch's line is, in meters. */
+    private static final double RUN_OUT = 5;
+
+    /** How bright the running torch is: a lantern, brighter than the torches, to light more. */
+    private static final float RUN_INTENSITY = LightUnits.physical(4);
+
+    /** How high the running torch is carried, in meters. */
+    private static final double RUN_HEIGHT = 1.2;
+
+    /** Where the running torch starts along z, south of the hut's middle, in meters. */
+    private static final double RUN_BEFORE = 8;
+
+    /** How far the running torch goes before it starts again, in meters. */
+    private static final double RUN_LENGTH = 24;
+
+    /** The time each frame steps the running torch by, in seconds, so runs repeat exactly. */
+    public static final double RUN_STEP = 1.0 / 60;
+
     /** How many tree cells out from the origin to look for a hut for the hut torch. */
     private static final int HUT_SEARCH_CELLS = 8;
 
@@ -181,6 +199,27 @@ final class GateWorld {
 
     /** Where the walking torch is this frame, kept. Render thread. */
     private final Vector3d movingAt = new Vector3d();
+
+    /** The torch carried at a run past the hut, or null. Guarded by the lock. */
+    private LightHandle runTorch;
+
+    /** Where the running torch starts. Guarded by the lock. */
+    private final Vector3d runFrom = new Vector3d();
+
+    /** How fast the torch runs, in meters a second. Guarded by the lock. */
+    private double runSpeed;
+
+    /** How many frames the torch has run. Render thread. */
+    private long runFrames;
+
+    /**
+     * The frame the running torch is held at, from {@code .runTorchStill}, or -1 to run. Held, it
+     * stands where it would be on that frame, for a settled picture to compare a moving one with.
+     */
+    private long runStill = -1;
+
+    /** Where the running torch is this frame, kept. Render thread. */
+    private final Vector3d runAt = new Vector3d();
 
     /** The live level of detail world, while there is one. Render thread. */
     @Nullable private LodHandle lodWorld;
@@ -583,6 +622,10 @@ final class GateWorld {
         if (hutWall != null && !"false".equalsIgnoreCase(hutWall)) {
             placeHutWall(terrain, hutWall);
         }
+        final String run = options.get("runTorch");
+        if (run != null) {
+            placeRunTorch(terrain, Double.parseDouble(run.trim()));
+        }
         // Their own random numbers, so the torches stand where they always have
         final boolean randomColors = "random".equalsIgnoreCase(options.get("lightColors"));
         final SplittableRandom colors = new SplittableRandom(GateBenchmark.SEED + 1);
@@ -781,6 +824,75 @@ final class GateWorld {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * A torch without a shadow map carried at a run past the hut nearest the origin, from the
+     * {@code .runTorch=speed} option: along z, west of the hut, from south of it to well past it,
+     * then back to the start. Its occupancy rays sweep the hut's shadow over the ground and walls,
+     * for the visibility filter's moving shadows. It moves a fixed step a frame while measuring, so
+     * two runs show it in the same places on the same frames; {@code .runTorchStill=frame} holds it
+     * where it is on that frame instead. On the builder.
+     *
+     * @param terrain The world.
+     * @param speed How fast it runs, in meters a second.
+     */
+    private void placeRunTorch(@NonNull SyntheticTerrain terrain, double speed) {
+        final int[] hut = terrain.hutNear(0, 0, HUT_SEARCH_CELLS);
+        if (hut == null) {
+            log.warn("Gate benchmark found no hut for the running torch");
+            return;
+        }
+        final Vector3d start =
+                new Vector3d(hut[0] + 0.5 - RUN_OUT, hut[1] + RUN_HEIGHT, hut[2] + 0.5 - RUN_BEFORE);
+        final LightHandle light = graphics.lights().point(start, TORCH_COLOR, RUN_INTENSITY);
+        keepLight(light);
+        final String still = options.get("runTorchStill");
+        lock.lock();
+        try {
+            runTorch = light;
+            runFrom.set(start);
+            runSpeed = speed;
+            runStill = still == null ? -1 : Long.parseLong(still.trim());
+        } finally {
+            lock.unlock();
+        }
+        log.info(
+                "Gate benchmark running torch from ({}, {}, {}) at {} m/s",
+                start.x,
+                start.y,
+                start.z,
+                speed);
+    }
+
+    /**
+     * Move the running torch, if there is one, a frame's step along its line. Render thread.
+     *
+     * @param running Whether it runs this frame; it waits at its start until measuring.
+     */
+    void stepRunTorch(boolean running) {
+        final LightHandle light;
+        final double speed;
+        final long still;
+        lock.lock();
+        try {
+            light = runTorch;
+            speed = runSpeed;
+            still = runStill;
+            runAt.set(runFrom);
+        } finally {
+            lock.unlock();
+        }
+        if (light == null) {
+            return;
+        }
+        if (still >= 0) {
+            runFrames = still;
+        } else if (running) {
+            ++runFrames;
+        }
+        runAt.z += speed * RUN_STEP * runFrames % RUN_LENGTH;
+        graphics.lights().move(light, runAt);
     }
 
     /** Move the walking torch, if there is one, to where it is now. Render thread. */

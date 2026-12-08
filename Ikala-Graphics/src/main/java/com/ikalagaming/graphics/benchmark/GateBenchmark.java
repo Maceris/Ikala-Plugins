@@ -270,6 +270,9 @@ public final class GateBenchmark {
     /** Whether the exposure adapted before the run. */
     private boolean previousAutoExposure;
 
+    /** The scene's exposure value before the run, put back after it. */
+    private float previousExposureValue;
+
     /** Whether the fog was drawn before the run. */
     private boolean previousFog;
 
@@ -700,6 +703,7 @@ public final class GateBenchmark {
             movers.step();
             snowRise.step(phase.compareTo(Phase.SETTLING) >= 0);
             gateWorld.stepTorch();
+            gateWorld.stepRunTorch(phase == Phase.MEASURING);
             stream.step(scene, phase == Phase.MEASURING);
         }
         switch (phase) {
@@ -755,6 +759,7 @@ public final class GateBenchmark {
                 }
             }
             case MEASURING -> {
+                saveSequenceShot(measuredFrames++);
                 final double seconds = (System.nanoTime() - measureStart) / 1e9;
                 placeCamera(scene, seconds / options.measureSeconds(), seconds);
                 lodGate.logResidency(seconds);
@@ -824,6 +829,12 @@ public final class GateBenchmark {
         }
         previousAutoExposure = scene.isAutoExposure();
         scene.setAutoExposure(options.flag("autoExposure"));
+        // A fixed exposure value, so runs compared pixel by pixel aren't off by adaptation
+        previousExposureValue = scene.getExposureValue();
+        final String exposure = options.get("exposure");
+        if (exposure != null) {
+            scene.setExposureValue(Float.parseFloat(exposure.trim()));
+        }
         previousFog = scene.getFog().isActive();
         effects.placeFog(scene.getFog());
         effects.placeTestMedia();
@@ -1048,6 +1059,44 @@ public final class GateBenchmark {
         saveShot("shot");
     }
 
+    /** How many frames have been measured so far. */
+    private long measuredFrames;
+
+    /**
+     * Save a frame of the sequence the {@code .sequence=folder,every,count} option asks for: every
+     * so many measured frames, up to a count, as {@code seq_000.png} and on in that folder. With
+     * {@code .runTorch}, the same frame numbers show the torch in the same places from run to run.
+     *
+     * @param frame The measured frame, from 0.
+     */
+    private void saveSequenceShot(long frame) {
+        final String sequence = options.get("sequence");
+        if (sequence == null) {
+            return;
+        }
+        final String[] parts = sequence.split(",");
+        if (parts.length != 3) {
+            if (frame == 0) {
+                log.warn("The benchmark sequence must be folder,every,count, not {}", sequence);
+            }
+            return;
+        }
+        final long every = Long.parseLong(parts[1].trim());
+        final long count = Long.parseLong(parts[2].trim());
+        if (every <= 0 || frame % every != 0 || frame / every >= count) {
+            return;
+        }
+        final Path path =
+                Path.of(parts[0].trim()).resolve(String.format("seq_%03d.png", frame / every));
+        pendingShot = renderer().saveFrame(path);
+        pendingShot.whenComplete(
+                (saved, failure) -> {
+                    if (failure != null) {
+                        log.warn("Gate benchmark couldn't save a sequence shot to {}", path, failure);
+                    }
+                });
+    }
+
     /** The last shot asked for, until it is written, or null. */
     private CompletableFuture<Path> pendingShot;
 
@@ -1195,6 +1244,7 @@ public final class GateBenchmark {
             scene.getSceneLights().setAmbientLight(previousAmbient);
             scene.setPhysicalSky(previousPhysicalSky);
             scene.setAutoExposure(previousAutoExposure);
+            scene.setExposureValue(previousExposureValue);
             scene.getFog().setActive(previousFog);
         }
         movers.release(scene);

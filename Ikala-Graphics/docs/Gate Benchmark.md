@@ -88,6 +88,9 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.deformShot=<file.png>` | none | Saves the deformation field when the run finishes: red for press depth, green for rims, blue for which surface was pressed. |
 | `-Dikala.benchmark.seaReach=<meters>` | the view distance | How far the `ISLAND` sea reaches from the middle, past the land's view distance. |
 | `-Dikala.benchmark.coastWater=ocean\|green\|muddy` | none | The `ISLAND` sea's tiles touching the island, and those around them, hold this water. |
+| `-Dikala.benchmark.runTorch=<m/s>` | off | Carries a lantern without a shadow map at that speed past the hut nearest the origin: along z, 5 m west of its middle, from 8 m south of it for 24 m, then from the start again, so the hut's shadow from its occupancy rays sweeps over the ground. It moves 1/60 s a frame while measuring, not by the clock, so runs show it in the same places on the same frames. `.runTorchStill=<frame>` holds it where it is on that frame instead, for a settled picture to compare. With `.hutWall` and `.raysPerPixel=2` it is sampled among the wall's torches, through the visibility filter; alone it is traced every frame. |
+| `-Dikala.benchmark.sequence=<folder>,<every>,<count>` | none | Saves every so many measured frames, up to a count, as `seq_000.png` and on in the folder. |
+| `-Dikala.benchmark.exposure=<EV100>` | the scene's | A fixed exposure value, so runs compared pixel by pixel aren't off by adaptation; 8 suits the running torch at night. |
 | `-Dikala.benchmark.shot=<file.png>` | none | Saves the frame measuring starts on, without the window in front. |
 | `-Dikala.benchmark.shotEnd=<file.png>` | none | Saves the first frame after measuring stops, the camera where the turn left it. |
 | `-Dikala.benchmark.view=<x>,<y>,<z>,<pitch>,<yaw>` | not set | Places the camera there once the world is loaded, its pitch and yaw in radians. |
