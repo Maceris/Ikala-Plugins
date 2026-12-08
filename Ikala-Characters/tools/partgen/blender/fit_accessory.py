@@ -40,6 +40,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_layer import conform, push_faces, skin_shell  # noqa: E402
+import solid  # noqa: E402
 import texels  # noqa: E402
 from blend import apply_modifier, export, import_glb, rig, select_only, vertices  # noqa: E402
 from baking import bake, fill_unbaked  # noqa: E402
@@ -113,7 +114,7 @@ PUSH_SPREAD = 8
 PUSH_ROUNDS = 4
 # Beside a part's glb, the folder of tint masks Ikala-Characters looks for (CharacterFiles)
 MASK_FOLDER_SUFFIX = "_masks"
-# Voxels across the part's largest side when remeshing it closed before decimating
+# Voxels across the part's largest side when filling and remeshing it before decimating
 REMESH_VOXELS = 160
 DECIMATE_PASSES = 10
 # A rigid part's faces this far inside the body, in meters, are cut off before it is decimated:
@@ -1068,20 +1069,12 @@ def cut_inside(obj, tree, depth):
 
 def low_poly(high, name, triangles, body=None, simplifier=None, java="java"):
     """A closed, reduced, triangulated, unwrapped copy. Generated meshes have open edges and
-    overlapping layers that stall reducing and fold it into spikes, so the copy is remeshed
-    into one closed surface first. Given the body (a BVH tree of its skin), what lies deep inside
-    it is cut off before reducing (see CUT_DEPTH). It is reduced with Ikala-Graphics' simplifier
-    given its classpath (see SimplifyMesh.java), else with Blender's decimation."""
-    low = high.copy()
-    low.data = high.data.copy()
-    low.name = name
-    low.data.name = name
-    bpy.context.scene.collection.objects.link(low)
-    voxel = max(low.dimensions) / REMESH_VOXELS
-    # Generated shells can be thinner than a voxel, which remeshes into a sieve that decimation
-    # then collapses, so they are thickened to a couple of voxels first
-    apply_modifier(low, "SOLIDIFY", thickness=voxel * 2, offset=0.0)
-    apply_modifier(low, "REMESH", mode="VOXEL", voxel_size=voxel, adaptivity=0.0)
+    overlapping layers that stall reducing and fold it into spikes, and are often hollow, so
+    the copy is filled in voxels and remeshed into one closed surface of its outside first (see
+    solid.py). Given the body (a BVH tree of its skin), what lies deep inside it is cut off
+    before reducing (see CUT_DEPTH). It is reduced with Ikala-Graphics' simplifier given its
+    classpath (see SimplifyMesh.java), else with Blender's decimation."""
+    low = solid.filled_copy(high, name, max(high.dimensions) / REMESH_VOXELS)
     if body is not None:
         faces = len(low.data.polygons)
         cut = cut_inside(low, body, CUT_DEPTH)

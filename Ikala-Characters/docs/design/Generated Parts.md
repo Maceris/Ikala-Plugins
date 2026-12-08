@@ -92,6 +92,17 @@ centimeters thick: occlusion rays from the inner face meet the outer one right a
 generated mesh came out black in patches. The fitted mesh loses the generated one's fine creases in its occlusion, which
 its normal map still shows.
 
+## Hollow parts are filled before they are reduced
+
+The generated mesh is remeshed into one closed surface before it is reduced, and a hollow part remeshed as it was kept
+a wall facing into its hollow, joined to the outside through gaps in the generated surface: a third of a fox tail's
+faces, never seen, spending its triangles and texels. Deleting the faces that looked inward cut holes where that wall
+joined the outside. So the part is filled in voxels first: the voxels its surface passes through are grown a few
+voxels to close the gaps, everything the outside can't reach is filled, and the fill is shrunk back. The fill, shrunk
+two voxels more, is remeshed together with the generated surface, which keeps the outside. Remeshed on its own, the
+fill's voxel steps rippled over a hat's crown and a wing's membrane. Parts that weren't hollow, like hats, horns and
+wings, come out within about a percent of before.
+
 ## Backs come from a back picture
 
 The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,
