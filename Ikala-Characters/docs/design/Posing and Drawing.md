@@ -8,6 +8,14 @@ of limbs. A fixed rig per plan means one animation set per plan, retargeted to i
 plan animates correctly in any design of it. Extras that some designs have and others don't (tails, wings, capes)
 are optional extension chains on the plan, skipped when no part uses them.
 
+A part file carries the skeleton it was made on, and it goes on a plan's rig if its bones are some of the rig's,
+under the same parents; the rig's other bones stand at the rig's rest. A rig can then gain bones, like a socket for
+something hung at the hip, without every part made before it being fitted again: parts aren't weighted to bones
+they don't have, and the rig is complete when it poses them. Renaming or moving a bone still turns away the files
+made with the old one, since their weights and clips would land on the wrong bone. An exact match was required at
+first, and two sockets added to the rig left every existing part and the mannequin unreadable until they were
+rebuilt.
+
 Legless and many-legged creatures don't fit the plans; they are meant to come from rig templates with procedural
 locomotion, so they don't force the plans to grow.
 

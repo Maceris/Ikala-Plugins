@@ -21,10 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -334,32 +331,25 @@ public final class CharacterFiles {
     }
 
     /**
-     * Find a loaded rig with exactly the imported skeleton's bones.
+     * Find the loaded rig a skeleton fits on (see {@link ImportedCharacter#missingBones}): one with
+     * exactly its bones if there is one, else the one that adds the fewest bones to it, like a rig
+     * that gained sockets after the file was made.
      *
-     * @param imported The imported rig.
+     * @param imported The skeleton's rig.
      * @param registry The loaded definitions.
-     * @return The definition, or null if none matches.
+     * @return The rig, or null if it fits on none.
      */
     private static Rig matchingRig(Rig imported, CharacterRegistry registry) {
-        Set<String> names = names(imported.bones());
+        Rig best = null;
+        int fewest = Integer.MAX_VALUE;
         for (Rig rig : registry.all(Rig.class)) {
-            if (names(rig.bones()).equals(names)) {
-                return rig;
+            int missing = ImportedCharacter.missingBones(imported, rig);
+            if (missing >= 0 && missing < fewest) {
+                best = rig;
+                fewest = missing;
             }
         }
-        return null;
-    }
-
-    /**
-     * The names of some bones.
-     *
-     * @param bones The bones.
-     * @return Their names.
-     */
-    private static Set<String> names(List<Rig.Bone> bones) {
-        Set<String> names = new HashSet<>();
-        bones.forEach(bone -> names.add(bone.name()));
-        return names;
+        return best;
     }
 
     /**

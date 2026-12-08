@@ -9,8 +9,12 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.IntUnaryOperator;
 
 /**
@@ -301,22 +305,59 @@ public record ImportedCharacter(
     }
 
     /**
-     * The same character on another rig with the same bones and parents, like a rig definition
-     * whose bones have kinds and an ID. Bone indices are renumbered to that rig's order.
+     * How many bones a rig has that a file's skeleton lacks, if the file's skeleton fits on it:
+     * every bone of the file's is one of the rig's, under the same parent, and the rig gives a rest
+     * for each bone the file lacks. A file made before a rig gained bones, like a new socket, still
+     * fits; its parts aren't weighted to them, and they stand at the rig's rest.
+     *
+     * @param file The file's skeleton.
+     * @param on The rig.
+     * @return How many of the rig's bones the file lacks, 0 if it has them all, or -1 if it doesn't
+     *     fit on the rig.
+     */
+    public static int missingBones(@NonNull Rig file, @NonNull Rig on) {
+        Map<String, Rig.Bone> rigBones = new HashMap<>();
+        for (Rig.Bone bone : on.bones()) {
+            rigBones.put(bone.name(), bone);
+        }
+        Set<String> fileBones = new HashSet<>();
+        for (Rig.Bone bone : file.bones()) {
+            Rig.Bone match = rigBones.get(bone.name());
+            if (match == null || !Objects.equals(match.parent(), bone.parent())) {
+                return -1;
+            }
+            fileBones.add(bone.name());
+        }
+        int missing = 0;
+        for (Rig.Bone bone : on.bones()) {
+            if (!fileBones.contains(bone.name())) {
+                if (!bone.hasRest()) {
+                    return -1;
+                }
+                ++missing;
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * The same character on another rig with its bones and parents, like a rig definition whose
+     * bones have kinds and an ID. Bone indices are renumbered to that rig's order. The rig may have
+     * bones the character lacks (see {@link #missingBones}); they take the rig's rest.
      *
      * @param other The rig.
      * @return The character on that rig.
-     * @throws IllegalArgumentException If the rigs' bones or parents differ.
+     * @throws IllegalArgumentException If the character has a bone the rig doesn't, under the same
+     *     parent, or the rig gives no rest for a bone the character lacks.
      */
     public ImportedCharacter onRig(@NonNull Rig other) {
-        if (other.bones().size() != rig.bones().size()) {
+        if (missingBones(rig, other) < 0) {
             throw new IllegalArgumentException(
                     "The rig "
                             + other.id()
-                            + " has "
-                            + other.bones().size()
-                            + " bones, not "
-                            + rig.bones().size());
+                            + " doesn't have every bone of "
+                            + rig.id()
+                            + " under the same parent, or gives no rest for those it adds");
         }
         Map<String, Integer> order = new HashMap<>();
         for (int i = 0; i < other.bones().size(); ++i) {
@@ -324,19 +365,13 @@ public record ImportedCharacter(
         }
         int[] remap = new int[rig.bones().size()];
         for (int i = 0; i < rig.bones().size(); ++i) {
-            Rig.Bone bone = rig.bones().get(i);
-            Integer to = order.get(bone.name());
-            Rig.Bone match = to == null ? null : other.bones().get(to);
-            if (match == null || !java.util.Objects.equals(match.parent(), bone.parent())) {
-                throw new IllegalArgumentException(
-                        "The rig "
-                                + other.id()
-                                + " doesn't have "
-                                + bone.name()
-                                + " under "
-                                + bone.parent());
+            remap[i] = order.get(rig.bones().get(i).name());
+        }
+        Map<String, Skeleton.Rest> fullRest = new LinkedHashMap<>(rest);
+        for (Rig.Bone bone : other.bones()) {
+            if (!fullRest.containsKey(bone.name())) {
+                fullRest.put(bone.name(), bone.restTransform());
             }
-            remap[i] = to;
         }
         List<Part> moved = new ArrayList<>();
         for (Part part : parts) {
@@ -356,6 +391,6 @@ public record ImportedCharacter(
                             part.max(),
                             part.formTargets()));
         }
-        return new ImportedCharacter(name, other, rest, moved, clips, materials, images);
+        return new ImportedCharacter(name, other, fullRest, moved, clips, materials, images);
     }
 }

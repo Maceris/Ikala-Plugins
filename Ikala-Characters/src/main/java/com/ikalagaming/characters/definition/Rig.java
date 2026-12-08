@@ -105,6 +105,22 @@ public record Rig(
         public boolean hasRest() {
             return rest != null && !rest.isEmpty();
         }
+
+        /**
+         * Its rest transform, relative to its parent.
+         *
+         * @return The transform.
+         * @throws IllegalStateException If its rest isn't set.
+         */
+        public Skeleton.Rest restTransform() {
+            if (!hasRest()) {
+                throw new IllegalStateException("The bone " + name + " has no rest");
+            }
+            return new Skeleton.Rest(
+                    new Vector3f(rest.get(0), rest.get(1), rest.get(2)),
+                    new Quaternionf(rest.get(3), rest.get(4), rest.get(5), rest.get(6))
+                            .normalize());
+        }
     }
 
     /**
@@ -148,17 +164,7 @@ public record Rig(
         }
         Map<String, Skeleton.Rest> rest = new LinkedHashMap<>();
         for (Bone bone : bones) {
-            List<Float> numbers = bone.rest();
-            rest.put(
-                    bone.name(),
-                    new Skeleton.Rest(
-                            new Vector3f(numbers.get(0), numbers.get(1), numbers.get(2)),
-                            new Quaternionf(
-                                            numbers.get(3),
-                                            numbers.get(4),
-                                            numbers.get(5),
-                                            numbers.get(6))
-                                    .normalize()));
+            rest.put(bone.name(), bone.restTransform());
         }
         return rest;
     }
