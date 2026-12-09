@@ -633,6 +633,11 @@ final class GateWorld {
                     roof.y,
                     roof.z);
         }
+        if (GateThinWalls.isOn(options)) {
+            for (Vector3d torch : GateThinWalls.torches()) {
+                keepLight(graphics.lights().point(torch, TORCH_COLOR, TORCH_INTENSITY));
+            }
+        }
         final String hutWall = options.get("hutWall");
         if (hutWall != null && !"false".equalsIgnoreCase(hutWall)) {
             placeHutWall(terrain, hutWall);

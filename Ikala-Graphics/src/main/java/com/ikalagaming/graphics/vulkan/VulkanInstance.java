@@ -51,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
 
 @Slf4j
 public class VulkanInstance {
@@ -191,6 +192,33 @@ public class VulkanInstance {
         }
     }
 
+    /** The message id the Vulkan loader gives its own messages. */
+    static final String LOADER_MESSAGE_ID = "Loader Message";
+
+    /**
+     * How the loader's messages about a layer start. Those warn about layers other programs
+     * install, such as overlays (an older API version, a name off the naming standard), which we
+     * can't fix, so they are logged as info.
+     */
+    static final String LOADER_LAYER_PREFIX = "Layer ";
+
+    /**
+     * Whether a debug message is the loader's note about a layer other programs install, rather
+     * than about us.
+     *
+     * @param messageTypes The type(s) of the message.
+     * @param messageId The message's id name, or null.
+     * @param message The message.
+     * @return Whether to log it as info.
+     */
+    static boolean isLoaderLayerNote(
+            int messageTypes, @Nullable String messageId, @Nullable String message) {
+        return (messageTypes & VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT) != 0
+                && LOADER_MESSAGE_ID.equals(messageId)
+                && message != null
+                && message.startsWith(LOADER_LAYER_PREFIX);
+    }
+
     /**
      * Log a debug message from Vulkan. Intended to be used by the {@link #debugLogger}, not called
      * by us.
@@ -212,7 +240,9 @@ public class VulkanInstance {
 
         if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0) {
             log.error(messageFormat, type, data.pMessageIdNameString(), data.pMessageString());
-        } else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0) {
+        } else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0
+                && !isLoaderLayerNote(
+                        messageTypes, data.pMessageIdNameString(), data.pMessageString())) {
             log.warn(messageFormat, type, data.pMessageIdNameString(), data.pMessageString());
         } else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT) != 0) {
             log.debug(messageFormat, type, data.pMessageIdNameString(), data.pMessageString());

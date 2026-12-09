@@ -74,6 +74,66 @@ public final class VoxelizeMath {
     }
 
     /**
+     * The cells an opaque triangle marks in the finest level, {@code cellsPerVoxel} along each side
+     * of a voxel, as occupancy_voxelize.comp marks them: in each voxel the triangle marks, every
+     * cell of that voxel the triangle, moved against its normal as for the voxels, overlaps.
+     *
+     * @param a The first corner, in voxels.
+     * @param b The second corner.
+     * @param c The third corner.
+     * @param surfaceNormal Which way the surface faces, out of what it bounds; any length.
+     * @param cellsPerVoxel Cells along each side of a voxel.
+     * @return Each marked cell, x, y and z, in cells from the voxels' origin.
+     */
+    public static List<int[]> cells(
+            @NonNull Vector3f a,
+            @NonNull Vector3f b,
+            @NonNull Vector3f c,
+            @NonNull Vector3f surfaceNormal,
+            int cellsPerVoxel) {
+        final Vector3f normal = new Vector3f(surfaceNormal);
+        if (normal.lengthSquared() > 0) {
+            normal.normalize(INWARD);
+        }
+        final List<int[]> out = new ArrayList<>();
+        for (int[] voxel : voxels(a, b, c, surfaceNormal)) {
+            final Vector3f corner = new Vector3f(voxel[0], voxel[1], voxel[2]);
+            final Vector3f p = new Vector3f(a).sub(normal).sub(corner).mul(cellsPerVoxel);
+            final Vector3f q = new Vector3f(b).sub(normal).sub(corner).mul(cellsPerVoxel);
+            final Vector3f r = new Vector3f(c).sub(normal).sub(corner).mul(cellsPerVoxel);
+            final Vector3f min = new Vector3f(p).min(q).min(r);
+            final Vector3f max = new Vector3f(p).max(q).max(r);
+            final int last = cellsPerVoxel - 1;
+            for (int z = clamp(min.z, last); z <= clamp(max.z, last); ++z) {
+                for (int y = clamp(min.y, last); y <= clamp(max.y, last); ++y) {
+                    for (int x = clamp(min.x, last); x <= clamp(max.x, last); ++x) {
+                        if (overlaps(p, q, r, new Vector3f(x + HALF, y + HALF, z + HALF))) {
+                            out.add(
+                                    new int[] {
+                                        voxel[0] * cellsPerVoxel + x,
+                                        voxel[1] * cellsPerVoxel + y,
+                                        voxel[2] * cellsPerVoxel + z
+                                    });
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The cell holding a coordinate, kept within a voxel.
+     *
+     * @param value The coordinate, in cells from the voxel's corner.
+     * @param last The last cell.
+     * @return The cell.
+     */
+    private static int clamp(float value, int last) {
+        return Math.max(0, Math.min(last, (int) Math.floor(value)));
+    }
+
+    /**
      * Whether a triangle overlaps a unit voxel, by the separating axis test: the box's three axes,
      * the triangle's normal, and the nine crosses of the box's axes with the triangle's edges.
      *

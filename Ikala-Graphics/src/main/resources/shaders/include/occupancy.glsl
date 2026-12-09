@@ -8,6 +8,9 @@
 layout(set = OCCUPANCY_SET, binding = 0, r32ui) uniform restrict readonly uimage3D occupancyVolume;
 // Each level's coverage, through a linear sampler that wraps around as the levels' addressing does
 layout(set = OCCUPANCY_SET, binding = 2) uniform sampler3D occupancyCoverage[3];
+// The finest level's cells: each voxel's 4^3 cells a quarter of a voxel wide, a bit each for
+// whether an opaque surface passes through, in two words side by side along x
+layout(set = OCCUPANCY_SET, binding = 3, r32ui) uniform restrict readonly uimage3D occupancyCells;
 
 // Match OccupancyClipmap and OccupancyVolume
 const int OCCUPANCY_SIZE = 128;
@@ -19,6 +22,8 @@ const uint OCCUPANCY_CUTOUT = 4u;
 const uint OCCUPANCY_SOLID = OCCUPANCY_OPAQUE | OCCUPANCY_CUTOUT;
 // How full a voxel holding only cut out surfaces counts as. Matches occupancy_voxelize.comp.
 const float OCCUPANCY_CUTOUT_COVERAGE = 0.5;
+// Cells along each side of a finest voxel. Matches OccupancyVolume.CELLS.
+const int OCCUPANCY_CELLS = 4;
 // What a level gives for a point it doesn't hold
 const uint OCCUPANCY_OUTSIDE = 0xFFFFFFFFu;
 
@@ -166,9 +171,15 @@ const int OCCUPANCY_MAX_RAYS = 8;
 // The most voxels a ray crosses; past them it counts as open. A ray crosses about as many voxels as
 // the sum of its lengths along each axis, so 64 covers 37 m corner to corner in the finest level.
 const int RAY_MAX_VOXELS = 64;
-// How far off the surface along its normal a ray starts, in voxels: enough to leave a face on a
-// plane between voxels for the voxel in front of it, which the voxelizer leaves empty
+// How far off the surface along its normal a ray starts, in meters, near the camera: enough to leave
+// a face on a plane between voxels or cells for the one in front of it, which the voxelizer leaves
+// empty
 const float RAY_START_OFFSET = 0.01;
+// How much farther off the surface a ray starts for each meter the surface is from the camera, as
+// the position a pixel's depth gives strays farther from the surface the farther away it is. Less,
+// and far ground starts some rays inside its own block, whose top cells a ray low over the ground
+// crosses, which shows as dark lines along the cells' edges.
+const float RAY_START_PER_METER = 0.002;
 // How bright each channel looks, Rec. 709, to rank the lights a pixel marches rays for
 const vec3 RAY_LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
 // Past this little light, a ray stops: nothing behind it would show
@@ -196,14 +207,67 @@ uint occupancyVoxel(ivec3 voxel, int level)
     return imageLoad(occupancyVolume, ivec3(texel.xy, level * OCCUPANCY_SIZE + texel.z)).x;
 }
 
+// Whether a stretch of a ray through an opaque voxel of the finest level crosses one of its cells
+// an opaque surface passes through, the ray in voxels from the level's origin and the stretch from
+// enter to leave along it: a walk through the cells as through the voxels. The first cell is
+// skipped if asked, for the surface's own. A voxel with no cells marked blocks wholly.
+bool occupancyCellsBlock(ivec3 voxel, vec3 start, vec3 direction, float enter, float leave,
+    bool skipFirst)
+{
+    ivec3 texel = (occupancyTexels[0].xyz + voxel) & (OCCUPANCY_SIZE - 1);
+    uvec2 mask = uvec2(imageLoad(occupancyCells, ivec3(texel.x * 2, texel.y, texel.z)).x,
+        imageLoad(occupancyCells, ivec3(texel.x * 2 + 1, texel.y, texel.z)).x);
+    if (mask == uvec2(0u)) {
+        return true;
+    }
+    float cells = float(OCCUPANCY_CELLS);
+    vec3 local = (start + direction * enter - vec3(voxel)) * cells;
+    ivec3 cell = clamp(ivec3(floor(local)), ivec3(0), ivec3(OCCUPANCY_CELLS - 1));
+    ivec3 stepTo = ivec3(sign(direction));
+    vec3 across = 1.0 / max(abs(direction) * cells, vec3(1e-6));
+    // The next boundary of each axis from the cell, measured from where the stretch enters, so a
+    // ray entering on a voxel's face starts in the cell against it
+    vec3 boundary = vec3(cell) + vec3(greaterThan(direction, vec3(0)));
+    vec3 next = enter + abs(boundary - local) * across;
+    for (int i = 0; i < 3 * OCCUPANCY_CELLS; ++i) {
+        if (!skipFirst || i > 0) {
+            int index = cell.x + OCCUPANCY_CELLS * (cell.y + OCCUPANCY_CELLS * cell.z);
+            uint word = index < 32 ? mask.x : mask.y;
+            if (((word >> (index & 31)) & 1u) != 0u) {
+                return true;
+            }
+        }
+        float leaveCell = min(min(next.x, next.y), next.z);
+        if (leaveCell >= leave) {
+            return false;
+        }
+        if (next.x == leaveCell) {
+            cell.x += stepTo.x;
+            next.x += across.x;
+        } else if (next.y == leaveCell) {
+            cell.y += stepTo.y;
+            next.y += across.y;
+        } else {
+            cell.z += stepTo.z;
+            next.z += across.z;
+        }
+        if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(OCCUPANCY_CELLS)))) {
+            return false;
+        }
+    }
+    return false;
+}
+
 // How much light gets from a light to a surface through what the occupancy volume holds between
 // them, from 0 to 1: a walk through every voxel of the finest level holding both that the segment
 // between them crosses, Amanatides and Woo 1987, reading each voxel's own bits, not the blended
-// coverage, so a wall a voxel thick stops it however near either end is. Opaque voxels stop it;
-// voxels with only cut out surfaces, leaves and plants, let through less the farther it goes in
-// them. The voxels holding the surface and the light don't block: the surface's own when it is
-// no face on a plane between voxels, and the light's when it sits in a lamp's mesh. The normal is
-// best the surface's geometric one.
+// coverage, so a wall a voxel thick stops it however near either end is. In the finest level, an
+// opaque voxel stops it only where it crosses one of the voxel's cells an opaque surface passes
+// through, so light gets through the gaps in stairs, slabs, fences and open doors; coarser levels
+// have no cells, and their opaque voxels stop it. Voxels with only cut out surfaces, leaves and
+// plants, let through less the farther it goes in them. The voxel holding the light doesn't block,
+// as it may hold a lamp's mesh; the surface's own voxel blocks only past the surface's own cell.
+// The normal is best the surface's geometric one.
 float occupancyRayVisibility(vec3 renderPosition, vec3 renderNormal, vec3 renderLight)
 {
     int level = occupancyLevelHolding(renderPosition, renderLight);
@@ -212,7 +276,8 @@ float occupancyRayVisibility(vec3 renderPosition, vec3 renderNormal, vec3 render
     }
     vec4 origin = occupancyOrigins[level];
     // In voxels from the level's origin
-    vec3 start = (renderPosition - origin.xyz) / origin.w + renderNormal * RAY_START_OFFSET;
+    float offset = RAY_START_OFFSET + RAY_START_PER_METER * length(renderPosition);
+    vec3 start = (renderPosition + renderNormal * offset - origin.xyz) / origin.w;
     vec3 end = (renderLight - origin.xyz) / origin.w;
     vec3 span = end - start;
     float distance = length(span);
@@ -232,12 +297,18 @@ float occupancyRayVisibility(vec3 renderPosition, vec3 renderNormal, vec3 render
     float through = 1.0;
     for (int i = 0; i < RAY_MAX_VOXELS; ++i) {
         float leave = min(min(next.x, next.y), next.z);
-        if (voxel != first && voxel != last) {
+        if (voxel != last) {
             uint bits = occupancyVoxel(voxel, level);
             if ((bits & OCCUPANCY_OPAQUE) != 0u) {
-                return 0.0;
-            }
-            if ((bits & OCCUPANCY_CUTOUT) != 0u) {
+                if (level != 0) {
+                    if (voxel != first) {
+                        return 0.0;
+                    }
+                } else if (occupancyCellsBlock(voxel, start, direction, at, min(leave, distance),
+                    voxel == first)) {
+                    return 0.0;
+                }
+            } else if ((bits & OCCUPANCY_CUTOUT) != 0u && voxel != first) {
                 through *= 1.0 - OCCUPANCY_CUTOUT_COVERAGE * (min(leave, distance) - at);
                 if (through < RAY_OPAQUE) {
                     return 0.0;

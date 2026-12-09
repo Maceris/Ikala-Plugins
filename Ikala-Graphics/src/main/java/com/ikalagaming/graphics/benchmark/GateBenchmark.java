@@ -206,8 +206,17 @@ public final class GateBenchmark {
     /** Where the camera turns. */
     private volatile Vector3d cameraPosition;
 
-    /** Whether the camera stands in the leak test's hut, see {@link GateLeakTest}. */
-    private volatile boolean leakTest;
+    /**
+     * How far down the camera looks while a test scene holds it still, see {@link GateLeakTest} and
+     * {@link GateThinWalls}, or NaN while it turns.
+     */
+    private volatile float fixedPitch = Float.NaN;
+
+    /** Which way the camera looks while a test scene holds it still, in radians of yaw. */
+    private volatile double fixedHeading;
+
+    /** The thin walls scene, if the run has one, to open and close its doors. */
+    private volatile GateThinWalls thinWalls;
 
     /** How bright the benchmark's sun is. */
     private static final float SUN_INTENSITY = LightUnits.physical(3);
@@ -647,6 +656,7 @@ public final class GateBenchmark {
             terrain.setGlassTest(options.get("glassTest") != null);
             GateStamps.addRoof(options, terrain);
             GateLeakTest.addRoof(options, terrain);
+            thinWalls = GateThinWalls.lay(options, terrain);
             terrain.setWaterTiles(terrain.hasLakes());
             this.terrain = terrain;
             water.layOutLakes(terrain);
@@ -657,9 +667,32 @@ public final class GateBenchmark {
             gateWorld.placeLights(terrain, this::isBuilding);
             load = layout.load();
             final int[] leakHut = GateLeakTest.hut(options, terrain);
-            leakTest = leakHut != null && options.get("turnAt") == null;
-            cameraPosition =
-                    leakTest ? GateLeakTest.camera(leakHut) : options.turnPosition(terrain);
+            final boolean turnAt = options.get("turnAt") != null;
+            if (leakHut != null && !turnAt) {
+                cameraPosition = GateLeakTest.camera(leakHut);
+                fixedHeading = GateLeakTest.HEADING;
+                fixedPitch = GateLeakTest.PITCH;
+            } else if (thinWalls != null && !turnAt) {
+                cameraPosition = GateThinWalls.camera();
+                fixedHeading = GateThinWalls.HEADING;
+                fixedPitch = GateThinWalls.PITCH;
+            } else {
+                cameraPosition = options.turnPosition(terrain);
+                fixedPitch = Float.NaN;
+            }
+            // .pitch and .heading, in degrees, hold the camera still looking that way
+            final String pitch = options.get("pitch");
+            final String heading = options.get("heading");
+            if (pitch != null || heading != null) {
+                fixedPitch =
+                        pitch != null
+                                ? (float) Math.toRadians(Double.parseDouble(pitch.trim()))
+                                : Float.isNaN(fixedPitch) ? PITCH : fixedPitch;
+                fixedHeading =
+                        heading != null
+                                ? Math.toRadians(Double.parseDouble(heading.trim()))
+                                : fixedHeading;
+            }
             buildMilliseconds = (System.nanoTime() - start) / 1_000_000;
             log.info(
                     "Gate benchmark laid out {} sections with content of {} in the sphere in {} ms",
@@ -711,6 +744,10 @@ public final class GateBenchmark {
             snowRise.step(phase.compareTo(Phase.SETTLING) >= 0);
             gateWorld.stepTorch();
             gateWorld.stepRunTorch(phase == Phase.MEASURING);
+            final GateThinWalls walls = thinWalls;
+            if (walls != null) {
+                walls.step(options, gateWorld);
+            }
             stream.step(scene, phase == Phase.MEASURING);
         }
         switch (phase) {
@@ -920,8 +957,8 @@ public final class GateBenchmark {
         scene.getCamera().setPosition(position.x, position.y, position.z);
         // The .still option keeps facing one way, for measuring a camera at rest; the leak test
         // looks at its wall from inside the hut
-        if (leakTest) {
-            scene.getCamera().setRotation(GateLeakTest.PITCH, (float) GateLeakTest.HEADING);
+        if (!Float.isNaN(fixedPitch)) {
+            scene.getCamera().setRotation(fixedPitch, (float) fixedHeading);
             return;
         }
         final double facing = options.flag("still") ? 0 : Math.min(1, turns);

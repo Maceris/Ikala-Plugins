@@ -135,7 +135,9 @@ class SyntheticTerrainTest {
                             || block == SyntheticTerrain.LEAVES
                             || block == SyntheticTerrain.GLASS
                             || block == SyntheticTerrain.TINTED_GLASS
-                            || block >= SyntheticTerrain.STONE_SLAB;
+                            // The door panels are the gate's thin walls scene's, not the jumble's
+                            || block >= SyntheticTerrain.STONE_SLAB
+                                    && block < SyntheticTerrain.PANEL_FIRST;
             assertEquals(mixed, counts[block] > 0, SyntheticTerrain.name(block));
         }
         // Each of the eight kinds about an eighth

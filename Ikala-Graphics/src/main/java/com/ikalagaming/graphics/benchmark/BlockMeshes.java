@@ -80,6 +80,9 @@ public final class BlockMeshes {
     /** How thick a glass pane is, in sixteenths. */
     private static final int PANE = 2;
 
+    /** How thick a door panel is, in sixteenths. */
+    private static final int PANEL = 3;
+
     /** How much a chest is inset from its cell on every side but the bottom, in sixteenths. */
     private static final int CHEST_INSET = 1;
 
@@ -164,6 +167,9 @@ public final class BlockMeshes {
         meshes[SyntheticTerrain.PANE_CROSS] = shape(pane, 0, alongX, alongZ);
         for (int facing = 0; facing < SyntheticTerrain.FACINGS; ++facing) {
             meshes[SyntheticTerrain.LECTERN_FIRST + facing] = lectern(wood, facing);
+            // A door's panel, against the cell's -z side before turning
+            meshes[SyntheticTerrain.PANEL_FIRST + facing] =
+                    shape(wood, facing, new int[] {0, 0, 0, GRID, GRID, PANEL});
             meshes[SyntheticTerrain.CHEST_FIRST + facing] =
                     shape(
                             wood,

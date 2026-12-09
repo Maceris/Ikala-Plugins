@@ -109,8 +109,14 @@ public final class SyntheticTerrain {
     /** The first of four wooden chests, one facing each way: a little gap all round but below. */
     public static final byte CHEST_FIRST = LECTERN_FIRST + FACINGS;
 
+    /**
+     * The first of four wooden door panels, 3/16 thick, against the cell's -z side turned a quarter
+     * turn about y for each after the first, as a closed or open door stands in its cell.
+     */
+    public static final byte PANEL_FIRST = (byte) (CHEST_FIRST + FACINGS);
+
     /** How many block types there are, air included. */
-    public static final int BLOCK_TYPES = CHEST_FIRST + FACINGS;
+    public static final int BLOCK_TYPES = PANEL_FIRST + FACINGS;
 
     /** How many blocks of dirt lie under the grass. */
     private static final int DIRT_DEPTH = 3;
@@ -511,6 +517,9 @@ public final class SyntheticTerrain {
         }
         if (block >= CHEST_FIRST && block < CHEST_FIRST + FACINGS) {
             return "chest " + (block - CHEST_FIRST);
+        }
+        if (block >= PANEL_FIRST && block < PANEL_FIRST + FACINGS) {
+            return "panel " + (block - PANEL_FIRST);
         }
         return "block " + block;
     }

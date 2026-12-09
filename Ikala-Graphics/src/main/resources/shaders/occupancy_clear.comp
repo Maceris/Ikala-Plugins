@@ -15,6 +15,8 @@ layout(push_constant) uniform ClearConstants {
 layout(set = 0, binding = 0, r32ui) uniform restrict writeonly uimage3D occupancy;
 // Each level's coverage, see OccupancyVolume
 layout(set = 0, binding = 1, r8) uniform restrict writeonly image3D coverage[3];
+// The finest level's cells, see OccupancyVolume
+layout(set = 0, binding = 3, r32ui) uniform restrict writeonly uimage3D cells;
 
 // The width of a level, in voxels, a power of two. Matches OccupancyClipmap.SIZE.
 const int SIZE = 128;
@@ -30,6 +32,8 @@ void main()
     // The level is the same for every thread, but index by constants all the same
     if (first.w == 0) {
         imageStore(coverage[0], texel, vec4(0));
+        imageStore(cells, ivec3(texel.x * 2, texel.y, texel.z), uvec4(0));
+        imageStore(cells, ivec3(texel.x * 2 + 1, texel.y, texel.z), uvec4(0));
     } else if (first.w == 1) {
         imageStore(coverage[1], texel, vec4(0));
     } else {

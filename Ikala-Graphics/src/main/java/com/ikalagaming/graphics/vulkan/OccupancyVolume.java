@@ -48,6 +48,10 @@ import java.util.Set;
  * full the volume is anywhere, blended smoothly between voxels, so a surface's ambient occlusion
  * doesn't flip between voxels with the least error in its position.
  *
+ * <p>The finest level also keeps {@link #CELLS}^3 cells in each voxel, a quarter of a meter wide, a
+ * bit each for whether an opaque surface passes through it, so rays for lights without shadow maps
+ * get through the gaps in stairs, slabs and open doors that a whole voxel would close.
+ *
  * <p>The images stay in the general layout, read and written through one set by the compute passes
  * and the light stage alike. Render thread only.
  */
@@ -94,6 +98,18 @@ public class OccupancyVolume {
 
     /** The image's binding in its set. */
     public static final int BINDING = 0;
+
+    /**
+     * Cells along each side of a finest voxel: 4, so a voxel's cells fit two 32-bit words. Matches
+     * {@code CELLS} in occupancy_voxelize.comp and {@code OCCUPANCY_CELLS} in occupancy.glsl.
+     */
+    public static final int CELLS = 4;
+
+    /**
+     * The binding of the finest level's cells: {@link #FORMAT}, two words for each voxel side by
+     * side along x, written with atomic or.
+     */
+    public static final int CELLS_BINDING = 3;
 
     /** The binding of the levels' coverage images, as storage images, for the compute passes. */
     public static final int COVERAGE_BINDING = 1;
@@ -173,6 +189,15 @@ public class OccupancyVolume {
     /** Their views. */
     private final long[] coverageViews = new long[OccupancyClipmap.LEVELS];
 
+    /** The finest level's cells, see {@link #CELLS}. */
+    private long cellsImage;
+
+    /** Its allocation. */
+    private long cellsAllocation;
+
+    /** Its view. */
+    private long cellsView;
+
     /** The sampler the coverage images are read through: linear, wrapping around. */
     private long sampler;
 
@@ -239,12 +264,16 @@ public class OccupancyVolume {
         final int levels = OccupancyClipmap.LEVELS;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-            image = createImage(state, FORMAT, size * levels, longOutput, stack);
+            image = createImage(state, FORMAT, size, size * levels, longOutput, stack);
             imageAllocation = longOutput.get(0);
             view = createView(state, image, FORMAT, stack);
+            // Two words a voxel, side by side along x
+            cellsImage = createImage(state, FORMAT, size * 2, size, longOutput, stack);
+            cellsAllocation = longOutput.get(0);
+            cellsView = createView(state, cellsImage, FORMAT, stack);
             for (int level = 0; level < levels; ++level) {
                 coverageImages[level] =
-                        createImage(state, COVERAGE_FORMAT, size, longOutput, stack);
+                        createImage(state, COVERAGE_FORMAT, size, size, longOutput, stack);
                 coverageAllocations[level] = longOutput.get(0);
                 coverageViews[level] =
                         createView(state, coverageImages[level], COVERAGE_FORMAT, stack);
@@ -264,7 +293,7 @@ public class OccupancyVolume {
             sampler = longOutput.get(0);
 
             VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(3, stack);
+                    VkDescriptorSetLayoutBinding.calloc(4, stack);
             bindings.get(0)
                     .binding(BINDING)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
@@ -281,6 +310,11 @@ public class OccupancyVolume {
                     .descriptorCount(levels)
                     // Compute too: the fog's injection includes the lighting that reads it
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT);
+            bindings.get(3)
+                    .binding(CELLS_BINDING)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                    .descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
             checkError(
                     vkCreateDescriptorSetLayout(
                             state.device.logical,
@@ -292,7 +326,7 @@ public class OccupancyVolume {
             setLayout = longOutput.get(0);
 
             VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(2, stack);
-            poolSizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1 + levels);
+            poolSizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(2 + levels);
             poolSizes
                     .get(1)
                     .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
@@ -334,7 +368,9 @@ public class OccupancyVolume {
                         .imageView(coverageViews[level])
                         .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
             }
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
+            VkDescriptorImageInfo.Buffer cellsStorage = VkDescriptorImageInfo.calloc(1, stack);
+            cellsStorage.get(0).imageView(cellsView).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
             writes.get(0)
                     .sType$Default()
                     .dstSet(set)
@@ -356,6 +392,13 @@ public class OccupancyVolume {
                     .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .descriptorCount(levels)
                     .pImageInfo(coverageSampled);
+            writes.get(3)
+                    .sType$Default()
+                    .dstSet(set)
+                    .dstBinding(CELLS_BINDING)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                    .descriptorCount(1)
+                    .pImageInfo(cellsStorage);
             vkUpdateDescriptorSets(state.device.logical, writes, null);
         }
 
@@ -365,6 +408,7 @@ public class OccupancyVolume {
                 commandBuffer -> {
                     try (MemoryStack stack = MemoryStack.stackPush()) {
                         clearWhole(commandBuffer, image, stack);
+                        clearWhole(commandBuffer, cellsImage, stack);
                         for (long coverage : coverageImages) {
                             clearWhole(commandBuffer, coverage, stack);
                         }
@@ -373,11 +417,12 @@ public class OccupancyVolume {
     }
 
     /**
-     * Create a 3D storage image {@link OccupancyClipmap#SIZE} voxels wide and deep, which can also
-     * be sampled and cleared.
+     * Create a 3D storage image {@link OccupancyClipmap#SIZE} voxels deep, which can also be
+     * sampled and cleared.
      *
      * @param state The Vulkan state.
      * @param format Its VkFormat.
+     * @param width How many texels wide it is.
      * @param height How many voxels tall it is.
      * @param allocation Where to put its allocation.
      * @param stack The stack to allocate from.
@@ -386,6 +431,7 @@ public class OccupancyVolume {
     private static long createImage(
             @NonNull VulkanState state,
             int format,
+            int width,
             int height,
             @NonNull LongBuffer allocation,
             @NonNull MemoryStack stack) {
@@ -397,7 +443,7 @@ public class OccupancyVolume {
                         .sType$Default()
                         .imageType(VK_IMAGE_TYPE_3D)
                         .format(format)
-                        .extent(e -> e.set(size, size, height))
+                        .extent(e -> e.set(width, size, height))
                         .mipLevels(1)
                         .arrayLayers(1)
                         .samples(VK_SAMPLE_COUNT_1_BIT)
@@ -768,6 +814,8 @@ public class OccupancyVolume {
         vkDestroyDescriptorSetLayout(state.device.logical, setLayout, null);
         vkDestroyImageView(state.device.logical, view, null);
         vmaDestroyImage(state.vmaAllocator, image, imageAllocation);
+        vkDestroyImageView(state.device.logical, cellsView, null);
+        vmaDestroyImage(state.vmaAllocator, cellsImage, cellsAllocation);
         for (int level = 0; level < OccupancyClipmap.LEVELS; ++level) {
             vkDestroyImageView(state.device.logical, coverageViews[level], null);
             vmaDestroyImage(state.vmaAllocator, coverageImages[level], coverageAllocations[level]);
