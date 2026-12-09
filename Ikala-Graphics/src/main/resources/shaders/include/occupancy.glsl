@@ -17,6 +17,8 @@ const uint OCCUPANCY_TRANSLUCENT = 2u;
 const uint OCCUPANCY_CUTOUT = 4u;
 // Something that fills a voxel, wholly or with holes
 const uint OCCUPANCY_SOLID = OCCUPANCY_OPAQUE | OCCUPANCY_CUTOUT;
+// How full a voxel holding only cut out surfaces counts as. Matches occupancy_voxelize.comp.
+const float OCCUPANCY_CUTOUT_COVERAGE = 0.5;
 // What a level gives for a point it doesn't hold
 const uint OCCUPANCY_OUTSIDE = 0xFFFFFFFFu;
 
@@ -161,21 +163,14 @@ float occupancyAmbient(vec3 renderPosition, vec3 renderNormal)
 
 // The most lights a pixel marches a ray for. Matches ShaderBindings.Light.MAX_OCCUPANCY_RAYS.
 const int OCCUPANCY_MAX_RAYS = 8;
-// The most steps a ray takes; a longer ray takes longer steps
-const int RAY_MAX_STEPS = 48;
-// How long a step is, in voxels, at most: two to a voxel, so a wall a voxel thick can't fall
-// between steps
-const float RAY_STEP_VOXELS = 0.5;
-// How far, in voxels, a ray starts out from the surface and stops short of the light, so the
-// voxels holding either, whose blended coverage reaches a voxel past their middle, don't block it
-const float RAY_END_CLEARANCE = 1.5;
+// The most voxels a ray crosses; past them it counts as open. A ray crosses about as many voxels as
+// the sum of its lengths along each axis, so 64 covers 37 m corner to corner in the finest level.
+const int RAY_MAX_VOXELS = 64;
+// How far off the surface along its normal a ray starts, in voxels: enough to leave a face on a
+// plane between voxels for the voxel in front of it, which the voxelizer leaves empty
+const float RAY_START_OFFSET = 0.01;
 // How bright each channel looks, Rec. 709, to rank the lights a pixel marches rays for
 const vec3 RAY_LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
-// How much more than its blended coverage each ray sample blocks. Two samples a voxel land
-// anywhere along it, and the nearer one to a voxel's middle always reads at least 3/4 of it, so
-// with this gain an opaque voxel always stops a ray, wherever its samples fall; read as it is, a
-// wall a voxel thick let up to 1/16 through in rings
-const float RAY_COVERAGE_GAIN = 4.0 / 3.0;
 // Past this little light, a ray stops: nothing behind it would show
 const float RAY_OPAQUE = 0.01;
 
@@ -194,34 +189,74 @@ int occupancyLevelHolding(vec3 a, vec3 b)
     return OCCUPANCY_LEVELS;
 }
 
+// The bits of a level's voxel, counted from the level's origin, which must be within the level
+uint occupancyVoxel(ivec3 voxel, int level)
+{
+    ivec3 texel = (occupancyTexels[level].xyz + voxel) & (OCCUPANCY_SIZE - 1);
+    return imageLoad(occupancyVolume, ivec3(texel.xy, level * OCCUPANCY_SIZE + texel.z)).x;
+}
+
 // How much light gets from a light to a surface through what the occupancy volume holds between
-// them, from 0 to 1: a ray marched through the finest level holding both, every step letting
-// through what the steps before it left, less how full it is. Leaves and plants let some through.
-// The normal is best the surface's geometric one.
+// them, from 0 to 1: a walk through every voxel of the finest level holding both that the segment
+// between them crosses, Amanatides and Woo 1987, reading each voxel's own bits, not the blended
+// coverage, so a wall a voxel thick stops it however near either end is. Opaque voxels stop it;
+// voxels with only cut out surfaces, leaves and plants, let through less the farther it goes in
+// them. The voxels holding the surface and the light don't block: the surface's own when it is
+// no face on a plane between voxels, and the light's when it sits in a lamp's mesh. The normal is
+// best the surface's geometric one.
 float occupancyRayVisibility(vec3 renderPosition, vec3 renderNormal, vec3 renderLight)
 {
     int level = occupancyLevelHolding(renderPosition, renderLight);
     if (occupancyEnabled == 0 || level == OCCUPANCY_LEVELS) {
         return 1.0;
     }
-    float voxelSize = occupancyOrigins[level].w;
-    float clearance = RAY_END_CLEARANCE * voxelSize;
-    vec3 start = renderPosition + renderNormal * clearance;
-    vec3 toLight = renderLight - start;
-    float span = length(toLight);
-    float march = span - clearance;
-    if (march <= 0.0) {
+    vec4 origin = occupancyOrigins[level];
+    // In voxels from the level's origin
+    vec3 start = (renderPosition - origin.xyz) / origin.w + renderNormal * RAY_START_OFFSET;
+    vec3 end = (renderLight - origin.xyz) / origin.w;
+    vec3 span = end - start;
+    float distance = length(span);
+    if (distance <= 0.0) {
         return 1.0;
     }
-    vec3 direction = toLight / span;
-    int steps = min(int(ceil(march / (RAY_STEP_VOXELS * voxelSize))), RAY_MAX_STEPS);
-    float step = march / float(steps);
+    vec3 direction = span / distance;
+    ivec3 voxel = ivec3(floor(start));
+    ivec3 first = voxel;
+    ivec3 last = ivec3(floor(end));
+    ivec3 stepTo = ivec3(sign(direction));
+    // How far along the ray each axis's next voxel boundary is, and how far apart its boundaries are
+    vec3 across = 1.0 / max(abs(direction), vec3(1e-6));
+    vec3 next = (mix(start - floor(start), floor(start) + 1.0 - start, greaterThan(direction, vec3(0))))
+        * across;
+    float at = 0.0;
     float through = 1.0;
-    for (int i = 0; i < steps; ++i) {
-        float full = occupancyFullness(start + direction * (step * (float(i) + 0.5)), level);
-        through *= 1.0 - min(full * RAY_COVERAGE_GAIN, 1.0);
-        if (through < RAY_OPAQUE) {
-            return 0.0;
+    for (int i = 0; i < RAY_MAX_VOXELS; ++i) {
+        float leave = min(min(next.x, next.y), next.z);
+        if (voxel != first && voxel != last) {
+            uint bits = occupancyVoxel(voxel, level);
+            if ((bits & OCCUPANCY_OPAQUE) != 0u) {
+                return 0.0;
+            }
+            if ((bits & OCCUPANCY_CUTOUT) != 0u) {
+                through *= 1.0 - OCCUPANCY_CUTOUT_COVERAGE * (min(leave, distance) - at);
+                if (through < RAY_OPAQUE) {
+                    return 0.0;
+                }
+            }
+        }
+        if (leave >= distance) {
+            break;
+        }
+        at = leave;
+        if (next.x == leave) {
+            voxel.x += stepTo.x;
+            next.x += across.x;
+        } else if (next.y == leave) {
+            voxel.y += stepTo.y;
+            next.y += across.y;
+        } else {
+            voxel.z += stepTo.z;
+            next.z += across.z;
         }
     }
     return through;

@@ -92,7 +92,7 @@ final class GateWorld {
     public static final double RUN_STEP = 1.0 / 60;
 
     /** How many tree cells out from the origin to look for a hut for the hut torch. */
-    private static final int HUT_SEARCH_CELLS = 8;
+    static final int HUT_SEARCH_CELLS = 8;
 
     /** Whether the torches cast shadows, from the startup property. */
     private static final boolean LIGHT_SHADOWS =
@@ -618,6 +618,21 @@ final class GateWorld {
         if (hutTorch != null && !"false".equalsIgnoreCase(hutTorch)) {
             placeHutTorch(terrain, hutTorch);
         }
+        final int[] leakHut = GateLeakTest.hut(options, terrain);
+        if (leakHut != null) {
+            final Vector3d wall = GateLeakTest.wallTorch(leakHut);
+            final Vector3d roof = GateLeakTest.roofTorch(leakHut);
+            keepLight(graphics.lights().point(wall, TORCH_COLOR, TORCH_INTENSITY));
+            keepLight(graphics.lights().point(roof, TORCH_COLOR, TORCH_INTENSITY));
+            log.info(
+                    "Gate benchmark leak test torches at ({}, {}, {}) and ({}, {}, {})",
+                    wall.x,
+                    wall.y,
+                    wall.z,
+                    roof.x,
+                    roof.y,
+                    roof.z);
+        }
         final String hutWall = options.get("hutWall");
         if (hutWall != null && !"false".equalsIgnoreCase(hutWall)) {
             placeHutWall(terrain, hutWall);
@@ -844,7 +859,8 @@ final class GateWorld {
             return;
         }
         final Vector3d start =
-                new Vector3d(hut[0] + 0.5 - RUN_OUT, hut[1] + RUN_HEIGHT, hut[2] + 0.5 - RUN_BEFORE);
+                new Vector3d(
+                        hut[0] + 0.5 - RUN_OUT, hut[1] + RUN_HEIGHT, hut[2] + 0.5 - RUN_BEFORE);
         final LightHandle light = graphics.lights().point(start, TORCH_COLOR, RUN_INTENSITY);
         keepLight(light);
         final String still = options.get("runTorchStill");

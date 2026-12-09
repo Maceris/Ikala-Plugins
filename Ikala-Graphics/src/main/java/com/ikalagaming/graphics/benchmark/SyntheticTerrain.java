@@ -119,10 +119,10 @@ public final class SyntheticTerrain {
     private static final int WATER_LEVEL = -8;
 
     /** How far a hut's walls reach from its middle, in blocks. */
-    private static final int HUT_RADIUS = 2;
+    static final int HUT_RADIUS = 2;
 
     /** How tall a hut's walls are, in blocks. */
-    private static final int HUT_HEIGHT = 3;
+    static final int HUT_HEIGHT = 3;
 
     /** How high the island recipe's sea stands, in world y: seven eighths up block 0. */
     public static final double SEA_LEVEL = 0.875;

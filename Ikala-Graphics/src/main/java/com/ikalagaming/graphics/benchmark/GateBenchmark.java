@@ -206,6 +206,9 @@ public final class GateBenchmark {
     /** Where the camera turns. */
     private volatile Vector3d cameraPosition;
 
+    /** Whether the camera stands in the leak test's hut, see {@link GateLeakTest}. */
+    private volatile boolean leakTest;
+
     /** How bright the benchmark's sun is. */
     private static final float SUN_INTENSITY = LightUnits.physical(3);
 
@@ -643,6 +646,7 @@ public final class GateBenchmark {
             terrain.setFountain(options.get("fountain") != null);
             terrain.setGlassTest(options.get("glassTest") != null);
             GateStamps.addRoof(options, terrain);
+            GateLeakTest.addRoof(options, terrain);
             terrain.setWaterTiles(terrain.hasLakes());
             this.terrain = terrain;
             water.layOutLakes(terrain);
@@ -652,7 +656,10 @@ public final class GateBenchmark {
             }
             gateWorld.placeLights(terrain, this::isBuilding);
             load = layout.load();
-            cameraPosition = options.turnPosition(terrain);
+            final int[] leakHut = GateLeakTest.hut(options, terrain);
+            leakTest = leakHut != null && options.get("turnAt") == null;
+            cameraPosition =
+                    leakTest ? GateLeakTest.camera(leakHut) : options.turnPosition(terrain);
             buildMilliseconds = (System.nanoTime() - start) / 1_000_000;
             log.info(
                     "Gate benchmark laid out {} sections with content of {} in the sphere in {} ms",
@@ -911,7 +918,12 @@ public final class GateBenchmark {
             }
         }
         scene.getCamera().setPosition(position.x, position.y, position.z);
-        // The .still option keeps facing one way, for measuring a camera at rest
+        // The .still option keeps facing one way, for measuring a camera at rest; the leak test
+        // looks at its wall from inside the hut
+        if (leakTest) {
+            scene.getCamera().setRotation(GateLeakTest.PITCH, (float) GateLeakTest.HEADING);
+            return;
+        }
         final double facing = options.flag("still") ? 0 : Math.min(1, turns);
         scene.getCamera().setRotation(PITCH, (float) (2 * Math.PI * facing));
     }
@@ -1092,7 +1104,10 @@ public final class GateBenchmark {
         pendingShot.whenComplete(
                 (saved, failure) -> {
                     if (failure != null) {
-                        log.warn("Gate benchmark couldn't save a sequence shot to {}", path, failure);
+                        log.warn(
+                                "Gate benchmark couldn't save a sequence shot to {}",
+                                path,
+                                failure);
                     }
                 });
     }
