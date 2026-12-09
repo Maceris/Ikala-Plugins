@@ -2,6 +2,7 @@ package com.ikalagaming.factory.world;
 
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
+import com.ikalagaming.factory.sim.Gait;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 
 import lombok.NonNull;
@@ -299,6 +300,23 @@ public record MovementProfile(
     public static double gravity() {
         final double perSecond = MILLIS / Frames.FRAME_MILLIS;
         return (double) PlayerSimulation.GRAVITY / Fixed.ONE * perSecond * perSecond;
+    }
+
+    /**
+     * The speeds movement gives a creature with this profile. The jump starts at the slowest speed
+     * that rises the jump height, stepped as movement steps it; climbing slides and moves across as
+     * a player does.
+     *
+     * @return The gait.
+     */
+    public Gait gait() {
+        return new Gait(
+                Meters.perFrame(walkSpeed),
+                Meters.perFrame(sprintSpeed),
+                Gait.jumpSpeedFor(Meters.units(jumpHeight)),
+                climbing == Climbing.NONE ? 0 : Meters.perFrame(climbSpeed),
+                PlayerSimulation.CLIMB_SLIDE_SPEED,
+                PlayerSimulation.CLIMB_SIDE_SPEED);
     }
 
     /**

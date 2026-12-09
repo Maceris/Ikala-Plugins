@@ -8,7 +8,9 @@ import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BreakRule;
+import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
@@ -114,6 +116,24 @@ public class DefinitionLoader {
     /** What entering a harmful place costs a movement profile that avoids them. */
     public static final String KEY_HARMFUL_COST = "harmful_cost";
 
+    /** The folder creature kinds are in. */
+    public static final String CREATURES_FOLDER = "creatures";
+
+    /** A creature kind's movement profile. */
+    public static final String KEY_MOVEMENT = "movement";
+
+    /** A creature kind's body width. */
+    public static final String KEY_WIDTH = "width";
+
+    /** A creature kind's body height. */
+    public static final String KEY_HEIGHT = "height";
+
+    /** A creature kind's eye height. */
+    public static final String KEY_EYE_HEIGHT = "eye_height";
+
+    /** The color a creature kind is drawn in. */
+    public static final String KEY_COLOR = "color";
+
     /** The key of a tag's or material's parent. */
     public static final String KEY_PARENT = "parent";
 
@@ -195,6 +215,56 @@ public class DefinitionLoader {
         loadBlocks(folders, registries.getBlockRegistry(), registries.getItemRegistry());
         loadItems(folders, registries.getItemRegistry());
         loadMovement(folders, registries.getMovementRegistry());
+        loadCreatures(folders, registries.getCreatureRegistry(), registries.getMovementRegistry());
+    }
+
+    /**
+     * Load and register creature kinds, after the movement profiles they name. A bad kind is
+     * skipped with a warning.
+     *
+     * @param folders The content folders, in load order.
+     * @param creatureRegistry Where to register them.
+     * @param movementRegistry The movement profiles they name.
+     */
+    public static void loadCreatures(
+            @NonNull List<Path> folders,
+            @NonNull CreatureRegistry creatureRegistry,
+            @NonNull MovementRegistry movementRegistry) {
+        final ContentFolders.Listing listing =
+                ContentFolders.files(folders, CREATURES_FOLDER, EXTENSION);
+        warnSkipped(listing);
+        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
+            final String id = entry.getKey();
+            final Optional<Node> root = read(entry.getValue());
+            if (root.isEmpty()) {
+                continue;
+            }
+            try {
+                final Schema.Values values = values(root.get(), ContentSchemas.CREATURE, id);
+                final String movement = values.text(KEY_MOVEMENT);
+                final MovementProfile profile =
+                        movementRegistry
+                                .find(movement == null ? "" : movement)
+                                .orElseThrow(
+                                        () ->
+                                                new IllegalArgumentException(
+                                                        "No movement profile " + movement));
+                final String color = values.text(KEY_COLOR);
+                creatureRegistry.register(
+                        new CreatureKind(
+                                id,
+                                profile,
+                                Meters.body(
+                                        values.number(KEY_WIDTH),
+                                        values.number(KEY_HEIGHT),
+                                        values.number(KEY_EYE_HEIGHT)),
+                                color == null
+                                        ? CreatureKind.colorFor(id)
+                                        : CreatureKind.parseColor(color)));
+            } catch (IllegalArgumentException e) {
+                log.warn("Creature kind {} is malformed: {}", entry.getValue(), e.getMessage());
+            }
+        }
     }
 
     /**

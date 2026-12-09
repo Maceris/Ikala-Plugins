@@ -38,6 +38,9 @@ lotomation.command.give:
 lotomation.command.bot:
   description: Add and steer fake players
   default: op
+lotomation.command.creature:
+  description: Add and steer creatures
+  default: op
 lotomation.command.nav:
   description: Show what navigation knows
   default: op
@@ -62,6 +65,7 @@ lotomation.admin:
     lotomation.command.setblock: true
     lotomation.command.give: true
     lotomation.command.bot: true
+    lotomation.command.creature: true
     lotomation.command.nav: true
     lotomation.command.tp: true
     lotomation.command.tp.others: true

@@ -1,6 +1,8 @@
 package com.ikalagaming.factory.world;
 
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Body;
+import com.ikalagaming.factory.sim.Fixed;
 
 import lombok.NonNull;
 
@@ -89,6 +91,16 @@ public enum SizeClass {
      */
     public int high() {
         return low() + width;
+    }
+
+    /**
+     * Whether a body fits in this class's box: no wider and no taller.
+     *
+     * @param body The body.
+     * @return True if it fits.
+     */
+    public boolean fits(@NonNull Body body) {
+        return body.width() <= width * Fixed.GRID && body.height() <= height * Fixed.GRID;
     }
 
     /**

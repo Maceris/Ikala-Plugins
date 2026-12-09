@@ -7,9 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BreakRule;
+import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
@@ -238,6 +241,49 @@ class TestDefinitionLoader {
         assertEquals(200, villager.harmfulCost());
         assertFalse(movement.containsKey("test:blob"));
         assertFalse(movement.containsKey("test:salamander"));
+    }
+
+    /**
+     * Creature kinds load with the profile they name and a body that fits its size; a kind naming
+     * no profile, or too big for its profile's size, is left out, and one without a color gets one
+     * from its name.
+     *
+     * @param base A temporary folder, holding the {@code Test} plugin's folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testCreatures(@TempDir Path base) throws IOException {
+        final Path folder = base.resolve("Test/data");
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "critter", "{size:\"small\"}");
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "person", "{size:\"medium\"}");
+        write(
+                folder,
+                DefinitionLoader.CREATURES_FOLDER,
+                "rat",
+                "{movement:\"test:critter\", width:0.4, height:0.3, eye_height:0.2,"
+                        + " color:\"#806040\"}");
+        write(folder, DefinitionLoader.CREATURES_FOLDER, "villager", "{movement:\"test:person\"}");
+        write(
+                folder,
+                DefinitionLoader.CREATURES_FOLDER,
+                "ogre",
+                "{movement:\"test:critter\", width:0.9, height:1.8, eye_height:1.6}");
+        write(folder, DefinitionLoader.CREATURES_FOLDER, "ghost", "{movement:\"test:nobody\"}");
+        write(folder, DefinitionLoader.CREATURES_FOLDER, "drifter", "{}");
+        final Registries registries = new Registries();
+        DefinitionLoader.loadAll(List.of(folder), registries);
+        final CreatureRegistry creatures = registries.getCreatureRegistry();
+
+        final CreatureKind rat = creatures.find("test:rat").orElseThrow();
+        assertEquals("test:critter", rat.movement().name());
+        assertEquals(Meters.body(0.4, 0.3, 0.2), rat.body());
+        assertEquals(0x806040, rat.color());
+        final CreatureKind villager = creatures.find("test:villager").orElseThrow();
+        assertEquals(Body.PLAYER, villager.body(), "a person's body by default");
+        assertEquals(CreatureKind.colorFor("test:villager"), villager.color());
+        assertFalse(creatures.containsKey("test:ogre"), "too big for a small profile");
+        assertFalse(creatures.containsKey("test:ghost"), "no such profile");
+        assertFalse(creatures.containsKey("test:drifter"), "no profile at all");
     }
 
     /**

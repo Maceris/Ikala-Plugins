@@ -34,6 +34,8 @@ import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Breaking;
+import com.ikalagaming.factory.sim.Creature;
+import com.ikalagaming.factory.sim.Creatures;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -49,6 +51,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
@@ -264,9 +267,9 @@ public final class ServerWorld implements AutoCloseable {
 
         /**
          * Blocks only opened or closed in a frame, like doors: their state changed, but not what
-         * they are. Told after {@link #blocksChanged} for the same frame, and only about cells
-         * that frame didn't otherwise change. Unless a listener says otherwise, these are changes
-         * like any other.
+         * they are. Told after {@link #blocksChanged} for the same frame, and only about cells that
+         * frame didn't otherwise change. Unless a listener says otherwise, these are changes like
+         * any other.
          *
          * @param chunks Each chunk with such a change, as it is after the frame's changes.
          * @param cells Each block opened or closed, as x, y and z.
@@ -469,6 +472,12 @@ public final class ServerWorld implements AutoCloseable {
 
     /** The loaded blocks, as item entities move through them; unloaded chunks are solid. */
     private final BlockView worldBlocks;
+
+    /** The creature kinds, by full name. */
+    private volatile Map<String, CreatureKind> creatureKinds = Map.of();
+
+    /** Each creature's behavior, by entity, in the order they were added. Tick thread only. */
+    private final Map<Long, BotBehavior> creatures = new LinkedHashMap<>();
 
     /** How long blocks take to break. */
     private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
@@ -1507,6 +1516,16 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * Where a player is and how they move. Tick thread only.
+     *
+     * @param player The player.
+     * @return Their movement.
+     */
+    public Movement movement(@NonNull ServerPlayer player) {
+        return sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
+    }
+
+    /**
      * A player's movement, by name. Tick thread only.
      *
      * @param name Their name.
@@ -1591,6 +1610,173 @@ public final class ServerWorld implements AutoCloseable {
                             placed.onGround()));
         }
         return bot;
+    }
+
+    /**
+     * Use these creature kinds, replacing any from before. Tick thread, or before the world runs.
+     *
+     * @param kinds The kinds.
+     */
+    public void setCreatureKinds(@NonNull Collection<CreatureKind> kinds) {
+        final Map<String, CreatureKind> byName = new LinkedHashMap<>();
+        for (CreatureKind kind : kinds) {
+            byName.put(kind.name(), kind);
+        }
+        creatureKinds = Map.copyOf(byName);
+    }
+
+    /**
+     * A creature kind by its full name, or by its name without the namespace when only one kind has
+     * it.
+     *
+     * @param name The name as typed.
+     * @return The kind, or empty if there is no such kind or more than one.
+     */
+    public Optional<CreatureKind> creatureKindNamed(@NonNull String name) {
+        final String wanted = name.strip().toLowerCase(java.util.Locale.ROOT);
+        final CreatureKind exact = creatureKinds.get(wanted);
+        if (exact != null) {
+            return Optional.of(exact);
+        }
+        if (wanted.contains(":")) {
+            return Optional.empty();
+        }
+        final List<CreatureKind> matches =
+                creatureKinds.values().stream()
+                        .filter(
+                                kind ->
+                                        kind.name()
+                                                .substring(kind.name().indexOf(':') + 1)
+                                                .equals(wanted))
+                        .toList();
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
+    /**
+     * Add a creature, standing still. It steps in world frames, with its inputs from its behavior,
+     * idle to start with, and is never saved. Tick thread only.
+     *
+     * @param kind Its kind.
+     * @param x The x of its feet, in meters.
+     * @param y The y of its feet, in meters.
+     * @param z The z of its feet, in meters.
+     * @param yaw Which way it faces.
+     * @return Its entity.
+     */
+    public long addCreature(@NonNull CreatureKind kind, double x, double y, double z, int yaw) {
+        final long entity = sim.create();
+        sim.set(
+                Creatures.CREATURE,
+                entity,
+                new Creature(kind.name(), kind.body(), kind.movement().gait()));
+        sim.set(
+                PlayerSimulation.MOVEMENT,
+                entity,
+                new Movement(
+                        MoveMode.WALKING,
+                        Math.round(x * Fixed.ONE),
+                        Math.round(y * Fixed.ONE),
+                        Math.round(z * Fixed.ONE),
+                        0,
+                        0,
+                        0,
+                        Angle.wrap(yaw),
+                        0,
+                        false));
+        sim.set(PlayerSimulation.INPUT, entity, new PlayerInput(0, Angle.wrap(yaw), 0));
+        creatures.put(entity, BotBehavior.idle());
+        return entity;
+    }
+
+    /**
+     * Remove a creature. Tick thread only.
+     *
+     * @param entity Its entity.
+     * @return Whether there was such a creature.
+     */
+    public boolean removeCreature(long entity) {
+        if (creatures.remove(entity) == null) {
+            return false;
+        }
+        sim.destroy(entity);
+        return true;
+    }
+
+    /**
+     * The creatures. Tick thread only.
+     *
+     * @return Their entities, in the order they were added.
+     */
+    public List<Long> creatures() {
+        return List.copyOf(creatures.keySet());
+    }
+
+    /**
+     * Give a creature something to do. Tick thread only.
+     *
+     * @param entity Its entity.
+     * @param behavior What it does, making its input each world frame.
+     * @return Whether there was such a creature.
+     */
+    public boolean steerCreature(long entity, @NonNull BotBehavior behavior) {
+        if (!creatures.containsKey(entity)) {
+            return false;
+        }
+        creatures.put(entity, behavior);
+        return true;
+    }
+
+    /**
+     * What a creature is doing. Tick thread only.
+     *
+     * @param entity Its entity.
+     * @return Its behavior, or null if there is no such creature.
+     */
+    public BotBehavior creatureBehavior(long entity) {
+        return creatures.get(entity);
+    }
+
+    /**
+     * A creature's kind, body and gait. Tick thread only.
+     *
+     * @param entity Its entity.
+     * @return The creature, or null if there is no such creature.
+     */
+    public Creature creature(long entity) {
+        return creatures.containsKey(entity) ? sim.get(Creatures.CREATURE, entity) : null;
+    }
+
+    /**
+     * Where a creature is and how it moves. Tick thread only.
+     *
+     * @param entity Its entity.
+     * @return Its movement, or null if there is no such creature.
+     */
+    public Movement creatureMovement(long entity) {
+        return creatures.containsKey(entity) ? sim.get(PlayerSimulation.MOVEMENT, entity) : null;
+    }
+
+    /**
+     * Give each creature where the world is simulated its input from its behavior, then step them
+     * all. Part of a world frame. Tick thread only.
+     */
+    private void stepCreatures() {
+        final long frame = frames.get();
+        for (Map.Entry<Long, BotBehavior> entry : creatures.entrySet()) {
+            final long entity = entry.getKey();
+            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, entity);
+            if (!simulatedAt(
+                    Fixed.block(movement.x()),
+                    Fixed.block(movement.y()),
+                    Fixed.block(movement.z()))) {
+                continue;
+            }
+            sim.set(
+                    PlayerSimulation.INPUT,
+                    entity,
+                    entry.getValue().input(frame, movement, this::movementOf).sanitized());
+        }
+        Creatures.step(sim, worldBlocks, this::simulatedAt);
     }
 
     /**
@@ -2277,7 +2463,7 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Run one world frame: everything that moves and isn't a player, which is item entities so far,
+     * Run one world frame: everything that moves and isn't a player, item entities and creatures,
      * then the world tick if one is due.
      *
      * @param clock The clock before it.
@@ -2287,6 +2473,7 @@ public final class ServerWorld implements AutoCloseable {
         final long start = System.nanoTime();
         final boolean tickDue = clock.tickDue();
         ItemEntities.step(sim, worldBlocks, this::simulatedAt, clock.worldFrames());
+        stepCreatures();
         final long frameEnd = System.nanoTime();
         worldFrameNanos = frameEnd - start;
         if (tickDue) {

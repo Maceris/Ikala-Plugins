@@ -1,0 +1,95 @@
+package com.ikalagaming.factory.sim;
+
+/**
+ * The speeds something moves at. Gravity, the fastest fall and how quickly speeds change are the
+ * same for everyone, in {@link PlayerSimulation}.
+ *
+ * @param walkSpeed Walking speed, in {@link Fixed} units per frame.
+ * @param sprintSpeed Sprinting speed, in units per frame.
+ * @param jumpSpeed The upward speed a jump starts with, in units per frame; 0 for something that
+ *     doesn't jump.
+ * @param climbSpeed Climbing up, in units per frame.
+ * @param climbSlideSpeed The fastest slide down while climbing, in units per frame.
+ * @param climbSideSpeed The fastest move across while climbing, along each of x and z, in units per
+ *     frame.
+ */
+public record Gait(
+        long walkSpeed,
+        long sprintSpeed,
+        long jumpSpeed,
+        long climbSpeed,
+        long climbSlideSpeed,
+        long climbSideSpeed) {
+
+    /** The player's speeds, from {@link PlayerSimulation}. */
+    public static final Gait PLAYER =
+            new Gait(
+                    PlayerSimulation.WALK_SPEED,
+                    PlayerSimulation.SPRINT_SPEED,
+                    PlayerSimulation.JUMP_SPEED,
+                    PlayerSimulation.CLIMB_SPEED,
+                    PlayerSimulation.CLIMB_SLIDE_SPEED,
+                    PlayerSimulation.CLIMB_SIDE_SPEED);
+
+    /**
+     * Checks the speeds.
+     *
+     * @throws IllegalArgumentException If a speed is negative.
+     */
+    public Gait {
+        if (walkSpeed < 0
+                || sprintSpeed < 0
+                || jumpSpeed < 0
+                || climbSpeed < 0
+                || climbSlideSpeed < 0
+                || climbSideSpeed < 0) {
+            throw new IllegalArgumentException("Speeds can't be negative");
+        }
+    }
+
+    /**
+     * How high a jump's feet rise, stepped as walking steps it: each frame takes gravity off the
+     * speed, then moves by what is left.
+     *
+     * @param jumpSpeed The speed the jump starts with, in units per frame.
+     * @return The rise, in units.
+     */
+    public static long rise(long jumpSpeed) {
+        long rise = 0;
+        for (long speed = jumpSpeed - PlayerSimulation.GRAVITY;
+                speed > 0;
+                speed -= PlayerSimulation.GRAVITY) {
+            rise += speed;
+        }
+        return rise;
+    }
+
+    /**
+     * The smallest jump speed whose jump rises at least a height.
+     *
+     * @param height The height, in units.
+     * @return The speed, in units per frame; 0 for a height of 0 or less.
+     */
+    public static long jumpSpeedFor(long height) {
+        if (height <= 0) {
+            return 0;
+        }
+        // rise() grows with the speed, so search between a speed that falls short and one that
+        // reaches
+        long low = 0;
+        long high = PlayerSimulation.GRAVITY;
+        while (rise(high) < height) {
+            low = high;
+            high *= 2;
+        }
+        while (high - low > 1) {
+            final long middle = low + (high - low) / 2;
+            if (rise(middle) >= height) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        return high;
+    }
+}

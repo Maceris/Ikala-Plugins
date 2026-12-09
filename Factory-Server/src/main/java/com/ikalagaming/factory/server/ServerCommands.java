@@ -7,12 +7,15 @@ import com.ikalagaming.factory.server.nav.GoTo;
 import com.ikalagaming.factory.server.nav.NavDebug;
 import com.ikalagaming.factory.server.nav.NavPath;
 import com.ikalagaming.factory.server.nav.Navigation;
+import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
+import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.gen.WorldType;
 
@@ -56,6 +59,10 @@ public final class ServerCommands {
     private static final String GIVE_COMMAND = "give";
 
     public static final String BOT = "lotomation.command.bot";
+
+    /** The permission to add and steer creatures. */
+    public static final String CREATURE = "lotomation.command.creature";
+
     public static final String NAV = "lotomation.command.nav";
     public static final String TP = "lotomation.command.tp";
     public static final String TP_OTHERS = "lotomation.command.tp.others";
@@ -91,6 +98,16 @@ public final class ServerCommands {
     private static final String COPY_LOOK = "me";
 
     private static final String ALL = "all";
+
+    /** The creature command's name. */
+    private static final String CREATURE_COMMAND = "creature";
+
+    /** How far in front of a player a creature is put, in meters. */
+    private static final double CREATURE_DISTANCE = 2;
+
+    /** Half a block, to put a creature in the middle of its block. */
+    private static final double HALF = 0.5;
+
     private static final String STOP = "stop";
 
     /** What relative coordinates start with. */
@@ -209,6 +226,15 @@ public final class ServerCommands {
                                 + " <recording>> | record <recording|stop> | list>",
                         "Add and steer fake players, for testing",
                         this::bot));
+        add(
+                new Command(
+                        CREATURE_COMMAND,
+                        CREATURE,
+                        "/creature <add <kind> [x y z] | remove <number|all> | do <number> <idle |"
+                                + " walk <forward|back|left|right> | circle <radius> | follow"
+                                + " [player] | goto <x> <y> <z> | replay <recording>> | list>",
+                        "Add and steer creatures, for testing",
+                        this::creature));
         add(
                 new Command(
                         NAV_COMMAND,
@@ -1069,6 +1095,208 @@ public final class ServerCommands {
     }
 
     /**
+     * Add, list, steer or remove creatures, for testing.
+     *
+     * @param sender Who asked.
+     * @param args What to do, then its words.
+     */
+    private void creature(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.isEmpty()) {
+            usage(sender, CREATURE_COMMAND);
+            return;
+        }
+        final List<String> rest = args.subList(1, args.size());
+        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+            case "add" -> addCreature(sender, rest);
+            case "remove" -> removeCreature(sender, rest);
+            case "do" -> steerCreature(sender, rest);
+            case "list" -> listCreatures(sender);
+            default -> usage(sender, CREATURE_COMMAND);
+        }
+    }
+
+    /**
+     * Add a creature at a block, or in front of the sender, or from the console in front of the
+     * first person who joined, or at the spawn.
+     *
+     * @param sender Who asked.
+     * @param args Its kind, and optionally the block it stands in.
+     */
+    private void addCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() != 1 && args.size() != 4) {
+            usage(sender, CREATURE_COMMAND);
+            return;
+        }
+        final Optional<CreatureKind> kind = world.creatureKindNamed(args.get(0));
+        if (kind.isEmpty()) {
+            sender.reply(
+                    ChatText.of(
+                            "There's no creature kind named " + args.get(0) + ".", ChatText.RED));
+            return;
+        }
+        ServerPlayer near = sender.player();
+        if (near == null) {
+            near =
+                    world.players().stream()
+                            .filter(player -> !player.isBot())
+                            .findFirst()
+                            .orElse(null);
+        }
+        final double x;
+        final double y;
+        final double z;
+        int yaw = 0;
+        if (args.size() == 4) {
+            final int[] cell = cell(sender, args.subList(1, 4));
+            if (cell == null) {
+                usage(sender, CREATURE_COMMAND);
+                return;
+            }
+            x = cell[0] + HALF;
+            y = cell[1];
+            z = cell[2] + HALF;
+        } else if (near != null) {
+            // In front of the player, facing them
+            final Movement there = world.movement(near);
+            final double radians = there.yaw() * 2 * Math.PI / Angle.TURN;
+            x = near.getX() + CREATURE_DISTANCE * Math.sin(radians);
+            y = near.getY();
+            z = near.getZ() - CREATURE_DISTANCE * Math.cos(radians);
+            yaw = Angle.wrap((long) there.yaw() + Angle.HALF);
+        } else {
+            x = world.getSpawn().x() + HALF;
+            y = world.getSpawn().y();
+            z = world.getSpawn().z() + HALF;
+        }
+        final long entity = world.addCreature(kind.get(), x, y, z, yaw);
+        sender.reply(
+                ChatText.of(
+                        String.format(
+                                Locale.ROOT,
+                                "Added %s %d at %.1f, %.1f, %.1f.",
+                                kind.get().name(),
+                                entity,
+                                x,
+                                y,
+                                z),
+                        ChatText.GREY));
+    }
+
+    /**
+     * Remove a creature, or all of them.
+     *
+     * @param sender Who asked.
+     * @param args Its number, or {@code all}.
+     */
+    private void removeCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() != 1) {
+            usage(sender, CREATURE_COMMAND);
+            return;
+        }
+        final List<Long> gone;
+        if (ALL.equalsIgnoreCase(args.get(0))) {
+            gone = world.creatures();
+        } else {
+            final OptionalLong entity = creatureEntity(sender, args.get(0));
+            if (entity.isEmpty()) {
+                return;
+            }
+            gone = List.of(entity.getAsLong());
+        }
+        gone.forEach(world::removeCreature);
+        sender.reply(
+                ChatText.of(
+                        "Removed "
+                                + gone.size()
+                                + (gone.size() == 1 ? " creature." : " creatures."),
+                        ChatText.GREY));
+    }
+
+    /**
+     * Give a creature something to do.
+     *
+     * @param sender Who asked.
+     * @param args Its number, then the behavior and its words.
+     */
+    private void steerCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() < 2) {
+            usage(sender, CREATURE_COMMAND);
+            return;
+        }
+        final OptionalLong entity = creatureEntity(sender, args.get(0));
+        if (entity.isEmpty()) {
+            return;
+        }
+        final CreatureKind kind =
+                world.creatureKindNamed(world.creature(entity.getAsLong()).kind()).orElse(null);
+        if (kind == null) {
+            sender.reply(ChatText.of("That creature's kind is gone.", ChatText.RED));
+            return;
+        }
+        final BotBehavior behavior =
+                behavior(sender, args.subList(1, args.size()), kind.movement(), CREATURE_COMMAND);
+        if (behavior == null) {
+            return;
+        }
+        world.steerCreature(entity.getAsLong(), behavior);
+        sender.reply(
+                ChatText.of(
+                        "Creature "
+                                + entity.getAsLong()
+                                + " will "
+                                + String.join(" ", args.subList(1, args.size()))
+                                + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * List the creatures: number, kind and where each stands.
+     *
+     * @param sender Who asked.
+     */
+    private void listCreatures(@NonNull CommandSender sender) {
+        final List<Long> creatures = world.creatures();
+        if (creatures.isEmpty()) {
+            sender.reply(ChatText.of("There are no creatures.", ChatText.GREY));
+            return;
+        }
+        for (long entity : creatures) {
+            final Movement movement = world.creatureMovement(entity);
+            sender.reply(
+                    ChatText.of(
+                            String.format(
+                                    Locale.ROOT,
+                                    "%d %s at %.2f, %.2f, %.2f",
+                                    entity,
+                                    world.creature(entity).kind(),
+                                    (double) movement.x() / Fixed.ONE,
+                                    (double) movement.y() / Fixed.ONE,
+                                    (double) movement.z() / Fixed.ONE),
+                            ChatText.GREY));
+        }
+    }
+
+    /**
+     * A creature by its number, or tell the sender there is none.
+     *
+     * @param sender Who asked.
+     * @param typed Its number as typed.
+     * @return Its entity, or empty.
+     */
+    private OptionalLong creatureEntity(@NonNull CommandSender sender, @NonNull String typed) {
+        try {
+            final long entity = Long.parseLong(typed);
+            if (world.creature(entity) != null) {
+                return OptionalLong.of(entity);
+            }
+        } catch (NumberFormatException e) {
+            // Not a number, so no creature
+        }
+        sender.reply(ChatText.of("There's no creature " + typed + ".", ChatText.RED));
+        return OptionalLong.empty();
+    }
+
+    /**
      * Add, change, steer or remove fake players, or record inputs for them to replay.
      *
      * @param sender Who asked.
@@ -1200,7 +1428,8 @@ public final class ServerCommands {
         if (bot == null) {
             return;
         }
-        final BotBehavior behavior = behavior(sender, args.subList(1, args.size()));
+        final BotBehavior behavior =
+                behavior(sender, args.subList(1, args.size()), MovementProfile.PLAYER, BOT_COMMAND);
         if (behavior == null) {
             return;
         }
@@ -1219,17 +1448,23 @@ public final class ServerCommands {
      *
      * @param sender Who asked, told what was wrong if anything.
      * @param args The behavior and its words.
+     * @param profile How the body moves, for finding paths.
+     * @param command The command, whose usage to show when the words are wrong.
      * @return The behavior, or null if the words aren't one.
      */
-    private BotBehavior behavior(@NonNull CommandSender sender, @NonNull List<String> args) {
+    private BotBehavior behavior(
+            @NonNull CommandSender sender,
+            @NonNull List<String> args,
+            @NonNull MovementProfile profile,
+            @NonNull String command) {
         final String what = args.get(0).toLowerCase(Locale.ROOT);
         switch (what) {
             case "idle" -> {
-                return args.size() == 1 ? BotBehavior.idle() : badBot(sender);
+                return args.size() == 1 ? BotBehavior.idle() : badBehavior(sender, command);
             }
             case "walk" -> {
                 if (args.size() != 2) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
                 final int buttons =
                         switch (args.get(1).toLowerCase(Locale.ROOT)) {
@@ -1239,20 +1474,20 @@ public final class ServerCommands {
                             case "right" -> PlayerInput.RIGHT;
                             default -> 0;
                         };
-                return buttons == 0 ? badBot(sender) : BotBehavior.hold(buttons);
+                return buttons == 0 ? badBehavior(sender, command) : BotBehavior.hold(buttons);
             }
             case "circle" -> {
                 try {
                     return args.size() == 2
                             ? BotBehavior.circle(Double.parseDouble(args.get(1)))
-                            : badBot(sender);
+                            : badBehavior(sender, command);
                 } catch (IllegalArgumentException e) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
             }
             case "follow" -> {
                 if (args.size() > 2) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
                 if (args.size() == 1 && sender.player() == null) {
                     sender.reply(ChatText.of("Name a player to follow.", ChatText.RED));
@@ -1263,21 +1498,21 @@ public final class ServerCommands {
             }
             case "goto" -> {
                 if (args.size() != 4) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
                 final int[] goal = cell(sender, args.subList(1, 4));
                 if (goal == null) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
                 final Navigation navigation = navigation(sender);
                 if (navigation == null) {
                     return null;
                 }
-                return new GoTo(navigation, MovementProfile.PLAYER, goal[0], goal[1], goal[2]);
+                return new GoTo(navigation, profile, goal[0], goal[1], goal[2]);
             }
             case "replay" -> {
                 if (args.size() != 2) {
-                    return badBot(sender);
+                    return badBehavior(sender, command);
                 }
                 final List<PlayerInput> inputs = world.recording(args.get(1));
                 if (inputs == null) {
@@ -1290,19 +1525,20 @@ public final class ServerCommands {
                 return BotBehavior.replay(inputs);
             }
             default -> {
-                return badBot(sender);
+                return badBehavior(sender, command);
             }
         }
     }
 
     /**
-     * Tell the sender how to type the bot command.
+     * Tell the sender how to type a command that takes a behavior.
      *
      * @param sender Who asked.
+     * @param command The command.
      * @return Null, for no behavior.
      */
-    private BotBehavior badBot(@NonNull CommandSender sender) {
-        usage(sender, BOT_COMMAND);
+    private BotBehavior badBehavior(@NonNull CommandSender sender, @NonNull String command) {
+        usage(sender, command);
         return null;
     }
 

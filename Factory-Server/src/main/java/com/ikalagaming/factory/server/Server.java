@@ -255,6 +255,7 @@ public class Server {
             opened.setItems(loadedRegistries.getItemRegistry().getNames());
             opened.setPlacing(Placing.of(loadedRegistries));
             opened.setHardness(Hardness.of(loadedRegistries));
+            opened.setCreatureKinds(loadedRegistries.getCreatureRegistry().getValues());
             try {
                 opened.setAccess(
                         new ServerWorld.Access(

@@ -73,7 +73,7 @@ public final class PlayerSimulation {
     public static final long CLIMB_SLIDE_SPEED = Fixed.perFrame(3, 1);
 
     /** The fastest move across a ladder, along each of x and z: 3 m/s. */
-    static final long CLIMB_SIDE_SPEED = Fixed.perFrame(3, 1);
+    public static final long CLIMB_SIDE_SPEED = Fixed.perFrame(3, 1);
 
     /** Flying speed: 10 m/s. */
     static final long FLY_SPEED = Fixed.perFrame(10, 1);
@@ -87,8 +87,11 @@ public final class PlayerSimulation {
     /** One over the square root of two, so diagonal moves are no faster than straight ones. */
     static final long DIAGONAL = 46_341;
 
-    /** Entities that take input and move. */
-    private static final Query DRIVEN = Query.of(MOVEMENT, INPUT);
+    /**
+     * Players and bots: entities that take input and move, but not creatures, which step in world
+     * frames.
+     */
+    private static final Query DRIVEN = Query.of(MOVEMENT, INPUT).without(Creatures.CREATURE);
 
     /** Not made. */
     private PlayerSimulation() {
@@ -183,7 +186,29 @@ public final class PlayerSimulation {
      * @return The movement after.
      */
     static Movement walk(Movement before, PlayerInput input, BlockView blocks) {
-        final long speed = input.held(PlayerInput.SPRINT) ? SPRINT_SPEED : WALK_SPEED;
+        return walk(before, input, blocks, Body.PLAYER, Gait.PLAYER);
+    }
+
+    /**
+     * One frame on foot for any body, as {@link #walk(Movement, PlayerInput, BlockView)} is for a
+     * player's.
+     *
+     * @param before The movement before.
+     * @param input The input.
+     * @param blocks The blocks.
+     * @param body The box it moves as.
+     * @param gait Its speeds.
+     * @return The movement after.
+     */
+    public static Movement walk(
+            @NonNull Movement before,
+            @NonNull PlayerInput input,
+            @NonNull BlockView blocks,
+            @NonNull Body body,
+            @NonNull Gait gait) {
+        final long halfWidth = body.halfWidth();
+        final long height = body.height();
+        final long speed = input.held(PlayerInput.SPRINT) ? gait.sprintSpeed() : gait.walkSpeed();
         final long[] wanted = direction(input, speed);
         final int climb =
                 blocks.climbFaces(
@@ -195,24 +220,24 @@ public final class PlayerSimulation {
         long vz = approach(before.vz(), wanted[1], control);
         long vy = before.mode() == MoveMode.WALKING ? before.vy() : 0;
         if (climb != 0) {
-            vx = Math.clamp(vx, -CLIMB_SIDE_SPEED, CLIMB_SIDE_SPEED);
-            vz = Math.clamp(vz, -CLIMB_SIDE_SPEED, CLIMB_SIDE_SPEED);
+            vx = Math.clamp(vx, -gait.climbSideSpeed(), gait.climbSideSpeed());
+            vz = Math.clamp(vz, -gait.climbSideSpeed(), gait.climbSideSpeed());
             if (input.held(PlayerInput.UP) || into(climb, wanted)) {
-                vy = CLIMB_SPEED;
+                vy = gait.climbSpeed();
             } else if (input.held(PlayerInput.DOWN)) {
                 vy = 0;
             } else {
-                vy = Math.max(vy - GRAVITY, -CLIMB_SLIDE_SPEED);
+                vy = Math.max(vy - GRAVITY, -gait.climbSlideSpeed());
             }
         } else {
             if (before.onGround() && input.held(PlayerInput.UP)) {
-                vy = JUMP_SPEED;
+                vy = gait.jumpSpeed();
             }
             vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
         }
 
-        final long[] min = {before.x() - HALF_WIDTH, before.y(), before.z() - HALF_WIDTH};
-        final long[] max = {before.x() + HALF_WIDTH, before.y() + HEIGHT, before.z() + HALF_WIDTH};
+        final long[] min = {before.x() - halfWidth, before.y(), before.z() - halfWidth};
+        final long[] max = {before.x() + halfWidth, before.y() + height, before.z() + halfWidth};
         final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
         boolean onGround = vy < 0 && dy != vy;
         if (dy != vy) {
@@ -245,9 +270,9 @@ public final class PlayerSimulation {
         }
         return new Movement(
                 MoveMode.WALKING,
-                min[BoxSweep.X] + HALF_WIDTH,
+                min[BoxSweep.X] + halfWidth,
                 min[BoxSweep.Y],
-                min[BoxSweep.Z] + HALF_WIDTH,
+                min[BoxSweep.Z] + halfWidth,
                 vx,
                 vy,
                 vz,

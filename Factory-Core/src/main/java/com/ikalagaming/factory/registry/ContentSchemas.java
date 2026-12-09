@@ -437,6 +437,40 @@ public final class ContentSchemas {
                             "What entering a harmful place costs on top of the move, in"
                                     + " milliseconds, for a profile that avoids them"));
 
+    /** A creature kind: how it moves and the box it moves as. */
+    public static final Schema CREATURE =
+            Schema.of(
+                    "creature",
+                    Field.reference(
+                            DefinitionLoader.KEY_MOVEMENT,
+                            DefinitionLoader.MOVEMENT_FOLDER,
+                            null,
+                            "The movement profile it plans and moves with"),
+                    Field.number(
+                            DefinitionLoader.KEY_WIDTH,
+                            0.6,
+                            0.0625,
+                            4,
+                            "Its body's width along x and z, in meters; no wider than its"
+                                    + " profile's size"),
+                    Field.number(
+                            DefinitionLoader.KEY_HEIGHT,
+                            1.8,
+                            0.0625,
+                            4,
+                            "Its body's height, in meters; no taller than its profile's size"),
+                    Field.number(
+                            DefinitionLoader.KEY_EYE_HEIGHT,
+                            1.62,
+                            0,
+                            4,
+                            "Its eyes' height above its feet, in meters; within its body"),
+                    Field.color(
+                            DefinitionLoader.KEY_COLOR,
+                            null,
+                            "The color its box is drawn in; one is picked from its name if"
+                                    + " none is given"));
+
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =
             Map.of(
@@ -453,7 +487,9 @@ public final class ContentSchemas {
                     WATER_LOOKS_FOLDER,
                     WATER_LOOK,
                     DefinitionLoader.MOVEMENT_FOLDER,
-                    MOVEMENT);
+                    MOVEMENT,
+                    DefinitionLoader.CREATURES_FOLDER,
+                    CREATURE);
 
     /** Not made. */
     private ContentSchemas() {

@@ -26,6 +26,9 @@ public class Registries {
     /** Stores how creatures move, for navigation. */
     private final MovementRegistry movementRegistry;
 
+    /** The kinds of creatures. */
+    private final CreatureRegistry creatureRegistry;
+
     public Registries() {
         tagRegistry = new TagRegistry();
         materialRegistry = new MaterialRegistry(tagRegistry);
@@ -34,5 +37,6 @@ public class Registries {
         machineRegistry = new MachineRegistry();
         recipeRegistry = new RecipeRegistry();
         movementRegistry = new MovementRegistry();
+        creatureRegistry = new CreatureRegistry();
     }
 }
