@@ -58,14 +58,8 @@ class AssetIndexTest {
                 data.resolve("render_materials/block/stone.ika"),
                 linked(snapshot.uses(material), "makes"));
 
-        // What schemas declare: blocks' tags and materials, and world generation files naming
-        // each other
-        assertEquals(
-                Set.of(
-                        stone,
-                        data.resolve("blocks/grass.kvt"),
-                        data.resolve("materials/quartz.kvt")),
-                contentUsing(snapshot, data.resolve("tags/solid.kvt")));
+        // What schemas declare: blocks' materials, and world generation files naming each other.
+        // Tags are a shared vocabulary in tags.yml, not files, so naming one references nothing
         assertEquals(Set.of(stone), contentUsing(snapshot, data.resolve("materials/quartz.kvt")));
         assertEquals(
                 Set.of(data.resolve("worldgen/density/base.kvt")),

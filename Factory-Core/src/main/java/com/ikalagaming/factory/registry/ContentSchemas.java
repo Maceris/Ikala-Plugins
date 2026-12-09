@@ -47,24 +47,13 @@ public final class ContentSchemas {
      */
     public static final String NO_MODEL = "none";
 
-    /** A tag: a name definitions share, maybe under a parent. */
-    public static final Schema TAG =
-            Schema.of(
-                    "tag",
-                    Field.reference(
-                            DefinitionLoader.KEY_PARENT,
-                            DefinitionLoader.TAGS_FOLDER,
-                            null,
-                            "The tag this one is a kind of; everything tagged with this one has it"
-                                    + " too"));
-
     /** A material: what blocks and items are made of. */
     public static final Schema MATERIAL =
             Schema.of(
                     "material",
                     Field.textList(
                             DefinitionLoader.KEY_TAGS,
-                            DefinitionLoader.TAGS_FOLDER,
+                            DefinitionLoader.TAGS_KIND,
                             "Its tags, like solid or flammable"),
                     Field.reference(
                             DefinitionLoader.KEY_PARENT,
@@ -128,7 +117,7 @@ public final class ContentSchemas {
                             "What it is made of"),
                     Field.textList(
                             DefinitionLoader.KEY_TAGS,
-                            DefinitionLoader.TAGS_FOLDER,
+                            DefinitionLoader.TAGS_KIND,
                             "Its own tags, beside its material's"),
                     collision(
                             "What of it stops movement: full (the default), a whole block; none;"
@@ -256,7 +245,7 @@ public final class ContentSchemas {
                             null,
                             "What it is made of"),
                     Field.textList(
-                            DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_FOLDER, "Its tags"));
+                            DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_KIND, "Its tags"));
 
     /** The key for a look's forms. */
     public static final String KEY_LOOK_FORMS = "forms";
@@ -474,8 +463,6 @@ public final class ContentSchemas {
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =
             Map.of(
-                    DefinitionLoader.TAGS_FOLDER,
-                    TAG,
                     DefinitionLoader.MATERIALS_FOLDER,
                     MATERIAL,
                     DefinitionLoader.BLOCKS_FOLDER,

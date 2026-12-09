@@ -7,6 +7,7 @@ import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.NodeType;
 import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.registry.ContentSchemas;
+import com.ikalagaming.factory.registry.TagFile;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenFields;
 import com.ikalagaming.factory.world.gen.data.WorldgenSchemas;
@@ -39,11 +40,20 @@ public final class GameValues implements AssetValues {
                     ContentSchemas.LOOKS_FOLDER,
                     "materials",
                     "blocks",
-                    "items",
-                    "tags");
+                    "items");
 
     /** The schema. */
     private final Schema schema;
+
+    /**
+     * The tags a content folder declares in its tag file.
+     *
+     * @param folder The content folder.
+     * @return The tags' names, in the file's order.
+     */
+    public static List<String> tagsOf(@NonNull Path folder) {
+        return TagFile.read(folder).stream().map(TagFile.Declaration::name).toList();
+    }
 
     /** How new numbers are stored. */
     private final NodeType numbers;

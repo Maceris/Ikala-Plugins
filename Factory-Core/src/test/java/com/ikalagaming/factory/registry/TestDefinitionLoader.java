@@ -52,7 +52,7 @@ class TestDefinitionLoader {
     }
 
     /**
-     * Blocks, their items and their tags load in order from a folder, one file each.
+     * Tags, then blocks and their items, load in order from a folder, a file for each block.
      *
      * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
@@ -60,10 +60,10 @@ class TestDefinitionLoader {
     @Test
     void testLoadAll(@TempDir Path base) throws IOException {
         final Path folder = base.resolve("Test/data");
-        // A child written before its parent's name sorts, so parents must still come first
-        write(folder, DefinitionLoader.TAGS_FOLDER, "aaa_rock", "{parent:\"solid\"}");
-        write(folder, DefinitionLoader.TAGS_FOLDER, "solid", "/* Solid things */\n{}");
-        write(folder, DefinitionLoader.TAGS_FOLDER, "liquid", "{}");
+        Files.createDirectories(folder);
+        Files.writeString(
+                folder.resolve(TagFile.FILE_NAME),
+                "solid: # Solid things\n  aaa_rock:\nliquid:\n");
         write(folder, DefinitionLoader.MATERIALS_FOLDER, "metal", "{tags:[T;\"solid\"]}");
         write(folder, DefinitionLoader.MATERIALS_FOLDER, "bronze", "{parent:\"metal\"}");
         write(

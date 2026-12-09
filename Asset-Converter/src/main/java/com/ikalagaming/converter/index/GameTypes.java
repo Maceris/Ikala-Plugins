@@ -43,9 +43,6 @@ public final class GameTypes {
     /** The item type's name. */
     public static final String ITEM = "item";
 
-    /** The tag type's name. */
-    public static final String TAG = "tag";
-
     /** The blocks folder. */
     private static final String BLOCKS_FOLDER = "blocks";
 
@@ -54,9 +51,6 @@ public final class GameTypes {
 
     /** The items folder. */
     private static final String ITEMS_FOLDER = "items";
-
-    /** The tags folder. */
-    private static final String TAGS_FOLDER = "tags";
 
     /** A content file's extension. */
     private static final String KVT = ".kvt";
@@ -124,7 +118,6 @@ public final class GameTypes {
                 });
         types.add(new Kvt(GAME_MATERIAL, MATERIALS_FOLDER));
         types.add(new Kvt(ITEM, ITEMS_FOLDER));
-        types.add(new Kvt(TAG, TAGS_FOLDER));
         for (Kind kind : Kind.values()) {
             types.add(new Kvt(worldgenType(kind), WorldgenFields.folder(kind)));
         }
@@ -155,7 +148,8 @@ public final class GameTypes {
     }
 
     /**
-     * The type whose files a schema's reference to a kind's folder names.
+     * The type whose files a schema's reference to a kind's folder names. Tags have none: they are
+     * a shared vocabulary in each plugin's {@code tags.yml}, not files.
      *
      * @param folder The folder, like {@code materials}.
      * @return The type's name, or null if no type has that folder.
@@ -168,7 +162,6 @@ public final class GameTypes {
             case BLOCKS_FOLDER -> BLOCK;
             case MATERIALS_FOLDER -> GAME_MATERIAL;
             case ITEMS_FOLDER -> ITEM;
-            case TAGS_FOLDER -> TAG;
             default -> {
                 for (Kind kind : Kind.values()) {
                     if (WorldgenFields.folder(kind).equals(folder)) {

@@ -21,7 +21,6 @@ class TestKvtSchemas {
     /** Every kind folder of flat content that has a schema. */
     static final List<String> FOLDERS =
             List.of(
-                    DefinitionLoader.TAGS_FOLDER,
                     DefinitionLoader.MATERIALS_FOLDER,
                     DefinitionLoader.BLOCKS_FOLDER,
                     DefinitionLoader.ITEMS_FOLDER,

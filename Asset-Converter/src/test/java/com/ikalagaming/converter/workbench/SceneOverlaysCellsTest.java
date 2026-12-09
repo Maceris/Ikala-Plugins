@@ -55,9 +55,9 @@ class SceneOverlaysCellsTest {
         int upright = 0;
         for (DebugLine line : lines) {
             assertTrue(seen.add(line.from() + ">" + line.to()), "drawn twice: " + line);
-            if (line.from().y != line.to().y) {
+            if (line.from().y() != line.to().y()) {
                 ++upright;
-                assertEquals(2.0, line.to().y - line.from().y, 1e-9);
+                assertEquals(2.0, line.to().y() - line.from().y(), 1e-9);
             }
         }
         assertEquals(4, upright);

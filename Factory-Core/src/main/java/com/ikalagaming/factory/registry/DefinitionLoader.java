@@ -29,12 +29,12 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Loads the game's definitions from content folders ({@link ContentFolders}) into registries, one
- * KVT file per definition: tags, materials, blocks and items. They are rules, which the server, the
- * client and the tools all read.
+ * Loads the game's definitions from content folders ({@link ContentFolders}) into registries: each
+ * folder's tags from its {@link TagFile}, then one KVT file per definition for materials, blocks and
+ * items. They are rules, which the server, the client and the tools all read.
  *
  * <ul>
- *   <li>{@code tags/<name>.kvt}: {@code {parent:"cold"}}, or {@code {}} for a tag with no parent.
+ *   <li>{@code tags.yml}: tag names nested under their parents, see {@link TagFile}.
  *   <li>{@code materials/<name>.kvt}: {@code {parent:"metal"}} or {@code {tags:[T;"solid"]}}.
  *   <li>{@code blocks/<id>.kvt}: {@code {material:"wood", tags:[T;"solid"], item:true,
  *       collision:"full", medium:"air"}}, every key optional; {@code item} (default true) also
@@ -50,8 +50,9 @@ import java.util.*;
  * </ul>
  *
  * <p>Blocks and items are namespaced, {@code lotomation:stone}. Tag and material names are shared
- * by every plugin, so mods agree on what {@code solid} or {@code bronze} means; a later folder's
- * file with the same name replaces an earlier one.
+ * by every plugin, so mods agree on what {@code solid} or {@code bronze} means. A later folder's
+ * material file with the same name replaces an earlier one; a tag is never replaced, it just
+ * exists.
  *
  * <p>Load order matters, since each kind refers to the ones before it: tags, then materials, then
  * blocks (which register their items), then items. {@link #loadAll} does that.
@@ -59,8 +60,11 @@ import java.util.*;
 @Slf4j
 public class DefinitionLoader {
 
-    /** The folder of tag definitions. */
-    public static final String TAGS_FOLDER = "tags";
+    /**
+     * The kind schema fields that name tags refer to. Tags aren't files in a folder of this name,
+     * they are declared in each content folder's {@link TagFile}.
+     */
+    public static final String TAGS_KIND = "tags";
 
     /** The folder of material definitions. */
     public static final String MATERIALS_FOLDER = "materials";
@@ -468,27 +472,24 @@ public class DefinitionLoader {
     }
 
     /**
-     * Load and register tags, each after its parent.
+     * Declare every folder's tags, in folder order, so a tag keeps the parent it was first
+     * declared under.
      *
      * @param folders The content folders, in load order.
      * @param tagRegistry Where we are registering tags.
      */
     public static void loadTags(@NonNull List<Path> folders, @NonNull TagRegistry tagRegistry) {
-        final Map<String, Node> tags = shared(folders, TAGS_FOLDER);
-        for (String name : parentsFirst(tags)) {
-            try {
-                tagRegistry.addTag(
-                        name, values(tags.get(name), ContentSchemas.TAG, name).text(KEY_PARENT));
-            } catch (IllegalArgumentException e) {
-                log.warn("Tag {} is malformed: {}", name, e.getMessage());
+        for (Path folder : folders) {
+            for (TagFile.Declaration tag : TagFile.read(folder)) {
+                tagRegistry.declareTag(tag.name(), tag.parent());
             }
         }
         log.debug(FactoryStrings.format("LOADED_TAGS"));
     }
 
     /**
-     * Definitions whose names every plugin shares, such as tags: each folder's files by name, a
-     * later folder's in place of an earlier one's.
+     * Definitions whose names every plugin shares, such as materials: each folder's files by name,
+     * a later folder's in place of an earlier one's.
      *
      * @param folders The content folders, in load order.
      * @param kind The kind's folder.

@@ -1204,15 +1204,23 @@ public final class DetailsPanel {
 
     /**
      * The IDs of a kind in the index: names shared by every plugin for tags and game materials,
-     * full IDs for the rest.
+     * full IDs for the rest. Tags are the names every content folder's tag file declares.
      *
      * @param kind The kind folder, like {@code materials}.
      * @return The IDs, sorted, without repeats.
      */
     List<String> idsOf(@NonNull String kind) {
-        final boolean shared = "tags".equals(kind) || "materials".equals(kind);
         final java.util.SortedSet<String> ids = new java.util.TreeSet<>();
         final AssetIndex.Snapshot snapshot = index.get();
+        if ("tags".equals(kind)) {
+            for (AssetIndex.Root root : snapshot.roots()) {
+                if (root.content()) {
+                    ids.addAll(GameValues.tagsOf(root.folder()));
+                }
+            }
+            return List.copyOf(ids);
+        }
+        final boolean shared = "materials".equals(kind);
         for (AssetIndex.Entry entry : snapshot.entries()) {
             final AssetIndex.Root root = snapshot.roots().get(entry.root());
             if (!root.content()) {
