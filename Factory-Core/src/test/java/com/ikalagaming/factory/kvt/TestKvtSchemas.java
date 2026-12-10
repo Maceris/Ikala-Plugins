@@ -25,6 +25,7 @@ class TestKvtSchemas {
                     DefinitionLoader.BLOCKS_FOLDER,
                     DefinitionLoader.ITEMS_FOLDER,
                     ContentSchemas.LOOKS_FOLDER,
+                    ContentSchemas.ITEM_LOOKS_FOLDER,
                     ContentSchemas.WATER_LOOKS_FOLDER);
 
     private static Schema.Values read(String text, Schema schema) {

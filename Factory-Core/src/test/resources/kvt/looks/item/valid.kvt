@@ -1,0 +1,2 @@
+/* A picture to draw it from, and how its surface reflects light */
+{texture:"test:item/key", material:"test:item/iron"}

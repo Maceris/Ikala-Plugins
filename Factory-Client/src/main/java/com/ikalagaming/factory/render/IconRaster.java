@@ -115,6 +115,39 @@ public final class IconRaster {
     }
 
     /**
+     * Show a flat item's picture: scaled to fit, pixels kept sharp, centered.
+     *
+     * @param image The picture.
+     * @param size The icon's width and height, in pixels.
+     * @return The icon, rows down from the top, as sRGB 0xAARRGGBB with straight alpha; clear where
+     *     the picture is clear, and around a picture that isn't square.
+     */
+    public static int[] picture(@NonNull BufferedImage image, int size) {
+        if (size <= 0) {
+            throw new IllegalArgumentException("An icon needs a size above zero, not " + size);
+        }
+        final int width = image.getWidth();
+        final int height = image.getHeight();
+        final int[] pixels = new int[size * size];
+        final float scale = (float) size / Math.max(width, height);
+        final float left = (size - width * scale) / 2;
+        final float top = (size - height * scale) / 2;
+        for (int y = 0; y < size; ++y) {
+            final int row = (int) Math.floor((y + CENTER - top) / scale);
+            if (row < 0 || row >= height) {
+                continue;
+            }
+            for (int x = 0; x < size; ++x) {
+                final int column = (int) Math.floor((x + CENTER - left) / scale);
+                if (column >= 0 && column < width) {
+                    pixels[y * size + x] = image.getRGB(column, row);
+                }
+            }
+        }
+        return pixels;
+    }
+
+    /**
      * The view: screen axes, the way it looks, and the scale that fits a cell in the picture.
      *
      * @param right The screen's right, in the world.

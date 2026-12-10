@@ -19,12 +19,15 @@ import java.util.Optional;
 /**
  * The fields of the game's flat content files, by kind folder: what their readers read, with the
  * defaults they use, so the game checks files and editors make forms from the same declarations.
- * Block looks and water looks are read by the client, but declared here, where tools that don't
+ * Block, item and water looks are read by the client, but declared here, where tools that don't
  * load the client can find them. World generation's kinds declare theirs with their factories.
  */
 public final class ContentSchemas {
     /** The kind folder of block looks. */
     public static final String LOOKS_FOLDER = "looks/block";
+
+    /** The kind folder of item looks. */
+    public static final String ITEM_LOOKS_FOLDER = "looks/item";
 
     /** The kind folder of water looks. */
     public static final String WATER_LOOKS_FOLDER = "looks/water";
@@ -410,6 +413,25 @@ public final class ContentSchemas {
                             Field.object(KEY_EFFECT, EFFECT, "A particle effect"),
                             "Particle effects it shows, like flames and smoke"));
 
+    /**
+     * An item's look: a picture its icon shows and its model is made from. Items that aren't blocks
+     * need one; a block's item looks like its block unless it has one, as a torch's does.
+     */
+    public static final Schema ITEM_LOOK =
+            Schema.of(
+                    "item look",
+                    Field.reference(
+                            "texture",
+                            "textures",
+                            null,
+                            "Its picture, 16 by 16 pixels: its icon, and lying in the world a"
+                                    + " model one pixel thick with its clear pixels left out"),
+                    Field.reference(
+                            "material",
+                            "render_materials",
+                            null,
+                            "How its surface reflects light; the default is matte"));
+
     /** How water looks in a biome: what is in it, and how far the wind has blown over it. */
     public static final Schema WATER_LOOK =
             Schema.of(
@@ -581,6 +603,8 @@ public final class ContentSchemas {
                     ITEM,
                     LOOKS_FOLDER,
                     LOOK,
+                    ITEM_LOOKS_FOLDER,
+                    ITEM_LOOK,
                     WATER_LOOKS_FOLDER,
                     WATER_LOOK,
                     DefinitionLoader.MOVEMENT_FOLDER,

@@ -167,4 +167,24 @@ class TestIconRaster {
     void testBadSize() {
         assertThrows(IllegalArgumentException.class, () -> IconRaster.draw(List.of(), 0));
     }
+
+    @Test
+    void pictureKeepsPixelsSharpAndCentered() {
+        // Two pixels wide, one tall: red then clear
+        final BufferedImage image = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xFFFF_0000);
+        final int[] icon = IconRaster.picture(image, 8);
+        // Each pixel is 4 icon pixels wide, and the strip 4 tall in the middle rows
+        assertEquals(0, icon[1 * 8], "above the strip");
+        assertEquals(0xFFFF_0000, icon[2 * 8], "left edge of the strip");
+        assertEquals(0xFFFF_0000, icon[5 * 8 + 3], "last red column");
+        assertEquals(0, icon[5 * 8 + 4], "the clear pixel");
+        assertEquals(0, icon[6 * 8], "below the strip");
+    }
+
+    @Test
+    void pictureNeedsASize() {
+        final BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        assertThrows(IllegalArgumentException.class, () -> IconRaster.picture(image, 0));
+    }
 }

@@ -8,14 +8,15 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryUtil;
 
+import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Item icons drawn from blocks' looks, made and uploaded the first time each is asked for. Render
- * thread only.
+ * Item icons: the picture an item's item look names, or else a drawing of its block's look, made
+ * and uploaded the first time each is asked for. Render thread only.
  */
 @Slf4j
 public final class ItemIcons implements AutoCloseable {
@@ -73,9 +74,15 @@ public final class ItemIcons implements AutoCloseable {
         TextureHandle made = null;
         if (!graphics.isClosed()) {
             try {
-                final List<IconRaster.Part> parts = meshes.iconParts(item);
-                if (!parts.isEmpty()) {
-                    made = upload(IconRaster.draw(parts, SIZE));
+                // An item's own picture wins over a drawing of its block
+                final BufferedImage picture = meshes.itemPicture(item);
+                if (picture != null) {
+                    made = upload(IconRaster.picture(picture, SIZE));
+                } else {
+                    final List<IconRaster.Part> parts = meshes.iconParts(item);
+                    if (!parts.isEmpty()) {
+                        made = upload(IconRaster.draw(parts, SIZE));
+                    }
                 }
             } catch (RuntimeException e) {
                 log.warn("Couldn't make the icon for {}", item, e);

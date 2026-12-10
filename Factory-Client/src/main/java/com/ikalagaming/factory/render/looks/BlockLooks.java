@@ -34,15 +34,15 @@ import java.util.Optional;
 import javax.imageio.ImageIO;
 
 /**
- * Finds block looks, their models and textures in plugins' content folders ({@link
- * ContentFolders}): {@code looks/block/<id>.kvt}, {@code models/<path>.ika} (meshes exported from
- * the asset editor, see {@link MeshSection}), {@code render_materials/<path>.ika} (see {@link
- * MaterialSection}) and {@code textures/<path>.ika} (all of a texture's maps, see {@link
- * TextureSection}, made from graphs or painted PNGs by the asset editor), or {@code
- * textures/<path>.png} and its {@code .normal.png} where there is no {@code .ika}, as overrides and
- * packs may have, each in the folder of the plugin whose namespace the name has. A later plugin's
- * {@code overrides/<namespace>/} wins over the plugin's own file, and resource packs will go in
- * front of them later.
+ * Finds block and item looks, their models and textures in plugins' content folders ({@link
+ * ContentFolders}): {@code looks/block/<id>.kvt}, {@code looks/item/<id>.kvt}, {@code
+ * models/<path>.ika} (meshes exported from the asset editor, see {@link MeshSection}), {@code
+ * render_materials/<path>.ika} (see {@link MaterialSection}) and {@code textures/<path>.ika} (all
+ * of a texture's maps, see {@link TextureSection}, made from graphs or painted PNGs by the asset
+ * editor), or {@code textures/<path>.png} and its {@code .normal.png} where there is no {@code
+ * .ika}, as overrides and packs may have, each in the folder of the plugin whose namespace the name
+ * has. A later plugin's {@code overrides/<namespace>/} wins over the plugin's own file, and
+ * resource packs will go in front of them later.
  *
  * <p>Textures are pixel art, sampled so their pixels stay sharp up close, of any size: a model's
  * texture coordinates decide which part of it each face shows. Render thread only.
@@ -52,6 +52,9 @@ public final class BlockLooks implements AutoCloseable {
 
     /** The folder under a content folder holding block looks. */
     public static final String LOOKS_FOLDER = "looks/block";
+
+    /** Where item looks are, under a content folder. */
+    public static final String ITEM_LOOKS_FOLDER = ContentSchemas.ITEM_LOOKS_FOLDER;
 
     /** The folder under a content folder holding models. */
     public static final String MODELS_FOLDER = "models";
@@ -113,6 +116,9 @@ public final class BlockLooks implements AutoCloseable {
     /** Looks by block name; empty for blocks that have none. */
     private final Map<String, Optional<BlockLook>> looks = new HashMap<>();
 
+    /** Item looks by item name; empty for items that have none. */
+    private final Map<String, Optional<ItemLook>> itemLooks = new HashMap<>();
+
     /** Models by name; null for ones that couldn't be loaded. */
     private final Map<String, MeshData> models = new HashMap<>();
 
@@ -162,6 +168,41 @@ public final class BlockLooks implements AutoCloseable {
      */
     public Optional<BlockLook> look(@NonNull String block) {
         return looks.computeIfAbsent(block, this::readLook);
+    }
+
+    /**
+     * An item's look, for items that aren't blocks.
+     *
+     * @param item The item's name, such as {@code lotomation:flint_and_steel}.
+     * @return The look, or empty if it has none or its file is broken, which is logged once.
+     */
+    public Optional<ItemLook> itemLook(@NonNull String item) {
+        return itemLooks.computeIfAbsent(item, this::readItemLook);
+    }
+
+    /**
+     * Read an item's look file.
+     *
+     * @param item The item's name.
+     * @return The look, or empty.
+     */
+    private Optional<ItemLook> readItemLook(@NonNull String item) {
+        final Optional<Path> file = find(item, ITEM_LOOKS_FOLDER, LOOK_EXTENSION);
+        if (file.isEmpty()) {
+            log.debug("{} has no item look file", item);
+            return Optional.empty();
+        }
+        try {
+            final Optional<ItemLook> look =
+                    ItemLook.parse(Files.readString(file.get(), StandardCharsets.UTF_8));
+            if (look.isEmpty()) {
+                log.warn("The item look file {} isn't a KVT tree", file.get());
+            }
+            return look;
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Couldn't read the item look file {}", file.get(), e);
+            return Optional.empty();
+        }
     }
 
     /**

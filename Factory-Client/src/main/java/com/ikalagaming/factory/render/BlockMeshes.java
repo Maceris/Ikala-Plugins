@@ -3,6 +3,7 @@ package com.ikalagaming.factory.render;
 import com.ikalagaming.factory.render.looks.BlockLook;
 import com.ikalagaming.factory.render.looks.BlockLooks;
 import com.ikalagaming.factory.render.looks.FaceAverages;
+import com.ikalagaming.factory.render.looks.ItemLook;
 import com.ikalagaming.factory.sim.Orientation;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.StateTable;
@@ -451,9 +452,10 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
-     * The model an item lying in the world is drawn with, made the first time: its block's look
-     * (its own model, unturned) from the lowest corner of a 1 m cell, or a cube colored from its
-     * name, as blocks without a look are, for items that aren't blocks or have no look yet.
+     * The model an item lying in the world is drawn with, made the first time: for an item with an
+     * item look, its picture a pixel thick ({@link SpriteMesh}); else its block's look (its own
+     * model, unturned) from the lowest corner of a 1 m cell; or a cube colored from its name, as
+     * blocks without a look are, for items with neither.
      *
      * @param item The item's full name.
      * @return The model, in the scene.
@@ -464,7 +466,16 @@ public final class BlockMeshes implements AutoCloseable {
             return known;
         }
         final Model model = new Model("lotomation:item/" + item);
-        for (Entry part : drawn(item, null, Orientation.IDENTITY, false).parts()) {
+        final MeshData sprite = spriteMesh(item);
+        if (sprite != null) {
+            materials.add(sprite.getMaterial());
+            GraphicsManager.getScene().getMaterialCache().addMaterial(sprite.getMaterial());
+            model.getMeshDataList().add(sprite);
+        }
+        for (Entry part :
+                sprite != null
+                        ? new Entry[0]
+                        : drawn(item, null, Orientation.IDENTITY, false).parts()) {
             // Its own copy, not triplanar: that is for the world's sections and their levels of
             // detail
             final Material material = new Material().setValues(part.material());
@@ -492,6 +503,49 @@ public final class BlockMeshes implements AutoCloseable {
         GraphicsManager.getScene().addModel(model);
         itemModels.put(item, model);
         return model;
+    }
+
+    /**
+     * An item's own look, which wins over its block's look for a block's item, as a torch's item is
+     * a picture of a torch rather than its small block.
+     *
+     * @param item The item's full name.
+     * @return The look, or empty for items without one or whose look names no picture.
+     */
+    private Optional<ItemLook> itemLook(@NonNull String item) {
+        return looks.itemLook(item).filter(look -> look.texture() != null);
+    }
+
+    /**
+     * An item's picture, for items with an item look: what its icon shows.
+     *
+     * @param item The item's full name.
+     * @return The picture, or null for items without an item look, or whose picture is missing.
+     */
+    public BufferedImage itemPicture(@NonNull String item) {
+        return itemLook(item).map(look -> looks.image(look.texture())).orElse(null);
+    }
+
+    /**
+     * An item's picture made into a model a pixel thick, with its own material, for items with an
+     * item look.
+     *
+     * @param item The item's full name.
+     * @return The mesh, or null for items without an item look, or whose picture is missing or
+     *     clear.
+     */
+    private MeshData spriteMesh(@NonNull String item) {
+        final ItemLook look = itemLook(item).orElse(null);
+        final BufferedImage image = look == null ? null : looks.image(look.texture());
+        final MeshData mesh = image == null ? null : SpriteMesh.extrude(image);
+        if (mesh == null) {
+            return null;
+        }
+        final Material material =
+                surface(look.texture(), look.material(), false, TextureWrap.CLAMP);
+        material.setTriplanar(false);
+        mesh.setMaterial(material);
+        return mesh;
     }
 
     /**
