@@ -22,4 +22,5 @@ content:
       align: center
       children:
         - { type: button, id: controls, text: "@MENU_OPTIONS_CONTROLS", width: 240, height: 40, autofocus: true, onClick: open-controls }
+        - { type: button, id: graphics, text: "@MENU_OPTIONS_GRAPHICS", width: 240, height: 40, onClick: open-graphics }
         - { type: button, id: back, text: "@MENU_COMMON_BACK", width: 240, height: 40, onClick: options-back }

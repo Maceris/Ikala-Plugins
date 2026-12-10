@@ -12,6 +12,7 @@ import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.input.ControlsScreen;
+import com.ikalagaming.graphics.options.GraphicsOptionsScreen;
 import com.ikalagaming.graphics.ui.Node;
 import com.ikalagaming.graphics.ui.TextInput;
 import com.ikalagaming.graphics.ui.spec.Observable;
@@ -172,6 +173,9 @@ public class GameMenus {
     /** The Controls screen, once opened. */
     private ControlsScreen controls;
 
+    /** The Graphics screen, once opened. */
+    private GraphicsOptionsScreen graphicsOptions;
+
     /**
      * Menus for the plugin.
      *
@@ -226,6 +230,7 @@ public class GameMenus {
                 new SpecBindings()
                         .bundle(bundle)
                         .handler("open-controls", this::showControls)
+                        .handler("open-graphics", this::showGraphicsOptions)
                         .handler("options-back", () -> show(optionsReturn)));
         ui.open(
                 SpecLoader.loadResource(GameMenus.class, SINGLE_PLAYER_SPEC),
@@ -292,12 +297,23 @@ public class GameMenus {
     }
 
     /**
-     * Whether any menu, or the Controls screen, is showing, so the game should ignore the keys.
+     * Whether any menu, or the Controls or Graphics screen, is showing, so the game should ignore
+     * the keys.
      *
      * @return True if one is showing.
      */
     public boolean isShowing() {
-        return showing != null || (controls != null && controls.isOpen());
+        return showing != null || isOptionsScreenOpen();
+    }
+
+    /**
+     * Whether a screen opened from Options, Controls or Graphics, is open.
+     *
+     * @return True if one is.
+     */
+    private boolean isOptionsScreenOpen() {
+        return (controls != null && controls.isOpen())
+                || (graphicsOptions != null && graphicsOptions.isOpen());
     }
 
     /**
@@ -308,16 +324,19 @@ public class GameMenus {
     public boolean isPauseShowing() {
         return PAUSE.equals(showing)
                 || (PAUSE.equals(optionsReturn)
-                        && (OPTIONS.equals(showing) || (controls != null && controls.isOpen())));
+                        && (OPTIONS.equals(showing) || isOptionsScreenOpen()));
     }
 
     /**
-     * Go back a step, as the pause key does in a menu: Controls to Options, Options to where it
-     * came from, the pause menu to the game.
+     * Go back a step, as the pause key does in a menu: Controls or Graphics to Options, Options to
+     * where it came from, the pause menu to the game.
      */
     public void back() {
         if (controls != null && controls.isOpen()) {
             controls.close();
+            show(OPTIONS);
+        } else if (graphicsOptions != null && graphicsOptions.isOpen()) {
+            graphicsOptions.close();
             show(OPTIONS);
         } else if (OPTIONS.equals(showing)) {
             show(optionsReturn);
@@ -347,6 +366,15 @@ public class GameMenus {
         }
         show(null);
         controls.open();
+    }
+
+    /** Show the Graphics screen, which goes back to Options. */
+    private void showGraphicsOptions() {
+        if (graphicsOptions == null) {
+            graphicsOptions = new GraphicsOptionsScreen(graphics, () -> show(OPTIONS));
+        }
+        show(null);
+        graphicsOptions.open();
     }
 
     /**
