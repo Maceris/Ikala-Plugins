@@ -1688,6 +1688,24 @@ public class IkGuiInternal {
     }
 
     /**
+     * Move a window to the front of the display order, but keep the open popups, like a combo's
+     * list, in front of it. A window brought to the front every frame would otherwise cover the
+     * popups its own items open.
+     *
+     * @param window The window.
+     */
+    public static void bringWindowToDisplayFrontUnderPopups(@NonNull Window window) {
+        bringWindowToDisplayFront(window);
+        // Bottom of the stack first, so nested popups keep their order
+        for (int i = 0; i < context.openPopupStack.size(); ++i) {
+            final Window popup = context.openPopupStack.get(i).window;
+            if (popup != null && popup != window) {
+                bringWindowToDisplayFront(popup);
+            }
+        }
+    }
+
+    /**
      * Move a window to the back of the display order (rendered first).
      *
      * @param window The window.

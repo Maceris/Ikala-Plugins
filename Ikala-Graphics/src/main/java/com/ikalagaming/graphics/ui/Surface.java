@@ -502,7 +502,9 @@ public class Surface {
             case BACKGROUND ->
                     IkGuiInternal.bringWindowToDisplayBack(IkGuiInternal.getCurrentWindow());
             case OVERLAY ->
-                    IkGuiInternal.bringWindowToDisplayFront(IkGuiInternal.getCurrentWindow());
+                    // Its own lists, like a dropdown's, still open in front of it
+                    IkGuiInternal.bringWindowToDisplayFrontUnderPopups(
+                            IkGuiInternal.getCurrentWindow());
             case NORMAL -> {}
         }
         if (open) {

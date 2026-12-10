@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Button;
 import com.ikalagaming.graphics.ui.Canvas;
 import com.ikalagaming.graphics.ui.Column;
+import com.ikalagaming.graphics.ui.Dropdown;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Layer;
 import com.ikalagaming.graphics.ui.Node;
@@ -177,6 +178,38 @@ class UiAutomationTest {
         String message = failure(steps -> steps.click("menu//play"));
         assertTrue(message.contains("is over window"), message);
         assertTrue(message.contains("but 'menu/play' isn't hovered"), message);
+        assertTrue(clicks.isEmpty());
+    }
+
+    @Test
+    void dropdownListsOpenInFrontOfAnOverlaySurface() {
+        List<Integer> chosen = new ArrayList<>();
+        Column rows = new Column("rows");
+        rows.add(
+                new Dropdown("first")
+                        .options(List.of("On", "Off"))
+                        .selected(0)
+                        .onChange(chosen::add));
+        for (int i = 0; i < 4; ++i) {
+            rows.add(button("b" + i, "Row " + i));
+        }
+        manager.add(
+                owner,
+                new Surface("modal")
+                        .anchors(Anchors.topLeft())
+                        .layer(Layer.OVERLAY)
+                        .content(
+                                new Column("root")
+                                        .width(Sizing.fixed(300))
+                                        .add(
+                                                new Scroll("scroll")
+                                                        .height(Sizing.fixed(200))
+                                                        .content(rows))));
+        driver.frames(2);
+
+        // The list opens over the rows below, so its second choice has to be in front of them
+        driver.run(steps -> steps.click("modal//first").clickItem("*", "Off"));
+        assertEquals(List.of(1), chosen);
         assertTrue(clicks.isEmpty());
     }
 

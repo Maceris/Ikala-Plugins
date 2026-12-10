@@ -13,6 +13,9 @@ public enum Layer {
     BACKGROUND,
     /** Ordered by focus like any IkGui window. For inventories, forms and the like. */
     NORMAL,
-    /** Always in front of every other window. For modal dialogs and notifications. */
+    /**
+     * In front of every other window except open popups, like a dropdown's list, which stay in
+     * front of it. For modal dialogs and notifications.
+     */
     OVERLAY
 }
