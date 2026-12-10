@@ -1,0 +1,54 @@
+# The Graphics screen: each graphics option with a list of its choices. A choice takes effect at
+# once and is saved. The rows, the handlers and the @ text come from GraphicsOptionsScreen.java and
+# the Graphics plugin's strings.properties.
+surface:
+  id: graphics/options
+  anchors: fill
+  layer: overlay
+
+templates:
+  option-row:
+    node:
+      type: row
+      id: option
+      gap: 12
+      align: center
+      width: grow
+      children:
+        - { type: label, id: name, text: "{row.label}", width: grow }
+        - type: dropdown
+          id: choice
+          width: 220
+          options: "{row.choices}"
+          selected: "{row.selected}"
+          onChange: choose
+
+content:
+  type: column
+  id: content
+  justify: center
+  align: center
+  gap: 16
+  classes: [dialog-backdrop]
+  width: grow
+  height: grow
+  children:
+    - { type: label, id: title, text: "@GRAPHICS_TITLE", classes: [title] }
+    - type: scroll
+      id: list
+      width: 560
+      height: 360
+      border: true
+      children:
+        - type: column
+          id: rows
+          gap: 8
+          padding: 10
+          width: grow
+          repeat: { list: rows, as: row, template: option-row, key: "{row.id}" }
+    - type: row
+      id: buttons
+      gap: 12
+      children:
+        - { type: button, id: reset-all, text: "@GRAPHICS_RESET_ALL", width: 160, height: 40, onClick: reset-all }
+        - { type: button, id: done, text: "@GRAPHICS_DONE", width: 160, height: 40, autofocus: true, onClick: done }

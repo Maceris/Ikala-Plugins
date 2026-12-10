@@ -15,6 +15,7 @@ import com.ikalagaming.graphics.gui.data.Viewport;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.input.Controls;
+import com.ikalagaming.graphics.options.GraphicsOptions;
 import com.ikalagaming.graphics.overlay.DebugOverlay;
 import com.ikalagaming.graphics.scene.ModelLoader;
 import com.ikalagaming.graphics.scene.Scene;
@@ -209,6 +210,9 @@ public class GraphicsManager {
     /** The settings file key bindings are saved in, under the Home's settings folder. */
     public static final String CONTROLS_FILE = "controls.yml";
 
+    /** The file in the settings folder the graphics options are saved in. */
+    public static final String OPTIONS_FILE = "graphics.yml";
+
     /**
      * The actions players can bind, their bindings, and which are held.
      *
@@ -267,6 +271,14 @@ public class GraphicsManager {
 
     /** The settings to use for rendering. Should be set up before initializing. */
     @Getter private static final GraphicsSettings settings = new GraphicsSettings();
+
+    /**
+     * The graphics options players choose, which set some of the {@link #settings}. -- GETTER --
+     * The graphics options.
+     *
+     * @return The options.
+     */
+    @Getter private static final GraphicsOptions options = new GraphicsOptions(settings);
 
     /**
      * Start up graphics: GLFW, then the Vulkan instance and device, then the main window, which
@@ -849,6 +861,30 @@ public class GraphicsManager {
         }
         requestedQuality = quality;
         qualityChanged.set(true);
+    }
+
+    /**
+     * The quality last asked for: the one {@link #setQuality} is waiting to switch to, if any, else
+     * the one in use.
+     *
+     * @return The quality.
+     */
+    public static GraphicsSettings.Quality getRequestedQuality() {
+        final GraphicsSettings.Quality requested = requestedQuality;
+        return qualityChanged.get() && requested != null ? requested : settings.quality;
+    }
+
+    /**
+     * Set the most frames a second to render, from the next frame on, see {@link
+     * GraphicsSettings#targetFPS}. Main thread only.
+     *
+     * @param target The frames a second, 0 or less to follow the monitor.
+     */
+    public static void setTargetFPS(int target) {
+        settings.targetFPS = target;
+        if (isInitialized()) {
+            frameTime = (float) (1 / framesPerSecond(target));
+        }
     }
 
     /**

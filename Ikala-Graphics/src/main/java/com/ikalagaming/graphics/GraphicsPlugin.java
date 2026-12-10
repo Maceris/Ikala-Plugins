@@ -122,6 +122,12 @@ public class GraphicsPlugin extends Plugin {
 
         // After the config, so a headless run never saves the GUI layout or opens viewports
         settings.applyHeadless(System.getProperty(HEADLESS_PROPERTY));
+        // The player's choices, except in headless captures and checks, which keep the defaults so
+        // their pictures don't depend on who runs them
+        if (!settings.headless) {
+            GraphicsManager.getOptions()
+                    .open(AppPaths.settings().resolve(GraphicsManager.OPTIONS_FILE));
+        }
 
         if (!GraphicsManager.initialize()) {
             return false;
