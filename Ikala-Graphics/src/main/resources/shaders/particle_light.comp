@@ -10,7 +10,7 @@
 // sun through the shadow cascades with its phase and light scattered more than once in the
 // particle, the sky's light dimmed under cover, and the point lights and spotlights of its light
 // cluster with their shadows. Its light is per unit of its color, its albedo; an unlit particle
-// gets 1, so it shows its color as it is.
+// gets none, so only its own emission shows.
 
 // The sets as the light stage binds them, see FogRender
 #define OCCUPANCY_SET 2
@@ -49,7 +49,7 @@ void main() {
         return;
     }
     if (!behaviorLit(particle.behavior)) {
-        radianceList.radiance[slot] = packParticleColor(vec4(1.0));
+        radianceList.radiance[slot] = packParticleColor(vec4(0.0));
         return;
     }
     float anisotropy = behaviorAnisotropy(particle.behavior);

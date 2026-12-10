@@ -682,8 +682,8 @@ public class ParticleUpdate implements RenderStage {
      * @param count How many it spawns.
      * @param seed Its random seed.
      * @param link Its link, or 0 for none.
-     * @param preExposure What its light is multiplied by, see LightUnits: its emission, in cd/m^2
-     *     per unit of color, and an unlit effect's color, which is light at the reference scale.
+     * @param preExposure What its emission, in cd/m^2 per unit of color, is multiplied by, see
+     *     LightUnits.
      */
     private static void putEmitter(
             long at,
@@ -694,8 +694,6 @@ public class ParticleUpdate implements RenderStage {
             int seed,
             int link,
             float preExposure) {
-        // An unlit particle shows its color as light, in the units the effects were made in
-        final float unlit = effect.isLit() ? 1 : preExposure / LightUnits.REFERENCE_PRE_EXPOSURE;
         putVector(
                 at + ParticleMath.EMITTER_POSITION,
                 (float) position.x,
@@ -728,15 +726,15 @@ public class ParticleUpdate implements RenderStage {
                 effect.getSpeedMax());
         putFloats(
                 at + ParticleMath.EMITTER_COLOR_START,
-                effect.getColorStart().x() * unlit,
-                effect.getColorStart().y() * unlit,
-                effect.getColorStart().z() * unlit,
+                effect.getColorStart().x(),
+                effect.getColorStart().y(),
+                effect.getColorStart().z(),
                 effect.getColorStart().w());
         putFloats(
                 at + ParticleMath.EMITTER_COLOR_END,
-                effect.getColorEnd().x() * unlit,
-                effect.getColorEnd().y() * unlit,
-                effect.getColorEnd().z() * unlit,
+                effect.getColorEnd().x(),
+                effect.getColorEnd().y(),
+                effect.getColorEnd().z(),
                 effect.getColorEnd().w());
         putFloats(
                 at + ParticleMath.EMITTER_SIZES,

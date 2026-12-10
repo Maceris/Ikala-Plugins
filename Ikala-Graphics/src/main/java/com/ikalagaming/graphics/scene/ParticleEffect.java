@@ -102,7 +102,9 @@ public class ParticleEffect {
 
     /**
      * Whether the sun, the sky and the lights light it, its color then being how much of their
-     * light it scatters; unlit particles show their color as it is, like sparks and flames.
+     * light it scatters. Unlit particles, like sparks, skip that lighting and show only their
+     * {@link #emissive emission}, which then needs to be above 0 for them to show at all.
+     * Volumetric particles are lit by the fog either way.
      */
     @Builder.Default boolean lit = true;
 

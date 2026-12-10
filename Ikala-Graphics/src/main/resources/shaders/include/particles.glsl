@@ -151,7 +151,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer ParticleBuf
 };
 
 // Each particle's light, by its index in the pool: half floats, red, green, blue and unused. What
-// lights a lit particle per unit of its color, or 1 for an unlit one, see particle_light.comp.
+// lights a lit particle per unit of its color, or 0 for an unlit one, see particle_light.comp.
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer RadianceList {
     uvec2 radiance[];
 };

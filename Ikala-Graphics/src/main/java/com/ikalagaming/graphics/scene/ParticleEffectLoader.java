@@ -45,7 +45,8 @@ import java.util.Set;
  *   start: [1, 0.6, 0.2, 1]
  *   end: [1, 0.2, 0.05, 0]
  * emissive: 200000           # light given off, cd/m^2 per unit of the color
- * lit: false                 # true for lit by the sun, sky and lights, the color their albedo
+ * lit: false                 # true for lit by the sun, sky and lights, the color their albedo;
+ *                            # false for only the emission, cheaper, for sparks
  * anisotropy: 0.2            # which way lit ones scatter, -1 back to 1 onward
  * collision: bounce          # none, bounce, stick or die, on hitting the world near the camera
  * bounce: 0.3                # speed into a surface kept when bouncing, 0 to 1
