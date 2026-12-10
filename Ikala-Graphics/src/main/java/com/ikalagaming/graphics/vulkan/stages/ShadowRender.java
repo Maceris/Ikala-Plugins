@@ -237,6 +237,7 @@ public class ShadowRender implements RenderStage {
      * @param translucentShader The shader for standard see-through meshes' shadows.
      * @param translucentBakedShader The shader for baked see-through meshes' shadows.
      * @param translucentBrickShader The shader for volume bricks' see-through voxels' shadows.
+     * @param smokeShader The shader for volumetric particles' smoke in the translucent maps.
      * @param patchShader The shader for displaced surface patches in the near cascade.
      */
     @SuppressWarnings("java:S107") // A shader for each kind of caster
@@ -255,12 +256,16 @@ public class ShadowRender implements RenderStage {
             final @NonNull ShaderVulkan translucentShader,
             final @NonNull ShaderVulkan translucentBakedShader,
             final @NonNull ShaderVulkan translucentBrickShader,
+            final @NonNull ShaderVulkan smokeShader,
             final @NonNull ShaderVulkan patchShader) {
         this.patchShader = patchShader;
         this.patchPipeline = VK_NULL_HANDLE;
         this.translucent =
                 new TranslucentShadowPass(
-                        translucentShader, translucentBakedShader, translucentBrickShader);
+                        translucentShader,
+                        translucentBakedShader,
+                        translucentBrickShader,
+                        smokeShader);
         this.skinnedShader = skinnedShader;
         this.skinnedPipeline = VK_NULL_HANDLE;
         this.bakedShader = bakedShader;
@@ -403,14 +408,16 @@ public class ShadowRender implements RenderStage {
                                 ShaderBindings.Shadow.PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET,
                                 pushConstants);
                 final int list = InstanceDrawUpdate.LIST_FIRST_CASCADE + i;
-                // See-through meshes, drawn whole when the cascade isn't cached, when it is drawn
-                // again, or when anything moves, as what moves isn't kept apart for them
+                // See-through meshes and smoke, drawn whole when the cascade isn't cached, when it
+                // is drawn again, or when anything moves, smoke included, as what moves isn't kept
+                // apart for them
                 if (!frameData.translucentShadowCasters
                         || frameData.cascadeTranslucentMoments == null) {
                     translucentKept[i] = null;
                 } else if (!cascade.isCached()
                         || cascade.getRedraw() != SunShadowCache.Redraw.NONE
                         || frameData.dynamicShadowCasters
+                        || frameData.smokeShadowCasters
                         || translucentKept[i] != frameData.cascadeTranslucentMoments[i]) {
                     translucent.render(
                             commandBuffer,
@@ -419,6 +426,10 @@ public class ShadowRender implements RenderStage {
                             pipelineLayout,
                             descriptorSets[vulkanState.frameIndex],
                             pushConstants,
+                            frameData.smokeShadowCasters && scene != null
+                                    ? vulkanState.particlesFor(scene)
+                                    : null,
+                            scene == null ? null : scene.getCamera().getPosition(),
                             stack);
                     translucentKept[i] = frameData.cascadeTranslucentMoments[i];
                 }

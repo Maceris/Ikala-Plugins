@@ -344,6 +344,7 @@ public class PipelineManagerVulkan {
                         shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW),
                         shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW_BAKED),
                         shaders.getShader(RenderStage.Type.TRANSLUCENT_SHADOW_BRICK),
+                        shaders.getShader(RenderStage.Type.SMOKE_SHADOW),
                         shaders.getShader(RenderStage.Type.SHADOW_SURFACE_PATCH));
         stageShadowRender.initialize(state);
         stageLightCull = new LightCull(shaders.getShader(RenderStage.Type.LIGHT_CULL));

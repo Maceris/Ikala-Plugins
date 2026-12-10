@@ -231,10 +231,13 @@ void main() {
     }
 
     vec3 sun = directionalLight.color * directionalLight.intensity * sunVisible;
-    // Tinted by any glass on its way, for colored shafts
-    if (sunVisible > 0.0) {
-        sun *= sunTransmittance(viewPosition, renderPosition, vec3(0.0));
-    }
+    // Tinted by any glass on its way, for colored shafts, and dimmed by smoke, both from the
+    // translucent maps; applied once the smoke here is known, see below
+    vec3 sunThrough = sunVisible > 0.0
+        ? sunTransmittance(viewPosition, renderPosition, vec3(0.0), true) : vec3(1.0);
+    // The optical depth toward the sun through the balls of smoke this is in, worked out exactly
+    // for them; the maps hold those balls too
+    float ownSunward = 0.0;
     // The sky's average light, which for the skybox is the ambient light, and for the physical sky
     // follows the sun, dimmed under cover
     vec3 ambient = environmentEnabled != 0 && environmentScale.w > 0.5
@@ -303,12 +306,16 @@ void main() {
             // The sky's light comes in from the nearest edge of the balls and from the far side
             // through their middles, the sun's through them toward it
             towardSun += sunward;
+            ownSunward += sunward;
             sheltered += shade;
             behind += max(0.0, across - 2.0 * shade);
             thickness += across;
             weightedAnisotropy += 2.0 * share - dot(particleScattering, vec3(1.0 / 3.0));
         }
     }
+    // The maps' smoke counts only the other balls: the ones this is in are already in towardSun,
+    // with the light they scatter onward
+    sun *= min(sunThrough * exp(ownSunward), vec3(1.0));
     float scatteringAverage = dot(scattering, vec3(1.0 / 3.0));
     float albedo = extinction > 0.0 ? scatteringAverage / extinction : 0.0;
     float anisotropy = scatteringAverage > 0.0 ? weightedAnisotropy / scatteringAverage : 0.0;

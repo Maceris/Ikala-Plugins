@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.vulkan.DepthPyramid;
 import com.ikalagaming.graphics.vulkan.FrustumPlanes;
 import com.ikalagaming.graphics.vulkan.InstanceTable;
 import com.ikalagaming.graphics.vulkan.MeshRegistry;
+import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.PointShadows;
@@ -319,8 +320,12 @@ public class InstanceDrawUpdate implements RenderStage {
             translucent.put(i, isTranslucent ? 1 : 0);
             any |= isTranslucent;
         }
-        frameData.translucentShadowCasters =
-                any && GraphicsManager.getSettings().translucentShadows;
+        // Smoke casts through the same maps; the count is the last finished frame's
+        final ParticlePool particles = state.particlesFor(scene);
+        final boolean smoke = particles != null && particles.readVolumetricCount() > 0;
+        final boolean enabled = GraphicsManager.getSettings().translucentShadows;
+        frameData.smokeShadowCasters = smoke && enabled;
+        frameData.translucentShadowCasters = (any || smoke) && enabled;
     }
 
     /**

@@ -336,6 +336,8 @@ class ShaderBindingsTest {
                         "useAutoExposure"),
                 pushConstants("bloom", ShaderBindings.Bloom.class, "bloom.comp"),
                 pushConstants(
+                        "smoke shadow", ShaderBindings.SmokeShadow.class, "smoke_shadow.vert"),
+                pushConstants(
                         "visibility temporal",
                         ShaderBindings.VisibilityTemporal.class,
                         "visibility_temporal.frag"),

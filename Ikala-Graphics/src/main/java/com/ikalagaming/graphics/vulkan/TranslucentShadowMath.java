@@ -31,6 +31,18 @@ public final class TranslucentShadowMath {
     /** How little absorbance counts as nothing in the way. */
     public static final double MIN_ABSORBANCE = 1e-4;
 
+    /**
+     * How close two of the three depths may be before {@link #shareInFrontMedium} falls back to the
+     * bound.
+     */
+    public static final double MIN_APART = 1e-7;
+
+    /** A smoke ball's second moment of depth along a line is left over this times the reach^2. */
+    private static final double SMOKE_SECOND_MOMENT = 7;
+
+    /** A smoke ball's fourth moment of depth along a line is left^2 over this times the reach^4. */
+    private static final double SMOKE_FOURTH_MOMENT = 21;
+
     /** Static math only. */
     private TranslucentShadowMath() {}
 
@@ -63,6 +75,43 @@ public final class TranslucentShadowMath {
     }
 
     /**
+     * What a ball of smoke adds to a texel along one line toward the sun, as {@code
+     * smoke_shadow.frag} does: its absorbance, gray, and the moments of the depths it is met at,
+     * integrated along the line through the ball. Its density falls off as {@code (1 - (d /
+     * r)^2)^2} from its middle, so the line's absorbance is the middle line's times {@code
+     * left^(5/2)}, and the depths spread about the middle's with a second moment of {@code left /
+     * 7} and a fourth of {@code left^2 / 21} of the reach to those powers.
+     *
+     * @param middleAbsorbance The absorbance of the line through its middle.
+     * @param left What is left of the radius squared at the line's distance from the middle, as a
+     *     share of it: 1 through the middle, 0 at the edge.
+     * @param depth The depth of its middle.
+     * @param reach How far the depth goes over its radius.
+     * @param out Receives the four moments, depth to the first through fourth power.
+     * @return The line's absorbance, 0 off the ball.
+     */
+    public static double smokeMoments(
+            double middleAbsorbance,
+            double left,
+            double depth,
+            double reach,
+            double @NonNull [] out) {
+        if (left <= 0 || middleAbsorbance <= 0) {
+            java.util.Arrays.fill(out, 0, MOMENTS, 0);
+            return 0;
+        }
+        final double absorbance = middleAbsorbance * left * left * Math.sqrt(left);
+        final double second = reach * reach * left / SMOKE_SECOND_MOMENT;
+        final double fourth = reach * reach * reach * reach * left * left / SMOKE_FOURTH_MOMENT;
+        final double z2 = depth * depth;
+        out[0] = absorbance * depth;
+        out[1] = absorbance * (z2 + second);
+        out[2] = absorbance * (z2 * depth + 3 * depth * second);
+        out[3] = absorbance * (z2 * z2 + 6 * z2 * second + fourth);
+        return absorbance;
+    }
+
+    /**
      * How much of the absorbance in a texel lies in front of a depth, from 0 to 1, from the moments
      * of its depths over its total.
      *
@@ -73,6 +122,85 @@ public final class TranslucentShadowMath {
      */
     public static double shareInFront(double @NonNull [] moments, double depth) {
         final double[] b = new double[MOMENTS];
+        final double[] roots = new double[2];
+        roots(moments, depth, b, roots);
+        final double z1 = roots[0];
+        final double z2 = roots[1];
+        final double first;
+        final double second;
+        final double base;
+        final double scale;
+        if (z2 < depth) {
+            first = z1;
+            second = depth;
+            base = 1;
+            scale = 1;
+        } else if (z1 < depth) {
+            first = depth;
+            second = z1;
+            base = 0;
+            scale = 1;
+        } else {
+            return 0;
+        }
+        final double quotient =
+                (first * z2 - b[0] * (first + z2) + b[1]) / ((z2 - second) * (depth - z1));
+        return Math.clamp(base + scale * quotient, 0, 1);
+    }
+
+    /**
+     * How much of the absorbance in a texel lies in front of a depth, for a point in a medium
+     * spread through depth, like smoke: halfway between the least and the most that can, {@link
+     * #shareInFront} and it plus the weight at the depth itself. It follows a smooth spread
+     * closely, where the bound alone lags well behind inside it; a surface at the depth, like
+     * glass, would shade itself by half, so surfaces take the bound.
+     *
+     * @param moments The moments, each over the total absorbance, depth to the first through fourth
+     *     power.
+     * @param depth The depth.
+     * @return The share in front of it.
+     */
+    public static double shareInFrontMedium(double @NonNull [] moments, double depth) {
+        final double[] b = new double[MOMENTS];
+        final double[] roots = new double[2];
+        roots(moments, depth, b, roots);
+        final double z1 = roots[0];
+        final double z2 = roots[1];
+        final double apart =
+                Math.min(Math.abs(depth - z1), Math.min(Math.abs(depth - z2), Math.abs(z2 - z1)));
+        if (apart <= MIN_APART) {
+            return shareInFront(moments, depth);
+        }
+        final double least =
+                (z1 < depth ? weight(b, z1, depth, z2) : 0)
+                        + (z2 < depth ? weight(b, z2, depth, z1) : 0);
+        return Math.clamp(least + 0.5 * weight(b, depth, z1, z2), 0, 1);
+    }
+
+    /**
+     * The weight the three point distribution matching the moments puts at one of its depths.
+     *
+     * @param b The biased moments.
+     * @param at The depth.
+     * @param other1 One of the other two.
+     * @param other2 The other.
+     * @return The weight.
+     */
+    private static double weight(double[] b, double at, double other1, double other2) {
+        return (b[1] - b[0] * (other1 + other2) + other1 * other2)
+                / ((at - other1) * (at - other2));
+    }
+
+    /**
+     * The moments pulled toward an even spread's, and the two depths besides the given one where
+     * the three point distribution matching them puts its weight.
+     *
+     * @param moments The moments, over the total absorbance.
+     * @param depth The depth.
+     * @param b Receives the biased moments.
+     * @param roots Receives the two depths, the nearer first.
+     */
+    private static void roots(double[] moments, double depth, double[] b, double[] roots) {
         for (int i = 0; i < MOMENTS; ++i) {
             b[i] = (1 - MOMENT_BIAS) * moments[i] + MOMENT_BIAS * EVEN;
         }
@@ -96,28 +224,8 @@ public final class TranslucentShadowMath {
         final double p = c1 / c2;
         final double q = c0 / c2;
         final double root = Math.sqrt(Math.max(0, p * p / 4 - q));
-        final double z1 = -p / 2 - root;
-        final double z2 = -p / 2 + root;
-        final double first;
-        final double second;
-        final double base;
-        final double scale;
-        if (z2 < depth) {
-            first = z1;
-            second = depth;
-            base = 1;
-            scale = 1;
-        } else if (z1 < depth) {
-            first = depth;
-            second = z1;
-            base = 0;
-            scale = 1;
-        } else {
-            return 0;
-        }
-        final double quotient =
-                (first * z2 - b[0] * (first + z2) + b[1]) / ((z2 - second) * (depth - z1));
-        return Math.clamp(base + scale * quotient, 0, 1);
+        roots[0] = -p / 2 - root;
+        roots[1] = -p / 2 + root;
     }
 
     /**

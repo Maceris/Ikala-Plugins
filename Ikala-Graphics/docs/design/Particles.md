@@ -23,7 +23,10 @@ returns an `EmitterHandle`; a plugin's emitters go when it unloads. Being data k
   transparency, so nothing is sorted.
 - **Volumetric particles:** smoke is splatted as soft balls into the fog's froxels and lit as fog, with
   self-shadowing toward the sun and sky in closed form. Back-lit thick smoke shows a bright rim and a dark middle,
-  as real smoke does; billboards can't shade themselves. This reuses the fog (Frostbite's approach).
+  as real smoke does; billboards can't shade themselves. This reuses the fog (Frostbite's approach). Smoke also
+  casts shadows on everything else through the sun's translucent maps, see Lighting's shadows through glass.
+- **Unlit billboards** skip the per-particle lighting and show only their emission, in cd/m^2 per unit of color,
+  their color tinting it; lit ones glowing, like flames, add the same emission to the light they scatter.
 - The color pass is the cost, not simulation (0.01 to 0.03 ms each step): 98 smoke puffs 0.8 to 3 m across, seen
   from 5 m, add about 2 ms of fill. A per-fragment early out made no difference, because the cost is fragments
   launched and blended, not shaded. The fix, when needed, is lower-resolution drawing of large particles or the

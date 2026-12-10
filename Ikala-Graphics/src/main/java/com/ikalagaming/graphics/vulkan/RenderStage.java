@@ -67,6 +67,7 @@ public interface RenderStage {
         TRANSLUCENT_SHADOW,
         TRANSLUCENT_SHADOW_BAKED,
         TRANSLUCENT_SHADOW_BRICK,
+        SMOKE_SHADOW,
         POINT_SHADOW,
         POINT_SHADOW_BAKED,
         OCCUPANCY_CLEAR,

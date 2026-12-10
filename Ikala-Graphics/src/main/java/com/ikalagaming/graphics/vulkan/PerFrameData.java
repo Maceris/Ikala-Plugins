@@ -268,6 +268,12 @@ public class PerFrameData {
      */
     public boolean translucentShadowCasters;
 
+    /**
+     * Whether volumetric particles were alive, so their smoke is drawn into the cascades'
+     * translucent maps, every frame as it moves; part of {@link #translucentShadowCasters}.
+     */
+    public boolean smokeShadowCasters;
+
     /** Base color, normal, tangent, material, and depth. */
     public GBuffer gBuffer;
 

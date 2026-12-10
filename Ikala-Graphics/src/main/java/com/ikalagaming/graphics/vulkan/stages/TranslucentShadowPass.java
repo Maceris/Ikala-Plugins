@@ -9,6 +9,8 @@ import com.ikalagaming.graphics.graph.CascadeShadowSplit;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
+import com.ikalagaming.graphics.vulkan.ParticleMath;
+import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
@@ -17,6 +19,8 @@ import com.ikalagaming.graphics.vulkan.TextureInfoVulkan;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -30,6 +34,8 @@ import java.nio.LongBuffer;
  * blended by adding into the moments of their depths and their absorbance. Drawn whole each time
  * with the cascade's matrix, off its edges clipped away; the maps are left read only for the light
  * stage. Part of the shadow stage, with its pipeline layout, descriptor sets and push constants.
+ * Volumetric particles' smoke goes into the same maps, see {@code smoke_shadow.frag}, with a
+ * pipeline layout of its own.
  */
 final class TranslucentShadowPass {
 
@@ -76,6 +82,17 @@ final class TranslucentShadowPass {
     /** The descriptor set the volume brick atlas is bound as. */
     private static final int BRICK_SET = 2;
 
+    /** The shader for volumetric particles' smoke. */
+    @NonNull private final ShaderVulkan smokeShader;
+
+    /** The smoke pipeline's layout: push constants alone. VK_NULL_HANDLE until set up. */
+    private long smokeLayout = VK_NULL_HANDLE;
+
+    private long smokePipeline = VK_NULL_HANDLE;
+
+    /** The pool's anchor relative to the camera, kept. Render thread. */
+    private final Vector3d anchorScratch = new Vector3d();
+
     /** The pipelines, VK_NULL_HANDLE until set up. */
     private long standardPipeline = VK_NULL_HANDLE;
 
@@ -89,14 +106,17 @@ final class TranslucentShadowPass {
      * @param standardShader The shader for standard meshes.
      * @param bakedShader The shader for baked sections' translucent meshes.
      * @param brickShader The shader for volume bricks' see-through voxels.
+     * @param smokeShader The shader for volumetric particles' smoke.
      */
     TranslucentShadowPass(
             @NonNull ShaderVulkan standardShader,
             @NonNull ShaderVulkan bakedShader,
-            @NonNull ShaderVulkan brickShader) {
+            @NonNull ShaderVulkan brickShader,
+            @NonNull ShaderVulkan smokeShader) {
         this.standardShader = standardShader;
         this.bakedShader = bakedShader;
         this.brickShader = brickShader;
+        this.smokeShader = smokeShader;
     }
 
     /**
@@ -106,9 +126,27 @@ final class TranslucentShadowPass {
      * @param layout The shadow stage's pipeline layout.
      */
     void initialize(@NonNull VulkanState state, long layout) {
-        standardPipeline = createPipeline(state, standardShader, layout, false, false);
-        bakedPipeline = createPipeline(state, bakedShader, layout, true, false);
-        brickPipeline = createPipeline(state, brickShader, layout, false, true);
+        standardPipeline = createPipeline(state, standardShader, layout, false, false, false);
+        bakedPipeline = createPipeline(state, bakedShader, layout, true, false, false);
+        brickPipeline = createPipeline(state, brickShader, layout, false, true, false);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkPushConstantRange.Buffer range = VkPushConstantRange.calloc(1, stack);
+            range.get(0)
+                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT)
+                    .offset(0)
+                    .size(ShaderBindings.SmokeShadow.PUSH_CONSTANTS_SIZE);
+            LongBuffer created = stack.callocLong(1);
+            checkError(
+                    vkCreatePipelineLayout(
+                            state.device.logical,
+                            VkPipelineLayoutCreateInfo.calloc(stack)
+                                    .sType$Default()
+                                    .pPushConstantRanges(range),
+                            null,
+                            created));
+            smokeLayout = created.get(0);
+        }
+        smokePipeline = createPipeline(state, smokeShader, smokeLayout, false, false, true);
     }
 
     /**
@@ -120,6 +158,10 @@ final class TranslucentShadowPass {
         vkDestroyPipeline(state.device.logical, standardPipeline, null);
         vkDestroyPipeline(state.device.logical, bakedPipeline, null);
         vkDestroyPipeline(state.device.logical, brickPipeline, null);
+        vkDestroyPipeline(state.device.logical, smokePipeline, null);
+        vkDestroyPipelineLayout(state.device.logical, smokeLayout, null);
+        smokePipeline = VK_NULL_HANDLE;
+        smokeLayout = VK_NULL_HANDLE;
         standardPipeline = VK_NULL_HANDLE;
         bakedPipeline = VK_NULL_HANDLE;
         brickPipeline = VK_NULL_HANDLE;
@@ -134,8 +176,11 @@ final class TranslucentShadowPass {
      * @param layout The shadow stage's pipeline layout.
      * @param descriptorSet The shadow stage's descriptor set for this frame.
      * @param pushConstants The push constants, with the cascade's matrix filled out.
+     * @param smoke The particles whose smoke is drawn too, or null for none.
+     * @param camera Where the camera is, for the particles' anchor; null without particles.
      * @param stack The stack to allocate on.
      */
+    @SuppressWarnings("java:S107") // What the shadow stage holds, passed on
     void render(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
@@ -143,6 +188,8 @@ final class TranslucentShadowPass {
             long layout,
             long descriptorSet,
             @NonNull ByteBuffer pushConstants,
+            ParticlePool smoke,
+            Vector3dc camera,
             @NonNull MemoryStack stack) {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         final TextureInfoVulkan moments = frameData.cascadeTranslucentMoments[cascade];
@@ -247,6 +294,9 @@ final class TranslucentShadowPass {
                 vkCmdDraw(commandBuffer, BRICK_VERTICES, bricks, 0, 0);
             }
         }
+        if (smoke != null && camera != null) {
+            drawSmoke(commandBuffer, smoke, camera, pushConstants, size, stack);
+        }
         vkCmdEndRendering(commandBuffer);
 
         // For the light stage, the transparency, fog and particles to read
@@ -261,6 +311,58 @@ final class TranslucentShadowPass {
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                 stack);
     }
+
+    /**
+     * Draw the volumetric particles' smoke, one square facing the sun per alive particle, with the
+     * billboards' indirect count; the shader skips the rest.
+     *
+     * @param commandBuffer The command buffer.
+     * @param pool The particles.
+     * @param camera Where the camera is.
+     * @param shadowConstants The shadow stage's push constants, with the cascade's matrix.
+     * @param size The maps' size, in texels.
+     * @param stack The stack to allocate on.
+     */
+    private void drawSmoke(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull ParticlePool pool,
+            @NonNull Vector3dc camera,
+            @NonNull ByteBuffer shadowConstants,
+            int size,
+            @NonNull MemoryStack stack) {
+        Commands.viewport(commandBuffer, 0, 0, size, size);
+        Commands.scissor(commandBuffer, 0, 0, size, size);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, smokePipeline);
+        final ByteBuffer constants = stack.calloc(ShaderBindings.SmokeShadow.PUSH_CONSTANTS_SIZE);
+        final int matrixOffset = ShaderBindings.Shadow.PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET;
+        for (int i = 0; i < MATRIX_FLOATS; ++i) {
+            constants.putFloat(
+                    ShaderBindings.SmokeShadow.PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET
+                            + i * Float.BYTES,
+                    shadowConstants.getFloat(matrixOffset + i * Float.BYTES));
+        }
+        constants.putLong(
+                ShaderBindings.SmokeShadow.PUSH_CONSTANT_POOL_OFFSET,
+                pool.getParticles().deviceAddress);
+        constants.putLong(
+                ShaderBindings.SmokeShadow.PUSH_CONSTANT_DRAWN_OFFSET,
+                pool.aliveListAddress(pool.getCurrent()));
+        final Vector3d anchor = anchorScratch.set(pool.getAnchor()).sub(camera);
+        final int anchorOffset = ShaderBindings.SmokeShadow.PUSH_CONSTANT_ANCHOR_OFFSET;
+        constants.putFloat(anchorOffset, (float) anchor.x);
+        constants.putFloat(anchorOffset + Float.BYTES, (float) anchor.y);
+        constants.putFloat(anchorOffset + 2 * Float.BYTES, (float) anchor.z);
+        vkCmdPushConstants(commandBuffer, smokeLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants);
+        vkCmdDrawIndirect(
+                commandBuffer,
+                pool.getControl().buffer,
+                ParticleMath.CONTROL_DRAW,
+                1,
+                ParticleMath.CONTROL_DRAW_STRIDE);
+    }
+
+    /** Floats in a 4x4 matrix. */
+    private static final int MATRIX_FLOATS = 16;
 
     /**
      * A layout transition of the maps.
@@ -314,6 +416,7 @@ final class TranslucentShadowPass {
      * @param layout The shadow stage's pipeline layout.
      * @param baked Whether it reads baked vertices.
      * @param brick Whether it walks volume bricks.
+     * @param smoke Whether it draws smoke: no vertices, like bricks, both sides.
      * @return The VkPipeline.
      */
     private static long createPipeline(
@@ -321,7 +424,8 @@ final class TranslucentShadowPass {
             @NonNull ShaderVulkan shader,
             long layout,
             boolean baked,
-            boolean brick) {
+            boolean brick,
+            boolean smoke) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkVertexInputAttributeDescription.Buffer attributes =
                     VkVertexInputAttributeDescription.calloc(baked ? 3 : 2, stack);
@@ -372,7 +476,7 @@ final class TranslucentShadowPass {
 
             VkPipelineVertexInputStateCreateInfo vertexInput =
                     VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            if (!brick) {
+            if (!brick && !smoke) {
                 vertexInput
                         .pVertexBindingDescriptions(bindings)
                         .pVertexAttributeDescriptions(attributes);

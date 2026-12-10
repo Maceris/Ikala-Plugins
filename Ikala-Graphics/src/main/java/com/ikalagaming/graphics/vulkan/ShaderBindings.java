@@ -2114,6 +2114,30 @@ public class ShaderBindings {
         }
     }
 
+    /** Smoke into the cascades' translucent maps, see {@code smoke_shadow.vert}. */
+    public static class SmokeShadow {
+        /** The cascade's projection and view matrix, from render space. */
+        public static final int PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET = 0;
+
+        /** The particle pool's address. */
+        public static final int PUSH_CONSTANT_POOL_OFFSET = 16 * Float.BYTES;
+
+        /** The alive list's address. */
+        public static final int PUSH_CONSTANT_DRAWN_OFFSET = PUSH_CONSTANT_POOL_OFFSET + Long.BYTES;
+
+        /** The pool's anchor in render space, three floats. */
+        public static final int PUSH_CONSTANT_ANCHOR_OFFSET =
+                PUSH_CONSTANT_DRAWN_OFFSET + Long.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_ANCHOR_OFFSET + 3 * Float.BYTES;
+
+        /** Private constructor so this class is not instantiated. */
+        private SmokeShadow() {
+            cutItOut();
+        }
+    }
+
     /**
      * Shadow shader variables.
      *

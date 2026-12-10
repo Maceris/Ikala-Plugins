@@ -576,9 +576,10 @@ float cascadeVisibility(vec3 renderPosition, vec3 renderNormal, int idx) {
     return visibility;
 }
 
-// What of the sun gets through the see-through surfaces in front of a point in one cascade, per
-// color, from its translucent maps, see translucent_shadow.glsl; below 0 outside the cascade
-vec3 cascadeTransmittance(vec3 renderPosition, vec3 renderNormal, int idx) {
+// What of the sun gets through the see-through surfaces and smoke in front of a point in one
+// cascade, per color, from its translucent maps, see translucent_shadow.glsl; below 0 outside the
+// cascade. A point in a medium, like the fog, takes the medium share, a surface the bound.
+vec3 cascadeTransmittance(vec3 renderPosition, vec3 renderNormal, int idx, bool medium) {
     CascadeShadow cascade = cascadeShadowSplits[idx];
     vec3 offset = renderNormal * (cascade.texelSize * NORMAL_OFFSET_TEXELS);
     vec4 shadowMapPosition = cascade.projViewMatrix * vec4(renderPosition + offset, 1);
@@ -598,12 +599,15 @@ vec3 cascadeTransmittance(vec3 renderPosition, vec3 renderNormal, int idx) {
     }
     int momentMap = cascade.translucentMaps & 0xFFFF;
     vec4 moments = texture(bindlessTextures[nonuniformEXT(momentMap)], uv) / absorbance.w;
-    return exp(-absorbance.rgb * translucentShareInFront(moments, ndc.z));
+    float share = medium ? translucentShareInFrontMedium(moments, ndc.z)
+        : translucentShareInFront(moments, ndc.z);
+    return exp(-absorbance.rgb * share);
 }
 
-// What of the sun gets through the see-through surfaces in front of a point, per color, blended
-// between cascades as sunVisibility is. Past the shadow distance, all of it.
-vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal) {
+// What of the sun gets through the see-through surfaces and smoke in front of a point, per color,
+// blended between cascades as sunVisibility is. Past the shadow distance, all of it. Medium is for
+// points in the fog, see cascadeTransmittance.
+vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal, bool medium) {
     float depth = -viewPosition.z;
     if (depth >= -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance) {
         return vec3(1.0);
@@ -614,7 +618,7 @@ vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal)
             idx = i + 1;
         }
     }
-    vec3 through = cascadeTransmittance(renderPosition, renderNormal, idx);
+    vec3 through = cascadeTransmittance(renderPosition, renderNormal, idx, medium);
     if (through.x < 0.0) {
         return vec3(1.0);
     }
@@ -623,7 +627,7 @@ vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal)
     float blendStart = sliceEnd - CASCADE_BLEND * (sliceEnd - sliceStart);
     if (depth > blendStart) {
         vec3 next = idx + 1 < NUM_CASCADES
-            ? cascadeTransmittance(renderPosition, renderNormal, idx + 1) : vec3(1.0);
+            ? cascadeTransmittance(renderPosition, renderNormal, idx + 1, medium) : vec3(1.0);
         if (next.x >= 0.0) {
             through = mix(through, next, (depth - blendStart) / (sliceEnd - blendStart));
         }
@@ -925,7 +929,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     }
     vec3 color = sun * sunVisible;
     if (sunVisible > 0.0) {
-        color *= sunTransmittance(viewPosition, renderPosition, renderNormal);
+        color *= sunTransmittance(viewPosition, renderPosition, renderNormal, false);
     }
     vec3 sunUnderWater;
     vec3 skyUnderWater;

@@ -1987,6 +1987,20 @@ public class VulkanInstance {
         shaderMap.addShader(
                 RenderStage.Type.TRANSLUCENT_SHADOW_BRICK,
                 new ShaderVulkan(translucentBrickModules, state));
+        // Volumetric particles' smoke into the same maps
+        List<ShaderVulkan.ShaderModuleData> smokeShadowModules = new ArrayList<>();
+        smokeShadowModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        "shaders/smoke_shadow.vert",
+                        ShaderVulkan.Type.VERTEX,
+                        ShaderVulkan.Location.BUNDLED));
+        smokeShadowModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        "shaders/smoke_shadow.frag",
+                        ShaderVulkan.Type.FRAGMENT,
+                        ShaderVulkan.Location.BUNDLED));
+        shaderMap.addShader(
+                RenderStage.Type.SMOKE_SHADOW, new ShaderVulkan(smokeShadowModules, state));
 
         List<ShaderVulkan.ShaderModuleData> pointModules = new ArrayList<>();
         pointModules.add(

@@ -450,7 +450,7 @@ void main() {
     if (max(cosSun, cosSunDown) > 0.0) {
         sun = directionalLight.color * directionalLight.intensity
             * sunVisibility(outViewPosition.xyz, outRenderPosition, up)
-            * sunTransmittance(outViewPosition.xyz, outRenderPosition, up);
+            * sunTransmittance(outViewPosition.xyz, outRenderPosition, up, false);
     }
 
     // The sky: reflected along the mirror direction, and its average lighting the water from above

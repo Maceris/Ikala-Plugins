@@ -107,6 +107,9 @@ What the renderer does and the work it builds on.
   Smolder does for volumetric shadows (Mueller, SIGGRAPH 2026). So a surface between two panes only
   takes the one in front. A pane passes what it doesn't cover and its color of what it does, as the
   camera sees a white light through it. Surfaces, fog, particles and the water all take it.
+  Volumetric smoke goes into the same maps, its absorbance and depth moments integrated through
+  each ball, so it shadows the ground and other smoke; points in a medium take the midpoint of the
+  moment bounds, which follows a smooth spread closely, and surfaces the bound.
   `TranslucentShadowMath` has the math in Java, with tests; `GraphicsSettings.translucentShadows`
   turns it off.
 - Point light shadows from a light tree: nearby lights share cube maps, within a per-frame budget.

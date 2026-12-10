@@ -111,6 +111,17 @@ front one. 32-bit moments, because 16-bit needs the optimized quantization; abou
   cascade every frame, cached ones only when they redraw; nothing while the scene has no see-through material.
 - Surfaces, fog, particles, bricks and the water's surface all take the transmittance, so fog behind stained
   glass is colored.
+- Volumetric particles' smoke goes into the same maps, so it shades the ground, billboards and other smoke. Each
+  ball is a square facing the sun whose absorbance and depth moments are integrated along each line through it,
+  in closed form for its (1 - (d/r)^2)^2 profile, as Smolder treats volumes, rather than put at one depth. While
+  smoke is alive every cascade's maps are drawn each frame, since it moves: about 0.1 ms.
+- Points in a medium (fog froxels, particles) take the share halfway between the bound and the bound plus the
+  weight at their own depth. Inside a smooth spread like a smoke ball the bound alone lags far behind (16% of a
+  ball in front of its middle instead of 50%); the midpoint follows it within a few percent. Surfaces keep the
+  bound, since at a pane's own depth the midpoint would shade the pane by half of itself.
+- The fog already shades each froxel by the balls it lies in, exactly and with their multiple scattering, so it
+  divides those balls' own optical depth toward the sun back out of the maps' transmittance and takes only the
+  other balls and the glass from them.
 - Under water, the light stage dims the sun along its refracted path by the water's extinction and the sky by
   (a + b_b) / 0.8 per meter, from the water map. Past the water map (128 m) bottoms aren't dimmed on the light's
   way down; far bottoms are mostly hidden by the view path anyway.
