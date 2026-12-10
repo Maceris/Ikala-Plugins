@@ -102,9 +102,23 @@ public final class ContentSchemas {
                             MAX_HARDNESS,
                             "Seconds to break with the right tool at speed 1; 0 breaks at once"));
 
-    /** One form of a block: a shape its states may take. */
+    /** One form of a block: a shape its states may take, and what it is aimed at and stands on. */
     public static final Schema FORM =
-            Schema.of("form", collision("What of this form stops movement, as it faces north"));
+            Schema.of(
+                    "form",
+                    collision("What of this form stops movement, as it faces north"),
+                    Field.list(
+                            DefinitionLoader.KEY_OUTLINE,
+                            Field.object(
+                                    "box", ContentSchemas.BOX, "A box within the block's cell"),
+                            "What of this form is aimed at, when that isn't its collision or the"
+                                    + " block's outline"),
+                    Field.choice(
+                            DefinitionLoader.KEY_SUPPORT,
+                            DefinitionLoader.CLIMB_NONE,
+                            "The face this form needs held, as it faces north; left out, the"
+                                    + " block's: down for a torch on a floor, front on a wall",
+                            climbNames()));
 
     /** A block. */
     public static final Schema BLOCK =
@@ -162,7 +176,7 @@ public final class ContentSchemas {
                             DefinitionLoader.KEY_PLACE,
                             PlaceKind.PLAIN.fileName(),
                             "How placing it sets its state: plain; facing_player; facing_face;"
-                                    + " axis_face; stairs; slab",
+                                    + " axis_face; stairs; slab; door; floor_or_wall",
                             placeNames()),
                     Field.choice(
                             DefinitionLoader.KEY_MEDIUM,
@@ -235,6 +249,17 @@ public final class ContentSchemas {
         return Arrays.stream(PlaceKind.values()).map(PlaceKind::fileName).toArray(String[]::new);
     }
 
+    /** What using an item on a block does. */
+    public static final Schema USE =
+            Schema.of(
+                    "use",
+                    Field.reference(
+                            DefinitionLoader.KEY_PLACE,
+                            DefinitionLoader.BLOCKS_FOLDER,
+                            null,
+                            "The block it places by the rules of placing that block, without being"
+                                    + " used up, like fire from a flint and steel"));
+
     /** An item that isn't a block. */
     public static final Schema ITEM =
             Schema.of(
@@ -245,13 +270,85 @@ public final class ContentSchemas {
                             null,
                             "What it is made of"),
                     Field.textList(
-                            DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_KIND, "Its tags"));
+                            DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_KIND, "Its tags"),
+                    Field.object(
+                            DefinitionLoader.KEY_USE,
+                            USE,
+                            "What using it on a block does; left out, nothing"));
 
     /** The key for a look's forms. */
     public static final String KEY_LOOK_FORMS = "forms";
 
     /** The key for a look's slots. */
     public static final String KEY_SLOTS = "slots";
+
+    /** The key for the light a look gives off. */
+    public static final String KEY_LIGHT = "light";
+
+    /** The key for a look's particle effects. */
+    public static final String KEY_EFFECTS = "effects";
+
+    /** The key for a light's color. */
+    public static final String KEY_COLOR = "color";
+
+    /** The key for a light's intensity. */
+    public static final String KEY_INTENSITY = "intensity";
+
+    /** The key for how far a light reaches. */
+    public static final String KEY_RANGE = "range";
+
+    /** The key for how much a light flickers. */
+    public static final String KEY_FLICKER = "flicker";
+
+    /** The key for where in its cell a light or effect is. */
+    public static final String KEY_AT = "at";
+
+    /** The key for an effect's name. */
+    public static final String KEY_EFFECT = "effect";
+
+    /** The folder particle effects are in. */
+    public static final String EFFECTS_FOLDER = "effects";
+
+    /** The middle of a cell, in sixteenths: where lights and effects are unless they say. */
+    private static final List<Double> MIDDLE = List.of(8.0, 8.0, 8.0);
+
+    /** The light a look gives off: a point light in its cell. */
+    public static final Schema LIGHT =
+            Schema.of(
+                    "light",
+                    Field.numbers(
+                            KEY_COLOR,
+                            List.of(1.0, 1.0, 1.0),
+                            "Its color, linear RGB, brightest channel 1"),
+                    Field.number(
+                            KEY_INTENSITY, 0, 0, Double.MAX_VALUE, "How bright it is, in candela"),
+                    Field.number(
+                            KEY_RANGE,
+                            0,
+                            0,
+                            64,
+                            "How far it reaches, in meters; 0 for as far as its intensity carries"),
+                    Field.number(
+                            KEY_FLICKER,
+                            0,
+                            0,
+                            1,
+                            "How much it flickers: the most of its intensity a flicker takes away"),
+                    Field.numbers(
+                            KEY_AT,
+                            MIDDLE,
+                            "Where it is in the cell, in sixteenths, as the block faces north"));
+
+    /** A particle effect a look shows in its cell. */
+    public static final Schema EFFECT =
+            Schema.of(
+                    "effect",
+                    Field.reference(KEY_EFFECT, EFFECTS_FOLDER, null, "The effect").asRequired(),
+                    Field.numbers(
+                            KEY_AT,
+                            MIDDLE,
+                            "Where it comes from in the cell, in sixteenths, as the block faces"
+                                    + " north"));
 
     /** How one form of a block is drawn. */
     public static final Schema LOOK_FORM =
@@ -262,7 +359,15 @@ public final class ContentSchemas {
                             "models",
                             null,
                             "The form's model, as it faces north, or none to draw nothing, as for"
-                                    + " a door's upper half"));
+                                    + " a door's upper half"),
+                    Field.object(
+                            KEY_LIGHT,
+                            LIGHT,
+                            "The light this form gives off, where it differs from the look's"),
+                    Field.list(
+                            KEY_EFFECTS,
+                            Field.object(KEY_EFFECT, EFFECT, "A particle effect"),
+                            "The effects this form shows, where they differ from the look's"));
 
     /** What one material slot of a model is drawn with. */
     public static final Schema SLOT =
@@ -298,7 +403,12 @@ public final class ContentSchemas {
                             KEY_SLOTS,
                             Field.object("slot", SLOT, "What the slot is drawn with"),
                             "A texture and material for each of the model's slots, by slot name;"
-                                    + " slots left out take the look's own"));
+                                    + " slots left out take the look's own"),
+                    Field.object(KEY_LIGHT, LIGHT, "The light it gives off, if any"),
+                    Field.list(
+                            KEY_EFFECTS,
+                            Field.object(KEY_EFFECT, EFFECT, "A particle effect"),
+                            "Particle effects it shows, like flames and smoke"));
 
     /** How water looks in a biome: what is in it, and how far the wind has blown over it. */
     public static final Schema WATER_LOOK =

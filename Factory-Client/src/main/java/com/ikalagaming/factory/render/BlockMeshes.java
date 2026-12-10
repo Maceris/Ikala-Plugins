@@ -162,6 +162,15 @@ public final class BlockMeshes implements AutoCloseable {
     }
 
     /**
+     * The looks the meshes are made from. Main thread only, like the meshes.
+     *
+     * @return The looks.
+     */
+    public BlockLooks looks() {
+        return looks;
+    }
+
+    /**
      * The baker's rotation that turns as an orientation does.
      *
      * @param turn The orientation.

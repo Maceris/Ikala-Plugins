@@ -9,7 +9,10 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -33,6 +36,12 @@ import java.util.Optional;
  *     model}.
  * @param slots What each of a model's material slots is drawn with, by slot name; slots left out
  *     take the look's own texture and material.
+ * @param light The light it gives off, or null for none.
+ * @param effects The particle effects it shows, like flames and smoke; empty for none.
+ * @param formLights The light of each form that gives off its own, by form name, like a torch on a
+ *     wall whose flame sits elsewhere than on a floor; forms left out give off {@code light}.
+ * @param formEffects The effects of each form that shows its own, by form name; forms left out show
+ *     {@code effects}.
  */
 @Slf4j
 public record BlockLook(
@@ -40,7 +49,11 @@ public record BlockLook(
         String texture,
         String material,
         @NonNull Map<String, String> forms,
-        @NonNull Map<String, Slot> slots) {
+        @NonNull Map<String, Slot> slots,
+        Light light,
+        @NonNull List<Effect> effects,
+        @NonNull Map<String, Light> formLights,
+        @NonNull Map<String, List<Effect>> formEffects) {
 
     /**
      * What one material slot is drawn with.
@@ -49,6 +62,45 @@ public record BlockLook(
      * @param material The material's name, or null for the default matte one.
      */
     public record Slot(String texture, String material) {}
+
+    /**
+     * A place in a block's cell, in sixteenths of a meter from its low corner, as the block faces
+     * north.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     */
+    public record Point(double x, double y, double z) {}
+
+    /**
+     * The point light a block gives off.
+     *
+     * @param red Its color's red, linear.
+     * @param green Its color's green, linear.
+     * @param blue Its color's blue, linear.
+     * @param intensity How bright it is, in candela.
+     * @param range How far it reaches in meters, or 0 for as far as its intensity carries.
+     * @param flicker The most of its intensity a flicker takes away, 0 to 1.
+     * @param at Where it is in the cell.
+     */
+    public record Light(
+            double red,
+            double green,
+            double blue,
+            double intensity,
+            double range,
+            double flicker,
+            @NonNull Point at) {}
+
+    /**
+     * A particle effect a block shows.
+     *
+     * @param effect The effect's name, under the namespace's {@value ContentSchemas#EFFECTS_FOLDER}
+     *     folder.
+     * @param at Where it comes from in the cell.
+     */
+    public record Effect(@NonNull String effect, @NonNull Point at) {}
 
     /** The key for the model. */
     public static final String KEY_MODEL = "model";
@@ -68,21 +120,81 @@ public record BlockLook(
     /** The model when a look doesn't say: a full block with the whole texture on every face. */
     public static final String DEFAULT_MODEL = ContentSchemas.DEFAULT_MODEL;
 
-    /** Copies the maps, so the look can't change. */
+    /** Copies the maps and list, so the look can't change. */
     public BlockLook {
         forms = Map.copyOf(forms);
         slots = Map.copyOf(slots);
+        effects = List.copyOf(effects);
+        formLights = Map.copyOf(formLights);
+        final Map<String, List<Effect>> copied = new LinkedHashMap<>();
+        formEffects.forEach((form, list) -> copied.put(form, List.copyOf(list)));
+        formEffects = Collections.unmodifiableMap(copied);
     }
 
     /**
-     * A look with one model and no slots.
+     * A look whose forms differ only in model.
+     *
+     * @param model The model's name.
+     * @param texture The texture's name, or null.
+     * @param material The material's name, or null.
+     * @param forms The model of each form, by form name.
+     * @param slots What each material slot is drawn with, by slot name.
+     * @param light The light it gives off, or null.
+     * @param effects The particle effects it shows.
+     */
+    public BlockLook(
+            @NonNull String model,
+            String texture,
+            String material,
+            @NonNull Map<String, String> forms,
+            @NonNull Map<String, Slot> slots,
+            Light light,
+            @NonNull List<Effect> effects) {
+        this(model, texture, material, forms, slots, light, effects, Map.of(), Map.of());
+    }
+
+    /**
+     * A look with one model and no slots, light or effects.
      *
      * @param model The model's name.
      * @param texture The texture's name, or null.
      * @param material The material's name, or null.
      */
     public BlockLook(@NonNull String model, String texture, String material) {
-        this(model, texture, material, Map.of(), Map.of());
+        this(model, texture, material, Map.of(), Map.of(), null, List.of(), Map.of(), Map.of());
+    }
+
+    /**
+     * Whether it gives off light or shows effects, so its blocks need more than a mesh.
+     *
+     * @return True if it or any of its forms has a light or an effect.
+     */
+    public boolean hasEffects() {
+        return light != null
+                || !effects.isEmpty()
+                || !formLights.isEmpty()
+                || formEffects.values().stream().anyMatch(list -> !list.isEmpty());
+    }
+
+    /**
+     * The light a form gives off.
+     *
+     * @param form The form's name, or null for a block without forms.
+     * @return The form's own light, or else the look's; null for none.
+     */
+    public Light lightOf(String form) {
+        final Light own = form == null ? null : formLights.get(form);
+        return own == null ? light : own;
+    }
+
+    /**
+     * The effects a form shows.
+     *
+     * @param form The form's name, or null for a block without forms.
+     * @return The form's own effects, or else the look's.
+     */
+    public List<Effect> effectsOf(String form) {
+        return form == null ? effects : formEffects.getOrDefault(form, effects);
     }
 
     /**
@@ -147,11 +259,21 @@ public record BlockLook(
             log.warn("Look: {}", problem.message());
         }
         final Map<String, String> forms = new LinkedHashMap<>();
+        final Map<String, Light> formLights = new LinkedHashMap<>();
+        final Map<String, List<Effect>> formEffects = new LinkedHashMap<>();
         if (values.get(ContentSchemas.KEY_LOOK_FORMS) instanceof Map<?, ?> found) {
             for (Map.Entry<?, ?> entry : found.entrySet()) {
                 if (entry.getValue() instanceof Map<?, ?> form
                         && form.get(KEY_MODEL) instanceof String model) {
-                    forms.put(String.valueOf(entry.getKey()), model);
+                    final String name = String.valueOf(entry.getKey());
+                    forms.put(name, model);
+                    final Light light = lightOf(form.get(ContentSchemas.KEY_LIGHT));
+                    if (light != null) {
+                        formLights.put(name, light);
+                    }
+                    if (form.get(ContentSchemas.KEY_EFFECTS) != null) {
+                        formEffects.put(name, effectsOf(form.get(ContentSchemas.KEY_EFFECTS)));
+                    }
                 } else {
                     throw new IllegalArgumentException(
                             "Form " + entry.getKey() + " needs a " + KEY_MODEL);
@@ -170,12 +292,92 @@ public record BlockLook(
                         new Slot(textOf(slot.get(KEY_TEXTURE)), textOf(slot.get(KEY_MATERIAL))));
             }
         }
+        final List<Effect> effects = effectsOf(values.get(ContentSchemas.KEY_EFFECTS));
         return new BlockLook(
                 values.text(KEY_MODEL),
                 values.text(KEY_TEXTURE),
                 values.text(KEY_MATERIAL),
                 forms,
-                slots);
+                slots,
+                lightOf(values.get(ContentSchemas.KEY_LIGHT)),
+                effects,
+                formLights,
+                formEffects);
+    }
+
+    /**
+     * Read a list of effects.
+     *
+     * @param value The list, or null.
+     * @return The effects; empty for none.
+     * @throws IllegalArgumentException If an effect names none.
+     */
+    private static List<Effect> effectsOf(Object value) {
+        final List<Effect> effects = new ArrayList<>();
+        if (value instanceof List<?> found) {
+            for (Object entry : found) {
+                if (!(entry instanceof Map<?, ?> effect)
+                        || !(effect.get(ContentSchemas.KEY_EFFECT) instanceof String name)) {
+                    throw new IllegalArgumentException(
+                            "An effect needs a " + ContentSchemas.KEY_EFFECT);
+                }
+                effects.add(new Effect(name, pointOf(effect.get(ContentSchemas.KEY_AT))));
+            }
+        }
+        return effects;
+    }
+
+    /**
+     * Read a light, with the defaults of {@link ContentSchemas#LIGHT} for what it leaves out.
+     *
+     * @param value The light's object, or null.
+     * @return The light, or null if there is none or it has no intensity.
+     */
+    private static Light lightOf(Object value) {
+        if (!(value instanceof Map<?, ?> fields)) {
+            return null;
+        }
+        final double intensity = numberOf(fields.get(ContentSchemas.KEY_INTENSITY), 0);
+        if (intensity <= 0) {
+            return null;
+        }
+        final List<?> color =
+                fields.get(ContentSchemas.KEY_COLOR) instanceof List<?> rgb && rgb.size() == 3
+                        ? rgb
+                        : List.of(1, 1, 1);
+        return new Light(
+                numberOf(color.get(0), 1),
+                numberOf(color.get(1), 1),
+                numberOf(color.get(2), 1),
+                intensity,
+                numberOf(fields.get(ContentSchemas.KEY_RANGE), 0),
+                Math.clamp(numberOf(fields.get(ContentSchemas.KEY_FLICKER), 0), 0, 1),
+                pointOf(fields.get(ContentSchemas.KEY_AT)));
+    }
+
+    /**
+     * Read a place in a cell.
+     *
+     * @param value Three numbers in sixteenths, or null for the middle of the cell.
+     * @return The place.
+     */
+    private static Point pointOf(Object value) {
+        if (value instanceof List<?> xyz && xyz.size() == 3) {
+            return new Point(
+                    numberOf(xyz.get(0), 8), numberOf(xyz.get(1), 8), numberOf(xyz.get(2), 8));
+        }
+        return new Point(8, 8, 8);
+    }
+
+    /**
+     * A value as a number.
+     *
+     * @param value The value.
+     * @param otherwise What to give if it isn't a number.
+     * @return The number.
+     */
+    private static double numberOf(Object value, double otherwise) {
+        return value instanceof Number number ? number.doubleValue() : otherwise;
     }
 
     /**

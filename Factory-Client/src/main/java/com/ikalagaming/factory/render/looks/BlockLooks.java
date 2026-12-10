@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render.looks;
 
 import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.registry.ContentSchemas;
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.TextureFilter;
@@ -72,6 +73,12 @@ public final class BlockLooks implements AutoCloseable {
 
     /** The extension of look files. */
     public static final String LOOK_EXTENSION = ".kvt";
+
+    /** The folder particle effects are in. */
+    public static final String EFFECTS_FOLDER = ContentSchemas.EFFECTS_FOLDER;
+
+    /** The extension of a particle effect file. */
+    public static final String EFFECT_EXTENSION = ".effect.yml";
 
     /** The extension of textures as PNGs, read where there is no texture file. */
     public static final String TEXTURE_EXTENSION = ".png";
@@ -155,6 +162,20 @@ public final class BlockLooks implements AutoCloseable {
      */
     public Optional<BlockLook> look(@NonNull String block) {
         return looks.computeIfAbsent(block, this::readLook);
+    }
+
+    /**
+     * The file of a particle effect a look names.
+     *
+     * @param effect The effect's name, such as {@code lotomation:fire}.
+     * @return The file, or empty if no content folder has it, which is logged.
+     */
+    public Optional<Path> effectFile(@NonNull String effect) {
+        final Optional<Path> file = find(effect, EFFECTS_FOLDER, EFFECT_EXTENSION);
+        if (file.isEmpty()) {
+            log.warn("The particle effect {} wasn't found", effect);
+        }
+        return file;
     }
 
     /**

@@ -11,8 +11,10 @@ import com.ikalagaming.factory.sim.PlayerSimulation;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,7 @@ import java.util.Set;
  * The rules for where a player's placed block goes, the same on the server and on clients, which
  * predict it. See the Block States design doc, "Placing and Breaking". Immutable.
  */
+@Slf4j
 public final class Placing {
 
     /**
@@ -89,6 +92,12 @@ public final class Placing {
     /** Blocks that can be placed: those with an item of the same name. */
     private final Set<String> placeable;
 
+    /**
+     * Items whose use places a block other than their own without using them up, like a flint and
+     * steel's fire, to that block's full name.
+     */
+    private final Map<String, String> uses;
+
     /** Blocks a placed block takes the place of, besides air. */
     private final Set<String> replaceable;
 
@@ -123,21 +132,40 @@ public final class Placing {
             @NonNull Set<String> placeable,
             @NonNull Set<String> replaceable,
             @NonNull StateTable states) {
+        this(placeable, Map.of(), replaceable, states);
+    }
+
+    /**
+     * Rules from lists of blocks and their states, and items that place other blocks.
+     *
+     * @param placeable The blocks that can be placed, each from the item of its name.
+     * @param uses Items whose use places another block without using them up, to that block.
+     * @param replaceable The blocks a placed block may take the place of; air always is.
+     * @param states The blocks' states and how placing sets them.
+     */
+    public Placing(
+            @NonNull Set<String> placeable,
+            @NonNull Map<String, String> uses,
+            @NonNull Set<String> replaceable,
+            @NonNull StateTable states) {
         this.placeable = Set.copyOf(placeable);
+        this.uses = Map.copyOf(uses);
         this.replaceable = Set.copyOf(replaceable);
         this.states = states;
         doors = new Doors(states);
     }
 
     /**
-     * The rules for loaded definitions: every block with an item of its name can be placed, and
-     * fluids and blocks tagged {@value #REPLACEABLE_TAG} are replaced.
+     * The rules for loaded definitions: every block with an item of its name can be placed, items
+     * whose use places a known block place it, and fluids and blocks tagged {@value
+     * #REPLACEABLE_TAG} are replaced.
      *
      * @param registries The definitions.
      * @return The rules.
      */
     public static Placing of(@NonNull Registries registries) {
         final Set<String> placeable = new HashSet<>();
+        final Map<String, String> uses = new HashMap<>();
         final Set<String> replaceable = new HashSet<>();
         final var blocks = registries.getBlockRegistry();
         final var items = registries.getItemRegistry();
@@ -151,14 +179,25 @@ public final class Placing {
                 replaceable.add(name);
             }
         }
-        return new Placing(placeable, replaceable, StateTable.of(blocks));
+        for (String name : items.getNames()) {
+            final String places = items.find(name).orElseThrow().places();
+            if (places == null) {
+                continue;
+            }
+            if (blocks.containsKey(places)) {
+                uses.put(name, places);
+            } else {
+                log.warn("Item {} places {}, which isn't a block", name, places);
+            }
+        }
+        return new Placing(placeable, uses, replaceable, StateTable.of(blocks));
     }
 
     /**
      * The block a placed item becomes, in the state its place kind works out from how it was
      * placed. See the Block States design doc, "Placement Rules".
      *
-     * @param item The item's full name, which is also the block's.
+     * @param item The full name of the block put down, from {@link #blockOf} an item.
      * @param hit The block aimed at, and the face and height the aim went in at.
      * @param target Where the block goes.
      * @param yaw Which way the player looks, in binary angles.
@@ -219,6 +258,26 @@ public final class Placing {
                                 state,
                                 OrientKind.KEY_HINGE,
                                 doors.hinge(item, looking, target, hit, blocks));
+            }
+            case FLOOR_OR_WALL -> {
+                final int floor =
+                        list.with(
+                                list.with(state, OrientKind.KEY_ATTACH, OrientKind.FLOOR),
+                                OrientKind.KEY_FACING,
+                                OrientKind.SIDES.get(looking));
+                state = floor;
+                if (face != Aim.UP && face != Aim.DOWN) {
+                    // Against the side clicked, unless it wouldn't hold it, like glass's edge
+                    final int wall =
+                            list.with(
+                                    list.with(state, OrientKind.KEY_ATTACH, OrientKind.WALL),
+                                    OrientKind.KEY_FACING,
+                                    OrientKind.facingOf(face ^ 1));
+                    if (states.supported(
+                            states.id(item, wall), target.x(), target.y(), target.z(), blocks)) {
+                        state = wall;
+                    }
+                }
             }
         }
         final int id = states.id(item, state);
@@ -400,6 +459,27 @@ public final class Placing {
      * @return True if it does.
      */
     public boolean placeable(@NonNull String item) {
+        return placeable.contains(item);
+    }
+
+    /**
+     * The block placing or using an item puts down: its own block, or the block its use places.
+     *
+     * @param item The item's full name.
+     * @return The block's full name, or null if it puts none down.
+     */
+    public String blockOf(@NonNull String item) {
+        return placeable.contains(item) ? item : uses.get(item);
+    }
+
+    /**
+     * Whether putting down an item's block uses one of the item up: true for a block's own item,
+     * false for an item whose use places a block, like a flint and steel.
+     *
+     * @param item The item's full name.
+     * @return True if one is used up.
+     */
+    public boolean usedUp(@NonNull String item) {
         return placeable.contains(item);
     }
 

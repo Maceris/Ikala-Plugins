@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render;
 
 import com.ikalagaming.factory.client.ClientWorld;
+import com.ikalagaming.factory.render.looks.BlockLooks;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
@@ -129,6 +130,15 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     public void chunkRemoved(@NonNull ChunkPos pos) {
         chunks.remove(pos);
         queue(pos);
+    }
+
+    /**
+     * The blocks' looks. Main thread only.
+     *
+     * @return The looks.
+     */
+    public BlockLooks looks() {
+        return blockMeshes.looks();
     }
 
     /**

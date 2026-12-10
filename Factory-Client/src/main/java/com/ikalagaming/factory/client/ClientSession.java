@@ -573,7 +573,8 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /**
      * Place a block as the server will for an input that presses place, so it shows at once: the
-     * same rules, from the predicted movement after the input's frame. A door aimed at opens or
+     * same rules, from the predicted movement after the input's frame. An item whose use places
+     * another block, like a flint and steel's fire, places that block. A door aimed at opens or
      * closes instead, unless the player sneaks. The server's answer for the frame keeps it or puts
      * back what was there.
      *
@@ -612,14 +613,15 @@ public final class ClientSession implements ClientBoundRequestHandler {
             return new Placing.Target(hit.x(), hit.y(), hit.z());
         }
         final String item = inventory.hotbarItem(input.slot());
-        if (!rules.placeable(item) || (mode == GameMode.SURVIVAL && inventory.count(item) < 1)) {
+        final String placed = rules.blockOf(item);
+        if (placed == null || (mode == GameMode.SURVIVAL && inventory.count(item) < 1)) {
             return null;
         }
         final Placing.Target target = rules.target(hit, this::knownBlock);
         if (target == null) {
             return null;
         }
-        final Block block = rules.placed(item, hit, target, movement.yaw(), this::knownBlockAt);
+        final Block block = rules.placed(placed, hit, target, movement.yaw(), this::knownBlockAt);
         if (block == null) {
             return null;
         }

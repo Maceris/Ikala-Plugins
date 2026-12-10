@@ -31,7 +31,32 @@ public enum PlaceKind {
      * the upper half above, which must be free too, and {@code hinge} against a wall or away from
      * a door beside it, so two doors side by side make a double door.
      */
-    DOOR;
+    DOOR,
+    /**
+     * A torch: {@code attach} wall against the side clicked, {@code facing} into it, or else {@code
+     * attach} floor, {@code facing} the way the player looks, when the top or bottom of a block is
+     * clicked or the wall wouldn't hold it.
+     */
+    FLOOR_OR_WALL;
+
+    /**
+     * What is wrong with a block's states for this kind: the keys it sets must be there with the
+     * values it gives them.
+     *
+     * @param states The block's states.
+     * @return A message, or empty if they suit it.
+     */
+    public Optional<String> problem(@NonNull StateList states) {
+        if (this != FLOOR_OR_WALL) {
+            return Optional.empty();
+        }
+        if (!states.valuesOf(OrientKind.KEY_ATTACH).containsAll(OrientKind.ATTACHMENTS)) {
+            return Optional.of("Floor or wall placing needs the state attach: floor, wall");
+        }
+        return states.valuesOf(OrientKind.KEY_FACING).containsAll(OrientKind.SIDES)
+                ? Optional.empty()
+                : Optional.of("Floor or wall placing needs the state facing: the four sides");
+    }
 
     /**
      * The kind a block file names.

@@ -1997,10 +1997,11 @@ public final class ServerWorld implements AutoCloseable {
      * selects, at what they aim at after this frame's movement, as their client predicted it. The
      * place button opens and closes a door aimed at, unless the player sneaks, which places against
      * it instead. Refused, leaving everything as it was, for spectators, places closer together
-     * than {@link Placing#REPEAT_FRAMES}, items that aren't blocks or that a survival player has
-     * none of, nothing in reach, nowhere to put it, or a block that would overlap a player. A block
-     * two cells tall, like a door, goes in both cells or not at all. In survival it takes one of
-     * the item. Tick thread only.
+     * than {@link Placing#REPEAT_FRAMES}, items that put down no block or that a survival player
+     * has none of, nothing in reach, nowhere to put it, or a block that would overlap a player. A
+     * block two cells tall, like a door, goes in both cells or not at all. An item whose use places
+     * another block, like a flint and steel's fire, places it the same way. In survival a block's
+     * own item is used up; such an item isn't. Tick thread only.
      *
      * @param player The player.
      * @param input Their input for the frame.
@@ -2028,7 +2029,8 @@ public final class ServerWorld implements AutoCloseable {
         }
         final String item = player.hotbars.get(input.slot());
         final boolean survival = mode == GameMode.SURVIVAL;
-        if (!placing.placeable(item) || (survival && player.inventory.count(item) < 1)) {
+        final String placed = placing.blockOf(item);
+        if (placed == null || (survival && player.inventory.count(item) < 1)) {
             return;
         }
         final Placing.Target target =
@@ -2038,7 +2040,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         final Block block =
                 placing.placed(
-                        item,
+                        placed,
                         hit,
                         target,
                         sim.get(PlayerSimulation.MOVEMENT, entity).yaw(),
@@ -2059,7 +2061,7 @@ public final class ServerWorld implements AutoCloseable {
                 }
             }
         }
-        if (setBlocks(cells) && survival) {
+        if (setBlocks(cells) && survival && placing.usedUp(item)) {
             player.inventory.take(item, 1);
         }
     }

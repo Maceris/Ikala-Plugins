@@ -24,6 +24,7 @@ import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpClient;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
+import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.render.PlayerSplashes;
@@ -154,6 +155,9 @@ public final class SinglePlayerGame {
 
     /** Draws the water the server sends, or null. */
     private static WaterRenderer water;
+
+    /** The lights and particle effects of blocks like fire, or null. */
+    private static BlockEffects blockEffects;
 
     /** Draws the other players, or null when not playing or without Ikala-Characters. */
     private static PlayerCharacters characters;
@@ -385,6 +389,10 @@ public final class SinglePlayerGame {
             water.close();
             water = null;
         }
+        if (blockEffects != null) {
+            blockEffects.close();
+            blockEffects = null;
+        }
         splashes = new PlayerSplashes();
         // Its sections are about the game, which is gone
         GraphicsManager.getDebugOverlay().setVisible(false);
@@ -392,6 +400,15 @@ public final class SinglePlayerGame {
             sky.restore();
             sky = null;
         }
+    }
+
+    /**
+     * The lights and particle effects of blocks in the world being played.
+     *
+     * @return They, or null when not playing.
+     */
+    public static BlockEffects getBlockEffects() {
+        return blockEffects;
     }
 
     /**
@@ -542,6 +559,12 @@ public final class SinglePlayerGame {
                         renderer::isFluid,
                         new WaterLooks(BlockLooks.defaultRoots()));
         joining.getWorld().addListener(water);
+        blockEffects =
+                new BlockEffects(
+                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
+                        renderer.looks(),
+                        BlockCollisions.states());
+        joining.getWorld().addListener(blockEffects);
         characters = PlayerCharacters.open();
         session = joining;
         playStage = Launcher.addMainThreadStage(SinglePlayerGame::play);
@@ -642,6 +665,7 @@ public final class SinglePlayerGame {
             drawPlayers(
                     playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
             drawItems(playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
+            updateBlockEffects(now);
             return 0;
         }
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
@@ -658,8 +682,20 @@ public final class SinglePlayerGame {
         placeCamera(prediction, clock, now);
         drawPlayers(playing, prediction, clock, now);
         drawItems(playing, prediction, clock, now);
+        updateBlockEffects(now);
         report(playing);
         return 0;
+    }
+
+    /**
+     * Show the lights and particle effects of the blocks nearest the camera, and flicker them.
+     *
+     * @param now The time, from {@link System#nanoTime()}.
+     */
+    private static void updateBlockEffects(long now) {
+        if (blockEffects != null) {
+            blockEffects.update(GraphicsManager.getScene().getCamera().getPosition(), now);
+        }
     }
 
     /**

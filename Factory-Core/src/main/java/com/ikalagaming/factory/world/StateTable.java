@@ -117,12 +117,9 @@ public final class StateTable {
                 forms[id] = states.form(state);
                 orientations[id] = states.orient().orientation(states.list(), state);
                 shapes[id] = definition.formShape(forms[id]).turned(orientations[id]);
-                outlines[id] =
-                        definition.outline() == null
-                                ? shapes[id]
-                                : definition.outline().turned(orientations[id]);
+                outlines[id] = definition.formOutline(forms[id]).turned(orientations[id]);
                 climbFaces[id] = turnedFaces(definition.climb(), orientations[id]);
-                supportFaces[id] = turnedFaces(definition.support(), orientations[id]);
+                supportFaces[id] = turnedFaces(definition.formSupport(forms[id]), orientations[id]);
                 if (states.orient() == OrientKind.DOOR) {
                     final boolean upper =
                             OrientKind.UPPER.equals(

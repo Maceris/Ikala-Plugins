@@ -128,6 +128,18 @@ public enum OrientKind {
     /** Whether a door is open. */
     public static final List<String> OPEN_VALUES = List.of(CLOSED, OPEN);
 
+    /** The state key of what a torch is fixed to, which is also its form. */
+    public static final String KEY_ATTACH = "attach";
+
+    /** Standing on the block below, and its form. */
+    public static final String FLOOR = "floor";
+
+    /** Against the side it faces, and its form. */
+    public static final String WALL = "wall";
+
+    /** What a torch may be fixed to. */
+    public static final List<String> ATTACHMENTS = List.of(FLOOR, WALL);
+
     /** The forms doors need: each hinge's lower half, and the upper half. */
     public static final Set<String> DOOR_FORMS = Set.of(LEFT, RIGHT, UPPER);
 

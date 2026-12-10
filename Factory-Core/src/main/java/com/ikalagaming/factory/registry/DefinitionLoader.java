@@ -45,7 +45,9 @@ import java.util.*;
  *       climbs by, as the block faces north: {@code front} for a ladder. {@code support} names the
  *       face that must be against a solid face of the block beyond, the same way: {@code front} for
  *       a ladder's wall. {@code medium} is {@code air} (the default), {@code fluid} or {@code
- *       thick}.
+ *       thick}. A block whose states take different shapes has {@code forms}, each with its own
+ *       {@code collision}, and an {@code outline} and {@code support} when they differ from the
+ *       block's, as a torch on a floor stands on the block below and one on a wall hangs on it.
  *   <li>{@code items/<id>.kvt}: {@code {material:"bronze", tags:[T;...]}}.
  * </ul>
  *
@@ -149,6 +151,9 @@ public class DefinitionLoader {
 
     /** The key of whether a block registers its item. */
     public static final String KEY_ITEM = "item";
+
+    /** The key of what using an item does; within it, {@link #KEY_PLACE} names a block. */
+    public static final String KEY_USE = "use";
 
     /** The key of what fills the open part of a block's cell. */
     public static final String KEY_MEDIUM = "medium";
@@ -382,14 +387,8 @@ public class DefinitionLoader {
                         values.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()
                                 ? shapeOf(boxes)
                                 : null;
-                final int climb =
-                        RelativeFace.named(values.text(KEY_CLIMB))
-                                .map(face -> 1 << face.face())
-                                .orElse(0);
-                final int support =
-                        RelativeFace.named(values.text(KEY_SUPPORT))
-                                .map(face -> 1 << face.face())
-                                .orElse(0);
+                final int climb = facesOf(values.text(KEY_CLIMB));
+                final int support = facesOf(values.text(KEY_SUPPORT));
                 blockRegistry.register(
                         id,
                         new BlockDefinition(
@@ -434,7 +433,9 @@ public class DefinitionLoader {
                                 id.substring(0, id.indexOf(':')),
                                 id.substring(id.indexOf(':') + 1),
                                 values.text(KEY_MATERIAL),
-                                values.texts(KEY_TAGS)));
+                                values.texts(KEY_TAGS),
+                                new ArrayList<>(),
+                                placesOf(values.get(KEY_USE))));
             } catch (IllegalArgumentException e) {
                 log.warn(
                         "{} {}: {}",
@@ -444,6 +445,18 @@ public class DefinitionLoader {
             }
         }
         log.debug(FactoryStrings.format("LOADED_ITEMS"));
+    }
+
+    /**
+     * The block an item's use places.
+     *
+     * @param use The item's {@value #KEY_USE} object, or null if it has none.
+     * @return The block's full name, or null if using it places nothing.
+     */
+    static String placesOf(Object use) {
+        return use instanceof Map<?, ?> fields && fields.get(KEY_PLACE) instanceof String block
+                ? block
+                : null;
     }
 
     /**
@@ -658,11 +671,20 @@ public class DefinitionLoader {
             }
         }
         final Map<String, BlockShape> forms = new LinkedHashMap<>();
+        final Map<String, BlockShape> outlines = new LinkedHashMap<>();
+        final Map<String, Integer> supports = new LinkedHashMap<>();
         if (values.get(KEY_FORMS) instanceof Map<?, ?> found) {
             for (Map.Entry<?, ?> entry : found.entrySet()) {
-                final Object collision =
-                        entry.getValue() instanceof Map<?, ?> form ? form.get(KEY_COLLISION) : null;
-                forms.put(String.valueOf(entry.getKey()), shapeOf(collision));
+                final String name = String.valueOf(entry.getKey());
+                final Map<?, ?> form =
+                        entry.getValue() instanceof Map<?, ?> given ? given : Map.of();
+                forms.put(name, shapeOf(form.get(KEY_COLLISION)));
+                if (form.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()) {
+                    outlines.put(name, shapeOf(boxes));
+                }
+                if (form.get(KEY_SUPPORT) instanceof String support) {
+                    supports.put(name, facesOf(support));
+                }
             }
         }
         final String orientName = values.text(KEY_ORIENT);
@@ -680,7 +702,18 @@ public class DefinitionLoader {
                     ? BlockDefinition.States.NONE
                     : new BlockDefinition.States(StateList.NONE, orient, place);
         }
-        return new BlockDefinition.States(StateList.of(keys), orient, forms, place);
+        return new BlockDefinition.States(
+                StateList.of(keys), orient, forms, place, outlines, supports);
+    }
+
+    /**
+     * The face mask a climb or support names.
+     *
+     * @param name A face's name relative to the block, like {@code front}, or {@value #CLIMB_NONE}.
+     * @return The mask, {@code 1 << face}; 0 for none or a name that isn't a face.
+     */
+    static int facesOf(String name) {
+        return RelativeFace.named(name).map(face -> 1 << face.face()).orElse(0);
     }
 
     /**

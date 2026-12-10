@@ -5,6 +5,7 @@ import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.save.NewGame;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.save.Saves;
@@ -779,6 +780,34 @@ public final class GameScripts {
                 () -> {
                     final ClientSession session = SinglePlayerGame.getSession();
                     return session == null ? -1 : session.getItems().size();
+                },
+                -1);
+    }
+
+    /**
+     * How many point lights blocks like fire show near the camera.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int blockLights() {
+        return read(
+                () -> {
+                    final BlockEffects effects = SinglePlayerGame.getBlockEffects();
+                    return effects == null ? -1 : effects.lightCount();
+                },
+                -1);
+    }
+
+    /**
+     * How many particle emitters blocks like fire show near the camera.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int blockEmitters() {
+        return read(
+                () -> {
+                    final BlockEffects effects = SinglePlayerGame.getBlockEffects();
+                    return effects == null ? -1 : effects.emitterCount();
                 },
                 -1);
     }
