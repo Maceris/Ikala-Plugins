@@ -3,8 +3,11 @@ package com.ikalagaming.graphics.vulkan.stages;
 import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.BloomMath;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
@@ -33,7 +36,9 @@ import java.nio.LongBuffer;
  * leaves it as a color attachment for the stages after.
  *
  * <p>With {@link Scene#isAutoExposure()}, the scene color is metered first, see {@link
- * AutoExposure}, and the scene's exposure compensates the one it adapts to.
+ * AutoExposure}, and the scene's exposure compensates the one it adapts to. With {@link
+ * GraphicsSettings#bloom}, it is blurred first too, see {@link Bloom}, and some of the blur blended
+ * in.
  */
 @Slf4j
 public class ToneMap implements RenderStage {
@@ -51,6 +56,9 @@ public class ToneMap implements RenderStage {
      */
     @Getter @NonNull private final AutoExposure autoExposure;
 
+    /** The bloom blur. */
+    @NonNull private final Bloom bloom;
+
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
 
@@ -62,14 +70,17 @@ public class ToneMap implements RenderStage {
      *
      * @param shader The tone map shaders.
      * @param exposureShader The automatic exposure compute shader.
+     * @param bloomShader The bloom compute shader.
      * @param quadMesh The mesh to draw over the screen.
      */
     public ToneMap(
             @NonNull ShaderVulkan shader,
             @NonNull ShaderVulkan exposureShader,
+            @NonNull ShaderVulkan bloomShader,
             @NonNull QuadMesh quadMesh) {
         this.shader = shader;
         autoExposure = new AutoExposure(exposureShader);
+        bloom = new Bloom(bloomShader);
         this.quadMesh = quadMesh;
         pipelineLayout = VK_NULL_HANDLE;
         pipeline = VK_NULL_HANDLE;
@@ -99,6 +110,7 @@ public class ToneMap implements RenderStage {
                 FullScreenPass.createPipeline(
                         state, shader, pipelineLayout, PipelineManagerVulkan.SCREEN_FORMAT, null);
         autoExposure.initialize(state);
+        bloom.initialize(state);
     }
 
     @Override
@@ -108,6 +120,7 @@ public class ToneMap implements RenderStage {
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
         autoExposure.cleanup(state);
+        bloom.cleanup(state);
     }
 
     @Override
@@ -161,6 +174,11 @@ public class ToneMap implements RenderStage {
             } else if (!auto) {
                 autoExposure.reset();
             }
+            final GraphicsSettings settings = GraphicsManager.getSettings();
+            final int bloomLevels =
+                    settings.bloom && settings.bloomStrength > 0 && width > 0 && height > 0
+                            ? bloom.record(commandBuffer, state, source, width, height)
+                            : 0;
 
             VkRenderingAttachmentInfo.Buffer colorAttachments =
                     VkRenderingAttachmentInfo.calloc(1, stack);
@@ -197,6 +215,21 @@ public class ToneMap implements RenderStage {
                         autoExposure.getStateAddress());
                 constants.putInt(
                         ShaderBindings.ToneMap.PUSH_CONSTANT_AUTO_EXPOSURE_OFFSET, auto ? 1 : 0);
+                constants.putInt(
+                        ShaderBindings.ToneMap.PUSH_CONSTANT_BLOOM_INDEX_OFFSET,
+                        bloomLevels > 0 ? state.bloomChain.getBindlessIndex() : -1);
+                constants.putFloat(
+                        ShaderBindings.ToneMap.PUSH_CONSTANT_BLOOM_STRENGTH_OFFSET,
+                        Math.min(1, settings.bloomStrength));
+                constants.putFloat(
+                        ShaderBindings.ToneMap.PUSH_CONSTANT_BLOOM_SCALE_OFFSET,
+                        bloomLevels > 0 ? 1f / bloomLevels : 0);
+                constants.putInt(
+                        ShaderBindings.ToneMap.PUSH_CONSTANT_BLOOM_SIZE_OFFSET,
+                        BloomMath.levelSize(width, 0));
+                constants.putInt(
+                        ShaderBindings.ToneMap.PUSH_CONSTANT_BLOOM_SIZE_OFFSET + Integer.BYTES,
+                        BloomMath.levelSize(height, 0));
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
                 FullScreenPass.draw(commandBuffer, quadMesh, width, height, stack);

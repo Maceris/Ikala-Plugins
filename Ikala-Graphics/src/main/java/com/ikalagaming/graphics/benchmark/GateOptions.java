@@ -189,6 +189,15 @@ final class GateOptions {
         if (coarseBricks != null) {
             settings.coarseBricks = Boolean.parseBoolean(coarseBricks);
         }
+        // Off, bright light doesn't glow; or how much of the blur is blended in
+        final String bloom = System.getProperty(prefix + "bloom");
+        if (bloom != null) {
+            settings.bloom = Boolean.parseBoolean(bloom.trim());
+        }
+        final String bloomStrength = System.getProperty(prefix + "bloomStrength");
+        if (bloomStrength != null) {
+            settings.bloomStrength = Float.parseFloat(bloomStrength.trim());
+        }
         final String translucentShadows = System.getProperty(prefix + "translucentShadows");
         if (translucentShadows != null) {
             settings.translucentShadows = Boolean.parseBoolean(translucentShadows);

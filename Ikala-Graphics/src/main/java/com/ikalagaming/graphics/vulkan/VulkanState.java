@@ -121,6 +121,9 @@ public class VulkanState {
     /** The depth pyramid the scene is culled against, sized with the g-buffer. */
     public DepthPyramid depthPyramid = null;
 
+    /** The images bloom blurs the scene through, shared by every frame. */
+    public BloomChain bloomChain = null;
+
     /** The voxel-based transparency volume, sized with the g-buffer. */
     public OitVolume oitVolume = null;
 

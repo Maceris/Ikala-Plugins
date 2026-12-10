@@ -19,6 +19,16 @@ public class GraphicsSettings {
         HIGH,
     }
 
+    /**
+     * Whether bright light glows, scattered around what is much brighter than its surroundings, as
+     * by a lens or the eye: the whole image is blurred and {@link #bloomStrength} of it blended in,
+     * with no brightness threshold, so it doesn't change with exposure.
+     */
+    public boolean bloom = true;
+
+    /** How much of the blurred image {@link #bloom} blends in, from 0 to 1. */
+    public float bloomStrength = 0.04f;
+
     /** Whether anti-aliasing is enabled. */
     public boolean antiAliasing = true;
 

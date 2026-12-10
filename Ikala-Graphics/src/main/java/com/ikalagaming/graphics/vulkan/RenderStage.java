@@ -10,6 +10,7 @@ public interface RenderStage {
         ANIMATION,
         ATMOSPHERE,
         AUTO_EXPOSURE,
+        BLOOM,
         TABLE_SCATTER,
         CULL,
         LOD_CULL,

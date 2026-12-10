@@ -1308,6 +1308,14 @@ public class VulkanInstance {
         shaderMap.addShader(
                 RenderStage.Type.AUTO_EXPOSURE, new ShaderVulkan(exposureModules, state));
 
+        List<ShaderVulkan.ShaderModuleData> bloomModules = new ArrayList<>();
+        bloomModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        "shaders/bloom.comp",
+                        ShaderVulkan.Type.COMPUTE,
+                        ShaderVulkan.Location.BUNDLED));
+        shaderMap.addShader(RenderStage.Type.BLOOM, new ShaderVulkan(bloomModules, state));
+
         List<ShaderVulkan.ShaderModuleData> scatterModules = new ArrayList<>();
         scatterModules.add(
                 new ShaderVulkan.ShaderModuleData(

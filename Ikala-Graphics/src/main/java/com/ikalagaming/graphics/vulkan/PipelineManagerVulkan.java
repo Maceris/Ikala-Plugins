@@ -369,6 +369,7 @@ public class PipelineManagerVulkan {
                 new ToneMap(
                         shaders.getShader(RenderStage.Type.TONEMAP),
                         shaders.getShader(RenderStage.Type.AUTO_EXPOSURE),
+                        shaders.getShader(RenderStage.Type.BLOOM),
                         quadMesh);
         stageToneMap.initialize(state);
         stageTaa = new Taa(shaders.getShader(RenderStage.Type.TAA), quadMesh);
@@ -957,6 +958,8 @@ public class PipelineManagerVulkan {
             state.realSize.set(width, height, 1);
             state.depthPyramid = new DepthPyramid(state);
             state.depthPyramid.resize(state, width, height);
+            state.bloomChain = new BloomChain(state);
+            state.bloomChain.resize(state, width, height);
             state.oitVolume = new OitVolume(state);
             state.oitVolume.resize(state, width, height);
             state.fogVolume = new FogVolume(state);
@@ -1305,6 +1308,8 @@ public class PipelineManagerVulkan {
         cleanupShadowMaps(state);
         state.depthPyramid.cleanup(state);
         state.depthPyramid = null;
+        state.bloomChain.cleanup(state);
+        state.bloomChain = null;
         state.oitVolume.cleanup(state);
         state.oitVolume = null;
         state.fogVolume.cleanup(state);
@@ -1723,6 +1728,7 @@ public class PipelineManagerVulkan {
                 createIntermediaryTextures(state, state.perFrameData[i], imageExtent);
             }
             state.depthPyramid.resize(state, newWidth, newHeight);
+            state.bloomChain.resize(state, newWidth, newHeight);
             state.oitVolume.resize(state, newWidth, newHeight);
             state.fogVolume.resize(state, newWidth, newHeight);
         }

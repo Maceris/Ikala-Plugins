@@ -329,6 +329,13 @@ class ShaderBindingsTest {
                         "instance_transform.comp"),
                 pushConstants("TAA", ShaderBindings.Taa.class, "taa.frag"),
                 pushConstants(
+                        "tone map",
+                        ShaderBindings.ToneMap.class,
+                        "tonemap.frag",
+                        "AUTO_EXPOSURE",
+                        "useAutoExposure"),
+                pushConstants("bloom", ShaderBindings.Bloom.class, "bloom.comp"),
+                pushConstants(
                         "visibility temporal",
                         ShaderBindings.VisibilityTemporal.class,
                         "visibility_temporal.frag"),

@@ -380,6 +380,50 @@ public class ShaderBindings {
         }
     }
 
+    /** Bloom shader variables, see {@code bloom.comp}. */
+    public static class Bloom {
+        /** The size in use of what is read, two ints. */
+        public static final int PUSH_CONSTANT_SOURCE_SIZE_OFFSET = 0;
+
+        /** The size in use of the level being written, two ints. */
+        public static final int PUSH_CONSTANT_DESTINATION_SIZE_OFFSET = 2 * Integer.BYTES;
+
+        /** The level being written. */
+        public static final int PUSH_CONSTANT_LEVEL_OFFSET = 4 * Integer.BYTES;
+
+        /** What the pass does, one of the MODE constants. */
+        public static final int PUSH_CONSTANT_MODE_OFFSET = 5 * Integer.BYTES;
+
+        /** The bindless slot of the scene color, for the first pass. */
+        public static final int PUSH_CONSTANT_SCENE_COLOR_INDEX_OFFSET = 6 * Integer.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = 7 * Integer.BYTES;
+
+        /** Down from the scene color into level 0. */
+        public static final int MODE_FIRST = 0;
+
+        /** Down from the level before. */
+        public static final int MODE_DOWN = 1;
+
+        /** Up from the level after, adding to the level written. */
+        public static final int MODE_UP = 2;
+
+        /** The binding of the level being written, in set 0. */
+        public static final int DESTINATION_BINDING = 0;
+
+        /** The binding of every level, filtered, in set 0. */
+        public static final int CHAIN_BINDING = 1;
+
+        /** The width and height of each compute workgroup, in texels. */
+        public static final int WORKGROUP_SIZE = 8;
+
+        /** Private constructor so this class is not instantiated. */
+        private Bloom() {
+            cutItOut();
+        }
+    }
+
     /** Depth pyramid shader variables, see {@code depth_pyramid.comp}. */
     public static class DepthPyramid {
         /** The size of what is read, two ints. */
@@ -1188,9 +1232,25 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_AUTO_EXPOSURE_OFFSET =
                 PUSH_CONSTANT_EXPOSURE_STATE_OFFSET + Long.BYTES;
 
+        /** The bindless slot of the bloom chain, or -1 for no bloom. */
+        public static final int PUSH_CONSTANT_BLOOM_INDEX_OFFSET =
+                PUSH_CONSTANT_AUTO_EXPOSURE_OFFSET + Integer.BYTES;
+
+        /** How much of the bloom is blended in, from 0 to 1. */
+        public static final int PUSH_CONSTANT_BLOOM_STRENGTH_OFFSET =
+                PUSH_CONSTANT_BLOOM_INDEX_OFFSET + Integer.BYTES;
+
+        /** One over how many levels the bloom summed, to average them. */
+        public static final int PUSH_CONSTANT_BLOOM_SCALE_OFFSET =
+                PUSH_CONSTANT_BLOOM_STRENGTH_OFFSET + Float.BYTES;
+
+        /** The size of the bloom chain's level 0 in use, two ints. */
+        public static final int PUSH_CONSTANT_BLOOM_SIZE_OFFSET =
+                PUSH_CONSTANT_BLOOM_SCALE_OFFSET + Float.BYTES;
+
         /** The size of the push constants in bytes. */
         public static final int PUSH_CONSTANTS_SIZE =
-                PUSH_CONSTANT_AUTO_EXPOSURE_OFFSET + Integer.BYTES;
+                PUSH_CONSTANT_BLOOM_SIZE_OFFSET + 2 * Integer.BYTES;
 
         /** Private constructor so this class is not instantiated. */
         private ToneMap() {
