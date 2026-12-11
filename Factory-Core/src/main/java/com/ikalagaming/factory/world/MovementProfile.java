@@ -316,7 +316,8 @@ public record MovementProfile(
                 Gait.jumpSpeedFor(Meters.units(jumpHeight)),
                 climbing == Climbing.NONE ? 0 : Meters.perFrame(climbSpeed),
                 PlayerSimulation.CLIMB_SLIDE_SPEED,
-                PlayerSimulation.CLIMB_SIDE_SPEED);
+                PlayerSimulation.CLIMB_SIDE_SPEED,
+                climbing == Climbing.ANY);
     }
 
     /**

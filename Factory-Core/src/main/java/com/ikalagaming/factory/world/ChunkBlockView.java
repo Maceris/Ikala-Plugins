@@ -59,4 +59,11 @@ public final class ChunkBlockView implements BlockView {
         }
         return shapes.climbFaces(chunk.getBlock(x & IN_CHUNK, y & IN_CHUNK, z & IN_CHUNK));
     }
+
+    @Override
+    public boolean holds(int x, int y, int z) {
+        final Chunk chunk = chunks.apply(ChunkPos.containing(x, y, z));
+        return chunk == null
+                || shapes.holds(chunk.getBlock(x & IN_CHUNK, y & IN_CHUNK, z & IN_CHUNK));
+    }
 }

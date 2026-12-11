@@ -210,16 +210,43 @@ public final class PlayerSimulation {
         final long height = body.height();
         final long speed = input.held(PlayerInput.SPRINT) ? gait.sprintSpeed() : gait.walkSpeed();
         final long[] wanted = direction(input, speed);
+        final long[] min = {before.x() - halfWidth, before.y(), before.z() - halfWidth};
+        final long[] max = {before.x() + halfWidth, before.y() + height, before.z() + halfWidth};
+        int walls = 0;
+        boolean ceiling = false;
+        if (gait.clings()) {
+            walls = wallFaces(blocks, min, max);
+            ceiling = !before.onGround() && holdsToward(blocks, min, max, BoxSweep.Y, 1);
+        }
+        final boolean moving = wanted[0] != 0 || wanted[1] != 0;
+        // A ceiling holds unless sneaking lets go, or, in a corner with a wall, nothing is pressed
+        // and the body slides down the wall as on a ladder
+        final boolean hanging =
+                ceiling
+                        && !input.held(PlayerInput.DOWN)
+                        && (walls == 0 || moving || input.held(PlayerInput.UP));
+        // On the ground a wall is only climbed by moving into it or holding jump
+        final boolean clinging =
+                walls != 0
+                        && (!before.onGround()
+                                || input.held(PlayerInput.UP)
+                                || into(walls, wanted));
         final int climb =
                 blocks.climbFaces(
-                        (int) (before.x() >> Fixed.SHIFT),
-                        (int) (before.y() >> Fixed.SHIFT),
-                        (int) (before.z() >> Fixed.SHIFT));
-        final long control = before.onGround() || climb != 0 ? GROUND_CONTROL : AIR_CONTROL;
+                                (int) (before.x() >> Fixed.SHIFT),
+                                (int) (before.y() >> Fixed.SHIFT),
+                                (int) (before.z() >> Fixed.SHIFT))
+                        | (clinging ? walls : 0);
+        final long control =
+                before.onGround() || climb != 0 || hanging ? GROUND_CONTROL : AIR_CONTROL;
         long vx = approach(before.vx(), wanted[0], control);
         long vz = approach(before.vz(), wanted[1], control);
         long vy = before.mode() == MoveMode.WALKING ? before.vy() : 0;
-        if (climb != 0) {
+        if (hanging) {
+            vx = Math.clamp(vx, -gait.climbSideSpeed(), gait.climbSideSpeed());
+            vz = Math.clamp(vz, -gait.climbSideSpeed(), gait.climbSideSpeed());
+            vy = 0;
+        } else if (climb != 0) {
             vx = Math.clamp(vx, -gait.climbSideSpeed(), gait.climbSideSpeed());
             vz = Math.clamp(vz, -gait.climbSideSpeed(), gait.climbSideSpeed());
             if (input.held(PlayerInput.UP) || into(climb, wanted)) {
@@ -236,8 +263,6 @@ public final class PlayerSimulation {
             vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
         }
 
-        final long[] min = {before.x() - halfWidth, before.y(), before.z() - halfWidth};
-        final long[] max = {before.x() + halfWidth, before.y() + height, before.z() + halfWidth};
         final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
         boolean onGround = vy < 0 && dy != vy;
         if (dy != vy) {
@@ -293,6 +318,120 @@ public final class PlayerSimulation {
                 || (faces & 1 << Aim.EAST) != 0 && wanted[0] > 0
                 || (faces & 1 << Aim.NORTH) != 0 && wanted[1] < 0
                 || (faces & 1 << Aim.SOUTH) != 0 && wanted[1] > 0;
+    }
+
+    /**
+     * The sides of a box that touch a collision box something that clings can hold on to.
+     *
+     * @param blocks The blocks.
+     * @param min The box's low corner.
+     * @param max The box's high corner.
+     * @return A mask of {@code 1 << face}, faces as {@link Aim#WEST} to {@link Aim#SOUTH}.
+     */
+    private static int wallFaces(BlockView blocks, long[] min, long[] max) {
+        int faces = 0;
+        if (holdsToward(blocks, min, max, BoxSweep.X, -1)) {
+            faces |= 1 << Aim.WEST;
+        }
+        if (holdsToward(blocks, min, max, BoxSweep.X, 1)) {
+            faces |= 1 << Aim.EAST;
+        }
+        if (holdsToward(blocks, min, max, BoxSweep.Z, -1)) {
+            faces |= 1 << Aim.NORTH;
+        }
+        if (holdsToward(blocks, min, max, BoxSweep.Z, 1)) {
+            faces |= 1 << Aim.SOUTH;
+        }
+        return faces;
+    }
+
+    /**
+     * Whether a box touches, on one side, a collision box of a block that can be held: one the box
+     * would overlap if it moved the smallest step that way.
+     *
+     * @param blocks The blocks.
+     * @param min The box's low corner.
+     * @param max The box's high corner.
+     * @param axis The axis.
+     * @param sign Which way along it, 1 or -1.
+     * @return True if it touches one.
+     */
+    private static boolean holdsToward(
+            BlockView blocks, long[] min, long[] max, int axis, int sign) {
+        final long[] lo = min.clone();
+        final long[] hi = max.clone();
+        lo[axis] += sign;
+        hi[axis] += sign;
+        final long[] first = new long[3];
+        final long[] last = new long[3];
+        for (int i = 0; i < 3; ++i) {
+            first[i] = Math.floorDiv(lo[i], Fixed.ONE);
+            last[i] = Math.floorDiv(hi[i] - 1, Fixed.ONE);
+        }
+        for (long x = first[0]; x <= last[0]; ++x) {
+            for (long y = first[1]; y <= last[1]; ++y) {
+                for (long z = first[2]; z <= last[2]; ++z) {
+                    if (touchesHeld(blocks, (int) x, (int) y, (int) z, lo, hi, min, max)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a block can be held and one of its collision boxes overlaps a nudged box but not the
+     * box before the nudge.
+     *
+     * @param blocks The blocks.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param lo The nudged box's low corner.
+     * @param hi The nudged box's high corner.
+     * @param min The box's low corner before the nudge.
+     * @param max The box's high corner before the nudge.
+     * @return True if it does.
+     */
+    @SuppressWarnings("java:S107") // A cell and two boxes
+    private static boolean touchesHeld(
+            BlockView blocks, int x, int y, int z, long[] lo, long[] hi, long[] min, long[] max) {
+        final BlockShape shape = blocks.shape(x, y, z);
+        if (shape.boxCount() == 0 || !blocks.holds(x, y, z)) {
+            return false;
+        }
+        final long[] origin = {(long) x * Fixed.ONE, (long) y * Fixed.ONE, (long) z * Fixed.ONE};
+        final long[] from = new long[3];
+        final long[] to = new long[3];
+        for (int box = 0; box < shape.boxCount(); ++box) {
+            for (int axis = 0; axis < 3; ++axis) {
+                from[axis] = origin[axis] + shape.get(box, axis) * Fixed.GRID;
+                to[axis] = origin[axis] + shape.get(box, axis + 3) * Fixed.GRID;
+            }
+            if (overlaps(from, to, lo, hi) && !overlaps(from, to, min, max)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether two boxes overlap, strictly, so boxes that only touch don't.
+     *
+     * @param aMin The first box's low corner.
+     * @param aMax The first box's high corner.
+     * @param bMin The second box's low corner.
+     * @param bMax The second box's high corner.
+     * @return True if they overlap.
+     */
+    private static boolean overlaps(long[] aMin, long[] aMax, long[] bMin, long[] bMax) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (aMin[axis] >= bMax[axis] || aMax[axis] <= bMin[axis]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

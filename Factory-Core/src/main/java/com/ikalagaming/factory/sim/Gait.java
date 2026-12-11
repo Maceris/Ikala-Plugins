@@ -12,6 +12,8 @@ package com.ikalagaming.factory.sim;
  * @param climbSlideSpeed The fastest slide down while climbing, in units per frame.
  * @param climbSideSpeed The fastest move across while climbing, along each of x and z, in units per
  *     frame.
+ * @param clings Whether it holds on to any solid wall or ceiling it touches, as a spider does, and
+ *     not only to ladders.
  */
 public record Gait(
         long walkSpeed,
@@ -19,7 +21,8 @@ public record Gait(
         long jumpSpeed,
         long climbSpeed,
         long climbSlideSpeed,
-        long climbSideSpeed) {
+        long climbSideSpeed,
+        boolean clings) {
 
     /** The player's speeds, from {@link PlayerSimulation}. */
     public static final Gait PLAYER =
@@ -30,6 +33,26 @@ public record Gait(
                     PlayerSimulation.CLIMB_SPEED,
                     PlayerSimulation.CLIMB_SLIDE_SPEED,
                     PlayerSimulation.CLIMB_SIDE_SPEED);
+
+    /**
+     * Speeds for something that climbs ladders at most, not walls and ceilings.
+     *
+     * @param walkSpeed Walking speed, in {@link Fixed} units per frame.
+     * @param sprintSpeed Sprinting speed, in units per frame.
+     * @param jumpSpeed The upward speed a jump starts with, in units per frame.
+     * @param climbSpeed Climbing up, in units per frame.
+     * @param climbSlideSpeed The fastest slide down while climbing, in units per frame.
+     * @param climbSideSpeed The fastest move across while climbing, in units per frame.
+     */
+    public Gait(
+            long walkSpeed,
+            long sprintSpeed,
+            long jumpSpeed,
+            long climbSpeed,
+            long climbSlideSpeed,
+            long climbSideSpeed) {
+        this(walkSpeed, sprintSpeed, jumpSpeed, climbSpeed, climbSlideSpeed, climbSideSpeed, false);
+    }
 
     /**
      * Checks the speeds.

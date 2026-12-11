@@ -6,6 +6,7 @@ import com.ikalagaming.factory.sim.BlockShape;
 import lombok.NonNull;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,13 +27,30 @@ public final class BlockShapes {
     /** The states and what each works out to. */
     private final StateTable table;
 
+    /** The tag of blocks too slick for anything to cling to. */
+    public static final String TAG_UNCLIMBABLE = "unclimbable";
+
+    /** The names of blocks too slick to cling to. */
+    private final Set<String> unclimbable;
+
     /**
      * Shapes from a table of states.
      *
      * @param table The table.
      */
     private BlockShapes(@NonNull StateTable table) {
+        this(table, Set.of());
+    }
+
+    /**
+     * Shapes from a table of states, with the blocks nothing clings to.
+     *
+     * @param table The table.
+     * @param unclimbable The names of blocks too slick to cling to.
+     */
+    private BlockShapes(@NonNull StateTable table, @NonNull Set<String> unclimbable) {
         this.table = table;
+        this.unclimbable = Set.copyOf(unclimbable);
     }
 
     /**
@@ -42,7 +60,24 @@ public final class BlockShapes {
      * @return The table.
      */
     public static BlockShapes of(@NonNull BlockRegistry blocks) {
-        return new BlockShapes(StateTable.of(blocks));
+        final Set<String> unclimbable = new HashSet<>();
+        for (String name : blocks.getNames()) {
+            if (blocks.blockHasTag(name, TAG_UNCLIMBABLE)) {
+                unclimbable.add(name);
+            }
+        }
+        return new BlockShapes(StateTable.of(blocks), unclimbable);
+    }
+
+    /**
+     * Shapes from a table of states, with the blocks nothing clings to.
+     *
+     * @param table The table.
+     * @param unclimbable The names of blocks too slick to cling to.
+     * @return The shapes.
+     */
+    public static BlockShapes of(@NonNull StateTable table, @NonNull Set<String> unclimbable) {
+        return new BlockShapes(table, unclimbable);
     }
 
     /**
@@ -120,6 +155,16 @@ public final class BlockShapes {
     public int climbFaces(@NonNull Block block) {
         final int id = table.id(block);
         return id == StateTable.UNKNOWN ? 0 : table.climbFaces(id);
+    }
+
+    /**
+     * Whether something that clings to any surface can hold on to a block.
+     *
+     * @param block The block.
+     * @return False for a block tagged {@value #TAG_UNCLIMBABLE}.
+     */
+    public boolean holds(@NonNull Block block) {
+        return !unclimbable.contains(block.getName());
     }
 
     /**

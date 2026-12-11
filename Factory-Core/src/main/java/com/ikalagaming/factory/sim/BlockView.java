@@ -79,4 +79,17 @@ public interface BlockView {
     default int climbFaces(int x, int y, int z) {
         return 0;
     }
+
+    /**
+     * Whether something that clings to any surface can hold on to a block's collision box: false
+     * for blocks too slick to climb, like ice.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return True unless the view knows better.
+     */
+    default boolean holds(int x, int y, int z) {
+        return true;
+    }
 }

@@ -875,6 +875,21 @@ public final class GameScripts {
     }
 
     /**
+     * How high a creature's feet are, as the server last placed it.
+     *
+     * @param index Which, in the order they were added.
+     * @return The y, or NaN if there is no such creature.
+     */
+    public static double creatureY(int index) {
+        return read(
+                () -> {
+                    final ClientCreatures.Drawn found = creature(index);
+                    return found == null ? Double.NaN : found.y();
+                },
+                Double.NaN);
+    }
+
+    /**
      * Where a creature's feet are along z, as the server last placed it.
      *
      * @param index Which, in the order they were added.
