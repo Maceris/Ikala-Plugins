@@ -8,6 +8,7 @@ import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
+import com.ikalagaming.factory.networking.request.clientbound.CreatureUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
@@ -146,6 +147,7 @@ public class RequestRegistry {
         registerClientBound(InventoryUpdate.class);
         registerClientBound(BlockActionsAnswered.class);
         registerClientBound(ItemUpdates.class);
+        registerClientBound(CreatureUpdates.class);
         registerServerBound(Hello.class);
         registerServerBound(SignIn.class);
         registerServerBound(ChatSend.class);

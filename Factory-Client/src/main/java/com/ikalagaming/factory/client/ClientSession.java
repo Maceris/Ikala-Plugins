@@ -14,6 +14,7 @@ import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
 import com.ikalagaming.factory.networking.request.clientbound.ClientBoundRequestHandler;
+import com.ikalagaming.factory.networking.request.clientbound.CreatureUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
@@ -106,6 +107,9 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /** The item entities in chunks this client has. Main thread only. */
     @Getter private final ClientItems items = new ClientItems();
+
+    /** The creatures near the player, drawn between the places the server sent. */
+    @Getter private final ClientCreatures creatures = new ClientCreatures();
 
     /**
      * The player's inventory and hotbars, as the server sent them.
@@ -567,6 +571,12 @@ public final class ClientSession implements ClientBoundRequestHandler {
     }
 
     @Override
+    public void handle(@NonNull CreatureUpdates request) {
+        creatures.onUpdates(
+                request, prediction == null ? request.getFrame() : prediction.getFrame());
+    }
+
+    @Override
     public void handle(@NonNull BlockActionsAnswered request) {
         settle(predicted.answered(request.getFrame()), request.getFrame());
     }
@@ -952,5 +962,6 @@ public final class ClientSession implements ClientBoundRequestHandler {
         frameClock = null;
         predicted.clear();
         items.clear();
+        creatures.clear();
     }
 }

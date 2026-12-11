@@ -149,6 +149,12 @@ public final class ServerPlayer {
      */
     final java.util.Map<Long, long[]> knownItems = new java.util.HashMap<>();
 
+    /**
+     * The creatures this player has been sent, by entity, with where each was and which way it
+     * faced when last sent: x, y, z and yaw. Tick thread only.
+     */
+    final java.util.Map<Long, long[]> knownCreatures = new java.util.HashMap<>();
+
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();
 

@@ -9,6 +9,7 @@ import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.lab.LabTool;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
+import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.WorldRenderer;
 import com.ikalagaming.factory.sim.Angle;
@@ -106,11 +107,12 @@ public final class GameOverlay {
                 .toggle("chunks", "Chunk borders", () -> chunkBorders, on -> chunkBorders = on)
                 .toggle(
                         "entities",
-                        "Player box and look direction",
+                        "Entity boxes, look direction and creature kinds",
                         () -> entityBoxes,
                         on -> {
                             entityBoxes = on;
                             ItemRenderer.setBoxes(on);
+                            CreatureRenderer.setLabels(on);
                         });
         final WindowManager windows = GraphicsManager.getWindowManager();
         graphics.debugSection(TOOLS, "Tools", 800, false)
@@ -168,6 +170,7 @@ public final class GameOverlay {
     public void setEntityBoxes(boolean show) {
         entityBoxes = show;
         ItemRenderer.setBoxes(show);
+        CreatureRenderer.setLabels(show);
     }
 
     /**

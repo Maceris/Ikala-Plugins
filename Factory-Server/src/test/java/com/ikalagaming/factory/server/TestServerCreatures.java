@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.networking.request.clientbound.CreatureUpdates;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.Fixed;
@@ -88,6 +89,19 @@ class TestServerCreatures {
     }
 
     /**
+     * The creature updates a client was sent, oldest first.
+     *
+     * @param client The client.
+     * @return The updates.
+     */
+    private static List<CreatureUpdates> updates(Recorder client) {
+        return client.sent.stream()
+                .filter(CreatureUpdates.class::isInstance)
+                .map(CreatureUpdates.class::cast)
+                .toList();
+    }
+
+    /**
      * Creatures are added, steered by their behavior in world frames, held by a frozen clock, and
      * removed.
      */
@@ -134,6 +148,14 @@ class TestServerCreatures {
                     say(world, owner, "/creature list", ownerClient)
                             .equals(rat + " test:rat at 0.50, 64.00, 0.50"));
 
+            final CreatureUpdates first = updates(ownerClient).getFirst();
+            assertEquals(List.of(rat), first.getIds());
+            assertEquals(
+                    "test:rat", first.getKinds().getFirst(), "a new one is sent with its kind");
+            ownerClient.sent.clear();
+            frames(world, 5);
+            assertTrue(updates(ownerClient).isEmpty(), "nothing is sent while it stands still");
+
             say(world, owner, "/creature do " + rat + " walk forward", ownerClient);
             frames(world, 30);
             final Movement walked = world.creatureMovement(rat);
@@ -151,9 +173,13 @@ class TestServerCreatures {
             assertEquals(
                     "There's no creature 99999.",
                     say(world, owner, "/creature do 99999 idle", ownerClient));
+            final List<CreatureUpdates> moves = updates(ownerClient);
+            assertTrue(moves.size() > 1, "moves are sent while it walks");
+            assertEquals("", moves.getLast().getKinds().getFirst(), "a known one comes without");
             assertEquals(
                     "Removed 1 creature.", say(world, owner, "/creature remove all", ownerClient));
             assertTrue(world.creatures().isEmpty());
+            assertEquals(List.of(rat), updates(ownerClient).getLast().getGone());
         }
     }
 }

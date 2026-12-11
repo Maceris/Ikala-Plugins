@@ -16,6 +16,7 @@ import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
+import com.ikalagaming.factory.networking.request.clientbound.CreatureUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
@@ -1983,6 +1984,7 @@ public final class ServerWorld implements AutoCloseable {
             player.getConnection().send(state);
             sendInventory(player);
             sendItems(player, frame, taken);
+            sendCreatures(player, frame);
             if (player.blockActions) {
                 // After the frame's block changes, which are sent in order before it
                 player.blockActions = false;
@@ -2266,6 +2268,58 @@ public final class ServerWorld implements AutoCloseable {
             if (!seen.contains(entity)) {
                 known.remove();
                 updates.remove(entity, taken.getOrDefault(entity, ItemUpdates.NOBODY));
+            }
+        }
+        if (!updates.isEmpty()) {
+            player.getConnection().send(updates);
+        }
+    }
+
+    /**
+     * Send a player what changed among the creatures in chunks they have, if anything did: those
+     * new to them with their kind, those that moved or turned, and those gone. Tick thread only.
+     *
+     * @param player The player.
+     * @param frame The frame just run.
+     */
+    private void sendCreatures(@NonNull ServerPlayer player, long frame) {
+        final CreatureUpdates updates = new CreatureUpdates(frame);
+        final Set<Long> seen = new HashSet<>();
+        for (long entity : creatures.keySet()) {
+            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, entity);
+            final ChunkPos pos =
+                    ChunkPos.containing(
+                            (int) Fixed.block(movement.x()),
+                            (int) Fixed.block(movement.y()),
+                            (int) Fixed.block(movement.z()));
+            if (!player.sent.contains(pos)) {
+                continue;
+            }
+            seen.add(entity);
+            final long[] known = player.knownCreatures.get(entity);
+            if (known != null
+                    && known[0] == movement.x()
+                    && known[1] == movement.y()
+                    && known[2] == movement.z()
+                    && known[3] == movement.yaw()) {
+                continue;
+            }
+            updates.update(
+                    entity,
+                    known == null ? sim.get(Creatures.CREATURE, entity).kind() : "",
+                    movement.x(),
+                    movement.y(),
+                    movement.z(),
+                    movement.yaw());
+            player.knownCreatures.put(
+                    entity, new long[] {movement.x(), movement.y(), movement.z(), movement.yaw()});
+        }
+        final var known = player.knownCreatures.keySet().iterator();
+        while (known.hasNext()) {
+            final long entity = known.next();
+            if (!seen.contains(entity)) {
+                known.remove();
+                updates.remove(entity);
             }
         }
         if (!updates.isEmpty()) {

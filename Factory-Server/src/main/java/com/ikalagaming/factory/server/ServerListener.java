@@ -32,6 +32,10 @@ public class ServerListener implements Listener {
                 ContentFolders.installed(), server.getRegistries().getItemRegistry());
         DefinitionLoader.loadMovement(
                 ContentFolders.installed(), server.getRegistries().getMovementRegistry());
+        DefinitionLoader.loadCreatures(
+                ContentFolders.installed(),
+                server.getRegistries().getCreatureRegistry(),
+                server.getRegistries().getMovementRegistry());
         new LoadingItemsCompleted().fire();
         new ServerLoaded().fire();
     }

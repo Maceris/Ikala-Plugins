@@ -25,6 +25,7 @@ import com.ikalagaming.factory.networking.udp.UdpClient;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
 import com.ikalagaming.factory.render.BlockEffects;
+import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.render.PlayerSplashes;
@@ -146,6 +147,9 @@ public final class SinglePlayerGame {
 
     /** Draws item entities, while playing. */
     private static ItemRenderer itemRenderer;
+
+    /** Draws the creatures. Render thread only. */
+    private static CreatureRenderer creatureRenderer;
 
     /** Whether a throw key was down when input was last sampled, so holding throws once. */
     private static boolean dropWasDown;
@@ -381,6 +385,10 @@ public final class SinglePlayerGame {
             itemRenderer.close();
             itemRenderer = null;
         }
+        if (creatureRenderer != null) {
+            creatureRenderer.close();
+            creatureRenderer = null;
+        }
         if (renderer != null) {
             renderer.close();
             renderer = null;
@@ -409,6 +417,15 @@ public final class SinglePlayerGame {
      */
     public static BlockEffects getBlockEffects() {
         return blockEffects;
+    }
+
+    /**
+     * What draws the creatures of the world being played. Render thread only.
+     *
+     * @return It, or null when not playing.
+     */
+    public static CreatureRenderer getCreatureRenderer() {
+        return creatureRenderer;
     }
 
     /**
@@ -553,6 +570,8 @@ public final class SinglePlayerGame {
         itemRenderer =
                 new ItemRenderer(
                         GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME), renderer);
+        creatureRenderer =
+                new CreatureRenderer(GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME));
         water =
                 new WaterRenderer(
                         GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
@@ -732,7 +751,8 @@ public final class SinglePlayerGame {
     }
 
     /**
-     * Draw the item entities a little in the past, flying picked up ones to whoever took them.
+     * Draw the item entities and creatures a little in the past, flying picked up items to whoever
+     * took them.
      *
      * @param playing The session.
      * @param prediction The prediction.
@@ -750,6 +770,9 @@ public final class SinglePlayerGame {
         final double t =
                 Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
         final long frame = prediction.getFrame();
+        if (creatureRenderer != null) {
+            creatureRenderer.update(playing.getCreatures(), frame - 1 + t);
+        }
         final Movement own =
                 OtherPlayers.between(prediction.movement(frame - 1), prediction.movement(frame), t);
         itemRenderer.update(

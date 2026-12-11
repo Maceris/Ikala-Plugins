@@ -1,11 +1,13 @@
 package com.ikalagaming.factory;
 
+import com.ikalagaming.factory.client.ClientCreatures;
 import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.render.BlockEffects;
+import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.save.NewGame;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.save.Saves;
@@ -810,6 +812,115 @@ public final class GameScripts {
                     return effects == null ? -1 : effects.emitterCount();
                 },
                 -1);
+    }
+
+    /**
+     * How many creatures the client knows of.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int creatures() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null ? -1 : session.getCreatures().size();
+                },
+                -1);
+    }
+
+    /**
+     * A creature the client knows of, as the server last placed it.
+     *
+     * @param index Which, in the order they were added.
+     * @return It, or null if there is no such creature or no game.
+     */
+    private static ClientCreatures.Drawn creature(int index) {
+        final ClientSession session = SinglePlayerGame.getSession();
+        if (session == null) {
+            return null;
+        }
+        final List<ClientCreatures.Drawn> known = session.getCreatures().newest();
+        return index >= 0 && index < known.size() ? known.get(index) : null;
+    }
+
+    /**
+     * A creature's number, which {@code /creature} commands take.
+     *
+     * @param index Which, in the order they were added.
+     * @return The number, or -1 if there is no such creature. Scripts have no longs, and entity
+     *     numbers fit in an int.
+     */
+    public static int creatureId(int index) {
+        return read(
+                () -> {
+                    final ClientCreatures.Drawn found = creature(index);
+                    return found == null ? -1 : (int) found.id();
+                },
+                -1);
+    }
+
+    /**
+     * Where a creature's feet are along x, as the server last placed it.
+     *
+     * @param index Which, in the order they were added.
+     * @return The x, or NaN if there is no such creature.
+     */
+    public static double creatureX(int index) {
+        return read(
+                () -> {
+                    final ClientCreatures.Drawn found = creature(index);
+                    return found == null ? Double.NaN : found.x();
+                },
+                Double.NaN);
+    }
+
+    /**
+     * Where a creature's feet are along z, as the server last placed it.
+     *
+     * @param index Which, in the order they were added.
+     * @return The z, or NaN if there is no such creature.
+     */
+    public static double creatureZ(int index) {
+        return read(
+                () -> {
+                    final ClientCreatures.Drawn found = creature(index);
+                    return found == null ? Double.NaN : found.z();
+                },
+                Double.NaN);
+    }
+
+    /**
+     * How many creatures are drawn, with a box in the scene.
+     *
+     * @return The count, or -1 outside a game.
+     */
+    public static int creatureBoxes() {
+        return read(
+                () -> {
+                    final CreatureRenderer renderer = SinglePlayerGame.getCreatureRenderer();
+                    return renderer == null ? -1 : renderer.shownCount();
+                },
+                -1);
+    }
+
+    /**
+     * Wait until at least some creatures are drawn.
+     *
+     * @param atLeast How many.
+     * @param seconds The most seconds to wait.
+     * @return True if they were in time.
+     */
+    public static boolean waitForCreatureBoxes(int atLeast, int seconds) {
+        return waitFor(() -> creatureBoxes() >= atLeast, seconds);
+    }
+
+    /**
+     * Show creatures' kind names above them or not, as the F3 entity boxes do.
+     *
+     * @param show True to show them.
+     */
+    public static void creatureLabels(boolean show) {
+        CreatureRenderer.setLabels(show);
     }
 
     /**

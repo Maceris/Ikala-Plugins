@@ -108,4 +108,11 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request to handle.
      */
     void handle(@NonNull ItemUpdates request);
+
+    /**
+     * Handle creatures appearing, moving and going.
+     *
+     * @param request The request to handle.
+     */
+    void handle(@NonNull CreatureUpdates request);
 }
