@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
 /**
@@ -45,7 +46,9 @@ import javax.imageio.ImageIO;
  * resource packs will go in front of them later.
  *
  * <p>Textures are pixel art, sampled so their pixels stay sharp up close, of any size: a model's
- * texture coordinates decide which part of it each face shows. Render thread only.
+ * texture coordinates decide which part of it each face shows. Render thread only, except {@link
+ * #look} and {@link #itemLook}, which only read files and may be asked from any thread: the water
+ * builder asks whether blocks are fluids.
  */
 @Slf4j
 public final class BlockLooks implements AutoCloseable {
@@ -114,10 +117,10 @@ public final class BlockLooks implements AutoCloseable {
     private final List<Path> roots;
 
     /** Looks by block name; empty for blocks that have none. */
-    private final Map<String, Optional<BlockLook>> looks = new HashMap<>();
+    private final Map<String, Optional<BlockLook>> looks = new ConcurrentHashMap<>();
 
     /** Item looks by item name; empty for items that have none. */
-    private final Map<String, Optional<ItemLook>> itemLooks = new HashMap<>();
+    private final Map<String, Optional<ItemLook>> itemLooks = new ConcurrentHashMap<>();
 
     /** Models by name; null for ones that couldn't be loaded. */
     private final Map<String, MeshData> models = new HashMap<>();
