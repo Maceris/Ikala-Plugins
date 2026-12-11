@@ -422,7 +422,7 @@ public final class GoTo implements BotBehavior {
      */
     private PlayerInput follow(NavPath found, Movement self, long frame) {
         path = toGoalCell(found);
-        follower = new PathFollower(path, profile, body);
+        follower = new PathFollower(path, profile, body, navigation.view());
         status = Status.WALKING;
         claimedMove = -1;
         final PlayerInput input = follower.input(self);

@@ -50,7 +50,9 @@ public record MovementProfile(
         boolean opensDoors,
         @NonNull Harmful harmful,
         double harmfulCost,
-        double flySpeed) {
+        double flySpeed,
+        double swimSpeed,
+        boolean leavesFluid) {
 
     /** What a creature climbs. See the Navigation design doc, "Movement Profiles". */
     public enum Climbing {
@@ -152,7 +154,10 @@ public record MovementProfile(
                     perSecond(PlayerSimulation.CLIMB_SPEED),
                     true,
                     Harmful.AVOID,
-                    HARMFUL_COST);
+                    HARMFUL_COST,
+                    0,
+                    perSecond(PlayerSimulation.SWIM_SPEED),
+                    true);
 
     /**
      * Check the numbers.
@@ -171,7 +176,8 @@ public record MovementProfile(
                 || Double.isNaN(hurtCost)
                 || Double.isNaN(climbSpeed)
                 || Double.isNaN(harmfulCost)
-                || Double.isNaN(flySpeed)) {
+                || Double.isNaN(flySpeed)
+                || Double.isNaN(swimSpeed)) {
             throw new IllegalArgumentException("Movement numbers can't be NaN");
         }
         if (walkSpeed <= 0 || sprintSpeed <= 0) {
@@ -180,8 +186,11 @@ public record MovementProfile(
         if (jumpHeight < 0 || gap < 0 || safeDrop < 0 || hurtCost < 0 || harmfulCost < 0) {
             throw new IllegalArgumentException("Heights, the gap and costs can't be negative");
         }
-        if (flySpeed < 0) {
-            throw new IllegalArgumentException("The flying speed can't be negative");
+        if (flySpeed < 0 || swimSpeed < 0) {
+            throw new IllegalArgumentException("Flying and swimming speeds can't be negative");
+        }
+        if (!leavesFluid && swimSpeed == 0) {
+            throw new IllegalArgumentException("One that never leaves a fluid must swim");
         }
         if (maxDrop < safeDrop) {
             throw new IllegalArgumentException("The highest drop can't be below the safe one");
@@ -327,12 +336,87 @@ public record MovementProfile(
     }
 
     /**
+     * A profile that may fly but doesn't swim, and leaves fluids.
+     *
+     * @param name The name.
+     * @param size The size class.
+     * @param walkSpeed Walking speed, in m/s.
+     * @param sprintSpeed Sprinting speed, in m/s.
+     * @param jumpHeight How high it jumps, in meters.
+     * @param gap The longest gap it jumps, in blocks.
+     * @param safeDrop The highest drop that doesn't hurt, in meters.
+     * @param maxDrop The highest drop it takes, in meters.
+     * @param hurtCost What a hurting drop costs per meter past the safe one, in milliseconds.
+     * @param climbing What it climbs.
+     * @param climbSpeed Climbing speed, in m/s.
+     * @param opensDoors Whether it opens doors.
+     * @param harmful How it treats harm.
+     * @param harmfulCost What going into harm costs one that avoids it, in milliseconds.
+     * @param flySpeed Flying speed, in m/s; 0 for one that doesn't fly.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less swimming
+    public MovementProfile(
+            @NonNull String name,
+            @NonNull SizeClass size,
+            double walkSpeed,
+            double sprintSpeed,
+            double jumpHeight,
+            int gap,
+            double safeDrop,
+            double maxDrop,
+            double hurtCost,
+            @NonNull Climbing climbing,
+            double climbSpeed,
+            boolean opensDoors,
+            @NonNull Harmful harmful,
+            double harmfulCost,
+            double flySpeed) {
+        this(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                climbing,
+                climbSpeed,
+                opensDoors,
+                harmful,
+                harmfulCost,
+                flySpeed,
+                0,
+                true);
+    }
+
+    /**
      * Whether it flies.
      *
      * @return True if it has a flying speed.
      */
     public boolean flies() {
         return flySpeed > 0;
+    }
+
+    /**
+     * Whether it swims.
+     *
+     * @return True if it has a swimming speed.
+     */
+    public boolean swims() {
+        return swimSpeed > 0;
+    }
+
+    /**
+     * How long swimming a distance takes.
+     *
+     * @param meters The distance.
+     * @return The time in milliseconds, or infinity if it doesn't swim.
+     */
+    public double swimMillis(double meters) {
+        return swimSpeed > 0 ? meters / swimSpeed * MILLIS : Double.POSITIVE_INFINITY;
     }
 
     /**
@@ -352,7 +436,7 @@ public record MovementProfile(
      * @return The time, in milliseconds.
      */
     public double cheapestMillisPerMeter() {
-        return Math.min(walkMillis(1), flyMillis(1));
+        return Math.min(walkMillis(1), Math.min(flyMillis(1), swimMillis(1)));
     }
 
     /**
@@ -405,7 +489,9 @@ public record MovementProfile(
                 PlayerSimulation.CLIMB_SLIDE_SPEED,
                 PlayerSimulation.CLIMB_SIDE_SPEED,
                 climbing == Climbing.ANY,
-                Meters.perFrame(flySpeed));
+                Meters.perFrame(flySpeed),
+                Meters.perFrame(swimSpeed),
+                leavesFluid);
     }
 
     /**

@@ -65,6 +65,9 @@ public final class NavBuilder {
     /** Whether every cell around the chunk is open air a flier may be in, as a chunk of sky is. */
     private boolean allAir = true;
 
+    /** What a water cell's clearance adds, so water and air never share a leaf. */
+    private static final int WATER_CLEARANCE = 8;
+
     /** A builder for one build. */
     private NavBuilder() {}
 
@@ -143,6 +146,60 @@ public final class NavBuilder {
                 }
             }
         }
+    }
+
+    /**
+     * Whether a cell is open water a swimmer may be in: a fluid without boxes, nothing to climb,
+     * and not a door or harmful.
+     *
+     * @param cell The cell.
+     * @return True if it is.
+     */
+    private static boolean swumThrough(NavCell cell) {
+        return cell.kind() == BlockShape.Kind.OPEN
+                && cell.medium() == Medium.FLUID
+                && cell.climbFaces() == 0
+                && cell.marks() == 0;
+    }
+
+    /**
+     * The largest class that fits with its feet at a cell's bottom and is under water there to two
+     * thirds of its height, as movement swims it.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The class, or null if none.
+     */
+    private SizeClass largestUnder(int x, int y, int z) {
+        SizeClass fits = null;
+        for (SizeClass size : SizeClass.values()) {
+            if (!fits(size, x, y, z, 0) || !under(size, x, y, z)) {
+                break;
+            }
+            fits = size;
+        }
+        return fits;
+    }
+
+    /**
+     * Whether the cells from one up to two thirds of a class's height above its bottom are all
+     * fluid.
+     *
+     * @param size The class.
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return True if they are.
+     */
+    private boolean under(SizeClass size, int x, int y, int z) {
+        final int top = y + size.height() * 2 / 3 / BlockShape.CELL;
+        for (int cy = y; cy <= top; ++cy) {
+            if (grid[at(x, cy, z)].medium() != Medium.FLUID) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -271,12 +328,21 @@ public final class NavBuilder {
             for (int z = 0; z < World.CHUNK_SIZE; ++z) {
                 for (int x = 0; x < World.CHUNK_SIZE; ++x) {
                     final int index = Chunk.index(x, y, z);
-                    if (places[index] != 0 || !flownThrough(grid[at(x, y, z)])) {
+                    if (places[index] != 0) {
                         continue;
                     }
-                    final SizeClass fits = largestFit(x, y, z, 0);
-                    if (fits != null) {
-                        clearance[index] = (byte) (fits.ordinal() + 1);
+                    final NavCell cell = grid[at(x, y, z)];
+                    if (flownThrough(cell)) {
+                        final SizeClass fits = largestFit(x, y, z, 0);
+                        if (fits != null) {
+                            clearance[index] = (byte) (fits.ordinal() + 1);
+                        }
+                    } else if (swumThrough(cell)) {
+                        final SizeClass fits = largestUnder(x, y, z);
+                        if (fits != null) {
+                            // Water leaves never join air ones
+                            clearance[index] = (byte) (fits.ordinal() + 1 + WATER_CLEARANCE);
+                        }
                     }
                 }
             }
@@ -318,7 +384,10 @@ public final class NavBuilder {
             if (first == 0) {
                 return;
             }
-            final byte packed = NavChunk.packAir(SizeClass.of(first - 1), level);
+            final boolean water = first > WATER_CLEARANCE;
+            final byte packed =
+                    NavChunk.packLeaf(
+                            SizeClass.of(first - 1 - (water ? WATER_CLEARANCE : 0)), level, water);
             for (int dy = 0; dy < side; ++dy) {
                 for (int dz = 0; dz < side; ++dz) {
                     for (int dx = 0; dx < side; ++dx) {

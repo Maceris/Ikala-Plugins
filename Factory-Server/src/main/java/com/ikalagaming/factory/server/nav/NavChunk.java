@@ -23,8 +23,10 @@ import java.util.Arrays;
  *
  * <p>Open air that is neither, where a body fits with its feet at the cell's bottom, is kept for
  * fliers as the leaves of an octree inside each 4 x 4 x 4 box: cubes 4, 2 or 1 blocks on a side,
- * lined up on their size, whose cells all have the same largest class that fits. A leaf is one
- * place, named by its lowest corner. See the Navigation design doc, "Swimmers and fliers".
+ * lined up on their size, whose cells all have the same largest class that fits. Water is kept for
+ * swimmers the same way, where a body fits and is under water to two thirds of its height; a leaf
+ * is all air or all water. A leaf is one place, named by its lowest corner. See the Navigation
+ * design doc, "Places".
  */
 public final class NavChunk {
 
@@ -42,6 +44,9 @@ public final class NavChunk {
 
     /** An air cell's class, plus one, in its low bits. */
     private static final int AIR_CLASS_MASK = 0x7;
+
+    /** The bit of a cell's leaf that says it is water, not air. */
+    private static final int WATER = 0x20;
 
     /** The largest leaf level: a side of 4, a whole level 1 box. */
     public static final int TOP_LEVEL = 2;
@@ -333,7 +338,31 @@ public final class NavChunk {
      * @return The packed air.
      */
     static byte packAir(@NonNull SizeClass clearance, int level) {
-        return (byte) (level << LEVEL_SHIFT | clearance.ordinal() + 1);
+        return packLeaf(clearance, level, false);
+    }
+
+    /**
+     * Pack a cell's leaf.
+     *
+     * @param clearance The largest class that fits there.
+     * @param level Its leaf's level: 0, 1 or 2, for sides of 1, 2 or 4 blocks.
+     * @param water Whether the leaf is water, not air.
+     * @return The packed leaf.
+     */
+    static byte packLeaf(@NonNull SizeClass clearance, int level, boolean water) {
+        return (byte) ((water ? WATER : 0) | level << LEVEL_SHIFT | clearance.ordinal() + 1);
+    }
+
+    /**
+     * Whether a cell's leaf is water, not air.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return True if it is water; false for air or no leaf.
+     */
+    public boolean isWater(int x, int y, int z) {
+        return (airAt(Chunk.index(x, y, z)) & WATER) != 0;
     }
 
     /**
@@ -354,19 +383,19 @@ public final class NavChunk {
      * @return True if it is.
      */
     private static boolean isCorner(int index, int packed) {
-        final int mask = (1 << (packed >> LEVEL_SHIFT)) - 1;
+        final int mask = (1 << ((packed & ~WATER) >> LEVEL_SHIFT)) - 1;
         return (ChunkGroups.indexX(index) & mask) == 0
                 && (ChunkGroups.indexY(index) & mask) == 0
                 && (ChunkGroups.indexZ(index) & mask) == 0;
     }
 
     /**
-     * The largest class that fits in a cell's open air, where fliers are.
+     * The largest class that fits in a cell's leaf, of air or water.
      *
      * @param x The x coordinate within the chunk.
      * @param y The y coordinate within the chunk.
      * @param z The z coordinate within the chunk.
-     * @return The class, or null if the cell isn't open air a body fits in.
+     * @return The class, or null if the cell is in no leaf.
      */
     public SizeClass airClearance(int x, int y, int z) {
         final int packed = airAt(Chunk.index(x, y, z));
@@ -374,20 +403,20 @@ public final class NavChunk {
     }
 
     /**
-     * The side of the air leaf a cell is in.
+     * The side of the leaf a cell is in, of air or water.
      *
      * @param x The x coordinate within the chunk.
      * @param y The y coordinate within the chunk.
      * @param z The z coordinate within the chunk.
-     * @return The side in blocks, 1, 2 or 4, or 0 if the cell isn't open air.
+     * @return The side in blocks, 1, 2 or 4, or 0 if the cell is in no leaf.
      */
     public int airSide(int x, int y, int z) {
         final int packed = airAt(Chunk.index(x, y, z));
-        return packed == 0 ? 0 : 1 << (packed >> LEVEL_SHIFT);
+        return packed == 0 ? 0 : 1 << ((packed & ~WATER) >> LEVEL_SHIFT);
     }
 
     /**
-     * How many air leaves the chunk has.
+     * How many leaves the chunk has, of air and water.
      *
      * @return The count.
      */

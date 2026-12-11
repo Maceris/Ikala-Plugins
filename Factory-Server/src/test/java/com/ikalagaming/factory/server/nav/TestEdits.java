@@ -139,13 +139,53 @@ class TestEdits {
     }
 
     /**
+     * The same for a small class whose profile swims, in a world with lakes, so water leaves and
+     * the swims between them are built again as edits in and around the lakes change them.
+     */
+    @Test
+    void testSwimmerEditsMatchFreshBuilds() {
+        final MovementProfile small = sized(SizeClass.SMALL);
+        runEdits(
+                List.of(
+                        new MovementProfile(
+                                "t:swimmer",
+                                SizeClass.SMALL,
+                                small.walkSpeed(),
+                                small.sprintSpeed(),
+                                small.jumpHeight(),
+                                small.gap(),
+                                small.safeDrop(),
+                                small.maxDrop(),
+                                small.hurtCost(),
+                                small.climbing(),
+                                small.climbSpeed(),
+                                small.opensDoors(),
+                                small.harmful(),
+                                small.harmfulCost(),
+                                0,
+                                2,
+                                true)),
+                TestSwimmers.flooded(11, SIDE));
+    }
+
+    /**
      * Run seeded random edits and check each profile's hierarchy against fresh builds after every
      * frame.
      *
      * @param profiles The profiles, one per size class.
      */
     private static void runEdits(List<MovementProfile> profiles) {
-        final Map<ChunkPos, Chunk> world = TestHierarchy.generated(11, SIDE);
+        runEdits(profiles, TestHierarchy.generated(11, SIDE));
+    }
+
+    /**
+     * Run seeded random edits on a world and check each profile's hierarchy against fresh builds
+     * after every frame.
+     *
+     * @param profiles The profiles, one per size class.
+     * @param world The world, edited in place.
+     */
+    private static void runEdits(List<MovementProfile> profiles, Map<ChunkPos, Chunk> world) {
         final Random random = new Random(5);
         final int span = (SIDE - 2) * World.CHUNK_SIZE;
         // Ledges to drop from, high enough for long drops

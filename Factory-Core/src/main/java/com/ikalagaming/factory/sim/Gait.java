@@ -24,7 +24,9 @@ public record Gait(
         long climbSlideSpeed,
         long climbSideSpeed,
         boolean clings,
-        long flySpeed) {
+        long flySpeed,
+        long swimSpeed,
+        boolean leavesFluid) {
 
     /** The player's speeds, from {@link PlayerSimulation}. */
     public static final Gait PLAYER =
@@ -34,7 +36,11 @@ public record Gait(
                     PlayerSimulation.JUMP_SPEED,
                     PlayerSimulation.CLIMB_SPEED,
                     PlayerSimulation.CLIMB_SLIDE_SPEED,
-                    PlayerSimulation.CLIMB_SIDE_SPEED);
+                    PlayerSimulation.CLIMB_SIDE_SPEED,
+                    false,
+                    0,
+                    PlayerSimulation.SWIM_SPEED,
+                    true);
 
     /**
      * Speeds for something that climbs ladders at most, not walls and ceilings.
@@ -87,6 +93,51 @@ public record Gait(
     }
 
     /**
+     * A gait that may fly but doesn't swim, and leaves fluids.
+     *
+     * @param walkSpeed Walking, in {@link Fixed} units per frame.
+     * @param sprintSpeed Sprinting, in {@link Fixed} units per frame.
+     * @param jumpSpeed The upward speed of a jump, in {@link Fixed} units per frame.
+     * @param climbSpeed Climbing up, in {@link Fixed} units per frame.
+     * @param climbSlideSpeed The fastest slide down, in {@link Fixed} units per frame.
+     * @param climbSideSpeed The fastest move across a climb, in {@link Fixed} units per frame.
+     * @param clings Whether it holds on to any wall or ceiling.
+     * @param flySpeed Flying, in {@link Fixed} units per frame; 0 for one that doesn't fly.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less swimming
+    public Gait(
+            long walkSpeed,
+            long sprintSpeed,
+            long jumpSpeed,
+            long climbSpeed,
+            long climbSlideSpeed,
+            long climbSideSpeed,
+            boolean clings,
+            long flySpeed) {
+        this(
+                walkSpeed,
+                sprintSpeed,
+                jumpSpeed,
+                climbSpeed,
+                climbSlideSpeed,
+                climbSideSpeed,
+                clings,
+                flySpeed,
+                0,
+                true);
+    }
+
+    /**
+     * Whether it swims: rises, dives and moves at its swimming speed in a fluid, rather than
+     * sinking.
+     *
+     * @return True if it has a swimming speed.
+     */
+    public boolean swims() {
+        return swimSpeed > 0;
+    }
+
+    /**
      * Whether it flies.
      *
      * @return True if it has a flying speed.
@@ -107,8 +158,12 @@ public record Gait(
                 || climbSpeed < 0
                 || climbSlideSpeed < 0
                 || climbSideSpeed < 0
-                || flySpeed < 0) {
+                || flySpeed < 0
+                || swimSpeed < 0) {
             throw new IllegalArgumentException("Speeds can't be negative");
+        }
+        if (!leavesFluid && swimSpeed == 0) {
+            throw new IllegalArgumentException("One that never leaves a fluid must swim");
         }
     }
 

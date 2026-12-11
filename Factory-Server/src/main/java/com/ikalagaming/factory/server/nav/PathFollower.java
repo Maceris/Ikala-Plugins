@@ -7,6 +7,7 @@ import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.MovementProfile;
 
 import lombok.NonNull;
@@ -100,6 +101,9 @@ public final class PathFollower {
     /** How the body moves. */
     private final MovementProfile profile;
 
+    /** Where the water is, or null to walk everywhere as on land. */
+    private final NavView view;
+
     /** Half the body's width, in meters. */
     private final double halfWidth;
 
@@ -134,10 +138,54 @@ public final class PathFollower {
      */
     public PathFollower(
             @NonNull NavPath path, @NonNull MovementProfile profile, @NonNull Body body) {
+        this(path, profile, body, null);
+    }
+
+    /**
+     * Follow a path with a body, through water: it walks at the speed movement gives it in the
+     * water it stands in, swimming along the bottom or wading.
+     *
+     * @param path The path.
+     * @param profile How the body moves.
+     * @param body The body, whose width tells when it touches a wall it climbs down.
+     * @param view Where the water is, or null to walk everywhere as on land.
+     */
+    public PathFollower(
+            @NonNull NavPath path,
+            @NonNull MovementProfile profile,
+            @NonNull Body body,
+            NavView view) {
         moves = path.moves();
         this.profile = profile;
+        this.view = view;
         halfWidth = (double) body.halfWidth() / Fixed.ONE;
         status = path.isEmpty() ? Status.ARRIVED : Status.FOLLOWING;
+    }
+
+    /**
+     * How fast the body walks where it is, as movement moves it: at its swim speed with two thirds
+     * of it in water and a swim speed, at half its walk speed wading or walking the bottom, else at
+     * its walk speed.
+     *
+     * @param x The feet's x, in meters.
+     * @param y The feet's y.
+     * @param z The feet's z.
+     * @return The speed, in m/s.
+     */
+    private double walkSpeed(double x, double y, double z) {
+        if (view == null) {
+            return profile.walkSpeed();
+        }
+        final int cx = (int) Math.floor(x);
+        final int cz = (int) Math.floor(z);
+        if (view.under(profile.size(), cx, (int) Math.floor(y * BlockShape.CELL), cz)) {
+            return profile.swims()
+                    ? profile.swimSpeed()
+                    : profile.walkSpeed() / PlayerSimulation.WADE_DIVISOR;
+        }
+        return view.fluid(cx, (int) Math.floor(y), cz)
+                ? profile.walkSpeed() / PlayerSimulation.WADE_DIVISOR
+                : profile.walkSpeed();
     }
 
     /**
@@ -191,7 +239,7 @@ public final class PathFollower {
         if (status == Status.STUCK) {
             return new PlayerInput(hovering(self), self.yaw(), 0);
         }
-        if (move.kind().flies()) {
+        if (move.kind().flies() || move.kind().swims()) {
             return fly(self, move, distance, y - ty, dx, dz);
         }
         // How fast it goes toward the place now, and how far its middle is from the face of the
@@ -200,7 +248,8 @@ public final class PathFollower {
         final double vz = self.vz() * SPEED_UNIT;
         final double toward = distance > 1e-6 ? (vx * dx + vz * dz) / distance : 0;
         final double face = toFace(from, move, x, z);
-        double wanted = profile.walkSpeed();
+        final double walk = walkSpeed(x, y, z);
+        double wanted = walk;
         boolean jump = false;
         int climb = 0;
         switch (move.kind()) {
@@ -239,7 +288,7 @@ public final class PathFollower {
         }
         if (!self.onGround()) {
             // In the air only a little steering is left: aim for the place
-            wanted = Math.min(profile.walkSpeed(), ARRIVE_RATE * distance);
+            wanted = Math.min(walk, ARRIVE_RATE * distance);
         }
         int buttons = 0;
         // Over a ladder it slides down or holds onto, moving toward its face would climb it
@@ -282,7 +331,7 @@ public final class PathFollower {
      * @return True if it is there.
      */
     private boolean reached(Move move, Movement self, double x, double y, double z) {
-        if (inAir(move)) {
+        if (move.kind().intoLeaf()) {
             // Anywhere in the leaf
             final int side = move.side();
             return x >= move.x()
@@ -314,16 +363,6 @@ public final class PathFollower {
     }
 
     /**
-     * Whether a move ends in an air leaf.
-     *
-     * @param move The move.
-     * @return True for take-offs and flights.
-     */
-    private static boolean inAir(Move move) {
-        return move.kind() == Move.Kind.TAKE_OFF || move.kind() == Move.Kind.FLY;
-    }
-
-    /**
      * The buttons that keep a flier where it is once it has stopped following: the flight button
      * while it is up in the air at the end of a flight, so it hovers there rather than falling.
      *
@@ -335,13 +374,15 @@ public final class PathFollower {
         final boolean up =
                 profile.flies()
                         && !self.onGround()
-                        && (inAir(last) || last.kind() == Move.Kind.START && last.side() > 1);
+                        && (last.kind().flies() && last.kind().intoLeaf()
+                                || last.kind() == Move.Kind.START && last.side() > 1);
         return up ? PlayerInput.FLY : 0;
     }
 
     /**
-     * The input for a flying move: hold flight, steer for the place's middle along x and z, and
-     * rise or sink to its feet; landing, sink only once over the place.
+     * The input for a flying or swimming move: hold flight to fly, steer for the place's middle
+     * along x and z, and rise or sink to its feet; landing, or swimming out, rise until over the
+     * place and sink only then. Swimming out onto a bank, rising into it climbs out.
      *
      * @param self Where the body is.
      * @param move The move.
@@ -353,14 +394,16 @@ public final class PathFollower {
      */
     private PlayerInput fly(
             Movement self, Move move, double distance, double above, double dx, double dz) {
-        // A frame's flight, so it doesn't swing back and forth around the middle
-        final double step = profile.flySpeed() * Frames.FRAME_MILLIS / 1000.0;
-        int buttons = PlayerInput.FLY;
+        // A frame's flight or swim, so it doesn't swing back and forth around the middle
+        final boolean swims = move.kind().swims();
+        final double speed = swims ? profile.swimSpeed() : profile.flySpeed();
+        final double step = speed * Frames.FRAME_MILLIS / 1000.0;
+        int buttons = swims ? 0 : PlayerInput.FLY;
         if (distance > step) {
             buttons |= PlayerInput.FORWARD;
         }
         final boolean over = distance < LAND_DISTANCE;
-        if (move.kind() == Move.Kind.LAND) {
+        if (move.kind() == Move.Kind.LAND || move.kind() == Move.Kind.SWIM_OUT) {
             if (over) {
                 buttons |= PlayerInput.DOWN;
             } else if (above < 0) {

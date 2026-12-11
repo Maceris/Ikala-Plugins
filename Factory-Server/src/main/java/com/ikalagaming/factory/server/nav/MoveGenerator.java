@@ -102,10 +102,28 @@ public final class MoveGenerator {
     /** Whether it flies. */
     private final boolean flies;
 
+    /** Whether it swims. */
+    private final boolean swims;
+
+    /** The leaves it moves in: {@link NavView#AIR_LEAVES} and {@link NavView#WATER_LEAVES} bits. */
+    private final int leaves;
+
     /** The six faces of a cube, as x, y and z steps out of it. */
     private static final int[][] FACES = {
         {-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}
     };
+
+    /**
+     * What walking the bottom under water costs a swimmer, as a fraction of swimming the same way:
+     * the numerator.
+     */
+    static final int BOTTOM_NUMERATOR = 3;
+
+    /** The fraction's denominator. */
+    static final int BOTTOM_DENOMINATOR = 2;
+
+    /** How far up from a water leaf's top the water's surface is looked for. */
+    private static final int MAX_SURFACE = 4;
 
     /** The faces a take-off leaves a standing place by: up and the four sides. */
     private static final int[][] TAKE_OFF_FACES = {
@@ -161,6 +179,8 @@ public final class MoveGenerator {
         climbs = reach.climbs();
         clings = reach.clings();
         flies = reach.fly();
+        swims = reach.swim();
+        leaves = reach.leaves();
     }
 
     /**
@@ -191,6 +211,31 @@ public final class MoveGenerator {
      * @param out Gets each move.
      */
     public void moves(int x, int y, int z, @NonNull Consumer<Move> out) {
+        if (profile.leavesFluid()) {
+            filtered(x, y, z, out);
+            return;
+        }
+        // Kept to the water, as movement keeps it
+        filtered(
+                x,
+                y,
+                z,
+                move -> {
+                    if (inWater(move)) {
+                        out.accept(move);
+                    }
+                });
+    }
+
+    /**
+     * Make the moves out of a place, following the profile's rules for doors and harm in a search.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param out Gets each move.
+     */
+    private void filtered(int x, int y, int z, Consumer<Move> out) {
         if (!search) {
             allMoves(x, y, z, out);
             return;
@@ -225,6 +270,26 @@ public final class MoveGenerator {
     }
 
     /**
+     * Whether a move ends with the body all in water: in a water leaf, or at a standing place whose
+     * cells from the feet to the top of the body are fluid.
+     *
+     * @param move The move.
+     * @return True if it does.
+     */
+    private boolean inWater(Move move) {
+        if (view.leaf(size, NavView.WATER_LEAVES, move.x(), move.y(), move.z()) >= 0) {
+            return true;
+        }
+        final int top = Math.floorDiv(move.feet() + size.height() - 1, BlockShape.CELL);
+        for (int y = Math.floorDiv(move.feet(), BlockShape.CELL); y <= top; ++y) {
+            if (!view.fluid(move.x(), y, move.z())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Make every move out of a place, whatever the profile's rules for doors and harm.
      *
      * @param x The place's x.
@@ -234,19 +299,21 @@ public final class MoveGenerator {
      */
     private void allMoves(int x, int y, int z, Consumer<Move> out) {
         final boolean standing = view.fits(size, x, y, z);
-        if (!standing && flies && view.flies(size, x, y, z)) {
-            fly(x, y, z, out);
+        if (!standing && leaves != 0 && view.corner(size, leaves, x, y, z)) {
+            inLeaf(x, y, z, out);
             return;
         }
         if (!standing && !(climbs && view.clings(size, x, y, z))) {
             return;
         }
         final int h0 = view.heldFeet(x, y, z);
+        // Under water to two thirds of its height, a body swims or sinks: it can't jump
+        final boolean jumps = standing && !view.under(size, x, h0, z);
         for (int d = 0; d < DIRECTIONS.length; ++d) {
             final int dx = DIRECTIONS[d][0];
             final int dz = DIRECTIONS[d][1];
             final boolean straight = d < STRAIGHT;
-            final boolean walked = stepTo(x, y, z, h0, dx, dz, straight, standing, out);
+            final boolean walked = stepTo(x, y, z, h0, dx, dz, straight, jumps, out);
             if (walked) {
                 continue;
             }
@@ -254,7 +321,7 @@ public final class MoveGenerator {
             if (!view.clear(size, x + dx, z + dz, h0, h0 + size.height())) {
                 continue;
             }
-            if (straight && standing) {
+            if (straight && jumps) {
                 gap(x, y, z, h0, dx, dz, out);
             }
             drop(x, y, z, h0, dx, dz, straight, out);
@@ -263,7 +330,11 @@ public final class MoveGenerator {
             climb(x, y, z, h0, standing, out);
         }
         if (flies && standing) {
-            takeOff(x, y, z, h0, out);
+            takeOff(x, y, z, h0, NavView.AIR_LEAVES, out);
+        }
+        if (swims && standing) {
+            takeOff(x, y, z, h0, NavView.WATER_LEAVES, out);
+            swimIn(x, y, z, h0, out);
         }
         if (clings && standing) {
             for (int d = 0; d < STRAIGHT; ++d) {
@@ -274,16 +345,21 @@ public final class MoveGenerator {
     }
 
     /**
-     * Make the moves out of an air leaf: to each air leaf and standing place across its faces, by
-     * the straight line between their middles.
+     * Make the moves out of a leaf: to each leaf of the same kind and standing place across its
+     * faces, by the straight line between their middles; and out of water, up onto the banks around
+     * it.
      *
      * @param x The leaf's lowest x.
      * @param y Its lowest y.
      * @param z Its lowest z.
      * @param out Gets each move.
      */
-    private void fly(int x, int y, int z, Consumer<Move> out) {
-        final int side = view.airSide(size, x, y, z);
+    private void inLeaf(int x, int y, int z, Consumer<Move> out) {
+        final boolean water = view.isWater(x, y, z);
+        final int kind = water ? NavView.WATER_LEAVES : NavView.AIR_LEAVES;
+        final Move.Kind across = water ? Move.Kind.SWIM : Move.Kind.FLY;
+        final Move.Kind out0 = water ? Move.Kind.SWIM_OUT : Move.Kind.LAND;
+        final int side = view.leafSide(size, kind, x, y, z);
         final Move here = new Move(Move.Kind.START, x, y, z, y * BlockShape.CELL, 0, side);
         final double mx = here.middleX();
         final double my = here.middleFeet();
@@ -300,15 +376,15 @@ public final class MoveGenerator {
                                     ? (face[1] < 0 ? y - 1 : y + side)
                                     : y + (face[0] != 0 ? u : v);
                     final int nz = face[2] != 0 ? (face[2] < 0 ? z - 1 : z + side) : z + v;
-                    final long leaf = view.airLeaf(size, nx, ny, nz);
+                    final long leaf = view.leaf(size, kind, nx, ny, nz);
                     final long place;
-                    final Move.Kind kind;
+                    final Move.Kind made0;
                     if (leaf >= 0) {
                         place = leaf;
-                        kind = Move.Kind.FLY;
+                        made0 = across;
                     } else if (view.fits(size, nx, ny, nz)) {
                         place = NavView.pack(nx, ny, nz);
-                        kind = Move.Kind.LAND;
+                        made0 = out0;
                     } else {
                         continue;
                     }
@@ -316,14 +392,79 @@ public final class MoveGenerator {
                         continue;
                     }
                     made[count++] = place;
-                    out.accept(toward(kind, place, mx, my, mz));
+                    out.accept(toward(made0, place, mx, my, mz));
+                }
+            }
+        }
+        if (water) {
+            climbOut(x, y, z, side, mx, my, mz, out);
+        }
+    }
+
+    /**
+     * Make the climbs out of a water leaf onto the banks beside its top layer: a swimmer rises
+     * along the bank while its feet are in the water and jumps as they leave it, so it reaches a
+     * floor up to a jump above the water's surface.
+     *
+     * @param x The leaf's lowest x.
+     * @param y Its lowest y.
+     * @param z Its lowest z.
+     * @param side The leaf's side.
+     * @param mx The leaf's middle x, in blocks.
+     * @param my The leaf's middle feet, in blocks.
+     * @param mz The leaf's middle z, in blocks.
+     * @param out Gets each move.
+     */
+    @SuppressWarnings("java:S107") // A leaf, its middle and where moves go
+    private void climbOut(
+            int x, int y, int z, int side, double mx, double my, double mz, Consumer<Move> out) {
+        final int top = y + side - 1;
+        for (int u = 0; u < side; ++u) {
+            for (int v = 0; v < side; ++v) {
+                final int cx = x + u;
+                final int cz = z + v;
+                // The water's surface over this column
+                int surface = top + 1;
+                while (surface < top + 1 + MAX_SURFACE && view.fluid(cx, surface, cz)) {
+                    ++surface;
+                }
+                final int reach = surface * BlockShape.CELL + jump;
+                for (int d = 0; d < STRAIGHT; ++d) {
+                    final int nx = cx + DIRECTIONS[d][0];
+                    final int nz = cz + DIRECTIONS[d][1];
+                    if (nx >= x && nx < x + side && nz >= z && nz < z + side) {
+                        continue;
+                    }
+                    for (int ny = Math.floorDiv(reach, BlockShape.CELL); ny > top; --ny) {
+                        if (!view.fits(size, nx, ny, nz)) {
+                            continue;
+                        }
+                        final int feet = view.feet(nx, ny, nz);
+                        if (feet <= reach
+                                && view.clear(
+                                        size,
+                                        cx,
+                                        cz,
+                                        top * BlockShape.CELL,
+                                        feet + size.height())) {
+                            out.accept(
+                                    toward(
+                                            Move.Kind.SWIM_OUT,
+                                            NavView.pack(nx, ny, nz),
+                                            mx,
+                                            my,
+                                            mz));
+                        }
+                        break;
+                    }
                 }
             }
         }
     }
 
     /**
-     * Make the take-offs from a standing place: into the air leaf above it or beside it.
+     * Make the swims in off a bank: walking off the edge beside a standing place and falling into
+     * the first water leaf below.
      *
      * @param x The place's x.
      * @param y The place's y.
@@ -331,7 +472,50 @@ public final class MoveGenerator {
      * @param h0 The feet.
      * @param out Gets each move.
      */
-    private void takeOff(int x, int y, int z, int h0, Consumer<Move> out) {
+    private void swimIn(int x, int y, int z, int h0, Consumer<Move> out) {
+        final double mx = x + 0.5;
+        final double my = (double) h0 / BlockShape.CELL;
+        final double mz = z + 0.5;
+        for (int d = 0; d < STRAIGHT; ++d) {
+            final int nx = x + DIRECTIONS[d][0];
+            final int nz = z + DIRECTIONS[d][1];
+            if (view.leaf(size, NavView.WATER_LEAVES, nx, y, nz) >= 0
+                    || view.fits(size, nx, y, nz)) {
+                // Straight in at the feet, made as a take-off, or a walk
+                continue;
+            }
+            final int lowest =
+                    y - Math.ceilDiv(Math.max(maxDrop, BlockShape.CELL), BlockShape.CELL);
+            for (int ny = y - 1; ny >= lowest; --ny) {
+                if (view.fits(size, nx, ny, nz)) {
+                    break;
+                }
+                final long leaf = view.leaf(size, NavView.WATER_LEAVES, nx, ny, nz);
+                if (leaf < 0) {
+                    continue;
+                }
+                if (view.clear(size, nx, nz, ny * BlockShape.CELL, h0 + size.height())) {
+                    out.accept(toward(Move.Kind.SWIM_IN, leaf, mx, my, mz));
+                }
+                break;
+            }
+        }
+    }
+
+    /**
+     * Make the moves from a standing place into the leaf of a kind above it or beside it: taking
+     * off into air, or swimming up or across into water.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param kind {@link NavView#AIR_LEAVES} or {@link NavView#WATER_LEAVES}.
+     * @param out Gets each move.
+     */
+    private void takeOff(int x, int y, int z, int h0, int kind, Consumer<Move> out) {
+        final Move.Kind made =
+                kind == NavView.WATER_LEAVES ? Move.Kind.SWIM_IN : Move.Kind.TAKE_OFF;
         final double mx = x + 0.5;
         final double my = (double) h0 / BlockShape.CELL;
         final double mz = z + 0.5;
@@ -339,7 +523,7 @@ public final class MoveGenerator {
             final int nx = x + face[0];
             final int ny = y + face[1];
             final int nz = z + face[2];
-            final long leaf = view.airLeaf(size, nx, ny, nz);
+            final long leaf = view.leaf(size, kind, nx, ny, nz);
             if (leaf < 0) {
                 continue;
             }
@@ -349,14 +533,15 @@ public final class MoveGenerator {
                             ? view.clear(size, x, z, h0, ny * BlockShape.CELL + size.height())
                             : view.clear(size, nx, nz, h0, h0 + size.height());
             if (clear) {
-                out.accept(toward(Move.Kind.TAKE_OFF, leaf, mx, my, mz));
+                out.accept(toward(made, leaf, mx, my, mz));
             }
         }
     }
 
     /**
-     * A flying move to a place, costed by the straight line from a point to the place's middle: an
-     * air leaf's middle, or a standing place's feet in the middle of its cell.
+     * A flying or swimming move to a place, costed by the straight line from a point to the place's
+     * middle at the flying or swimming speed: a leaf's middle, or a standing place's feet in the
+     * middle of its cell.
      *
      * @param kind The kind of move.
      * @param place The packed place.
@@ -369,7 +554,7 @@ public final class MoveGenerator {
         final int px = NavView.unpackX(place);
         final int py = NavView.unpackY(place);
         final int pz = NavView.unpackZ(place);
-        final boolean landing = kind == Move.Kind.LAND;
+        final boolean landing = kind == Move.Kind.LAND || kind == Move.Kind.SWIM_OUT;
         final Move to =
                 new Move(
                         kind,
@@ -378,11 +563,13 @@ public final class MoveGenerator {
                         pz,
                         landing ? view.feet(px, py, pz) : py * BlockShape.CELL,
                         0,
-                        landing ? 1 : view.airSide(size, px, py, pz));
+                        landing ? 1 : view.leafSide(size, leaves, px, py, pz));
         final double dx = to.middleX() - fromX;
         final double dy = to.middleFeet() - fromY;
         final double dz = to.middleZ() - fromZ;
-        return to.withCost(millis(profile.flyMillis(Math.sqrt(dx * dx + dy * dy + dz * dz))));
+        final double meters = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return to.withCost(
+                millis(kind.swims() ? profile.swimMillis(meters) : profile.flyMillis(meters)));
     }
 
     /**
@@ -689,7 +876,7 @@ public final class MoveGenerator {
                                     ny,
                                     nz,
                                     h1,
-                                    straight ? straightCost : diagonalCost));
+                                    walkCost(x, h0, z, nx, h1, nz, straight)));
                     walked = true;
                 }
             } else if (standing && straight && rise <= jump && view.clear(size, x, z, h0, top)) {
@@ -705,6 +892,38 @@ public final class MoveGenerator {
             }
         }
         return walked;
+    }
+
+    /**
+     * What a walk costs: on land the walking time; with the feet in water at either end, wading at
+     * a fraction of the walking speed; under water at either end, swimming, or for one that doesn't
+     * swim, wading along the bottom.
+     *
+     * @param x The start's x.
+     * @param h0 The start's feet.
+     * @param z The start's z.
+     * @param nx The end's x.
+     * @param h1 The end's feet.
+     * @param nz The end's z.
+     * @param straight Whether it is straight.
+     * @return The cost.
+     */
+    @SuppressWarnings("java:S107") // Two ends and the direction
+    private int walkCost(int x, int h0, int z, int nx, int h1, int nz, boolean straight) {
+        final int land = straight ? straightCost : diagonalCost;
+        final boolean under = view.under(size, x, h0, z) || view.under(size, nx, h1, nz);
+        if (under && swims) {
+            // Dearer than swimming, so a swimmer keeps off the bottom where it can
+            return millis(
+                    profile.swimMillis(straight ? 1 : Math.sqrt(2))
+                            * BOTTOM_NUMERATOR
+                            / BOTTOM_DENOMINATOR);
+        }
+        final boolean wet =
+                under
+                        || view.fluid(x, Math.floorDiv(h0, BlockShape.CELL), z)
+                        || view.fluid(nx, Math.floorDiv(h1, BlockShape.CELL), nz);
+        return wet ? land * PlayerSimulation.WADE_DIVISOR : land;
     }
 
     /**

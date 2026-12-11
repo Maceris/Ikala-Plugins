@@ -284,7 +284,7 @@ public final class ChunkGroups {
             final int x = baseX + indexX(i);
             final int y = baseY + indexY(i);
             final int z = baseZ + indexZ(i);
-            if (!view.holds(size, reach.climbs(), reach.fly(), x, y, z)) {
+            if (!view.holds(size, reach.climbs(), reach.leaves(), x, y, z)) {
                 moves.add(List.of());
                 continue;
             }
@@ -400,7 +400,7 @@ public final class ChunkGroups {
                 final int to = inChunk(pos, link.move());
                 if (to != NONE
                         && level1[to] != NONE
-                        && (joined.covers(link.need()) || link.move().kind() == Move.Kind.FLY)) {
+                        && (joined.covers(link.need()) || link.move().kind().leafToLeaf())) {
                     groupWalks.add(pair(g, level1[to]));
                 }
             }
@@ -482,7 +482,7 @@ public final class ChunkGroups {
      * @return True if it does.
      */
     private static boolean joins(Reach joined, Move move, int x, int z, int feet) {
-        return move.kind() == Move.Kind.FLY || joined.covers(Reach.of(move, x, z, feet));
+        return move.kind().leafToLeaf() || joined.covers(Reach.of(move, x, z, feet));
     }
 
     /**

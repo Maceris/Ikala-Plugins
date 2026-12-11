@@ -81,6 +81,39 @@ public interface BlockView {
     }
 
     /**
+     * Whether a block's open part is a fluid to swim in, like water.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return False unless the view knows better.
+     */
+    default boolean fluid(int x, int y, int z) {
+        return false;
+    }
+
+    /**
+     * A view of the same blocks for a body that never leaves a fluid, like a fish: every block that
+     * isn't a fluid is solid to it.
+     *
+     * @param blocks The blocks.
+     * @return The view.
+     */
+    static BlockView fluidOnly(@NonNull BlockView blocks) {
+        return new BlockView() {
+            @Override
+            public BlockShape shape(int x, int y, int z) {
+                return blocks.fluid(x, y, z) ? blocks.shape(x, y, z) : BlockShape.FULL;
+            }
+
+            @Override
+            public boolean fluid(int x, int y, int z) {
+                return blocks.fluid(x, y, z);
+            }
+        };
+    }
+
+    /**
      * Whether something that clings to any surface can hold on to a block's collision box: false
      * for blocks too slick to climb, like ice.
      *

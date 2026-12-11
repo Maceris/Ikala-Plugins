@@ -61,6 +61,13 @@ public final class ChunkBlockView implements BlockView {
     }
 
     @Override
+    public boolean fluid(int x, int y, int z) {
+        final Chunk chunk = chunks.apply(ChunkPos.containing(x, y, z));
+        return chunk != null
+                && shapes.fluid(chunk.getBlock(x & IN_CHUNK, y & IN_CHUNK, z & IN_CHUNK));
+    }
+
+    @Override
     public boolean holds(int x, int y, int z) {
         final Chunk chunk = chunks.apply(ChunkPos.containing(x, y, z));
         return chunk == null

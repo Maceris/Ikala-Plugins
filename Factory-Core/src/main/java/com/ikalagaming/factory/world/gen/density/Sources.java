@@ -89,7 +89,7 @@ public final class Sources {
 
         @Override
         public Interval bounds(@NonNull Box box) {
-            return Interval.UNIT;
+            return noise.range(channel);
         }
 
         @Override

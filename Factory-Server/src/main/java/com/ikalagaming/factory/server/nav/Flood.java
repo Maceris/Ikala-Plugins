@@ -51,7 +51,7 @@ public final class Flood {
         if (!view.holds(
                 profile.size(),
                 profile.climbing() != MovementProfile.Climbing.NONE,
-                profile.flies(),
+                NavView.leaves(profile),
                 sx,
                 sy,
                 sz)) {

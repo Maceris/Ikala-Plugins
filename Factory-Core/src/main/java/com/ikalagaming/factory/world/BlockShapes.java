@@ -33,6 +33,9 @@ public final class BlockShapes {
     /** The names of blocks too slick to cling to. */
     private final Set<String> unclimbable;
 
+    /** The names of blocks whose open part is a fluid. */
+    private final Set<String> fluids;
+
     /**
      * Shapes from a table of states.
      *
@@ -51,6 +54,13 @@ public final class BlockShapes {
     private BlockShapes(@NonNull StateTable table, @NonNull Set<String> unclimbable) {
         this.table = table;
         this.unclimbable = Set.copyOf(unclimbable);
+        final Set<String> found = new HashSet<>();
+        for (String name : table.names()) {
+            table.definition(name)
+                    .filter(definition -> definition.medium() == Medium.FLUID)
+                    .ifPresent(definition -> found.add(name));
+        }
+        fluids = Set.copyOf(found);
     }
 
     /**
@@ -165,6 +175,16 @@ public final class BlockShapes {
      */
     public boolean holds(@NonNull Block block) {
         return !unclimbable.contains(block.getName());
+    }
+
+    /**
+     * Whether a block's open part is a fluid to swim in.
+     *
+     * @param block The block.
+     * @return True if its definition's medium is a fluid.
+     */
+    public boolean fluid(@NonNull Block block) {
+        return fluids.contains(block.getName());
     }
 
     /**

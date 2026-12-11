@@ -111,7 +111,19 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, 
         /** Flying from one air leaf to the next, for a flier. */
         FLY,
         /** Flying from the air down or across onto a standing place, for a flier. */
-        LAND;
+        LAND,
+        /**
+         * From a standing place into the water leaf above it, beside it, or below the edge beside
+         * it, for a swimmer: swimming up off the bottom, or walking off a bank into the water.
+         */
+        SWIM_IN,
+        /** Swimming from one water leaf to the next, for a swimmer. */
+        SWIM,
+        /**
+         * Out of the water onto a standing place: across one of its faces, or up onto a bank, for a
+         * swimmer.
+         */
+        SWIM_OUT;
 
         /**
          * Whether it is one of the climbing moves, which only climbers make.
@@ -129,6 +141,33 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, 
          */
         public boolean flies() {
             return this == TAKE_OFF || this == FLY || this == LAND;
+        }
+
+        /**
+         * Whether it is one of the swimming moves, which only swimmers make.
+         *
+         * @return True for swimming in, across and out.
+         */
+        public boolean swims() {
+            return this == SWIM_IN || this == SWIM || this == SWIM_OUT;
+        }
+
+        /**
+         * Whether it ends in a leaf, of air or water.
+         *
+         * @return True for take-offs, flights, swimming in and swimming across.
+         */
+        public boolean intoLeaf() {
+            return this == TAKE_OFF || this == FLY || this == SWIM_IN || this == SWIM;
+        }
+
+        /**
+         * Whether it goes from leaf to leaf.
+         *
+         * @return True for flights and swimming across.
+         */
+        public boolean leafToLeaf() {
+            return this == FLY || this == SWIM;
         }
     }
 

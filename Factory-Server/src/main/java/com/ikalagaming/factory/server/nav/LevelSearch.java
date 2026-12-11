@@ -402,7 +402,7 @@ public final class LevelSearch {
      * group reached nearest the goal, and the last piece ends at the place in that group's box
      * nearest the goal.
      *
-     * @param hierarchy The size class's groups.
+     * @param hierarchy The size class's groups, or null to search at level 0 only.
      * @param view The world.
      * @param profile How the body moves.
      * @param start The packed start place.
@@ -412,7 +412,7 @@ public final class LevelSearch {
      * @return The piece.
      */
     public static NavPath next(
-            @NonNull Hierarchy hierarchy,
+            Hierarchy hierarchy,
             @NonNull NavView view,
             @NonNull MovementProfile profile,
             long start,
@@ -436,7 +436,7 @@ public final class LevelSearch {
      * Goals that can't be reached are left out; if none can, the piece leads toward the nearest.
      * See {@link #next(Hierarchy, NavView, MovementProfile, long, long, double, int)}.
      *
-     * @param hierarchy The size class's groups.
+     * @param hierarchy The size class's groups, or null to search at level 0 only.
      * @param view The world.
      * @param profile How the body moves.
      * @param start The packed start place.
@@ -446,7 +446,7 @@ public final class LevelSearch {
      * @return The piece, {@link NavPath#reached()} when it ends at any goal.
      */
     public static NavPath next(
-            @NonNull Hierarchy hierarchy,
+            Hierarchy hierarchy,
             @NonNull NavView view,
             @NonNull MovementProfile profile,
             long start,
@@ -470,7 +470,7 @@ public final class LevelSearch {
      * places in the level 0 searches. See {@link #next(Hierarchy, NavView, MovementProfile, long,
      * long[], double, int)}.
      *
-     * @param hierarchy The size class's groups.
+     * @param hierarchy The size class's groups, or null to search at level 0 only.
      * @param view The world.
      * @param profile How the body moves.
      * @param start The packed start place.
@@ -481,7 +481,7 @@ public final class LevelSearch {
      * @return The piece, {@link NavPath#reached()} when it ends at any goal.
      */
     public static NavPath next(
-            @NonNull Hierarchy hierarchy,
+            Hierarchy hierarchy,
             @NonNull NavView view,
             @NonNull MovementProfile profile,
             long start,
@@ -495,7 +495,7 @@ public final class LevelSearch {
     /**
      * The next piece of a path, refining a given number of groups at a time.
      *
-     * @param hierarchy The size class's groups.
+     * @param hierarchy The size class's groups, or null to search at level 0 only.
      * @param view The world.
      * @param profile How the body moves.
      * @param start The packed start place.
@@ -516,6 +516,10 @@ public final class LevelSearch {
             int limit,
             int window,
             PathSearch.Penalty penalty) {
+        if (hierarchy == null) {
+            // Level 0 only, for one that never leaves a fluid
+            return PathSearch.search(view, profile, start, wanted, limit, place -> true, penalty);
+        }
         final long[] reachable = reachable(hierarchy, profile, start, wanted);
         final long[] goals = reachable.length > 0 ? reachable : wanted.clone();
         Arrays.sort(goals);

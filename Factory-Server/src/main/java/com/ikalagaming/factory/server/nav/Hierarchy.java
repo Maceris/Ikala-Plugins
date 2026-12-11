@@ -189,7 +189,9 @@ public final class Hierarchy {
                         reach.clings() ? MoveGenerator.WALL_BLOCKS : 0);
         // An edit changes the air clearance of cells whose box reaches it, for every class up to
         // the largest, which changes the leaves in their boxes, which the leaves and standing
-        // places around them fly to
+        // places around them fly to, from far below as well as near. Water leaves need no more
+        // than the moves' own margins: every move into, through and out of them reaches only the
+        // next cell or leaf
         final SizeClass largest = SizeClass.values()[SizeClass.values().length - 1];
         final int largestTall = Math.ceilDiv(largest.height(), BlockShape.CELL);
         final int largestBody =

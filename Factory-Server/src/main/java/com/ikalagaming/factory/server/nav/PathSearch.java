@@ -266,7 +266,7 @@ public final class PathSearch {
         if (!view.holds(
                 profile.size(),
                 profile.climbing() != MovementProfile.Climbing.NONE,
-                profile.flies(),
+                NavView.leaves(profile),
                 sx,
                 sy,
                 sz)) {
@@ -362,9 +362,16 @@ public final class PathSearch {
      */
     static Move start(NavView view, MovementProfile profile, int x, int y, int z) {
         final int feet = view.heldFeet(x, y, z);
-        if (profile.flies() && view.flies(profile.size(), x, y, z)) {
+        final int leaves = NavView.leaves(profile);
+        if (leaves != 0 && view.corner(profile.size(), leaves, x, y, z)) {
             return new Move(
-                    Move.Kind.START, x, y, z, feet, 0, view.airSide(profile.size(), x, y, z));
+                    Move.Kind.START,
+                    x,
+                    y,
+                    z,
+                    feet,
+                    0,
+                    view.leafSide(profile.size(), leaves, x, y, z));
         }
         return new Move(Move.Kind.START, x, y, z, feet, 0);
     }

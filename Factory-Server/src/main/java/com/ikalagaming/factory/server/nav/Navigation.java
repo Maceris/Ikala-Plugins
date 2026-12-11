@@ -236,7 +236,20 @@ public final class Navigation implements ServerWorld.ChunkListener {
     }
 
     /**
+     * The groups a profile searches over, or null for one that never leaves a fluid, such as a
+     * fish: the groups assume every profile of the class walks on land, so it searches at level 0
+     * only.
+     *
+     * @param profile How the body moves.
+     * @return The hierarchy, or null.
+     */
+    private Hierarchy levels(MovementProfile profile) {
+        return profile.leavesFluid() ? hierarchy(profile) : null;
+    }
+
+    /**
      * Whether a profile can get from a place to another, searching over groups on this thread.
+     * Unknown for one that never leaves a fluid.
      *
      * @param profile How the body moves.
      * @param start The packed start place.
@@ -244,6 +257,9 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * @return The answer.
      */
     public Hierarchy.Answer reachable(@NonNull MovementProfile profile, long start, long goal) {
+        if (!profile.leavesFluid()) {
+            return Hierarchy.Answer.UNKNOWN;
+        }
         return hierarchy(profile)
                 .reachable(Reach.of(profile), start, goal, Hierarchy.DEFAULT_LIMIT);
     }
@@ -380,7 +396,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             int goalZ,
             int limit) {
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), NavView.leaves(profile), x, y, z);
         if (start.isEmpty()) {
             return NavPath.none();
         }
@@ -388,7 +404,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 view,
                 profile,
                 LevelSearch.next(
-                        hierarchy(profile),
+                        levels(profile),
                         view,
                         profile,
                         start.getAsLong(),
@@ -446,7 +462,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             throw new IllegalArgumentException("No goals");
         }
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), NavView.leaves(profile), x, y, z);
         if (start.isEmpty()) {
             return NavPath.none();
         }
@@ -464,7 +480,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 view,
                 profile,
                 LevelSearch.next(
-                        hierarchy(profile),
+                        levels(profile),
                         view,
                         profile,
                         start.getAsLong(),
@@ -494,7 +510,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             @NonNull LongPredicate wanted,
             int radius) {
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), NavView.leaves(profile), x, y, z);
         if (start.isEmpty()) {
             return OptionalLong.empty();
         }
@@ -513,9 +529,10 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * @return The packed place.
      */
     private static long nudge(NavView view, MovementProfile profile, int x, int y, int z) {
-        if (profile.flies() && !view.fits(profile.size(), x, y, z)) {
-            // A flier's goal in the air is the leaf it is in
-            final long leaf = view.airLeaf(profile.size(), x, y, z);
+        final int leaves = NavView.leaves(profile);
+        if (leaves != 0 && !view.fits(profile.size(), x, y, z)) {
+            // A flier's goal in the air, or a swimmer's in the water, is the leaf it is in
+            final long leaf = view.leaf(profile.size(), leaves, x, y, z);
             if (leaf >= 0) {
                 return leaf;
             }
@@ -618,7 +635,8 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 priority,
                 () -> {
                     final NavView view = view();
-                    final OptionalLong at = view.placeAt(profile.size(), profile.flies(), x, y, z);
+                    final OptionalLong at =
+                            view.placeAt(profile.size(), NavView.leaves(profile), x, y, z);
                     if (at.isEmpty()) {
                         return NavPath.none();
                     }

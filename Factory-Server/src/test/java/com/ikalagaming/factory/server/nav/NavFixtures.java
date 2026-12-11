@@ -54,6 +54,10 @@ final class NavFixtures {
     /** A cobweb. */
     static final Block COBWEB = new Block("t:cobweb", null);
 
+    /** The test blocks' media: water is a fluid, cobwebs thick. */
+    private static final Map<String, Medium> MEDIA =
+            Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK);
+
     /** The name of stairs, which face some way. */
     static final String STAIRS = "t:stairs";
 
@@ -140,7 +144,8 @@ final class NavFixtures {
                                         shape.kind() == BlockShape.Kind.SHAPED
                                                 ? FACING
                                                 : BlockDefinition.States.NONE,
-                                        0)));
+                                        0,
+                                        MEDIA.getOrDefault(name, Medium.AIR))));
         final int north = 1 << Aim.NORTH;
         definitions.put(LADDER, definition(LADDER, LADDER_SHAPE, FACING, north));
         definitions.put(DOOR, definition(DOOR, DOOR_SHAPE, DOOR_STATES, 0));
@@ -149,7 +154,7 @@ final class NavFixtures {
                 definition(GLASS.getName(), BlockShape.FULL, BlockDefinition.States.NONE, 0));
         return NavBlocks.of(
                 StateTable.of(definitions),
-                Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK),
+                MEDIA,
                 Set.of(DOOR),
                 Set.of(FIRE.getName(), MAGMA.getName()),
                 Set.of(GLASS.getName()));
@@ -205,6 +210,25 @@ final class NavFixtures {
      */
     private static BlockDefinition definition(
             String name, BlockShape shape, BlockDefinition.States states, int faces) {
+        return definition(name, shape, states, faces, Medium.AIR);
+    }
+
+    /**
+     * A test block's definition, in a medium: movement swims in a fluid as navigation does.
+     *
+     * @param name The full name.
+     * @param shape The shape, facing north.
+     * @param states The states.
+     * @param faces The faces it is climbed by and hangs on, facing north.
+     * @param medium What fills its open part.
+     * @return The definition.
+     */
+    private static BlockDefinition definition(
+            String name,
+            BlockShape shape,
+            BlockDefinition.States states,
+            int faces,
+            Medium medium) {
         final int colon = name.indexOf(':');
         return new BlockDefinition(
                 name.substring(0, colon),
@@ -212,7 +236,7 @@ final class NavFixtures {
                 null,
                 List.of(),
                 shape,
-                Medium.AIR,
+                medium,
                 BreakRule.DEFAULT,
                 states,
                 null,

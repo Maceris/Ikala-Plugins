@@ -60,7 +60,7 @@ public final class PathSmoother {
         long cost = 0;
         int at = 0;
         while (at < moves.size() - 1) {
-            if (moves.get(at + 1).kind() == Move.Kind.FLY) {
+            if (moves.get(at + 1).kind().leafToLeaf()) {
                 at = flights(view, profile, moves, at, out);
                 continue;
             }
@@ -82,15 +82,32 @@ public final class PathSmoother {
                 out.add(to);
                 cost += to.cost();
             } else {
+                // As much dearer than walking on land as the walks it stands for, which cost
+                // more through water
+                long steps = 0;
+                long dry = 0;
+                for (int i = at + 1; i <= end; ++i) {
+                    final Move step = moves.get(i);
+                    final Move before = moves.get(i - 1);
+                    steps += step.cost();
+                    dry +=
+                            Math.max(
+                                    1,
+                                    Math.round(
+                                            profile.walkMillis(
+                                                    Math.hypot(
+                                                            step.x() - before.x(),
+                                                            step.z() - before.z()))));
+                }
+                final double land =
+                        profile.walkMillis(Math.hypot(to.x() - from.x(), to.z() - from.z()));
                 final int walked =
                         (int)
                                 Math.max(
                                         1,
-                                        Math.round(
-                                                profile.walkMillis(
-                                                        Math.hypot(
-                                                                to.x() - from.x(),
-                                                                to.z() - from.z()))));
+                                        steps == dry
+                                                ? Math.round(land)
+                                                : Math.round(land * steps / dry));
                 out.add(new Move(Move.Kind.WALK, to.x(), to.y(), to.z(), to.feet(), walked));
                 cost += walked;
             }
@@ -119,10 +136,14 @@ public final class PathSmoother {
      */
     private static int flights(
             NavView view, MovementProfile profile, List<Move> moves, int at, List<Move> out) {
+        final int kind =
+                moves.get(at + 1).kind() == Move.Kind.SWIM
+                        ? NavView.WATER_LEAVES
+                        : NavView.AIR_LEAVES;
         int end = at + 1;
         while (end + 1 < moves.size()
-                && moves.get(end + 1).kind() == Move.Kind.FLY
-                && flight(view, profile.size(), moves.get(at), moves.get(end + 1))) {
+                && moves.get(end + 1).kind() == moves.get(at + 1).kind()
+                && flight(view, profile.size(), kind, moves.get(at), moves.get(end + 1))) {
             ++end;
         }
         final Move from = moves.get(at);
@@ -138,8 +159,12 @@ public final class PathSmoother {
                             Math.max(
                                     1,
                                     Math.round(
-                                            profile.flyMillis(
-                                                    Math.sqrt(dx * dx + dy * dy + dz * dz))));
+                                            kind == NavView.WATER_LEAVES
+                                                    ? profile.swimMillis(
+                                                            Math.sqrt(dx * dx + dy * dy + dz * dz))
+                                                    : profile.flyMillis(
+                                                            Math.sqrt(
+                                                                    dx * dx + dy * dy + dz * dz))));
             out.add(to.withCost(flown));
         }
         return end;
@@ -152,11 +177,13 @@ public final class PathSmoother {
      *
      * @param view The world.
      * @param size The body's class.
+     * @param leaves Which leaves it stays in: {@link NavView#AIR_LEAVES} or {@link
+     *     NavView#WATER_LEAVES}.
      * @param from Where it starts.
      * @param to Where it ends.
      * @return True if the line is open.
      */
-    static boolean flight(NavView view, SizeClass size, Move from, Move to) {
+    static boolean flight(NavView view, SizeClass size, int leaves, Move from, Move to) {
         // Grid positions: a body at a cell's middle, its feet at the cell's bottom, is at the cell
         final double fx = from.middleX() - 0.5;
         final double fy = from.middleFeet();
@@ -177,7 +204,7 @@ public final class PathSmoother {
                     for (int cx = (int) Math.floor(x + EPSILON);
                             cx <= (int) Math.ceil(x - EPSILON);
                             ++cx) {
-                        if (view.airSide(size, cx, cy, cz) == 0) {
+                        if (view.leafSide(size, leaves, cx, cy, cz) == 0) {
                             return false;
                         }
                     }

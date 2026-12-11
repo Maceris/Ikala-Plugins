@@ -3,6 +3,8 @@ package com.ikalagaming.factory.server.nav;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
@@ -17,6 +19,12 @@ import java.util.function.Function;
  * grid steps from y = 0. Not thread safe: each search makes its own.
  */
 public final class NavView {
+
+    /** Air leaves, where fliers are. */
+    public static final int AIR_LEAVES = 1;
+
+    /** Water leaves, where swimmers are. */
+    public static final int WATER_LEAVES = 2;
 
     /** No place: what {@link #feet} gives for a cell that isn't one. */
     public static final int NO_PLACE = Integer.MIN_VALUE;
@@ -223,19 +231,128 @@ public final class NavView {
 
     /**
      * Whether a cell is a place for a class: a standing place, a clinging place for a climber, or
-     * the lowest corner of an air leaf for a flier.
+     * the lowest corner of an air leaf for a flier or a water leaf for a swimmer.
      *
      * @param size The class.
      * @param climbs Whether clinging places count.
-     * @param flies Whether air leaves count.
+     * @param leaves Which leaves count: {@link #AIR_LEAVES} and {@link #WATER_LEAVES} bits.
      * @param x The cell's x.
      * @param y The cell's y.
      * @param z The cell's z.
      * @return True if it is.
      */
-    public boolean holds(
-            @NonNull SizeClass size, boolean climbs, boolean flies, int x, int y, int z) {
-        return holds(size, climbs, x, y, z) || flies && flies(size, x, y, z);
+    public boolean holds(@NonNull SizeClass size, boolean climbs, int leaves, int x, int y, int z) {
+        return holds(size, climbs, x, y, z) || leaves != 0 && corner(size, leaves, x, y, z);
+    }
+
+    /**
+     * Which leaves a profile moves in: air if it flies, water if it swims.
+     *
+     * @param profile The profile.
+     * @return {@link #AIR_LEAVES} and {@link #WATER_LEAVES} bits.
+     */
+    public static int leaves(@NonNull MovementProfile profile) {
+        return (profile.flies() ? AIR_LEAVES : 0) | (profile.swims() ? WATER_LEAVES : 0);
+    }
+
+    /**
+     * Whether a cell is the lowest corner of a leaf of some kinds a class fits in.
+     *
+     * @param size The class.
+     * @param leaves Which leaves count.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean corner(@NonNull SizeClass size, int leaves, int x, int y, int z) {
+        final int side = leafSide(size, leaves, x, y, z);
+        final int mask = side - 1;
+        return side != 0 && (x & mask) == 0 && (y & mask) == 0 && (z & mask) == 0;
+    }
+
+    /**
+     * The side of the leaf a cell is in, if it is of some kinds and a class fits in it.
+     *
+     * @param size The class.
+     * @param leaves Which leaves count: {@link #AIR_LEAVES} and {@link #WATER_LEAVES} bits.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The side in blocks, 1, 2 or 4, or 0 if the cell is in no such leaf.
+     */
+    public int leafSide(@NonNull SizeClass size, int leaves, int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return 0;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        final SizeClass clearance = chunk.airClearance(x & mask, y & mask, z & mask);
+        if (clearance == null || clearance.ordinal() < size.ordinal()) {
+            return 0;
+        }
+        final int kind = chunk.isWater(x & mask, y & mask, z & mask) ? WATER_LEAVES : AIR_LEAVES;
+        return (leaves & kind) == 0 ? 0 : chunk.airSide(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * The leaf of some kinds a cell is in, if a class fits in it.
+     *
+     * @param size The class.
+     * @param leaves Which leaves count.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The packed lowest corner of the leaf, or -1 if the cell is in no such leaf.
+     */
+    public long leaf(@NonNull SizeClass size, int leaves, int x, int y, int z) {
+        final int side = leafSide(size, leaves, x, y, z);
+        if (side == 0) {
+            return -1;
+        }
+        final int mask = ~(side - 1);
+        return pack(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * Whether a cell is in a water leaf, not an air one.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean isWater(int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        final int mask = World.CHUNK_SIZE - 1;
+        return chunk != null && chunk.isWater(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * Whether a body of a class standing with its feet at a height is under water to two thirds of
+     * its height, where movement swims or sinks rather than walks: it can't jump there.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param feet The feet's height, in grid steps.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean under(@NonNull SizeClass size, int x, int feet, int z) {
+        final int chest = Math.floorDiv(feet + size.height() * 2 / 3, BlockShape.CELL);
+        return cell(x, chest, z).medium() == Medium.FLUID;
+    }
+
+    /**
+     * Whether a cell's open part is a fluid.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean fluid(int x, int y, int z) {
+        return cell(x, y, z).medium() == Medium.FLUID;
     }
 
     /**
@@ -248,9 +365,7 @@ public final class NavView {
      * @return True if it is.
      */
     public boolean flies(@NonNull SizeClass size, int x, int y, int z) {
-        final int side = airSide(size, x, y, z);
-        final int mask = side - 1;
-        return side != 0 && (x & mask) == 0 && (y & mask) == 0 && (z & mask) == 0;
+        return corner(size, AIR_LEAVES, x, y, z);
     }
 
     /**
@@ -263,16 +378,7 @@ public final class NavView {
      * @return The side in blocks, 1, 2 or 4, or 0 if the cell isn't open air the class fits in.
      */
     public int airSide(@NonNull SizeClass size, int x, int y, int z) {
-        final NavChunk chunk = chunkAt(x, y, z);
-        if (chunk == null) {
-            return 0;
-        }
-        final int mask = World.CHUNK_SIZE - 1;
-        final SizeClass clearance = chunk.airClearance(x & mask, y & mask, z & mask);
-        if (clearance == null || clearance.ordinal() < size.ordinal()) {
-            return 0;
-        }
-        return chunk.airSide(x & mask, y & mask, z & mask);
+        return leafSide(size, AIR_LEAVES, x, y, z);
     }
 
     /**
@@ -286,17 +392,12 @@ public final class NavView {
      *     in.
      */
     public long airLeaf(@NonNull SizeClass size, int x, int y, int z) {
-        final int side = airSide(size, x, y, z);
-        if (side == 0) {
-            return -1;
-        }
-        final int mask = ~(side - 1);
-        return pack(x & mask, y & mask, z & mask);
+        return leaf(size, AIR_LEAVES, x, y, z);
     }
 
     /**
-     * Where a body's feet are at a standing, clinging or air place: a clinging or air place's at
-     * its bottom.
+     * Where a body's feet are at a standing, clinging or leaf place: a clinging place's or a leaf's
+     * at its bottom.
      *
      * @param x The cell's x.
      * @param y The cell's y.
@@ -495,31 +596,36 @@ public final class NavView {
      * @return The packed place, or empty if none is near.
      */
     public OptionalLong placeAt(@NonNull SizeClass size, long x, long y, long z) {
-        return placeAt(size, false, x, y, z);
+        return placeAt(size, 0, x, y, z);
     }
 
     /**
-     * The place a body is at: for a flier, the air leaf its feet are in, if they are in one; else
-     * as {@link #placeAt(SizeClass, long, long, long)} finds it.
+     * The place a body is at: for a flier or swimmer, the leaf its feet are in, if they are in one;
+     * else as {@link #placeAt(SizeClass, long, long, long)} finds it. A swimmer floating at the top
+     * of the water has its feet just over the leaves, so the leaf under them counts too.
      *
      * @param size The body's class.
-     * @param flies Whether air leaves count.
+     * @param leaves Which leaves count: {@link #AIR_LEAVES} and {@link #WATER_LEAVES} bits.
      * @param x The feet's x, in {@link Fixed} units.
      * @param y The feet's y, in units.
      * @param z The feet's z, in units.
      * @return The packed place, or empty if there is none.
      */
-    public OptionalLong placeAt(@NonNull SizeClass size, boolean flies, long x, long y, long z) {
-        if (flies) {
-            // In the air, the place beside that a walker would be at may be out of its way
-            final long leaf =
-                    airLeaf(
-                            size,
-                            (int) Math.floorDiv(x, Fixed.ONE),
-                            (int) Math.floorDiv(y, Fixed.ONE),
-                            (int) Math.floorDiv(z, Fixed.ONE));
+    public OptionalLong placeAt(@NonNull SizeClass size, int leaves, long x, long y, long z) {
+        if (leaves != 0) {
+            // In the air or water, the place beside that a walker would be at may be out of its way
+            final int cx = (int) Math.floorDiv(x, Fixed.ONE);
+            final int cy = (int) Math.floorDiv(y, Fixed.ONE);
+            final int cz = (int) Math.floorDiv(z, Fixed.ONE);
+            final long leaf = leaf(size, leaves, cx, cy, cz);
             if (leaf >= 0) {
                 return OptionalLong.of(leaf);
+            }
+            if ((leaves & WATER_LEAVES) != 0 && fluid(cx, cy, cz) && !fits(size, cx, cy, cz)) {
+                final long below = leaf(size, WATER_LEAVES, cx, cy - 1, cz);
+                if (below >= 0) {
+                    return OptionalLong.of(below);
+                }
             }
         }
         return heldAt(size, x, y, z);

@@ -563,7 +563,18 @@ public final class ContentSchemas {
                             0,
                             100,
                             "How fast it flies, in m/s; 0, the default, for one that doesn't"
-                                    + " fly"));
+                                    + " fly"),
+                    Field.number(
+                            DefinitionLoader.KEY_SWIM_SPEED,
+                            0,
+                            0,
+                            100,
+                            "How fast it swims, in m/s; 0, the default, for one that sinks"
+                                    + " and walks the bottom"),
+                    Field.flag(
+                            DefinitionLoader.KEY_LEAVES_FLUID,
+                            true,
+                            "Whether it leaves water; false for a fish, which must swim"));
 
     /** A creature kind: how it moves and the box it moves as. */
     public static final Schema CREATURE =

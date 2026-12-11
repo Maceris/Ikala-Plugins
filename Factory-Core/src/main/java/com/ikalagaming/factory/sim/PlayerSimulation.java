@@ -66,6 +66,15 @@ public final class PlayerSimulation {
     /** The speed a jump starts with: 8.3 m/s, which rises a little over 1.3 m. */
     public static final long JUMP_SPEED = Fixed.perFrame(83, 10);
 
+    /** How fast a player swims, in {@link Fixed} units per frame: 2 m/s. */
+    public static final long SWIM_SPEED = Fixed.perFrame(2, 1);
+
+    /** How fast a body in a fluid sinks while it doesn't swim up or down: 0.5 m/s. */
+    public static final long SINK_SPEED = Fixed.perFrame(5, 10);
+
+    /** How fast a body wades with its feet in a fluid, against its speed on land. */
+    public static final int WADE_DIVISOR = 2;
+
     /** Climbing up a ladder: 2.35 m/s, as in Minecraft. */
     public static final long CLIMB_SPEED = Fixed.perFrame(235, 100);
 
@@ -208,7 +217,24 @@ public final class PlayerSimulation {
             @NonNull Gait gait) {
         final long halfWidth = body.halfWidth();
         final long height = body.height();
-        final long speed = input.held(PlayerInput.SPRINT) ? gait.sprintSpeed() : gait.walkSpeed();
+        final int column = (int) (before.x() >> Fixed.SHIFT);
+        final int row = (int) (before.z() >> Fixed.SHIFT);
+        // In a fluid: swimming once it is over two thirds of the body's height, wading while only
+        // the feet are in it
+        final boolean submerged =
+                blocks.fluid(column, (int) ((before.y() + height * 2 / 3) >> Fixed.SHIFT), row);
+        final boolean wading =
+                !submerged && blocks.fluid(column, (int) (before.y() >> Fixed.SHIFT), row);
+        final long onLand = input.held(PlayerInput.SPRINT) ? gait.sprintSpeed() : gait.walkSpeed();
+        final long speed;
+        if (submerged && gait.swims()) {
+            speed = gait.swimSpeed();
+        } else if (submerged || wading) {
+            // Wading, or walking the bottom for one that doesn't swim
+            speed = onLand / WADE_DIVISOR;
+        } else {
+            speed = onLand;
+        }
         final long[] wanted = direction(input, speed);
         final long[] min = {before.x() - halfWidth, before.y(), before.z() - halfWidth};
         final long[] max = {before.x() + halfWidth, before.y() + height, before.z() + halfWidth};
@@ -237,8 +263,11 @@ public final class PlayerSimulation {
                                 (int) (before.y() >> Fixed.SHIFT),
                                 (int) (before.z() >> Fixed.SHIFT))
                         | (clinging ? walls : 0);
+        final boolean swimming = submerged && climb == 0 && !hanging;
         final long control =
-                before.onGround() || climb != 0 || hanging ? GROUND_CONTROL : AIR_CONTROL;
+                before.onGround() || climb != 0 || hanging || swimming
+                        ? GROUND_CONTROL
+                        : AIR_CONTROL;
         long vx = approach(before.vx(), wanted[0], control);
         long vz = approach(before.vz(), wanted[1], control);
         long vy = before.mode() == MoveMode.WALKING ? before.vy() : 0;
@@ -256,8 +285,31 @@ public final class PlayerSimulation {
             } else {
                 vy = Math.max(vy - GRAVITY, -gait.climbSlideSpeed());
             }
+        } else if (swimming && vy <= gait.swimSpeed()) {
+            final long target;
+            if (gait.swims() && input.held(PlayerInput.UP)) {
+                target = gait.swimSpeed();
+            } else if (gait.swims() && input.held(PlayerInput.DOWN)) {
+                target = -gait.swimSpeed();
+            } else {
+                target = -SINK_SPEED;
+            }
+            // The fluid drags the rise or fall toward the speed wanted, a quarter a frame
+            vy = approach(vy, target, GROUND_CONTROL);
         } else {
+            // Out of a fluid, wading, or leaping out of one faster than it swims
+            final boolean out =
+                    !before.onGround() && climbsOut(blocks, min, max, input, wanted, gait);
             if (before.onGround() && input.held(PlayerInput.UP)) {
+                vy = gait.jumpSpeed();
+            } else if (out && wading) {
+                // Up the bank while the feet are in the fluid, as a ladder is climbed
+                vy = Math.max(vy, gait.swimSpeed());
+            } else if (out
+                    && vy > 0
+                    && vy <= gait.swimSpeed()
+                    && blocks.fluid(column, (int) ((before.y() - vy - 1) >> Fixed.SHIFT), row)) {
+                // The feet just left the fluid: a jump onto the bank
                 vy = gait.jumpSpeed();
             }
             vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
@@ -304,6 +356,26 @@ public final class PlayerSimulation {
                 input.yaw(),
                 input.pitch(),
                 onGround);
+    }
+
+    /**
+     * Whether a swimmer climbs out of a fluid onto the bank: holding jump while moving into a wall
+     * beside it. It rises along the wall while its feet are in the fluid, and jumps as they leave
+     * it.
+     *
+     * @param blocks The blocks.
+     * @param min The body's lowest corner.
+     * @param max The body's highest corner.
+     * @param input The input.
+     * @param wanted The wanted x and z speed.
+     * @param gait Its speeds.
+     * @return True if it leaps.
+     */
+    private static boolean climbsOut(
+            BlockView blocks, long[] min, long[] max, PlayerInput input, long[] wanted, Gait gait) {
+        return gait.swims()
+                && input.held(PlayerInput.UP)
+                && into(wallFaces(blocks, min, max), wanted);
     }
 
     /**
@@ -502,8 +574,8 @@ public final class PlayerSimulation {
 
     /**
      * One frame of a creature's movement: flying while the flight button is held, if its gait
-     * flies, as creative flight does at its own speed; otherwise on foot. Letting go of flight
-     * starts a fall from rest.
+     * flies, as creative flight does at its own speed; otherwise on foot or swimming. Letting go of
+     * flight starts a fall from rest. One that never leaves a fluid finds every other block solid.
      *
      * @param before The movement before.
      * @param input The input.
@@ -518,10 +590,11 @@ public final class PlayerSimulation {
             @NonNull BlockView blocks,
             @NonNull Body body,
             @NonNull Gait gait) {
+        final BlockView in = gait.leavesFluid() ? blocks : BlockView.fluidOnly(blocks);
         if (gait.flies() && input.held(PlayerInput.FLY)) {
-            return hover(before, input, blocks, body, gait.flySpeed());
+            return hover(before, input, in, body, gait.flySpeed());
         }
-        return walk(before, input, blocks, body, gait);
+        return walk(before, input, in, body, gait);
     }
 
     /**
