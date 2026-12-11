@@ -264,11 +264,16 @@ public final class PathSearch {
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
         if (!view.holds(
-                profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
+                profile.size(),
+                profile.climbing() != MovementProfile.Climbing.NONE,
+                profile.flies(),
+                sx,
+                sy,
+                sz)) {
             return NavPath.none();
         }
         final MoveGenerator moves = MoveGenerator.forSearch(view, profile);
-        final double perBlock = profile.walkMillis(1);
+        final double perBlock = profile.cheapestMillisPerMeter();
         final Map<Long, Node> nodes = new HashMap<>();
         final PriorityQueue<Entry> open =
                 new PriorityQueue<>(
@@ -285,9 +290,7 @@ public final class PathSearch {
                         });
         long order = 0;
         final Node first =
-                new Node(
-                        new Move(Move.Kind.START, sx, sy, sz, view.heldFeet(sx, sy, sz), 0),
-                        estimate(sx, sz, aims, perBlock));
+                new Node(start(view, profile, sx, sy, sz), estimate(sx, sz, aims, perBlock));
         nodes.put(start, first);
         open.add(new Entry(first, 0, order++));
         Node nearest = first;
@@ -340,10 +343,42 @@ public final class PathSearch {
      * @param x The place's x.
      * @param z The place's z.
      * @param aims The packed aims, at least one.
-     * @param perBlock What walking a block straight takes, in milliseconds.
+     * @param perBlock What going a block straight takes at the least, in milliseconds.
      * @return The least estimate, in milliseconds.
      */
     static long estimate(int x, int z, long[] aims, double perBlock) {
+        return estimateTo(x, z, aims, perBlock);
+    }
+
+    /**
+     * The start of a path at a place: in an air leaf, with its side.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @return The start.
+     */
+    static Move start(NavView view, MovementProfile profile, int x, int y, int z) {
+        final int feet = view.heldFeet(x, y, z);
+        if (profile.flies() && view.flies(profile.size(), x, y, z)) {
+            return new Move(
+                    Move.Kind.START, x, y, z, feet, 0, view.airSide(profile.size(), x, y, z));
+        }
+        return new Move(Move.Kind.START, x, y, z, feet, 0);
+    }
+
+    /**
+     * The least estimate to any of some places.
+     *
+     * @param x The place's x.
+     * @param z The place's z.
+     * @param aims The packed places.
+     * @param perBlock What going a block straight takes at the least, in milliseconds.
+     * @return The estimate.
+     */
+    private static long estimateTo(int x, int z, long[] aims, double perBlock) {
         long least = Long.MAX_VALUE;
         for (long aim : aims) {
             least =
@@ -363,7 +398,7 @@ public final class PathSearch {
      * @param z The place's z.
      * @param gx The goal's x.
      * @param gz The goal's z.
-     * @param perBlock What walking a block straight takes, in milliseconds.
+     * @param perBlock What going a block straight takes at the least, in milliseconds.
      * @return The estimate, in milliseconds.
      */
     static long estimate(int x, int z, int gx, int gz, double perBlock) {

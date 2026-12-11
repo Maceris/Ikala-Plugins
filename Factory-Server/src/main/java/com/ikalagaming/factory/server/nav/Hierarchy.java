@@ -182,14 +182,25 @@ public final class Hierarchy {
         final int tall = Math.ceilDiv(size.height(), BlockShape.CELL);
         // Moves read the cells a gap away and beside them, as far up as a jump's arc and as far
         // down as a gap lands; drops read the column one over, as far down as the longest drop
-        nearSide = reach.gap() + 1 + 2 * body + SLACK;
         // A wall climb reads its own column and the wall's up to the floor on top
         final int rise =
                 Math.max(
                         Math.ceilDiv(Math.max(reach.jump(), BlockShape.CELL), BlockShape.CELL),
                         reach.clings() ? MoveGenerator.WALL_BLOCKS : 0);
-        nearBelow = rise + tall + 1 + SLACK;
-        nearAbove = Math.ceilDiv(reach.safeDrop(), BlockShape.CELL) + 2 + SLACK;
+        // An edit changes the air clearance of cells whose box reaches it, for every class up to
+        // the largest, which changes the leaves in their boxes, which the leaves and standing
+        // places around them fly to
+        final SizeClass largest = SizeClass.values()[SizeClass.values().length - 1];
+        final int largestTall = Math.ceilDiv(largest.height(), BlockShape.CELL);
+        final int largestBody =
+                Math.max(
+                        -Math.floorDiv(largest.low(), BlockShape.CELL),
+                        Math.floorDiv(largest.high() - 1, BlockShape.CELL));
+        final int air =
+                reach.fly() ? 2 * ChunkGroups.BOX + largestTall + 2 * largestBody + SLACK : 0;
+        nearSide = Math.max(reach.gap() + 1 + 2 * body + SLACK, air);
+        nearBelow = Math.max(rise + tall + 1 + SLACK, air);
+        nearAbove = Math.max(Math.ceilDiv(reach.safeDrop(), BlockShape.CELL) + 2 + SLACK, air);
         dropSide = 1 + 2 * body + SLACK;
         // A wall climb down reads the wall under its edge and the column beside it
         dropAbove =

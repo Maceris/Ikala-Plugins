@@ -222,12 +222,86 @@ public final class NavView {
     }
 
     /**
-     * Where a body's feet are at a standing or clinging place: a clinging place's at its bottom.
+     * Whether a cell is a place for a class: a standing place, a clinging place for a climber, or
+     * the lowest corner of an air leaf for a flier.
+     *
+     * @param size The class.
+     * @param climbs Whether clinging places count.
+     * @param flies Whether air leaves count.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean holds(
+            @NonNull SizeClass size, boolean climbs, boolean flies, int x, int y, int z) {
+        return holds(size, climbs, x, y, z) || flies && flies(size, x, y, z);
+    }
+
+    /**
+     * Whether a cell is the lowest corner of an air leaf a class fits in: a place for fliers.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return True if it is.
+     */
+    public boolean flies(@NonNull SizeClass size, int x, int y, int z) {
+        final int side = airSide(size, x, y, z);
+        final int mask = side - 1;
+        return side != 0 && (x & mask) == 0 && (y & mask) == 0 && (z & mask) == 0;
+    }
+
+    /**
+     * The side of the air leaf a cell is in, if a class fits in it.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The side in blocks, 1, 2 or 4, or 0 if the cell isn't open air the class fits in.
+     */
+    public int airSide(@NonNull SizeClass size, int x, int y, int z) {
+        final NavChunk chunk = chunkAt(x, y, z);
+        if (chunk == null) {
+            return 0;
+        }
+        final int mask = World.CHUNK_SIZE - 1;
+        final SizeClass clearance = chunk.airClearance(x & mask, y & mask, z & mask);
+        if (clearance == null || clearance.ordinal() < size.ordinal()) {
+            return 0;
+        }
+        return chunk.airSide(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * The air leaf a cell is in, if a class fits in it.
+     *
+     * @param size The class.
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return The packed lowest corner of the leaf, or -1 if the cell isn't open air the class fits
+     *     in.
+     */
+    public long airLeaf(@NonNull SizeClass size, int x, int y, int z) {
+        final int side = airSide(size, x, y, z);
+        if (side == 0) {
+            return -1;
+        }
+        final int mask = ~(side - 1);
+        return pack(x & mask, y & mask, z & mask);
+    }
+
+    /**
+     * Where a body's feet are at a standing, clinging or air place: a clinging or air place's at
+     * its bottom.
      *
      * @param x The cell's x.
      * @param y The cell's y.
      * @param z The cell's z.
-     * @return The feet's height in grid steps, or {@link #NO_PLACE} if the cell is neither.
+     * @return The feet's height in grid steps, or {@link #NO_PLACE} if the cell is none of them.
      */
     public int heldFeet(int x, int y, int z) {
         final int feet = feet(x, y, z);
@@ -236,7 +310,9 @@ public final class NavView {
         }
         final NavChunk chunk = chunkAt(x, y, z);
         final int mask = World.CHUNK_SIZE - 1;
-        return chunk != null && chunk.isCling(x & mask, y & mask, z & mask)
+        return chunk != null
+                        && (chunk.isCling(x & mask, y & mask, z & mask)
+                                || chunk.airClearance(x & mask, y & mask, z & mask) != null)
                 ? y * BlockShape.CELL
                 : NO_PLACE;
     }
@@ -419,6 +495,46 @@ public final class NavView {
      * @return The packed place, or empty if none is near.
      */
     public OptionalLong placeAt(@NonNull SizeClass size, long x, long y, long z) {
+        return placeAt(size, false, x, y, z);
+    }
+
+    /**
+     * The place a body is at: for a flier, the air leaf its feet are in, if they are in one; else
+     * as {@link #placeAt(SizeClass, long, long, long)} finds it.
+     *
+     * @param size The body's class.
+     * @param flies Whether air leaves count.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @return The packed place, or empty if there is none.
+     */
+    public OptionalLong placeAt(@NonNull SizeClass size, boolean flies, long x, long y, long z) {
+        if (flies) {
+            // In the air, the place beside that a walker would be at may be out of its way
+            final long leaf =
+                    airLeaf(
+                            size,
+                            (int) Math.floorDiv(x, Fixed.ONE),
+                            (int) Math.floorDiv(y, Fixed.ONE),
+                            (int) Math.floorDiv(z, Fixed.ONE));
+            if (leaf >= 0) {
+                return OptionalLong.of(leaf);
+            }
+        }
+        return heldAt(size, x, y, z);
+    }
+
+    /**
+     * The standing or clinging place a body is at.
+     *
+     * @param size The body's class.
+     * @param x The feet's x, in {@link Fixed} units.
+     * @param y The feet's y, in units.
+     * @param z The feet's z, in units.
+     * @return The packed place, or empty if there is none.
+     */
+    private OptionalLong heldAt(SizeClass size, long x, long y, long z) {
         final int cellX = (int) Math.floorDiv(x, Fixed.ONE);
         final int cellZ = (int) Math.floorDiv(z, Fixed.ONE);
         final int grid = (int) Math.floorDiv(y * BlockShape.CELL, Fixed.ONE);

@@ -4,6 +4,7 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.World;
 
@@ -60,6 +61,9 @@ public final class NavBuilder {
 
     /** The cells around the chunk, x fastest, then z, then y, offset by the reach. */
     private final NavCell[] grid = new NavCell[SPAN * SPAN * HEIGHT];
+
+    /** Whether every cell around the chunk is open air a flier may be in, as a chunk of sky is. */
+    private boolean allAir = true;
 
     /** A builder for one build. */
     private NavBuilder() {}
@@ -128,15 +132,31 @@ public final class NavBuilder {
                 for (int x = -REACH_LOW; x < World.CHUNK_SIZE + REACH_HIGH; ++x) {
                     final int slot = neighbor(Math.floorDiv(x, World.CHUNK_SIZE), chunkY, chunkZ);
                     final Chunk chunk = near[slot];
-                    grid[at(x, y, z)] =
+                    final NavCell cell =
                             chunk == null
                                     ? NavCell.FULL
                                     : palettes[slot][
                                             chunk.paletteIndex(
                                                     Math.floorMod(x, World.CHUNK_SIZE), inY, inZ)];
+                    grid[at(x, y, z)] = cell;
+                    allAir &= flownThrough(cell);
                 }
             }
         }
+    }
+
+    /**
+     * Whether a cell is open air a flier may be in: no boxes, nothing to climb, no fluid or web,
+     * and not a door or harmful.
+     *
+     * @param cell The cell.
+     * @return True if it is.
+     */
+    private static boolean flownThrough(NavCell cell) {
+        return cell.kind() == BlockShape.Kind.OPEN
+                && cell.medium() == Medium.AIR
+                && cell.climbFaces() == 0
+                && cell.marks() == 0;
     }
 
     /**
@@ -211,12 +231,111 @@ public final class NavBuilder {
                 }
             }
         }
+        if (allAir) {
+            // Sky: every cell fits every class, in leaves as large as boxes
+            return new NavChunk(
+                    pos,
+                    version,
+                    palette.toArray(new NavCell[0]),
+                    palette.size() == 1 ? null : cells,
+                    anyPlace ? places : null,
+                    null,
+                    NavChunk.packAir(SizeClass.GARGANTUAN, NavChunk.TOP_LEVEL));
+        }
+        final byte[] air = air(places);
+        byte first = air[0];
+        boolean same = true;
+        for (byte packed : air) {
+            same &= packed == first;
+        }
         return new NavChunk(
                 pos,
                 version,
                 palette.toArray(new NavCell[0]),
                 palette.size() == 1 ? null : cells,
-                anyPlace ? places : null);
+                anyPlace ? places : null,
+                same ? null : air,
+                first);
+    }
+
+    /**
+     * Find the chunk's air: the largest class that fits in each open air cell that isn't a place,
+     * with its feet at the cell's bottom, and the leaves those cells make in each box.
+     *
+     * @param places The cells' places.
+     * @return Each cell's packed air.
+     */
+    private byte[] air(byte[] places) {
+        final byte[] clearance = new byte[World.CHUNK_VOLUME];
+        for (int y = 0; y < World.CHUNK_SIZE; ++y) {
+            for (int z = 0; z < World.CHUNK_SIZE; ++z) {
+                for (int x = 0; x < World.CHUNK_SIZE; ++x) {
+                    final int index = Chunk.index(x, y, z);
+                    if (places[index] != 0 || !flownThrough(grid[at(x, y, z)])) {
+                        continue;
+                    }
+                    final SizeClass fits = largestFit(x, y, z, 0);
+                    if (fits != null) {
+                        clearance[index] = (byte) (fits.ordinal() + 1);
+                    }
+                }
+            }
+        }
+        final byte[] air = new byte[World.CHUNK_VOLUME];
+        for (int y = 0; y < World.CHUNK_SIZE; y += ChunkGroups.BOX) {
+            for (int z = 0; z < World.CHUNK_SIZE; z += ChunkGroups.BOX) {
+                for (int x = 0; x < World.CHUNK_SIZE; x += ChunkGroups.BOX) {
+                    leaves(clearance, air, x, y, z, NavChunk.TOP_LEVEL);
+                }
+            }
+        }
+        return air;
+    }
+
+    /**
+     * Mark the leaves of a cube: the cube itself if all its cells have the same clearance, else its
+     * eight halves, down to single cells.
+     *
+     * @param clearance Each cell's clearance, its class plus one, 0 for none.
+     * @param air Gets each cell's packed air.
+     * @param x The cube's lowest x within the chunk.
+     * @param y Its lowest y.
+     * @param z Its lowest z.
+     * @param level Its level: its side is {@code 1 << level}.
+     */
+    private static void leaves(byte[] clearance, byte[] air, int x, int y, int z, int level) {
+        final int side = 1 << level;
+        final byte first = clearance[Chunk.index(x, y, z)];
+        boolean same = true;
+        for (int dy = 0; dy < side && same; ++dy) {
+            for (int dz = 0; dz < side && same; ++dz) {
+                for (int dx = 0; dx < side && same; ++dx) {
+                    same = clearance[Chunk.index(x + dx, y + dy, z + dz)] == first;
+                }
+            }
+        }
+        if (same || level == 0) {
+            if (first == 0) {
+                return;
+            }
+            final byte packed = NavChunk.packAir(SizeClass.of(first - 1), level);
+            for (int dy = 0; dy < side; ++dy) {
+                for (int dz = 0; dz < side; ++dz) {
+                    for (int dx = 0; dx < side; ++dx) {
+                        air[Chunk.index(x + dx, y + dy, z + dz)] = packed;
+                    }
+                }
+            }
+            return;
+        }
+        final int half = side / 2;
+        for (int dy = 0; dy < side; dy += half) {
+            for (int dz = 0; dz < side; dz += half) {
+                for (int dx = 0; dx < side; dx += half) {
+                    leaves(clearance, air, x + dx, y + dy, z + dz, level - 1);
+                }
+            }
+        }
     }
 
     /**

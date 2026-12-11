@@ -113,6 +113,9 @@ public class DefinitionLoader {
     /** How fast a movement profile climbs. */
     public static final String KEY_CLIMB_SPEED = "climb_speed";
 
+    /** How fast a movement profile flies. */
+    public static final String KEY_FLY_SPEED = "fly_speed";
+
     /** Whether a movement profile opens doors. */
     public static final String KEY_DOORS = "doors";
 
@@ -328,7 +331,8 @@ public class DefinitionLoader {
                                                                 "No harmful choice "
                                                                         + values.text(
                                                                                 KEY_HARMFUL))),
-                                values.number(KEY_HARMFUL_COST)));
+                                values.number(KEY_HARMFUL_COST),
+                                values.number(KEY_FLY_SPEED)));
             } catch (IllegalArgumentException e) {
                 log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
             }

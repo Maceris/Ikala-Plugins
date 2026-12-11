@@ -60,6 +60,10 @@ public final class PathSmoother {
         long cost = 0;
         int at = 0;
         while (at < moves.size() - 1) {
+            if (moves.get(at + 1).kind() == Move.Kind.FLY) {
+                at = flights(view, profile, moves, at, out);
+                continue;
+            }
             if (moves.get(at + 1).kind() != Move.Kind.WALK) {
                 out.add(moves.get(at + 1));
                 cost += moves.get(at + 1).cost();
@@ -95,7 +99,92 @@ public final class PathSmoother {
         if (out.size() == moves.size()) {
             return path;
         }
+        cost = 0;
+        for (Move move : out) {
+            cost += move.cost();
+        }
         return new NavPath(out, path.reached(), cost, path.expanded(), path.onTheWay());
+    }
+
+    /**
+     * Pull a run of flights straight: from a move's end, one flight to the furthest flight after it
+     * in the run that the straight line reaches through open air.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param moves The path's moves.
+     * @param at The move the run starts after.
+     * @param out Gets the flight.
+     * @return The index of the move the flight ends at.
+     */
+    private static int flights(
+            NavView view, MovementProfile profile, List<Move> moves, int at, List<Move> out) {
+        int end = at + 1;
+        while (end + 1 < moves.size()
+                && moves.get(end + 1).kind() == Move.Kind.FLY
+                && flight(view, profile.size(), moves.get(at), moves.get(end + 1))) {
+            ++end;
+        }
+        final Move from = moves.get(at);
+        final Move to = moves.get(end);
+        if (end == at + 1) {
+            out.add(to);
+        } else {
+            final double dx = to.middleX() - from.middleX();
+            final double dy = to.middleFeet() - from.middleFeet();
+            final double dz = to.middleZ() - from.middleZ();
+            final int flown =
+                    (int)
+                            Math.max(
+                                    1,
+                                    Math.round(
+                                            profile.flyMillis(
+                                                    Math.sqrt(dx * dx + dy * dy + dz * dz))));
+            out.add(to.withCost(flown));
+        }
+        return end;
+    }
+
+    /**
+     * Whether a flier going in a straight line from the middle of one move's end to another's stays
+     * in open air that fits it: at every point checked, the air cells at the grid positions around
+     * the body's position. For a body at least a block wide, their boxes hold the body's box.
+     *
+     * @param view The world.
+     * @param size The body's class.
+     * @param from Where it starts.
+     * @param to Where it ends.
+     * @return True if the line is open.
+     */
+    static boolean flight(NavView view, SizeClass size, Move from, Move to) {
+        // Grid positions: a body at a cell's middle, its feet at the cell's bottom, is at the cell
+        final double fx = from.middleX() - 0.5;
+        final double fy = from.middleFeet();
+        final double fz = from.middleZ() - 0.5;
+        final double dx = to.middleX() - 0.5 - fx;
+        final double dy = to.middleFeet() - fy;
+        final double dz = to.middleZ() - 0.5 - fz;
+        final int steps = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / SAMPLE);
+        for (int i = 0; i <= steps; ++i) {
+            final double t = steps == 0 ? 0 : (double) i / steps;
+            final double x = fx + dx * t;
+            final double y = fy + dy * t;
+            final double z = fz + dz * t;
+            for (int cy = (int) Math.floor(y + EPSILON); cy <= (int) Math.ceil(y - EPSILON); ++cy) {
+                for (int cz = (int) Math.floor(z + EPSILON);
+                        cz <= (int) Math.ceil(z - EPSILON);
+                        ++cz) {
+                    for (int cx = (int) Math.floor(x + EPSILON);
+                            cx <= (int) Math.ceil(x - EPSILON);
+                            ++cx) {
+                        if (view.airSide(size, cx, cy, cz) == 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     /**

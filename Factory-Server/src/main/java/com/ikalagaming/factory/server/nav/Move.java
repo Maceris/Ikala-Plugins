@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.server.nav;
 
+import com.ikalagaming.factory.sim.BlockShape;
+
 import lombok.NonNull;
 
 /**
@@ -9,10 +11,63 @@ import lombok.NonNull;
  * @param x The x of the place it ends at.
  * @param y The y of the place it ends at.
  * @param z The z of the place it ends at.
- * @param feet Where the body's feet end, in 1/16 m grid steps.
+ * @param feet Where the body's feet end, in 1/16 m grid steps: at an air leaf, its bottom.
  * @param cost How long it takes, in milliseconds.
+ * @param side The side of the air leaf it ends in, in blocks; 1 for every other place.
  */
-public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost) {
+public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, int side) {
+
+    /**
+     * A move to a place that isn't an air leaf larger than a block.
+     *
+     * @param kind How the body gets there.
+     * @param x The x of the place it ends at.
+     * @param y The y of the place it ends at.
+     * @param z The z of the place it ends at.
+     * @param feet Where the body's feet end, in 1/16 m grid steps.
+     * @param cost How long it takes, in milliseconds.
+     */
+    public Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost) {
+        this(kind, x, y, z, feet, cost, 1);
+    }
+
+    /**
+     * The same move with another cost.
+     *
+     * @param cost The cost, in milliseconds.
+     * @return The move.
+     */
+    public Move withCost(int cost) {
+        return new Move(kind, x, y, z, feet, cost, side);
+    }
+
+    /**
+     * The x of the middle of where it ends: the middle of the cell, or of the air leaf.
+     *
+     * @return The x, in blocks.
+     */
+    public double middleX() {
+        return x + side / 2.0;
+    }
+
+    /**
+     * Where the feet are aimed at where it ends: the feet, or in an air leaf larger than a block,
+     * the bottom of the cell nearest its middle, so the body fits there.
+     *
+     * @return The height, in blocks.
+     */
+    public double middleFeet() {
+        return (double) feet / BlockShape.CELL + side / 2;
+    }
+
+    /**
+     * The z of the middle of where it ends.
+     *
+     * @return The z, in blocks.
+     */
+    public double middleZ() {
+        return z + side / 2.0;
+    }
 
     /** How a move gets the body from one place to the next. */
     public enum Kind {
@@ -50,7 +105,13 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost) 
          * Climbing down a solid wall from the edge on top to the floor at its foot, for something
          * that clings to any surface, where dropping would hurt or is too far.
          */
-        WALL_DOWN;
+        WALL_DOWN,
+        /** Rising from a standing place into the air beside or above it, for a flier. */
+        TAKE_OFF,
+        /** Flying from one air leaf to the next, for a flier. */
+        FLY,
+        /** Flying from the air down or across onto a standing place, for a flier. */
+        LAND;
 
         /**
          * Whether it is one of the climbing moves, which only climbers make.
@@ -59,6 +120,15 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost) 
          */
         public boolean climbs() {
             return this == CLIMB_UP || this == CLIMB_DOWN || this == CLIMB_ON;
+        }
+
+        /**
+         * Whether it is one of the flying moves, which only fliers make.
+         *
+         * @return True if it is.
+         */
+        public boolean flies() {
+            return this == TAKE_OFF || this == FLY || this == LAND;
         }
     }
 

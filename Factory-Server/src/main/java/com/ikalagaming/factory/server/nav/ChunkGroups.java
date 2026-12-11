@@ -284,7 +284,7 @@ public final class ChunkGroups {
             final int x = baseX + indexX(i);
             final int y = baseY + indexY(i);
             final int z = baseZ + indexZ(i);
-            if (!view.holds(size, reach.climbs(), x, y, z)) {
+            if (!view.holds(size, reach.climbs(), reach.fly(), x, y, z)) {
                 moves.add(List.of());
                 continue;
             }
@@ -295,7 +295,7 @@ public final class ChunkGroups {
             moves.add(out);
             for (Move move : out) {
                 final int to = inChunk(pos, move);
-                if (to != NONE && joined.covers(Reach.of(move, x, z, feet[i]))) {
+                if (to != NONE && joins(joined, move, x, z, feet[i])) {
                     walks.add(pair(i, to));
                 }
             }
@@ -398,7 +398,9 @@ public final class ChunkGroups {
         for (int g = 0; g < count1; ++g) {
             for (Link link : links1.get(g)) {
                 final int to = inChunk(pos, link.move());
-                if (to != NONE && level1[to] != NONE && joined.covers(link.need())) {
+                if (to != NONE
+                        && level1[to] != NONE
+                        && (joined.covers(link.need()) || link.move().kind() == Move.Kind.FLY)) {
                     groupWalks.add(pair(g, level1[to]));
                 }
             }
@@ -466,6 +468,21 @@ public final class ChunkGroups {
                 freeze(links1),
                 freeze(links2),
                 places1);
+    }
+
+    /**
+     * Whether a move joins its ends into one group, when it goes both ways: every profile of the
+     * class makes it, or it flies from one air leaf to another, where only fliers ever are.
+     *
+     * @param joined The reach every profile of the class covers.
+     * @param move The move.
+     * @param x The x of the place it starts at.
+     * @param z The z of the place it starts at.
+     * @param feet The feet where it starts.
+     * @return True if it does.
+     */
+    private static boolean joins(Reach joined, Move move, int x, int z, int feet) {
+        return move.kind() == Move.Kind.FLY || joined.covers(Reach.of(move, x, z, feet));
     }
 
     /**

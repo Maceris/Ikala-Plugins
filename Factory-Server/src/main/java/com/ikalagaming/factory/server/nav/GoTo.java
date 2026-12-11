@@ -2,9 +2,11 @@ package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
 import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
+import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -219,7 +221,10 @@ public final class GoTo implements BotBehavior {
     @Override
     public PlayerInput input(
             long frame, @NonNull Movement self, @NonNull Function<String, Movement> players) {
-        final PlayerInput still = new PlayerInput(0, self.yaw(), 0);
+        // A flier up in the air hovers while it waits or once it is there, rather than falling
+        final boolean hovers =
+                profile.flies() && self.mode() == MoveMode.FLYING && !self.onGround();
+        final PlayerInput still = new PlayerInput(hovers ? PlayerInput.FLY : 0, self.yaw(), 0);
         if (status == Status.ARRIVED || status == Status.GAVE_UP) {
             navigation.crowd().clear(owner);
             return still;
@@ -378,6 +383,36 @@ public final class GoTo implements BotBehavior {
     }
 
     /**
+     * A path that ends with a flight into an air leaf holding the goal, ending at the goal's cell
+     * instead, so the body stops there rather than anywhere in the leaf.
+     *
+     * @param found The path.
+     * @return The path, the same one if it doesn't end in such a leaf.
+     */
+    private NavPath toGoalCell(NavPath found) {
+        final List<Move> moves = found.moves();
+        if (!found.reached() || moves.isEmpty()) {
+            return found;
+        }
+        final Move last = moves.getLast();
+        if (last.side() == 1
+                || goalX < last.x()
+                || goalX >= last.x() + last.side()
+                || goalY < last.y()
+                || goalY >= last.y() + last.side()
+                || goalZ < last.z()
+                || goalZ >= last.z() + last.side()) {
+            return found;
+        }
+        final List<Move> ended = new ArrayList<>(moves);
+        ended.set(
+                ended.size() - 1,
+                new Move(
+                        last.kind(), goalX, goalY, goalZ, goalY * BlockShape.CELL, last.cost(), 1));
+        return new NavPath(ended, true, found.cost(), found.expanded(), found.onTheWay());
+    }
+
+    /**
      * Start following a path.
      *
      * @param found The path.
@@ -386,8 +421,8 @@ public final class GoTo implements BotBehavior {
      * @return The first input.
      */
     private PlayerInput follow(NavPath found, Movement self, long frame) {
-        path = found;
-        follower = new PathFollower(found, profile, body);
+        path = toGoalCell(found);
+        follower = new PathFollower(path, profile, body);
         status = Status.WALKING;
         claimedMove = -1;
         final PlayerInput input = follower.input(self);

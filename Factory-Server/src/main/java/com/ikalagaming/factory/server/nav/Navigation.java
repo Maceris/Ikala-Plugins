@@ -380,7 +380,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             int goalZ,
             int limit) {
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
         if (start.isEmpty()) {
             return NavPath.none();
         }
@@ -446,7 +446,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             throw new IllegalArgumentException("No goals");
         }
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
         if (start.isEmpty()) {
             return NavPath.none();
         }
@@ -494,7 +494,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
             @NonNull LongPredicate wanted,
             int radius) {
         final NavView view = view();
-        final OptionalLong start = view.placeAt(profile.size(), x, y, z);
+        final OptionalLong start = view.placeAt(profile.size(), profile.flies(), x, y, z);
         if (start.isEmpty()) {
             return OptionalLong.empty();
         }
@@ -502,8 +502,8 @@ public final class Navigation implements ServerWorld.ChunkListener {
     }
 
     /**
-     * The place for a goal cell: the cell itself if a body fits there, else the nearest under or
-     * over it that fits, else the cell itself.
+     * The place for a goal cell: the cell itself if a body fits there, else for a flier the air
+     * leaf the cell is in, else the nearest cell under or over it that fits, else the cell itself.
      *
      * @param view The world.
      * @param profile How the body moves.
@@ -513,6 +513,13 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * @return The packed place.
      */
     private static long nudge(NavView view, MovementProfile profile, int x, int y, int z) {
+        if (profile.flies() && !view.fits(profile.size(), x, y, z)) {
+            // A flier's goal in the air is the leaf it is in
+            final long leaf = view.airLeaf(profile.size(), x, y, z);
+            if (leaf >= 0) {
+                return leaf;
+            }
+        }
         for (int dy : GOAL_NUDGE) {
             if (view.fits(profile.size(), x, y + dy, z)) {
                 return NavView.pack(x, y + dy, z);
@@ -611,7 +618,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 priority,
                 () -> {
                     final NavView view = view();
-                    final OptionalLong at = view.placeAt(profile.size(), x, y, z);
+                    final OptionalLong at = view.placeAt(profile.size(), profile.flies(), x, y, z);
                     if (at.isEmpty()) {
                         return NavPath.none();
                     }

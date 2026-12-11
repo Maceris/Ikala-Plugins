@@ -49,7 +49,12 @@ public final class Flood {
         final int sy = NavView.unpackY(start);
         final int sz = NavView.unpackZ(start);
         if (!view.holds(
-                profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, sx, sy, sz)) {
+                profile.size(),
+                profile.climbing() != MovementProfile.Climbing.NONE,
+                profile.flies(),
+                sx,
+                sy,
+                sz)) {
             return OptionalLong.empty();
         }
         final MoveGenerator moves = MoveGenerator.forSearch(view, profile);

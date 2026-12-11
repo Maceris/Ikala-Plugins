@@ -497,12 +497,55 @@ public final class PlayerSimulation {
      */
     static Movement hover(Movement before, PlayerInput input, BlockView blocks) {
         final long speed = input.held(PlayerInput.SPRINT) ? CREATIVE_SPRINT_SPEED : FLY_SPEED;
+        return hover(before, input, blocks, Body.PLAYER, speed);
+    }
+
+    /**
+     * One frame of a creature's movement: flying while the flight button is held, if its gait
+     * flies, as creative flight does at its own speed; otherwise on foot. Letting go of flight
+     * starts a fall from rest.
+     *
+     * @param before The movement before.
+     * @param input The input.
+     * @param blocks The blocks.
+     * @param body The box it moves as.
+     * @param gait Its speeds.
+     * @return The movement after.
+     */
+    public static Movement move(
+            @NonNull Movement before,
+            @NonNull PlayerInput input,
+            @NonNull BlockView blocks,
+            @NonNull Body body,
+            @NonNull Gait gait) {
+        if (gait.flies() && input.held(PlayerInput.FLY)) {
+            return hover(before, input, blocks, body, gait.flySpeed());
+        }
+        return walk(before, input, blocks, body, gait);
+    }
+
+    /**
+     * Flight for any body: moves at a steady speed where the keys point, hovering when nothing is
+     * held, stopped by blocks. Landing marks the movement on the ground.
+     *
+     * @param before The movement before.
+     * @param input The input.
+     * @param blocks The blocks in the way.
+     * @param body The box it moves as.
+     * @param speed The speed, in units per frame.
+     * @return The movement after.
+     */
+    static Movement hover(
+            Movement before, PlayerInput input, BlockView blocks, Body body, long speed) {
+        final long halfWidth = body.halfWidth();
         final long[] flat = direction(input, speed);
         long vx = flat[0];
         long vy = axis(input, PlayerInput.UP, PlayerInput.DOWN) * speed;
         long vz = flat[1];
-        final long[] min = {before.x() - HALF_WIDTH, before.y(), before.z() - HALF_WIDTH};
-        final long[] max = {before.x() + HALF_WIDTH, before.y() + HEIGHT, before.z() + HALF_WIDTH};
+        final long[] min = {before.x() - halfWidth, before.y(), before.z() - halfWidth};
+        final long[] max = {
+            before.x() + halfWidth, before.y() + body.height(), before.z() + halfWidth
+        };
         final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
         final boolean landed = vy < 0 && dy != vy;
         if (dy != vy) {
@@ -516,9 +559,9 @@ public final class PlayerSimulation {
         }
         return new Movement(
                 MoveMode.FLYING,
-                min[BoxSweep.X] + HALF_WIDTH,
+                min[BoxSweep.X] + halfWidth,
                 min[BoxSweep.Y],
-                min[BoxSweep.Z] + HALF_WIDTH,
+                min[BoxSweep.Z] + halfWidth,
                 vx,
                 vy,
                 vz,

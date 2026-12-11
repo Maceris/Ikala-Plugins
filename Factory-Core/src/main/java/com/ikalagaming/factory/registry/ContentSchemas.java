@@ -556,7 +556,14 @@ public final class ContentSchemas {
                             0,
                             1_000_000,
                             "What entering a harmful place costs on top of the move, in"
-                                    + " milliseconds, for a profile that avoids them"));
+                                    + " milliseconds, for a profile that avoids them"),
+                    Field.number(
+                            DefinitionLoader.KEY_FLY_SPEED,
+                            0,
+                            0,
+                            100,
+                            "How fast it flies, in m/s; 0, the default, for one that doesn't"
+                                    + " fly"));
 
     /** A creature kind: how it moves and the box it moves as. */
     public static final Schema CREATURE =

@@ -24,9 +24,17 @@ import java.util.Locale;
  *     which a profile that doesn't open doors may still take while the door is open.
  * @param harm For a profile, whether it goes into harmful places at all; for a link, whether it
  *     goes into one.
+ * @param fly Whether it flies; for a link, whether it is a flying move.
  */
 public record Reach(
-        int jump, int gap, int safeDrop, int maxDrop, int climb, boolean doors, boolean harm) {
+        int jump,
+        int gap,
+        int safeDrop,
+        int maxDrop,
+        int climb,
+        boolean doors,
+        boolean harm,
+        boolean fly) {
 
     /** Nothing beyond walking: what a walk needs. */
     public static final Reach NONE = new Reach(0, 0, 0, 0, 0);
@@ -63,6 +71,26 @@ public record Reach(
     }
 
     /**
+     * A reach that doesn't fly.
+     *
+     * @param jump The highest ledge it jumps onto, in grid steps.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt, in grid steps.
+     * @param maxDrop The highest drop it takes, in grid steps.
+     * @param climb What it climbs, as {@link MovementProfile.Climbing#ordinal()}.
+     * @param doors Whether it opens doors, or goes into one.
+     * @param harm Whether it goes into harmful places.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less flying
+    public Reach(
+            int jump, int gap, int safeDrop, int maxDrop, int climb, boolean doors, boolean harm) {
+        this(jump, gap, safeDrop, maxDrop, climb, doors, harm, false);
+    }
+
+    /** What a flying move needs. */
+    public static final Reach FLYING = new Reach(0, 0, 0, 0, 0, false, false, true);
+
+    /**
      * This need, going into a place with some marks: into a door, or a harmful place.
      *
      * @param marks The place's {@link NavView#marks} bits.
@@ -74,7 +102,7 @@ public record Reach(
         if (!door && !harmful) {
             return this;
         }
-        return new Reach(jump, gap, safeDrop, maxDrop, climb, doors || door, harm || harmful);
+        return new Reach(jump, gap, safeDrop, maxDrop, climb, doors || door, harm || harmful, fly);
     }
 
     /**
@@ -103,7 +131,7 @@ public record Reach(
      * @return The reach.
      */
     public Reach joining() {
-        return harm ? new Reach(jump, gap, safeDrop, maxDrop, climb, doors, false) : this;
+        return harm ? new Reach(jump, gap, safeDrop, maxDrop, climb, doors, false, fly) : this;
     }
 
     /**
@@ -112,7 +140,7 @@ public record Reach(
      * @return The reach.
      */
     private Reach withDoors() {
-        return new Reach(jump, gap, safeDrop, maxDrop, climb, true, harm);
+        return new Reach(jump, gap, safeDrop, maxDrop, climb, true, harm, fly);
     }
 
     /**
@@ -147,7 +175,8 @@ public record Reach(
                 steps(profile.maxDrop()),
                 profile.climbing().ordinal(),
                 profile.opensDoors(),
-                profile.harmful() != MovementProfile.Harmful.REFUSE);
+                profile.harmful() != MovementProfile.Harmful.REFUSE,
+                profile.flies());
     }
 
     /**
@@ -169,6 +198,7 @@ public record Reach(
             case DROP -> new Reach(0, 0, 0, fromFeet - move.feet());
             case CLIMB_UP, CLIMB_DOWN, CLIMB_ON -> new Reach(0, 0, 0, 0, CLIMBABLE);
             case WALL_UP, WALL_DOWN -> new Reach(0, 0, 0, 0, ANY);
+            case TAKE_OFF, FLY, LAND -> FLYING;
             default -> NONE;
         };
     }
@@ -196,7 +226,8 @@ public record Reach(
                 && maxDrop >= need.maxDrop
                 && climb >= need.climb
                 && (doors || !need.doors)
-                && (harm || !need.harm);
+                && (harm || !need.harm)
+                && (fly || !need.fly);
     }
 
     /**
@@ -213,7 +244,8 @@ public record Reach(
                 Math.max(maxDrop, other.maxDrop),
                 Math.max(climb, other.climb),
                 doors || other.doors,
-                harm || other.harm);
+                harm || other.harm,
+                fly || other.fly);
     }
 
     /**
@@ -230,7 +262,8 @@ public record Reach(
                 Math.min(maxDrop, other.maxDrop),
                 Math.min(climb, other.climb),
                 doors && other.doors,
-                harm && other.harm);
+                harm && other.harm,
+                fly && other.fly);
     }
 
     /**
@@ -256,6 +289,8 @@ public record Reach(
                 player.climbSpeed(),
                 doors,
                 harm ? MovementProfile.Harmful.AVOID : MovementProfile.Harmful.REFUSE,
-                MovementProfile.HARMFUL_COST);
+                MovementProfile.HARMFUL_COST,
+                // Flying is costed at walking speed, so links compare by distance
+                fly ? player.walkSpeed() : 0);
     }
 }

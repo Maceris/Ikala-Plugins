@@ -20,6 +20,11 @@ import java.util.Arrays;
  * 1/16 m grid steps. A cell with a climbable face and no floor, where a body fits with its feet at
  * the cell's bottom, is a clinging place instead: only climbers get there, and hold on. Coordinates
  * are within the chunk, laid out as {@link Chunk#index}.
+ *
+ * <p>Open air that is neither, where a body fits with its feet at the cell's bottom, is kept for
+ * fliers as the leaves of an octree inside each 4 x 4 x 4 box: cubes 4, 2 or 1 blocks on a side,
+ * lined up on their size, whose cells all have the same largest class that fits. A leaf is one
+ * place, named by its lowest corner. See the Navigation design doc, "Swimmers and fliers".
  */
 public final class NavChunk {
 
@@ -31,6 +36,15 @@ public final class NavChunk {
 
     /** The bit of a place a body only clings at, with its class in the bits below and no floor. */
     private static final int CLING = 0x80;
+
+    /** How far up an air cell's leaf level is stored: 0, 1 or 2 for sides of 1, 2 or 4. */
+    private static final int LEVEL_SHIFT = 3;
+
+    /** An air cell's class, plus one, in its low bits. */
+    private static final int AIR_CLASS_MASK = 0x7;
+
+    /** The largest leaf level: a side of 4, a whole level 1 box. */
+    public static final int TOP_LEVEL = 2;
 
     /** The chunk. */
     private final ChunkPos pos;
@@ -60,6 +74,18 @@ public final class NavChunk {
      */
     private final byte[] places;
 
+    /**
+     * Each cell's air: 0 for none, else the largest class that fits plus one, with its leaf's level
+     * shifted by {@value #LEVEL_SHIFT}. Null when every cell has the same, {@link #airAll}.
+     */
+    private final byte[] air;
+
+    /** Every cell's air, when they are all the same. */
+    private final byte airAll;
+
+    /** How many air leaves there are. */
+    private final int airCount;
+
     /** How many standing places there are. */
     private final int placeCount;
 
@@ -84,7 +110,40 @@ public final class NavChunk {
             @NonNull NavCell[] palette,
             short[] cells,
             byte[] places) {
+        this(pos, version, palette, cells, places, null, (byte) 0);
+    }
+
+    /**
+     * A summary with air.
+     *
+     * @param pos The chunk.
+     * @param version When it was built.
+     * @param palette The distinct cells, not shared.
+     * @param cells Each cell's palette index, or null if all are the first; not shared.
+     * @param places Each cell's packed place, or null if none; not shared.
+     * @param air Each cell's packed air ({@link #packAir}), or null if all are the same; not
+     *     shared.
+     * @param airAll Every cell's packed air, when air is null.
+     */
+    NavChunk(
+            @NonNull ChunkPos pos,
+            long version,
+            @NonNull NavCell[] palette,
+            short[] cells,
+            byte[] places,
+            byte[] air,
+            byte airAll) {
         this.pos = pos;
+        this.air = air;
+        this.airAll = air == null ? airAll : 0;
+        int leaves = 0;
+        for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
+            final int packed = airAt(i);
+            if (packed != 0 && isCorner(i, packed)) {
+                ++leaves;
+            }
+        }
+        airCount = leaves;
         this.version = version;
         this.palette = palette;
         if (cells != null && palette.length <= SMALL_PALETTE) {
@@ -267,6 +326,76 @@ public final class NavChunk {
     }
 
     /**
+     * Pack a cell's air.
+     *
+     * @param clearance The largest class that fits there.
+     * @param level Its leaf's level: 0, 1 or 2, for sides of 1, 2 or 4 blocks.
+     * @return The packed air.
+     */
+    static byte packAir(@NonNull SizeClass clearance, int level) {
+        return (byte) (level << LEVEL_SHIFT | clearance.ordinal() + 1);
+    }
+
+    /**
+     * A cell's packed air.
+     *
+     * @param index The cell's index.
+     * @return The packed air, 0 for none.
+     */
+    private int airAt(int index) {
+        return (air == null ? airAll : air[index]) & 0xFF;
+    }
+
+    /**
+     * Whether a cell is the lowest corner of its leaf.
+     *
+     * @param index The cell's index.
+     * @param packed Its packed air.
+     * @return True if it is.
+     */
+    private static boolean isCorner(int index, int packed) {
+        final int mask = (1 << (packed >> LEVEL_SHIFT)) - 1;
+        return (ChunkGroups.indexX(index) & mask) == 0
+                && (ChunkGroups.indexY(index) & mask) == 0
+                && (ChunkGroups.indexZ(index) & mask) == 0;
+    }
+
+    /**
+     * The largest class that fits in a cell's open air, where fliers are.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The class, or null if the cell isn't open air a body fits in.
+     */
+    public SizeClass airClearance(int x, int y, int z) {
+        final int packed = airAt(Chunk.index(x, y, z));
+        return packed == 0 ? null : SizeClass.of((packed & AIR_CLASS_MASK) - 1);
+    }
+
+    /**
+     * The side of the air leaf a cell is in.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The side in blocks, 1, 2 or 4, or 0 if the cell isn't open air.
+     */
+    public int airSide(int x, int y, int z) {
+        final int packed = airAt(Chunk.index(x, y, z));
+        return packed == 0 ? 0 : 1 << (packed >> LEVEL_SHIFT);
+    }
+
+    /**
+     * How many air leaves the chunk has.
+     *
+     * @return The count.
+     */
+    public int airCount() {
+        return airCount;
+    }
+
+    /**
      * How many standing places the chunk has.
      *
      * @return The count.
@@ -298,6 +427,11 @@ public final class NavChunk {
             return false;
         }
         for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
+            if (airAt(i) != other.airAt(i)) {
+                return false;
+            }
+        }
+        for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
             if (!cellAt(i).equals(other.cellAt(i))) {
                 return false;
             }
@@ -315,7 +449,9 @@ public final class NavChunk {
                 + placeCount
                 + " places, "
                 + clingCount
-                + " clinging";
+                + " clinging, "
+                + airCount
+                + " air";
     }
 
     /**
@@ -334,6 +470,9 @@ public final class NavChunk {
         }
         if (places != null) {
             bytes += MemoryEstimate.array(places.length, Byte.BYTES);
+        }
+        if (air != null) {
+            bytes += MemoryEstimate.array(air.length, Byte.BYTES);
         }
         return bytes;
     }

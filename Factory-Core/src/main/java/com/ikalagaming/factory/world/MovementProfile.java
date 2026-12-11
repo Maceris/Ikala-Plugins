@@ -33,6 +33,7 @@ import java.util.Optional;
  * @param harmful What it does about places with harmful blocks, such as fire.
  * @param harmfulCost What entering a harmful place costs on top of the move, in milliseconds, for a
  *     profile that avoids them.
+ * @param flySpeed How fast it flies, in m/s; 0 for one that doesn't fly.
  */
 public record MovementProfile(
         @NonNull String name,
@@ -48,7 +49,8 @@ public record MovementProfile(
         double climbSpeed,
         boolean opensDoors,
         @NonNull Harmful harmful,
-        double harmfulCost) {
+        double harmfulCost,
+        double flySpeed) {
 
     /** What a creature climbs. See the Navigation design doc, "Movement Profiles". */
     public enum Climbing {
@@ -168,7 +170,8 @@ public record MovementProfile(
                 || Double.isNaN(maxDrop)
                 || Double.isNaN(hurtCost)
                 || Double.isNaN(climbSpeed)
-                || Double.isNaN(harmfulCost)) {
+                || Double.isNaN(harmfulCost)
+                || Double.isNaN(flySpeed)) {
             throw new IllegalArgumentException("Movement numbers can't be NaN");
         }
         if (walkSpeed <= 0 || sprintSpeed <= 0) {
@@ -176,6 +179,9 @@ public record MovementProfile(
         }
         if (jumpHeight < 0 || gap < 0 || safeDrop < 0 || hurtCost < 0 || harmfulCost < 0) {
             throw new IllegalArgumentException("Heights, the gap and costs can't be negative");
+        }
+        if (flySpeed < 0) {
+            throw new IllegalArgumentException("The flying speed can't be negative");
         }
         if (maxDrop < safeDrop) {
             throw new IllegalArgumentException("The highest drop can't be below the safe one");
@@ -269,6 +275,87 @@ public record MovementProfile(
     }
 
     /**
+     * A profile that doesn't fly.
+     *
+     * @param name The profile's full name.
+     * @param size The class of box it plans with.
+     * @param walkSpeed How fast it walks, in m/s.
+     * @param sprintSpeed How fast it sprints, in m/s.
+     * @param jumpHeight How high its feet rise in a jump, in meters.
+     * @param gap The most empty blocks in a row it jumps across.
+     * @param safeDrop The highest drop that doesn't hurt it, in meters.
+     * @param maxDrop The highest drop it will take at all, in meters.
+     * @param hurtCost How much a meter of drop beyond the safe one costs, in milliseconds.
+     * @param climbing What it climbs.
+     * @param climbSpeed How fast it climbs, in m/s.
+     * @param opensDoors Whether it opens doors and gates.
+     * @param harmful What it does about places with harmful blocks.
+     * @param harmfulCost What entering a harmful place costs, in milliseconds.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less flying
+    public MovementProfile(
+            @NonNull String name,
+            @NonNull SizeClass size,
+            double walkSpeed,
+            double sprintSpeed,
+            double jumpHeight,
+            int gap,
+            double safeDrop,
+            double maxDrop,
+            double hurtCost,
+            @NonNull Climbing climbing,
+            double climbSpeed,
+            boolean opensDoors,
+            @NonNull Harmful harmful,
+            double harmfulCost) {
+        this(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                climbing,
+                climbSpeed,
+                opensDoors,
+                harmful,
+                harmfulCost,
+                0);
+    }
+
+    /**
+     * Whether it flies.
+     *
+     * @return True if it has a flying speed.
+     */
+    public boolean flies() {
+        return flySpeed > 0;
+    }
+
+    /**
+     * How long flying a distance takes.
+     *
+     * @param meters The distance.
+     * @return The time, in milliseconds; infinite for a profile that doesn't fly.
+     */
+    public double flyMillis(double meters) {
+        return flySpeed > 0 ? meters / flySpeed * MILLIS : Double.POSITIVE_INFINITY;
+    }
+
+    /**
+     * The least time a meter takes, walking or flying, for search estimates, which must never
+     * overestimate.
+     *
+     * @return The time, in milliseconds.
+     */
+    public double cheapestMillisPerMeter() {
+        return Math.min(walkMillis(1), flyMillis(1));
+    }
+
+    /**
      * What entering a harmful place costs this profile on top of the move.
      *
      * @return The cost, in milliseconds: 0 for one that ignores them; infinite for one that
@@ -317,7 +404,8 @@ public record MovementProfile(
                 climbing == Climbing.NONE ? 0 : Meters.perFrame(climbSpeed),
                 PlayerSimulation.CLIMB_SLIDE_SPEED,
                 PlayerSimulation.CLIMB_SIDE_SPEED,
-                climbing == Climbing.ANY);
+                climbing == Climbing.ANY,
+                Meters.perFrame(flySpeed));
     }
 
     /**

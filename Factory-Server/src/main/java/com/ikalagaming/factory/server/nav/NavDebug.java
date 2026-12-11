@@ -39,6 +39,9 @@ public final class NavDebug {
     /** Climbs up, down and on: orange. */
     static final int CLIMB_COLOR = 0xFF9020FF;
 
+    /** Take-offs, flights and landings: sky blue. */
+    static final int FLY_COLOR = 0x40B0FFFF;
+
     /** From the end of a path that stops short to the goal: red. */
     static final int SHORT_COLOR = 0xFF3030FF;
 
@@ -63,6 +66,7 @@ public final class NavDebug {
             case GAP -> GAP_COLOR;
             case DROP -> DROP_COLOR;
             case CLIMB_UP, CLIMB_DOWN, CLIMB_ON, WALL_UP, WALL_DOWN -> CLIMB_COLOR;
+            case TAKE_OFF, FLY, LAND -> FLY_COLOR;
             default -> WALK_COLOR;
         };
     }

@@ -99,6 +99,19 @@ public final class MoveGenerator {
     /** Whether it climbs any solid wall. */
     private final boolean clings;
 
+    /** Whether it flies. */
+    private final boolean flies;
+
+    /** The six faces of a cube, as x, y and z steps out of it. */
+    private static final int[][] FACES = {
+        {-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}
+    };
+
+    /** The faces a take-off leaves a standing place by: up and the four sides. */
+    private static final int[][] TAKE_OFF_FACES = {
+        {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}
+    };
+
     /** Whether moves follow the profile's rules for doors and harmful places. */
     private final boolean search;
 
@@ -147,6 +160,7 @@ public final class MoveGenerator {
         diagonalCost = millis(profile.walkMillis(Math.sqrt(2)));
         climbs = reach.climbs();
         clings = reach.clings();
+        flies = reach.fly();
     }
 
     /**
@@ -206,14 +220,7 @@ public final class MoveGenerator {
                     if (Double.isInfinite(extra)) {
                         return;
                     }
-                    out.accept(
-                            new Move(
-                                    move.kind(),
-                                    move.x(),
-                                    move.y(),
-                                    move.z(),
-                                    move.feet(),
-                                    move.cost() + (int) Math.round(extra)));
+                    out.accept(move.withCost(move.cost() + (int) Math.round(extra)));
                 });
     }
 
@@ -227,6 +234,10 @@ public final class MoveGenerator {
      */
     private void allMoves(int x, int y, int z, Consumer<Move> out) {
         final boolean standing = view.fits(size, x, y, z);
+        if (!standing && flies && view.flies(size, x, y, z)) {
+            fly(x, y, z, out);
+            return;
+        }
         if (!standing && !(climbs && view.clings(size, x, y, z))) {
             return;
         }
@@ -251,12 +262,144 @@ public final class MoveGenerator {
         if (climbs) {
             climb(x, y, z, h0, standing, out);
         }
+        if (flies && standing) {
+            takeOff(x, y, z, h0, out);
+        }
         if (clings && standing) {
             for (int d = 0; d < STRAIGHT; ++d) {
                 wallUp(x, y, z, h0, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
                 wallDown(x, y, z, h0, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
             }
         }
+    }
+
+    /**
+     * Make the moves out of an air leaf: to each air leaf and standing place across its faces, by
+     * the straight line between their middles.
+     *
+     * @param x The leaf's lowest x.
+     * @param y Its lowest y.
+     * @param z Its lowest z.
+     * @param out Gets each move.
+     */
+    private void fly(int x, int y, int z, Consumer<Move> out) {
+        final int side = view.airSide(size, x, y, z);
+        final Move here = new Move(Move.Kind.START, x, y, z, y * BlockShape.CELL, 0, side);
+        final double mx = here.middleX();
+        final double my = here.middleFeet();
+        final double mz = here.middleZ();
+        // A leaf touches at most side * side cells across a face; skip ones already made
+        final long[] made = new long[FACES.length * side * side];
+        int count = 0;
+        for (int[] face : FACES) {
+            for (int u = 0; u < side; ++u) {
+                for (int v = 0; v < side; ++v) {
+                    final int nx = face[0] != 0 ? (face[0] < 0 ? x - 1 : x + side) : x + u;
+                    final int ny =
+                            face[1] != 0
+                                    ? (face[1] < 0 ? y - 1 : y + side)
+                                    : y + (face[0] != 0 ? u : v);
+                    final int nz = face[2] != 0 ? (face[2] < 0 ? z - 1 : z + side) : z + v;
+                    final long leaf = view.airLeaf(size, nx, ny, nz);
+                    final long place;
+                    final Move.Kind kind;
+                    if (leaf >= 0) {
+                        place = leaf;
+                        kind = Move.Kind.FLY;
+                    } else if (view.fits(size, nx, ny, nz)) {
+                        place = NavView.pack(nx, ny, nz);
+                        kind = Move.Kind.LAND;
+                    } else {
+                        continue;
+                    }
+                    if (contains(made, count, place)) {
+                        continue;
+                    }
+                    made[count++] = place;
+                    out.accept(toward(kind, place, mx, my, mz));
+                }
+            }
+        }
+    }
+
+    /**
+     * Make the take-offs from a standing place: into the air leaf above it or beside it.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param out Gets each move.
+     */
+    private void takeOff(int x, int y, int z, int h0, Consumer<Move> out) {
+        final double mx = x + 0.5;
+        final double my = (double) h0 / BlockShape.CELL;
+        final double mz = z + 0.5;
+        for (int[] face : TAKE_OFF_FACES) {
+            final int nx = x + face[0];
+            final int ny = y + face[1];
+            final int nz = z + face[2];
+            final long leaf = view.airLeaf(size, nx, ny, nz);
+            if (leaf < 0) {
+                continue;
+            }
+            // The box rises or moves across from the feet without touching anything
+            final boolean clear =
+                    face[1] > 0
+                            ? view.clear(size, x, z, h0, ny * BlockShape.CELL + size.height())
+                            : view.clear(size, nx, nz, h0, h0 + size.height());
+            if (clear) {
+                out.accept(toward(Move.Kind.TAKE_OFF, leaf, mx, my, mz));
+            }
+        }
+    }
+
+    /**
+     * A flying move to a place, costed by the straight line from a point to the place's middle: an
+     * air leaf's middle, or a standing place's feet in the middle of its cell.
+     *
+     * @param kind The kind of move.
+     * @param place The packed place.
+     * @param fromX The point's x, in blocks.
+     * @param fromY The point's y.
+     * @param fromZ The point's z.
+     * @return The move.
+     */
+    private Move toward(Move.Kind kind, long place, double fromX, double fromY, double fromZ) {
+        final int px = NavView.unpackX(place);
+        final int py = NavView.unpackY(place);
+        final int pz = NavView.unpackZ(place);
+        final boolean landing = kind == Move.Kind.LAND;
+        final Move to =
+                new Move(
+                        kind,
+                        px,
+                        py,
+                        pz,
+                        landing ? view.feet(px, py, pz) : py * BlockShape.CELL,
+                        0,
+                        landing ? 1 : view.airSide(size, px, py, pz));
+        final double dx = to.middleX() - fromX;
+        final double dy = to.middleFeet() - fromY;
+        final double dz = to.middleZ() - fromZ;
+        return to.withCost(millis(profile.flyMillis(Math.sqrt(dx * dx + dy * dy + dz * dz))));
+    }
+
+    /**
+     * Whether the first entries of an array hold a value.
+     *
+     * @param values The array.
+     * @param count How many entries are used.
+     * @param value The value.
+     * @return True if one of them is it.
+     */
+    private static boolean contains(long[] values, int count, long value) {
+        for (int i = 0; i < count; ++i) {
+            if (values[i] == value) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

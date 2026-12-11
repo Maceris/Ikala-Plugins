@@ -241,7 +241,7 @@ public final class LevelSearch {
         }
         final Reach reach = Reach.of(profile);
         final NavView view = hierarchy.view();
-        final double perBlock = profile.walkMillis(1);
+        final double perBlock = profile.cheapestMillisPerMeter();
         final Map<GroupRef, Node> nodes = new HashMap<>();
         final Set<GroupRef> closed = new HashSet<>();
         final PriorityQueue<Entry> open =

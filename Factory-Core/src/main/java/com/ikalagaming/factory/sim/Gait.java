@@ -14,6 +14,7 @@ package com.ikalagaming.factory.sim;
  *     frame.
  * @param clings Whether it holds on to any solid wall or ceiling it touches, as a spider does, and
  *     not only to ladders.
+ * @param flySpeed Flying speed, in units per frame; 0 for something that doesn't fly.
  */
 public record Gait(
         long walkSpeed,
@@ -22,7 +23,8 @@ public record Gait(
         long climbSpeed,
         long climbSlideSpeed,
         long climbSideSpeed,
-        boolean clings) {
+        boolean clings,
+        long flySpeed) {
 
     /** The player's speeds, from {@link PlayerSimulation}. */
     public static final Gait PLAYER =
@@ -55,6 +57,45 @@ public record Gait(
     }
 
     /**
+     * Speeds for something that doesn't fly.
+     *
+     * @param walkSpeed Walking speed, in {@link Fixed} units per frame.
+     * @param sprintSpeed Sprinting speed, in units per frame.
+     * @param jumpSpeed The upward speed a jump starts with, in units per frame.
+     * @param climbSpeed Climbing up, in units per frame.
+     * @param climbSlideSpeed The fastest slide down while climbing, in units per frame.
+     * @param climbSideSpeed The fastest move across while climbing, in units per frame.
+     * @param clings Whether it holds on to any solid wall or ceiling it touches.
+     */
+    public Gait(
+            long walkSpeed,
+            long sprintSpeed,
+            long jumpSpeed,
+            long climbSpeed,
+            long climbSlideSpeed,
+            long climbSideSpeed,
+            boolean clings) {
+        this(
+                walkSpeed,
+                sprintSpeed,
+                jumpSpeed,
+                climbSpeed,
+                climbSlideSpeed,
+                climbSideSpeed,
+                clings,
+                0);
+    }
+
+    /**
+     * Whether it flies.
+     *
+     * @return True if it has a flying speed.
+     */
+    public boolean flies() {
+        return flySpeed > 0;
+    }
+
+    /**
      * Checks the speeds.
      *
      * @throws IllegalArgumentException If a speed is negative.
@@ -65,7 +106,8 @@ public record Gait(
                 || jumpSpeed < 0
                 || climbSpeed < 0
                 || climbSlideSpeed < 0
-                || climbSideSpeed < 0) {
+                || climbSideSpeed < 0
+                || flySpeed < 0) {
             throw new IllegalArgumentException("Speeds can't be negative");
         }
     }

@@ -51,7 +51,7 @@ public final class Creatures {
                     world.set(
                             PlayerSimulation.MOVEMENT,
                             entity,
-                            PlayerSimulation.walk(
+                            PlayerSimulation.move(
                                     before,
                                     world.get(PlayerSimulation.INPUT, entity),
                                     blocks,

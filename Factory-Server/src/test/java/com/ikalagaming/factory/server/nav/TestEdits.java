@@ -112,6 +112,33 @@ class TestEdits {
     }
 
     /**
+     * The same for a small class whose profile flies, so air leaves and the flights, take-offs and
+     * landings between them are built again as edits change the air.
+     */
+    @Test
+    void testFlierEditsMatchFreshBuilds() {
+        final MovementProfile small = sized(SizeClass.SMALL);
+        runEdits(
+                List.of(
+                        new MovementProfile(
+                                "t:flier",
+                                SizeClass.SMALL,
+                                small.walkSpeed(),
+                                small.sprintSpeed(),
+                                small.jumpHeight(),
+                                small.gap(),
+                                small.safeDrop(),
+                                small.maxDrop(),
+                                small.hurtCost(),
+                                small.climbing(),
+                                small.climbSpeed(),
+                                small.opensDoors(),
+                                small.harmful(),
+                                small.harmfulCost(),
+                                6)));
+    }
+
+    /**
      * Run seeded random edits and check each profile's hierarchy against fresh builds after every
      * frame.
      *

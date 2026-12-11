@@ -58,6 +58,15 @@ public final class PathFollower {
      */
     private static final double CLIMB_SLACK = 0.1;
 
+    /** How far below an air leaf the feet may be and still be in it, in meters. */
+    private static final double FLY_SLACK = 0.05;
+
+    /** How far below where it is aimed a flier may be before it rises, in meters. */
+    private static final double RISE_SLACK = 0.01;
+
+    /** How near over a place a flier lands, along x and z, in meters. */
+    private static final double LAND_DISTANCE = 0.2;
+
     /** How far above a place slid down to it sneaks to stop, in meters. */
     private static final double BRAKE = 0.05;
 
@@ -168,19 +177,22 @@ public final class PathFollower {
             }
         }
         if (status != Status.FOLLOWING) {
-            return new PlayerInput(0, self.yaw(), 0);
+            return new PlayerInput(hovering(self), self.yaw(), 0);
         }
         final Move move = moves.get(next);
         final Move from = moves.get(next - 1);
-        final double tx = move.x() + 0.5;
-        final double tz = move.z() + 0.5;
-        final double ty = (double) move.feet() / BlockShape.CELL;
+        final double tx = move.middleX();
+        final double tz = move.middleZ();
+        final double ty = move.middleFeet();
         final double dx = tx - x;
         final double dz = tz - z;
         final double distance = Math.hypot(dx, dz);
         trackProgress(distance + Math.abs(ty - y));
         if (status == Status.STUCK) {
-            return new PlayerInput(0, self.yaw(), 0);
+            return new PlayerInput(hovering(self), self.yaw(), 0);
+        }
+        if (move.kind().flies()) {
+            return fly(self, move, distance, y - ty, dx, dz);
         }
         // How fast it goes toward the place now, and how far its middle is from the face of the
         // cell it is leaving, along the move
@@ -270,6 +282,16 @@ public final class PathFollower {
      * @return True if it is there.
      */
     private boolean reached(Move move, Movement self, double x, double y, double z) {
+        if (inAir(move)) {
+            // Anywhere in the leaf
+            final int side = move.side();
+            return x >= move.x()
+                    && x < move.x() + side
+                    && z >= move.z()
+                    && z < move.z() + side
+                    && y >= move.y() - FLY_SLACK
+                    && y < move.y() + side;
+        }
         if ((int) Math.floor(x) != move.x() || (int) Math.floor(z) != move.z()) {
             return false;
         }
@@ -289,6 +311,69 @@ public final class PathFollower {
                             && Math.hypot(move.x() + 0.5 - x, move.z() + 0.5 - z) < ARRIVE;
         }
         return true;
+    }
+
+    /**
+     * Whether a move ends in an air leaf.
+     *
+     * @param move The move.
+     * @return True for take-offs and flights.
+     */
+    private static boolean inAir(Move move) {
+        return move.kind() == Move.Kind.TAKE_OFF || move.kind() == Move.Kind.FLY;
+    }
+
+    /**
+     * The buttons that keep a flier where it is once it has stopped following: the flight button
+     * while it is up in the air at the end of a flight, so it hovers there rather than falling.
+     *
+     * @param self Where the body is.
+     * @return The buttons.
+     */
+    private int hovering(Movement self) {
+        final Move last = moves.get(Math.min(next, moves.size() - 1));
+        final boolean up =
+                profile.flies()
+                        && !self.onGround()
+                        && (inAir(last) || last.kind() == Move.Kind.START && last.side() > 1);
+        return up ? PlayerInput.FLY : 0;
+    }
+
+    /**
+     * The input for a flying move: hold flight, steer for the place's middle along x and z, and
+     * rise or sink to its feet; landing, sink only once over the place.
+     *
+     * @param self Where the body is.
+     * @param move The move.
+     * @param distance How far the middle of the place is along x and z, in meters.
+     * @param above How far the feet are above where they are aimed, in meters.
+     * @param dx The middle's x from the body, in meters.
+     * @param dz The middle's z from the body, in meters.
+     * @return The input.
+     */
+    private PlayerInput fly(
+            Movement self, Move move, double distance, double above, double dx, double dz) {
+        // A frame's flight, so it doesn't swing back and forth around the middle
+        final double step = profile.flySpeed() * Frames.FRAME_MILLIS / 1000.0;
+        int buttons = PlayerInput.FLY;
+        if (distance > step) {
+            buttons |= PlayerInput.FORWARD;
+        }
+        final boolean over = distance < LAND_DISTANCE;
+        if (move.kind() == Move.Kind.LAND) {
+            if (over) {
+                buttons |= PlayerInput.DOWN;
+            } else if (above < 0) {
+                buttons |= PlayerInput.UP;
+            }
+        } else if (above < -RISE_SLACK) {
+            // Rising even a little, so it clears the edge of a floor it is aimed level with
+            buttons |= PlayerInput.UP;
+        } else if (above > step) {
+            buttons |= PlayerInput.DOWN;
+        }
+        final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
+        return new PlayerInput(buttons, yaw, 0);
     }
 
     /**

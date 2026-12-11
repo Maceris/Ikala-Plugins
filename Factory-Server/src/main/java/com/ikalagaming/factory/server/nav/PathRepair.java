@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.server.nav;
 
+import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.MovementProfile;
 
 import lombok.NonNull;
@@ -67,8 +68,35 @@ public final class PathRepair {
             Move move,
             List<Move> out) {
         final boolean climbs = profile.climbing() != MovementProfile.Climbing.NONE;
-        if (!view.holds(profile.size(), climbs, from.x(), from.y(), from.z())
-                || !view.holds(profile.size(), climbs, move.x(), move.y(), move.z())) {
+        final boolean flies = profile.flies();
+        if (!view.holds(profile.size(), climbs, flies, from.x(), from.y(), from.z())) {
+            return false;
+        }
+        if (move.kind() == Move.Kind.FLY || move.kind() == Move.Kind.TAKE_OFF) {
+            // A flight may end at a goal's cell inside a leaf: check the move to the leaf
+            final long leaf = view.airLeaf(profile.size(), move.x(), move.y(), move.z());
+            if (leaf < 0) {
+                return false;
+            }
+            if (leaf != move.place()) {
+                final int y = NavView.unpackY(leaf);
+                return valid(
+                        view,
+                        profile,
+                        generator,
+                        from,
+                        new Move(
+                                move.kind(),
+                                NavView.unpackX(leaf),
+                                y,
+                                NavView.unpackZ(leaf),
+                                y * BlockShape.CELL,
+                                move.cost(),
+                                view.airSide(profile.size(), move.x(), move.y(), move.z())),
+                        out);
+            }
+        }
+        if (!view.holds(profile.size(), climbs, flies, move.x(), move.y(), move.z())) {
             return false;
         }
         final int across = Math.max(Math.abs(move.x() - from.x()), Math.abs(move.z() - from.z()));
@@ -84,7 +112,9 @@ public final class PathRepair {
                 return true;
             }
         }
-        return false;
+        // A flight pulled straight past the leaves between
+        return move.kind() == Move.Kind.FLY
+                && PathSmoother.flight(view, profile.size(), from, move);
     }
 
     /**
