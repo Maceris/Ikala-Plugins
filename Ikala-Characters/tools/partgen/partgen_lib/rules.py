@@ -13,9 +13,13 @@ PLAN = TOOLS.parent.parent / "src/main/resources/characters/ikala/bodyPlan/biped
 # "hangs", which was ignored without a word
 BRIEF_KEYS = frozenset((
     "armor", "chain", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
-    "layers", "length", "oneSide", "seams", "size", "sketch", "sketchEnd", "sketchStrength",
-    "slots", "socket", "tags"))
+    "layers", "length", "material", "oneSide", "seams", "size", "sketch", "sketchEnd",
+    "sketchStrength", "slots", "socket", "tags"))
 BRIEF_KINDS = ("accessory", "layer", "body", "extension")
+# The material templates a brief's "material" may name, by that name; a part is "standard" unless
+# its brief says otherwise. Fur parts are drawn as their mesh's own surface (see "Fur is the mesh's
+# own surface" in docs/design/Generated Parts.md)
+MATERIAL_TEMPLATES = {"standard": "ikala:mat/standard", "fur": "ikala:mat/fur"}
 RULE_FILES = ("layers.json", "bodyparts.json", "armor.json", "sockets.json", "extensions.json")
 RULE_KEYS = frozenset((
     "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove", "bottomOffset",
@@ -331,10 +335,18 @@ def check_brief(brief, whole=True):
         if brief.get("kind") not in BRIEF_KINDS:
             raise SystemExit("%s is a %s; briefs are %s" % (where, json.dumps(brief.get("kind")),
                                                            ", ".join(BRIEF_KINDS)))
+        if brief.get("material", "standard") not in MATERIAL_TEMPLATES:
+            raise SystemExit("%s's material is %s; materials are %s" % (
+                where, json.dumps(brief["material"]), ", ".join(MATERIAL_TEMPLATES)))
     fit = brief.get("fit", {})
     if not isinstance(fit, dict):
         raise SystemExit("%s's \"fit\" is an object of rule keys" % where)
     unknown_keys(fit, RULE_KEYS, where + "'s fit")
+
+
+def material_template(brief):
+    """The material template a brief's part uses."""
+    return MATERIAL_TEMPLATES[brief.get("material", "standard")]
 
 
 def isolated(brief):

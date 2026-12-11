@@ -103,6 +103,20 @@ two voxels more, is remeshed together with the generated surface, which keeps th
 fill's voxel steps rippled over a hat's crown and a wing's membrane. Parts that weren't hollow, like hats, horns and
 wings, come out within about a percent of before.
 
+## Fur is the mesh's own surface
+
+Fur isn't grown or drawn in layers (see "No fur geometry" in Ikala-Graphics' docs/design/Lighting.md): a furry part's
+shape is its fitted mesh, its tufts are in the normal map, and its look is its material's. TRELLIS.2 gives fur a texture
+that is mostly see-through, and the fit drops see-through faces lying over a solid surface, meant for a clear shell
+around a part. Its ray inward from a fox or lion tail's outside met the far side of the hollow tail, so it dropped a
+quarter of each tail's outside, the lion's tufts with it. A surface counts as under a face only if it faces the same way.
+
+A brief says `"material": "fur"` for a furry part, which gives its material slot the `ikala:mat/fur` template. Material
+templates hold the shading a part's textures don't: how much light scatters under the surface and how much it catches at
+grazing angles. Fur takes a third subsurface, as the soft coat the user picked has, and some sheen. That coat was also
+anisotropic, which stretches highlights along the surface's tangent; a fitted part's tangents follow its texture layout,
+which runs any way across the fur, so anisotropy waits for a layout combed along the part.
+
 ## Backs come from a back picture
 
 The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,

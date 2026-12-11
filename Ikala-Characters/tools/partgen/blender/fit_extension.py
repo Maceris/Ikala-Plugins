@@ -81,7 +81,9 @@ def drop_clear(high):
     """Drop faces whose base color texture is mostly see-through and that lie over a surface that
     isn't, like the white shell TRELLIS.2 can wrap fur in, so the bake and the rebuilt surface see
     what is under it. Clear faces with nothing solid under them stay: TRELLIS.2 makes much of a
-    fuzzy tail's own fur clear, and dropping that left a fox tail in rags."""
+    fuzzy tail's own fur clear, and dropping that left a fox tail in rags. So does a clear face
+    whose ray inward meets the far side of a hollow part, a surface facing the other way: that is
+    the part's own outside, its fur's shape."""
     material = next((s.material for s in high.material_slots if s.material), None)
     image = None
     if material is not None and material.node_tree is not None:
@@ -120,8 +122,10 @@ def drop_clear(high):
         for i in np.flatnonzero(clear):
             # Start just inside the face, so the ray doesn't hit the face itself
             start = Vector(centers[i] - normals[i] * 1e-5)
-            face = tree.ray_cast(start, Vector(-normals[i]), depth)[2]
-            shell[i] = face is not None and not clear[face]
+            _, normal, face, _ = tree.ray_cast(start, Vector(-normals[i]), depth)
+            # A surface facing the other way is the far side of a hollow part, not one under it
+            shell[i] = (face is not None and not clear[face]
+                        and normal.dot(Vector(normals[i])) > 0)
         clear = shell
     if clear.sum() > len(clear) * (1 - CLEAR_KEEP) or not clear.any():
         print("[fit] %d of %d faces see-through; kept them all" % (clear.sum(), len(clear)))

@@ -5,8 +5,9 @@ import shutil
 import subprocess
 
 from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body_of, extension_of,
-    is_armor, layer_forms, layer_limits, layer_of, layers_of, load_json_with_comments, other_side,
-    plan_radii, rule_of, shell_slots, side_of, socket_of, templated, thickest_form)
+    is_armor, layer_forms, layer_limits, layer_of, layers_of, load_json_with_comments,
+    material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of, templated,
+    thickest_form)
 from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
     fit_image, fresh, kept, ready, run_blender, simplifier_args)
 from partgen_lib.masks import (COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends, guide_key,
@@ -16,7 +17,6 @@ from partgen_lib.meshes import cut_out
 
 
 PLAN_ID = "ikala:biped"
-TEMPLATE = "ikala:mat/standard"
 # The palette channels a generated part's tint mask channels take, biggest color group first
 MASK_PALETTE = {"r": "primary", "g": "secondary", "b": "tertiary", "a": "accent"}
 # A fit is rejected, keeping the last part, when any of its meshes (see blender/check_part.py)
@@ -89,11 +89,11 @@ def saved_placement(definition, meshes):
     return None
 
 
-def material_slot(name, tints):
-    """A part's material slot: its tint mask channels take the costume's palette channels, and
-    default to the colors the fit found, which give the part its own look."""
+def material_slot(name, tints, template):
+    """A part's material slot, of the given template: its tint mask channels take the costume's
+    palette channels, and default to the colors the fit found, which give the part its own look."""
     defaults = json.loads(tints.read_text(encoding="utf8")) if tints.exists() else {}
-    slot = {"name": name, "template": TEMPLATE}
+    slot = {"name": name, "template": template}
     if defaults:
         slot["channels"] = {mask: MASK_PALETTE[mask] for mask in defaults}
         slot["defaults"] = defaults
@@ -221,13 +221,13 @@ def fit_layer(config, batch, brief):
     return [part_id], {"lineUp": report}
 
 
-def layer_slot(name, layers, defaults):
-    """A clothing part's material slot. Each layer tints with its own palette channel, so a
-    shirt, trousers and a jacket worn together can differ: an outfit's tint groups take its
-    layers' channels in order, and any group past them the accent."""
+def layer_slot(name, layers, defaults, template):
+    """A clothing part's material slot, of the given template. Each layer tints with its own
+    palette channel, so a shirt, trousers and a jacket worn together can differ: an outfit's tint
+    groups take its layers' channels in order, and any group past them the accent."""
     rules = json.loads((TOOLS / "layers.json").read_text(encoding="utf8"))
     channels = [rules[layer]["palette"] for layer in layers if "palette" in rules[layer]]
-    slot = {"name": name, "template": TEMPLATE}
+    slot = {"name": name, "template": template}
     if defaults:
         masks = sorted(defaults)
         slot["channels"] = {mask: channels[i] if i < len(channels) else LAYER_EXTRA_CHANNEL
@@ -335,7 +335,7 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
         "kind": "layer",
         "fills": layers,
         "meshes": meshes,
-        "materialSlots": [layer_slot(name, layers, defaults)],
+        "materialSlots": [layer_slot(name, layers, defaults, material_template(brief))],
         "tags": brief.get("tags", []),
     }
     if brief.get("fitsOver"):
@@ -358,11 +358,11 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
     return part_id
 
 
-def body_slot(name, defaults, skin, rule):
-    """A body part's material slot: its skin-like tint group takes the character's skin color,
-    its main other one the rule's palette channel, and any further ones the accent, each showing
-    the part's own color until the design colors that channel."""
-    slot = {"name": name, "template": TEMPLATE}
+def body_slot(name, defaults, skin, rule, template):
+    """A body part's material slot, of the given template: its skin-like tint group takes the
+    character's skin color, its main other one the rule's palette channel, and any further ones
+    the accent, each showing the part's own color until the design colors that channel."""
+    slot = {"name": name, "template": template}
     if defaults:
         others = iter([rule.get("palette", LAYER_EXTRA_CHANNEL)])
         slot["channels"] = {mask: SKIN_CHANNEL if mask == skin
@@ -442,7 +442,8 @@ def write_body_part(config, batch, brief, part, rule):
             "kind": "body",
             "fills": slots,
             "meshes": meshes,
-            "materialSlots": [body_slot(brief["id"], bake["defaults"], bake.get("skin"), rule)],
+            "materialSlots": [body_slot(brief["id"], bake["defaults"], bake.get("skin"), rule,
+                                        material_template(brief))],
             "tags": brief.get("tags", []),
             # The other side's part, which the editor puts on along with this one
             "pair": "%s:part/body/%s_%s" % (config["namespace"], brief["id"],
@@ -825,7 +826,8 @@ def fit_extension(config, batch, brief):
             "chainLength": [chain_scale],
             "meshes": meshes[side],
             # Both sides are one baked mesh, mirrored, so they share its material
-            "materialSlots": [dict(material_slot(names[0], tints))],
+            "materialSlots": [dict(material_slot(names[0], tints,
+                                                  material_template(brief)))],
             "tags": brief.get("tags", []),
         })
         if sided:
@@ -901,7 +903,7 @@ def fit_accessory(config, batch, brief):
             "fits": [place["id"]],
             "rigid": True,
             "meshes": meshes,
-            "materialSlots": [material_slot(name, tints)],
+            "materialSlots": [material_slot(name, tints, material_template(brief))],
             "tags": brief.get("tags", []),
         }
         fx = part_fx(brief, place["id"], mirrored)
@@ -1041,7 +1043,7 @@ def fit_armor(config, batch, brief):
                 return None
             meshes["*" if variant == GUIDE_VARIANT else variant] = "%s#%s" % (relative, name)
         layers = [layer]
-        slot = material_slot(name, out / ("tints_%s.json" % name))
+        slot = material_slot(name, out / ("tints_%s.json" % name), material_template(brief))
         if slot.get("channels"):
             # The biggest color group takes the rule's palette channel, the rest the accent
             masks = sorted(slot["channels"])

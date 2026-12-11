@@ -8,7 +8,7 @@
     "rigid": false,
     "chainLength": [1.3],
     "meshes": { "*": "extensions/extensions_male.glb#test_tail" },
-    "materialSlots": [ { "name": "test_tail_material", "template": "ikala:mat/standard" } ],
+    "materialSlots": [ { "name": "test_tail_material", "template": "ikala:mat/fur" } ],
     "tags": ["test"]
   },
   {

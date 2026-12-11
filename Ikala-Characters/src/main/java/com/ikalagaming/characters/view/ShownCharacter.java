@@ -868,6 +868,9 @@ public final class ShownCharacter implements AutoCloseable {
         material.getBaseColor().set(encode(color[0]), encode(color[1]), encode(color[2]), color[3]);
         material.setMetallic(data.metallic());
         material.setRoughness(data.roughness());
+        material.setSubsurface(data.shading().subsurface());
+        material.setSheen(data.shading().sheen());
+        material.setSheenTint(data.shading().sheenTint());
         material.setTexture(image(imageTextures, data.image()));
         material.setNormalMap(image(imageTextures, data.normalImage()));
         material.setOcclusionRoughnessMetal(image(imageTextures, data.ormImage()));

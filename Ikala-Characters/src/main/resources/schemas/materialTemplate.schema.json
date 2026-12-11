@@ -30,6 +30,21 @@
           },
           "description": "The parameters it takes, by name, like \"roughness\"."
         },
+        "subsurface": {
+          "type": "number",
+          "description": "How much light scatters under the surface, 0 to 1, as the renderer's material has it: soft, like skin or fur.",
+          "default": 0
+        },
+        "sheen": {
+          "type": "number",
+          "description": "How much light the surface catches at grazing angles, 0 to 1, as cloth and fur do.",
+          "default": 0
+        },
+        "sheenTint": {
+          "type": "number",
+          "description": "How far the sheen is tinted toward the base color, 0 to 1.",
+          "default": 0
+        },
         "extends": {
           "type": "string",
           "description": "The ID of a definition of the same kind to start from. Fields written here replace the parent's, and objects merge field by field."

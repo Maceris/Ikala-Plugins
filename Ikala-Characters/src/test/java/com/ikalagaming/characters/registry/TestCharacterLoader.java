@@ -6,6 +6,7 @@ import com.ikalagaming.characters.definition.AnimStyle;
 import com.ikalagaming.characters.definition.AnimationSet;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Kind;
+import com.ikalagaming.characters.definition.MaterialTemplate;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.definition.Slider;
@@ -289,6 +290,20 @@ class TestCharacterLoader {
         Assertions.assertTrue(
                 problems.contains("The tint mask channel 'g' takes no palette channel"), problems);
         Assertions.assertFalse(problems.contains("defaults.r"), problems);
+    }
+
+    /** A material template's shading values are from 0 to 1. */
+    @Test
+    void testTemplateShading() throws Exception {
+        Path root = copy();
+        write(
+                root.resolve("materialTemplate/glossy.json"),
+                "{ \"id\": \"ikala:mat/glossy\", \"sheen\": 1.5, \"subsurface\": 0.5 }");
+        CharacterLoader.Result result =
+                CharacterLoader.load(List.of(new ContentSource("ikala", root)));
+        String problems = text(result);
+        Assertions.assertTrue(problems.contains(MaterialTemplate.FIELD_SHEEN), problems);
+        Assertions.assertFalse(problems.contains(MaterialTemplate.FIELD_SUBSURFACE), problems);
     }
 
     /** Placements are for accessories only, and their scale must be above 0. */

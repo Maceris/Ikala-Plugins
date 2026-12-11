@@ -1,5 +1,5 @@
 [
-  {"id": "fox_tail", "kind": "extension", "chain": "tail", "length": 0.8,
+  {"id": "fox_tail", "kind": "extension", "material": "fur", "chain": "tail", "length": 0.8,
    "description": "a bushy orange fox tail with a white tip", "tags": ["tail", "fur"]},
   {"id": "lizard_tail", "kind": "extension", "chain": "tail", "length": 1.1,
    "description": "a long tapering green scaly reptile tail with darker bands, cut off at its thick end", "tags": ["tail", "scales"]},

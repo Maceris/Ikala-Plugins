@@ -1,0 +1,9 @@
+// Fur and hair drawn as the mesh's own surface: light scatters a little under it and it catches
+// light at grazing angles, which reads as a soft coat. Its textures come with each part's mesh, as
+// the standard template's do.
+{
+  "id": "ikala:mat/fur",
+  "subsurface": 0.33,
+  "sheen": 0.3,
+  "sheenTint": 0.5
+}

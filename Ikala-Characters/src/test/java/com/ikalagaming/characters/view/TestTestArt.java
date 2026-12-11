@@ -7,6 +7,7 @@ import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
+import com.ikalagaming.characters.definition.MaterialTemplate;
 import com.ikalagaming.characters.definition.Palette;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
@@ -144,6 +145,21 @@ class TestTestArt {
                 Id.parse("test:part/extension/wing_l"), worn.get("wing.L"), worn.toString());
         Assertions.assertEquals(Id.parse("test:part/extension/tail"), worn.get("tail"));
 
+        // The tail's material takes its fur template's shading; the wings' standard one has none
+        List<Part> wornParts = new ArrayList<>();
+        worn.values().forEach(id -> wornParts.add(registry.get(Part.class, id)));
+        PartAssembler.Assembled assembled =
+                PartAssembler.assemble(wornParts, biped, winged.variant(), registry);
+        Assertions.assertNotNull(assembled);
+        MaterialTemplate fur = registry.get(MaterialTemplate.class, Id.parse("ikala:mat/fur"));
+        Assertions.assertTrue(fur.subsurface() > 0);
+        Assertions.assertEquals(
+                new ImportedCharacter.Shading(fur.subsurface(), fur.sheen(), fur.sheenTint()),
+                shadingOf(assembled, Id.parse("test:part/extension/tail")));
+        Assertions.assertEquals(
+                ImportedCharacter.Shading.NONE,
+                shadingOf(assembled, Id.parse("test:part/extension/wing_l")));
+
         // Wings and a cape both take the back
         Design both =
                 new Design(
@@ -264,5 +280,20 @@ class TestTestArt {
                         item.id() + " " + state);
             }
         }
+    }
+
+    /**
+     * The shading of the material of a part's first mesh in a built character.
+     *
+     * @param assembled The built character.
+     * @param part The part definition's ID.
+     * @return The shading.
+     */
+    private static ImportedCharacter.Shading shadingOf(PartAssembler.Assembled assembled, Id part) {
+        List<Integer> meshes = assembled.partsOf(part);
+        Assertions.assertFalse(meshes.isEmpty(), part.toString());
+        ImportedCharacter character = assembled.character();
+        int material = character.parts().get(meshes.get(0)).material();
+        return character.materials().get(material).shading();
     }
 }

@@ -157,6 +157,8 @@ public record ImportedCharacter(
      *     file points its occlusion texture at the same image.
      * @param emissiveImage The index of its emissive color image, or -1 for none.
      * @param emissive The emissive factor, linear RGB, times any emissive strength.
+     * @param shading How the surface scatters light beyond its textures, which comes from the
+     *     part's material template rather than the file; see {@link #withShading}.
      */
     public record MaterialData(
             @NonNull String name,
@@ -169,7 +171,50 @@ public record ImportedCharacter(
             int ormImage,
             boolean packedOcclusion,
             int emissiveImage,
-            float @NonNull [] emissive) {
+            float @NonNull [] emissive,
+            @NonNull Shading shading) {
+        /**
+         * A material with no shading beyond its textures, as a file holds it.
+         *
+         * @param name The material's name.
+         * @param baseColor The base color factor, linear RGBA.
+         * @param image The index of its base color image, or -1 for none.
+         * @param metallic The metallic factor.
+         * @param roughness The roughness factor.
+         * @param tintMask The index of its tint mask image, or -1 for none.
+         * @param normalImage The index of its tangent space normal map, or -1 for none.
+         * @param ormImage The index of its packed occlusion, roughness and metalness image, or -1.
+         * @param packedOcclusion Whether the ORM image's red channel is occlusion.
+         * @param emissiveImage The index of its emissive color image, or -1 for none.
+         * @param emissive The emissive factor, linear RGB, times any emissive strength.
+         */
+        public MaterialData(
+                @NonNull String name,
+                float @NonNull [] baseColor,
+                int image,
+                float metallic,
+                float roughness,
+                int tintMask,
+                int normalImage,
+                int ormImage,
+                boolean packedOcclusion,
+                int emissiveImage,
+                float @NonNull [] emissive) {
+            this(
+                    name,
+                    baseColor,
+                    image,
+                    metallic,
+                    roughness,
+                    tintMask,
+                    normalImage,
+                    ormImage,
+                    packedOcclusion,
+                    emissiveImage,
+                    emissive,
+                    Shading.NONE);
+        }
+
         /**
          * A plain material with only a base color image and factors.
          *
@@ -207,7 +252,8 @@ public record ImportedCharacter(
                     remap(ormImage, images),
                     packedOcclusion,
                     remap(emissiveImage, images),
-                    emissive);
+                    emissive,
+                    shading);
         }
 
         /**
@@ -228,7 +274,30 @@ public record ImportedCharacter(
                     ormImage,
                     packedOcclusion,
                     emissiveImage,
-                    emissive);
+                    emissive,
+                    shading);
+        }
+
+        /**
+         * The same material with other shading.
+         *
+         * @param other The shading.
+         * @return The shaded material.
+         */
+        public MaterialData withShading(@NonNull Shading other) {
+            return new MaterialData(
+                    name,
+                    baseColor,
+                    image,
+                    metallic,
+                    roughness,
+                    tintMask,
+                    normalImage,
+                    ormImage,
+                    packedOcclusion,
+                    emissiveImage,
+                    emissive,
+                    other);
         }
 
         /**
@@ -284,6 +353,18 @@ public record ImportedCharacter(
      * @param bytes The encoded bytes.
      */
     public record ImageData(@NonNull String name, String mimeType, byte @NonNull [] bytes) {}
+
+    /**
+     * How a surface scatters light beyond what its textures say, as the renderer's material has it.
+     *
+     * @param subsurface How much light scatters under the surface, 0 to 1.
+     * @param sheen How much light it catches at grazing angles, 0 to 1.
+     * @param sheenTint How far the sheen is tinted toward the base color, 0 to 1.
+     */
+    public record Shading(float subsurface, float sheen, float sheenTint) {
+        /** No shading beyond the textures. */
+        public static final Shading NONE = new Shading(0, 0, 0);
+    }
 
     /**
      * Find a clip.

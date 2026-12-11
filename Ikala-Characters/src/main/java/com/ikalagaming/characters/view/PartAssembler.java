@@ -3,6 +3,7 @@ package com.ikalagaming.characters.view;
 import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
+import com.ikalagaming.characters.definition.MaterialTemplate;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
@@ -28,6 +29,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Builds one character out of part definitions: each part's mesh for a variant, read from the glTF
@@ -362,7 +364,11 @@ public final class PartAssembler {
             Map<String, Float> slotStandoffs) {
         List<String> channels = plan.allChannels();
         Map<Part, List<String>> caps = cappedSeams(parts, plan);
-        Merger merger = new Merger(PartForms.shares(plan, slotStandoffs), plan);
+        Merger merger =
+                new Merger(
+                        PartForms.shares(plan, slotStandoffs),
+                        plan,
+                        template -> registry.get(MaterialTemplate.class, template));
         // Placements turn about the sockets of the rig's rest skeleton, built when first needed
         Skeleton[] restSkeleton = {null};
         for (Part part : parts) {
@@ -549,15 +555,23 @@ public final class PartAssembler {
         /** Each character's images among the merged ones, by their index in the character. */
         private final Map<ImportedCharacter, Map<Integer, Integer>> mergedImages = new HashMap<>();
 
+        /** Finds a material template by its ID, null for one that isn't loaded. */
+        private final Function<Id, MaterialTemplate> templates;
+
         /**
          * A merger.
          *
          * @param amounts How far layers push out over each body slot.
          * @param plan The plan.
+         * @param templates Finds a material template by its ID, null for one that isn't loaded.
          */
-        Merger(Map<String, Float> amounts, BodyPlan plan) {
+        Merger(
+                Map<String, Float> amounts,
+                BodyPlan plan,
+                Function<Id, MaterialTemplate> templates) {
             this.amounts = amounts;
             this.plan = plan;
+            this.templates = templates;
         }
 
         /**
@@ -680,9 +694,32 @@ public final class PartAssembler {
                                                     return images.size() - 1;
                                                 });
                                     });
-            materials.add(data);
+            materials.add(data.withShading(shading(part, data.name())));
             merged.put(index, materials.size() - 1);
             return materials.size() - 1;
+        }
+
+        /**
+         * The shading a part's material takes from the template of its material slot. A file's
+         * material is merged once, so the first part to use it decides.
+         *
+         * @param part The part.
+         * @param materialName The material's name in the file.
+         * @return The shading, none if no slot names the material or its template isn't loaded.
+         */
+        private ImportedCharacter.Shading shading(Part part, String materialName) {
+            for (Part.MaterialSlot slot : part.materialSlots()) {
+                if (!slot.name().equals(materialName)) {
+                    continue;
+                }
+                MaterialTemplate template = templates.apply(slot.template());
+                if (template == null) {
+                    break;
+                }
+                return new ImportedCharacter.Shading(
+                        template.subsurface(), template.sheen(), template.sheenTint());
+            }
+            return ImportedCharacter.Shading.NONE;
         }
 
         /**
