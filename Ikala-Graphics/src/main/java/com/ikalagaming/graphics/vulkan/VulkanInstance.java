@@ -65,6 +65,9 @@ public class VulkanInstance {
     /** The debug fragment shader, which several stages use. */
     private static final String DEBUG_FRAGMENT = "shaders/debug.frag";
 
+    /** How often each debug message came, so ones repeated every frame don't fill the log. */
+    private static final MessageRepeats MESSAGE_REPEATS = new MessageRepeats();
+
     /** The windows that acquired an image this frame, kept to be reused. Render thread. */
     private final List<Presentation> acquiredScratch = new ArrayList<>();
 
@@ -231,10 +234,19 @@ public class VulkanInstance {
      */
     private static int logDebugMessage(
             int messageSeverity, int messageTypes, long callbackDataPointer, long userDataPointer) {
-        final var messageFormat = "[{}] {} - {}";
-
         VkDebugUtilsMessengerCallbackDataEXT data =
                 VkDebugUtilsMessengerCallbackDataEXT.create(callbackDataPointer);
+
+        final int seen = MESSAGE_REPEATS.seen(data.messageIdNumber(), data.pMessageIdNameString());
+        if (seen > MessageRepeats.LIMIT) {
+            return VK_FALSE;
+        }
+        final var messageFormat =
+                seen == MessageRepeats.LIMIT
+                        ? "[{}] {} - {} (logged "
+                                + MessageRepeats.LIMIT
+                                + " times; later copies are only counted)"
+                        : "[{}] {} - {}";
 
         final String type = mapDebugMessageTypeName(messageTypes);
 
@@ -523,6 +535,9 @@ public class VulkanInstance {
         if (state.debugMessenger != VK_NULL_HANDLE) {
             vkDestroyDebugUtilsMessengerEXT(state.instance, state.debugMessenger, null);
             state.debugMessenger = VK_NULL_HANDLE;
+        }
+        for (final MessageRepeats.Repeated repeated : MESSAGE_REPEATS.takeRepeated()) {
+            log.warn("Vulkan message {} came {} times in all", repeated.name(), repeated.count());
         }
         vkDestroyInstance(state.instance, null);
         state.instance = null;
