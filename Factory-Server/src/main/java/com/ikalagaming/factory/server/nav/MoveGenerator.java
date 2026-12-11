@@ -60,6 +60,9 @@ public final class MoveGenerator {
     /** What opening a door on the way costs, in milliseconds. */
     public static final int DOOR_COST = 500;
 
+    /** The highest wall a climber goes up in one move, in blocks. */
+    public static final int WALL_BLOCKS = 16;
+
     /** How many of {@link #DIRECTIONS} are straight. */
     private static final int STRAIGHT = 4;
 
@@ -92,6 +95,9 @@ public final class MoveGenerator {
 
     /** Whether it climbs climbable faces. */
     private final boolean climbs;
+
+    /** Whether it climbs any solid wall. */
+    private final boolean clings;
 
     /** Whether moves follow the profile's rules for doors and harmful places. */
     private final boolean search;
@@ -140,6 +146,7 @@ public final class MoveGenerator {
         straightCost = millis(profile.walkMillis(1));
         diagonalCost = millis(profile.walkMillis(Math.sqrt(2)));
         climbs = reach.climbs();
+        clings = reach.clings();
     }
 
     /**
@@ -243,6 +250,61 @@ public final class MoveGenerator {
         }
         if (climbs) {
             climb(x, y, z, h0, standing, out);
+        }
+        if (clings && standing) {
+            for (int d = 0; d < STRAIGHT; ++d) {
+                wallUp(x, y, z, h0, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
+                wallDown(x, y, z, h0, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
+            }
+        }
+    }
+
+    /**
+     * Make the climb up a wall beside a standing place, if there is one higher than a jump: up the
+     * wall to the first floor on top, at most {@link #WALL_BLOCKS} up. The wall must be solid and
+     * holdable from the feet to the top, and the climber's own column open the whole way.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param out Gets the move.
+     */
+    private void wallUp(int x, int y, int z, int h0, int dx, int dz, Consumer<Move> out) {
+        final int nx = x + dx;
+        final int nz = z + dz;
+        if (view.clear(size, nx, nz, h0, h0 + size.height())) {
+            // No wall here: walking, jumping and dropping cover it
+            return;
+        }
+        for (int ny = y + 1; ny <= y + WALL_BLOCKS; ++ny) {
+            final NavCell below = view.cell(nx, ny - 1, nz);
+            if (below.kind() == BlockShape.Kind.OPEN || !below.holdable()) {
+                // A hole or a slick block in the wall: nothing to hold on to
+                return;
+            }
+            if (view.fits(size, nx, ny, nz)) {
+                final int h1 = view.feet(nx, ny, nz);
+                if (h1 - h0 <= jump
+                        || !view.clear(size, x, z, h0, h1 + size.height())
+                        || !view.clear(size, nx, nz, h1, h1 + size.height())) {
+                    return;
+                }
+                out.accept(
+                        new Move(
+                                Move.Kind.WALL_UP,
+                                nx,
+                                ny,
+                                nz,
+                                h1,
+                                climbCost(h1 - h0) + straightCost));
+                return;
+            }
+            if (!view.clear(size, x, z, h0, (ny + 1) * BlockShape.CELL + size.height())) {
+                return;
+            }
         }
     }
 
@@ -383,6 +445,54 @@ public final class MoveGenerator {
      */
     private int climbCost(int steps) {
         return millis(profile.climbMillis(Math.max(0, steps) * STEP_METERS));
+    }
+
+    /**
+     * Make the climb down a wall off the edge of a standing place, if the floor below is further
+     * than a safe drop: off the edge and down the face under the place to the first floor, at most
+     * {@link #WALL_BLOCKS} down. The face must be solid and holdable the whole way.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param out Gets the move.
+     */
+    private void wallDown(int x, int y, int z, int h0, int dx, int dz, Consumer<Move> out) {
+        final int nx = x + dx;
+        final int nz = z + dz;
+        if (!view.clear(size, nx, nz, h0, h0 + size.height())) {
+            return;
+        }
+        // The face under the feet starts with the block the place stands on
+        final int under = Math.floorDiv(h0 - 1, BlockShape.CELL);
+        for (int ny = under; ny >= y - WALL_BLOCKS; --ny) {
+            final NavCell face = view.cell(x, ny, z);
+            if (face.kind() == BlockShape.Kind.OPEN || !face.holdable()) {
+                return;
+            }
+            if (view.fits(size, nx, ny, nz)) {
+                final int h1 = view.feet(nx, ny, nz);
+                if (h0 - h1 <= safeDrop || !view.clear(size, nx, nz, h1, h0 + size.height())) {
+                    return;
+                }
+                out.accept(
+                        new Move(
+                                Move.Kind.WALL_DOWN,
+                                nx,
+                                ny,
+                                nz,
+                                h1,
+                                straightCost + climbCost(h0 - h1)));
+                return;
+            }
+            if (!view.clear(
+                    size, nx, nz, ny * BlockShape.CELL, ny * BlockShape.CELL + BlockShape.CELL)) {
+                return;
+            }
+        }
     }
 
     /**

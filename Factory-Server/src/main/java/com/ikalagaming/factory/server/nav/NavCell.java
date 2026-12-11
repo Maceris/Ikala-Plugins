@@ -28,8 +28,8 @@ import lombok.NonNull;
  * @param medium What fills the open part of the cell.
  * @param climbFaces The faces a body in the cell climbs by: a mask of {@code 1 << face}, faces as
  *     {@link Aim#WEST} to {@link Aim#SOUTH}; 0 for none.
- * @param marks What else navigation needs to know about the block: {@link #DOOR}, {@link #OPEN} and
- *     {@link #HARMFUL} bits.
+ * @param marks What else navigation needs to know about the block: {@link #DOOR}, {@link #OPEN},
+ *     {@link #HARMFUL} and {@link #SLICK} bits.
  */
 public record NavCell(
         @NonNull BlockShape shape,
@@ -46,6 +46,9 @@ public record NavCell(
 
     /** A mark: the block hurts what is in or on it, tagged {@code harmful}. */
     public static final int HARMFUL = 4;
+
+    /** A mark: nothing clings to the block, tagged {@code unclimbable}. */
+    public static final int SLICK = 8;
 
     /** Every side a door's panel may lie against. */
     private static final int SIDES =
@@ -129,6 +132,15 @@ public record NavCell(
      */
     public boolean harmful() {
         return (marks & HARMFUL) != 0;
+    }
+
+    /**
+     * Whether something that climbs any surface can hold on to the block.
+     *
+     * @return True unless it is too slick.
+     */
+    public boolean holdable() {
+        return (marks & SLICK) == 0;
     }
 
     /**

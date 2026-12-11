@@ -183,14 +183,21 @@ public final class Hierarchy {
         // Moves read the cells a gap away and beside them, as far up as a jump's arc and as far
         // down as a gap lands; drops read the column one over, as far down as the longest drop
         nearSide = reach.gap() + 1 + 2 * body + SLACK;
-        nearBelow =
-                Math.ceilDiv(Math.max(reach.jump(), BlockShape.CELL), BlockShape.CELL)
-                        + tall
-                        + 1
-                        + SLACK;
+        // A wall climb reads its own column and the wall's up to the floor on top
+        final int rise =
+                Math.max(
+                        Math.ceilDiv(Math.max(reach.jump(), BlockShape.CELL), BlockShape.CELL),
+                        reach.clings() ? MoveGenerator.WALL_BLOCKS : 0);
+        nearBelow = rise + tall + 1 + SLACK;
         nearAbove = Math.ceilDiv(reach.safeDrop(), BlockShape.CELL) + 2 + SLACK;
         dropSide = 1 + 2 * body + SLACK;
-        dropAbove = Math.ceilDiv(reach.maxDrop(), BlockShape.CELL) + 2 + SLACK;
+        // A wall climb down reads the wall under its edge and the column beside it
+        dropAbove =
+                Math.max(
+                                Math.ceilDiv(reach.maxDrop(), BlockShape.CELL),
+                                reach.clings() ? MoveGenerator.WALL_BLOCKS : 0)
+                        + 2
+                        + SLACK;
     }
 
     /**

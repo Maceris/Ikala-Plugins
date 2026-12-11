@@ -127,8 +127,28 @@ public final class NavBlocks {
             @NonNull Map<String, Medium> media,
             @NonNull Set<String> doors,
             @NonNull Set<String> harmful) {
+        return of(table, media, doors, harmful, Set.of());
+    }
+
+    /**
+     * The cells of the blocks in a table of states, some of them doors, harmful or too slick to
+     * cling to.
+     *
+     * @param table The states.
+     * @param media Each block's medium, by name; blocks not named are in air.
+     * @param doors The names of the blocks tagged {@value #TAG_DOOR}.
+     * @param harmful The names of the blocks tagged {@value #TAG_HARMFUL}.
+     * @param unclimbable The names of the blocks tagged {@value BlockShapes#TAG_UNCLIMBABLE}.
+     * @return The table.
+     */
+    public static NavBlocks of(
+            @NonNull StateTable table,
+            @NonNull Map<String, Medium> media,
+            @NonNull Set<String> doors,
+            @NonNull Set<String> harmful,
+            @NonNull Set<String> unclimbable) {
         return new NavBlocks(
-                BlockShapes.of(table),
+                BlockShapes.of(table, unclimbable),
                 new HashMap<>(media),
                 Set.copyOf(doors),
                 Set.copyOf(harmful));
@@ -161,13 +181,17 @@ public final class NavBlocks {
     }
 
     /**
-     * What navigation marks a block state with: whether it is a door, open, or harmful.
+     * What navigation marks a block state with: whether it is a door, open, harmful, or too slick
+     * to cling to.
      *
      * @param block The block, with its state.
      * @return The {@link NavCell} mark bits.
      */
     private int marks(Block block) {
         int marks = 0;
+        if (!shapes.holds(block)) {
+            marks |= NavCell.SLICK;
+        }
         if (harmful.contains(block.getName())) {
             marks |= NavCell.HARMFUL;
         }

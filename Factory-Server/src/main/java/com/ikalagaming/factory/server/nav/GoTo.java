@@ -85,6 +85,9 @@ public final class GoTo implements BotBehavior {
     /** How high its eyes are above its feet, in fixed point, to aim at doors. */
     private final long eyeHeight;
 
+    /** The body, for following paths. */
+    private final Body body;
+
     /** The goal cell's x. */
     private final int goalX;
 
@@ -180,6 +183,7 @@ public final class GoTo implements BotBehavior {
         this.navigation = navigation;
         this.profile = profile;
         this.eyeHeight = body.eyeHeight();
+        this.body = body;
         this.goalX = goalX;
         this.goalY = goalY;
         this.goalZ = goalZ;
@@ -383,7 +387,7 @@ public final class GoTo implements BotBehavior {
      */
     private PlayerInput follow(NavPath found, Movement self, long frame) {
         path = found;
-        follower = new PathFollower(found, profile);
+        follower = new PathFollower(found, profile, body);
         status = Status.WALKING;
         claimedMove = -1;
         final PlayerInput input = follower.input(self);

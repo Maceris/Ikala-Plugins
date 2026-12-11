@@ -2,6 +2,7 @@ package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
@@ -84,8 +85,14 @@ public final class PathFollower {
     /** The moves. */
     private final List<Move> moves;
 
+    /** How near the wall it climbs down the body's side must be to touch it, in meters. */
+    private static final double TOUCH = 1.0 / Fixed.ONE;
+
     /** How the body moves. */
     private final MovementProfile profile;
+
+    /** Half the body's width, in meters. */
+    private final double halfWidth;
 
     /** The move being made: its index in {@link #moves}. */
     private int next = 1;
@@ -106,8 +113,21 @@ public final class PathFollower {
      * @param profile How the body moves.
      */
     public PathFollower(@NonNull NavPath path, @NonNull MovementProfile profile) {
+        this(path, profile, Body.PLAYER);
+    }
+
+    /**
+     * Follow a path with a body.
+     *
+     * @param path The path.
+     * @param profile How the body moves.
+     * @param body The body, whose width tells when it touches a wall it climbs down.
+     */
+    public PathFollower(
+            @NonNull NavPath path, @NonNull MovementProfile profile, @NonNull Body body) {
         moves = path.moves();
         this.profile = profile;
+        halfWidth = (double) body.halfWidth() / Fixed.ONE;
         status = path.isEmpty() ? Status.ARRIVED : Status.FOLLOWING;
     }
 
@@ -178,7 +198,7 @@ public final class PathFollower {
                 }
                 jump = self.onGround() && face <= JUMP_UP_DISTANCE;
             }
-            case DROP -> {
+            case DROP, WALL_DOWN -> {
                 if (self.onGround() && face < CAREFUL_DISTANCE) {
                     wanted = CAREFUL_SPEED;
                 }
@@ -215,8 +235,16 @@ public final class PathFollower {
                 (move.kind() == Move.Kind.CLIMB_DOWN || move.kind() == Move.Kind.CLIMB_ON)
                         && inColumn(move, x, z)
                         && !self.onGround();
+        // Over the edge of a wall it climbs down, it backs into the wall until it touches, then
+        // lets go of the keys to slide down it: pressing into the wall would climb it
+        final boolean descending =
+                move.kind() == Move.Kind.WALL_DOWN && inColumn(move, x, z) && !self.onGround();
         if (hanging) {
             // Let it be
+        } else if (descending) {
+            if (-face > halfWidth + TOUCH) {
+                buttons |= PlayerInput.BACK;
+            }
         } else if (toward < wanted) {
             buttons |= PlayerInput.FORWARD;
         } else if (toward > wanted + SPEED_SLACK) {

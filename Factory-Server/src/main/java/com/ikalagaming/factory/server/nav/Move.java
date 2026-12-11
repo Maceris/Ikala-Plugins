@@ -40,7 +40,17 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost) 
          * Getting onto a climbable face from beside it: stepping over onto a ladder from its top or
          * side, or across from one ladder to the next.
          */
-        CLIMB_ON;
+        CLIMB_ON,
+        /**
+         * Climbing straight up a solid wall onto the floor on top, for something that clings to any
+         * surface.
+         */
+        WALL_UP,
+        /**
+         * Climbing down a solid wall from the edge on top to the floor at its foot, for something
+         * that clings to any surface, where dropping would hurt or is too far.
+         */
+        WALL_DOWN;
 
         /**
          * Whether it is one of the climbing moves, which only climbers make.

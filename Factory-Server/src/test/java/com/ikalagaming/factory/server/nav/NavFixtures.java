@@ -80,6 +80,9 @@ final class NavFixtures {
     /** Magma: full, harmful to stand on. */
     static final Block MAGMA = new Block("t:magma", null);
 
+    /** Glass: full, too slick for anything to cling to. */
+    static final Block GLASS = new Block("t:glass", null);
+
     /** The states of a block that faces north, east, south or west. */
     private static final BlockDefinition.States FACING =
             new BlockDefinition.States(
@@ -141,11 +144,15 @@ final class NavFixtures {
         final int north = 1 << Aim.NORTH;
         definitions.put(LADDER, definition(LADDER, LADDER_SHAPE, FACING, north));
         definitions.put(DOOR, definition(DOOR, DOOR_SHAPE, DOOR_STATES, 0));
+        definitions.put(
+                GLASS.getName(),
+                definition(GLASS.getName(), BlockShape.FULL, BlockDefinition.States.NONE, 0));
         return NavBlocks.of(
                 StateTable.of(definitions),
                 Map.of(WATER.getName(), Medium.FLUID, COBWEB.getName(), Medium.THICK),
                 Set.of(DOOR),
-                Set.of(FIRE.getName(), MAGMA.getName()));
+                Set.of(FIRE.getName(), MAGMA.getName()),
+                Set.of(GLASS.getName()));
     }
 
     /** Every test block, for random worlds. */
@@ -266,6 +273,7 @@ final class NavFixtures {
             case 'O' -> door("east", true);
             case 'f' -> FIRE;
             case 'm' -> MAGMA;
+            case 'g' -> GLASS;
             default -> throw new IllegalArgumentException("No block is drawn as " + c);
         };
     }

@@ -34,6 +34,9 @@ public record Reach(
     /** What a climbing move needs: climbable faces. */
     private static final int CLIMBABLE = MovementProfile.Climbing.CLIMBABLE.ordinal();
 
+    /** What a wall climb needs: any solid face. */
+    private static final int ANY = MovementProfile.Climbing.ANY.ordinal();
+
     /**
      * A reach without climbing.
      *
@@ -122,6 +125,15 @@ public record Reach(
     }
 
     /**
+     * Whether it climbs any solid wall.
+     *
+     * @return True if it does.
+     */
+    public boolean clings() {
+        return climb >= ANY;
+    }
+
+    /**
      * A profile's reach.
      *
      * @param profile The profile.
@@ -156,6 +168,7 @@ public record Reach(
             }
             case DROP -> new Reach(0, 0, 0, fromFeet - move.feet());
             case CLIMB_UP, CLIMB_DOWN, CLIMB_ON -> new Reach(0, 0, 0, 0, CLIMBABLE);
+            case WALL_UP, WALL_DOWN -> new Reach(0, 0, 0, 0, ANY);
             default -> NONE;
         };
     }

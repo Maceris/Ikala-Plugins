@@ -62,7 +62,7 @@ public final class NavDebug {
             case JUMP_UP -> JUMP_COLOR;
             case GAP -> GAP_COLOR;
             case DROP -> DROP_COLOR;
-            case CLIMB_UP, CLIMB_DOWN, CLIMB_ON -> CLIMB_COLOR;
+            case CLIMB_UP, CLIMB_DOWN, CLIMB_ON, WALL_UP, WALL_DOWN -> CLIMB_COLOR;
             default -> WALK_COLOR;
         };
     }

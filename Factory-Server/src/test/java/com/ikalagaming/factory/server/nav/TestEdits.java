@@ -81,6 +81,43 @@ class TestEdits {
      */
     @Test
     void testEditsMatchFreshBuilds() {
+        runEdits(
+                List.of(
+                        sized(SizeClass.MEDIUM),
+                        sized(SizeClass.LARGE),
+                        sized(SizeClass.GARGANTUAN)));
+    }
+
+    /**
+     * The same for a small class whose profile climbs any wall, so wall climbs up to {@link
+     * MoveGenerator#WALL_BLOCKS} high are links that edits up the wall must reach.
+     */
+    @Test
+    void testClimberEditsMatchFreshBuilds() {
+        final MovementProfile small = sized(SizeClass.SMALL);
+        runEdits(
+                List.of(
+                        new MovementProfile(
+                                "t:climber",
+                                SizeClass.SMALL,
+                                small.walkSpeed(),
+                                small.sprintSpeed(),
+                                small.jumpHeight(),
+                                small.gap(),
+                                small.safeDrop(),
+                                small.maxDrop(),
+                                small.hurtCost(),
+                                MovementProfile.Climbing.ANY,
+                                small.climbSpeed())));
+    }
+
+    /**
+     * Run seeded random edits and check each profile's hierarchy against fresh builds after every
+     * frame.
+     *
+     * @param profiles The profiles, one per size class.
+     */
+    private static void runEdits(List<MovementProfile> profiles) {
         final Map<ChunkPos, Chunk> world = TestHierarchy.generated(11, SIDE);
         final Random random = new Random(5);
         final int span = (SIDE - 2) * World.CHUNK_SIZE;
@@ -97,8 +134,8 @@ class TestEdits {
         final Navigation navigation = TestHierarchy.navigation(world);
         final List<ChunkPos> middle = TestHierarchy.middle(SIDE);
         final List<Hierarchy> hierarchies = new ArrayList<>();
-        for (SizeClass size : List.of(SizeClass.MEDIUM, SizeClass.LARGE, SizeClass.GARGANTUAN)) {
-            final Hierarchy hierarchy = navigation.hierarchy(sized(size));
+        for (MovementProfile profile : profiles) {
+            final Hierarchy hierarchy = navigation.hierarchy(profile);
             hierarchies.add(hierarchy);
             // Built before the edits, so they are rebuilt in part
             build(hierarchy, middle);
@@ -162,7 +199,7 @@ class TestEdits {
      * @param chunks The chunks to compare.
      * @param frame The frame, for messages.
      */
-    private static void assertMatchesFresh(
+    static void assertMatchesFresh(
             Navigation navigation, Hierarchy hierarchy, List<ChunkPos> chunks, int frame) {
         final Hierarchy fresh =
                 new Hierarchy(
