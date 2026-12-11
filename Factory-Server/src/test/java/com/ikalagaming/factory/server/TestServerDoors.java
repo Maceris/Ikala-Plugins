@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
+import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
@@ -16,12 +18,16 @@ import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.Meters;
+import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.RelativeFace;
+import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
@@ -278,6 +284,121 @@ class TestServerDoors {
             press(world, player, 0, 0);
             press(world, player, PlayerInput.PLACE, 0);
             assertEquals(World.AIR, block(world, 0, 65, -2));
+        }
+    }
+
+    /**
+     * A creature kind for the door tests.
+     *
+     * @param name Its name.
+     * @param opensDoors Whether it opens doors.
+     * @param body Its body.
+     * @return The kind.
+     */
+    private static CreatureKind kind(String name, boolean opensDoors, Body body) {
+        return new CreatureKind(
+                name,
+                new MovementProfile(
+                        name,
+                        SizeClass.MEDIUM,
+                        2,
+                        3,
+                        0.5,
+                        1,
+                        2,
+                        4,
+                        500,
+                        MovementProfile.Climbing.NONE,
+                        0,
+                        opensDoors,
+                        MovementProfile.Harmful.AVOID,
+                        0),
+                body,
+                0x808080);
+    }
+
+    /**
+     * A creature presses the place button at a door looking a little up: one that opens doors opens
+     * it, aiming from its own low eyes, while from a player's eyes the same look passes over the
+     * door, and a kind that doesn't open doors leaves it shut.
+     */
+    @Test
+    void testCreatureOpensDoor() throws Exception {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(
+                        saveFolder,
+                        "world",
+                        TestServerWorld.emptyWorld(),
+                        spawn,
+                        2,
+                        0,
+                        BlockShapes.of(STATES))) {
+            world.setPlacing(new Placing(Set.of(DOOR), Set.of(), STATES));
+            final CreatureKind low = kind("t:low", true, Meters.body(0.5, 0.6, 0.45));
+            final CreatureKind tall = kind("t:tall", true, Body.PLAYER);
+            final CreatureKind shut = kind("t:shut", false, Meters.body(0.5, 0.6, 0.45));
+            world.setCreatureKinds(List.of(low, tall, shut));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] joined = new ServerPlayer[1];
+            world.post(() -> joined[0] = world.join(account, client));
+            world.frame();
+            final ServerPlayer player = joined[0];
+            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            // A stone floor, the world being empty, and a door on it two blocks north, its panel's
+            // face 1.5 m from the creatures
+            for (int z = -2; z <= 0; ++z) {
+                final int floorZ = z;
+                world.post(() -> world.setBlock(0, 63, floorZ, new Block(STONE, null)));
+            }
+            world.post(
+                    () ->
+                            world.setBlock(
+                                    0,
+                                    64,
+                                    -2,
+                                    STATES.block(
+                                            DOOR,
+                                            "facing=north,half=lower,hinge=left,open=false")));
+            world.post(
+                    () ->
+                            world.setBlock(
+                                    0,
+                                    65,
+                                    -2,
+                                    STATES.block(
+                                            DOOR,
+                                            "facing=north,half=upper,hinge=left,open=false")));
+            world.frame();
+            // Twenty degrees up: from 0.45 m the ray meets the door just under 65, from 1.62 m it
+            // passes over the door's top at 66
+            final int up = -Angle.TURN * 20 / 360;
+            final BotBehavior press =
+                    (frame, self, players) -> new PlayerInput(PlayerInput.PLACE, 0, up);
+            for (CreatureKind kind : List.of(shut, tall, low)) {
+                final long[] added = new long[1];
+                world.post(() -> added[0] = world.addCreature(kind, 0.5, 64, 0.5, 0));
+                world.frame();
+                world.post(() -> world.steerCreature(added[0], press));
+                // Up to a second of frames for it to press, however busy the machine is
+                for (int i = 0; i < 60 && !world.doorOpen(0, 64, -2); ++i) {
+                    world.frame();
+                }
+                world.post(() -> world.removeCreature(added[0]));
+                world.frame();
+                assertEquals(
+                        kind == low, world.doorOpen(0, 64, -2), kind.name() + " opens the door");
+            }
+            assertTrue(world.doorOpen(0, 65, -2), "both halves");
         }
     }
 

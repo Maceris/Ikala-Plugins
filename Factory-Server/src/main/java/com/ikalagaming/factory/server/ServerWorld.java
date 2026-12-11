@@ -480,6 +480,9 @@ public final class ServerWorld implements AutoCloseable {
     /** Each creature's behavior, by entity, in the order they were added. Tick thread only. */
     private final Map<Long, BotBehavior> creatures = new LinkedHashMap<>();
 
+    /** The frame each creature last used a door in, by entity. Tick thread only. */
+    private final Map<Long, Long> creatureUses = new HashMap<>();
+
     /** How long blocks take to break. */
     private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
 
@@ -1699,6 +1702,7 @@ public final class ServerWorld implements AutoCloseable {
         if (creatures.remove(entity) == null) {
             return false;
         }
+        creatureUses.remove(entity);
         sim.destroy(entity);
         return true;
     }
@@ -1778,6 +1782,45 @@ public final class ServerWorld implements AutoCloseable {
                     entry.getValue().input(frame, movement, this::movementOf).sanitized());
         }
         Creatures.step(sim, worldBlocks, this::simulatedAt);
+        for (long entity : creatures.keySet()) {
+            if (sim.get(PlayerSimulation.INPUT, entity).held(PlayerInput.PLACE)) {
+                useDoor(entity, frame);
+            }
+        }
+    }
+
+    /**
+     * Open or close the door a creature aims at with its own eyes, as a player in survival would,
+     * if its kind opens doors. Creatures only use doors: they don't place blocks or use items. Not
+     * more often than {@link Placing#REPEAT_FRAMES}. Tick thread only.
+     *
+     * @param entity The creature.
+     * @param frame The world frame.
+     */
+    private void useDoor(long entity, long frame) {
+        final Long last = creatureUses.get(entity);
+        if (last != null && frame - last < Placing.REPEAT_FRAMES) {
+            return;
+        }
+        final Creature creature = sim.get(Creatures.CREATURE, entity);
+        final CreatureKind kind = creatureKinds.get(creature.kind());
+        if (kind == null || !kind.movement().opensDoors()) {
+            return;
+        }
+        creatureUses.put(entity, frame);
+        final Aim.Hit hit =
+                Aim.from(
+                        worldBlocks,
+                        sim.get(PlayerSimulation.MOVEMENT, entity),
+                        creature.body().eyeHeight(),
+                        Aim.reach(GameMode.SURVIVAL));
+        if (hit == null) {
+            return;
+        }
+        final Block block = loadedBlock(hit.x(), hit.y(), hit.z());
+        if (placing.getDoors().isDoor(block)) {
+            toggleDoor(hit.x(), hit.y(), hit.z());
+        }
     }
 
     /**

@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
-import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Angle;
+import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.Movement;
@@ -82,6 +82,9 @@ public final class GoTo implements BotBehavior {
     /** How the body moves. */
     private final MovementProfile profile;
 
+    /** How high its eyes are above its feet, in fixed point, to aim at doors. */
+    private final long eyeHeight;
+
     /** The goal cell's x. */
     private final int goalX;
 
@@ -140,7 +143,7 @@ public final class GoTo implements BotBehavior {
     private long doorFrame = Long.MIN_VALUE / 2;
 
     /**
-     * Walk to a block.
+     * Walk a player's body to a block.
      *
      * @param navigation Finds paths.
      * @param profile How the body moves.
@@ -154,8 +157,29 @@ public final class GoTo implements BotBehavior {
             int goalX,
             int goalY,
             int goalZ) {
+        this(navigation, profile, Body.PLAYER, goalX, goalY, goalZ);
+    }
+
+    /**
+     * Walk a body to a block.
+     *
+     * @param navigation Finds paths.
+     * @param profile How the body moves.
+     * @param body The body, whose eyes aim at doors.
+     * @param goalX The goal cell's x.
+     * @param goalY The goal cell's y.
+     * @param goalZ The goal cell's z.
+     */
+    public GoTo(
+            @NonNull Navigation navigation,
+            @NonNull MovementProfile profile,
+            @NonNull Body body,
+            int goalX,
+            int goalY,
+            int goalZ) {
         this.navigation = navigation;
         this.profile = profile;
+        this.eyeHeight = body.eyeHeight();
         this.goalX = goalX;
         this.goalY = goalY;
         this.goalZ = goalZ;
@@ -333,7 +357,7 @@ public final class GoTo implements BotBehavior {
                 // It won't open: leave it to the follower, which gets stuck and mends
                 return null;
             }
-            final double eye = (double) (self.y() + Aim.EYE_HEIGHT) / Fixed.ONE;
+            final double eye = (double) (self.y() + eyeHeight) / Fixed.ONE;
             final double dy = NavView.unpackY(cell) + 0.5 - eye;
             // Positive pitch looks down
             final int pitch =

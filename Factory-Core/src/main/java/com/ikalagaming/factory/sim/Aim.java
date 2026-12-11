@@ -188,14 +188,28 @@ public final class Aim {
      */
     public static Hit from(
             @NonNull BlockView blocks, @NonNull Movement movement, @NonNull GameMode gameMode) {
+        return from(blocks, movement, EYE_HEIGHT, reach(gameMode));
+    }
+
+    /**
+     * What a body aims at from where a frame left it, looking the way it looked in it.
+     *
+     * @param blocks The blocks it sees.
+     * @param movement Its movement after the frame.
+     * @param eyeHeight How high its eyes are above its feet, in fixed point.
+     * @param reach How far it reaches, in fixed point meters.
+     * @return The block, or null if none is in reach.
+     */
+    public static Hit from(
+            @NonNull BlockView blocks, @NonNull Movement movement, long eyeHeight, long reach) {
         return cast(
                 blocks,
                 movement.x(),
-                movement.y() + EYE_HEIGHT,
+                movement.y() + eyeHeight,
                 movement.z(),
                 movement.yaw(),
                 movement.pitch(),
-                reach(gameMode));
+                reach);
     }
 
     /**

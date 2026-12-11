@@ -9,6 +9,7 @@ import com.ikalagaming.factory.server.nav.NavPath;
 import com.ikalagaming.factory.server.nav.Navigation;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.Movement;
@@ -1234,7 +1235,12 @@ public final class ServerCommands {
             return;
         }
         final BotBehavior behavior =
-                behavior(sender, args.subList(1, args.size()), kind.movement(), CREATURE_COMMAND);
+                behavior(
+                        sender,
+                        args.subList(1, args.size()),
+                        kind.movement(),
+                        kind.body(),
+                        CREATURE_COMMAND);
         if (behavior == null) {
             return;
         }
@@ -1429,7 +1435,12 @@ public final class ServerCommands {
             return;
         }
         final BotBehavior behavior =
-                behavior(sender, args.subList(1, args.size()), MovementProfile.PLAYER, BOT_COMMAND);
+                behavior(
+                        sender,
+                        args.subList(1, args.size()),
+                        MovementProfile.PLAYER,
+                        Body.PLAYER,
+                        BOT_COMMAND);
         if (behavior == null) {
             return;
         }
@@ -1449,6 +1460,7 @@ public final class ServerCommands {
      * @param sender Who asked, told what was wrong if anything.
      * @param args The behavior and its words.
      * @param profile How the body moves, for finding paths.
+     * @param body The body, for aiming at doors.
      * @param command The command, whose usage to show when the words are wrong.
      * @return The behavior, or null if the words aren't one.
      */
@@ -1456,6 +1468,7 @@ public final class ServerCommands {
             @NonNull CommandSender sender,
             @NonNull List<String> args,
             @NonNull MovementProfile profile,
+            @NonNull Body body,
             @NonNull String command) {
         final String what = args.get(0).toLowerCase(Locale.ROOT);
         switch (what) {
@@ -1508,7 +1521,7 @@ public final class ServerCommands {
                 if (navigation == null) {
                     return null;
                 }
-                return new GoTo(navigation, profile, goal[0], goal[1], goal[2]);
+                return new GoTo(navigation, profile, body, goal[0], goal[1], goal[2]);
             }
             case "replay" -> {
                 if (args.size() != 2) {
