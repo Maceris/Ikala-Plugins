@@ -120,7 +120,7 @@ macOS runs through MoltenVK, so the design avoids what it lacks (as known when w
 | No geometry shaders, no wide lines | Debug shapes on instanced or compute paths, 1 pixel lines |
 | Lower descriptor-indexing limits | Query the bindless array size; never hardcode it |
 | Maybe no `drawIndirectCount` | LOD culling needs it now; the fallback is fixed-size lists with culled slots at instance count 0 |
-| No ray tracing | A path-traced mode would be Windows and Linux only; volume cone tracing is the cross-platform GI |
+| No ray tracing | A path-traced mode would be Windows and Linux only; there is no GI (cone tracing was dropped) |
 | Single queue | Uploads on the graphics queue at the frame's start |
 | No min/max or comparison samplers | Not used |
 

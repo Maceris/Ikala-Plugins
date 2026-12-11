@@ -22,7 +22,65 @@ as far whatever the pre-exposure.
 Players will place hundreds of torches, lamps and glowing machines. The view frustum is split into a 3D grid of
 clusters; a compute pass assigns each light to the clusters it touches, and deferred lighting reads only its
 pixel's cluster list. Lights are owner-tagged handles like instances; the game decides which blocks emit light.
-Light culling tests every light against every cluster; cull against the view first if counts grow.
+Under `LightHierarchy.MIN_LIGHTS` (1,024) lights each cluster tests every light, which is exact and cheapest
+there; from that many on it takes a lightcut of a light tree instead (below).
+
+## Many lights: lightcuts
+
+A torch on every block (the gate's `.torchGrid=1`, 12,851 torches) overflowed clusters' 256 lights and made the
+light pass the frame's biggest cost by looping over them. Keeping each cluster's strongest 256 (a strength
+histogram, then a second pass) fixed the squares along cluster tiles but not the cost; it stays as the path with
+`GraphicsSettings.lightCuts` off.
+
+- **Tree:** `LightHierarchy` builds a binary tree on the CPU each frame, splitting Morton-sorted world positions
+  where the codes first differ (Karras 2012), so it doesn't change as the camera moves. Its inputs are worked out
+  again rather than read back from the mapped lights buffer, which cost about 35 ms a frame. The middle split
+  holds up for torch grids; bottom-up grouping by similarity is the option if mixed light sizes sample poorly.
+- **Merged lights:** each group is also a light after the real ones, at its lights' intensity-weighted center
+  with their total intensity, so lights, fog and particles shade it unchanged. Walter's choice of the brightest
+  light's position put equal torches' groups at a corner, doubling the error and leaving seams between clusters
+  that cut the tree differently.
+- **Cut (Walter et al. 2005):** per cluster, a max heap of groups ordered by power over the squared distance to
+  the cluster box's nearest point; split the strongest until 256 entries or every merged group could bring at
+  most `lightCutError` (2%) of the cluster's total. Groups holding a spotlight or a shadowed light always split.
+  The heap lives in local memory, so at 200 lights the tree costs 0.09 ms against 0.03 ms; the paths tie near
+  1,000 lights, hence `MIN_LIGHTS`. A cut error of 0.005 would bring tile-edge steps from 1.5 to 1.49 times the
+  nearby gradient, at 3 ms more on the full grid.
+- **Results on the torch grid:** frame 16.5 to 6.7 ms with strongest-8 rays (25.4 to 13.4 ms with sampling),
+  within 0.7% of cut error 0; 1,000 scattered lights are within 0.1% at the same frame time.
+
+## Light visibility
+
+Lights without a shadow map are shadowed by occupancy rays. Tracing only each pixel's strongest 8 lights showed
+blocks and stripes where groups of torches straddle a wall, since which 8 win changes from pixel to pixel.
+
+- **Sampler:** `lightSurface` keeps the exact unshadowed sum U of those lights and sends `occupancyRaysPerPixel`
+  rays to lights drawn in proportion to their luminance, stratified along the running weight, so their mean
+  visibility estimates V = sum(w v) / sum(w) without bias; a pixel with that many lights or fewer is exact. A
+  ray toward a merged light walks down the tree by power over squared distance to the point (Yuksel's stochastic
+  lightcuts, 2019), reusing where the sample fell in the light's share as its random number. The unshadowed sum
+  stays deterministic, so lit open areas have no noise. Random numbers: a 64 x 64 void-and-cluster blue noise
+  tile shifted by the golden ratio each frame.
+- **Filter:** a pass of its own on the single V channel, not TAA's, since V holds no texture to blur; the sun
+  and point shadow maps are deterministic and stay out of it. `VisibilityFilter` reprojects with TAA's depth
+  match; history (V, its second moment, a count up to 32 and U's luminance) blends by max(1/count, 0.05) and drops
+  when U's luminance doubles or halves, the depth match fails, or a sampled ray crosses a box whose surfaces
+  changed in the last 4 frames; it keeps fewer frames (down to 3) the more of the light comes from lights that
+  moved. Four 3 x 3 a-trous passes (steps 1, 2, 4, 8) stop at depth planes, normals and V differences over the
+  variance of the mean. About 0.35 ms at 1920 x 1017, from the five full-screen passes rather than the taps.
+- **Without history:** translucent surfaces, water and particles keep the deterministic strongest-N rays.
+- **Known limits:** shadows detach from fast occluders near a light (carried torches), and very low light leaves
+  unstable noise.
+- **No varying ray count:** spending more rays where history is short (after VRRT, Olejnik 2026) was built and
+  measured, then taken out. It matched a settled reference a little better with a lantern carried at a run, but
+  rays are a small part of the light stage: 1 to 8 rays a pixel moved the 200-light HUTS scene from 2.10 to
+  2.30 ms and GLASS and JUMBLE not at all. The cost is shading's walks over each cluster's lights. Temporal
+  gradients weren't needed either: the running lantern looked fine, and moving characters and crates aren't in
+  the occupancy volume, so nothing filtered follows them. Revisit if rays get expensive (longer-reaching lights, a
+  larger occupancy volume, a higher budget). The gate's `.runTorch` test stays.
+- **No GI:** cone tracing through the occupancy volume was planned as the cross-platform GI and dropped once
+  visibility and lightcuts were built. A path-traced mode would map well onto baked sections (a BLAS per
+  section, rebuilt on rebake) but MoltenVK has no ray tracing, so it would be Windows and Linux only.
 
 ## Shadows: a budget, and caching what doesn't move
 
@@ -33,6 +91,10 @@ Light culling tests every light against every cluster; cull against the view fir
 - **Sun:** the near cascade follows the view; the middle and far cascades stay put in the world and redraw only when
   they step, the sun moves 0.25 degrees, or something inside changes (`ShadowInvalidation`), with moving casters in
   a per-frame layer.
+- **Cascade splits stay logarithmic from the 0.01 m near plane.** Past the middle cascade (about 13 m at a 192 m
+  view distance) moving things get about 20 cm texels, which shows as diagonal bands near a turned crate's
+  contact edge. Starting the spacing at 1 m (splits 8.7, 38 and 192 m) removed them but cost the shadow stage
+  0.47 to 0.83 ms at the 95th percentile and 1.7 to 2.7 ms worst on a TERRAIN walk, so the bands were left.
 - Lights past the shadow budget would shine through walls, which a block game shows at once, so occupancy rays stop
   them (below).
 
@@ -51,8 +113,7 @@ sections' bricks. It gives large-scale AO and short visibility rays toward the 8
 without a shadow map per light. A changed box says what changed (a surface, level of detail, a swap within its
 error), and the occupancy volume takes only surfaces, since it is voxelized from sections alone.
 
-The planned next steps (stochastic lightcuts for visibility, then GI by cone tracing through this volume) are in
-the plan doc.
+Lights without a shadow map sample it for their visibility, see light visibility above.
 
 ## Contact ambient occlusion
 
@@ -81,9 +142,8 @@ shade, a terraced slope read as one flat lawn. Contact AO fills that in from the
 
 ## Temporal anti-aliasing
 
-TAA runs on the final HDR color. The planned visibility filter for stochastic lightcuts is a separate pass on a
-single channel, because the visibility ratio holds no texture to blur, and the deterministic sun and point shadow
-maps stay out of both.
+TAA runs on the final HDR color. The light visibility filter is a separate pass on a single channel, because the
+visibility ratio holds no texture to blur, and the deterministic sun and point shadow maps stay out of both.
 
 Motion vectors cover only what moves on its own: the camera's own move is already exact from depth, so the g-buffer's
 motion target holds the surface's move beyond it, and is 0 for everything else. Only the standard and skinned
