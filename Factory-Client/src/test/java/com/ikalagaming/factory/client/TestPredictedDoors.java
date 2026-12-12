@@ -59,7 +59,7 @@ class TestPredictedDoors {
      * and the server answering without either puts everything back.
      */
     @Test
-    void testPredictDoor() throws Exception {
+    void testPredictDoor() {
         final StateTable states =
                 StateTable.of(
                         Map.of(

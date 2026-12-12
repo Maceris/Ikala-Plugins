@@ -71,12 +71,29 @@ public enum OrientKind {
     /** The top half. */
     public static final String TOP = "top";
 
+    /** The north side, as a {@code facing} value. */
+    public static final String NORTH = "north";
+
+    /** The east side, as a {@code facing} value. */
+    public static final String EAST = "east";
+
+    /** The south side, as a {@code facing} value. */
+    public static final String SOUTH = "south";
+
+    /** The west side, as a {@code facing} value. */
+    public static final String WEST = "west";
+
+    /** The top face, as a {@code facing6} value. */
+    public static final String UP = "up";
+
+    /** The bottom face, as a {@code facing6} value. */
+    public static final String DOWN = "down";
+
     /** The four sides, as {@code facing} values, clockwise from north. */
-    public static final List<String> SIDES = List.of("north", "east", "south", "west");
+    public static final List<String> SIDES = List.of(NORTH, EAST, SOUTH, WEST);
 
     /** The six faces, as {@code facing6} values. */
-    public static final List<String> FACES =
-            List.of("north", "east", "south", "west", "up", "down");
+    public static final List<String> FACES = List.of(NORTH, EAST, SOUTH, WEST, UP, DOWN);
 
     /** The three axes. */
     public static final List<String> AXES = List.of("x", "y", "z");
@@ -467,12 +484,12 @@ public enum OrientKind {
      * @return The face, as in {@link Aim}.
      */
     public static int faceOf(String facing) {
-        return switch (facing == null ? "north" : facing) {
-            case "east" -> Aim.EAST;
-            case "south" -> Aim.SOUTH;
-            case "west" -> Aim.WEST;
-            case "up" -> Aim.UP;
-            case "down" -> Aim.DOWN;
+        return switch (facing == null ? NORTH : facing) {
+            case EAST -> Aim.EAST;
+            case SOUTH -> Aim.SOUTH;
+            case WEST -> Aim.WEST;
+            case UP -> Aim.UP;
+            case DOWN -> Aim.DOWN;
             default -> Aim.NORTH;
         };
     }
@@ -485,12 +502,12 @@ public enum OrientKind {
      */
     public static String facingOf(int face) {
         return switch (face) {
-            case Aim.EAST -> "east";
-            case Aim.SOUTH -> "south";
-            case Aim.WEST -> "west";
-            case Aim.UP -> "up";
-            case Aim.DOWN -> "down";
-            default -> "north";
+            case Aim.EAST -> EAST;
+            case Aim.SOUTH -> SOUTH;
+            case Aim.WEST -> WEST;
+            case Aim.UP -> UP;
+            case Aim.DOWN -> DOWN;
+            default -> NORTH;
         };
     }
 }

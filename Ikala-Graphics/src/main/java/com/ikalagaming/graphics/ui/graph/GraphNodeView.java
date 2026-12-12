@@ -169,7 +169,7 @@ public class GraphNodeView extends Node<GraphNodeView> {
     }
 
     /**
-     * The node's size in canvas units, as {@link #fit} made it: known as soon as the view is
+     * The node's size in canvas units, as {@code fit()} made it: known as soon as the view is
      * fitted, before the canvas lays it out or draws it.
      *
      * @return Its width and height.

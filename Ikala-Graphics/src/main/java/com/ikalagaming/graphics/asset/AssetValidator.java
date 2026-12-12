@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.zip.CRC32C;
 import javax.annotation.Nullable;
 
@@ -256,10 +257,7 @@ public final class AssetValidator {
     static Result check(@NonNull ByteBuffer file, @NonNull KnownSections known) {
         Inspection inspection = inspect(file, known);
         List<Section> sections =
-                inspection.entries().stream()
-                        .map(Entry::section)
-                        .filter(section -> section != null)
-                        .toList();
+                inspection.entries().stream().map(Entry::section).filter(Objects::nonNull).toList();
         return new Result(
                 inspection.header(), sections, inspection.metadata(), inspection.problems());
     }

@@ -33,7 +33,7 @@ class AssetActionsTest {
         Files.writeString(file, text);
     }
 
-    private AssetIndex.Snapshot scan() throws IOException {
+    private AssetIndex.Snapshot scan() {
         data = temp.resolve("plugins/Base/data");
         art = temp.resolve("art");
         final List<AssetType> types = new ArrayList<>(GameTypes.all());

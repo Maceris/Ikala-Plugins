@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.ui.graph.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,7 +43,7 @@ class GraphModelTest {
                 Graph.LinkResult.CONVERTED,
                 graph.link("add1", "sum", "output1", "color"),
                 "Scalar to color goes through a gray node");
-        assertTrue(graph.node("gray1") != null);
+        assertNotNull(graph.node("gray1"));
         assertEquals(
                 new Graph.Link("gray1", "color", "output1", "color"),
                 graph.linkInto("output1", "color"));

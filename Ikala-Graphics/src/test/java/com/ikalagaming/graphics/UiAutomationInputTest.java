@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkIO;
 import com.ikalagaming.graphics.gui.data.IkString;
@@ -41,7 +40,6 @@ class UiAutomationInputTest {
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
 
-    private Context context;
     private UiManager manager;
     private GraphicsContext owner;
     private UiTestDriver driver;
@@ -83,7 +81,6 @@ class UiAutomationInputTest {
 
     @BeforeEach
     void setUp() {
-        context = ui.context();
         manager = ui.manager();
         owner = ui.owner();
         driver = ui.driver();
@@ -161,10 +158,8 @@ class UiAutomationInputTest {
                                 goes.add("second");
                             }
                             IkGui.setNextWindowPos(700, 100, Condition.ALWAYS);
-                            if (IkGui.begin("Plain tools##plain")) {
-                                if (IkGui.button("Ping")) {
-                                    ++pinged;
-                                }
+                            if (IkGui.begin("Plain tools##plain") && IkGui.button("Ping")) {
+                                ++pinged;
                             }
                             IkGui.end();
                         }));

@@ -130,7 +130,7 @@ class PointShadowsTest {
         torch(registry, 5, 2, 0);
         final PointShadows points = new PointShadows();
         plan(points, registry, 1);
-        final int map = points.maps().get(0);
+        final int map = points.maps().getFirst();
         final Vector3d center = new Vector3d(points.center(map));
         final Vector3f[] sides = {
             new Vector3f(3, 0.5f, -1),

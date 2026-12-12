@@ -134,7 +134,7 @@ class TestPrediction {
             server.step();
             pending.add(server.next - 1);
             if (pending.size() > DELAY) {
-                final long answered = pending.remove(0);
+                final long answered = pending.removeFirst();
                 prediction.onServerState(
                         answered, server.results.get(answered), GameMode.SURVIVAL, 0, 0);
             }

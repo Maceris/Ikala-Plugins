@@ -96,7 +96,7 @@ class LodPagingTest {
             store.page(key);
         }
         // Take a triangle out of one section
-        final LodMesh mesh = sections.get(0);
+        final LodMesh mesh = sections.getFirst();
         final LodMesh.Builder builder = LodMesh.builder(mesh.getOrigin().clone());
         for (int v = 0; v < mesh.getVertexCount(); ++v) {
             builder.vertex(mesh.position(v, 0), mesh.position(v, 1), mesh.position(v, 2));

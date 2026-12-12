@@ -57,9 +57,6 @@ final class ShownSync {
     /** Bone weights per vertex. */
     private static final int INFLUENCES = 4;
 
-    /** The most a color's channel holds, see {@link Color}. */
-    private static final float COLOR_MAX = 255;
-
     /** The loaded definitions. */
     private final Supplier<CharacterRegistry> registry;
 

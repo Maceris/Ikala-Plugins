@@ -393,7 +393,7 @@ public final class PlanarMerge {
         for (int k = 0; k < faces.size(); ++k) {
             if (faces.getInt(k) == triangle) {
                 faces.setInt(k, faces.getInt(faces.size() - 1));
-                faces.remove(faces.size() - 1);
+                faces.removeLast();
                 return;
             }
         }

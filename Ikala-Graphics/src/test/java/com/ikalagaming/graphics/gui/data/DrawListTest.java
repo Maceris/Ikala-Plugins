@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.gui.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.TextureHandle;
@@ -241,7 +242,7 @@ class DrawListTest {
         assertEquals(1, rounded.length);
         assertEquals(DrawList.ElementType.POLYGON, rounded[0].type());
         // Four corners with multiple points each
-        assertEquals(true, rounded[0].pointCount() > 8);
+        assertTrue(rounded[0].pointCount() > 8);
 
         Command[] stroked =
                 draw(

@@ -97,6 +97,9 @@ public record BodyPlan(
         @Doc("How the collision capsule is placed.") @Optional Collision collision)
         implements Definition {
 
+    /** The start of the problem message for a body slot the plan doesn't have. */
+    public static final String NO_BODY_SLOT = "The plan has no body slot '";
+
     /** The field for the rig. */
     public static final String FIELD_RIG = "rig";
 
@@ -387,11 +390,10 @@ public record BodyPlan(
                     Rest rests,
             @Doc(
                             "A shape bone of the rig whose scale accessories on it follow, like"
-                                    + " \"face.cranium\" for a hat, so a hat grows and rises with"
-                                    + " the head size slider as the skull under it does. Shape"
-                                    + " scales otherwise pass to no other bone. The socket must be on"
-                                    + " a socket bone of its own, or everything on its bone would"
-                                    + " follow.")
+                                    + " \"face.cranium\" for a hat, so a hat grows and rises with the"
+                                    + " head size slider as the skull under it does. Shape scales"
+                                    + " otherwise pass to no other bone. The socket must be on a socket"
+                                    + " bone of its own, or everything on its bone would follow.")
                     @Optional
                     String follows) {
         /** The field for the bone. */
@@ -679,8 +681,8 @@ public record BodyPlan(
             @Doc("Each bone's turn held out to glide, as [x, y, z] degrees.") @Optional
                     List<Vec3> glide,
             @Doc(
-                            "How far each bone swings up and down about the forward axis when flapping, in"
-                                    + " degrees.")
+                            "How far each bone swings up and down about the forward axis when"
+                                    + " flapping, in degrees.")
                     @Optional
                     List<Float> flap,
             @Doc("Wing beats a second.") @Default("2") float flapRate,
@@ -1050,7 +1052,7 @@ public record BodyPlan(
                 if (!slotNames.contains(place.covers().get(c))) {
                     checks.error(
                             JsonPath.index(coversPath, c),
-                            "The plan has no body slot '" + place.covers().get(c) + "'");
+                            NO_BODY_SLOT + place.covers().get(c) + "'");
                 }
             }
         }
@@ -1118,7 +1120,7 @@ public record BodyPlan(
                                 if (slot(slot) == null) {
                                     checks.error(
                                             JsonPath.field(radiiPath, slot),
-                                            "The plan has no body slot '" + slot + "'");
+                                            NO_BODY_SLOT + slot + "'");
                                 } else if (radius == null || radius <= 0) {
                                     checks.error(
                                             JsonPath.field(radiiPath, slot),
@@ -1319,7 +1321,7 @@ public record BodyPlan(
                 if (!slotNames.contains(rest.slot())) {
                     checks.error(
                             JsonPath.field(restPath, Rest.FIELD_SLOT),
-                            "The plan has no body slot '" + rest.slot() + "'");
+                            NO_BODY_SLOT + rest.slot() + "'");
                 }
                 Vec3 out = rest.out();
                 if (out.x() == 0 && out.y() == 0 && out.z() == 0) {
@@ -1359,7 +1361,7 @@ public record BodyPlan(
                 if (slot(slot.slots().get(s)) == null) {
                     checks.error(
                             JsonPath.index(JsonPath.field(path, EquipmentSlot.FIELD_SLOTS), s),
-                            "The plan has no body slot '" + slot.slots().get(s) + "'");
+                            NO_BODY_SLOT + slot.slots().get(s) + "'");
                 }
             }
             if (slot.layer() == null && slot.sockets().isEmpty() && slot.slots().isEmpty()) {

@@ -116,7 +116,7 @@ public class Chunk {
      * @return The copy.
      */
     public Chunk copy() {
-        final Chunk copy = new Chunk(palette.get(0), biomePalette.get(0));
+        final Chunk copy = new Chunk(palette.getFirst(), biomePalette.getFirst());
         for (Block block : palette) {
             copy.indexOf(block);
         }

@@ -867,8 +867,8 @@ public final class LodBakes {
      * Work out what each texel of a cluster's tile samples: its child's material and texture
      * coordinates there, or what the child's own tile samples there if it was baked too, the
      * source's tangent frame and the cluster's, and how much of the source's texture a texel spans.
-     * Then its splats, see {@link BakeTexels#splat}: the cluster's own, and those of the baked
-     * child texel it took its record from, so what a lower level laid down stays up the levels.
+     * Then its splats, see {@link BakeTexels}: the cluster's own, and those of the baked child
+     * texel it took its record from, so what a lower level laid down stays up the levels.
      *
      * @param dag The world.
      * @param cluster The baked cluster, as built.
@@ -1299,7 +1299,7 @@ public final class LodBakes {
         try {
             long total = 0;
             while (!jobs.isEmpty() && (taken.isEmpty() || total < texels)) {
-                final Job job = jobs.remove(0);
+                final Job job = jobs.removeFirst();
                 taken.add(job);
                 byWorld.get(job.world()).get(job.baked().cluster().id()).job = null;
                 ++bakedMarks;
@@ -1412,7 +1412,6 @@ public final class LodBakes {
         final long[] dataImage = new long[2];
         final long[] emissionImage = new long[2];
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final LongBuffer output = stack.callocLong(1);
             image(state, true, colorImage, stack);
             image(state, false, dataImage, stack);
             // A model's page names materials, so it is read as it is written

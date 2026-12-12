@@ -191,16 +191,16 @@ public class Window {
         glfwSetWindowTitle(windowHandle, newTitle);
     }
 
-    /**
-     * Disable the cursor.
-     *
-     * @see #enableCursor()
-     */
     /** Reused for cursor positions. */
     private final double[] cursorX = new double[1];
 
     private final double[] cursorY = new double[1];
 
+    /**
+     * Disable the cursor.
+     *
+     * @see #enableCursor()
+     */
     public void disableCursor() {
         glfwSetInputMode(windowHandle, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     }

@@ -383,10 +383,10 @@ public final class ModelMesher {
                 }
             }
             case VoxelGrid grid -> emitVoxels(part, grid, origin, partNumber);
-            case Plane plane -> {
-                if (plane.isAxisAligned()) {
+            case Plane plane when plane.isAxisAligned() ->
                     emitAxisPlane(part, plane, origin, partNumber);
-                }
+            case Plane plane -> {
+                // Written after the grid faces, as diagonals
             }
             case Round round -> {
                 // Written after the grid faces, by RoundWriter

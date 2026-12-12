@@ -48,7 +48,7 @@ class LightTreeTest {
             }
         }
         assertEquals(tree.lights().size(), leaves);
-        assertEquals(tree.lights().size(), tree.nodes().get(0).lights().length);
+        assertEquals(tree.lights().size(), tree.nodes().getFirst().lights().length);
     }
 
     @Test
@@ -75,7 +75,7 @@ class LightTreeTest {
         final List<LightTree.Node> cut = tree.cut(EYE, 2, SHARE, Set.of());
         assertEquals(2, cut.size());
         // The torches are the nearest and brightest group, sharing one map
-        assertEquals(4, cut.get(0).lights().length);
+        assertEquals(4, cut.getFirst().lights().length);
         for (LightTree.Node node : cut) {
             assertTrue(node.isLeaf() || node.extent() <= SHARE);
         }
@@ -132,9 +132,9 @@ class LightTreeTest {
                         new LightTree.Light(0, 10, 2, 0, 1, 8),
                         new LightTree.Light(1, -10.5, 2, 0, 1, 8));
         final LightTree tree = new LightTree(lights);
-        assertEquals(0, slotOf(tree, tree.cut(EYE, 1, SHARE, Set.of()).get(0)));
+        assertEquals(0, slotOf(tree, tree.cut(EYE, 1, SHARE, Set.of()).getFirst()));
         // The farther one keeps its map while it is close enough
-        assertEquals(1, slotOf(tree, tree.cut(EYE, 1, SHARE, Set.of(1)).get(0)));
+        assertEquals(1, slotOf(tree, tree.cut(EYE, 1, SHARE, Set.of(1)).getFirst()));
     }
 
     private static int slotOf(LightTree tree, LightTree.Node node) {

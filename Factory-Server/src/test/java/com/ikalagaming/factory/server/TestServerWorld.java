@@ -195,7 +195,7 @@ class TestServerWorld {
      * again when one changes, and again when they come back after leaving range.
      */
     @Test
-    void testOtherPlayersSent() throws Exception {
+    void testOtherPlayersSent() {
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 2, 0)) {
             Recorder first = new Recorder();

@@ -18,12 +18,8 @@ import java.util.Map;
 final class GuiLayout {
 
     /**
-     * Where a draw list starts in each of the packed buffers.
-     *
-     * @param vertexBytes The byte offset in the vertex buffer.
-     * @param commands The index of its first command.
-     * @param points The index of its first point.
-     * @param details The index of its first point detail.
+     * Where a draw list starts in each of the packed buffers: the byte offset in the vertex buffer,
+     * and the indices of its first command, point and point detail.
      */
     static final class DrawListOffsets {
         /** Where its vertices start, in bytes. */

@@ -229,7 +229,7 @@ public final class Proportions {
         if (plan.ik() == null || plan.ik().feet().isEmpty()) {
             return 1;
         }
-        List<String> chain = plan.ik().feet().get(0).chain();
+        List<String> chain = plan.ik().feet().getFirst().chain();
         Vector3f offset = new Vector3f();
         float rest = 0;
         float scaled = 0;

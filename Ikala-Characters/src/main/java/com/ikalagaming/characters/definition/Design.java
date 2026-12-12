@@ -79,6 +79,9 @@ public record Design(
                 Map<String, Id> extensions)
         implements Definition {
 
+    /** The middle of the problem message for a part or style made for another plan. */
+    public static final String IS_FOR = " is for ";
+
     /**
      * A design without accessories on extension chains.
      *
@@ -282,7 +285,7 @@ public record Design(
             return;
         }
         if (way != null && !way.plan().equals(plan)) {
-            report.error(JsonPath.at(FIELD_STYLE), style + " is for " + way.plan());
+            report.error(JsonPath.at(FIELD_STYLE), style + IS_FOR + way.plan());
         }
         BodyPlan.Variant chosen = body.variant(variant);
         if (chosen == null) {
@@ -394,7 +397,7 @@ public record Design(
                     }
                     Part.PartKind expected = bodyParts ? Part.PartKind.BODY : Part.PartKind.LAYER;
                     if (!part.plan().equals(body.id())) {
-                        report.error(path, partId + " is for " + part.plan());
+                        report.error(path, partId + IS_FOR + part.plan());
                         return;
                     }
                     if (part.kind() != expected || !part.fills().contains(place)) {
@@ -450,7 +453,7 @@ public record Design(
                         return;
                     }
                     if (!part.plan().equals(body.id())) {
-                        report.error(path, partId + " is for " + part.plan());
+                        report.error(path, partId + IS_FOR + part.plan());
                     } else if (!part.onChain() || !chain.equals(part.extension())) {
                         report.error(path, partId + " doesn't go on the chain '" + chain + "'");
                     } else if (chosen != null && !chosen.allows(part)) {

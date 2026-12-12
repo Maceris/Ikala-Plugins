@@ -224,7 +224,7 @@ class TestPacketEndpoint {
         final PacketEndpoint endpoint = new PacketEndpoint(ID, PacketEndpoint.Settings.DEFAULT, 0);
         final PacketEndpoint other = new PacketEndpoint(ID + 1, PacketEndpoint.Settings.DEFAULT, 0);
         other.queue(message(1, 10), false);
-        assertTrue(endpoint.receive(other.poll(MS).get(0), MS).isEmpty());
+        assertTrue(endpoint.receive(other.poll(MS).getFirst(), MS).isEmpty());
         assertFalse(endpoint.isBroken());
         final ByteBuffer junk = ByteBuffer.allocate(PacketFormat.DATA_HEADER + 3);
         junk.putInt(PacketFormat.MAGIC).put(PacketFormat.DATA).putLong(ID);

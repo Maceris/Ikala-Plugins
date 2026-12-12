@@ -905,10 +905,6 @@ public final class SpecInstance {
         return current == null ? null : current.bundle();
     }
 
-    /**
-     * Fills a container with one node per item of an observable list, keeping the nodes of items
-     * that are still there when the list changes.
-     */
     /** Something built from a spec that listens to observables, and stops when closed. */
     interface Listening {
         /** Stop listening and drop what it made. */
@@ -1021,6 +1017,10 @@ public final class SpecInstance {
         }
     }
 
+    /**
+     * Fills a container with one node per item of an observable list, keeping the nodes of items
+     * that are still there when the list changes.
+     */
     final class Repeat implements Listening {
         /**
          * One item's node.

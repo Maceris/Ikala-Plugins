@@ -615,7 +615,7 @@ public final class CrackCheck {
      *
      * @param key The column.
      * @param members The clusters near enough to it.
-     * @param clusters All clusters.
+     * @param source All clusters, which the column's own are loaded from.
      * @param highest The highest level each stands at.
      * @param drawn Whether each is drawn.
      * @param column The width of a column, in world units.

@@ -278,7 +278,7 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         assertTrue(context.debugLogBuffer.get(0).matches("\\[\\d{5}] .*"));
 
         // The window shows the log
-        frames(2, () -> IkGui.showDebugLogWindow());
+        frames(2, IkGui::showDebugLogWindow);
         assertTrue(find("IkGui Debug Log").active);
     }
 
@@ -363,7 +363,7 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         }
         // Keep drawing the log while it's being written to
         while (java.util.Arrays.stream(threads).anyMatch(Thread::isAlive)) {
-            frame(() -> IkGui.showDebugLogWindow());
+            frame(IkGui::showDebugLogWindow);
         }
         for (Thread thread : threads) {
             thread.join();
@@ -517,7 +517,7 @@ class IkGuiMetricsTest extends IkGuiHeadless {
 
         // Requesting a break in the window is cleared by the metrics window after one cycle
         context.debugBreakInWindow = find("Target").id;
-        frame(() -> IkGui.showMetricsWindow());
+        frame(IkGui::showMetricsWindow);
         assertEquals(0, context.debugBreakInWindow);
     }
 }

@@ -879,7 +879,7 @@ public class MeshRegistry {
         }
         final long twice = Math.max(1L, 2L * live);
         final long rounded = Long.highestOneBit(twice - 1) << 1;
-        return (int) Math.min(capacity, Math.max(floor, rounded));
+        return Math.clamp(rounded, floor, capacity);
     }
 
     /**

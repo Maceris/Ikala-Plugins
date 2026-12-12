@@ -29,6 +29,9 @@ import javax.script.ScriptException;
  */
 public class LuaConsole implements GUIWindow {
 
+    /** The options button and popup. */
+    public static final String OPTIONS = "Options";
+
     /** The input to the console. */
     IkString input;
 
@@ -87,14 +90,14 @@ public class LuaConsole implements GUIWindow {
         IkGui.separator();
 
         // Options menu
-        if (IkGui.beginPopup("Options")) {
+        if (IkGui.beginPopup(OPTIONS)) {
             IkGui.checkbox("Auto-scroll", autoScroll);
             IkGui.endPopup();
         }
 
         // Options, Filter
-        if (IkGui.button("Options")) {
-            IkGui.openPopup("Options");
+        if (IkGui.button(OPTIONS)) {
+            IkGui.openPopup(OPTIONS);
         }
         IkGui.separator();
         // Reserve enough left-over height for 1 separator + 1 input text

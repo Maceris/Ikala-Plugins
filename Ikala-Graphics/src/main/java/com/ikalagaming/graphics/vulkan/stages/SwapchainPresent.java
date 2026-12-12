@@ -1,7 +1,6 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
 import static org.lwjgl.vulkan.VK13.*;
-import static org.lwjgl.vulkan.VK13.vkCmdPipelineBarrier2;
 
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;

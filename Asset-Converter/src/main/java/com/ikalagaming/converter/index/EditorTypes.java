@@ -3,6 +3,7 @@ package com.ikalagaming.converter.index;
 import com.ikalagaming.converter.modelgraph.ModelGraphFile;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.converter.texgraph.CoreNodes;
+import com.ikalagaming.converter.texgraph.GraphParameter;
 import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
 import com.ikalagaming.converter.texgraph.TextureGraph;
@@ -57,6 +58,24 @@ public final class EditorTypes {
     /** A shared parameter file's type: parameters graphs read by name. */
     public static final String SHARED_PARAMETERS = "shared parameters";
 
+    /** The content folder models are shipped in and their sources kept in. */
+    public static final String MODELS_FOLDER = "models";
+
+    /** The key a texture graph or instance names the model it is drawn for with. */
+    public static final String MODEL_KEY = "model";
+
+    /** The key a texture graph or instance names the texture it bakes to with. */
+    public static final String TEXTURE_KEY = "texture";
+
+    /** A render material's source file's type: the text a render material is built from. */
+    public static final String MATERIAL_SOURCE = "material source";
+
+    /** The label of a reference to a subgraph a texture graph uses. */
+    public static final String SUBGRAPH_LABEL = "subgraph";
+
+    /** The label of a reference to a texture instance's parent. */
+    public static final String PARENT_LABEL = "parent";
+
     /** A shipped file's extension. */
     private static final String IKA = ".ika";
 
@@ -81,16 +100,15 @@ public final class EditorTypes {
     public static List<AssetType> all() {
         return List.of(
                 shipped(TEXTURE, "textures", List.of(IKA, ".png")),
-                shipped(MODEL, "models", List.of(IKA)),
+                shipped(MODEL, MODELS_FOLDER, List.of(IKA)),
                 shipped(RENDER_MATERIAL, "render_materials", List.of(IKA)),
                 new TextureGraphs(),
                 new Instances(),
                 suffix(SHARED_PARAMETERS, SharedParameters.SUFFIX),
-                new Sources(MODEL_RECIPE, RecipeCompiler.SUFFIX, "models", MODEL),
-                new Sources(MODEL_RECIPE, ModelGraphFile.SUFFIX, "models", MODEL),
+                new Sources(MODEL_RECIPE, RecipeCompiler.SUFFIX, MODELS_FOLDER, MODEL),
+                new Sources(MODEL_RECIPE, ModelGraphFile.SUFFIX, MODELS_FOLDER, MODEL),
                 suffix(MODEL_PARTS, RecipeCompiler.PARTS_SUFFIX),
-                new Sources(
-                        "material source", ".material.yml", "render_materials", RENDER_MATERIAL),
+                new Sources(MATERIAL_SOURCE, ".material.yml", "render_materials", RENDER_MATERIAL),
                 new ModelSources(),
                 new Images());
     }
@@ -243,7 +261,7 @@ public final class EditorTypes {
         @Override
         public List<AssetIndex.Ref> references(
                 @NonNull Path file, AssetIndex.@NonNull Root root, @NonNull String relative) {
-            final String path = after(relative, "models", extension(relative));
+            final String path = after(relative, MODELS_FOLDER, extension(relative));
             return path == null ? List.of() : List.of(AssetIndex.Ref.makes(MODEL, path));
         }
     }
@@ -343,17 +361,19 @@ public final class EditorTypes {
             final List<AssetIndex.Ref> refs = new ArrayList<>();
             if (map.get("shared") instanceof List<?> shared) {
                 for (Object name : shared) {
-                    addPath(refs, "shared parameters", file, String.valueOf(name));
+                    addPath(refs, SHARED_PARAMETERS, file, String.valueOf(name));
                 }
             }
             final String data = text(map.get("data"));
-            final String model = text(map.get("model"));
+            final String model = text(map.get(MODEL_KEY));
             if (data != null && model != null) {
                 final Path folder = near(file, data);
                 if (folder != null) {
                     refs.add(
                             AssetIndex.Ref.path(
-                                    MODEL, folder.resolve("models").resolve(model + IKA), model));
+                                    MODEL,
+                                    folder.resolve(MODELS_FOLDER).resolve(model + IKA),
+                                    model));
                 }
             }
             if (map.get("nodes") instanceof Map<?, ?> nodes) {
@@ -365,26 +385,26 @@ public final class EditorTypes {
                     if (type.startsWith(SubgraphNodes.TYPE_PREFIX)) {
                         addPath(
                                 refs,
-                                "subgraph",
+                                SUBGRAPH_LABEL,
                                 file,
                                 type.substring(SubgraphNodes.TYPE_PREFIX.length()));
                     } else if (CoreNodes.IMAGE.equals(type)
                             && node.get("set") instanceof Map<?, ?> set
                             && text(set.get(CoreNodes.FILE)) != null) {
-                        addPath(refs, "image", file, text(set.get(CoreNodes.FILE)));
+                        addPath(refs, IMAGE, file, text(set.get(CoreNodes.FILE)));
                     }
                 }
             }
             if (map.get("parameters") instanceof Map<?, ?> parameters) {
                 for (Object value : parameters.values()) {
                     if (value instanceof Map<?, ?> parameter
-                            && "texture".equals(parameter.get("type"))
+                            && GraphParameter.Kind.TEXTURE.id.equals(parameter.get("type"))
                             && text(parameter.get("value")) != null) {
-                        addPath(refs, "image", file, text(parameter.get("value")));
+                        addPath(refs, IMAGE, file, text(parameter.get("value")));
                     }
                 }
             }
-            makes(file, data, text(map.get("texture")), refs);
+            makes(file, data, text(map.get(TEXTURE_KEY)), refs);
             return refs;
         }
     }
@@ -409,10 +429,10 @@ public final class EditorTypes {
             final List<AssetIndex.Ref> refs = new ArrayList<>();
             final String parent = text(map.get("parent"));
             if (parent != null) {
-                addPath(refs, "parent", file, parent);
+                addPath(refs, PARENT_LABEL, file, parent);
             }
             // The content folder is the nearest one set, up the chain
-            final String texture = text(map.get("texture"));
+            final String texture = text(map.get(TEXTURE_KEY));
             if (texture != null) {
                 final TextureInstance.Chain chain = TextureInstance.chain(file);
                 String data = null;

@@ -44,7 +44,7 @@ public final class Skins {
 
     /**
      * A tint color's red for a slot left unset: each part shows its own fallback color for the
-     * channels that take it (see {@link SkinnedPart#fallbacks}).
+     * channels that take it (see {@link SkinnedPart#fallbacks()}).
      */
     public static final float UNSET = Float.NaN;
 

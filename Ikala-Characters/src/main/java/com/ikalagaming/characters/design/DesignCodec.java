@@ -123,6 +123,12 @@ public final class DesignCodec {
     /** How many hex digits of the SHA-256 a design's hash keeps. */
     private static final int HASH_DIGITS = 16;
 
+    /** What problem messages call a palette channel index. */
+    public static final String KIND_PALETTE_CHANNEL = "palette channel";
+
+    /** What problem messages call a channel index. */
+    public static final String KIND_CHANNEL = "channel";
+
     /**
      * Encode a design.
      *
@@ -174,7 +180,7 @@ public final class DesignCodec {
         List<String> channels = plan.allChannels();
         writeVarint(out, design.colors().size());
         for (Map.Entry<String, Color> color : design.colors().entrySet()) {
-            writeVarint(out, index(channels, color.getKey(), "palette channel"));
+            writeVarint(out, index(channels, color.getKey(), KIND_PALETTE_CHANNEL));
             int code = ColorCode.encode(color.getValue());
             out.write(code >>> Byte.SIZE);
             out.write(code & 0xFF);
@@ -190,7 +196,8 @@ public final class DesignCodec {
         for (FxUse use : design.fx()) {
             writeVarint(out, numeric(registry, Kind.FX, use.fx()));
             writeVarint(out, place(plan, rig, use));
-            writeVarint(out, use.color() == null ? 0 : index(channels, use.color(), "channel") + 1);
+            writeVarint(
+                    out, use.color() == null ? 0 : index(channels, use.color(), KIND_CHANNEL) + 1);
             Vec3 offset = use.offsetOrZero();
             out.write(offsetStep(offset.x()));
             out.write(offsetStep(offset.y()));
@@ -218,7 +225,7 @@ public final class DesignCodec {
                             "decal place"));
             for (String mask : List.of(Decal.FIRST, Decal.SECOND)) {
                 String channel = decal.channels().get(mask);
-                writeVarint(out, channel == null ? 0 : index(channels, channel, "channel") + 1);
+                writeVarint(out, channel == null ? 0 : index(channels, channel, KIND_CHANNEL) + 1);
             }
         }
         return out.toByteArray();
@@ -290,7 +297,7 @@ public final class DesignCodec {
             Map<String, Color> colors = new LinkedHashMap<>();
             int colorCount = readVarint(in);
             for (int c = 0; c < colorCount; ++c) {
-                String channel = element(channels, readVarint(in), "palette channel");
+                String channel = element(channels, readVarint(in), KIND_PALETTE_CHANNEL);
                 int code = (in.get() & 0xFF) << Byte.SIZE | (in.get() & 0xFF);
                 colors.put(channel, ColorCode.toColor(code));
             }
@@ -312,7 +319,7 @@ public final class DesignCodec {
                     bone = element(rig.bones(), place - plan.sockets().size(), "bone").name();
                 }
                 int color = readVarint(in);
-                String channel = color == 0 ? null : element(channels, color - 1, "channel");
+                String channel = color == 0 ? null : element(channels, color - 1, KIND_CHANNEL);
                 Vec3 offset =
                         new Vec3(
                                 in.get() / OFFSET_STEPS,
@@ -357,7 +364,8 @@ public final class DesignCodec {
                 for (String mask : List.of(Decal.FIRST, Decal.SECOND)) {
                     int channel = readVarint(in);
                     if (channel > 0) {
-                        decalChannels.put(mask, element(channels, channel - 1, "palette channel"));
+                        decalChannels.put(
+                                mask, element(channels, channel - 1, KIND_PALETTE_CHANNEL));
                     }
                 }
                 decal = new DecalUse(art, plan.decals().get(place).id(), decalChannels);

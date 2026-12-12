@@ -2,6 +2,7 @@ package com.ikalagaming.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -235,6 +236,6 @@ class UIGridsTest {
         grid.refresh();
         assertTrue(live.isEmpty());
         ui.frames(2);
-        assertTrue(grid.getCell(0) != first, "Refreshing makes the cells again");
+        assertNotSame(first, grid.getCell(0), "Refreshing makes the cells again");
     }
 }

@@ -67,13 +67,6 @@ final class MeshBuffer {
     }
 
     /**
-     * Add a triangle.
-     *
-     * @param a The first vertex.
-     * @param b The second vertex.
-     * @param c The third vertex.
-     */
-    /**
      * A vertex's position.
      *
      * @param index The vertex.
@@ -84,6 +77,13 @@ final class MeshBuffer {
         return new double[] {vertices[at], vertices[at + 1], vertices[at + 2]};
     }
 
+    /**
+     * Add a triangle.
+     *
+     * @param a The first vertex.
+     * @param b The second vertex.
+     * @param c The third vertex.
+     */
     void triangle(int a, int b, int c) {
         if (indexCount + 3 > indices.length) {
             indices = Arrays.copyOf(indices, indices.length * 2);

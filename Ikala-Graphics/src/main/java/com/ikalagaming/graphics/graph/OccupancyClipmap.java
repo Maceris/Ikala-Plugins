@@ -237,7 +237,7 @@ public class OccupancyClipmap {
      * @return The texel, from 0 to {@link #SIZE} - 1.
      */
     public static int texel(long voxel) {
-        return (int) Math.floorMod(voxel, SIZE);
+        return Math.floorMod(voxel, SIZE);
     }
 
     /**

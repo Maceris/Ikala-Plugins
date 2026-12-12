@@ -3,6 +3,7 @@ package com.ikalagaming.factory.save;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -141,7 +142,7 @@ class TestSaves {
         SaveSummary save = create("Spawned", "1", 1);
         Path folder = saves.resolve(save.folder());
         String world = save.worlds().getFirst();
-        assertEquals(null, Saves.readWorld(folder, world).orElseThrow().spawn());
+        assertNull(Saves.readWorld(folder, world).orElseThrow().spawn());
 
         Saves.writeSpawn(folder, world, new SpawnFinder.Spawn(4, 70, -9, true));
 

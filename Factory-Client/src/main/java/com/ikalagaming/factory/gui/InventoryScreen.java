@@ -972,7 +972,7 @@ public final class InventoryScreen {
     private void syncSlider(long available) {
         final OptionalLong amount = AmountText.take(amountText.get(), available);
         if (amount.isPresent()) {
-            amountSlider[0] = (float) Math.min(amount.getAsLong(), sliderMax(available));
+            amountSlider[0] = Math.min(amount.getAsLong(), sliderMax(available));
         }
     }
 
@@ -983,7 +983,7 @@ public final class InventoryScreen {
      * @return The most the slider reaches.
      */
     private static float sliderMax(long available) {
-        return (float) Math.max(1, Math.min(available, (long) CREATIVE_SLIDER_MAX));
+        return Math.clamp(available, 1L, (long) CREATIVE_SLIDER_MAX);
     }
 
     /**

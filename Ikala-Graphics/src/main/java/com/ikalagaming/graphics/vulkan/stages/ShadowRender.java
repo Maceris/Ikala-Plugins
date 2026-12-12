@@ -16,8 +16,6 @@ import com.ikalagaming.graphics.graph.SunShadowCache;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
-import com.ikalagaming.graphics.vulkan.RenderStage;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -1279,15 +1277,6 @@ public class ShadowRender implements RenderStage {
     }
 
     /**
-     * Create the pipeline for coverage volumes' bricks: their boxes' corners as {@link
-     * SceneRender#volumeVertexAttributes} reads them, their faces toward the light drawn, each
-     * fragment walking the box along the map's direction, and no depth bias, since the walk writes
-     * the depth.
-     *
-     * @param state The Vulkan state.
-     * @return The VkPipeline.
-     */
-    /**
      * Create the pipeline that shifts a cached cascade's map along: one triangle over the map from
      * the vertex index, writing every texel's depth, whatever was there.
      *
@@ -1365,6 +1354,15 @@ public class ShadowRender implements RenderStage {
         }
     }
 
+    /**
+     * Create the pipeline for coverage volumes' bricks: their boxes' corners as {@link
+     * SceneRender#volumeVertexAttributes} reads them, their faces toward the light drawn, each
+     * fragment walking the box along the map's direction, and no depth bias, since the walk writes
+     * the depth.
+     *
+     * @param state The Vulkan state.
+     * @return The VkPipeline.
+     */
     private long createVolumePipeline(@NonNull VulkanState state) {
         return createPipeline(state, volumeShader, false, true, false, true, false, false, false);
     }

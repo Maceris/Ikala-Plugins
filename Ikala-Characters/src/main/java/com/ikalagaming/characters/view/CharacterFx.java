@@ -43,7 +43,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * loaded effect, so the graphics plugin only sees plain values. When the effect's file is reloaded,
  * the copy is made again.
  *
- * <p>An effect shows when its {@link FxUse#when} state holds, like {@value FxUse#MOVING}; others
+ * <p>An effect shows when its {@link FxUse#when()} state holds, like {@value FxUse#MOVING}; others
  * are stopped until it does. Animation events named {@code fx:} and an effect ID burst that effect
  * once at the event's bone, from an emitter per effect that spawns nothing on its own.
  *

@@ -94,7 +94,7 @@ final class BoxSweep {
                     final long low = edge(layer, shape.get(box, axis));
                     final long high = edge(layer, shape.get(box, axis + 3));
                     if (high > max[axis]) {
-                        limit = Math.min(limit, Math.max(0, low - max[axis]));
+                        limit = Math.clamp(low - max[axis], 0L, limit);
                     }
                 }
             }
@@ -127,7 +127,7 @@ final class BoxSweep {
                     final long low = edge(layer, shape.get(box, axis));
                     final long high = edge(layer, shape.get(box, axis + 3));
                     if (low < min[axis]) {
-                        limit = Math.max(limit, Math.min(0, high - min[axis]));
+                        limit = Math.clamp(high - min[axis], limit, 0L);
                     }
                 }
             }

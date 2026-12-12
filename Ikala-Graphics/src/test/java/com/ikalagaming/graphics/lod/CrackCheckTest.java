@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
@@ -77,7 +78,7 @@ class CrackCheckTest {
             drawn[cluster.id()] = cluster.level() <= 1;
         }
         final CrackCheck.Result whole = new CrackCheck(dag).check(drawn);
-        assertTrue(!whole.overdrawnEdges().isEmpty());
+        assertFalse(whole.overdrawnEdges().isEmpty());
         final CrackCheck.Tiled tiled =
                 CrackCheck.checkTiled(dag.clusters(), highest, drawn, COLUMN, List.of());
         assertTrue(tiled.overdrawnEdges() > 0);
@@ -131,7 +132,7 @@ class CrackCheckTest {
             assertEquals(shortOnes(expected.overdrawnEdges()), tiled.overdrawnEdges(), "View " + v);
             if (tiled.openEdges() > 0) {
                 ++broken;
-                assertTrue(!tiled.examples().isEmpty());
+                assertFalse(tiled.examples().isEmpty());
                 // The whole terrain excused leaves nothing
                 final double big = COLUMNS * SECTION * 4.0;
                 final CrackCheck.Tiled excused =

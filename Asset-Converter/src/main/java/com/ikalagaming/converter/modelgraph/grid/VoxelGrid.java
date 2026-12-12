@@ -11,6 +11,9 @@ import java.util.Arrays;
  * Grids are changed only while they are built; once a part holds one, it is treated as fixed.
  */
 public final class VoxelGrid implements Primitive {
+    /** The start of a problem about a grid's box; the box's corners follow it. */
+    public static final String VOXELS_FROM = "voxels from ";
+
     /**
      * The box the grid covers, in units. -- GETTER -- The box covered.
      *
@@ -55,7 +58,7 @@ public final class VoxelGrid implements Primitive {
             if (Math.floorMod(box.from().get(axis), size) != 0
                     || Math.floorMod(box.to().get(axis), size) != 0) {
                 throw new GridException(
-                        "voxels from "
+                        VOXELS_FROM
                                 + Grid.format(box.from())
                                 + " to "
                                 + Grid.format(box.to())
@@ -148,7 +151,7 @@ public final class VoxelGrid implements Primitive {
         final short value = checkSlot(slot);
         if (!box.bounds().contains(filled.bounds())) {
             throw new GridException(
-                    "voxels from "
+                    VOXELS_FROM
                             + Grid.format(filled.from())
                             + " to "
                             + Grid.format(filled.to())
@@ -161,7 +164,7 @@ public final class VoxelGrid implements Primitive {
             final int to = filled.to().get(axis) - box.from().get(axis);
             if (from % size != 0 || to % size != 0) {
                 throw new GridException(
-                        "voxels from "
+                        VOXELS_FROM
                                 + Grid.format(filled.from())
                                 + " to "
                                 + Grid.format(filled.to())

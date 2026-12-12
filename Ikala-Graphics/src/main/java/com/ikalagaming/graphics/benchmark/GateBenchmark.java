@@ -1253,7 +1253,7 @@ public final class GateBenchmark {
                     walkSpeed);
         }
         final List<FrameTimings.Timing> timings = recorder.timings();
-        final FrameTimings.Timing gpu = timings.isEmpty() ? null : timings.get(0);
+        final FrameTimings.Timing gpu = timings.isEmpty() ? null : timings.getFirst();
         final boolean passed =
                 gpu != null
                         && FrameTimings.GPU_TOTAL.equals(gpu.name())

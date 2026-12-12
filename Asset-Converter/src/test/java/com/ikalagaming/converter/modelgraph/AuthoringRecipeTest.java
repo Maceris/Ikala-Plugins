@@ -2,6 +2,7 @@ package com.ikalagaming.converter.modelgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -298,7 +299,7 @@ class AuthoringRecipeTest {
         final ModelEvaluator.Model model =
                 new ModelEvaluator(library)
                         .evaluate(compiled.graph(), compiled.defaultName())
-                        .get(0);
+                        .getFirst();
         assertEquals(
                 List.of("p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"), names(model));
     }
@@ -307,7 +308,7 @@ class AuthoringRecipeTest {
     @Test
     void testRoundLathe() {
         final ModelEvaluator.Model barrel = model(BARREL);
-        assertTrue(barrel.parts().get("staves").shape() instanceof Round);
+        assertInstanceOf(Round.class, barrel.parts().get("staves").shape());
         final BuiltMesh mesh = mesh(barrel);
         // Staves: 3 bands of 32, discs of 14 at each end; hoops: 2 bands of 32, each with one
         // ring of 32 where it stands out of the narrower staves
@@ -411,11 +412,11 @@ class AuthoringRecipeTest {
                 () ->
                         model(
                                 """
-                                block model: 1
-                                parts:
-                                  - name: a
-                                    lathe: {center: [8, 8], axis: x, layers: [{from: 0, to: 8, radius: 4}]}
-                                """),
+block model: 1
+parts:
+  - name: a
+    lathe: {center: [8, 8], axis: x, layers: [{from: 0, to: 8, radius: 4}]}
+"""),
                 "An axis needs sides");
     }
 
@@ -434,7 +435,10 @@ class AuthoringRecipeTest {
                 recipes.resolve("barrel.model.yml"),
                 BARREL.replace(
                         "slots: [staves, hoops]\n",
-                        "slots: [staves, hoops]\npreview:\n  staves: red.png\n  hoops: none.png\n"));
+                        "slots: [staves, hoops]\n"
+                                + "preview:\n"
+                                + "  staves: red.png\n"
+                                + "  hoops: none.png\n"));
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         final Path previews = folder.resolve("previews");

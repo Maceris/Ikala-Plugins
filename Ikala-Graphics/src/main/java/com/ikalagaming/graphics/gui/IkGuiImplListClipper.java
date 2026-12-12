@@ -281,7 +281,7 @@ class IkGuiImplListClipper {
             } else {
                 clipper.itemsHeight =
                         (float) (window.cursorPosition.y - clipper.startPosY)
-                                / (float) (clipper.displayEnd - clipper.displayStart);
+                                / (clipper.displayEnd - clipper.displayStart);
             }
             // Accept that no items have been submitted if in indeterminate mode
             if (clipper.itemsHeight == 0.0f && clipper.itemsCount == Integer.MAX_VALUE) {
@@ -303,7 +303,7 @@ class IkGuiImplListClipper {
         if (calcClipping) {
             // Record the seek offset, so seekCursorForItem() can be called after the data is done
             clipper.startSeekOffsetY =
-                    (double) data.lossynessOffset - data.itemsFrozen * (double) clipper.itemsHeight;
+                    data.lossynessOffset - data.itemsFrozen * (double) clipper.itemsHeight;
 
             if (context.logEnabled) {
                 // If logging is active, do not perform any clipping

@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -122,7 +123,7 @@ class TestPlayerSimulation {
         final List<Snapshot> a = run(inputs);
         final List<Snapshot> b = run(inputs);
         assertEquals(a, b);
-        assertTrue(!a.get(a.size() - 1).equals(a.get(0)), "the player never moved in the test run");
+        assertNotEquals(a.getFirst(), a.getLast(), "the player never moved in the test run");
     }
 
     /** Inputs survive the message's run-length coding, and bad messages give nothing. */

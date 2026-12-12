@@ -88,7 +88,7 @@ class TestRigRests {
                                 new Vector3f(0.123_456_7f, 0, 0),
                                 new Quaternionf(0, 0.707_106_77f, 0.707_106_77f, 0)));
         List<String> written = RigRests.withRest(lines, rest);
-        Assertions.assertEquals(lines.get(0), written.get(0));
+        Assertions.assertEquals(lines.getFirst(), written.getFirst());
         Assertions.assertEquals(
                 "    {\"name\": \"root\", \"rest\": [0, 1.25, 0, 0, 0, 0, 1]},", written.get(3));
         Assertions.assertEquals(

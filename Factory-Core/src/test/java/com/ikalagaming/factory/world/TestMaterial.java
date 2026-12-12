@@ -60,7 +60,7 @@ class TestMaterial {
         var material3 = new Material("Mat1", List.of(parentTag));
         var material4 = new Material("Mat2", List.of(), material1);
 
-        assertEquals(material1, material1);
+        assertEquals(material1, new Material("Mat1", List.of(parentTag, childTag)));
         assertEquals(material1, material3);
         assertEquals(material3, material1);
         assertEquals(material2, material4);

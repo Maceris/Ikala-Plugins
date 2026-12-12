@@ -73,7 +73,7 @@ class GraphicsOptionsTest {
 
     /** A choice sets the settings and is saved; choosing the default again forgets it. */
     @Test
-    void choicesApplyAndSave(@TempDir Path folder) throws IOException {
+    void choicesApplyAndSave(@TempDir Path folder) {
         final Path file = folder.resolve("graphics.yml");
         final GraphicsOptions options = new GraphicsOptions(new GraphicsSettings());
         options.open(file);

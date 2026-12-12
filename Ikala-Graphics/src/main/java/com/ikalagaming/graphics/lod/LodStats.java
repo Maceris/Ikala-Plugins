@@ -429,9 +429,7 @@ public final class LodStats {
         }
         List<Integer> sorted = new ArrayList<>(values);
         Collections.sort(sorted);
-        return new int[] {
-            sorted.get(0), sorted.get(sorted.size() / 2), sorted.get(sorted.size() - 1)
-        };
+        return new int[] {sorted.getFirst(), sorted.get(sorted.size() / 2), sorted.getLast()};
     }
 
     /**
@@ -454,7 +452,7 @@ public final class LodStats {
             total,
             sorted.get(sorted.size() / 2),
             sorted.get(Math.min(sorted.size() - 1, (int) Math.ceil(P95 * sorted.size()) - 1)),
-            sorted.get(sorted.size() - 1)
+            sorted.getLast()
         };
     }
 

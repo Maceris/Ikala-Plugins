@@ -567,7 +567,7 @@ final class AccessoryAligner {
                 stage.accessories().stream()
                         .filter(worn -> worn.socket().equals(socket))
                         .findFirst()
-                        .orElse(stage.accessories().get(0));
+                        .orElse(stage.accessories().getFirst());
         if (IkGui.beginCombo("Socket", picked.socket())) {
             for (Worn worn : stage.accessories()) {
                 if (IkGui.selectable(worn.socket(), worn == picked)) {
@@ -601,7 +601,7 @@ final class AccessoryAligner {
         setFields(built);
         unsaved = false;
         status = null;
-        ImportedCharacter.Part mesh = stage.character().parts().get(worn.meshes().get(0));
+        ImportedCharacter.Part mesh = stage.character().parts().get(worn.meshes().getFirst());
         bone = mesh.joints().length == 0 ? -1 : mesh.joints()[0];
         Skeleton skeleton = stage.character().skeleton();
         if (bone >= 0) {

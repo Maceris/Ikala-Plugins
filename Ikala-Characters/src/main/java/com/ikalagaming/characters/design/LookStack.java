@@ -307,7 +307,7 @@ public final class LookStack {
                                     && other.fills().stream().anyMatch(part.fills()::contains);
                         });
         Map<String, Id> reordered = new LinkedHashMap<>(worn);
-        reordered.put(part.fills().get(0), part.id());
+        reordered.put(part.fills().getFirst(), part.id());
         worn.clear();
         worn.putAll(reordered);
     }

@@ -209,7 +209,7 @@ class TestGltfImporter {
                 character.rig().bones().stream().map(Rig.Bone::name).toList());
         Assertions.assertEquals(new Vector3f(0, 0, 5), character.rest().get("root").translation());
 
-        ImportedCharacter.Part part = character.parts().get(0);
+        ImportedCharacter.Part part = character.parts().getFirst();
         // Skin joint 0 is the child, bone 1 in the rig; skin joint 1 is the root, bone 0
         Assertions.assertEquals(1, part.joints()[0]);
         Assertions.assertEquals(0, part.joints()[8]);
@@ -226,7 +226,7 @@ class TestGltfImporter {
         Assertions.assertEquals(1, clip.duration(), EPSILON);
         Assertions.assertTrue(clip.looping());
         // The root's keys are moved by the armature above it
-        Clip.TranslationTrack walk = clip.translations().get(0);
+        Clip.TranslationTrack walk = clip.translations().getFirst();
         Assertions.assertEquals(0, walk.times()[0], EPSILON);
         Assertions.assertEquals(5, walk.translations()[2], EPSILON);
         Assertions.assertEquals(8, walk.translations()[5], EPSILON);
@@ -265,13 +265,13 @@ class TestGltfImporter {
                             extras.add(GltfImporter.TARGET_NAMES, names);
                             mesh.add(GltfImporter.EXTRAS, extras);
                         });
-        ImportedCharacter.Part part = GltfImporter.read(file).parts().get(0);
+        ImportedCharacter.Part part = GltfImporter.read(file).parts().getFirst();
         Assertions.assertEquals(java.util.Set.of("upperLeg.L"), part.formTargets().keySet());
         float[] deltas = part.formTargets().get("upperLeg.L");
         Assertions.assertArrayEquals(new float[] {0, 0, 1, 0, 0, 1, 0, 0, 0}, deltas, EPSILON);
         // Without targets, none
         Assertions.assertTrue(
-                GltfImporter.read(smallCharacter(1)).parts().get(0).formTargets().isEmpty());
+                GltfImporter.read(smallCharacter(1)).parts().getFirst().formTargets().isEmpty());
     }
 
     /**
@@ -329,7 +329,7 @@ class TestGltfImporter {
                         });
         List<ImportedCharacter.MaterialData> materials = GltfImporter.read(file).materials();
 
-        ImportedCharacter.MaterialData packed = materials.get(0);
+        ImportedCharacter.MaterialData packed = materials.getFirst();
         Assertions.assertEquals(0, packed.image());
         Assertions.assertEquals(1, packed.normalImage());
         Assertions.assertEquals(2, packed.ormImage());
@@ -640,7 +640,7 @@ class TestGltfImporter {
             Assertions.assertNotNull(character.clip(ArtFixtures.IDLE));
             ImportedCharacter.ClipData walk = character.clip(ArtFixtures.WALK);
             Assertions.assertEquals(ArtFixtures.WALK_DURATION, walk.duration(), 0.05);
-            Assertions.assertEquals("root", walk.translations().get(0).bone());
+            Assertions.assertEquals("root", walk.translations().getFirst().bone());
 
             float top = Float.NEGATIVE_INFINITY;
             for (ImportedCharacter.Part part : character.parts()) {
@@ -677,7 +677,7 @@ class TestGltfImporter {
         ArtFixtures.clips(map).write(file);
         ImportedCharacter character = GltfImporter.read(file);
         Assertions.assertEquals(map.bones().size(), character.rig().bones().size());
-        Assertions.assertEquals("pelvis", character.rig().bones().get(0).name());
+        Assertions.assertEquals("pelvis", character.rig().bones().getFirst().name());
         Assertions.assertEquals(0, character.parts().size());
         Assertions.assertTrue(character.images().isEmpty());
         Assertions.assertEquals(
@@ -698,6 +698,6 @@ class TestGltfImporter {
                                             skeleton.index(track.bone()) >= 0, track.bone()));
         }
         ImportedCharacter.ClipData run = character.clip(ArtFixtures.RUN);
-        Assertions.assertEquals("pelvis", run.translations().get(0).bone());
+        Assertions.assertEquals("pelvis", run.translations().getFirst().bone());
     }
 }

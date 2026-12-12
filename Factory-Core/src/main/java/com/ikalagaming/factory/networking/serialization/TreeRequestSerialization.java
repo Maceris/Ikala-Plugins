@@ -105,7 +105,7 @@ public class TreeRequestSerialization {
                         (Class<?>)
                                 ((ParameterizedType) entry.getValue().getGenericType())
                                         .getActualTypeArguments()[0];
-                if (entryType.isEnum() && value != null) {
+                if (entryType.isEnum()) {
                     List<?> list = (List<?>) value;
                     var enumSubclass = (Class<? extends Enum>) entryType;
 

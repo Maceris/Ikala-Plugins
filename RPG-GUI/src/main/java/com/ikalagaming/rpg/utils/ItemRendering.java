@@ -36,6 +36,18 @@ import com.ikalagaming.rpg.item.template.WeaponTemplate;
  * @author Ches Burks
  */
 public class ItemRendering {
+    /** The label before an item's name. */
+    public static final String NAME_LABEL = "Name: ";
+
+    /** The label before an item's quality. */
+    public static final String QUALITY_LABEL = "Quality: ";
+
+    /** The label before an item's level requirement. */
+    public static final String LEVEL_LABEL = "Level Requirement: ";
+
+    /** Between a modifier and its variance. */
+    public static final String VARIANCE = " +/- ";
+
     /** The color to use for common items names or borders. */
     private static final int COLOR_COMMON = IkGui.colorConvertFloat4ToU32(1f, 1f, 1f, 1f);
 
@@ -82,10 +94,10 @@ public class ItemRendering {
      * @param affix The affix to draw details for.
      */
     public static void drawAffix(Affix affix) {
-        IkGui.text("Name: ");
+        IkGui.text(NAME_LABEL);
         IkGui.sameLine();
         IkGui.textColored(ItemRendering.getQualityColor(affix.getQuality()), affix.getID());
-        IkGui.text("Quality: ");
+        IkGui.text(QUALITY_LABEL);
         IkGui.sameLine();
         if (affix.getQuality() != null) {
             IkGui.textColored(
@@ -95,7 +107,7 @@ public class ItemRendering {
             IkGui.text("(missing)");
         }
         IkGui.text("Affix Type: " + affix.getAffixType().toString());
-        IkGui.text("Level Requirement: " + affix.getLevelRequirement());
+        IkGui.text(LEVEL_LABEL + affix.getLevelRequirement());
         if (affix.getItemStats() != null) {
             ItemRendering.drawItemStats(affix.getItemStats());
         }
@@ -189,12 +201,12 @@ public class ItemRendering {
      */
     public static void drawEquipmentInfo(Equipment equipment) {
         IkGui.text("Item Level: " + equipment.getItemLevel());
-        IkGui.text("Quality: ");
+        IkGui.text(QUALITY_LABEL);
         IkGui.sameLine();
         IkGui.textColored(
                 ItemRendering.getQualityColor(equipment.getQuality()),
                 equipment.getQuality().toString());
-        IkGui.text("Level Requirement: " + equipment.getLevelRequirement());
+        IkGui.text(LEVEL_LABEL + equipment.getLevelRequirement());
         IkGui.text("Attribute Requirements:");
         for (AttributeModifier mod : equipment.getAttributeRequirements()) {
             IkGui.bulletText(ItemRendering.modifierText(mod));
@@ -209,7 +221,7 @@ public class ItemRendering {
      * @param equipment The equipment to draw a name for.
      */
     private static void drawEquipmentName(Equipment equipment) {
-        IkGui.text("Name: ");
+        IkGui.text(NAME_LABEL);
         Affix prefix = equipment.getPrefix();
         if (prefix != null) {
             IkGui.sameLine();
@@ -233,15 +245,15 @@ public class ItemRendering {
      */
     public static void drawEquipmentTemplateInfo(EquipmentTemplate equipment) {
         IkGui.text("Item Level: " + equipment.getItemLevel());
-        IkGui.text("Quality: ");
+        IkGui.text(QUALITY_LABEL);
         IkGui.sameLine();
         IkGui.textColored(
                 ItemRendering.getQualityColor(equipment.getQuality()),
                 equipment.getQuality().toString());
-        IkGui.text("Level Requirement: " + equipment.getLevelRequirement());
+        IkGui.text(LEVEL_LABEL + equipment.getLevelRequirement());
         IkGui.text("Attribute Requirements:");
         for (AttributeModifierTemplate mod : equipment.getAttributeRequirements()) {
-            IkGui.bulletText(ItemRendering.modifierText(mod) + " +/- " + mod.getVariance());
+            IkGui.bulletText(ItemRendering.modifierText(mod) + VARIANCE + mod.getVariance());
         }
         ItemRendering.drawItemStatsTemplate(equipment.getItemStatsTemplate());
     }
@@ -252,7 +264,7 @@ public class ItemRendering {
      * @param equipment The equipment template to draw a name for.
      */
     private static void drawEquipmentTemplateName(EquipmentTemplate equipment) {
-        IkGui.text("Name: ");
+        IkGui.text(NAME_LABEL);
         IkGui.textColored(ItemRendering.getQualityColor(equipment.getQuality()), equipment.getID());
     }
 
@@ -325,17 +337,17 @@ public class ItemRendering {
         IkGui.bulletText("Damage Buffs");
         for (DamageModifierTemplate mod : itemStats.getDamageBuffs()) {
             IkGui.setCursorPosX(IkGui.getCursorPosX() + IkGui.getTreeNodeToLabelSpacing());
-            IkGui.bulletText(ItemRendering.modifierText(mod) + " +/- " + mod.getVariance());
+            IkGui.bulletText(ItemRendering.modifierText(mod) + VARIANCE + mod.getVariance());
         }
         IkGui.bulletText("Resistance Buffs");
         for (DamageModifierTemplate mod : itemStats.getResistanceBuffs()) {
             IkGui.setCursorPosX(IkGui.getCursorPosX() + IkGui.getTreeNodeToLabelSpacing());
-            IkGui.bulletText(ItemRendering.modifierText(mod) + " +/- " + mod.getVariance());
+            IkGui.bulletText(ItemRendering.modifierText(mod) + VARIANCE + mod.getVariance());
         }
         IkGui.bulletText("Attribute Buffs");
         for (AttributeModifierTemplate mod : itemStats.getAttributeBuffs()) {
             IkGui.setCursorPosX(IkGui.getCursorPosX() + IkGui.getTreeNodeToLabelSpacing());
-            IkGui.bulletText(ItemRendering.modifierText(mod) + " +/- " + mod.getVariance());
+            IkGui.bulletText(ItemRendering.modifierText(mod) + VARIANCE + mod.getVariance());
         }
     }
 
@@ -363,7 +375,7 @@ public class ItemRendering {
      * @param item The item to draw a name for.
      */
     private static void drawName(Item item) {
-        IkGui.text("Name: ");
+        IkGui.text(NAME_LABEL);
         IkGui.sameLine();
         IkGui.textColored(ItemRendering.getQualityColor(item.getQuality()), item.getID());
     }

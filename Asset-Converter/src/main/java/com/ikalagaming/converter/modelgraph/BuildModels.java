@@ -80,6 +80,9 @@ public final class BuildModels {
     /** How many of the costliest parts a budget warning names. */
     private static final int COSTLIEST = 3;
 
+    /** The start of a warning line in a model's report. */
+    public static final String WARNING = "  warning: ";
+
     /** The suffix of shipped meshes. */
     public static final String MESH_SUFFIX = ".ika";
 
@@ -410,12 +413,11 @@ public final class BuildModels {
             @NonNull RuntimeException e) {
         String message = e.getMessage() == null ? e.toString() : e.getMessage();
         String name = part;
-        if (message.startsWith("part ")) {
+        if (message.startsWith(RecipeCompiler.PART_PREFIX)) {
             final int colon = message.indexOf(": ");
             if (colon > 0) {
-                final String named = message.substring("part ".length(), colon);
                 // Copies are named after their part with a suffix, like leg.x or rung.3
-                String found = named;
+                String found = message.substring(RecipeCompiler.PART_PREFIX.length(), colon);
                 while (!compiled.partLines().containsKey(found) && found.contains(".")) {
                     found = found.substring(0, found.lastIndexOf('.'));
                 }
@@ -424,7 +426,7 @@ public final class BuildModels {
                 }
             }
         } else if (name != null) {
-            message = "part " + name + ": " + message;
+            message = RecipeCompiler.PART_PREFIX + name + ": " + message;
         }
         final Integer line = name == null ? null : compiled.partLines().get(name);
         return where + ":" + (line == null ? 1 : line) + ": " + message;
@@ -524,7 +526,7 @@ public final class BuildModels {
                         + " m");
         if (mesh.offGrid() > 0) {
             out.println(
-                    "  warning: "
+                    WARNING
                             + mesh.offGrid()
                             + " vertices are off the 1/"
                             + Grid.UNITS_PER_METER / mesh.finestStep()
@@ -532,7 +534,7 @@ public final class BuildModels {
         }
         if (mesh.triangles() > budget) {
             out.println(
-                    "  warning: "
+                    WARNING
                             + mesh.triangles()
                             + " triangles is over the budget of "
                             + budget
@@ -540,7 +542,7 @@ public final class BuildModels {
                             + String.join(", ", mesh.costliest(COSTLIEST)));
         }
         for (String warning : mesh.warnings()) {
-            out.println("  warning: " + warning);
+            out.println(WARNING + warning);
         }
         for (String box : collision(model)) {
             out.println("  collision " + box);

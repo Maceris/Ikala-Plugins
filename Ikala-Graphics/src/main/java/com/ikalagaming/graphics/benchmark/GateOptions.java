@@ -11,6 +11,7 @@ import org.joml.Vector3d;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 /**
@@ -55,11 +56,8 @@ final class GateOptions {
             return value;
         }
         // The property's name made once a key, as some options are asked every frame
-        String name = propertyNames.get(key);
-        if (name == null) {
-            name = GateBenchmark.PROPERTY + "." + key;
-            propertyNames.put(key, name);
-        }
+        final String name =
+                propertyNames.computeIfAbsent(key, k -> GateBenchmark.PROPERTY + "." + k);
         return System.getProperty(name);
     }
 
@@ -300,8 +298,11 @@ final class GateOptions {
         }
     }
 
-    /** Each option's startup property name, by option. */
-    private final Map<String, String> propertyNames = new java.util.HashMap<>();
+    /**
+     * Each option's startup property name, by option. Concurrent, as the build thread and the
+     * render thread both ask for options.
+     */
+    private final Map<String, String> propertyNames = new ConcurrentHashMap<>();
 
     /** {@link #measureSeconds()}, or NaN before it is worked out. */
     private double measureSeconds = Double.NaN;

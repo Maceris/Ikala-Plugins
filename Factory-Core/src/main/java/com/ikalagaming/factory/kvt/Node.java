@@ -189,7 +189,7 @@ public class Node implements KVT {
             node = Optional.ofNullable(node).map(n -> n.getNode(nextPart)).orElse(null);
         }
 
-        var lastPart = parts.get(parts.size() - 1);
+        var lastPart = parts.getLast();
         return Optional.ofNullable(node)
                 .map(Node.class::cast)
                 .map(n -> n.values.get(lastPart))

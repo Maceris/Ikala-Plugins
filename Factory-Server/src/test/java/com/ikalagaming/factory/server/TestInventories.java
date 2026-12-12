@@ -52,7 +52,7 @@ class TestInventories {
      * creative mode; hotbars take only items that exist; everything is saved.
      */
     @Test
-    void testInventory() throws Exception {
+    void testInventory() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {

@@ -43,6 +43,12 @@ public final class BuildTextures {
     /** The option printing each baked base color's average. */
     private static final String REPORT = "--report";
 
+    /** The start of the line for each map baked; its path follows it. */
+    public static final String BAKED = "Baked ";
+
+    /** The start of a warning line. */
+    public static final String WARNING = "Warning: ";
+
     /** Not made. */
     private BuildTextures() {}
 
@@ -137,7 +143,7 @@ public final class BuildTextures {
             written += result.written().size();
             unchanged += result.unchanged().size();
             for (Path map : result.written()) {
-                out.println("Baked " + sources.relativize(map));
+                out.println(BAKED + sources.relativize(map));
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
@@ -168,7 +174,7 @@ public final class BuildTextures {
             written += result.written().size();
             unchanged += result.unchanged().size();
             for (Path map : result.written()) {
-                out.println("Baked " + sources.relativize(map));
+                out.println(BAKED + sources.relativize(map));
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
@@ -198,7 +204,7 @@ public final class BuildTextures {
             ++failed;
         }
         out.println(
-                "Baked "
+                BAKED
                         + baked
                         + " graphs ("
                         + written
@@ -240,7 +246,7 @@ public final class BuildTextures {
         final String name = sources.relativize(file.toAbsolutePath().normalize()).toString();
         if (color == null) {
             if (target != null) {
-                out.println("Warning: " + name + " sets an albedo but bakes no base color");
+                out.println(WARNING + name + " sets an albedo but bakes no base color");
             }
             return;
         }
@@ -252,12 +258,12 @@ public final class BuildTextures {
             return;
         }
         if (average == null) {
-            out.println((report ? "Albedo " : "Warning: ") + name + ": no opaque pixels");
+            out.println((report ? "Albedo " : WARNING) + name + ": no opaque pixels");
             return;
         }
         final String problem = target == null ? null : Albedo.check(average, target, tolerance);
         if (problem != null) {
-            out.println("Warning: " + name + ": " + problem);
+            out.println(WARNING + name + ": " + problem);
         } else if (report) {
             out.println("Albedo " + name + ": " + average + (target == null ? "" : ", on target"));
         }

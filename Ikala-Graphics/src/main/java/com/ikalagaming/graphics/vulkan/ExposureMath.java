@@ -185,8 +185,7 @@ public final class ExposureMath {
         if (directionalLux > 0) {
             wanted = Math.min(wanted, MAX_PRE_EXPOSED_DIRECTIONAL / directionalLux);
         }
-        return (float)
-                Math.clamp(wanted, LightUnits.REFERENCE_PRE_EXPOSURE, (double) MAX_PRE_EXPOSURE);
+        return (float) Math.clamp(wanted, LightUnits.REFERENCE_PRE_EXPOSURE, MAX_PRE_EXPOSURE);
     }
 
     /**

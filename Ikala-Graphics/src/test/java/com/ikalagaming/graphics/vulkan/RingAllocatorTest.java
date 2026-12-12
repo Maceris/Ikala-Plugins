@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.vulkan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -109,7 +110,7 @@ class RingAllocatorTest {
             assertEquals(0, allocation.getOffset() % alignment);
             assertTrue(allocation.getOffset() + allocation.getSize() <= capacity);
             for (RingAllocator.Allocation other : live) {
-                assertTrue(!overlaps(allocation, other), "Allocations overlap at step " + step);
+                assertFalse(overlaps(allocation, other), "Allocations overlap at step " + step);
             }
             live.add(allocation);
         }

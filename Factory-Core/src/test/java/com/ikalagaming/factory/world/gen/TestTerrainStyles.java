@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Chunk;
@@ -298,7 +299,7 @@ class TestTerrainStyles {
                                                         + " threshold:0.0, below:0.0, above:1.0}",
                                                 "1.0"))
                                 .add(Kind.TERRAIN_STYLE, "t:ground", shape("1.0", "-1.0")));
-        assertEquals("style:t:islands", type.parameters().get(type.parameters().size() - 1).id());
+        assertEquals("style:t:islands", type.parameters().getLast().id());
         final BiomeSelector selector = new BiomeSelector(type, WorldgenFixtures.SEED);
         assertEquals("t:sky", selector.choose(selector.parameters(10, 0, 0, null), 2, 0, 0).id());
         assertEquals(
@@ -416,7 +417,8 @@ class TestTerrainStyles {
                                         "t:chasm",
                                         "{kind:\"overlay\", op:\"carve\", weight:1.0,"
                                                 + " density:{type:\"add\", args:[N;{type:\"square\","
-                                                + " arg:{type:\"axis\", axis:\"x\"}},{type:\"constant\", value:-2.0}]}"
+                                                + " arg:{type:\"axis\","
+                                                + " axis:\"x\"}},{type:\"constant\", value:-2.0}]}"
                                                 + grid
                                                 + "}"));
         return new WorldGenerator(type, WorldgenFixtures.SEED);
@@ -457,6 +459,6 @@ class TestTerrainStyles {
             sharpCount += open(right, x) ? 1 : 0;
         }
         assertEquals(2, sharpCount);
-        assertTrue(openCount != sharpCount, "coarse " + openCount + " vs fine " + sharpCount);
+        assertNotEquals(openCount, sharpCount, "coarse " + openCount + " vs fine " + sharpCount);
     }
 }

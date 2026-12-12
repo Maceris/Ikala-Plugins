@@ -271,13 +271,15 @@ public final class SpawnFinder {
      */
     private Block block(int x, int y, int z) {
         final ChunkPos pos = ChunkPos.containing(x, y, z);
-        Chunk chunk = chunks.get(pos);
-        if (chunk == null) {
-            columns.add(((long) pos.x() << 32) | (pos.z() & 0xFFFF_FFFFL));
-            // The ground as block rules leave it: grass tufts and the like aren't floors
-            chunk = generator.generate(pos, Stage.BLOCK_RULES);
-            chunks.put(pos, chunk);
-        }
+        final Chunk chunk =
+                chunks.computeIfAbsent(
+                        pos,
+                        p -> {
+                            columns.add(((long) p.x() << 32) | (p.z() & 0xFFFF_FFFFL));
+                            // The ground as block rules leave it: grass tufts and the like
+                            // aren't floors
+                            return generator.generate(p, Stage.BLOCK_RULES);
+                        });
         final int mask = World.CHUNK_SIZE - 1;
         return chunk.getBlock(x & mask, y & mask, z & mask);
     }

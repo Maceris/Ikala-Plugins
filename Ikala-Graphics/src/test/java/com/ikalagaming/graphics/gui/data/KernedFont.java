@@ -163,7 +163,7 @@ final class KernedFont {
                 }
                 final FT_Face loaded = FT_Face.create(face.get(0));
                 try {
-                    final int index = (int) FT_Get_Char_Index(loaded, c);
+                    final int index = FT_Get_Char_Index(loaded, c);
                     if (index == 0) {
                         throw new IllegalArgumentException("The font has no glyph for " + c);
                     }

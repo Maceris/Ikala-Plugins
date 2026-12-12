@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.noise;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,7 +49,8 @@ class NoiseTest {
     /** The same bits mix to the same result, and different bits to different results. */
     @Test
     void hashIsDeterministicAndSpreads() {
-        assertEquals(Hash.mix(SEED), Hash.mix(SEED));
+        final long mixed = Hash.mix(SEED);
+        assertEquals(mixed, Hash.mix(SEED), "Mixing the same bits again");
         assertNotEquals(Hash.mix(SEED), Hash.mix(OTHER_SEED));
         final Set<Long> seen = new HashSet<>();
         for (long i = 0; i < 4096; ++i) {
@@ -83,7 +85,7 @@ class NoiseTest {
     void kindTitlesAreDistinct() {
         final Set<String> titles = new HashSet<>();
         for (Noise.Kind kind : Noise.Kind.values()) {
-            assertTrue(!kind.title().isBlank());
+            assertFalse(kind.title().isBlank());
             titles.add(kind.title());
         }
         assertEquals(Noise.Kind.values().length, titles.size());

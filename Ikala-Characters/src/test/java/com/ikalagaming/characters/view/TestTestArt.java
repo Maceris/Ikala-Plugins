@@ -51,7 +51,7 @@ class TestTestArt {
 
     /** The designs are valid for players, and survive encoding. */
     @Test
-    void testDesigns() throws Exception {
+    void testDesigns() {
         List<Design> designs = registry.all(Design.class);
         for (String name :
                 List.of("mannequin_male", "mannequin_female", "fighter", "winged", "caped")) {
@@ -73,7 +73,7 @@ class TestTestArt {
 
     /** The fighter builds from the mannequin's parts, with skin masks taking the skin color. */
     @Test
-    void testAssemble() throws Exception {
+    void testAssemble() {
         Design man = registry.get(Design.class, Id.parse("test:design/fighter"));
         BodyPlan biped = registry.get(BodyPlan.class, man.plan());
         Map<String, Id> worn = man.worn(biped, id -> registry.get(Part.class, id));
@@ -90,7 +90,7 @@ class TestTestArt {
         List<Integer> torso = assembled.partsOf(Id.parse("test:part/mannequin/torso"));
         Assertions.assertFalse(torso.isEmpty());
         List<String> channels = biped.allChannels();
-        int[] mapped = assembled.channels().get(torso.get(0));
+        int[] mapped = assembled.channels().get(torso.getFirst());
         Assertions.assertEquals(channels.indexOf(Palette.SKIN), mapped[0]);
         Assertions.assertEquals(PartAssembler.NO_CHANNEL, mapped[1]);
         // Welded neighbors show none of the caps the mannequin's file carries
@@ -249,7 +249,7 @@ class TestTestArt {
      * fighter's skeleton.
      */
     @Test
-    void testWeapons() throws Exception {
+    void testWeapons() {
         Design man = registry.get(Design.class, Id.parse("test:design/fighter"));
         BodyPlan biped = registry.get(BodyPlan.class, man.plan());
         com.ikalagaming.characters.pose.Skeleton skeleton =
@@ -267,7 +267,7 @@ class TestTestArt {
                 com.ikalagaming.characters.design.Equipment equipment =
                         new com.ikalagaming.characters.design.Equipment(
                                 Map.of(
-                                        item.slots().get(0),
+                                        item.slots().getFirst(),
                                         new com.ikalagaming.characters.design.Equipment.Equipped(
                                                 item.id(), state, null, false, Map.of())));
                 Assertions.assertEquals(List.of(), equipment.validate(registry, biped.id()));
@@ -293,7 +293,7 @@ class TestTestArt {
         List<Integer> meshes = assembled.partsOf(part);
         Assertions.assertFalse(meshes.isEmpty(), part.toString());
         ImportedCharacter character = assembled.character();
-        int material = character.parts().get(meshes.get(0)).material();
+        int material = character.parts().get(meshes.getFirst()).material();
         return character.materials().get(material).shading();
     }
 }

@@ -161,7 +161,7 @@ class SpecContainersTest {
         list.set(List.of(new Item("c")));
         ui.frames(3);
         assertEquals(1, grid.getCount());
-        assertEquals("c", ((Label) grid.getCell(0)).getText());
+        assertEquals("c", grid.getCell(0).getText());
         // The released cells stopped listening
         assertEquals(1, suffix.listenerCount());
 
@@ -177,20 +177,20 @@ class SpecContainersTest {
                 open(
                         spec(
                                 """
-                                content:
-                                  type: canvas
-                                  id: tree
-                                  zoomRange: [0.5, 2]
-                                  zoom: 1.5
-                                  highlight: ancestors
-                                  edges:
-                                    - { from: root, to: fire, route: curve, ports: [bottom, top 0.25] }
-                                    - { from: fire, to: inferno, classes: [locked] }
-                                  children:
-                                    - { type: graph-node, id: root, position: [0, 0], shape: octagon }
-                                    - { type: graph-node, id: fire, position: [0, 100], badge: "3/3" }
-                                    - { type: graph-node, id: inferno, position: [100, 100] }
-                                """),
+content:
+  type: canvas
+  id: tree
+  zoomRange: [0.5, 2]
+  zoom: 1.5
+  highlight: ancestors
+  edges:
+    - { from: root, to: fire, route: curve, ports: [bottom, top 0.25] }
+    - { from: fire, to: inferno, classes: [locked] }
+  children:
+    - { type: graph-node, id: root, position: [0, 0], shape: octagon }
+    - { type: graph-node, id: fire, position: [0, 100], badge: "3/3" }
+    - { type: graph-node, id: inferno, position: [100, 100] }
+"""),
                         new SpecBindings());
 
         Canvas canvas = assertInstanceOf(Canvas.class, instance.find(""));

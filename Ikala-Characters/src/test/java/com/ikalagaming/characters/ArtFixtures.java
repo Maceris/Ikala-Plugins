@@ -500,9 +500,6 @@ public final class ArtFixtures {
 
     /** One primitive's triangles, all on one material, each vertex on one bone. */
     public static final class Primitive {
-        /** Floats per vertex: position, normal and texture coordinates. */
-        private static final int FLOATS = 8;
-
         /** The material's index. */
         private final int material;
 
@@ -824,7 +821,7 @@ public final class ArtFixtures {
     static Vector3f[] segment(Model model, BodyPlan.Slot slot, float scale) {
         String id = slot.id();
         String side = id.endsWith(".L") ? ".L" : id.endsWith(".R") ? ".R" : "";
-        String bone = slot.bones().get(0);
+        String bone = slot.bones().getFirst();
         Vector3f from = model.position(bone);
         Vector3f to;
         if ("head".equals(id)) {
@@ -869,7 +866,7 @@ public final class ArtFixtures {
         for (BodyPlan.Slot slot : plan.slots()) {
             Vector3f[] ends = segment(model, slot, scale);
             float half = slot.radius() * scale;
-            int bone = model.index(slot.bones().get(0));
+            int bone = model.index(slot.bones().getFirst());
             String mesh = MESH_PREFIX + slot.id();
             model.primitive(mesh, skin).box(ends[0], ends[1], half, bone);
             if ("head".equals(slot.id())) {
@@ -937,7 +934,7 @@ public final class ArtFixtures {
                     new Vector3f(ends[0]).fma(-gap, along),
                     new Vector3f(ends[1]).fma(gap, along),
                     slot.radius() + gap,
-                    model.index(slot.bones().get(0)),
+                    model.index(slot.bones().getFirst()),
                     push > 0 ? GltfImporter.FORM_TARGET_PREFIX + id : null,
                     push);
         }

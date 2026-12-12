@@ -49,10 +49,9 @@ class LodStoreStreamingTest {
         final Set<LodStore.SectionPos> in = new HashSet<>();
         boolean parentsWhileMoving = false;
         for (int start = 0; start + WINDOW <= COLUMNS; ++start) {
-            final int from = start;
             for (Map.Entry<LodStore.SectionPos, LodMesh> entry : world.entrySet()) {
                 final int x = entry.getKey().x();
-                final boolean inside = x >= from && x < from + WINDOW;
+                final boolean inside = x >= start && x < start + WINDOW;
                 if (inside && in.add(entry.getKey())) {
                     store.put(entry.getKey(), entry.getValue());
                 } else if (!inside && in.remove(entry.getKey())) {
@@ -61,8 +60,8 @@ class LodStoreStreamingTest {
             }
             // The cells ahead are always still on the way, as when streaming
             final List<LodStore.CellKey> waiting =
-                    List.of(store.cellOf(new LodStore.SectionPos(from + WINDOW, 0, 0)));
-            final double[] near = {(from + 1.5) * SECTION, 0, COLUMNS * SECTION / 2.0};
+                    List.of(store.cellOf(new LodStore.SectionPos(start + WINDOW, 0, 0)));
+            final double[] near = {(start + 1.5) * SECTION, 0, COLUMNS * SECTION / 2.0};
             for (int round = 0; round < COLUMNS * COLUMNS; ++round) {
                 final LodStore.Rebuilt rebuilt =
                         store.rebuild(2, near, key -> true, key -> true, waiting);

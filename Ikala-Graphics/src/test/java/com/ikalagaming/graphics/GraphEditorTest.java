@@ -98,7 +98,7 @@ class GraphEditorTest {
         List<String> found =
                 graph.nodes().stream()
                         .filter(n -> type.equals(n.getType()))
-                        .map(n -> n.getId())
+                        .map(Graph.Node::getId)
                         .filter(id -> !List.of(known).contains(id))
                         .toList();
         assertEquals(1, found.size(), "One new " + type + " node: " + found);
@@ -424,7 +424,7 @@ class GraphEditorTest {
         editor.getHistory().setLocked(true);
         // As an instance's graph is: nothing added, and nothing thrown
         assertNull(editor.addNode("math/constant", 10, 10));
-        assertNull(editor.insertReroute(graph.links().iterator().next(), 50, 50));
+        assertNull(editor.insertReroute(graph.links().getFirst(), 50, 50));
         assertNull(editor.frameSelection("Comment", 0, 0));
         assertEquals(nodes, graph.nodes().size());
         ui.frames(2);

@@ -82,7 +82,7 @@ class LodStoreTest {
         final LodDag fresh = withAll(store(sections, 1));
         final LodStore later = store(sections.subList(0, sections.size() - 1), 1);
         later.rebuild();
-        final LodMesh last = sections.get(sections.size() - 1);
+        final LodMesh last = sections.getLast();
         later.put(LodFixtures.position(last), last);
         final List<LodStore.CellKey> rebuilt = later.rebuild();
         // Only the section's cell and the cells above it are rebuilt
@@ -159,7 +159,7 @@ class LodStoreTest {
         }
         store.rebuild();
         assertEquals(1, store.cellCount(), "One section's cell is its own root");
-        assertTrue(store.remove(LodFixtures.position(sections.get(0))));
+        assertTrue(store.remove(LodFixtures.position(sections.getFirst())));
         store.rebuild();
         assertEquals(0, store.cellCount());
         assertEquals(0, store.snapshot().clusters().size());
@@ -193,8 +193,8 @@ class LodStoreTest {
         final List<LodMesh> sections = LodFixtures.terrain(4);
         final LodStore store = store(sections, 1);
         store.rebuild();
-        final LodMesh a = sections.get(0);
-        final LodMesh b = sections.get(sections.size() - 1);
+        final LodMesh a = sections.getFirst();
+        final LodMesh b = sections.getLast();
         store.put(LodFixtures.position(a), a);
         store.put(LodFixtures.position(b), b);
         final LodStore.Rebuilt one = store.rebuild(1, a.getOrigin());

@@ -122,7 +122,7 @@ record PreparedDesign(
             for (Part part : candidates.stream().sorted(Comparator.comparing(Part::id)).toList()) {
                 List<Integer> meshes = assembled.partsOf(part.id());
                 if (part.kind() != wanted
-                        || !part.places().get(0).equals(place)
+                        || !part.places().getFirst().equals(place)
                         || meshes.isEmpty()) {
                     continue;
                 }

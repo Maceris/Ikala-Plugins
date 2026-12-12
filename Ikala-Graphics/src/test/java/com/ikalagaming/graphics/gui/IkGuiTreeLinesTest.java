@@ -155,7 +155,7 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
         final List<RectFloat> vertical = vertical(lines);
         assertEquals(3, vertical.size(), lines.toString());
 
-        final RectFloat parent = nodeRects.get(0);
+        final RectFloat parent = nodeRects.getFirst();
         final RectFloat parentLine =
                 vertical.stream()
                         .filter(r -> Math.abs(r.getCenterX() - lineX(parent)) < 0.01f)
@@ -214,7 +214,7 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
         final List<RectFloat> lines = lineRects(hostDrawList());
         final RectFloat parentLine =
                 vertical(lines).stream()
-                        .filter(r -> Math.abs(r.getCenterX() - lineX(nodeRects.get(0))) < 0.01f)
+                        .filter(r -> Math.abs(r.getCenterX() - lineX(nodeRects.getFirst())) < 0.01f)
                         .findFirst()
                         .orElseThrow();
         // The lines to the children start after the corner arc

@@ -1,6 +1,7 @@
 package com.ikalagaming.converter;
 
 import com.ikalagaming.converter.gui.window.MainMenu;
+import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.scene.ImportedScene;
@@ -62,6 +63,12 @@ public final class ConverterScripts {
 
     /** The name scripts use. */
     public static final String GLOBAL = "converter";
+
+    /** The command word that selects things, in the graph, browser and references commands. */
+    public static final String SELECT = "select";
+
+    /** The log line for a node the graph command added. */
+    public static final String GRAPH_ADDED = "Script: Graph added {}";
 
     /**
      * The converter's version.
@@ -554,7 +561,7 @@ public final class ConverterScripts {
                         case "new" -> tool.newGraph();
                         case "add" ->
                                 log.info(
-                                        "Script: Graph added {}",
+                                        GRAPH_ADDED,
                                         editor.addNode(
                                                 words[1],
                                                 Float.parseFloat(words[2]),
@@ -566,7 +573,7 @@ public final class ConverterScripts {
                                     "Script: Graph link {}",
                                     editor.link(from[0], from[1], to[0], to[1]));
                         }
-                        case "select" -> editor.select(List.of(words).subList(1, words.length));
+                        case SELECT -> editor.select(List.of(words).subList(1, words.length));
                         case "delete" -> editor.deleteSelection();
                         case "duplicate" ->
                                 log.info(
@@ -587,7 +594,7 @@ public final class ConverterScripts {
                                 log.warn("Script: no graph link {} > {}", words[1], words[2]);
                             } else {
                                 log.info(
-                                        "Script: Graph added {}",
+                                        GRAPH_ADDED,
                                         editor.insertReroute(
                                                 link,
                                                 Float.parseFloat(words[3]),
@@ -595,9 +602,7 @@ public final class ConverterScripts {
                             }
                         }
                         case "frame" ->
-                                log.info(
-                                        "Script: Graph added {}",
-                                        editor.frameSelection(rest(words, 1), 0, 0));
+                                log.info(GRAPH_ADDED, editor.frameSelection(rest(words, 1), 0, 0));
                         case "collapse", "expand" ->
                                 editor.setCollapsed(
                                         List.of(words).subList(1, words.length),
@@ -1152,7 +1157,7 @@ public final class ConverterScripts {
                         case "collection" ->
                                 assets.showCollection("none".equals(rest) ? null : rest);
                         case "mode" -> assets.setListed("list".equals(rest));
-                        case "select" -> {
+                        case SELECT -> {
                             final Path file = shownNamed(assets, rest);
                             assets.select(file);
                             log.info("Script: Browser selected {}", file);
@@ -1228,7 +1233,7 @@ public final class ConverterScripts {
                     final String rest = rest(words, 1);
                     switch (words[0]) {
                         case "show" -> workbench.showReferences(Path.of(rest));
-                        case "select" ->
+                        case SELECT ->
                                 log.info(
                                         "Script: References selected {} {}",
                                         rest,
@@ -1919,7 +1924,7 @@ public final class ConverterScripts {
      */
     private static @Nullable Path shownNamed(AssetBrowser assets, String name) {
         return assets.getShown().stream()
-                .map(entry -> entry.file())
+                .map(AssetIndex.Entry::file)
                 .filter(file -> file.getFileName().toString().equals(name))
                 .findFirst()
                 .orElse(null);

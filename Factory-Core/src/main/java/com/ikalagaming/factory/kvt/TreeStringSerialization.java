@@ -176,47 +176,55 @@ public class TreeStringSerialization {
         switch (type) {
             case BOOLEAN, BYTE, DOUBLE, FLOAT, INTEGER, LONG, NODE, SHORT, STRING ->
                     throw new IllegalArgumentException();
-            case BOOLEAN_ARRAY -> {
-                root.addBooleanArray(
-                        key,
-                        values.stream()
-                                .map(ValueContext::getText)
-                                .map(Boolean::parseBoolean)
-                                .toList());
-            }
-            case BYTE_ARRAY -> {
-                root.addByteArray(
-                        key,
-                        values.stream().map(ValueContext::getText).map(Byte::parseByte).toList());
-            }
-            case DOUBLE_ARRAY -> {
-                root.addDoubleArray(
-                        key,
-                        values.stream()
-                                .map(ValueContext::getText)
-                                .map(Double::parseDouble)
-                                .toList());
-            }
-            case FLOAT_ARRAY -> {
-                root.addFloatArray(
-                        key,
-                        values.stream().map(ValueContext::getText).map(Float::parseFloat).toList());
-            }
-            case INTEGER_ARRAY -> {
-                root.addIntegerArray(
-                        key,
-                        values.stream().map(ValueContext::getText).map(Integer::parseInt).toList());
-            }
-            case LONG_ARRAY -> {
-                root.addLongArray(
-                        key,
-                        values.stream().map(ValueContext::getText).map(Long::parseLong).toList());
-            }
-            case SHORT_ARRAY -> {
-                root.addShortArray(
-                        key,
-                        values.stream().map(ValueContext::getText).map(Short::parseShort).toList());
-            }
+            case BOOLEAN_ARRAY ->
+                    root.addBooleanArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Boolean::parseBoolean)
+                                    .toList());
+            case BYTE_ARRAY ->
+                    root.addByteArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Byte::parseByte)
+                                    .toList());
+            case DOUBLE_ARRAY ->
+                    root.addDoubleArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Double::parseDouble)
+                                    .toList());
+            case FLOAT_ARRAY ->
+                    root.addFloatArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Float::parseFloat)
+                                    .toList());
+            case INTEGER_ARRAY ->
+                    root.addIntegerArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Integer::parseInt)
+                                    .toList());
+            case LONG_ARRAY ->
+                    root.addLongArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Long::parseLong)
+                                    .toList());
+            case SHORT_ARRAY ->
+                    root.addShortArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(Short::parseShort)
+                                    .toList());
             case NODE_ARRAY -> {
                 root.addNodeArray(key);
                 List<Node> list = root.getNodeArray(key);
@@ -226,14 +234,13 @@ public class TreeStringSerialization {
                     TreeStringSerialization.processNodeContext(node, entry.node());
                 }
             }
-            case STRING_ARRAY -> {
-                root.addStringArray(
-                        key,
-                        values.stream()
-                                .map(ValueContext::getText)
-                                .map(TreeStringSerialization::trimQuotes)
-                                .toList());
-            }
+            case STRING_ARRAY ->
+                    root.addStringArray(
+                            key,
+                            values.stream()
+                                    .map(ValueContext::getText)
+                                    .map(TreeStringSerialization::trimQuotes)
+                                    .toList());
         }
     }
 

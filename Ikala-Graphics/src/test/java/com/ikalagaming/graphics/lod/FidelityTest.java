@@ -43,7 +43,7 @@ class FidelityTest {
     void testLeavesAreExact() {
         final Fidelity fidelity =
                 Fidelity.measure(DagBuilder.build(LodFixtures.terrain(2), OPTIONS));
-        final Fidelity.Level leaves = fidelity.levels().get(0);
+        final Fidelity.Level leaves = fidelity.levels().getFirst();
         assertEquals(0, leaves.mismatch());
         assertEquals(0, leaves.distance().outMax(), 1e-5);
     }

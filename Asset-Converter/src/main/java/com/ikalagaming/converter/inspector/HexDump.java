@@ -37,7 +37,7 @@ public final class HexDump {
      * @return The lines.
      */
     public static List<Line> lines(@NonNull ByteBuffer data, int maxBytes) {
-        int shown = Math.min(data.remaining(), Math.max(0, maxBytes));
+        int shown = Math.clamp(maxBytes, 0, data.remaining());
         int start = data.position();
         List<Line> lines = new ArrayList<>();
         for (int line = 0; line < shown; line += BYTES_PER_LINE) {

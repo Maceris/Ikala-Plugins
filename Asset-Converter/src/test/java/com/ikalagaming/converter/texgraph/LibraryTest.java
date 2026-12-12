@@ -198,9 +198,8 @@ class LibraryTest {
             final TextureGraph texture = new TextureGraph(library);
             assertEquals(List.of(), texture.read(Files.readString(file)), file.toString());
             for (Graph.Node node : texture.getGraph().nodes()) {
-                assertTrue(
-                        !CoreNodes.IMAGE.equals(node.getType()),
-                        file + " is made from nodes alone");
+                assertNotEquals(
+                        CoreNodes.IMAGE, node.getType(), file + " is made from nodes alone");
             }
             final List<String> problems = new ArrayList<>();
             final Evaluator evaluator = new Evaluator(library);

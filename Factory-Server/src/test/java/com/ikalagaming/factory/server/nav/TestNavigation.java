@@ -229,7 +229,7 @@ class TestNavigation {
                 }
             }
         }
-        world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk));
+        world.forEach(navigation::chunkLoaded);
         final ChunkPos origin = new ChunkPos(0, 0, 0);
         assertEquals(1, pending.size());
         final Runnable first = pending.removeFirst();

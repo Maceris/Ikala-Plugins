@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.util.LongIntMap;
@@ -166,8 +167,8 @@ class SimplifierTest {
             sharers[v] = mesh.isLocked(v) ? new int[] {1} : new int[0];
         }
         assertTrue(joins(Simplifier.simplify(mesh, Simplifier.Options.toCount(0, 0)).mesh(), 0, 2));
-        assertTrue(
-                !joins(
+        assertFalse(
+                joins(
                         Simplifier.simplify(
                                         mesh, Simplifier.Options.toCount(0, 0).sharedWith(sharers))
                                 .mesh(),
@@ -196,7 +197,7 @@ class SimplifierTest {
                 Simplifier.Options.toCount(0, 0)
                         .withOthersAlong(
                                 (p, q) -> p[1] == 0 && p[2] == 0 && q[1] == 0 && q[2] == 0);
-        assertTrue(!joins(Simplifier.simplify(mesh, along).mesh(), 0, 2));
+        assertFalse(joins(Simplifier.simplify(mesh, along).mesh(), 0, 2));
     }
 
     /**

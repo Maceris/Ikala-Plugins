@@ -1,12 +1,12 @@
 package com.ikalagaming.rpg;
 
-import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.event.EventHandler;
 import com.ikalagaming.event.Listener;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.frontend.RenderConfig;
 import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.Entity;
+import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.ModelLoader;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.scene.lights.PointLight;
@@ -40,6 +40,15 @@ import java.util.Optional;
  */
 @Slf4j
 public class GeneralListener implements Listener {
+
+    /** The color property of a light. */
+    public static final String COLOR = "Color";
+
+    /** The intensity property of a light. */
+    public static final String INTENSITY = "Intensity";
+
+    /** The position property of a point light. */
+    public static final String POSITION = "Position";
 
     private static Gson gson = new Gson();
 
@@ -77,12 +86,12 @@ public class GeneralListener implements Listener {
 
         CustomClass dirLightTemp = GeneralListener.gson.fromJson(dirLightText, CustomClass.class);
 
-        Vector3f color = GeneralListener.toVector3f(dirLightTemp.getColor("Color"));
+        Vector3f color = GeneralListener.toVector3f(dirLightTemp.getColor(COLOR));
 
         Vector3f direction = GeneralListener.toVector3f(dirLightTemp.getMember("Direction"));
 
         // Saved at the scale the renderer was tuned at, where full sun is 3
-        float intensity = LightUnits.physical(dirLightTemp.getFloat("Intensity"));
+        float intensity = LightUnits.physical(dirLightTemp.getFloat(INTENSITY));
 
         DirectionalLight dirLight = new DirectionalLight(color, direction, intensity);
         GraphicsManager.getScene().getSceneLights().setDirLight(dirLight);
@@ -184,7 +193,7 @@ public class GeneralListener implements Listener {
     private void createPointLight(MapObject object) {
         Properties props = object.getProperties();
 
-        String colorString = props.getProperty("Color");
+        String colorString = props.getProperty(COLOR);
         Color color;
         if (colorString == null) {
             color = new Color(0, 0, 0);
@@ -193,7 +202,7 @@ public class GeneralListener implements Listener {
         }
         float intensity = 1f;
 
-        String intensityString = props.getProperty("Intensity");
+        String intensityString = props.getProperty(INTENSITY);
         if (intensityString != null) {
             intensity = Float.parseFloat(intensityString);
         }
@@ -220,7 +229,7 @@ public class GeneralListener implements Listener {
         CustomClass pointLightInfo =
                 GeneralListener.gson.fromJson(pointLightString, CustomClass.class);
 
-        Optional<Member> maybePos = pointLightInfo.getMember("Position");
+        Optional<Member> maybePos = pointLightInfo.getMember(POSITION);
 
         Vector3f position = new Vector3f();
         if (maybePos.isPresent()) {
@@ -238,9 +247,9 @@ public class GeneralListener implements Listener {
 
         PointLight pointLight =
                 new PointLight(
-                        GeneralListener.toVector3f(pointLightInfo.getColor("Color")),
+                        GeneralListener.toVector3f(pointLightInfo.getColor(COLOR)),
                         position,
-                        pointLightInfo.getFloat("Intensity"));
+                        pointLightInfo.getFloat(INTENSITY));
 
         float cutoff = 360f;
 
@@ -265,7 +274,8 @@ public class GeneralListener implements Listener {
         SpotLight light = new SpotLight(pointLight, direction, cutoff);
 
         log.debug(
-                "Created a spot light at ({}, {}, {}), with direction ({}, {}, {}), angle {}, and intensity {}",
+                "Created a spot light at ({}, {}, {}), with direction ({}, {}, {}), angle {}, and"
+                        + " intensity {}",
                 pointLight.getPosition().x,
                 pointLight.getPosition().y,
                 pointLight.getPosition().z,
@@ -284,14 +294,14 @@ public class GeneralListener implements Listener {
      * @return The position in world coordinates.
      */
     private Vector3f extractPosition(Properties props) {
-        String posString = props.getProperty("Position");
+        String posString = props.getProperty(POSITION);
 
         Optional<Member> posMember;
         if (posString == null) {
             posMember = Optional.empty();
         } else {
             CustomClass pos = GeneralListener.gson.fromJson(posString, CustomClass.class);
-            Member fakeParent = new Member(pos.getName(), "class", "Position");
+            Member fakeParent = new Member(pos.getName(), "class", POSITION);
             fakeParent.setChild(pos);
             posMember = Optional.of(fakeParent);
         }

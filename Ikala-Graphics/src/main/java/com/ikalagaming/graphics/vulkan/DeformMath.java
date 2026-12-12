@@ -59,7 +59,7 @@ public final class DeformMath {
      * @return The texel, never zero.
      */
     public static int pack(double depth, double surfaceTop) {
-        final int units = (int) Math.clamp(Math.round(depth / DEPTH_UNIT) + DEPTH_BIAS, 1, 0xFFFF);
+        final int units = Math.clamp(Math.round(depth / DEPTH_UNIT) + DEPTH_BIAS, 1, 0xFFFF);
         return (units << 16) | heightKey(surfaceTop);
     }
 
@@ -91,7 +91,7 @@ public final class DeformMath {
      * @return The index into the field.
      */
     public static int index(long texelX, long texelZ) {
-        return (int) (Math.floorMod(texelZ, SIZE) * SIZE + Math.floorMod(texelX, SIZE));
+        return Math.floorMod(texelZ, SIZE) * SIZE + Math.floorMod(texelX, SIZE);
     }
 
     /**

@@ -145,13 +145,6 @@ public final class WaterMesh {
     public static final int LEVELS = 5;
 
     /**
-     * A cell of a tile, found by its place in the world.
-     *
-     * @param tile The tile's index.
-     * @param x The cell along the tile's x.
-     * @param z The cell along its z.
-     */
-    /**
      * Values each cell has in {@link #cellValues}: its tile, x and z, and the next cell in the same
      * column of the world, at another height, or -1.
      */

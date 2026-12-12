@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -287,7 +288,7 @@ class IkGuiSuiteViewportsTest {
         assertNotNull(viewportA);
         assertEquals(IkGui.getMainViewport().id, windowA.viewportID);
         assertNotNull(viewportB);
-        assertTrue(windowB.viewportID != IkGui.getMainViewport().id);
+        assertNotEquals(IkGui.getMainViewport().id, windowB.viewportID);
 
         ctx.itemClick("//Window A/Button A");
         assertSame(windowA, g.navFocusedWindow);
@@ -321,14 +322,14 @@ class IkGuiSuiteViewportsTest {
         assertNull(g.navFocusedWindow);
 
         // The mouse actions are propagated to the focus
-        assertTrue((viewportA.flags & ViewportFlags.IS_FOCUSED) != 0);
+        assertNotEquals(0, viewportA.flags & ViewportFlags.IS_FOCUSED);
         assertEquals(0, viewportB.flags & ViewportFlags.IS_FOCUSED);
         assertTrue(viewportA.lastFocusedStampCount > viewportB.lastFocusedStampCount);
 
         // A null focus is kept after focusing viewport A again, which didn't have focus
         ctx.setRef("");
         ctx.itemClick("//Window B/Button B");
-        assertTrue((viewportB.flags & ViewportFlags.IS_FOCUSED) != 0);
+        assertNotEquals(0, viewportB.flags & ViewportFlags.IS_FOCUSED);
         assertSame(windowB, g.navFocusedWindow);
         ctx.viewportPlatformSetWindowFocus(viewportA);
         assertNull(g.navFocusedWindow);

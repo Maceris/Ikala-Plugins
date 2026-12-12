@@ -60,42 +60,42 @@ class SceneImporterTest {
                         .replace('\\', '/');
         final String gltf =
                         """
-                {
-                  "asset": {"version": "2.0"},
-                  "scene": 0,
-                  "scenes": [{"nodes": [0]}],
-                  "extensionsUsed": ["KHR_lights_punctual"],
-                  "extensions": {"KHR_lights_punctual": {"lights": [
-                    {"name": "Lamp", "type": "point", "color": [1, 0.5, 0.25], "intensity": 3}]}},
-                  "nodes": [
-                    {"name": "Root", "children": [1, 2, 3]},
-                    {"name": "Moved", "mesh": 0, "translation": [1, 0, 0]},
-                    {"name": "Stretched", "mesh": 0, "translation": [0, 0, 5],
-                     "scale": [1, 2, 1]},
-                    {"name": "Lamp", "translation": [2, 3, 4],
-                     "extensions": {"KHR_lights_punctual": {"light": 0}}}
-                  ],
-                  "meshes": [{"name": "Triangle", "primitives": [
-                    {"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
-                  "materials": [{"name": "Brick", "emissiveFactor": [0.1, 0.2, 0.3],
-                    "pbrMetallicRoughness": {
-                    "baseColorFactor": [0.5, 0.25, 1, 1], "roughnessFactor": 0.75,
-                    "baseColorTexture": {"index": 0}}}],
-                  "textures": [{"source": 0}],
-                  "images": [{"uri": "%s"}],
-                  "buffers": [{"byteLength": 44,
-                    "uri": "data:application/octet-stream;base64,%s"}],
-                  "bufferViews": [
-                    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
-                    {"buffer": 0, "byteOffset": 36, "byteLength": 6}
-                  ],
-                  "accessors": [
-                    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
-                     "min": [0, 0, 0], "max": [1, 1, 0]},
-                    {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}
-                  ]
-                }
-                """
+{
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "extensionsUsed": ["KHR_lights_punctual"],
+  "extensions": {"KHR_lights_punctual": {"lights": [
+    {"name": "Lamp", "type": "point", "color": [1, 0.5, 0.25], "intensity": 3}]}},
+  "nodes": [
+    {"name": "Root", "children": [1, 2, 3]},
+    {"name": "Moved", "mesh": 0, "translation": [1, 0, 0]},
+    {"name": "Stretched", "mesh": 0, "translation": [0, 0, 5],
+     "scale": [1, 2, 1]},
+    {"name": "Lamp", "translation": [2, 3, 4],
+     "extensions": {"KHR_lights_punctual": {"light": 0}}}
+  ],
+  "meshes": [{"name": "Triangle", "primitives": [
+    {"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+  "materials": [{"name": "Brick", "emissiveFactor": [0.1, 0.2, 0.3],
+    "pbrMetallicRoughness": {
+    "baseColorFactor": [0.5, 0.25, 1, 1], "roughnessFactor": 0.75,
+    "baseColorTexture": {"index": 0}}}],
+  "textures": [{"source": 0}],
+  "images": [{"uri": "%s"}],
+  "buffers": [{"byteLength": 44,
+    "uri": "data:application/octet-stream;base64,%s"}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 36, "byteLength": 6}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+     "min": [0, 0, 0], "max": [1, 1, 0]},
+    {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}
+  ]
+}
+"""
                         .formatted(elsewhere, data);
         Path file = folder.resolve("scene.gltf");
         Files.writeString(file, gltf);
@@ -129,7 +129,7 @@ class SceneImporterTest {
         assertFalse(progress.isEmpty());
 
         assertEquals(1, scene.meshes().size());
-        assertEquals(1, scene.meshes().get(0).triangles());
+        assertEquals(1, scene.meshes().getFirst().triangles());
         assertEquals(1, scene.uniqueTriangles());
         assertEquals(2, scene.drawnTriangles());
         assertEquals(1.0, scene.unitScale(), 1e-9);
@@ -149,7 +149,7 @@ class SceneImporterTest {
         assertEquals(2, max.y, 1e-6);
         assertEquals(5, max.z, 1e-6);
 
-        ImportedScene.ImportedMaterial material = scene.materials().get(0);
+        ImportedScene.ImportedMaterial material = scene.materials().getFirst();
         assertEquals("Brick", material.name());
         assertEquals(0.25f, material.color().y, 1e-6f);
         assertEquals(0.75f, material.roughness(), 1e-6f);
@@ -276,7 +276,7 @@ class SceneImporterTest {
     void testLights() throws IOException {
         ImportedScene scene = SceneImporter.read(writeScene(), message -> {});
         assertEquals(1, scene.lights().size());
-        ImportedScene.ImportedLight lamp = scene.lights().get(0);
+        ImportedScene.ImportedLight lamp = scene.lights().getFirst();
         assertEquals(ImportedScene.LightType.POINT, lamp.type());
         assertEquals(2, lamp.position().x, 1e-6);
         assertEquals(4, lamp.position().z, 1e-6);

@@ -80,6 +80,15 @@ public final class GltfImporter {
     /** The text that starts errors about a mesh, before its name. */
     private static final String THE_MESH = "The mesh ";
 
+    /** The field and animation channel path for a node's translation. */
+    public static final String TRANSLATION = "translation";
+
+    /** The field and animation channel path for a node's rotation. */
+    public static final String ROTATION = "rotation";
+
+    /** The vertex attribute for positions. */
+    public static final String POSITION = "POSITION";
+
     /** The glTF primitive mode for triangle lists. */
     private static final int TRIANGLES = 4;
 
@@ -102,13 +111,13 @@ public final class GltfImporter {
      */
     private GltfImporter(GltfFile file) {
         this.file = file;
-        final int nodes = file.count("nodes");
+        final int nodes = file.count(GltfFile.NODES);
         parents = new int[nodes];
         Arrays.fill(parents, -1);
         locals = new Matrix4f[nodes];
         worlds = new Matrix4f[nodes];
         for (int n = 0; n < nodes; ++n) {
-            JsonObject node = file.get("nodes", n);
+            JsonObject node = file.get(GltfFile.NODES, n);
             locals[n] = localMatrix(node);
             for (JsonElement element : GltfFile.array(node, CHILDREN)) {
                 int child = GltfJson.integer(element, CHILDREN);
@@ -202,12 +211,10 @@ public final class GltfImporter {
             return new Matrix4f().set(values);
         }
         float[] t =
-                node.has("translation")
-                        ? floats(GltfJson.array(node, "translation"))
-                        : new float[3];
+                node.has(TRANSLATION) ? floats(GltfJson.array(node, TRANSLATION)) : new float[3];
         float[] r =
-                node.has("rotation")
-                        ? floats(GltfJson.array(node, "rotation"))
+                node.has(ROTATION)
+                        ? floats(GltfJson.array(node, ROTATION))
                         : new float[] {0, 0, 0, 1};
         float[] s =
                 node.has("scale") ? floats(GltfJson.array(node, "scale")) : new float[] {1, 1, 1};
@@ -266,7 +273,7 @@ public final class GltfImporter {
         while (!pending.isEmpty()) {
             int node = pending.removeFirst();
             order.add(node);
-            for (JsonElement child : GltfFile.array(file.get("nodes", node), CHILDREN)) {
+            for (JsonElement child : GltfFile.array(file.get(GltfFile.NODES, node), CHILDREN)) {
                 if (skinIndexOfNode.containsKey(GltfJson.integer(child, CHILDREN))) {
                     pending.addLast(GltfJson.integer(child, CHILDREN));
                 }
@@ -335,8 +342,8 @@ public final class GltfImporter {
         }
 
         List<ImportedCharacter.Part> parts = new ArrayList<>();
-        for (int n = 0; n < file.count("nodes"); ++n) {
-            JsonObject node = file.get("nodes", n);
+        for (int n = 0; n < file.count(GltfFile.NODES); ++n) {
+            JsonObject node = file.get(GltfFile.NODES, n);
             if (!node.has("mesh") || !node.has("skin") || GltfJson.integer(node, "skin") != 0) {
                 if (node.has("mesh")) {
                     log.warn(
@@ -397,12 +404,12 @@ public final class GltfImporter {
             throw new IllegalArgumentException(THE_MESH + name + " isn't made of triangles");
         }
         JsonObject attributes = GltfJson.object(primitive, "attributes");
-        for (String needed : new String[] {"POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0"}) {
+        for (String needed : new String[] {POSITION, "NORMAL", "JOINTS_0", "WEIGHTS_0"}) {
             if (!attributes.has(needed)) {
                 throw new IllegalArgumentException(THE_MESH + name + " has no " + needed);
             }
         }
-        float[] positions = file.floats(GltfJson.integer(attributes, "POSITION"));
+        float[] positions = file.floats(GltfJson.integer(attributes, POSITION));
         float[] normals = file.floats(GltfJson.integer(attributes, "NORMAL"));
         float[] tangents =
                 attributes.has("TANGENT")
@@ -451,8 +458,8 @@ public final class GltfImporter {
         for (int t = 0; t < targets.size() && t < targetNames.size(); ++t) {
             String targetName = targetNames.get(t);
             JsonObject target = GltfJson.object(targets.get(t), "targets");
-            if (targetName.startsWith(FORM_TARGET_PREFIX) && target.has("POSITION")) {
-                float[] deltas = file.floats(GltfJson.integer(target, "POSITION"));
+            if (targetName.startsWith(FORM_TARGET_PREFIX) && target.has(POSITION)) {
+                float[] deltas = file.floats(GltfJson.integer(target, POSITION));
                 if (deltas.length == count * 3) {
                     String slot = targetName.substring(FORM_TARGET_PREFIX.length());
                     formDeltas.put(slot, deltas);
@@ -568,7 +575,7 @@ public final class GltfImporter {
             }
         }
         int material = primitive.has("material") ? GltfJson.integer(primitive, "material") : -1;
-        if (material < -1 || material >= file.count("materials")) {
+        if (material < -1 || material >= file.count(GltfFile.MATERIALS)) {
             throw new IllegalArgumentException(
                     THE_MESH + name + " names the missing material " + material);
         }
@@ -612,7 +619,7 @@ public final class GltfImporter {
         List<Clip.TranslationTrack> translations = new ArrayList<>();
         float start = Float.POSITIVE_INFINITY;
         float end = Float.NEGATIVE_INFINITY;
-        int rootNode = order.get(0);
+        int rootNode = order.getFirst();
         // The root's keys are relative to whatever is above it, which its rest folds in
         Matrix4f above = parents[rootNode] < 0 ? new Matrix4f() : worlds[parents[rootNode]];
         Quaternionf aboveRotation = above.getNormalizedRotation(new Quaternionf());
@@ -626,7 +633,7 @@ public final class GltfImporter {
                 continue;
             }
             String path = GltfJson.string(target, "path");
-            if (!"rotation".equals(path) && !"translation".equals(path)) {
+            if (!ROTATION.equals(path) && !TRANSLATION.equals(path)) {
                 continue;
             }
             int samplerIndex = GltfJson.integer(channel, "sampler");
@@ -637,7 +644,7 @@ public final class GltfImporter {
             JsonObject sampler = GltfJson.object(samplers.get(samplerIndex), "samplers");
             float[] times = file.floats(GltfJson.integer(sampler, "input"));
             float[] values = file.floats(GltfJson.integer(sampler, "output"));
-            int size = "rotation".equals(path) ? 4 : 3;
+            int size = ROTATION.equals(path) ? 4 : 3;
             if (sampler.has("interpolation")
                     && "CUBICSPLINE".equals(GltfJson.string(sampler, "interpolation"))) {
                 if (values.length != times.length * 3 * size) {
@@ -675,7 +682,7 @@ public final class GltfImporter {
             times = increasing(times);
             String bone = nodeName(node, "bone");
             boolean root = node == rootNode;
-            if ("rotation".equals(path)) {
+            if (ROTATION.equals(path)) {
                 if (root) {
                     for (int k = 0; k < times.length; ++k) {
                         rotation.set(
@@ -757,8 +764,8 @@ public final class GltfImporter {
      */
     private List<ImportedCharacter.MaterialData> materials() {
         List<ImportedCharacter.MaterialData> materials = new ArrayList<>();
-        for (int m = 0; m < file.count("materials"); ++m) {
-            JsonObject material = file.get("materials", m);
+        for (int m = 0; m < file.count(GltfFile.MATERIALS); ++m) {
+            JsonObject material = file.get(GltfFile.MATERIALS, m);
             JsonObject pbr =
                     material.has("pbrMetallicRoughness")
                             ? GltfJson.object(material, "pbrMetallicRoughness")
@@ -829,7 +836,7 @@ public final class GltfImporter {
             return -1;
         }
         int source = GltfJson.integer(texture, "source");
-        if (source < 0 || source >= file.count("images")) {
+        if (source < 0 || source >= file.count(GltfFile.IMAGES)) {
             throw new IllegalArgumentException("A texture names the missing image " + source);
         }
         return source;
@@ -842,8 +849,8 @@ public final class GltfImporter {
      */
     private List<ImportedCharacter.ImageData> images() {
         List<ImportedCharacter.ImageData> images = new ArrayList<>();
-        for (int i = 0; i < file.count("images"); ++i) {
-            JsonObject image = file.get("images", i);
+        for (int i = 0; i < file.count(GltfFile.IMAGES); ++i) {
+            JsonObject image = file.get(GltfFile.IMAGES, i);
             String name = image.has("name") ? GltfJson.string(image, "name") : "image " + i;
             String mime = image.has("mimeType") ? GltfJson.string(image, "mimeType") : null;
             byte[] bytes;
@@ -869,7 +876,7 @@ public final class GltfImporter {
      * @return Its name, or one made from its index.
      */
     private String nodeName(int node, String what) {
-        JsonObject json = file.get("nodes", node);
+        JsonObject json = file.get(GltfFile.NODES, node);
         return json.has("name") ? GltfJson.string(json, "name") : what + "_" + node;
     }
 

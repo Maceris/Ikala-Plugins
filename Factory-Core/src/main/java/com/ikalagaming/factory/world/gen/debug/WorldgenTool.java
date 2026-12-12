@@ -65,6 +65,12 @@ public final class WorldgenTool {
     /** The default image size, in pixels. */
     private static final int DEFAULT_SIZE = 256;
 
+    /** The option naming the density function or category to look at. */
+    public static final String OPTION_TARGET = "target";
+
+    /** The default point, the origin. */
+    public static final String DEFAULT_POINT = "0,0,0";
+
     /**
      * Run from the command line.
      *
@@ -110,7 +116,7 @@ public final class WorldgenTool {
             return 1;
         }
         try {
-            return switch (args.get(0)) {
+            return switch (args.getFirst()) {
                 case "check" -> check(options, out);
                 case "render" -> render(options, out);
                 case "hash" -> hash(options, out);
@@ -177,7 +183,7 @@ public final class WorldgenTool {
                 }
                 return fallback;
             }
-            return values.get(values.size() - 1);
+            return values.getLast();
         }
 
         /**
@@ -262,10 +268,8 @@ public final class WorldgenTool {
      * @param options The options.
      * @param out Where to print.
      * @return 0 if there are no errors.
-     * @throws IOException If a file can't be read.
      */
-    private static int check(@NonNull Options options, @NonNull PrintStream out)
-            throws IOException {
+    private static int check(@NonNull Options options, @NonNull PrintStream out) {
         WorldgenCompiler compiler =
                 new WorldgenCompiler(
                         WorldgenData.load(options.dataFolders()), options.seed(), options.blocks());
@@ -288,10 +292,8 @@ public final class WorldgenTool {
      * @param options The options.
      * @param out Where to print.
      * @return The debug context.
-     * @throws IOException If a file can't be read.
      */
-    private static WorldgenDebug load(@NonNull Options options, @NonNull PrintStream out)
-            throws IOException {
+    private static WorldgenDebug load(@NonNull Options options, @NonNull PrintStream out) {
         final WorldgenDebug.LoadResult result =
                 WorldgenDebug.load(
                         options.get("world", null),
@@ -314,10 +316,10 @@ public final class WorldgenTool {
     private static int render(@NonNull Options options, @NonNull PrintStream out)
             throws IOException {
         final WorldgenDebug debug = load(options, out);
-        final String target = options.get("target", null);
+        final String target = options.get(OPTION_TARGET, null);
         final WorldgenDebug.Plane plane =
                 WorldgenDebug.Plane.valueOf(options.get("plane", "xz").toUpperCase(Locale.ROOT));
-        final double[] origin = options.numbers("origin", DensityNode.AXIS_COUNT, "0,0,0");
+        final double[] origin = options.numbers("origin", DensityNode.AXIS_COUNT, DEFAULT_POINT);
         final double[] size =
                 options.numbers("size", IMAGE_AXES, DEFAULT_SIZE + "," + DEFAULT_SIZE);
         final int width = (int) size[0];
@@ -413,8 +415,8 @@ public final class WorldgenTool {
     private static int trace(@NonNull Options options, @NonNull PrintStream out)
             throws IOException {
         final WorldgenDebug debug = load(options, out);
-        final double[] at = options.numbers("at", DensityNode.AXIS_COUNT, "0,0,0");
-        printTrace(debug.trace(options.get("target", null), at[0], at[1], at[2]), "", out);
+        final double[] at = options.numbers("at", DensityNode.AXIS_COUNT, DEFAULT_POINT);
+        printTrace(debug.trace(options.get(OPTION_TARGET, null), at[0], at[1], at[2]), "", out);
         return 0;
     }
 
@@ -451,7 +453,7 @@ public final class WorldgenTool {
     private static int biome(@NonNull Options options, @NonNull PrintStream out)
             throws IOException {
         final WorldgenDebug debug = load(options, out);
-        final double[] at = options.numbers("at", DensityNode.AXIS_COUNT, "0,0,0");
+        final double[] at = options.numbers("at", DensityNode.AXIS_COUNT, DEFAULT_POINT);
         final WorldgenDebug.BiomeReport report = debug.biomeAt(at[0], at[1], at[2]);
         report.parameters().forEach((id, value) -> out.printf("%s = %.4f%n", id, value));
         out.println("Chosen: " + report.chosen());
@@ -482,7 +484,7 @@ public final class WorldgenTool {
                 options.numbers("box", 2 * DensityNode.AXIS_COUNT, "0,0,0,16,16,16");
         final Box box =
                 new Box(corners[0], corners[1], corners[2], corners[3], corners[4], corners[5]);
-        printBounds(debug.bounds(options.get("target", null), box), "", out);
+        printBounds(debug.bounds(options.get(OPTION_TARGET, null), box), "", out);
         return 0;
     }
 

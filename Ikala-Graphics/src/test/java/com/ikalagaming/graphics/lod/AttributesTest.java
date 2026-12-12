@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -119,14 +120,6 @@ class AttributesTest {
     }
 
     /**
-     * Simplified levels keep their textured triangles' attributes: every corner's normal points out
-     * from the sphere's center, its texture coordinates are where the sphere's mapping puts it, and
-     * no small triangle spans the seam. The seam's vertices slide along it as the sphere
-     * simplifies, so coarse levels get triangles reaching most of the way around, whose u rightly
-     * spans more than half; a small one beside the seam whose u went from one end to the other
-     * would take attributes from the wrong side.
-     */
-    /**
      * A shell corner's grazing coverage rides in its normal's low bits and comes back to the byte,
      * moving the normal by no more than those bits, and never to -32768 at the octahedron's edge.
      */
@@ -146,12 +139,20 @@ class AttributesTest {
                     final short a = (short) (out[0] >>> (16 * half));
                     final short b = (short) (plain >>> (16 * half));
                     assertTrue(Math.abs(a - b) <= 2 * 15, a + " against " + b);
-                    assertTrue(a != Short.MIN_VALUE, "A snorm16 of -32768");
+                    assertNotEquals(Short.MIN_VALUE, a, "A snorm16 of -32768");
                 }
             }
         }
     }
 
+    /**
+     * Simplified levels keep their textured triangles' attributes: every corner's normal points out
+     * from the sphere's center, its texture coordinates are where the sphere's mapping puts it, and
+     * no small triangle spans the seam. The seam's vertices slide along it as the sphere
+     * simplifies, so coarse levels get triangles reaching most of the way around, whose u rightly
+     * spans more than half; a small one beside the seam whose u went from one end to the other
+     * would take attributes from the wrong side.
+     */
     @Test
     void testAttributesSurviveSimplification() {
         final LodDag dag = DagBuilder.build(java.util.List.of(sphere()), OPTIONS);

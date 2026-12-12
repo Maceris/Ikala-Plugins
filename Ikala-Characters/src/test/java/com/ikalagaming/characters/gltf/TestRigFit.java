@@ -126,7 +126,8 @@ class TestRigFit {
 
         ImportedCharacter placed = character.onRig(rig());
         Assertions.assertEquals(rig().id(), placed.rig().id());
-        Assertions.assertEquals(3, placed.parts().get(0).joints()[0], "The hand is 3rd in the rig");
+        Assertions.assertEquals(
+                3, placed.parts().getFirst().joints()[0], "The hand is 3rd in the rig");
         Assertions.assertEquals(handRest, placed.rest().get("hand"), "The file's rests stay");
         Assertions.assertEquals(
                 new Vector3f(0.2f, 0, 0),

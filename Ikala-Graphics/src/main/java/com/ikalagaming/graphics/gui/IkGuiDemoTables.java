@@ -1096,7 +1096,7 @@ class IkGuiDemoTables {
             for (int column = 0; column < columnCount; column++) {
                 columnFlagsOut[column] = IkGui.tableGetColumnFlags(column);
             }
-            final float indentStep = (float) ((int) textBaseWidth / 2);
+            final float indentStep = (int) textBaseWidth / 2;
             for (int row = 0; row < 8; row++) {
                 // Add some indentation to demonstrate usage of per-column INDENT_ENABLE and
                 // INDENT_DISABLE flags

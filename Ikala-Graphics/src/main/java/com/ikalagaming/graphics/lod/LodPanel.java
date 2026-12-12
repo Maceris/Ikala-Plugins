@@ -448,7 +448,8 @@ public final class LodPanel implements AutoCloseable {
             if (residency != null) {
                 IkGui.text(
                         String.format(
-                                "On the GPU: %,d of %,d groups, %.1f of %.1f MiB (%.1f MiB wanted).",
+                                "On the GPU: %,d of %,d groups, %.1f of %.1f MiB (%.1f MiB"
+                                        + " wanted).",
                                 residency.shownUnits(),
                                 residency.units(),
                                 residency.loadedBytes() / BYTES_PER_MIB,
@@ -483,7 +484,7 @@ public final class LodPanel implements AutoCloseable {
             return;
         }
         if (IkGui.collapsingHeader("Fidelity##lod", TreeNodeFlags.DEFAULT_OPEN)) {
-            LodTables.draw(fidelity.get(0));
+            LodTables.draw(fidelity.getFirst());
         }
         if (IkGui.collapsingHeader("Material shares##lod")) {
             fidelity.subList(1, fidelity.size()).forEach(LodTables::draw);

@@ -1766,10 +1766,9 @@ class IkGuiImplTables {
                     context.io.mousePosition.x
                             - context.activeIDClickOffset.x
                             + IkGuiInternal.truncate(TABLE_RESIZE_SEPARATOR_HALF_THICKNESS);
-            final float newWidth =
+            table.resizedColumnNextWidth =
                     IkGuiInternal.truncate(
                             newX2 - column.minX - table.cellSpacingX1 - table.cellPaddingX * 2.0f);
-            table.resizedColumnNextWidth = newWidth;
         }
 
         table.isActiveIDInTable = context.activeIDIsAlive != 0 && !table.isActiveIDAliveBeforeTable;
@@ -1990,8 +1989,8 @@ class IkGuiImplTables {
                 && initWidthOrWeight > 0.0f) {
             IkGuiImplDebugTools.reportError(
                     log,
-                    "tableSetupColumn(): can only specify a width/weight if the sizing policy is set"
-                            + " explicitly in either the table or the column");
+                    "tableSetupColumn(): can only specify a width/weight if the sizing policy is"
+                            + " set explicitly in either the table or the column");
             return;
         }
 

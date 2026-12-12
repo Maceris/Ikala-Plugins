@@ -40,6 +40,9 @@ public final class ModelPreview {
     /** What a texture graph file's name ends with, minus the graph suffix, for its base color. */
     private static final String PNG = ".png";
 
+    /** The start of a problem about a slot; the slot's name follows it. */
+    public static final String SLOT_PREFIX = "slot ";
+
     /** Not made. */
     private ModelPreview() {}
 
@@ -126,13 +129,13 @@ public final class ModelPreview {
                     try {
                         final Path named = folder.resolve(pick).normalize();
                         if (!Files.isRegularFile(named)) {
-                            problems.add("slot " + slot + ": there is no " + pick);
+                            problems.add(SLOT_PREFIX + slot + ": there is no " + pick);
                             return;
                         }
                         final Path file = picture(named);
                         if (file == null || !Files.isRegularFile(file)) {
                             problems.add(
-                                    "slot "
+                                    SLOT_PREFIX
                                             + slot
                                             + ": "
                                             + pick
@@ -141,15 +144,20 @@ public final class ModelPreview {
                         }
                         final BufferedImage image = ImageIO.read(file.toFile());
                         if (image == null) {
-                            problems.add("slot " + slot + ": " + file + " isn't an image");
+                            problems.add(SLOT_PREFIX + slot + ": " + file + " isn't an image");
                         } else {
                             out.put(slot, image);
                         }
                     } catch (java.nio.file.NoSuchFileException e) {
-                        problems.add("slot " + slot + ": there is no " + pick);
+                        problems.add(SLOT_PREFIX + slot + ": there is no " + pick);
                     } catch (IOException | RuntimeException e) {
                         problems.add(
-                                "slot " + slot + ": can't read " + pick + ": " + e.getMessage());
+                                SLOT_PREFIX
+                                        + slot
+                                        + ": can't read "
+                                        + pick
+                                        + ": "
+                                        + e.getMessage());
                     }
                 });
         return out;

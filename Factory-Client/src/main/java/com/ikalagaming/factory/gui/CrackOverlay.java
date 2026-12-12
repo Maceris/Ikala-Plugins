@@ -85,11 +85,11 @@ public final class CrackOverlay {
     /** Draws. */
     private final GraphicsContext graphics;
 
-    /** Each stage's material, once made. */
+    /**
+     * Each stage's material, once made. Their textures are owned by the plugin's graphics context,
+     * which releases them when it closes.
+     */
     private final List<Material> materials = new ArrayList<>();
-
-    /** The textures behind them. */
-    private final List<TextureHandle> textures = new ArrayList<>();
 
     /** A model for each shape cracked so far. */
     private final Map<BlockShape, Model> models = new HashMap<>();
@@ -267,7 +267,6 @@ public final class CrackOverlay {
                                         SIZE,
                                         TextureWrap.CLAMP,
                                         TextureFilter.PIXELS);
-                textures.add(texture);
                 final Material material = new Material();
                 material.setTexture(texture);
                 material.getBaseColor().set(Material.DEFAULT_COLOR);

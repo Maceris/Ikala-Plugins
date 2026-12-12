@@ -106,7 +106,7 @@ class TestCharacterLook {
 
         look.chooseVariant(1);
         Assertions.assertEquals(0.5f, look.values().get(HEIGHT)[0]);
-        Slider height = look.sliders().get(0);
+        Slider height = look.sliders().getFirst();
         Assertions.assertEquals(new Range(0, 1), look.range(height, Slider.CONTEXT_PLAYER));
 
         // Randomizing stays in the variant's range

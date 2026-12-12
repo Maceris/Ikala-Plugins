@@ -250,9 +250,8 @@ class ParticleEffectLoaderTest {
         assertEquals(ParticleEffectLoader.KEYS, root.keySet());
         // Without a splash, it is left out
         final Map<?, ?> fire =
-                (Map<?, ?>)
-                        new Yaml(new SafeConstructor(new LoaderOptions()))
-                                .load(ParticleEffectLoader.write(ParticleSamples.FIRE));
+                new Yaml(new SafeConstructor(new LoaderOptions()))
+                        .load(ParticleEffectLoader.write(ParticleSamples.FIRE));
         assertFalse(fire.containsKey(ParticleEffectLoader.SPLASH));
         final Map<?, ?> color = (Map<?, ?>) root.get(ParticleEffectLoader.COLOR);
         assertTrue(color.containsKey(ParticleEffectLoader.START));

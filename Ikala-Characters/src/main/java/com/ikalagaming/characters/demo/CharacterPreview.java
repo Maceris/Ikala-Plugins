@@ -160,7 +160,7 @@ public final class CharacterPreview {
         if (idle != null) {
             return idle;
         }
-        return character.clips().isEmpty() ? null : character.clips().get(0);
+        return character.clips().isEmpty() ? null : character.clips().getFirst();
     }
 
     /**

@@ -329,7 +329,7 @@ public final class AssetFile {
             // A little room over, so a slightly larger file next time fits too
             final int room =
                     length <= KEPT_SCRATCH_BYTES
-                            ? Math.min(KEPT_SCRATCH_BYTES, Math.max(length, length + length / 4))
+                            ? Math.clamp(length + length / 4, length, KEPT_SCRATCH_BYTES)
                             : length;
             buffer = ByteBuffer.allocate(room);
         }

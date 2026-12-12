@@ -875,11 +875,7 @@ public class UiManager {
      * @return The time in milliseconds, or -1 if it can't be read.
      */
     private long modified(Path file) {
-        java.io.File asFile = specFiles.get(file);
-        if (asFile == null) {
-            asFile = file.toFile();
-            specFiles.put(file, asFile);
-        }
+        final java.io.File asFile = specFiles.computeIfAbsent(file, Path::toFile);
         final long time = asFile.lastModified();
         return time == 0 ? -1 : time;
     }

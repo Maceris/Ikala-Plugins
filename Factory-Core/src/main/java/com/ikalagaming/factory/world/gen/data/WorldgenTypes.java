@@ -113,11 +113,77 @@ public final class WorldgenTypes {
     /** Degrees in a half turn, for converting to radians. */
     private static final double HALF_TURN_DEGREES = 180;
 
+    /** A density value field. */
+    public static final String FIELD_DENSITY = "density";
+
+    /** The noise a noise node samples. */
+    public static final String FIELD_NOISE = "noise";
+
+    /** A simplex noise's octaves. */
+    public static final String FIELD_FRACTAL = "fractal";
+
+    /** How much finer each octave is. */
+    public static final String FIELD_LACUNARITY = "lacunarity";
+
+    /** A subdivision noise's doorways. */
+    public static final String FIELD_DOORS = "doors";
+
+    /** A doorway's or corridor's width. */
+    public static final String FIELD_WIDTH = "width";
+
+    /** How often doorways repeat up, or the height fluid fills up to. */
+    public static final String FIELD_LEVEL = "level";
+
+    /** A subdivision noise's corridors. */
+    public static final String FIELD_CORRIDORS = "corridors";
+
+    /** The size of a noise's features. */
+    public static final String FIELD_WAVELENGTH = "wavelength";
+
+    /** A spline's points. */
+    public static final String FIELD_POINTS = "points";
+
+    /** What a step gives below its threshold. */
+    public static final String FIELD_BELOW = "below";
+
+    /** How far something is moved. */
+    public static final String FIELD_OFFSET = "offset";
+
+    /** A shape's center. */
+    public static final String FIELD_CENTER = "center";
+
+    /** A shape's or blur's radius. */
+    public static final String FIELD_RADIUS = "radius";
+
+    /** The size above which subdivision boxes always split. */
+    public static final String FIELD_MAX_SIZE = "max_size";
+
+    /** How likely each axis is to be split along. */
+    public static final String FIELD_AXIS_WEIGHTS = "axis_weights";
+
+    /** The fluid's block. */
+    public static final String FIELD_FLUID = "fluid";
+
+    /** Straight lines between spline points. */
+    public static final String INTERP_LINEAR = "linear";
+
+    /** Smooth curves between spline points. */
+    public static final String INTERP_CUBIC = "cubic";
+
+    /** The description of a position field. */
+    public static final String DESC_WHERE = "Where it is";
+
+    /** The description of the usual child field. */
+    public static final String DESC_ARG = "The value it works on";
+
+    /** The message key for a number below its least value. */
+    public static final String OUT_OF_RANGE = "WORLDGEN_OUT_OF_RANGE";
+
     /** A spline's point. */
     private static final Schema SPLINE_POINT =
             Schema.of(
                     "spline point",
-                    WorldgenFields.number("x", "Where it is"),
+                    WorldgenFields.number("x", DESC_WHERE),
                     WorldgenFields.number("y", "What the spline gives there"));
 
     /** A noise's octaves. */
@@ -127,7 +193,7 @@ public final class WorldgenTypes {
                     Field.choice("mode", "fbm", "How octaves add up", "fbm", "ridged", "billow"),
                     Field.integer("octaves", 1, 1, MAX_OCTAVES, "How many octaves"),
                     Field.number(
-                            "lacunarity",
+                            FIELD_LACUNARITY,
                             DEFAULT_LACUNARITY,
                             Double.MIN_VALUE,
                             Double.MAX_VALUE,
@@ -162,7 +228,7 @@ public final class WorldgenTypes {
             Schema.of(
                     "doors",
                     Field.integer(
-                            "width",
+                            FIELD_WIDTH,
                             DEFAULT_DOOR_WIDTH,
                             1,
                             MAX_DOOR_SIZE,
@@ -180,7 +246,7 @@ public final class WorldgenTypes {
                             MAX_DOOR_SIZE,
                             "One doorway for each this many blocks of wall, and at least one"),
                     Field.integer(
-                            "level",
+                            FIELD_LEVEL,
                             0,
                             0,
                             MAX_DOOR_SIZE,
@@ -203,14 +269,11 @@ public final class WorldgenTypes {
                             1,
                             "The chance a split leaves a corridor between its halves"),
                     Field.integer(
-                            "width",
+                            FIELD_WIDTH,
                             DEFAULT_CORRIDOR_WIDTH,
                             1,
                             MAX_DOOR_SIZE,
                             "The corridor's width, its walls included"));
-
-    /** The field every typed object has. */
-    private static final String TYPE = "type";
 
     /** The usual child field. */
     private static final String ARG = "arg";
@@ -274,7 +337,7 @@ public final class WorldgenTypes {
         final double[] values = reader.numbers(DensityNode.AXIS_COUNT);
         for (double value : values) {
             if (value < min && !(allowZero && value == 0)) {
-                reader.error("WORLDGEN_OUT_OF_RANGE", min);
+                reader.error(OUT_OF_RANGE, min);
                 break;
             }
         }
@@ -306,14 +369,12 @@ public final class WorldgenTypes {
         DENSITY.register(
                 "constant",
                 Schema.of("constant", WorldgenFields.number("value", "The value everywhere")),
-                (r, c) -> {
-                    return new Sources.Constant(r.get("value").number());
-                });
+                (r, c) -> new Sources.Constant(r.get("value").number()));
         DENSITY.register(
                 "noise",
                 Schema.of(
                         "noise",
-                        WorldgenFields.noise("noise", "The noise sampled"),
+                        WorldgenFields.noise(FIELD_NOISE, "The noise sampled"),
                         Field.text(
                                 "channel",
                                 Noise.VALUE_CHANNEL,
@@ -324,13 +385,16 @@ public final class WorldgenTypes {
                                 "Changes the noise's pattern without changing its kind"),
                         WorldgenFields.optional(
                                 WorldgenFields.perAxis(
-                                        "wavelength",
-                                        "The size of its features, in blocks, in place of the noise's own"))),
+                                        FIELD_WAVELENGTH,
+                                        "The size of its features, in blocks, in place of the"
+                                                + " noise's own"))),
                 (r, c) -> {
                     final String salt = r.has("salt") ? r.get("salt").string() : null;
                     final double[] wavelength =
-                            r.has("wavelength") ? perAxis(r.get("wavelength"), 0, false) : null;
-                    final Optional<Noise> noise = c.noise(r.get("noise"), salt, wavelength);
+                            r.has(FIELD_WAVELENGTH)
+                                    ? perAxis(r.get(FIELD_WAVELENGTH), 0, false)
+                                    : null;
+                    final Optional<Noise> noise = c.noise(r.get(FIELD_NOISE), salt, wavelength);
                     if (noise.isEmpty()) {
                         return new Sources.Constant(0);
                     }
@@ -350,9 +414,7 @@ public final class WorldgenTypes {
         DENSITY.register(
                 "axis",
                 Schema.of("axis", WorldgenFields.axis("axis", "The coordinate it gives")),
-                (r, c) -> {
-                    return new Sources.Axis(axis(r.get("axis")));
-                });
+                (r, c) -> new Sources.Axis(axis(r.get("axis"))));
         for (String type : List.of("ref", "parameter")) {
             DENSITY.register(
                     type,
@@ -399,16 +461,14 @@ public final class WorldgenTypes {
         for (Arithmetic.UnaryOp op : Arithmetic.UnaryOp.values()) {
             DENSITY.register(
                     op.name().toLowerCase(Locale.ROOT),
-                    Schema.of("unary", WorldgenFields.density(ARG, "The value it works on")),
-                    (r, c) -> {
-                        return new Arithmetic.Unary(op, c.density(r.get(ARG)));
-                    });
+                    Schema.of("unary", WorldgenFields.density(ARG, DESC_ARG)),
+                    (r, c) -> new Arithmetic.Unary(op, c.density(r.get(ARG))));
         }
         DENSITY.register(
                 "clamp",
                 Schema.of(
                         "clamp",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.number("min", "The least it gives"),
                         WorldgenFields.number("max", "The most it gives")),
                 (r, c) -> {
@@ -423,7 +483,7 @@ public final class WorldgenTypes {
                 "remap",
                 Schema.of(
                         "remap",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.range("from", "The range of values it takes"),
                         WorldgenFields.range("to", "The range that range becomes")),
                 (r, c) -> {
@@ -440,24 +500,26 @@ public final class WorldgenTypes {
                 "spline",
                 Schema.of(
                         "spline",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.objects(
-                                "points", SPLINE_POINT, "The points it passes through, x rising"),
+                                FIELD_POINTS,
+                                SPLINE_POINT,
+                                "The points it passes through, x rising"),
                         Field.choice(
                                 "interp",
-                                "linear",
+                                INTERP_LINEAR,
                                 "How it curves between points",
-                                "linear",
-                                "cubic")),
+                                INTERP_LINEAR,
+                                INTERP_CUBIC)),
                 (r, c) -> {
                     final FieldReader interp = r.get("interp");
-                    final String mode = interp.string("linear");
-                    if (!"linear".equals(mode) && !"cubic".equals(mode)) {
+                    final String mode = interp.string(INTERP_LINEAR);
+                    if (!INTERP_LINEAR.equals(mode) && !INTERP_CUBIC.equals(mode)) {
                         interp.error("WORLDGEN_BAD_INTERP");
                     }
-                    final List<FieldReader> points = r.get("points").list();
+                    final List<FieldReader> points = r.get(FIELD_POINTS).list();
                     if (points.isEmpty()) {
-                        r.get("points").error("WORLDGEN_EMPTY_LIST");
+                        r.get(FIELD_POINTS).error("WORLDGEN_EMPTY_LIST");
                         return new Sources.Constant(0);
                     }
                     double[] xs = new double[points.size()];
@@ -472,7 +534,7 @@ public final class WorldgenTypes {
                         }
                     }
                     return new Arithmetic.Spline(
-                            c.density(r.get(ARG)), xs, ys, "cubic".equals(mode));
+                            c.density(r.get(ARG)), xs, ys, INTERP_CUBIC.equals(mode));
                 });
         DENSITY.register(
                 "lerp",
@@ -481,30 +543,30 @@ public final class WorldgenTypes {
                         WorldgenFields.density("t", "How far from a to b, 0 to 1"),
                         WorldgenFields.density("a", "The value at 0"),
                         WorldgenFields.density("b", "The value at 1")),
-                (r, c) -> {
-                    return new Arithmetic.Lerp(
-                            c.density(r.get("t")), c.density(r.get("a")), c.density(r.get("b")));
-                });
+                (r, c) ->
+                        new Arithmetic.Lerp(
+                                c.density(r.get("t")),
+                                c.density(r.get("a")),
+                                c.density(r.get("b"))));
         DENSITY.register(
                 "step",
                 Schema.of(
                         "step",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.number("threshold", "Where it steps"),
-                        WorldgenFields.number("below", "What it gives below the threshold"),
+                        WorldgenFields.number(FIELD_BELOW, "What it gives below the threshold"),
                         WorldgenFields.number("above", "What it gives at or above it")),
-                (r, c) -> {
-                    return new Arithmetic.Step(
-                            c.density(r.get(ARG)),
-                            r.get("threshold").number(),
-                            r.get("below").number(),
-                            r.get("above").number());
-                });
+                (r, c) ->
+                        new Arithmetic.Step(
+                                c.density(r.get(ARG)),
+                                r.get("threshold").number(),
+                                r.get(FIELD_BELOW).number(),
+                                r.get("above").number()));
         DENSITY.register(
                 "range_mask",
                 Schema.of(
                         "range_mask",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.number("min", "Where the range starts"),
                         WorldgenFields.number("max", "Where it ends"),
                         Field.number(
@@ -522,7 +584,7 @@ public final class WorldgenTypes {
                     final FieldReader falloffField = r.get("falloff");
                     final double falloff = falloffField.number(0);
                     if (falloff < 0) {
-                        falloffField.error("WORLDGEN_OUT_OF_RANGE", 0);
+                        falloffField.error(OUT_OF_RANGE, 0);
                     }
                     return new Arithmetic.RangeMask(c.density(r.get(ARG)), min, max, falloff);
                 });
@@ -534,17 +596,17 @@ public final class WorldgenTypes {
                 "translate",
                 Schema.of(
                         "translate",
-                        WorldgenFields.density(ARG, "The value it works on"),
-                        WorldgenFields.perAxis("offset", "How far it moves the value")),
-                (r, c) -> {
-                    return new Transforms.Translate(
-                            c.density(r.get(ARG)), r.get("offset").numbers(DensityNode.AXIS_COUNT));
-                });
+                        WorldgenFields.density(ARG, DESC_ARG),
+                        WorldgenFields.perAxis(FIELD_OFFSET, "How far it moves the value")),
+                (r, c) ->
+                        new Transforms.Translate(
+                                c.density(r.get(ARG)),
+                                r.get(FIELD_OFFSET).numbers(DensityNode.AXIS_COUNT)));
         DENSITY.register(
                 "scale",
                 Schema.of(
                         "scale",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.perAxis("factor", "How much it stretches the value; not 0")),
                 (r, c) -> {
                     final FieldReader factorField = r.get("factor");
@@ -561,7 +623,7 @@ public final class WorldgenTypes {
                 "rotate",
                 Schema.of(
                         "rotate",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.axis("axis", "What it turns about"),
                         WorldgenFields.number("degrees", "How far it turns")),
                 (r, c) -> {
@@ -577,7 +639,7 @@ public final class WorldgenTypes {
                 "warp",
                 Schema.of(
                         "warp",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.densities("by", "How far to move x, y and z: three values"),
                         WorldgenFields.number("amplitude", "How strongly")),
                 (r, c) -> {
@@ -598,19 +660,18 @@ public final class WorldgenTypes {
                 "repeat",
                 Schema.of(
                         "repeat",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.perAxis(
                                 "period",
                                 "How often it repeats, in blocks; 0 for never on an axis")),
-                (r, c) -> {
-                    return new Transforms.Repeat(
-                            c.density(r.get(ARG)), perAxis(r.get("period"), 1, true));
-                });
+                (r, c) ->
+                        new Transforms.Repeat(
+                                c.density(r.get(ARG)), perAxis(r.get("period"), 1, true)));
         DENSITY.register(
                 "mirror",
                 Schema.of(
                         "mirror",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         Field.list(
                                         "axes",
                                         WorldgenFields.axis("axis", "An axis"),
@@ -627,13 +688,12 @@ public final class WorldgenTypes {
                 "quantize",
                 Schema.of(
                         "quantize",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.perAxis(
                                 "step", "The size of its steps, in blocks; 0 for none on an axis")),
-                (r, c) -> {
-                    return new Transforms.Quantize(
-                            c.density(r.get(ARG)), perAxis(r.get("step"), 1, true));
-                });
+                (r, c) ->
+                        new Transforms.Quantize(
+                                c.density(r.get(ARG)), perAxis(r.get("step"), 1, true)));
     }
 
     /** Register the signed distance shapes. */
@@ -642,18 +702,17 @@ public final class WorldgenTypes {
                 "sphere",
                 Schema.of(
                         "sphere",
-                        WorldgenFields.perAxis("center", "Where it is"),
-                        WorldgenFields.number("radius", "How big it is; above 0")),
-                (r, c) -> {
-                    return new Shapes.Sphere(
-                            r.get("center").numbers(DensityNode.AXIS_COUNT),
-                            positive(r.get("radius")));
-                });
+                        WorldgenFields.perAxis(FIELD_CENTER, DESC_WHERE),
+                        WorldgenFields.number(FIELD_RADIUS, "How big it is; above 0")),
+                (r, c) ->
+                        new Shapes.Sphere(
+                                r.get(FIELD_CENTER).numbers(DensityNode.AXIS_COUNT),
+                                positive(r.get(FIELD_RADIUS))));
         DENSITY.register(
                 "box",
                 Schema.of(
                         "box",
-                        WorldgenFields.perAxis("center", "Where it is"),
+                        WorldgenFields.perAxis(FIELD_CENTER, DESC_WHERE),
                         WorldgenFields.perAxis("half_size", "Half its size on each axis; above 0"),
                         Field.number(
                                 "rounding",
@@ -670,7 +729,7 @@ public final class WorldgenTypes {
                         roundingField.error("WORLDGEN_BAD_ROUNDING");
                     }
                     return new Shapes.BoxShape(
-                            r.get("center").numbers(DensityNode.AXIS_COUNT),
+                            r.get(FIELD_CENTER).numbers(DensityNode.AXIS_COUNT),
                             half,
                             Math.clamp(rounding, 0, Math.max(smallest, 0)));
                 });
@@ -678,24 +737,23 @@ public final class WorldgenTypes {
                 "cylinder",
                 Schema.of(
                         "cylinder",
-                        WorldgenFields.perAxis("center", "Where it is"),
+                        WorldgenFields.perAxis(FIELD_CENTER, DESC_WHERE),
                         WorldgenFields.axis("axis", "Which way it stands"),
-                        WorldgenFields.number("radius", "How wide it is; above 0"),
+                        WorldgenFields.number(FIELD_RADIUS, "How wide it is; above 0"),
                         WorldgenFields.number("half_height", "Half how tall it is; above 0")),
-                (r, c) -> {
-                    return new Shapes.Cylinder(
-                            r.get("center").numbers(DensityNode.AXIS_COUNT),
-                            axis(r.get("axis")),
-                            positive(r.get("radius")),
-                            positive(r.get("half_height")));
-                });
+                (r, c) ->
+                        new Shapes.Cylinder(
+                                r.get(FIELD_CENTER).numbers(DensityNode.AXIS_COUNT),
+                                axis(r.get("axis")),
+                                positive(r.get(FIELD_RADIUS)),
+                                positive(r.get("half_height"))));
         DENSITY.register(
                 "plane",
                 Schema.of(
                         "plane",
                         WorldgenFields.perAxis("normal", "Which way it faces; not 0"),
                         WorldgenFields.number(
-                                "offset", 0, "How far it is from the origin along the normal")),
+                                FIELD_OFFSET, 0, "How far it is from the origin along the normal")),
                 (r, c) -> {
                     final FieldReader normalField = r.get("normal");
                     double[] normal = normalField.numbers(DensityNode.AXIS_COUNT);
@@ -708,7 +766,7 @@ public final class WorldgenTypes {
                             normal[i] /= length;
                         }
                     }
-                    return new Shapes.Plane(normal, r.get("offset").number(0));
+                    return new Shapes.Plane(normal, r.get(FIELD_OFFSET).number(0));
                 });
     }
 
@@ -718,28 +776,27 @@ public final class WorldgenTypes {
                 "interpolated",
                 Schema.of(
                         "interpolated",
-                        WorldgenFields.density(ARG, "The value it works on"),
+                        WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.perAxis(
                                 "cell",
                                 "The size of the cells it samples and blends between, at least 1")),
-                (r, c) -> {
-                    return new Interpolated(
-                            c.density(r.get(ARG)),
-                            perAxis(r.get("cell"), 1, false),
-                            false,
-                            c.nextSlot());
-                });
+                (r, c) ->
+                        new Interpolated(
+                                c.density(r.get(ARG)),
+                                perAxis(r.get("cell"), 1, false),
+                                false,
+                                c.nextSlot()));
         DENSITY.register(
                 "blur",
                 Schema.of(
                         "blur",
-                        WorldgenFields.density(ARG, "The value it works on"),
-                        WorldgenFields.number("radius", "How far it blurs, at least 1")),
+                        WorldgenFields.density(ARG, DESC_ARG),
+                        WorldgenFields.number(FIELD_RADIUS, "How far it blurs, at least 1")),
                 (r, c) -> {
-                    final FieldReader radiusField = r.get("radius");
+                    final FieldReader radiusField = r.get(FIELD_RADIUS);
                     final double radius = radiusField.number();
                     if (radius < 1) {
-                        radiusField.error("WORLDGEN_OUT_OF_RANGE", 1);
+                        radiusField.error(OUT_OF_RANGE, 1);
                     }
                     final double cell = Math.max(radius, 1);
                     return new Interpolated(
@@ -764,10 +821,10 @@ public final class WorldgenTypes {
                                 "2 to ignore y, or 3"),
                         WorldgenFields.optional(
                                 WorldgenFields.perAxis(
-                                        "wavelength",
+                                        FIELD_WAVELENGTH,
                                         "The size of its features, in blocks; 64 by default")),
                         Field.text("salt", null, "Changes the pattern; the file's ID by default"),
-                        Field.object("fractal", FRACTAL, "Octaves of finer noise added on")),
+                        Field.object(FIELD_FRACTAL, FRACTAL, "Octaves of finer noise added on")),
                 (r, seed, wavelengthOverride, c) -> {
                     final FieldReader dimensionsField = r.get("dimensions");
                     final int dimensions = dimensionsField.integer(DensityNode.AXIS_COUNT);
@@ -777,8 +834,8 @@ public final class WorldgenTypes {
                     double[] wavelength = wavelengthOverride;
                     if (wavelength == null) {
                         wavelength =
-                                r.has("wavelength")
-                                        ? perAxis(r.get("wavelength"), Double.MIN_VALUE, false)
+                                r.has(FIELD_WAVELENGTH)
+                                        ? perAxis(r.get(FIELD_WAVELENGTH), Double.MIN_VALUE, false)
                                         : new double[] {
                                             DEFAULT_WAVELENGTH,
                                             DEFAULT_WAVELENGTH,
@@ -789,8 +846,8 @@ public final class WorldgenTypes {
                     int octaves = 1;
                     double lacunarity = DEFAULT_LACUNARITY;
                     double gain = DEFAULT_GAIN;
-                    if (r.has("fractal")) {
-                        final FieldReader fractal = r.get("fractal");
+                    if (r.has(FIELD_FRACTAL)) {
+                        final FieldReader fractal = r.get(FIELD_FRACTAL);
                         fractal.warnUnknownFields(FRACTAL);
                         final FieldReader modeField = fractal.get("mode");
                         try {
@@ -807,8 +864,8 @@ public final class WorldgenTypes {
                             octaves = 1;
                         }
                         lacunarity =
-                                fractal.has("lacunarity")
-                                        ? positive(fractal.get("lacunarity"))
+                                fractal.has(FIELD_LACUNARITY)
+                                        ? positive(fractal.get(FIELD_LACUNARITY))
                                         : DEFAULT_LACUNARITY;
                         gain = fractal.has("gain") ? positive(fractal.get("gain")) : DEFAULT_GAIN;
                     }
@@ -858,7 +915,7 @@ public final class WorldgenTypes {
     private static int whole(@NonNull FieldReader reader, int fallback, int min) {
         final int value = reader.integer(fallback);
         if (value < min || value > MAX_DOOR_SIZE) {
-            reader.error("WORLDGEN_OUT_OF_RANGE", min);
+            reader.error(OUT_OF_RANGE, min);
             return fallback;
         }
         return value;
@@ -873,7 +930,7 @@ public final class WorldgenTypes {
     private static double chance(@NonNull FieldReader reader) {
         final double value = reader.number(0);
         if (value < 0 || value > 1) {
-            reader.error("WORLDGEN_OUT_OF_RANGE", 0);
+            reader.error(OUT_OF_RANGE, 0);
         }
         return Math.clamp(value, 0, 1);
     }
@@ -890,7 +947,7 @@ public final class WorldgenTypes {
                                 "min_size", "The smallest a room can be, in whole blocks"),
                         WorldgenFields.optional(
                                 WorldgenFields.perAxis(
-                                        "max_size",
+                                        FIELD_MAX_SIZE,
                                         "Larger boxes always split where they can; the root size"
                                                 + " by default")),
                         Field.number(
@@ -901,11 +958,12 @@ public final class WorldgenTypes {
                                 "The chance each box that can split does"),
                         WorldgenFields.optional(
                                 WorldgenFields.perAxis(
-                                        "axis_weights",
+                                        FIELD_AXIS_WEIGHTS,
                                         "How likely each axis is to be split along; 1 by default")),
-                        Field.object("doors", DOORS, "Doorways through the walls; none by default"),
                         Field.object(
-                                "corridors",
+                                FIELD_DOORS, DOORS, "Doorways through the walls; none by default"),
+                        Field.object(
+                                FIELD_CORRIDORS,
                                 CORRIDORS,
                                 "Corridors left between the halves of splits; none by default"),
                         Field.text("salt", null, "Changes the pattern; the file's ID by default")),
@@ -913,32 +971,34 @@ public final class WorldgenTypes {
                     final long[] root = wholeSizes(r.get("root_size"));
                     final long[] min = wholeSizes(r.get("min_size"));
                     final long[] max =
-                            r.has("max_size") ? wholeSizes(r.get("max_size")) : root.clone();
+                            r.has(FIELD_MAX_SIZE)
+                                    ? wholeSizes(r.get(FIELD_MAX_SIZE))
+                                    : root.clone();
                     final double chance = r.get("split_chance").number(DEFAULT_SPLIT_CHANCE);
                     final double[] weights =
-                            r.has("axis_weights")
-                                    ? perAxis(r.get("axis_weights"), 0, false)
+                            r.has(FIELD_AXIS_WEIGHTS)
+                                    ? perAxis(r.get(FIELD_AXIS_WEIGHTS), 0, false)
                                     : new double[] {1, 1, 1};
                     BoxSubdivision.Doors doors = BoxSubdivision.Doors.NONE;
-                    if (r.has("doors")) {
-                        final FieldReader d = r.get("doors");
+                    if (r.has(FIELD_DOORS)) {
+                        final FieldReader d = r.get(FIELD_DOORS);
                         d.warnUnknownFields(DOORS);
                         doors =
                                 new BoxSubdivision.Doors(
-                                        whole(d.get("width"), DEFAULT_DOOR_WIDTH, 1),
+                                        whole(d.get(FIELD_WIDTH), DEFAULT_DOOR_WIDTH, 1),
                                         whole(d.get("height"), DEFAULT_DOOR_HEIGHT, 1),
                                         whole(d.get("spacing"), DEFAULT_DOOR_SPACING, 1),
-                                        whole(d.get("level"), 0, 0),
+                                        whole(d.get(FIELD_LEVEL), 0, 0),
                                         chance(d.get("wide_chance")));
                     }
                     BoxSubdivision.Corridors corridors = BoxSubdivision.Corridors.NONE;
-                    if (r.has("corridors")) {
-                        final FieldReader k = r.get("corridors");
+                    if (r.has(FIELD_CORRIDORS)) {
+                        final FieldReader k = r.get(FIELD_CORRIDORS);
                         k.warnUnknownFields(CORRIDORS);
                         corridors =
                                 new BoxSubdivision.Corridors(
                                         chance(k.get("chance")),
-                                        whole(k.get("width"), DEFAULT_CORRIDOR_WIDTH, 1));
+                                        whole(k.get(FIELD_WIDTH), DEFAULT_CORRIDOR_WIDTH, 1));
                     }
                     return new SubdivisionNoise(
                             seed,
@@ -1010,7 +1070,8 @@ public final class WorldgenTypes {
                                 null,
                                 "A density file; this or density"),
                         WorldgenFields.optional(
-                                WorldgenFields.density("density", "A density value; this or id")),
+                                WorldgenFields.density(
+                                        FIELD_DENSITY, "A density value; this or id")),
                         Field.number(
                                 "min",
                                 Double.NEGATIVE_INFINITY,
@@ -1024,13 +1085,13 @@ public final class WorldgenTypes {
                                 Double.POSITIVE_INFINITY,
                                 "The most value it is true for")),
                 (r, c) -> {
-                    if (r.has("id") == r.has("density")) {
+                    if (r.has("id") == r.has(FIELD_DENSITY)) {
                         r.error("WORLDGEN_DENSITY_NEEDS_ONE");
                     }
                     final DensityNode density =
                             r.has("id")
                                     ? c.reference("ref", r.get("id").string(), r.get("id"))
-                                    : c.density(r.get("density"));
+                                    : c.density(r.get(FIELD_DENSITY));
                     final double min = r.get("min").number(Double.NEGATIVE_INFINITY);
                     final double max = r.get("max").number(Double.POSITIVE_INFINITY);
                     return new BlockRules.DensityRange(density, min, max);
@@ -1076,21 +1137,16 @@ public final class WorldgenTypes {
 
     /** Register the fluid filling types. */
     private static void registerFluids() {
-        FLUIDS.register(
-                "none",
-                Schema.of("none"),
-                (r, c) -> {
-                    return new Fluids.None();
-                });
+        FLUIDS.register("none", Schema.of("none"), (r, c) -> new Fluids.None());
         FLUIDS.register(
                 "level",
                 Schema.of(
                         "level",
-                        WorldgenFields.density("level", "The height fluid fills up to"),
-                        WorldgenFields.block("fluid", "The fluid's block")),
-                (r, c) -> {
-                    return new Fluids.Level(c.density(r.get("level")), c.block(r.get("fluid")));
-                });
+                        WorldgenFields.density(FIELD_LEVEL, "The height fluid fills up to"),
+                        WorldgenFields.block(FIELD_FLUID, "The fluid's block")),
+                (r, c) ->
+                        new Fluids.Level(
+                                c.density(r.get(FIELD_LEVEL)), c.block(r.get(FIELD_FLUID))));
     }
 
     /**

@@ -1345,10 +1345,10 @@ class IkGuiImplDocking {
         }
     }
 
-    /** Results of searching a node tree, from dockNodeFindInfo(). */
     /** The tree info a root node's update searches into, reused. */
     private static final DockNodeTreeInfo TREE_INFO = new DockNodeTreeInfo();
 
+    /** Results of searching a node tree, from dockNodeFindInfo(). */
     private static class DockNodeTreeInfo {
         DockNode centralNode;
         DockNode firstNodeWithWindows;
@@ -2226,11 +2226,10 @@ class IkGuiImplDocking {
             while ((parentWindow.flags & WindowFlags.INTERNAL_CHILD_MENU) != 0) {
                 parentWindow = parentWindow.parentWindow.rootWindow;
             }
-            final DockNode startParentNode =
+            DockNode parentNode =
                     parentWindow.dockNodeAsHost != null
                             ? parentWindow.dockNodeAsHost
                             : parentWindow.dockNode;
-            DockNode parentNode = startParentNode;
             while (parentNode != null) {
                 parentNode = dockNodeGetRootNode(parentNode);
                 if (parentNode == rootNode) {
@@ -2828,7 +2827,7 @@ class IkGuiImplDocking {
         final float fontSize = IkGuiInternal.getFontSize();
         final float parentSmallerAxis = Math.min(parent.getWidth(), parent.getHeight());
         final float halfSizeForCentralNodes =
-                Math.min(fontSize * 1.5f, Math.max(fontSize * 0.5f, parentSmallerAxis / 8.0f));
+                Math.clamp(parentSmallerAxis / 8.0f, fontSize * 0.5f, fontSize * 1.5f);
         // Half-size, longer axis
         final float halfSizeWidth;
         // Half-size, smaller axis
@@ -3777,59 +3776,58 @@ class IkGuiImplDocking {
                 final int backgroundColor =
                         IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.WINDOW_BACKGROUND);
                 if (IkGuiImplLayout.splitterBehavior(
-                        bb,
-                        splitterID,
-                        axisEnum,
-                        currentSize0,
-                        currentSize1,
-                        minSize0,
-                        minSize1,
-                        context.windowBorderHoverPadding,
-                        IkGuiImplWindows.WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER,
-                        backgroundColor)) {
-                    if (!touchingNodes0.isEmpty() && !touchingNodes1.isEmpty()) {
-                        child0.size.setComponent(axis, currentSize0[0]);
-                        child0.sizeRef.setComponent(axis, currentSize0[0]);
-                        child1.position.setComponent(
-                                axis,
-                                child1.position.get(axis)
-                                        - (currentSize1[0] - child1.size.get(axis)));
-                        child1.size.setComponent(axis, currentSize1[0]);
-                        child1.sizeRef.setComponent(axis, currentSize1[0]);
+                                bb,
+                                splitterID,
+                                axisEnum,
+                                currentSize0,
+                                currentSize1,
+                                minSize0,
+                                minSize1,
+                                context.windowBorderHoverPadding,
+                                IkGuiImplWindows.WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER,
+                                backgroundColor)
+                        && !touchingNodes0.isEmpty()
+                        && !touchingNodes1.isEmpty()) {
+                    child0.size.setComponent(axis, currentSize0[0]);
+                    child0.sizeRef.setComponent(axis, currentSize0[0]);
+                    child1.position.setComponent(
+                            axis,
+                            child1.position.get(axis) - (currentSize1[0] - child1.size.get(axis)));
+                    child1.size.setComponent(axis, currentSize1[0]);
+                    child1.sizeRef.setComponent(axis, currentSize1[0]);
 
-                        // Lock the size of every node that is a sibling of the node we are
-                        // touching. This might be less desirable if we can merge siblings of the
-                        // same axis into the same parental level.
-                        for (int side = 0; side < 2; ++side) {
-                            final List<DockNode> touchingNodes =
-                                    side == 0 ? touchingNodes0 : touchingNodes1;
-                            for (DockNode touchingNode : touchingNodes) {
-                                while (touchingNode.parentNode != node) {
-                                    if (touchingNode.parentNode.splitAxis == axisEnum) {
-                                        // Mark the other node so its size will be preserved
-                                        // during the upcoming call to
-                                        // dockNodeTreeUpdatePosSize()
-                                        final DockNode nodeToPreserve =
-                                                touchingNode.parentNode.childNodes[side];
-                                        nodeToPreserve.wantLockSizeOnce = true;
-                                    }
-                                    touchingNode = touchingNode.parentNode;
+                    // Lock the size of every node that is a sibling of the node we are
+                    // touching. This might be less desirable if we can merge siblings of the
+                    // same axis into the same parental level.
+                    for (int side = 0; side < 2; ++side) {
+                        final List<DockNode> touchingNodes =
+                                side == 0 ? touchingNodes0 : touchingNodes1;
+                        for (DockNode touchingNode : touchingNodes) {
+                            while (touchingNode.parentNode != node) {
+                                if (touchingNode.parentNode.splitAxis == axisEnum) {
+                                    // Mark the other node so its size will be preserved
+                                    // during the upcoming call to
+                                    // dockNodeTreeUpdatePosSize()
+                                    final DockNode nodeToPreserve =
+                                            touchingNode.parentNode.childNodes[side];
+                                    nodeToPreserve.wantLockSizeOnce = true;
                                 }
+                                touchingNode = touchingNode.parentNode;
                             }
                         }
-
-                        dockNodeTreeUpdatePosSize(
-                                child0,
-                                context.scratch.vector(child0.position),
-                                context.scratch.vector(child0.size),
-                                null);
-                        dockNodeTreeUpdatePosSize(
-                                child1,
-                                context.scratch.vector(child1.position),
-                                context.scratch.vector(child1.size),
-                                null);
-                        IkGuiInternal.markIniSettingsDirty();
                     }
+
+                    dockNodeTreeUpdatePosSize(
+                            child0,
+                            context.scratch.vector(child0.position),
+                            context.scratch.vector(child0.size),
+                            null);
+                    dockNodeTreeUpdatePosSize(
+                            child1,
+                            context.scratch.vector(child1.position),
+                            context.scratch.vector(child1.size),
+                            null);
+                    IkGuiInternal.markIniSettingsDirty();
                 }
                 IkGuiImplUtils.popID();
             }
@@ -3949,22 +3947,6 @@ class IkGuiImplDocking {
     }
 
     /**
-     * Create an explicit dockspace node within an existing window. Also exposes dock node flags,
-     * and creates a central node by default. The central node is always displayed even when empty
-     * and shrinks/extends according to the requested size of its neighbors. dockSpace() needs to be
-     * submitted before any window it can host. If you use a dockspace, submit it early in your
-     * frame. When {@link DockNodeFlags#KEEP_ALIVE_ONLY} is set, nothing is submitted in the current
-     * window (the function may be called from any location).
-     *
-     * @param dockspaceID The ID of the dockspace, which must not be 0.
-     * @param width The width, 0 to use the available width or negative to leave space.
-     * @param height The height, 0 to use the available height or negative to leave space.
-     * @param flags Dock node flags.
-     * @param windowClass The window class of the dockspace, may be null.
-     * @return The dockspace ID.
-     * @see DockNodeFlags
-     */
-    /**
      * No requests: what the requests are copied into, and handed back as they are when there are
      * none, so a frame without requests copies nothing.
      */
@@ -4014,6 +3996,22 @@ class IkGuiImplDocking {
         return title;
     }
 
+    /**
+     * Create an explicit dockspace node within an existing window. Also exposes dock node flags,
+     * and creates a central node by default. The central node is always displayed even when empty
+     * and shrinks/extends according to the requested size of its neighbors. dockSpace() needs to be
+     * submitted before any window it can host. If you use a dockspace, submit it early in your
+     * frame. When {@link DockNodeFlags#KEEP_ALIVE_ONLY} is set, nothing is submitted in the current
+     * window (the function may be called from any location).
+     *
+     * @param dockspaceID The ID of the dockspace, which must not be 0.
+     * @param width The width, 0 to use the available width or negative to leave space.
+     * @param height The height, 0 to use the available height or negative to leave space.
+     * @param flags Dock node flags.
+     * @param windowClass The window class of the dockspace, may be null.
+     * @return The dockspace ID.
+     * @see DockNodeFlags
+     */
     static int dockSpace(
             int dockspaceID, float width, float height, int flags, WindowClass windowClass) {
         Window window = IkGuiInternal.getCurrentWindowRead();

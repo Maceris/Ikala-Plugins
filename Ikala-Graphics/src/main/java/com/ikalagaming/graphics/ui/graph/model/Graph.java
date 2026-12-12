@@ -21,6 +21,9 @@ import javax.annotation.Nullable;
  * thread safe; the editor uses it on the render thread.
  */
 public final class Graph {
+    /** What the IDs of added frames start with, before their number. */
+    public static final String FRAME_ID_PREFIX = "frame";
+
     /** A node: its type, where it is, and the parameters set on it. */
     public static final class Node {
         /** Its ID, unique in the graph and kept for life. */
@@ -729,10 +732,11 @@ public final class Graph {
     public Frame addFrame(
             float x, float y, float width, float height, @NonNull String text, int color) {
         int number = 1;
-        while (frames.containsKey("frame" + number) || nodes.containsKey("frame" + number)) {
+        while (frames.containsKey(FRAME_ID_PREFIX + number)
+                || nodes.containsKey(FRAME_ID_PREFIX + number)) {
             ++number;
         }
-        return putFrame("frame" + number, x, y, width, height, text, color);
+        return putFrame(FRAME_ID_PREFIX + number, x, y, width, height, text, color);
     }
 
     /**

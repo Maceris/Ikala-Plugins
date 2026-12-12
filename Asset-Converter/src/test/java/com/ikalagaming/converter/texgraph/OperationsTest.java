@@ -3,6 +3,7 @@ package com.ikalagaming.converter.texgraph;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.noise.Noise.Kind;
@@ -11,8 +12,6 @@ import com.ikalagaming.graphics.ui.graph.model.Graph;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -465,8 +464,6 @@ class OperationsTest {
                         .set(Expression.FORMULA, "a * px + py + w")
                         .out("result");
         assertEquals(2 * 3 + 4 + 16, out.get(3, 4, 0), EPSILON);
-        final Map<String, String> unused = new LinkedHashMap<>();
-        assertTrue(unused.isEmpty());
     }
 
     @Test
@@ -488,7 +485,7 @@ class OperationsTest {
         final Run bad = new Run(CoreNodes.MASK_TO_ORM).set("materials", "#000000:rough");
         bad.color("mask", "0", "0", "0", "1");
         final Evaluator evaluator = new Evaluator(library);
-        assertEquals(null, evaluator.output(bad.graph, settings, bad.node, "roughness"));
+        assertNull(evaluator.output(bad.graph, settings, bad.node, "roughness"));
         assertTrue(evaluator.getErrors().get(bad.node).startsWith("Materials are"));
     }
 }

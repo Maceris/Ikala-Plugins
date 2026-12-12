@@ -42,6 +42,30 @@ public final class OperationNodes {
     /** Coordinates in and out. */
     static final String COORDINATES_PIN = "coordinates";
 
+    /** The intensity parameter. */
+    public static final String INTENSITY = "intensity";
+
+    /** Color in and out. */
+    public static final String COLOR_PIN = "color";
+
+    /** The Component Mask node type. */
+    public static final String COMPONENT_MASK_TYPE = "channels/component_mask";
+
+    /** The Remap node type. */
+    public static final String REMAP_TYPE = "ops/remap";
+
+    /** The Threshold node type. */
+    public static final String THRESHOLD_TYPE = "ops/threshold";
+
+    /** The Offset node type. */
+    public static final String OFFSET_TYPE = "coords/offset";
+
+    /** The Scale node type. */
+    public static final String SCALE_TYPE = "coords/scale";
+
+    /** The Cells node type. */
+    public static final String CELLS_TYPE = "coords/cells";
+
     /** Not made. */
     private OperationNodes() {}
 
@@ -95,7 +119,7 @@ public final class OperationNodes {
                 });
         library.register(
                 type(
-                        "ops/remap",
+                        REMAP_TYPE,
                         "Remap",
                         OPERATIONS,
                         List.of(pin(VALUE, SCALAR)),
@@ -126,7 +150,7 @@ public final class OperationNodes {
                 });
         library.register(
                 type(
-                        "ops/threshold",
+                        THRESHOLD_TYPE,
                         "Threshold",
                         OPERATIONS,
                         List.of(pin(VALUE, SCALAR)),
@@ -391,10 +415,10 @@ public final class OperationNodes {
                 "ops/slope_blur",
                 "Slope Blur",
                 List.of(pin("slope", SCALAR)),
-                List.of(param("intensity", "2"), param("samples", "8")),
+                List.of(param(INTENSITY, "2"), param("samples", "8")),
                 (context, in) -> {
                     final Plane slope = context.input("slope");
-                    final float intensity = context.number("intensity");
+                    final float intensity = context.number(INTENSITY);
                     final int samples = Math.clamp(context.integer("samples"), 1, 64);
                     final Plane out = new Plane(in.getWidth(), in.getHeight(), in.getChannels());
                     for (int y = 0; y < in.getHeight(); ++y) {
@@ -418,11 +442,11 @@ public final class OperationNodes {
                 "ops/warp",
                 "Warp",
                 List.of(pin("x", SCALAR), pin("y", SCALAR)),
-                List.of(param("intensity", "2")),
+                List.of(param(INTENSITY, "2")),
                 (context, in) -> {
                     final Plane dx = context.linked("x") ? context.input("x") : null;
                     final Plane dy = context.linked("y") ? context.input("y") : null;
-                    final float intensity = context.number("intensity");
+                    final float intensity = context.number(INTENSITY);
                     final Plane out = new Plane(in.getWidth(), in.getHeight(), in.getChannels());
                     for (int y = 0; y < in.getHeight(); ++y) {
                         for (int x = 0; x < in.getWidth(); ++x) {
@@ -535,7 +559,7 @@ public final class OperationNodes {
             Operation operation) {
         for (boolean color : new boolean[] {false, true}) {
             final String pinType = color ? COLOR : SCALAR;
-            final String name = color ? "color" : VALUE;
+            final String name = color ? COLOR_PIN : VALUE;
             final List<NodeTypes.Pin> inputs = new ArrayList<>();
             inputs.add(pin(name, pinType));
             inputs.addAll(extraInputs);
@@ -653,7 +677,7 @@ public final class OperationNodes {
     private static void coordinates(TextureLibrary library) {
         coordinate(
                 library,
-                "coords/offset",
+                OFFSET_TYPE,
                 "Offset Coordinates",
                 List.of(param("x", "0"), param("y", "0")),
                 (context, u, v, out) -> {
@@ -674,7 +698,7 @@ public final class OperationNodes {
                 });
         coordinate(
                 library,
-                "coords/scale",
+                SCALE_TYPE,
                 "Scale Coordinates",
                 List.of(param("x", "1"), param("y", "1")),
                 (context, u, v, out) -> {
@@ -694,7 +718,7 @@ public final class OperationNodes {
                 });
         library.register(
                 type(
-                        "coords/cells",
+                        CELLS_TYPE,
                         "Cells",
                         COORDS,
                         List.of(pin(COORDINATES_PIN, COORDINATES)),
@@ -796,11 +820,11 @@ public final class OperationNodes {
     private static void channels(TextureLibrary library) {
         library.register(
                 type(
-                        "channels/component_mask",
+                        COMPONENT_MASK_TYPE,
                         "Component Mask",
                         CHANNELS,
-                        List.of(pin("color", COLOR)),
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of(
                                 param("r", "true"),
                                 param("g", "true"),
@@ -812,8 +836,8 @@ public final class OperationNodes {
                     };
                     // A dropped alpha is opaque, the others zero
                     context.output(
-                            "color",
-                            context.input("color")
+                            COLOR_PIN,
+                            context.input(COLOR_PIN)
                                     .map((value, c) -> keep[c] ? value : c == 3 ? 1 : 0));
                 });
         library.register(
@@ -821,8 +845,8 @@ public final class OperationNodes {
                         "channels/swizzle",
                         "Swizzle",
                         CHANNELS,
-                        List.of(pin("color", COLOR)),
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of(param("order", "rgba"))),
                 context -> {
                     final String order = context.text("order").trim().toLowerCase(Locale.ROOT);
@@ -830,7 +854,7 @@ public final class OperationNodes {
                         throw new TextureNode.NodeException(
                                 "An order is four of r, g, b, a, 0 and 1, like bgra or rrr1");
                     }
-                    final Plane in = context.input("color");
+                    final Plane in = context.input(COLOR_PIN);
                     final Plane out = context.plane(4);
                     for (int y = 0; y < context.getHeight(); ++y) {
                         for (int x = 0; x < context.getWidth(); ++x) {
@@ -848,7 +872,7 @@ public final class OperationNodes {
                             }
                         }
                     }
-                    context.output("color", out);
+                    context.output(COLOR_PIN, out);
                 });
         library.register(
                 type(

@@ -65,14 +65,14 @@ public sealed interface Feature {
                     return blocks.get(i);
                 }
             }
-            return blocks.get(blocks.size() - 1);
+            return blocks.getLast();
         }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof SingleBlock that
-                    && blocks.equals(that.blocks)
-                    && java.util.Arrays.equals(weights, that.weights);
+            return other instanceof SingleBlock(var otherBlocks, var otherWeights)
+                    && blocks.equals(otherBlocks)
+                    && java.util.Arrays.equals(weights, otherWeights);
         }
 
         @Override

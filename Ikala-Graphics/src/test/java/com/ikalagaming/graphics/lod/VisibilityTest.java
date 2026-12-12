@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -163,7 +164,7 @@ class VisibilityTest {
             assertEquals(expected, bvh.anyHit(origin, ray, stack), "Ray " + r);
         }
         // A degenerate triangle is never hit
-        assertEquals(false, single.anyHit(new double[] {0, 1, 0}, new double[] {0, -2, 0}, stack));
+        assertFalse(single.anyHit(new double[] {0, 1, 0}, new double[] {0, -2, 0}, stack));
     }
 
     /** The tree finds the nearest triangle's distance, as a brute-force search does. */

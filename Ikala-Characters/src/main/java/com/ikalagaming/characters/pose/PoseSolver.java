@@ -134,8 +134,9 @@ public final class PoseSolver {
     /**
      * Write the skinning matrices from the last solve: each bone's model transform, with its shape
      * scale, times its inverse bind matrix. At rest with neutral proportions they are all identity.
-     * A bone following a shape bone (see {@link Proportions#follows}) also takes that bone's shape
-     * scale about the shape bone's own frame, so a hat grows and rises with the skull it sits on.
+     * A bone following a shape bone (see {@link Proportions#follows(int)}) also takes that bone's
+     * shape scale about the shape bone's own frame, so a hat grows and rises with the skull it sits
+     * on.
      *
      * @param proportions The proportions the solve used, for the shape scales.
      * @param out Where to write, 16 floats per bone, column major.

@@ -51,10 +51,10 @@ public class ModelLoader {
     public record AnimMeshData(float[] weights, int[] boneIDs) {
         @Override
         public boolean equals(Object obj) {
-            if (!(obj instanceof AnimMeshData other)) {
+            if (!(obj instanceof AnimMeshData(float[] otherWeights, int[] otherBoneIDs))) {
                 return false;
             }
-            return Arrays.equals(weights, other.weights) && Arrays.equals(boneIDs, other.boneIDs);
+            return Arrays.equals(weights, otherWeights) && Arrays.equals(boneIDs, otherBoneIDs);
         }
 
         @Override
@@ -116,8 +116,6 @@ public class ModelLoader {
         File file =
                 PluginFolder.getResource(
                         request.pluginName(), ResourceType.DATA, request.modelPath());
-        String fixedPath = file.getAbsolutePath();
-
         if (!file.exists()) {
             final String error =
                     SafeResourceLoader.format(
@@ -125,7 +123,6 @@ public class ModelLoader {
             log.info(error);
             throw new ModelException(error);
         }
-        String modelDir = file.getParent();
         // TODO(ches) actually loadBindless the mesh data
         return new Model(request.modelId());
     }

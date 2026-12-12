@@ -96,7 +96,7 @@ class SubgraphMakerTest {
     }
 
     @Test
-    void choosingNodesAroundAnOutsideOneIsRefused() throws Exception {
+    void choosingNodesAroundAnOutsideOneIsRefused() {
         final TextureGraph texture = new TextureGraph(TextureLibraries.standard());
         final Graph graph = texture.getGraph();
         graph.put("a", "noise/value", 0, 0);

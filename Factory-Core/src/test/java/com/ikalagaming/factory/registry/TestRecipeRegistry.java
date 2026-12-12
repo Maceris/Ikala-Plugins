@@ -78,9 +78,9 @@ class TestRecipeRegistry {
         assertTrue(registry.find(machine1).isPresent());
         assertTrue(registry.find(machine2).isPresent());
         assertTrue(registry.find(machine3).isPresent());
-        assertEquals(expectedRecipe, registry.find(machine1).get().get(0));
-        assertEquals(expectedRecipe, registry.find(machine2).get().get(0));
-        assertEquals(expectedRecipe, registry.find(machine3).get().get(0));
+        assertEquals(expectedRecipe, registry.find(machine1).get().getFirst());
+        assertEquals(expectedRecipe, registry.find(machine2).get().getFirst());
+        assertEquals(expectedRecipe, registry.find(machine3).get().getFirst());
     }
 
     @Test
@@ -107,7 +107,7 @@ class TestRecipeRegistry {
 
         assertTrue(registry.containsKey(machine));
         assertTrue(registry.find(machine).isPresent());
-        assertEquals(expectedRecipe, registry.find(machine).get().get(0));
+        assertEquals(expectedRecipe, registry.find(machine).get().getFirst());
     }
 
     @Test
@@ -128,7 +128,7 @@ class TestRecipeRegistry {
 
         assertTrue(registry.find(machine).isPresent());
         assertFalse(registry.find(machine).get().contains(secondRecipe));
-        assertEquals(expectedRecipe, registry.find(machine).get().get(0));
+        assertEquals(expectedRecipe, registry.find(machine).get().getFirst());
 
         var missing = registry.find("lotomation:crusher");
         assertNotNull(missing);

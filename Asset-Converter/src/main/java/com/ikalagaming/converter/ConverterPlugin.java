@@ -1,7 +1,5 @@
 package com.ikalagaming.converter;
 
-import static com.ikalagaming.converter.gui.DefaultWindows.*;
-
 import com.ikalagaming.converter.gui.DebugToolbar;
 import com.ikalagaming.converter.gui.window.LodPrototype;
 import com.ikalagaming.converter.gui.window.MainMenu;

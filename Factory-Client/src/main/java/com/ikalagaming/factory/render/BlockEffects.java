@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -197,9 +198,7 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
                             return true;
                         });
         for (EffectSources.Source source : nearLights) {
-            if (!lights.containsKey(source)) {
-                lights.put(source, place(source));
-            }
+            lights.computeIfAbsent(source, this::place);
         }
 
         final List<EffectSources.Source> nearEffects =
@@ -301,7 +300,7 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
      * @return The count, leaving out effects that couldn't be loaded.
      */
     public int emitterCount() {
-        return (int) emitters.values().stream().filter(handle -> handle != null).count();
+        return (int) emitters.values().stream().filter(Objects::nonNull).count();
     }
 
     /** Remove every light and emitter, and unload the effects. */

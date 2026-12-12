@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.world.gen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,7 +38,7 @@ class TestDensity {
     private static DensityNode compile(String text) {
         WorldgenCompiler compiler =
                 new WorldgenFixtures.Text().add(Kind.DENSITY, "t:d", text).compileAll();
-        assertTrue(!compiler.hasErrors(), compiler.getDiagnostics().toString());
+        assertFalse(compiler.hasErrors(), compiler.getDiagnostics().toString());
         return compiler.density("t:d", null).orElseThrow();
     }
 
@@ -47,7 +48,8 @@ class TestDensity {
         assertEquals(
                 7,
                 compile(
-                                "{type:\"add\", args:[N;{type:\"constant\", value:3.0}, {type:\"constant\", value:4.0}]}")
+                                "{type:\"add\", args:[N;{type:\"constant\", value:3.0},"
+                                        + " {type:\"constant\", value:4.0}]}")
                         .value(0, 0, 0, null),
                 EPSILON);
         assertEquals(
@@ -70,7 +72,8 @@ class TestDensity {
                 EPSILON);
         DensityNode spline =
                 compile(
-                        "{type:\"spline\", arg:{type:\"axis\", axis:\"x\"}, points:[N;{x:0.0, y:0.0}, {x:2.0, y:10.0}]}");
+                        "{type:\"spline\", arg:{type:\"axis\", axis:\"x\"}, points:[N;{x:0.0,"
+                                + " y:0.0}, {x:2.0, y:10.0}]}");
         assertEquals(5, spline.value(1, 0, 0, null), EPSILON);
         assertEquals(10, spline.value(50, 0, 0, null), EPSILON);
         assertEquals(0, spline.value(-50, 0, 0, null), EPSILON);
@@ -80,12 +83,14 @@ class TestDensity {
                 EPSILON);
         DensityNode step =
                 compile(
-                        "{type:\"step\", threshold:0.0, below:-1.0, above:1.0, arg:{type:\"axis\", axis:\"z\"}}");
+                        "{type:\"step\", threshold:0.0, below:-1.0, above:1.0, arg:{type:\"axis\","
+                                + " axis:\"z\"}}");
         assertEquals(-1, step.value(0, 0, -0.5, null), EPSILON);
         assertEquals(1, step.value(0, 0, 0, null), EPSILON);
         DensityNode mask =
                 compile(
-                        "{type:\"range_mask\", min:0.0, max:1.0, falloff:2.0, arg:{type:\"axis\", axis:\"x\"}}");
+                        "{type:\"range_mask\", min:0.0, max:1.0, falloff:2.0, arg:{type:\"axis\","
+                                + " axis:\"x\"}}");
         assertEquals(1, mask.value(0.5, 0, 0, null), EPSILON);
         assertEquals(0.5, mask.value(2, 0, 0, null), EPSILON);
         assertEquals(0, mask.value(4, 0, 0, null), EPSILON);
@@ -100,25 +105,29 @@ class TestDensity {
         assertEquals(-1, box.value(3, 0, 0, null), EPSILON);
         DensityNode translated =
                 compile(
-                        "{type:\"translate\", offset:[D;10.0,0.0,0.0], arg:{type:\"axis\", axis:\"x\"}}");
+                        "{type:\"translate\", offset:[D;10.0,0.0,0.0], arg:{type:\"axis\","
+                                + " axis:\"x\"}}");
         assertEquals(0, translated.value(10, 0, 0, null), EPSILON);
         DensityNode scaled =
                 compile("{type:\"scale\", factor:2.0, arg:{type:\"axis\", axis:\"x\"}}");
         assertEquals(5, scaled.value(10, 0, 0, null), EPSILON);
         DensityNode repeated =
                 compile(
-                        "{type:\"repeat\", period:[D;4.0,0.0,0.0], arg:{type:\"axis\", axis:\"x\"}}");
+                        "{type:\"repeat\", period:[D;4.0,0.0,0.0], arg:{type:\"axis\","
+                                + " axis:\"x\"}}");
         assertEquals(1, repeated.value(-7, 0, 0, null), EPSILON);
         DensityNode mirrored =
                 compile("{type:\"mirror\", axes:[T;\"x\"], arg:{type:\"axis\", axis:\"x\"}}");
         assertEquals(3, mirrored.value(-3, 0, 0, null), EPSILON);
         DensityNode quantized =
                 compile(
-                        "{type:\"quantize\", step:[D;4.0,0.0,0.0], arg:{type:\"axis\", axis:\"x\"}}");
+                        "{type:\"quantize\", step:[D;4.0,0.0,0.0], arg:{type:\"axis\","
+                                + " axis:\"x\"}}");
         assertEquals(-8, quantized.value(-5, 0, 0, null), EPSILON);
         DensityNode rotated =
                 compile(
-                        "{type:\"rotate\", axis:\"y\", degrees:90.0, arg:{type:\"axis\", axis:\"x\"}}");
+                        "{type:\"rotate\", axis:\"y\", degrees:90.0, arg:{type:\"axis\","
+                                + " axis:\"x\"}}");
         assertEquals(1, Math.abs(rotated.value(0, 0, 1, null)), EPSILON);
         DensityNode interpolated =
                 compile("{type:\"interpolated\", cell:4.0, arg:{type:\"axis\", axis:\"x\"}}");

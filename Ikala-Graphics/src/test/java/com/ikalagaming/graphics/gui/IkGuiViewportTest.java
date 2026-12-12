@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -184,8 +185,8 @@ class IkGuiViewportTest extends IkGuiHeadless {
 
         // Secondary viewports default to having no decorations, and the window inside drops its
         // rounding to fill the platform window
-        assertTrue((viewport.flags & ViewportFlags.NO_DECORATION) != 0);
-        assertTrue((viewport.flags & ViewportFlags.NO_RENDERER_CLEAR) != 0);
+        assertNotEquals(0, viewport.flags & ViewportFlags.NO_DECORATION);
+        assertNotEquals(0, viewport.flags & ViewportFlags.NO_RENDERER_CLEAR);
         assertEquals(0.0f, window.rounding, DELTA);
 
         // The window is drawn into its own viewport, not the main one
@@ -286,7 +287,7 @@ class IkGuiViewportTest extends IkGuiHeadless {
         platform.get(outside.viewport).focused = true;
         frames(2, ui);
         assertSame(outside, context.navFocusedWindow);
-        assertTrue((outside.viewport.flags & ViewportFlags.IS_FOCUSED) != 0);
+        assertNotEquals(0, outside.viewport.flags & ViewportFlags.IS_FOCUSED);
         assertTrue(
                 outside.viewport.lastFocusedStampCount
                         > context.mainViewport.lastFocusedStampCount);
@@ -413,8 +414,8 @@ class IkGuiViewportTest extends IkGuiHeadless {
         // Popups are allowed to extend onto the monitor, so they don't get pushed back inside
         assertTrue(popup.position.x + popup.size.x > MAIN_X + 1280);
         assertTrue(popup.viewportOwned);
-        assertTrue((popup.viewport.flags & ViewportFlags.NO_FOCUS_ON_APPEARING) != 0);
-        assertTrue((popup.viewport.flags & ViewportFlags.NO_TASK_BAR_ICON) != 0);
+        assertNotEquals(0, popup.viewport.flags & ViewportFlags.NO_FOCUS_ON_APPEARING);
+        assertNotEquals(0, popup.viewport.flags & ViewportFlags.NO_TASK_BAR_ICON);
         assertSame(find("Host").viewport, popup.viewport.parentViewport);
     }
 

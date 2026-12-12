@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.content;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class BlockContentTest {
     void aLookWithoutAModelIsACube() {
         BlockContent.Look look = BlockContent.parse("x:glow", "{texture:\"x:block/glow\"}").get();
         assertEquals(BlockContent.DEFAULT_MODEL, look.model());
-        assertEquals(null, look.material());
+        assertNull(look.material());
     }
 
     @Test

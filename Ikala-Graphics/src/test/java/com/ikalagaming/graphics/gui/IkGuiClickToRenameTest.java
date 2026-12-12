@@ -1,7 +1,6 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
@@ -154,6 +153,6 @@ class IkGuiClickToRenameTest extends IkGuiHeadless {
         frames(20);
         assertEquals(originalNames[3], IkGuiDemo.renameLastOpened);
         assertEquals(-1, IkGuiDemo.renameEditing);
-        assertTrue(IkGuiDemo.renameSelected == 3);
+        assertEquals(3, IkGuiDemo.renameSelected);
     }
 }

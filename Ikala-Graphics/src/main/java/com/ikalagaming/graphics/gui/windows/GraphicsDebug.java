@@ -934,7 +934,8 @@ public class GraphicsDebug extends GuiWindow {
             visualizers.setClusterHeatMap(!visualizers.isClusterHeatMap());
         }
         IkGui.setItemTooltip(
-                "Tint each pixel by how many lights its cluster lists, from blue for one to red for "
+                "Tint each pixel by how many lights its cluster lists, from blue for one to red for"
+                        + " "
                         + DebugVisualizers.HEAT_MAP_FULL
                         + " or more.");
 
@@ -1099,8 +1100,8 @@ public class GraphicsDebug extends GuiWindow {
             settings.motionVectors = !settings.motionVectors;
         }
         IkGui.setItemTooltip(
-                "Follow moving instances and skinned meshes into the history; off, follow the camera"
-                        + " alone.");
+                "Follow moving instances and skinned meshes into the history; off, follow the"
+                        + " camera alone.");
 
         // Point light shadows: the budget and what it reached
         POINT_SHADOW_BUDGET[0] = settings.pointShadowBudget;
@@ -1294,7 +1295,6 @@ public class GraphicsDebug extends GuiWindow {
         GraphicsManager.swapPipeline(lodPreviousPipeline);
     }
 
-    /** Edit the scene's ambient light: how bright it is, and its color. */
     /**
      * The directional light's direction: as angles, around the vertical axis and above the horizon,
      * or as X, Y and Z.
@@ -1400,6 +1400,7 @@ public class GraphicsDebug extends GuiWindow {
         }
     }
 
+    /** Edit the scene's ambient light: how bright it is, and its color. */
     private void drawAmbientControls() {
         final Scene scene = GraphicsManager.getScene();
         if (scene == null) {
@@ -1532,9 +1533,9 @@ public class GraphicsDebug extends GuiWindow {
     /** Run the gate benchmark and show what it found. */
     private void drawBenchmark() {
         IkGui.textWrapped(
-                "Builds a made-up world out to a view distance, bakes it, then turns the camera once"
-                        + " around measuring each frame. The gate passes if the GPU's 95th percentile"
-                        + " frame is within "
+                "Builds a made-up world out to a view distance, bakes it, then turns the camera"
+                        + " once around measuring each frame. The gate passes if the GPU's 95th"
+                        + " percentile frame is within "
                         + GateReport.GPU_BUDGET_MS
                         + " ms.");
         IkGui.combo("Recipe", benchmarkRecipe, RECIPE_NAMES);
@@ -1553,7 +1554,8 @@ public class GraphicsDebug extends GuiWindow {
                         + " views and a frozen observer.");
         IkGui.checkbox("Level of detail##benchmark", benchmarkLod);
         IkGui.setItemTooltip(
-                "Draw the world's opaque blocks with live level of detail built from its sections.");
+                "Draw the world's opaque blocks with live level of detail built from its"
+                        + " sections.");
         IkGui.sameLine();
         IkGui.checkbox("Gate checks", benchmarkGate);
         IkGui.setItemTooltip(
@@ -1604,7 +1606,7 @@ public class GraphicsDebug extends GuiWindow {
             }
             final List<double[]> latencies = run.digs().getDigLatencies();
             if (!latencies.isEmpty()) {
-                final double[] last = latencies.get(latencies.size() - 1);
+                final double[] last = latencies.getLast();
                 IkGui.text(
                         String.format(
                                 "%d digs; last drawn after %.0f ms, in level of detail after %.0f"

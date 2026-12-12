@@ -122,7 +122,7 @@ class TestCharacterBuilds {
 
     /** The head's parts are the head's meshes, and no other body part's. */
     @Test
-    void testPartsOnSlot() throws IOException {
+    void testPartsOnSlot() {
         Design design = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
@@ -142,7 +142,7 @@ class TestCharacterBuilds {
      * forearm, takes the forearm's skin inside it out of the build, keeping the rest.
      */
     @Test
-    void testGauntletReplacesTheHand() throws IOException {
+    void testGauntletReplacesTheHand() {
         Design mannequin = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
         Id gauntlet = GAUNTLET;
         Map<String, Id> parts = new LinkedHashMap<>(mannequin.parts());
@@ -223,7 +223,7 @@ class TestCharacterBuilds {
 
     /** Only the worn parts are built, all shown, with the covered body hidden. */
     @Test
-    void testOnlyWornParts() throws IOException {
+    void testOnlyWornParts() {
         Design design = golemInShirt();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
@@ -246,7 +246,7 @@ class TestCharacterBuilds {
      * too small to reduce kept as it is, and regions for every vertex where the build has them.
      */
     @Test
-    void testLevels() throws IOException {
+    void testLevels() {
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         golemInShirt(), Equipment.NONE, registry, new HashMap<>(), new HeldItems());
@@ -293,7 +293,7 @@ class TestCharacterBuilds {
      * each decoded already for showing.
      */
     @Test
-    void testOnlyUsedMaterialsAndImages() throws IOException {
+    void testOnlyUsedMaterialsAndImages() {
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         golemInShirt(), Equipment.NONE, registry, new HashMap<>(), new HeldItems());
@@ -330,7 +330,7 @@ class TestCharacterBuilds {
      * with every part the editor offers, displaced by the shares of the worn slots' standoffs.
      */
     @Test
-    void testShirtPushedAsTheEditorPushesIt() throws IOException {
+    void testShirtPushedAsTheEditorPushesIt() {
         Design design = golemInShirt();
         Map<Path, ImportedCharacter> files = new HashMap<>();
         CharacterBuilds.Built built =
@@ -383,7 +383,7 @@ class TestCharacterBuilds {
      * characters of one plan share its clips.
      */
     @Test
-    void testBuiltCharacterAnimates() throws IOException {
+    void testBuiltCharacterAnimates() {
         Design design = golemInShirt();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(

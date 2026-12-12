@@ -142,7 +142,7 @@ class MeshRegistryTest {
         for (int i = 0; i < 7; ++i) {
             retired.add(registry.remove(handles.get(i)));
         }
-        registry.free(retired.get(0));
+        registry.free(retired.getFirst());
         MeshRegistry.Location before = registry.locate(handles.get(7));
         registry.takeChanged((slot, r, g, v, f, c, min, max) -> {});
 
@@ -161,7 +161,7 @@ class MeshRegistryTest {
                         before.firstIndex(),
                         after.firstIndex(),
                         300),
-                moves.get(0));
+                moves.getFirst());
         MeshRegistry.Location pendingAt = registry.locatePending(pending);
         assertNotEquals(pendingAt.vertexOffset(), after.vertexOffset());
         assertEquals(110, registry.getVerticesUsed(), "Retiring meshes left the space");

@@ -2,6 +2,8 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
@@ -81,9 +83,9 @@ class TestMoves {
         // Off the tower onto the platform, three blocks down
         assertEquals(Move.Kind.DROP, to(movesFrom(view, 2, 5, 13), 3, 2, 13).kind());
         // Nothing walks or jumps up the tower's side, three blocks high
-        assertEquals(null, to(movesFrom(view, 3, 2, 13), 2, 5, 13));
+        assertNull(to(movesFrom(view, 3, 2, 13), 2, 5, 13));
         // Diagonals don't cut the platform's corner
-        assertEquals(null, to(movesFrom(view, 6, 1, 1), 5, 2, 0));
+        assertNull(to(movesFrom(view, 6, 1, 1), 5, 2, 0));
     }
 
     /** Stairs are walked up from the front, but not from behind, where they are a block high. */
@@ -157,7 +159,7 @@ class TestMoves {
         final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
         final Move start = new Move(Move.Kind.START, 3, 2, 13, view.feet(3, 2, 13), 0);
         final Move tooHigh = new Move(Move.Kind.JUMP_UP, 2, 5, 13, view.feet(2, 5, 13), 1);
-        assertTrue(replay(blocks, start, tooHigh) != null);
+        assertNotNull(replay(blocks, start, tooHigh));
     }
 
     /**

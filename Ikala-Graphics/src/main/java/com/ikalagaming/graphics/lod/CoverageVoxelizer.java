@@ -180,7 +180,7 @@ public final class CoverageVoxelizer {
         medium.candidates(origin, voxelSize, reached);
         final long[] candidates = reached.sortedUnique();
         final TriangleBvh bvh = n == 0 ? null : new TriangleBvh(triangles);
-        final Shadows shadows = new Shadows(bvh, triangles, medium);
+        final Shadows shadows = new Shadows(bvh, medium);
         final int[] stack = new int[TriangleBvh.STACK_SIZE];
         final double[] start = new double[AXES];
         final double[] ray = new double[AXES];
@@ -658,9 +658,6 @@ public final class CoverageVoxelizer {
         /** The triangles, or null for none. */
         private final TriangleBvh bvh;
 
-        /** Their corners. */
-        private final float[] triangles;
-
         /** The sources' medium. */
         private final Sources medium;
 
@@ -686,12 +683,10 @@ public final class CoverageVoxelizer {
          * Keep what shadows.
          *
          * @param bvh The triangles, or null for none.
-         * @param triangles Their corners.
          * @param medium The sources' medium.
          */
-        Shadows(TriangleBvh bvh, float @NonNull [] triangles, @NonNull Sources medium) {
+        Shadows(TriangleBvh bvh, @NonNull Sources medium) {
             this.bvh = bvh;
-            this.triangles = triangles;
             this.medium = medium;
         }
 

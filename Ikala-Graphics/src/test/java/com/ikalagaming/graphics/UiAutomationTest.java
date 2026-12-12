@@ -2,6 +2,7 @@ package com.ikalagaming.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -300,7 +301,7 @@ class UiAutomationTest {
                                         new Selectable("c" + index, "Cell " + index)
                                                 .onClick(() -> clicks.add("c" + index)));
         show("grid", new Column("root").width(Sizing.fixed(200)).add(grid));
-        assertEquals(null, grid.getCell(5000));
+        assertNull(grid.getCell(5000));
 
         driver.run(steps -> steps.scrollToCell("grid//cells", 5000).click("grid//c5000"));
         assertEquals(List.of("c5000"), clicks);

@@ -397,7 +397,8 @@ public final class LodResidency {
         long spent = 0;
         double highest = 0;
         for (int i = 0; i < need.length; ++i) {
-            if (units.get(i) == null || !(need[i] > PREFETCH)) {
+            // Not "need <= PREFETCH": the negated form also skips a NaN need
+            if (units.get(i) == null || !(need[i] > PREFETCH)) { // NOSONAR
                 continue;
             }
             if (Double.isInfinite(need[i])) {
@@ -446,7 +447,7 @@ public final class LodResidency {
      */
     static int bucketOf(double need) {
         final long key = Double.doubleToRawLongBits(need) >>> BUCKET_SHIFT;
-        return (int) Math.min(BUCKETS - 1, Math.max(0, key - PREFETCH_KEY));
+        return Math.clamp(key - PREFETCH_KEY, 0, BUCKETS - 1);
     }
 
     /**

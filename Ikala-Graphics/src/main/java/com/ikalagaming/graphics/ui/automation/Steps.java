@@ -765,7 +765,7 @@ public final class Steps {
      * @param selector Picks out the node.
      * @param point The point's name, as the node understands it.
      * @return These steps.
-     * @see Node#points
+     * @see Node#points(Function)
      */
     public Steps mouseMoveTo(@NonNull String selector, @NonNull String point) {
         final float[] at = new float[2];
@@ -784,7 +784,7 @@ public final class Steps {
      * @param point The point's name, as the node understands it.
      * @param button The button.
      * @return These steps.
-     * @see Node#points
+     * @see Node#points(Function)
      */
     public Steps mouseClickAt(
             @NonNull String selector, @NonNull String point, @NonNull MouseButton button) {
@@ -808,7 +808,7 @@ public final class Steps {
      * @param selector Picks out the node.
      * @param point The point's name, as the node understands it.
      * @return These steps.
-     * @see Node#points
+     * @see Node#points(Function)
      */
     public Steps mouseDoubleClickAt(@NonNull String selector, @NonNull String point) {
         final float[] at = new float[2];
@@ -835,7 +835,7 @@ public final class Steps {
      * @param from The point to press at.
      * @param to The point to release at.
      * @return These steps.
-     * @see Node#points
+     * @see Node#points(Function)
      */
     public Steps mouseDragAt(@NonNull String selector, @NonNull String from, @NonNull String to) {
         final float[] start = new float[2];
@@ -1176,7 +1176,6 @@ public final class Steps {
         }
     }
 
-    /** Presses and releases a key. */
     /** Types characters into whatever has the keyboard. */
     private static final class Chars implements Step {
         /** The characters. */
@@ -1211,6 +1210,7 @@ public final class Steps {
         }
     }
 
+    /** Presses and releases a key. */
     private static final class Press implements Step {
         /** The key. */
         private final Key key;

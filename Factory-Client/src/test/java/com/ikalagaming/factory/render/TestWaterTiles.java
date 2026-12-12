@@ -82,7 +82,7 @@ class TestWaterTiles {
                         biome -> "t:ocean".equals(biome) ? SEA : LAKE);
         assertEquals(2, tiles.size());
 
-        final WaterTile sea = tiles.get(0);
+        final WaterTile sea = tiles.getFirst();
         assertEquals(0, sea.origin().y());
         assertEquals(SEA, sea.body());
         assertFalse(sea.isWater(0, 0), "the island");

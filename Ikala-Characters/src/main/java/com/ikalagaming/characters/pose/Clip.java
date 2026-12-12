@@ -17,6 +17,9 @@ import java.util.List;
  * @author Ches Burks
  */
 public final class Clip {
+    /** The start of the messages for a clip that can't be used. */
+    public static final String THE_CLIP = "The clip ";
+
     /**
      * Rotation keys for one bone.
      *
@@ -83,7 +86,7 @@ public final class Clip {
             @NonNull List<RotationTrack> rotations,
             @NonNull List<TranslationTrack> translations) {
         if (duration <= 0) {
-            throw new IllegalArgumentException("The clip " + name + " must last some time");
+            throw new IllegalArgumentException(THE_CLIP + name + " must last some time");
         }
         this.name = name;
         this.duration = duration;
@@ -121,7 +124,7 @@ public final class Clip {
         int index = skeleton.index(name);
         if (index < 0) {
             throw new IllegalArgumentException(
-                    "The clip " + this.name + " animates " + name + ", which isn't in the rig");
+                    THE_CLIP + this.name + " animates " + name + ", which isn't in the rig");
         }
         return index;
     }
@@ -139,12 +142,12 @@ public final class Clip {
     private float[] checkTimes(String bone, float[] times, float[] values, int size) {
         if (times.length == 0 || values.length != times.length * size) {
             throw new IllegalArgumentException(
-                    "The clip " + name + " has mismatched keys for " + bone);
+                    THE_CLIP + name + " has mismatched keys for " + bone);
         }
         for (int i = 1; i < times.length; ++i) {
             if (times[i] <= times[i - 1]) {
                 throw new IllegalArgumentException(
-                        "The clip " + name + " has keys out of order for " + bone);
+                        THE_CLIP + name + " has keys out of order for " + bone);
             }
         }
         return times.clone();

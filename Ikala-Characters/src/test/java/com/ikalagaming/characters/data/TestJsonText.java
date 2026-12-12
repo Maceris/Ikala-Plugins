@@ -31,8 +31,8 @@ class TestJsonText {
         JsonElement json = JsonText.parse("{\n  \"a\": 1,\n  \"a\": 2\n}", errors::add);
         Assertions.assertNotNull(json);
         Assertions.assertEquals(1, errors.size());
-        Assertions.assertEquals(3, errors.get(0).position().line());
-        Assertions.assertTrue(errors.get(0).message().contains("'a'"));
+        Assertions.assertEquals(3, errors.getFirst().position().line());
+        Assertions.assertTrue(errors.getFirst().message().contains("'a'"));
     }
 
     /** Broken JSON is reported with its position and no tree. */
@@ -41,7 +41,7 @@ class TestJsonText {
         List<JsonText.ParseError> errors = new ArrayList<>();
         Assertions.assertNull(JsonText.parse("{\n  \"a\": [1, 2\n}", errors::add));
         Assertions.assertEquals(1, errors.size());
-        Assertions.assertEquals(3, errors.get(0).position().line());
+        Assertions.assertEquals(3, errors.getFirst().position().line());
     }
 
     /** Text after the value is an error. */

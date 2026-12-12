@@ -2908,7 +2908,7 @@ public class SectionManager {
 
     /**
      * Roughly how many bytes the live level of detail worlds' stores hold in memory, see {@link
-     * LiveLod#heldBytes}.
+     * LiveLod#heldBytes()}.
      *
      * @return The bytes.
      */

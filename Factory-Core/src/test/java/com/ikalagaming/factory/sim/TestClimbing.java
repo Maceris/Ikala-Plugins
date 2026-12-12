@@ -1,7 +1,6 @@
 package com.ikalagaming.factory.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -160,6 +159,6 @@ class TestClimbing {
         assertEquals(0, movement.y());
         assertTrue(movement.z() > Fixed.ONE);
         assertTrue(fastest > PlayerSimulation.CLIMB_SLIDE_SPEED, "fell faster than a slide");
-        assertFalse(LADDER.climbFaces(0, 0, 1) != 0);
+        assertEquals(0, LADDER.climbFaces(0, 0, 1));
     }
 }

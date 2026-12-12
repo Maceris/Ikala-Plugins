@@ -592,12 +592,11 @@ public class StyleVariables {
             case WINDOW_BORDER_HOVER_PADDING -> windowBorderHoverPadding = value;
             case WINDOW_BORDER_SIZE -> windowBorderSize = value;
             case WINDOW_ROUNDING -> windowRounding = value;
-            default -> {
-                IkGuiInternal.reportError(
-                        log,
-                        "Trying to set 1 float value for unexpected style variable {}",
-                        variable);
-            }
+            default ->
+                    IkGuiInternal.reportError(
+                            log,
+                            "Trying to set 1 float value for unexpected style variable {}",
+                            variable);
         }
     }
 
@@ -643,12 +642,11 @@ public class StyleVariables {
                             log, "Invalid window menu button position value {}", value);
                 }
             }
-            default -> {
-                IkGuiInternal.reportError(
-                        log,
-                        "Trying to set 1 int value for unexpected style variable {}",
-                        variable);
-            }
+            default ->
+                    IkGuiInternal.reportError(
+                            log,
+                            "Trying to set 1 int value for unexpected style variable {}",
+                            variable);
         }
     }
 
@@ -698,12 +696,11 @@ public class StyleVariables {
             case WINDOW_MIN_SIZE -> windowMinSize.set(x, y);
             case WINDOW_PADDING -> windowPadding.set(x, y);
             case WINDOW_TITLE_ALIGN -> windowTitleAlign.set(x, y);
-            default -> {
-                IkGuiInternal.reportError(
-                        log,
-                        "Trying to set 2 float values for unexpected style variable {}",
-                        variable);
-            }
+            default ->
+                    IkGuiInternal.reportError(
+                            log,
+                            "Trying to set 2 float values for unexpected style variable {}",
+                            variable);
         }
     }
 
@@ -737,12 +734,11 @@ public class StyleVariables {
 
         switch (variable) {
             case WINDOW_EDGE_FADE -> windowEdgeFade.set(x, y, z, w);
-            default -> {
-                IkGuiInternal.reportError(
-                        log,
-                        "Trying to set 4 float values for unexpected style variable {}",
-                        variable);
-            }
+            default ->
+                    IkGuiInternal.reportError(
+                            log,
+                            "Trying to set 4 float values for unexpected style variable {}",
+                            variable);
         }
     }
 }

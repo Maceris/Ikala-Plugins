@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.modelgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -91,7 +92,7 @@ class ShapeRecipeTest {
     private ModelEvaluator.Model model(String text) {
         final List<ModelEvaluator.Model> models = models("test.model.yml", text);
         assertEquals(1, models.size());
-        return models.get(0);
+        return models.getFirst();
     }
 
     /**
@@ -124,18 +125,7 @@ class ShapeRecipeTest {
     private static VoxelGrid voxels(ModelEvaluator.Model model, String name) {
         final Part part = model.parts().get(name);
         assertNotNull(part, name);
-        return assertInstanceOf(part.shape());
-    }
-
-    /**
-     * A shape as a voxel grid, failing if it isn't one.
-     *
-     * @param shape The shape.
-     * @return The grid.
-     */
-    private static VoxelGrid assertInstanceOf(Object shape) {
-        assertTrue(shape instanceof VoxelGrid, "not voxels: " + shape);
-        return (VoxelGrid) shape;
+        return assertInstanceOf(VoxelGrid.class, part.shape(), "not voxels: " + part.shape());
     }
 
     /**
@@ -228,18 +218,20 @@ class ShapeRecipeTest {
     @Test
     void testIncludes() {
         final ModelEvaluator.Model chair =
-                models("chair.model.yml", shared("chair.model.yml")).get(0);
+                models("chair.model.yml", shared("chair.model.yml")).getFirst();
         assertEquals(List.of("leg", "leg.x", "leg.z", "leg.xz", "seat"), names(chair));
         assertEquals(Box.steps(12, 0, 12, 14, 8, 14), chair.parts().get("leg.xz").shape());
-        final ModelEvaluator.Model desk = models("desk.model.yml", shared("desk.model.yml")).get(0);
+        final ModelEvaluator.Model desk =
+                models("desk.model.yml", shared("desk.model.yml")).getFirst();
         assertEquals(Box.steps(1, 0, 1, 3, 12, 3), desk.parts().get("leg").shape());
         assertEquals(Box.steps(13, 0, 13, 15, 12, 15), desk.parts().get("leg.xz").shape());
         final ModelEvaluator.Model ladder =
-                models("ladder.model.yml", shared("ladder.model.yml")).get(0);
+                models("ladder.model.yml", shared("ladder.model.yml")).getFirst();
         assertEquals(
                 List.of("rail", "rail.x", "rung", "rung.1", "rung.2", "rung.3"), names(ladder));
         assertEquals(Box.steps(3, 14, 7, 13, 15, 9), ladder.parts().get("rung.3").shape());
-        final ModelEvaluator.Model lamp = models("lamp.model.yml", shared("lamp.model.yml")).get(0);
+        final ModelEvaluator.Model lamp =
+                models("lamp.model.yml", shared("lamp.model.yml")).getFirst();
         assertEquals(List.of("body", "shade"), names(lamp));
         for (ModelEvaluator.Model model : List.of(chair, desk, ladder, lamp)) {
             final BuiltMesh mesh = mesh(model);
@@ -251,7 +243,8 @@ class ShapeRecipeTest {
     /** A lathe is closed, on its half-step grid, and its hollow shade is a ring. */
     @Test
     void testLathe() {
-        final ModelEvaluator.Model lamp = models("lamp.model.yml", shared("lamp.model.yml")).get(0);
+        final ModelEvaluator.Model lamp =
+                models("lamp.model.yml", shared("lamp.model.yml")).getFirst();
         final BuiltMesh mesh = mesh(lamp);
         assertWatertight(mesh.mesh());
         assertEquals(0, mesh.offGrid());
@@ -304,20 +297,20 @@ class ShapeRecipeTest {
                 models(
                         "bush.model.yml",
                         """
-                        block model: 1
-                        slots: [berry]
-                        variants:
-                          stage: [1, 2, 3]
-                        name: bush_{stage}
-                        parts:
-                          - name: berry
-                            spots:
-                              size: [1, 1, 1]
-                              at: [[2, 2, 2], [4, 6, 2], [6, 3, 9], [9, 9, 9], [12, 4, 3], [3, 12, 12]]
-                              count: "stage * 2"
-                              seed: 7
-                            slot: berry
-                        """);
+block model: 1
+slots: [berry]
+variants:
+  stage: [1, 2, 3]
+name: bush_{stage}
+parts:
+  - name: berry
+    spots:
+      size: [1, 1, 1]
+      at: [[2, 2, 2], [4, 6, 2], [6, 3, 9], [9, 9, 9], [12, 4, 3], [3, 12, 12]]
+      count: "stage * 2"
+      seed: 7
+    slot: berry
+""");
         assertEquals(3, stages.size());
         for (int i = 0; i < 3; ++i) {
             assertEquals(2 * (i + 1), names(stages.get(i)).size());
@@ -331,16 +324,16 @@ class ShapeRecipeTest {
                 models(
                         "bush.model.yml",
                         """
-                        block model: 1
-                        parts:
-                          - name: berry
-                            spots:
-                              size: [1, 1, 1]
-                              at: [[2, 2, 2], [4, 6, 2], [6, 3, 9], [9, 9, 9], [12, 4, 3], [3, 12, 12]]
-                              count: 2
-                              seed: 7
-                        """);
-        assertEquals(names(stages.get(0)), names(reseeded.get(0)));
+block model: 1
+parts:
+  - name: berry
+    spots:
+      size: [1, 1, 1]
+      at: [[2, 2, 2], [4, 6, 2], [6, 3, 9], [9, 9, 9], [12, 4, 3], [3, 12, 12]]
+      count: 2
+      seed: 7
+""");
+        assertEquals(names(stages.getFirst()), names(reseeded.getFirst()));
     }
 
     /** Map variants make straight, inner and outer stairs, each closed. */
@@ -518,9 +511,9 @@ class ShapeRecipeTest {
         // Two voxels touching only at a corner both go
         final String corner =
                 """
-                in: {from: [0, 0, 0], to: [4, 4, 4]}
-                value: "(px < 1) * (py < 1) * (pz < 1) + (px > 1) * (px < 2) * (py > 1) * (py < 2) * (pz > 1) * (pz < 2)"
-                """;
+in: {from: [0, 0, 0], to: [4, 4, 4]}
+value: "(px < 1) * (py < 1) * (pz < 1) + (px > 1) * (px < 2) * (py > 1) * (py < 2) * (pz > 1) * (pz < 2)"
+""";
         assertEquals(0, voxels(model(fieldRecipe(corner)), "rock").filledCount());
         final String hole =
                 """
@@ -535,10 +528,10 @@ class ShapeRecipeTest {
     void testFieldSpheres() {
         final String spheres =
                 """
-                in: {from: [0, 0, 0], to: [16, 16, 16]}
-                value: "max(0.2 - sqrt((x - 0.35)^2 + (y - 0.5)^2 + (z - 0.5)^2), 0.2 - sqrt((x - 0.65)^2 + (y - 0.5)^2 + (z - 0.5)^2))"
-                threshold: 0
-                """;
+in: {from: [0, 0, 0], to: [16, 16, 16]}
+value: "max(0.2 - sqrt((x - 0.35)^2 + (y - 0.5)^2 + (z - 0.5)^2), 0.2 - sqrt((x - 0.65)^2 + (y - 0.5)^2 + (z - 0.5)^2))"
+threshold: 0
+""";
         final ModelEvaluator.Model all = model(fieldRecipe(spheres));
         final ModelEvaluator.Model largest = model(fieldRecipe(spheres + "keep: largest"));
         assertEquals(voxels(all, "rock").filledCount(), voxels(largest, "rock").filledCount());
@@ -612,6 +605,18 @@ class ShapeRecipeTest {
                                                 value: "rock + lichen"
                                                 """)));
         assertTrue(error.getMessage().contains("No variable called lichen"), error.getMessage());
+        final String negative =
+                fieldRecipe(
+                                """
+                                in: {from: [0, 0, 0], to: [16, 16, 16]}
+                                value: "rock"
+                                """)
+                        .replace("octaves: 3", "octaves: 2, persistence: -1");
+        final Exception persistence =
+                assertThrows(RuntimeException.class, () -> mesh(model(negative)));
+        assertTrue(
+                persistence.getMessage().contains("persistence is 0 or more"),
+                persistence.getMessage());
     }
 
     /** A mesh over its budget warns, naming the parts that cost most. */

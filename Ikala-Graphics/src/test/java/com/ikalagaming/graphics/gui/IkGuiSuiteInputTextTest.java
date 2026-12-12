@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.gui;
 import static com.ikalagaming.graphics.gui.IkGuiTestContext.chord;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -850,7 +851,7 @@ class IkGuiSuiteInputTextTest {
                 IkGuiImplInputText.getInputTextState(ctx.getID("Password"));
         assertNotNull(inputState);
         // The flags persist
-        assertTrue((inputState.flags & InputTextFlags.PASSWORD) != 0);
+        assertNotEquals(0, inputState.flags & InputTextFlags.PASSWORD);
         // Selecting words doesn't leak the spaces in passwords
         assertEquals(0, inputState.selectStart);
         assertEquals(23, inputState.selectEnd);

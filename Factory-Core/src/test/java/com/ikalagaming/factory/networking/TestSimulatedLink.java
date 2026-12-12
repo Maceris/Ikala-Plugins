@@ -2,6 +2,7 @@ package com.ikalagaming.factory.networking;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.base.Connection;
@@ -127,7 +128,7 @@ class TestSimulatedLink {
     /** Settings are checked, and a perfect link is not active. */
     @Test
     void testSettings() {
-        assertTrue(!SimulatedLink.Settings.PERFECT.isActive());
+        assertFalse(SimulatedLink.Settings.PERFECT.isActive());
         assertTrue(new SimulatedLink.Settings(0, 0, 0.01).isActive());
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class, () -> new SimulatedLink.Settings(-1, 0, 0));

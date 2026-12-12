@@ -77,7 +77,7 @@ class TestCharacterLookBuilder {
         assertEquals(List.of("head", "mainHand"), List.copyOf(equipment.slots().keySet()));
         Equipment.Equipped head = equipment.slots().get("head");
         assertEquals(Id.parse("test:item/helmet"), head.item());
-        assertEquals(null, head.state());
+        assertNull(head.state());
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
@@ -95,12 +95,12 @@ class TestCharacterLookBuilder {
     @Test
     void testPlayerDesign() throws IOException {
         CharacterRegistry registry = BuiltInContent.loadWith(List.of()).registry();
-        BodyPlan plan = registry.all(BodyPlan.class).get(0);
+        BodyPlan plan = registry.all(BodyPlan.class).getFirst();
         Design own =
                 new Design(
                         Id.parse("test:design/own"),
                         plan.id(),
-                        plan.variants().get(0).id(),
+                        plan.variants().getFirst().id(),
                         null,
                         null,
                         null,

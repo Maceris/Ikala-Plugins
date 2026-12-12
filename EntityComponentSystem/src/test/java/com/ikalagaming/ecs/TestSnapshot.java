@@ -92,7 +92,7 @@ class TestSnapshot {
                                     final List<Long> found = new ArrayList<>();
                                     w.each(MOVING, found::add);
                                     if (found.size() > 1) {
-                                        w.destroy(found.get(0));
+                                        w.destroy(found.getFirst());
                                     }
                                 }
                             });

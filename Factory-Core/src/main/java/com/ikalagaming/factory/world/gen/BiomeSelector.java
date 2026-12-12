@@ -156,8 +156,8 @@ public final class BiomeSelector {
      */
     public Biome choose(double @NonNull [] values, long cellX, long cellY, long cellZ) {
         final List<Candidate> ranked = rank(values, cellX, cellY, cellZ);
-        return !ranked.isEmpty() && ranked.get(0).contains()
-                ? ranked.get(0).biome()
+        return !ranked.isEmpty() && ranked.getFirst().contains()
+                ? ranked.getFirst().biome()
                 : worldType.fallbackBiome();
     }
 }

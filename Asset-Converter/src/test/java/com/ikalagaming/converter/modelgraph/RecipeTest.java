@@ -89,7 +89,7 @@ class RecipeTest {
     void testLadder() {
         final List<ModelEvaluator.Model> models = models(LADDER, recipe(LADDER));
         assertEquals(1, models.size());
-        final ModelEvaluator.Model ladder = models.get(0);
+        final ModelEvaluator.Model ladder = models.getFirst();
         assertEquals("ladder", ladder.name());
         assertEquals(List.of(ModelLibrary.DEFAULT_SLOT), ladder.slots());
         assertEquals(
@@ -104,7 +104,7 @@ class RecipeTest {
     /** The chair: two slots, two cells, parameters in formulas. */
     @Test
     void testChair() {
-        final ModelEvaluator.Model chair = models(CHAIR, recipe(CHAIR)).get(0);
+        final ModelEvaluator.Model chair = models(CHAIR, recipe(CHAIR)).getFirst();
         assertEquals(List.of("frame", "cushion"), chair.slots());
         assertEquals(new Footprint(1, 2, 1), chair.parts().getFootprint());
         assertEquals(
@@ -165,7 +165,8 @@ class RecipeTest {
         compiled.graph().setParam(rail, ModelLibrary.TO, "11, 20, 13");
         final List<ModelEvaluator.Model> models =
                 evaluator.evaluate(compiled.graph(), compiled.defaultName());
-        assertEquals(Box.steps(5, 19, 11, 11, 20, 13), models.get(0).parts().get("rail").shape());
+        assertEquals(
+                Box.steps(5, 19, 11, 11, 20, 13), models.getFirst().parts().get("rail").shape());
         // The rail, the joins after it and the output; not the other shapes
         assertTrue(evaluator.getRuns() - first < first / 2, "ran " + (evaluator.getRuns() - first));
     }
@@ -361,7 +362,10 @@ class RecipeTest {
         assertEquals(0, build(BuildModels.CHECK, in, out).code());
         Files.writeString(
                 recipes.resolve("block3" + RecipeCompiler.SUFFIX),
-                "block model: 1\nparts:\n  - name: body\n    box: {from: [0, 0, 0], to: [16, 9, 16]}\n");
+                "block model: 1\n"
+                        + "parts:\n"
+                        + "  - name: body\n"
+                        + "    box: {from: [0, 0, 0], to: [16, 9, 16]}\n");
         final Run check = build(BuildModels.CHECK, in, out);
         assertEquals(1, check.code());
         assertTrue(check.err().contains("block3.ika"), check.err());

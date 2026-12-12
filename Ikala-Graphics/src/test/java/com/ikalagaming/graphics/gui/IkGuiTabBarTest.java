@@ -51,7 +51,7 @@ class IkGuiTabBarTest extends IkGuiHeadless {
      */
     private TabBar onlyTabBar() {
         assertEquals(1, context.tabBars.size());
-        return context.tabBars.values().iterator().next();
+        return context.tabBars.values().getFirst();
     }
 
     /**

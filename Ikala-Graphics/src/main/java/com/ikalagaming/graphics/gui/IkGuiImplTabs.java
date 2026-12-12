@@ -39,7 +39,6 @@ class IkGuiImplTabs {
 
     static Context context;
 
-    /** Layout data for one section of a tab bar (leading, central, trailing). */
     /** Where a tab item backs up the next item data while its bar lays out. */
     private static final NextItemData BACKUP_NEXT_ITEM_DATA = new NextItemData();
 
@@ -60,6 +59,7 @@ class IkGuiImplTabs {
         new TabBarSection(), new TabBarSection(), new TabBarSection()
     };
 
+    /** Layout data for one section of a tab bar (leading, central, trailing). */
     private static class TabBarSection {
         /** Number of tabs in this section. */
         int tabCount;

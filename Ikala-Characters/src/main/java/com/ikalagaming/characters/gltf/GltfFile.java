@@ -44,6 +44,24 @@ public final class GltfFile {
     /** The field for a buffer view's bytes from one element to the next. */
     private static final String BYTE_STRIDE = "byteStride";
 
+    /** The top-level array of accessors. */
+    public static final String ACCESSORS = "accessors";
+
+    /** The top-level array of nodes. */
+    public static final String NODES = "nodes";
+
+    /** The top-level array of materials. */
+    public static final String MATERIALS = "materials";
+
+    /** The top-level array of images. */
+    public static final String IMAGES = "images";
+
+    /** The start of the problem messages about an accessor. */
+    public static final String ACCESSOR = "Accessor ";
+
+    /** The start of the problem messages about a buffer view. */
+    public static final String BUFFER_VIEW = "Buffer view ";
+
     /**
      * The most values (elements times components) one accessor may hold, so a forged count can't
      * allocate more than 256 MB, even for an accessor with no data behind it; 2^26, far more than
@@ -337,7 +355,7 @@ public final class GltfFile {
      * @return The component count.
      */
     public int components(int accessor) {
-        return components(GltfJson.string(get("accessors", accessor), "type"));
+        return components(GltfJson.string(get(ACCESSORS, accessor), "type"));
     }
 
     /**
@@ -347,7 +365,7 @@ public final class GltfFile {
      * @return The element count.
      */
     public int count(int accessor) {
-        return GltfJson.integer(get("accessors", accessor), "count");
+        return GltfJson.integer(get(ACCESSORS, accessor), "count");
     }
 
     /**
@@ -379,7 +397,7 @@ public final class GltfFile {
     public int[] ints(int accessor) {
         Reader reader = reader(accessor);
         if (reader.componentType == FLOAT) {
-            throw new IllegalArgumentException("Accessor " + accessor + " holds floats");
+            throw new IllegalArgumentException(ACCESSOR + accessor + " holds floats");
         }
         int[] values = new int[reader.count * reader.components];
         for (int e = 0; e < reader.count; ++e) {
@@ -415,7 +433,7 @@ public final class GltfFile {
         int bufferIndex = GltfJson.integer(view, "buffer");
         if (bufferIndex < 0 || bufferIndex >= buffers.size()) {
             throw new IllegalArgumentException(
-                    "Buffer view " + bufferView + " names the missing buffer " + bufferIndex);
+                    BUFFER_VIEW + bufferView + " names the missing buffer " + bufferIndex);
         }
         ByteBuffer buffer = buffers.get(bufferIndex);
         long offset = view.has(BYTE_OFFSET) ? GltfJson.longInteger(view, BYTE_OFFSET) : 0;
@@ -425,13 +443,11 @@ public final class GltfFile {
                 || length < 0
                 || offset > buffer.limit()
                 || length > buffer.limit() - offset) {
-            throw new IllegalArgumentException(
-                    "Buffer view " + bufferView + " runs past its buffer");
+            throw new IllegalArgumentException(BUFFER_VIEW + bufferView + " runs past its buffer");
         }
         int stride = view.has(BYTE_STRIDE) ? GltfJson.integer(view, BYTE_STRIDE) : 0;
         if (stride < 0) {
-            throw new IllegalArgumentException(
-                    "Buffer view " + bufferView + " has a negative stride");
+            throw new IllegalArgumentException(BUFFER_VIEW + bufferView + " has a negative stride");
         }
         return new View(buffer, (int) offset, (int) length, stride);
     }
@@ -454,7 +470,7 @@ public final class GltfFile {
      * @return The reader.
      */
     private Reader reader(int accessor) {
-        JsonObject object = get("accessors", accessor);
+        JsonObject object = get(ACCESSORS, accessor);
         if (object.has("sparse")) {
             throw new IllegalArgumentException("Sparse accessors aren't supported");
         }
@@ -466,7 +482,7 @@ public final class GltfFile {
         // Divided, so a forged count can't overflow the product
         if (count < 0 || count > MAX_ACCESSOR_VALUES / components) {
             throw new IllegalArgumentException(
-                    "Accessor " + accessor + " has a bad element count, " + count);
+                    ACCESSOR + accessor + " has a bad element count, " + count);
         }
         int elementSize = size * components;
         if (!object.has("bufferView")) {
@@ -480,12 +496,12 @@ public final class GltfFile {
         int stride = view.stride == 0 ? elementSize : view.stride;
         if (accessorOffset < 0 || accessorOffset > view.length || stride < elementSize) {
             throw new IllegalArgumentException(
-                    "Accessor " + accessor + " has a bad offset or a stride under its elements");
+                    ACCESSOR + accessor + " has a bad offset or a stride under its elements");
         }
         // Inside the view, not just the buffer, in long math so huge values can't wrap
-        long end = accessorOffset + (long) stride * (count - 1) + elementSize;
+        long end = accessorOffset + stride * (count - 1) + elementSize;
         if (count > 0 && end > view.length) {
-            throw new IllegalArgumentException("Accessor " + accessor + " runs past its view");
+            throw new IllegalArgumentException(ACCESSOR + accessor + " runs past its view");
         }
         return new Reader(
                 view.buffer,

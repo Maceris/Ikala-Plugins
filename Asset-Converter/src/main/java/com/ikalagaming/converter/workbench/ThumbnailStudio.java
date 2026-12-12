@@ -57,7 +57,7 @@ public final class ThumbnailStudio implements AutoCloseable {
     private static final Set<String> TYPES =
             Set.of(
                     EditorTypes.RENDER_MATERIAL,
-                    "material source",
+                    EditorTypes.MATERIAL_SOURCE,
                     EditorTypes.MODEL,
                     "model source",
                     GameTypes.LOOK);
@@ -245,7 +245,7 @@ public final class ThumbnailStudio implements AutoCloseable {
             final ImportedScene scene;
             Vector4f tint = null;
             switch (job.type()) {
-                case EditorTypes.RENDER_MATERIAL, "material source" -> {
+                case EditorTypes.RENDER_MATERIAL, EditorTypes.MATERIAL_SOURCE -> {
                     scene = PreviewShapes.scene(PreviewShapes.Shape.SPHERE);
                     values = List.of();
                     if (job.look() != null) {
@@ -297,7 +297,7 @@ public final class ThumbnailStudio implements AutoCloseable {
         }
         view.setFramingBall(
                 EditorTypes.RENDER_MATERIAL.equals(job.type())
-                        || "material source".equals(job.type()));
+                        || EditorTypes.MATERIAL_SOURCE.equals(job.type()));
         view.show(placement);
         final List<Material> materials = placement.getMaterials();
         for (int i = 0; i < values.size() && i < materials.size(); ++i) {
@@ -306,7 +306,7 @@ public final class ThumbnailStudio implements AutoCloseable {
             }
         }
         if (EditorTypes.RENDER_MATERIAL.equals(job.type())
-                || "material source".equals(job.type())) {
+                || EditorTypes.MATERIAL_SOURCE.equals(job.type())) {
             if (!view.wearMaterial(job.file())) {
                 finish(job, new IOException("Can't read the material"));
                 return;

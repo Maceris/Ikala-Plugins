@@ -516,14 +516,15 @@ public record PartRegions(
             int vertex = indices[i];
             int region = byTriangle[i / 3];
             long key = (long) region * vertexCount + vertex;
-            Integer copy = copies.get(key);
-            if (copy == null) {
-                copy = sources.size();
-                copies.put(key, copy);
-                sources.add(vertex);
-                sourceRegions.add(region);
-            }
-            newIndices[i] = copy;
+            newIndices[i] =
+                    copies.computeIfAbsent(
+                            key,
+                            k -> {
+                                int copy = sources.size();
+                                sources.add(vertex);
+                                sourceRegions.add(region);
+                                return copy;
+                            });
         }
         int count = sources.size();
         float[] vertices = new float[count * STRIDE];

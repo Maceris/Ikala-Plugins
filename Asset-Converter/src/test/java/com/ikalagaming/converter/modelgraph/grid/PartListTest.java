@@ -2,6 +2,7 @@ package com.ikalagaming.converter.modelgraph.grid;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -79,7 +80,7 @@ class PartListTest {
                         "wood");
         assertFalse(sign.hides());
         assertTrue(Part.of("block", Box.steps(0, 0, 0, 16, 16, 16), "main").hides());
-        assertTrue(new PartList(Footprint.ONE).add(sign).get("sign") != null);
+        assertNotNull(new PartList(Footprint.ONE).add(sign).get("sign"));
     }
 
     @Test

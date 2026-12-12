@@ -251,7 +251,7 @@ final class AverageTransfer {
             for (int c = 0; c < CORNERS; ++c) {
                 final int v = mesh.corner(t, c);
                 for (int axis = 0; axis < AXES; ++axis) {
-                    triangle[c * AXES + axis] = (float) mesh.position(v, axis);
+                    triangle[c * AXES + axis] = mesh.position(v, axis);
                 }
                 positions[t * CORNERS + c] =
                         new Position(
@@ -467,7 +467,7 @@ final class AverageTransfer {
             return new Blend(most, meanLength);
         }
         // Nothing near faces this way: take the nearest, or failing that, anything
-        final int source = nearest >= 0 ? nearest : 0;
+        final int source = Math.max(nearest, 0);
         System.arraycopy(values, source * MaterialAverages.VALUES, out, 0, out.length);
         return new Blend(materials.getInt(source), 1);
     }

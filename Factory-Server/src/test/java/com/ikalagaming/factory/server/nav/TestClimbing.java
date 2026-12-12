@@ -2,6 +2,7 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
@@ -136,27 +137,24 @@ class TestClimbing {
     @Test
     void testClimbMoves() {
         final MovementProfile player = MovementProfile.PLAYER;
-        assertTrue(
-                find(movesFrom(player, LADDER, 1, ROW), Move.Kind.CLIMB_UP, LADDER, 2, ROW)
-                        != null);
+        assertNotNull(find(movesFrom(player, LADDER, 1, ROW), Move.Kind.CLIMB_UP, LADDER, 2, ROW));
         final List<Move> middle = movesFrom(player, LADDER, 3, ROW);
-        assertTrue(find(middle, Move.Kind.CLIMB_UP, LADDER, 4, ROW) != null);
-        assertTrue(find(middle, Move.Kind.CLIMB_DOWN, LADDER, 2, ROW) != null);
-        assertTrue(find(middle, Move.Kind.CLIMB_ON, LADDER + 1, 3, ROW) != null);
+        assertNotNull(find(middle, Move.Kind.CLIMB_UP, LADDER, 4, ROW));
+        assertNotNull(find(middle, Move.Kind.CLIMB_DOWN, LADDER, 2, ROW));
+        assertNotNull(find(middle, Move.Kind.CLIMB_ON, LADDER + 1, 3, ROW));
         // A clinging body doesn't jump
         assertTrue(middle.stream().noneMatch(move -> move.kind() == Move.Kind.JUMP_UP));
         // From the top rung over onto the tower, and back on from there
         final Move over =
                 find(movesFrom(player, LADDER, 5, ROW), Move.Kind.CLIMB_UP, LADDER, TOP, 4);
-        assertTrue(over != null);
+        assertNotNull(over);
         assertEquals(TOP * BlockShape.CELL, over.feet());
         final Move on = find(movesFrom(player, LADDER, TOP, 4), Move.Kind.CLIMB_ON, LADDER, 5, ROW);
-        assertTrue(on != null);
+        assertNotNull(on);
         assertEquals(5 * BlockShape.CELL, on.feet());
         // Off the bottom
-        assertTrue(
-                find(movesFrom(player, LADDER, 2, ROW), Move.Kind.CLIMB_DOWN, LADDER, 1, ROW)
-                        != null);
+        assertNotNull(
+                find(movesFrom(player, LADDER, 2, ROW), Move.Kind.CLIMB_DOWN, LADDER, 1, ROW));
         // A non-climber walks past the ladder's foot, and that's all
         assertTrue(movesFrom(WALKER, LADDER, 1, ROW).stream().noneMatch(m -> m.kind().climbs()));
         assertTrue(movesFrom(WALKER, LADDER, TOP, 4).stream().noneMatch(m -> m.kind().climbs()));

@@ -83,9 +83,6 @@ public final class Fidelity {
     /** How far apart distance samples are, in leaf edges. */
     static final double SPACING = 0.5;
 
-    /** Values in a triangle's corners. */
-    private static final int TRIANGLE_VALUES = Clusters.TRIANGLE_VALUES;
-
     /**
      * Leaf triangles less visible than this don't count toward the in distance: input nothing can
      * see, such as a cave's walls, may rightly be simplified away.

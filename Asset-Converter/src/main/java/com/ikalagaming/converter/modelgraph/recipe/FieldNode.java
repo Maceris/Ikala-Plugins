@@ -35,6 +35,9 @@ final class FieldNode {
     /** The node type. */
     public static final String FIELD = "model/field";
 
+    /** The start of a problem about a named field; the field's name follows it. */
+    public static final String FIELD_PREFIX = "field ";
+
     /** The box a field fills in, {@code from > to}. */
     public static final String IN = ShapeNodes.IN;
 
@@ -215,7 +218,7 @@ final class FieldNode {
                 final String[] kv = setting.split("=", 2);
                 if (kv.length != 2 || !FIELD_KEYS.contains(kv[0])) {
                     throw new GridException(
-                            "field "
+                            FIELD_PREFIX
                                     + name
                                     + " sets "
                                     + String.join(", ", FIELD_KEYS)
@@ -246,7 +249,7 @@ final class FieldNode {
         }
         if (kind == null) {
             throw new GridException(
-                    "field "
+                    FIELD_PREFIX
                             + name
                             + "'s noise is value, gradient, cells, simplex, ridged or white, not "
                             + kindText);
@@ -254,29 +257,39 @@ final class FieldNode {
         try {
             final double size = Double.parseDouble(settings.getOrDefault(SIZE, ""));
             if (size <= 0 || Double.isInfinite(size)) {
-                throw new GridException("field " + name + "'s size is above 0");
+                throw new GridException(FIELD_PREFIX + name + "'s size is above 0");
             }
             final int octaves = Integer.parseInt(settings.getOrDefault(OCTAVES, "1"));
             if (octaves < 1 || octaves > MAX_OCTAVES) {
                 throw new GridException(
-                        "field " + name + " has 1 to " + MAX_OCTAVES + " octaves, not " + octaves);
+                        FIELD_PREFIX
+                                + name
+                                + " has 1 to "
+                                + MAX_OCTAVES
+                                + " octaves, not "
+                                + octaves);
             }
             final float persistence =
                     settings.containsKey(PERSISTENCE)
                             ? Float.parseFloat(settings.get(PERSISTENCE))
                             : DEFAULT_PERSISTENCE;
+            // A negative persistence can cancel the octave weights out to a total of 0
+            if (persistence < 0 || Float.isInfinite(persistence)) { // NOSONAR: also rejects NaN
+                throw new GridException(
+                        FIELD_PREFIX + name + "'s persistence is 0 or more, not " + persistence);
+            }
             final long seed = Long.parseLong(settings.getOrDefault(ModelLibrary.SEED, "0"));
             final String cells = settings.getOrDefault(CELLS, NEAREST);
             if (!NEAREST.equals(cells) && !EDGE.equals(cells)) {
                 throw new GridException(
-                        "field " + name + "'s cells are nearest or edge, not " + cells);
+                        FIELD_PREFIX + name + "'s cells are nearest or edge, not " + cells);
             }
             if (EDGE.equals(cells) && kind != Noise.Kind.CELLS) {
-                throw new GridException("field " + name + " has edges only with cells noise");
+                throw new GridException(FIELD_PREFIX + name + " has edges only with cells noise");
             }
             return new Field(name, kind, size, octaves, persistence, seed, EDGE.equals(cells));
         } catch (NumberFormatException e) {
-            throw new GridException("field " + name + " has a setting that isn't a number");
+            throw new GridException(FIELD_PREFIX + name + " has a setting that isn't a number");
         }
     }
 

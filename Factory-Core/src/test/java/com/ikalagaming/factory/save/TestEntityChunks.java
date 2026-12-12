@@ -51,7 +51,7 @@ class TestEntityChunks {
         final World after = new World();
         final List<Long> made = EntityChunks.load(after, chunk, 5000);
         assertEquals(1, made.size());
-        final long loaded = made.get(0);
+        final long loaded = made.getFirst();
         assertEquals(item, after.get(ItemEntities.ITEM, loaded));
         assertEquals(body, after.get(ItemEntities.BODY, loaded));
         assertEquals(new ItemEntities.Times(5500, 5010), after.get(ItemEntities.TIMES, loaded));
@@ -66,7 +66,7 @@ class TestEntityChunks {
         before.set(ItemEntities.TIMES, entity, new ItemEntities.Times(900, 10));
         final Node chunk = EntityChunks.chunk(List.of(EntityChunks.item(before, entity, 1000)));
         final World after = new World();
-        final long loaded = EntityChunks.load(after, chunk, 20).get(0);
+        final long loaded = EntityChunks.load(after, chunk, 20).getFirst();
         assertEquals(new ItemEntities.Times(20, 20), after.get(ItemEntities.TIMES, loaded));
     }
 

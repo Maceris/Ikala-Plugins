@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.vulkan.LodCullMath;
@@ -144,7 +145,7 @@ class LodInstanceTest {
     @Test
     void testDrawIdsSplit() {
         final int id = LodCullMath.drawId(LodCullMath.MAX_INSTANCE_SLOTS - 1, 1234);
-        assertTrue((id & LodCullMath.INSTANCED) != 0);
+        assertNotEquals(0, id & LodCullMath.INSTANCED);
         assertEquals(
                 LodCullMath.MAX_INSTANCE_SLOTS - 1,
                 (id & ~LodCullMath.INSTANCED) >>> LodCullMath.INSTANCE_SHIFT);

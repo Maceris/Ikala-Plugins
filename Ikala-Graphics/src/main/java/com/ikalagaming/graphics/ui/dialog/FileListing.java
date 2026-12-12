@@ -175,7 +175,7 @@ public class FileListing {
         if (extensions.isEmpty() || matches(Path.of(trimmed))) {
             return trimmed;
         }
-        return trimmed + "." + extensions.get(0);
+        return trimmed + "." + extensions.getFirst();
     }
 
     /**

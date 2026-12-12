@@ -45,11 +45,12 @@ import java.util.function.ToIntFunction;
  * <p>The draws buffer holds a {@value #DRAW_SIZE} byte record per drawn part: its instance, its
  * material, its packed tint slots, with {@value #DECAL_BIT} set on the instance for parts that take
  * decals, and its tint mask's bindless index, 0 for none, then its four fallback tint colors (see
- * {@link SkinnedPart#fallbacks}). Each draw command's first instance is its record's index. Scene
+ * {@link SkinnedPart#fallbacks()}). Each draw command's first instance is its record's index. Scene
  * commands come first, for the parts of instances the camera can see that aren't shadow-only (see
- * {@link SkinnedPart#shadowOnly}); shadow commands start at {@link Counts#shadowFirst()}, for every
- * instance that casts shadows, seen or not. After those, {@link #packShadowMaps} writes each shadow
- * map's own run, the casters inside its volume only, {@link Counts#shadowFirst()} commands apart.
+ * {@link SkinnedPart#shadowOnly()}); shadow commands start at {@link Counts#shadowFirst()}, for
+ * every instance that casts shadows, seen or not. After those, {@link #packShadowMaps} writes each
+ * shadow map's own run, the casters inside its volume only, {@link Counts#shadowFirst()} commands
+ * apart.
  *
  * @author Ches Burks
  */

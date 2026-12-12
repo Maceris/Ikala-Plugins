@@ -41,6 +41,15 @@ public final class GraphicsOptions {
     /** The choice key of a toggle that is off. */
     public static final String OFF = "false";
 
+    /** The choice key of a low setting, for the quality and the point light shadows. */
+    public static final String LOW = "low";
+
+    /** The choice key of a medium setting, for the quality and the point light shadows. */
+    public static final String MEDIUM = "medium";
+
+    /** The choice key of a high setting, for the quality and the point light shadows. */
+    public static final String HIGH = "high";
+
     /** The general rendering quality. */
     public static final String QUALITY = "quality";
 
@@ -127,7 +136,7 @@ public final class GraphicsOptions {
 
     /** The point light shadow budgets, by choice key. */
     private static final Map<String, Integer> SHADOW_BUDGETS =
-            Map.of("off", 0, "low", 2, "medium", 4, "high", 8);
+            Map.of("off", 0, LOW, 2, MEDIUM, 4, HIGH, 8);
 
     /** The exposure compensations, in stops, by choice key. */
     private static final Map<String, Float> COMPENSATIONS =
@@ -146,9 +155,9 @@ public final class GraphicsOptions {
                             QUALITY,
                             "GRAPHICS_QUALITY",
                             List.of(
-                                    new Choice("low", "GRAPHICS_LOW"),
-                                    new Choice("medium", "GRAPHICS_MEDIUM"),
-                                    new Choice("high", "GRAPHICS_HIGH")),
+                                    new Choice(LOW, "GRAPHICS_LOW"),
+                                    new Choice(MEDIUM, "GRAPHICS_MEDIUM"),
+                                    new Choice(HIGH, "GRAPHICS_HIGH")),
                             settings -> qualityOf(settings).name().toLowerCase(Locale.ROOT),
                             (settings, key) ->
                                     setQuality(
@@ -181,9 +190,9 @@ public final class GraphicsOptions {
                             "GRAPHICS_POINT_SHADOWS",
                             List.of(
                                     new Choice("off", "GRAPHICS_OFF"),
-                                    new Choice("low", "GRAPHICS_LOW"),
-                                    new Choice("medium", "GRAPHICS_MEDIUM"),
-                                    new Choice("high", "GRAPHICS_HIGH")),
+                                    new Choice(LOW, "GRAPHICS_LOW"),
+                                    new Choice(MEDIUM, "GRAPHICS_MEDIUM"),
+                                    new Choice(HIGH, "GRAPHICS_HIGH")),
                             settings -> keyOf(SHADOW_BUDGETS, settings.pointShadowBudget),
                             (settings, key) ->
                                     settings.pointShadowBudget = SHADOW_BUDGETS.get(key)),

@@ -105,7 +105,7 @@ public final class SurfaceRegistry {
     /** Each section's layer, by section id. */
     private final Map<Long, Entry> byId = new HashMap<>();
 
-    /** The layers standing over each run of 16 columns along x and z, by {@link #chunk}. */
+    /** The layers standing over each run of 16 columns along x and z, by {@link #chunkKey}. */
     private final Map<Long, List<Entry>> byChunk = new HashMap<>();
 
     /** How fast each material fills back in, by material index, in meters a second. */
@@ -360,15 +360,13 @@ public final class SurfaceRegistry {
      * Put a surface into a column's list, highest first, dropping the lowest past {@link
      * DeformMath#SLOTS}.
      *
-     * @param tops The tops so far.
-     * @param bottoms The bottoms so far.
-     * @param rates The refill rates so far.
-     * @param flags The flags so far.
+     * @param slots The column's surfaces so far.
      * @param count How many so far.
      * @param top This one's top.
      * @param bottom Its bottom.
      * @param rate Its refill rate.
      * @param flag Its flags.
+     * @param material Its material index.
      * @return How many now.
      */
     private static int insert(

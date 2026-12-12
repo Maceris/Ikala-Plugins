@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.asset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -116,7 +117,7 @@ class MaterialSectionTest {
         final String text = MaterialText.write(material, MaterialSection.Textures.NONE);
         assertTrue(text.contains("roughness: 0.8\n"), text);
         assertTrue(text.contains("baseColor: [1, 1, 1, 1]\n"), text);
-        assertTrue(!text.contains("textures"), text);
+        assertFalse(text.contains("textures"), text);
     }
 
     /** Missing keys take the defaults: a matte non-metal reflecting 4%. */

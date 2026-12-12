@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -286,7 +287,7 @@ class UISubmissionTest {
         manager.setVisible(owner, "menu", false);
         ui.frames(3);
 
-        assertEquals(false, context.io.wantCaptureKeyboard, "Camera keys work again");
+        assertFalse(context.io.wantCaptureKeyboard, "Camera keys work again");
     }
 
     @Test

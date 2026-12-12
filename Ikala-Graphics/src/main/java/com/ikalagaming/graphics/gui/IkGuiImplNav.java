@@ -618,40 +618,35 @@ class IkGuiImplNav {
         }
 
         // Process a move request (scoring for navigation)
-        if (context.navMoveScoringItems && (itemFlags & ItemFlags.DISABLED) == 0) {
-            if ((context.navMoveFlags & NavMoveFlags.FOCUS_API) != 0
-                    || (window.flags & WindowFlags.NO_NAV_INPUTS) == 0) {
-                final boolean isTabbing = (context.navMoveFlags & NavMoveFlags.IS_TABBING) != 0;
-                if (isTabbing) {
-                    navProcessItemForTabbingRequest(id, itemFlags, context.navMoveFlags);
-                } else if (context.navID != id
-                        || (context.navMoveFlags & NavMoveFlags.ALLOW_CURRENT_NAV_ID) != 0) {
-                    final NavItemData result =
-                            window == context.navFocusedWindow
-                                    ? context.navMoveResultLocal
-                                    : context.navMoveResultOther;
-                    if (navScoreItem(result, navBB)) {
-                        navApplyItemToResult(result);
-                    }
+        if (context.navMoveScoringItems
+                && (itemFlags & ItemFlags.DISABLED) == 0
+                && ((context.navMoveFlags & NavMoveFlags.FOCUS_API) != 0
+                        || (window.flags & WindowFlags.NO_NAV_INPUTS) == 0)) {
+            final boolean isTabbing = (context.navMoveFlags & NavMoveFlags.IS_TABBING) != 0;
+            if (isTabbing) {
+                navProcessItemForTabbingRequest(id, itemFlags, context.navMoveFlags);
+            } else if (context.navID != id
+                    || (context.navMoveFlags & NavMoveFlags.ALLOW_CURRENT_NAV_ID) != 0) {
+                final NavItemData result =
+                        window == context.navFocusedWindow
+                                ? context.navMoveResultLocal
+                                : context.navMoveResultOther;
+                if (navScoreItem(result, navBB)) {
+                    navApplyItemToResult(result);
+                }
 
-                    // Page up/down need to maintain a separate score for the visible items
-                    final float visibleRatio = 0.70f;
-                    if ((context.navMoveFlags & NavMoveFlags.ALSO_SCORE_VISIBLE_SET) != 0) {
-                        final RectFloat inner = window.rectInner;
-                        if (inner.overlaps(navBB)) {
-                            final float visibleHeight =
-                                    MathUtil.clamp(
-                                                    navBB.getBottom(),
-                                                    inner.getTop(),
-                                                    inner.getBottom())
-                                            - MathUtil.clamp(
-                                                    navBB.getTop(),
-                                                    inner.getTop(),
-                                                    inner.getBottom());
-                            if (visibleHeight >= navBB.getHeight() * visibleRatio
-                                    && navScoreItem(context.navMoveResultLocalVisible, navBB)) {
-                                navApplyItemToResult(context.navMoveResultLocalVisible);
-                            }
+                // Page up/down need to maintain a separate score for the visible items
+                final float visibleRatio = 0.70f;
+                if ((context.navMoveFlags & NavMoveFlags.ALSO_SCORE_VISIBLE_SET) != 0) {
+                    final RectFloat inner = window.rectInner;
+                    if (inner.overlaps(navBB)) {
+                        final float visibleHeight =
+                                MathUtil.clamp(navBB.getBottom(), inner.getTop(), inner.getBottom())
+                                        - MathUtil.clamp(
+                                                navBB.getTop(), inner.getTop(), inner.getBottom());
+                        if (visibleHeight >= navBB.getHeight() * visibleRatio
+                                && navScoreItem(context.navMoveResultLocalVisible, navBB)) {
+                            navApplyItemToResult(context.navMoveResultLocalVisible);
                         }
                     }
                 }
@@ -2727,7 +2722,7 @@ class IkGuiImplNav {
                     DrawFlags.ROUND_CORNERS_ALL,
                     thickness);
         } else {
-            final float distance = (float) (int) (3.0f + thickness * 0.5f);
+            final float distance = (int) (3.0f + thickness * 0.5f);
             displayRect.expand(distance, distance);
             final boolean fullyVisible = window.rectCurrentClip.contains(displayRect);
             if (!fullyVisible) {

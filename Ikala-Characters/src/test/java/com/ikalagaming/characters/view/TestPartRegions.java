@@ -150,11 +150,11 @@ class TestPartRegions {
         PartRegions.Trimmed trimmed = regions.withoutHidden(1L);
 
         Assertions.assertEquals(List.of(0, 2), trimmed.kept());
-        ImportedCharacter.Part left = trimmed.character().parts().get(0);
+        ImportedCharacter.Part left = trimmed.character().parts().getFirst();
         Assertions.assertArrayEquals(new int[] {0, 1, 2, 0, 2, 3}, left.indices());
         Assertions.assertEquals(4 * 14, left.vertices().length);
         Assertions.assertEquals(4 * 4, left.joints().length);
-        Assertions.assertArrayEquals(new int[] {1, 1, 1, 1}, trimmed.regions().get(0));
+        Assertions.assertArrayEquals(new int[] {1, 1, 1, 1}, trimmed.regions().getFirst());
         // The second square's corners, in the order its triangles use them
         Assertions.assertEquals(1f, left.vertices()[0]);
         Assertions.assertEquals(new Vector3f(1, 0, -BODY_DEPTH), left.min());
@@ -165,7 +165,7 @@ class TestPartRegions {
         // Nothing hidden takes nothing out
         PartRegions.Trimmed untouched = regions.withoutHidden(0);
         Assertions.assertEquals(List.of(0, 1, 2), untouched.kept());
-        Assertions.assertSame(half, untouched.character().parts().get(0));
+        Assertions.assertSame(half, untouched.character().parts().getFirst());
     }
 
     /** A wearable part just outside a base region hides it; one far away hides nothing. */
@@ -231,7 +231,7 @@ class TestPartRegions {
         // Square by square, four vertices each: the middle one shows through the opening
         Assertions.assertArrayEquals(
                 new int[] {0, 0, 0, 0, never, never, never, never, 0, 0, 0, 0},
-                regions.regions().get(0));
+                regions.regions().getFirst());
     }
 
     /**
@@ -275,7 +275,7 @@ class TestPartRegions {
                         new boolean[] {true, false, false},
                         new boolean[] {false, true, true});
 
-        int[] body = regions.regions().get(0);
+        int[] body = regions.regions().getFirst();
         long sides = 1L << body[0];
         long middle = 1L << body[4];
         Assertions.assertNotEquals(sides, middle);

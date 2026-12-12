@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.IkInt;
@@ -180,7 +181,7 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     @Test
     void testClearPlatformHandlersKeepsDefaultShell() {
         context.platformIO.clearPlatformHandlers();
-        assertTrue(context.platformIO.openInShellFunction != null);
+        assertNotNull(context.platformIO.openInShellFunction);
         assertFalse(PlatformIO.openInShellDefault(""));
         assertFalse(PlatformIO.openInShellDefault(null));
     }

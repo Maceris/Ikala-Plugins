@@ -55,6 +55,9 @@ public final class GameTypes {
     /** A content file's extension. */
     private static final String KVT = ".kvt";
 
+    /** The key a look names its model with, and the label of the reference it makes. */
+    public static final String MODEL_KEY = "model";
+
     /** Not made. */
     private GameTypes() {}
 
@@ -76,17 +79,17 @@ public final class GameTypes {
                             throws IOException {
                         // As the game reads it: no model is the default; a fluid's shape is
                         // made in code, so it names none
-                        final String model = text(read(file), "model");
+                        final String model = text(read(file), MODEL_KEY);
                         final List<AssetIndex.Ref> out = new ArrayList<>();
                         if (model == null) {
                             out.add(
                                     AssetIndex.Ref.id(
-                                            "model",
+                                            MODEL_KEY,
                                             EditorTypes.MODEL,
                                             BlockContent.DEFAULT_MODEL));
                         }
                         for (AssetIndex.Ref ref : refs) {
-                            if (!("model".equals(ref.label())
+                            if (!(MODEL_KEY.equals(ref.label())
                                     && BlockContent.FLUID.equals(model))) {
                                 out.add(ref);
                             }

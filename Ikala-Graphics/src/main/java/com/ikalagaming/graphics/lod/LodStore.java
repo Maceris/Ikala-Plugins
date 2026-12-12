@@ -263,11 +263,11 @@ public final class LodStore implements AutoCloseable {
         // inlined, and level of detail streaming compares cell keys thousands of times a batch
         @Override
         public boolean equals(Object o) {
-            return o instanceof CellKey other
-                    && level == other.level
-                    && x == other.x
-                    && y == other.y
-                    && z == other.z;
+            return o instanceof CellKey(int otherLevel, int otherX, int otherY, int otherZ)
+                    && level == otherLevel
+                    && x == otherX
+                    && y == otherY
+                    && z == otherZ;
         }
 
         @Override
@@ -325,9 +325,9 @@ public final class LodStore implements AutoCloseable {
         // inlined, and inputs are looked up for every top cluster of every piece
         @Override
         public boolean equals(Object o) {
-            return o instanceof Input other
-                    && cluster == other.cluster
-                    && child.equals(other.child);
+            return o instanceof Input(CellKey otherChild, int otherCluster)
+                    && cluster == otherCluster
+                    && child.equals(otherChild);
         }
     }
 

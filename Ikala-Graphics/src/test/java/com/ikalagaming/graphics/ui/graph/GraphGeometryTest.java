@@ -160,7 +160,7 @@ class GraphGeometryTest {
                 List.of(
                         link("p", parent, "a", new RectFloat(0, 60, 20, 80), Route.STRAIGHT),
                         link("p", parent, "b", new RectFloat(80, 60, 100, 80), Route.STRAIGHT));
-        assertNull(Router.midlines(links).get(0));
+        assertNull(Router.midlines(links).getFirst());
     }
 
     @Test

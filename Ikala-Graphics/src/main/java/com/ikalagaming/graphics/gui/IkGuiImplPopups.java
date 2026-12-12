@@ -81,14 +81,6 @@ class IkGuiImplPopups {
         return beginTooltipEx(false, WindowFlags.NONE);
     }
 
-    /**
-     * Begin a tooltip window.
-     *
-     * @param overridePrevious If true, hide any tooltip that was already submitted this frame and
-     *     start a new one.
-     * @param extraWindowFlags Additional window flags.
-     * @return True, currently always.
-     */
     /** Popup window names by ID, a slot each, made again only when another ID takes it. */
     private static final String[] POPUP_NAMES = new String[256];
 
@@ -136,6 +128,14 @@ class IkGuiImplPopups {
         return name;
     }
 
+    /**
+     * Begin a tooltip window.
+     *
+     * @param overridePrevious If true, hide any tooltip that was already submitted this frame and
+     *     start a new one.
+     * @param extraWindowFlags Additional window flags.
+     * @return True, currently always.
+     */
     static boolean beginTooltipEx(boolean overridePrevious, int extraWindowFlags) {
         final boolean isDragDropTooltip =
                 context.dragDropWithinSource || context.dragDropWithinTarget;

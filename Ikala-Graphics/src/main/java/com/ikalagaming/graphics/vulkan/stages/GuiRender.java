@@ -11,7 +11,6 @@ import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.FontAtlas;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
 
 import lombok.NonNull;
 import lombok.Setter;
@@ -910,13 +909,6 @@ public class GuiRender {
         }
     }
 
-    /**
-     * Point the descriptors at any storage buffers that were reallocated. This frame's set is not
-     * in use by the GPU, so it can be updated directly.
-     *
-     * @param state The Vulkan state.
-     * @param frameData The data for the current frame.
-     */
     /** The bindings of the GUI's buffers, in the order of {@link #bindingBuffers}. */
     private static final int[] BINDINGS = {
         ShaderBindings.GUI.COMMANDS_BINDING,
@@ -928,6 +920,13 @@ public class GuiRender {
     /** The frame's GUI buffers, set each time the bindings are updated. Render thread. */
     private final SharedBuffer[] bindingBuffers = new SharedBuffer[4];
 
+    /**
+     * Point the descriptors at any storage buffers that were reallocated. This frame's set is not
+     * in use by the GPU, so it can be updated directly.
+     *
+     * @param state The Vulkan state.
+     * @param frameData The data for the current frame.
+     */
     private void updateBindings(@NonNull VulkanState state, @NonNull PerFrameData frameData) {
         // Kept, as this runs every frame
         final SharedBuffer[] buffers = bindingBuffers;
@@ -935,7 +934,6 @@ public class GuiRender {
         buffers[1] = frameData.guiPoints;
         buffers[2] = frameData.guiPointDetails;
         buffers[3] = frameData.guiTextureIndices;
-        final int[] bindings = BINDINGS;
 
         int updateCount = 0;
         for (SharedBuffer buffer : buffers) {
@@ -963,7 +961,7 @@ public class GuiRender {
                         .get(index)
                         .sType$Default()
                         .dstSet(descriptorSets[state.frameIndex])
-                        .dstBinding(bindings[i])
+                        .dstBinding(BINDINGS[i])
                         .pBufferInfo(bufferInfo)
                         .descriptorCount(1)
                         .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);

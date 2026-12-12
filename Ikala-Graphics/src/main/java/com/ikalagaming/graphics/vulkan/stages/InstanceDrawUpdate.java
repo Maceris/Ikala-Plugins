@@ -725,8 +725,7 @@ public class InstanceDrawUpdate implements RenderStage {
      */
     static int countVisible(
             @NonNull List<InstanceTable.ModelCount> models, int @NonNull [] @NonNull [] counts) {
-        final int[][] firstVisible = counts;
-        for (int[] kindFirst : firstVisible) {
+        for (int[] kindFirst : counts) {
             Arrays.fill(kindFirst, 0);
         }
         // Indexed rather than iterated: whether the JIT removes the iterators changed from build to
@@ -744,14 +743,14 @@ public class InstanceDrawUpdate implements RenderStage {
                 if (handle == null) {
                     continue;
                 }
-                final int[] slots = firstVisible[handle.kind().ordinal()];
+                final int[] slots = counts[handle.kind().ordinal()];
                 if (handle.slot() < slots.length) {
                     slots[handle.slot()] += modelCount.instanceCount();
                 }
             }
         }
         int total = 0;
-        for (int[] kindFirst : firstVisible) {
+        for (int[] kindFirst : counts) {
             for (int count : kindFirst) {
                 total += count;
             }

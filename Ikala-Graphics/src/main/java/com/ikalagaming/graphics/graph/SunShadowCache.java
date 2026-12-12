@@ -315,7 +315,7 @@ public class SunShadowCache {
      * @param out Where the rectangle goes.
      */
     static void takePending(@NonNull List<int[]> waiting, int @NonNull [] out) {
-        final int[] rect = waiting.remove(0);
+        final int[] rect = waiting.removeFirst();
         boolean grew = true;
         while (grew) {
             grew = false;

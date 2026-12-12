@@ -254,16 +254,16 @@ class IkGuiTestContext implements TestEngineHooks {
     /** The demo's static state before the test, restored when the context is destroyed. */
     private final DemoStateSnapshot demoState = DemoStateSnapshot.take();
 
-    /**
-     * Create a new context with test friendly settings, driven by this test context. Call {@link
-     * #destroy()} when done.
-     */
     /** The fake platform backend, when multiple viewports are enabled. */
     private FakeViewportPlatform platform;
 
     /** Platform events to apply before the next frame starts. */
     private final java.util.ArrayDeque<Runnable> platformEvents = new java.util.ArrayDeque<>();
 
+    /**
+     * Create a new context with test friendly settings, driven by this test context. Call {@link
+     * #destroy()} when done.
+     */
     IkGuiTestContext() {
         context = IkGui.createContext();
         // Dear ImGui's own style, whatever the Ikala presets become

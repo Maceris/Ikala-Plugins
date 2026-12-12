@@ -296,7 +296,7 @@ public final class ShownCharacter implements AutoCloseable {
      * @param channels For each part, the tint slot each tint mask channel (r, g, b, a) takes, or -1
      *     for none; null for no tinting. See {@link #tintSlots}.
      * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
-     *     unset, see {@link SkinnedPart#fallbacks}; null for white.
+     *     unset, see {@link SkinnedPart#fallbacks()}; null for white.
      * @param position Where its root stands.
      * @param facing Which way it faces; characters face +Z.
      * @param shown The indices of the parts to show.
@@ -349,7 +349,7 @@ public final class ShownCharacter implements AutoCloseable {
     /**
      * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List, List,
      * Vector3d, Quaternionf, Collection)} does, using the parts another character shown from the
-     * same build loaded, if one still shows; see {@link CharacterBuilds.Built#share}.
+     * same build loaded, if one still shows; see {@link CharacterBuilds.Built#share()}.
      *
      * @param plugin The plugin whose graphics context owns it.
      * @param character The character.

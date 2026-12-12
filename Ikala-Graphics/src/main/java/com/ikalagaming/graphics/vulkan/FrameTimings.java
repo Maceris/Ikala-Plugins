@@ -197,8 +197,8 @@ public class FrameTimings {
         }
         if (!supported) {
             log.info(
-                    "The graphics queue can't write timestamps ({} valid bits, {} ns a tick), so GPU"
-                            + " timings are off",
+                    "The graphics queue can't write timestamps ({} valid bits, {} ns a tick), so"
+                            + " GPU timings are off",
                     validBits,
                     tickNanoseconds);
             return;
@@ -391,11 +391,7 @@ public class FrameTimings {
      * @param milliseconds The time.
      */
     private void addPart(@NonNull String name, double milliseconds) {
-        double[] sum = partSums.get(name);
-        if (sum == null) {
-            sum = new double[PART_SUM_SIZE];
-            partSums.put(name, sum);
-        }
+        final double[] sum = partSums.computeIfAbsent(name, key -> new double[PART_SUM_SIZE]);
         if (sum[PART_READ_BACK] != readBacks) {
             sum[PART_READ_BACK] = readBacks;
             sum[PART_MILLISECONDS] = 0;

@@ -237,7 +237,7 @@ class SkinnedTest {
         SkinnedInstanceHandle front = posed(registry, -10, 3, List.of(body, head));
         registry.setHiddenRegions(OWNER, front, 0x8000_0001_0000_0002L);
         // Behind the camera: not in the scene, but still casting shadows
-        SkinnedInstanceHandle behind = posed(registry, 10, 2, List.of(body));
+        posed(registry, 10, 2, List.of(body));
         // Behind and casting no shadows: left out entirely
         SkinnedInstanceHandle hidden = posed(registry, 20, 2, List.of(head));
         registry.setCastsShadows(OWNER, hidden, false);

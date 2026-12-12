@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.IkBoolean;
@@ -116,11 +117,11 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
     @Test
     void testDemoMenuOpensAboutWindow() {
         // The demo's About window shows up with the rest of the demo, without errors
-        frame(() -> IkGui.showDemoWindow());
-        assertTrue(IkGuiInternal.findWindowByName("About IkGui") == null);
+        frame(IkGui::showDemoWindow);
+        assertNull(IkGuiInternal.findWindowByName("About IkGui"));
         // What the Tools menu item toggles
         IkGuiDemo.showAbout.set(true);
-        frame(() -> IkGui.showDemoWindow());
+        frame(IkGui::showDemoWindow);
         assertNotNull(IkGuiInternal.findWindowByName("About IkGui"));
         assertNotNull(IkGuiInternal.findWindowByName("IkGui Demo Window"));
         assertFalse(anyErrors(), context.debugLogBuffer.getText());

@@ -129,7 +129,7 @@ class ContentPanel {
     private static @Nullable Path startFolder(CharacterEditor.EditorSettings settings) {
         Path folder = settings.saveFolder();
         if (folder == null && !settings.folders().isEmpty()) {
-            folder = settings.folders().get(0).root();
+            folder = settings.folders().getFirst().root();
         }
         return folder == null ? null : folder.toAbsolutePath().getParent();
     }

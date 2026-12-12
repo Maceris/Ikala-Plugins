@@ -2,6 +2,7 @@ package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -227,7 +228,7 @@ class AuthoringNodesTest {
     @Test
     void albedoIsSaved() {
         final TextureGraph graph = new TextureGraph(library);
-        assertTrue(!graph.write().contains(TextureGraph.ALBEDO));
+        assertFalse(graph.write().contains(TextureGraph.ALBEDO));
         graph.setAlbedo(new float[] {0.17f, 0.16f, 0.14f});
         graph.setAlbedoTolerance(0.1f);
         final String text = graph.write();

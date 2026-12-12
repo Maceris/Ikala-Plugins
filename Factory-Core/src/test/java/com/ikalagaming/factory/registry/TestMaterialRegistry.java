@@ -106,12 +106,12 @@ class TestMaterialRegistry {
         Optional<Material> maybeGold = materialRegistry.findMaterial("gold");
         assertTrue(maybeGold.isPresent());
         assertEquals(1, maybeGold.get().tags().size());
-        assertEquals("rare_metal", maybeGold.get().tags().get(0).name());
+        assertEquals("rare_metal", maybeGold.get().tags().getFirst().name());
 
         Optional<Material> maybeRefinedGold = materialRegistry.findMaterial("refined_gold");
         assertTrue(maybeRefinedGold.isPresent());
         assertEquals(1, maybeRefinedGold.get().tags().size());
-        assertEquals("rare_metal", maybeRefinedGold.get().tags().get(0).name());
+        assertEquals("rare_metal", maybeRefinedGold.get().tags().getFirst().name());
     }
 
     @Test

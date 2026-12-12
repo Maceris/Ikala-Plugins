@@ -141,7 +141,7 @@ public class MainMenu {
                                 false));
         GraphicsManager.forPlugin(ConverterPlugin.PLUGIN_NAME).meshes().register(ballModel);
 
-        Material material = ballModel.getMeshDataList().get(0).getMaterial();
+        Material material = ballModel.getMeshDataList().getFirst().getMaterial();
 
         Objects.requireNonNull(material);
         for (Material part : SphereDemoLod.parts(ballModel)) {

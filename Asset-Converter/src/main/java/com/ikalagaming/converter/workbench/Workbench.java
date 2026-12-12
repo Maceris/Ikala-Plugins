@@ -91,6 +91,15 @@ public class Workbench {
     /** The ID of the top bar surface, with the path and buttons. */
     public static final String SURFACE_ID = "converter/workbench";
 
+    /** The start of the status when a file can't be opened; its name follows it. */
+    public static final String CANT_OPEN = "Can't open ";
+
+    /** The start of the status when something is shown; what it is follows it. */
+    public static final String SHOWING = "Showing ";
+
+    /** The log line when a file can't be opened. */
+    public static final String COULD_NOT_OPEN = "Could not open {}";
+
     /** The ID of the see-through surface under the top bar that the panels dock into. */
     static final String DOCK_ID = "converter/workbench-dock";
 
@@ -355,11 +364,6 @@ public class Workbench {
     /** The UI frame the graph panel was last drawn in. */
     private int graphDrawn = -2;
 
-    /**
-     * The graph panel's tool. -- GETTER -- The graph tool.
-     *
-     * @return The tool.
-     */
     /** The model a texture graph's maps were last put on, or null. */
     private @Nullable Path graphModel;
 
@@ -372,6 +376,11 @@ public class Workbench {
     /** What to do once the scene being loaded is shown, like putting a graph's maps on it. */
     private @Nullable Runnable afterScene;
 
+    /**
+     * The graph panel's tool. -- GETTER -- The graph tool.
+     *
+     * @return The tool.
+     */
     @Getter private final GraphTool graphTool;
 
     /** The panel the graph tool is in. */
@@ -1921,7 +1930,7 @@ public class Workbench {
         final AssetKind kind = AssetKind.of(absolute);
         if (kind == AssetKind.UNKNOWN) {
             status.text(
-                    "Can't open "
+                    CANT_OPEN
                             + absolute.getFileName()
                             + ", it isn't an image, model, container, material, look, graph"
                             + " or particle effect");
@@ -2204,8 +2213,8 @@ public class Workbench {
                                     }
                                     status.text(
                                             built.missing().isEmpty()
-                                                    ? "Showing " + context.name()
-                                                    : "Showing "
+                                                    ? SHOWING + context.name()
+                                                    : SHOWING
                                                             + context.name()
                                                             + "; not found, drawn gray: "
                                                             + String.join(", ", built.missing()));
@@ -2259,7 +2268,7 @@ public class Workbench {
                                         }
                                     }
                                     status.text(
-                                            "Showing "
+                                            SHOWING
                                                     + model.getFileName()
                                                     + " in "
                                                     + context.name()
@@ -2476,7 +2485,7 @@ public class Workbench {
      */
     private void wearMaterial(Path file) {
         if (sceneView.wearMaterial(file)) {
-            status.text("Showing " + file.getFileName() + " on a sphere");
+            status.text(SHOWING + file.getFileName() + " on a sphere");
         } else {
             status.text("Can't show " + file.getFileName());
         }
@@ -2630,8 +2639,8 @@ public class Workbench {
             final ScenePlacement placement = ScenePlacement.prepare(graphics, imported);
             post(() -> sceneLoaded(request, placement));
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not open {}", file, e);
-            final String message = "Can't open " + file.getFileName() + ": " + e.getMessage();
+            log.warn(COULD_NOT_OPEN, file, e);
+            final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
             post(() -> failed(request, message));
         }
     }
@@ -2715,8 +2724,8 @@ public class Workbench {
                         status.text("Opened " + file.getFileName() + ": " + container.status());
                     });
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not open {}", file, e);
-            final String message = "Can't open " + file.getFileName() + ": " + e.getMessage();
+            log.warn(COULD_NOT_OPEN, file, e);
+            final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
             post(() -> failed(request, message));
         }
     }
@@ -2853,8 +2862,8 @@ public class Workbench {
             final long millis = (System.nanoTime() - start) / 1_000_000;
             post(() -> loaded(request, image, texture, colorSpace, millis));
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not open {}", file, e);
-            final String message = "Can't open " + file.getFileName() + ": " + e.getMessage();
+            log.warn(COULD_NOT_OPEN, file, e);
+            final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
             post(() -> failed(request, message));
         }
     }

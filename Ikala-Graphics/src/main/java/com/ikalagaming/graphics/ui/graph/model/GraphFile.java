@@ -48,6 +48,12 @@ public final class GraphFile {
     /** How a problem reading a file says a node was left out for its unknown type. */
     public static final String UNKNOWN_TYPE = "is of an unknown type";
 
+    /** What a problem with a node starts with, before the node's ID. */
+    public static final String NODE_PROBLEM = "Node ";
+
+    /** What a problem with a link starts with, before the link as written. */
+    public static final String LINK_PROBLEM = "Link ";
+
     /** The grid positions are rounded to, in canvas units. */
     public static final float GRID = 8;
 
@@ -261,13 +267,13 @@ public final class GraphFile {
     private static void readNode(
             String id, Object value, Graph into, Upgrader upgrader, List<String> problems) {
         if (!(value instanceof Map<?, ?> node) || node.get("type") == null) {
-            problems.add("Node " + id + " has no type");
+            problems.add(NODE_PROBLEM + id + " has no type");
             return;
         }
         final String typeId = String.valueOf(node.get("type"));
         final NodeTypes.NodeType type = into.getNodeTypes().get(typeId);
         if (type == null) {
-            problems.add("Node " + id + " " + UNKNOWN_TYPE + ", " + typeId);
+            problems.add(NODE_PROBLEM + id + " " + UNKNOWN_TYPE + ", " + typeId);
             return;
         }
         float x = 0;
@@ -302,7 +308,7 @@ public final class GraphFile {
         }
         for (Map.Entry<String, String> param : params.entrySet()) {
             if (type.defaultOf(param.getKey()) == null) {
-                problems.add("Node " + id + " has an unknown parameter, " + param.getKey());
+                problems.add(NODE_PROBLEM + id + " has an unknown parameter, " + param.getKey());
                 continue;
             }
             into.setParam(added.getId(), param.getKey(), param.getValue());
@@ -366,7 +372,7 @@ public final class GraphFile {
         final int fromDot = from.indexOf('.');
         final int toDot = to.indexOf('.');
         if (fromDot < 0 || toDot < 0) {
-            problems.add("Link " + text + " isn't node.pin > node.pin");
+            problems.add(LINK_PROBLEM + text + " isn't node.pin > node.pin");
             return;
         }
         final String fromNode = from.substring(0, fromDot);
@@ -374,7 +380,7 @@ public final class GraphFile {
         final String toNode = to.substring(0, toDot);
         final String toPin = to.substring(toDot + 1);
         if (into.outputPin(fromNode, fromPin) == null || into.inputPin(toNode, toPin) == null) {
-            problems.add("Link " + text + " names a missing node or pin");
+            problems.add(LINK_PROBLEM + text + " names a missing node or pin");
             return;
         }
         // Read as written: a conversion node made when the link was made is in the file already
@@ -384,7 +390,7 @@ public final class GraphFile {
                                 into.inputPin(toNode, toPin).type())
                         .kind()
                 != PinTypes.Kind.DIRECT) {
-            problems.add("Link " + text + " joins pins whose types don't link directly");
+            problems.add(LINK_PROBLEM + text + " joins pins whose types don't link directly");
             return;
         }
         // As written, never converted again: what a reroute carries is known once all are read

@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,9 +27,6 @@ class TestBuildings {
 
     /** How many seeds each check runs over. */
     private static final int SEEDS = 200;
-
-    /** The fixture's walls. */
-    private static final String WALL = "test:planks";
 
     /** The fixture's bed. */
     private static final String BED = "test:bed";
@@ -148,8 +146,9 @@ class TestBuildings {
                                 x == 0 || x == size.width() - 1 || z == 1 || z == size.depth();
                         if (edge) {
                             final Block block = house.at(x, y, z);
-                            assertFalse(
-                                    World.AIR.equals(block),
+                            assertNotEquals(
+                                    World.AIR,
+                                    block,
                                     "Hole in the outer wall at " + x + " " + y + " " + z);
                         }
                     }

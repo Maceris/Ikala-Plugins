@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan;
 
-import static org.lwjgl.vulkan.VK10.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.Format;

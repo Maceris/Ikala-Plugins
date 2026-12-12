@@ -414,9 +414,9 @@ public class CharacterPlugin extends Plugin {
             log.info("Usage: character {} <file.glb> [clip]", retargeted ? "retarget" : "show");
             return;
         }
-        String last = words.get(words.size() - 1).toLowerCase(Locale.ROOT);
+        String last = words.getLast().toLowerCase(Locale.ROOT);
         boolean clipGiven = words.size() > 1 && !last.endsWith(".glb") && !last.endsWith(".gltf");
-        String clip = clipGiven ? words.get(words.size() - 1) : null;
+        String clip = clipGiven ? words.getLast() : null;
         String file = String.join(" ", clipGiven ? words.subList(0, words.size() - 1) : words);
         try {
             if (retargeted) {
@@ -511,7 +511,7 @@ public class CharacterPlugin extends Plugin {
      * @param args The arguments that were typed after the command.
      */
     private void onCharacterCommand(List<String> args) {
-        String action = args.isEmpty() ? "" : args.get(0);
+        String action = args.isEmpty() ? "" : args.getFirst();
         // The console splits on spaces, so put back the ones in folder names
         String rest = args.size() < 2 ? "" : String.join(" ", args.subList(1, args.size()));
         switch (action) {
@@ -555,10 +555,9 @@ public class CharacterPlugin extends Plugin {
             }
             default ->
                     log.info(
-                            "Usage: character reload | demo | editor | show <file> [clip] | retarget <file>"
-                                    + " [clip] | hide | bake [force] | validate"
-                                    + " namespace=folder |"
-                                    + " schemas <output folder>");
+                            "Usage: character reload | demo | editor | show <file> [clip] |"
+                                    + " retarget <file> [clip] | hide | bake [force] | validate"
+                                    + " namespace=folder | schemas <output folder>");
         }
     }
 }

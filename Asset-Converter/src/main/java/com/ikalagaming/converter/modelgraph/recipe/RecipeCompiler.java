@@ -214,6 +214,21 @@ public final class RecipeCompiler {
     private static final List<String> INHERITED =
             List.of(ModelLibrary.SLOT, ModelLibrary.HIDES, ModelLibrary.UV, ModelLibrary.FACES);
 
+    /** The start of a problem about a named part; the part's name follows it. */
+    public static final String PART_PREFIX = "part ";
+
+    /** The start of a problem about a named variant; the variant's name follows it. */
+    public static final String VARIANT_PREFIX = "variant ";
+
+    /** What a part's map is called in problems. */
+    public static final String WHAT_PART = "a part";
+
+    /** What a shared part's map is called in problems. */
+    public static final String WHAT_SHARED_PART = "a shared part";
+
+    /** Joins the last two names in a list, and the tests of an if. */
+    public static final String AND = " and ";
+
     /** Space between nodes laid out across. */
     private static final float COLUMN = 224;
 
@@ -280,9 +295,6 @@ public final class RecipeCompiler {
         }
     }
 
-    /** The library the graph is made of. */
-    private final ModelLibrary library;
-
     /** The graph being made. */
     private final Graph graph;
 
@@ -340,7 +352,6 @@ public final class RecipeCompiler {
      * @param includes Reads included files, or null if none may be.
      */
     private RecipeCompiler(@NonNull ModelLibrary library, Function<String, String> includes) {
-        this.library = library;
         this.includes = includes;
         graph = library.newGraph();
     }
@@ -584,7 +595,7 @@ public final class RecipeCompiler {
                             default ->
                                     throw new RecipeException(
                                             line(variant.getValue()),
-                                            "variant "
+                                            VARIANT_PREFIX
                                                     + key
                                                     + " must be a list of values or a map of"
                                                     + " named values");
@@ -634,7 +645,7 @@ public final class RecipeCompiler {
         }
         final List<String> made = new ArrayList<>();
         for (Node part : parts) {
-            String id = part(map(part, "a part"), Map.of(), null);
+            String id = part(map(part, WHAT_PART), Map.of(), null);
             topNames.computeIfAbsent(scope, k -> new LinkedHashMap<>()).put(lastName, line(part));
             final List<String> tests = dropped.get(lastName);
             if (tests != null) {
@@ -643,7 +654,7 @@ public final class RecipeCompiler {
                                 id,
                                 ModelLibrary.CONDITION,
                                 lastName,
-                                Map.of(ModelLibrary.TEST, String.join(" and ", tests)));
+                                Map.of(ModelLibrary.TEST, String.join(AND, tests)));
             }
             made.add(id);
         }
@@ -668,7 +679,7 @@ public final class RecipeCompiler {
                 if (base.containsKey(name.getKey()) && !replaces) {
                     throw new RecipeException(
                             name.getValue(),
-                            "part "
+                            PART_PREFIX
                                     + name.getKey()
                                     + " of "
                                     + value.getKey()
@@ -764,8 +775,8 @@ public final class RecipeCompiler {
             throw new RecipeException(line(parts), "parts must be a list");
         }
         for (Node part : list.getValue()) {
-            final MappingNode map = map(part, "a shared part");
-            final Map<String, Node> keys = entries(map, null, "a shared part");
+            final MappingNode map = map(part, WHAT_SHARED_PART);
+            final Map<String, Node> keys = entries(map, null, WHAT_SHARED_PART);
             if (!keys.containsKey(ModelLibrary.NAME)) {
                 throw new RecipeException(line(part), "a shared part needs a name");
             }
@@ -792,9 +803,9 @@ public final class RecipeCompiler {
             @NonNull MappingNode choices,
             @NonNull Map<String, String> parameters,
             @NonNull List<String> extraParts) {
-        final Map<String, Node> values = entries(choices, null, "variant " + key);
+        final Map<String, Node> values = entries(choices, null, VARIANT_PREFIX + key);
         if (values.isEmpty()) {
-            throw new RecipeException(line(choices), "variant " + key + " has no values");
+            throw new RecipeException(line(choices), VARIANT_PREFIX + key + " has no values");
         }
         // Each overridden parameter, its formula by value
         final Map<String, Map<String, String>> overrides = new LinkedHashMap<>();
@@ -805,9 +816,9 @@ public final class RecipeCompiler {
             }
             final Map<String, Node> settings =
                     entries(
-                            map(value.getValue(), "variant " + value.getKey()),
+                            map(value.getValue(), VARIANT_PREFIX + value.getKey()),
                             VARIANT_KEYS,
-                            "variant " + value.getKey());
+                            VARIANT_PREFIX + value.getKey());
             if (settings.containsKey(ModelLibrary.PARAMETERS)) {
                 for (Map.Entry<String, Node> parameter :
                         entries(
@@ -845,7 +856,7 @@ public final class RecipeCompiler {
                 scope = valueScope;
                 final List<String> made = new ArrayList<>();
                 for (Node part : list.getValue()) {
-                    made.add(part(map(part, "a part"), Map.of(), null));
+                    made.add(part(map(part, WHAT_PART), Map.of(), null));
                     topNames.computeIfAbsent(scope, k -> new LinkedHashMap<>())
                             .put(lastName, line(part));
                 }
@@ -899,12 +910,12 @@ public final class RecipeCompiler {
      * @return The node giving all their parts: the only node, or the last join.
      */
     private String joinAll(@NonNull List<String> nodes) {
-        String joined = nodes.get(0);
+        String joined = nodes.getFirst();
         int next = 1;
         final int inputs = ModelLibrary.JOIN_INPUTS.size();
         while (next < nodes.size()) {
             final Graph.Node join = graph.add(ModelLibrary.JOIN, COLUMN * 2, row++ * ROW);
-            link(joined, ModelLibrary.PARTS, join.getId(), ModelLibrary.JOIN_INPUTS.get(0));
+            link(joined, ModelLibrary.PARTS, join.getId(), ModelLibrary.JOIN_INPUTS.getFirst());
             for (int pin = 1; pin < inputs && next < nodes.size(); ++pin, ++next) {
                 link(
                         nodes.get(next),
@@ -948,7 +959,7 @@ public final class RecipeCompiler {
             ++index;
             made.add(
                     part(
-                            map(part, "a part"),
+                            map(part, WHAT_PART),
                             inherited,
                             groupName == null ? null : groupName + "." + index));
         }
@@ -966,7 +977,7 @@ public final class RecipeCompiler {
     private String part(
             @NonNull MappingNode part, @NonNull Map<String, String> inherited, String defaultName) {
         final Map<String, Node> entries = new LinkedHashMap<>();
-        final Map<String, Node> own = entries(part, null, "a part");
+        final Map<String, Node> own = entries(part, null, WHAT_PART);
         if (own.containsKey(USE)) {
             final String used = scalar(own.get(USE), USE);
             final Shared template = shared.get(used);
@@ -979,7 +990,7 @@ public final class RecipeCompiler {
                                         ? "; include a file of shared parts"
                                         : " in the included files"));
             }
-            entries.putAll(entries(template.part(), null, "a shared part"));
+            entries.putAll(entries(template.part(), null, WHAT_SHARED_PART));
             if (!own.containsKey(ModelLibrary.NAME)) {
                 entries.put(ModelLibrary.NAME, own.get(USE));
             }
@@ -1007,7 +1018,7 @@ public final class RecipeCompiler {
                 != null) {
             throw new RecipeException(
                     line(part),
-                    "part "
+                    PART_PREFIX
                             + name
                             + " has the same name as another part"
                             + (scope.isEmpty() ? "" : " of " + scope));
@@ -1036,11 +1047,11 @@ public final class RecipeCompiler {
                 default -> {
                     if (!isShape(key)) {
                         throw new RecipeException(
-                                line(value), "part " + name + " can't have " + key);
+                                line(value), PART_PREFIX + name + " can't have " + key);
                     }
                     if (shape != null) {
                         throw new RecipeException(
-                                line(value), "part " + name + " has both " + shape + " and " + key);
+                                line(value), PART_PREFIX + name + " has both " + shape + AND + key);
                     }
                     shape = key;
                     shapeValue = value;
@@ -1050,7 +1061,7 @@ public final class RecipeCompiler {
         if (shape == null) {
             throw new RecipeException(
                     line(part),
-                    "part "
+                    PART_PREFIX
                             + name
                             + " needs a shape: box, plane, diagonal, cross, voxels, spots, lathe,"
                             + " cluster, field, frame, panel, steps, group, union, subtract or"
@@ -1073,7 +1084,7 @@ public final class RecipeCompiler {
             int index = 0;
             for (Node child : children.getValue()) {
                 ++index;
-                final String made = part(map(child, "a part"), settings, name + "." + index);
+                final String made = part(map(child, WHAT_PART), settings, name + "." + index);
                 if (last == null) {
                     last = made;
                     continue;
@@ -1369,7 +1380,7 @@ public final class RecipeCompiler {
             @NonNull String to,
             @NonNull String toPin) {
         if (graph.link(from, fromPin, to, toPin) != Graph.LinkResult.LINKED) {
-            throw new IllegalStateException("model nodes " + from + " and " + to + " didn't link");
+            throw new IllegalStateException("model nodes " + from + AND + to + " didn't link");
         }
     }
 }

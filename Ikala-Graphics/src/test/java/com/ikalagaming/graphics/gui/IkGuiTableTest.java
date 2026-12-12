@@ -2,8 +2,11 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.*;
@@ -364,7 +367,7 @@ class IkGuiTableTest extends IkGuiHeadless {
                                     }
                                 });
         frames(2, ui);
-        assertTrue((table.columns[1].flags & TableColumnFlags.IS_ENABLED) != 0);
+        assertNotEquals(0, table.columns[1].flags & TableColumnFlags.IS_ENABLED);
         hide[0] = true;
         frames(2, ui);
         assertFalse(table.columns[1].isEnabled);
@@ -659,8 +662,8 @@ class IkGuiTableTest extends IkGuiHeadless {
                                 });
         frames(3, ui);
         assertNotNull(inner[0]);
-        assertTrue(inner[0] != outer[0]);
-        assertTrue(afterInner[0] == outer[0], "The outer table is current again");
+        assertNotSame(outer[0], inner[0]);
+        assertSame(outer[0], afterInner[0], "The outer table is current again");
         assertNull(context.currentTable);
         assertEquals(0, context.tablesTempDataStacked);
     }

@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -140,7 +141,7 @@ class CoverageVolumesTest {
                 continue;
             }
             for (int material : cluster.materials()) {
-                assertTrue(material != 1, "Cluster " + cluster.id() + " keeps cut out leaves");
+                assertNotEquals(1, material, "Cluster " + cluster.id() + " keeps cut out leaves");
             }
         }
         assertTrue(volumes > 0, "No volumes");

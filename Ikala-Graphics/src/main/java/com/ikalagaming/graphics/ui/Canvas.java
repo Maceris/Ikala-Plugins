@@ -96,10 +96,10 @@ public class Canvas extends Container<Canvas> {
     /** The child being dragged, or null. */
     private Node<?> dragging;
 
-    /** Whether the left button went down on empty space, so the drag pans. */
     /** Where the view has been panned past the children, in canvas units, or null. */
     private @javax.annotation.Nullable RectFloat explored;
 
+    /** Whether the left button went down on empty space, so the drag pans. */
     private boolean panning;
 
     /** Whether the child being dragged has moved, so releasing it is a move and not a click. */

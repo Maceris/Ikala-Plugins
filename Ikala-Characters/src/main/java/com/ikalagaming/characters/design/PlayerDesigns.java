@@ -85,7 +85,7 @@ public final class PlayerDesigns {
                         });
         if (design == null || !errors.isEmpty()) {
             throw new IllegalArgumentException(
-                    "A broken design: " + (errors.isEmpty() ? "unreadable" : errors.get(0)));
+                    "A broken design: " + (errors.isEmpty() ? "unreadable" : errors.getFirst()));
         }
         design = withId(design, ID);
         for (Problem problem : design.validate(registry, Slider.CONTEXT_PLAYER)) {

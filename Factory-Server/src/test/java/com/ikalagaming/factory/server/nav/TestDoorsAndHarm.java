@@ -2,6 +2,7 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -288,8 +289,8 @@ class TestDoorsAndHarm {
         final Hierarchy hierarchy = navigation.hierarchy(WALKER);
         final ChunkGroups before = hierarchy.groups(origin).orElseThrow();
         final int door = ChunkGroups.index(5, 1, 5);
-        assertTrue(before.level1(door) != before.level1(ChunkGroups.index(5, 1, 4)));
-        assertTrue(before.level1(door) != before.level1(ChunkGroups.index(5, 1, 6)));
+        assertNotEquals(before.level1(door), before.level1(ChunkGroups.index(5, 1, 4)));
+        assertNotEquals(before.level1(door), before.level1(ChunkGroups.index(5, 1, 6)));
 
         NavFixtures.set(world, 5, 1, 5, NavFixtures.door("east", true));
         NavFixtures.set(world, 5, 2, 5, NavFixtures.door("east", true));
@@ -331,7 +332,7 @@ class TestDoorsAndHarm {
                 again,
                 new ChunkBlockView(shut::get, NavFixtures.BLOCKS.shapes()),
                 presses);
-        assertTrue(walker.status() != GoTo.Status.ARRIVED);
+        assertNotEquals(GoTo.Status.ARRIVED, walker.status());
         assertEquals(0, presses[0]);
     }
 
@@ -401,10 +402,10 @@ class TestDoorsAndHarm {
                 navigation.hierarchy(WALKER).groups(new ChunkPos(0, 0, 0)).orElseThrow();
         final int magma = groups.level1(ChunkGroups.index(2, 1, 5));
         assertEquals(magma, groups.level1(ChunkGroups.index(3, 1, 5)));
-        assertTrue(magma != groups.level1(ChunkGroups.index(3, 1, 4)));
-        assertTrue(magma != groups.level1(ChunkGroups.index(3, 1, 6)));
-        assertTrue(
-                groups.parent(magma) != groups.parent(groups.level1(ChunkGroups.index(3, 1, 4))));
+        assertNotEquals(magma, groups.level1(ChunkGroups.index(3, 1, 4)));
+        assertNotEquals(magma, groups.level1(ChunkGroups.index(3, 1, 6)));
+        assertNotEquals(
+                groups.parent(magma), groups.parent(groups.level1(ChunkGroups.index(3, 1, 4))));
     }
 
     /**

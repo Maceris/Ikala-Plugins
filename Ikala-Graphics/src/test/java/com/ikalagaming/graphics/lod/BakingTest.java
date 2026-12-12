@@ -1,6 +1,9 @@
 package com.ikalagaming.graphics.lod;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.graph.Material;
@@ -239,7 +242,7 @@ class BakingTest {
         final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
         final MaterialCache cache = new MaterialCache();
         final LodBakes.Plan plan = LodBakes.plan(dag, cache);
-        assertTrue(plan != null);
+        assertNotNull(plan);
         int checked = 0;
         for (LodBakes.Baked baked : plan.clusters().values()) {
             final LodDag.Cluster cluster = baked.cluster();
@@ -250,8 +253,9 @@ class BakingTest {
                 if (slot == -1) {
                     continue;
                 }
-                assertTrue(
-                        baked.sources().get(slot) == cache.getMaterial(0),
+                assertSame(
+                        cache.getMaterial(0),
+                        baked.sources().get(slot),
                         "Texel " + texel + " samples something else");
                 final int child = bake.childCluster(texel);
                 if (plan.of(child) == null) {
@@ -292,7 +296,7 @@ class BakingTest {
         final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
         final MaterialCache dark = new MaterialCache();
         final LodBakes.Plan darkPlan = LodBakes.plan(dag, dark);
-        assertTrue(darkPlan != null);
+        assertNotNull(darkPlan);
         for (LodBakes.Baked baked : darkPlan.clusters().values()) {
             assertFalse(baked.emissive(), "Cluster " + baked.cluster().id());
         }
@@ -305,15 +309,14 @@ class BakingTest {
         }
         material.getEmissive().set(2, 1, 0);
         final LodBakes.Plan glowingPlan = LodBakes.plan(dag, glowing);
-        assertTrue(glowingPlan != null);
+        assertNotNull(glowingPlan);
         for (LodBakes.Baked baked : glowingPlan.clusters().values()) {
             assertTrue(baked.emissive(), "Cluster " + baked.cluster().id());
-            assertTrue(
-                    baked.bytes()
-                            == (long) baked.width()
-                                    * baked.height()
-                                    * (LodBakes.BYTES_PER_TEXEL
-                                            + LodBakes.EMISSION_BYTES_PER_TEXEL));
+            assertEquals(
+                    (long) baked.width()
+                            * baked.height()
+                            * (LodBakes.BYTES_PER_TEXEL + LodBakes.EMISSION_BYTES_PER_TEXEL),
+                    baked.bytes());
         }
     }
 
@@ -345,7 +348,7 @@ class BakingTest {
             cache.addMaterial(material);
         }
         final LodBakes.Plan plan = LodBakes.plan(dag, cache);
-        assertTrue(plan != null);
+        assertNotNull(plan);
         int cubeSplats = 0;
         for (LodBakes.Baked baked : plan.clusters().values()) {
             int last = -1;

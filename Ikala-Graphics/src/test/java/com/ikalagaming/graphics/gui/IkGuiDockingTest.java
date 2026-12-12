@@ -730,7 +730,7 @@ class IkGuiDockingTest extends IkGuiHeadless {
         final Window single = find("Single");
         assertNotNull(single.dockNode);
         assertTrue(single.dockNode.isHiddenTabBar());
-        assertTrue((single.flags & WindowFlags.NO_TITLE_BAR) != 0);
+        assertNotEquals(0, single.flags & WindowFlags.NO_TITLE_BAR);
         assertEquals(List.of("Single"), visibleWindows);
     }
 }

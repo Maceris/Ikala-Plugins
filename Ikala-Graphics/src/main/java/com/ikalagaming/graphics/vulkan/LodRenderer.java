@@ -404,13 +404,6 @@ public class LodRenderer {
                 new Stats(0, 0, 0, 0, 0, 0, new int[0], new int[0], new int[0]);
     }
 
-    /**
-     * One of each level's counters, up to the deepest level counted.
-     *
-     * @param counts The counters.
-     * @param which Which of a level's counters: clusters, triangles, or triangles in view.
-     * @return Each level's count.
-     */
     /** How many frames apart new stats are made at most, about a tenth of a second. */
     private static final int STATS_FRAMES = 16;
 
@@ -470,6 +463,13 @@ public class LodRenderer {
         return true;
     }
 
+    /**
+     * One of each level's counters, up to the deepest level counted.
+     *
+     * @param counts The counters.
+     * @param which Which of a level's counters: clusters, triangles, or triangles in view.
+     * @return Each level's count.
+     */
     private static int[] levelCounts(@NonNull IntBuffer counts, int which) {
         int levels = 0;
         for (int level = 0; level < LEVEL_COUNTERS; ++level) {
@@ -1622,7 +1622,7 @@ public class LodRenderer {
      */
     static LiveLod.Batch merge(@NonNull List<LiveLod.Batch> batches) {
         if (batches.size() == 1) {
-            return batches.get(0);
+            return batches.getFirst();
         }
         final Map<LodStore.CellKey, LiveLod.Piece> added = new LinkedHashMap<>();
         final Set<LodStore.CellKey> removed = new LinkedHashSet<>();
@@ -1699,7 +1699,7 @@ public class LodRenderer {
      * Register the next meshes of a batch, up to the frame's budget. Render thread.
      *
      * @param state The Vulkan state.
-     * @param owner The owner.
+     * @param world The world.
      * @param uploading The batch.
      */
     private void registerSome(
@@ -2959,19 +2959,6 @@ public class LodRenderer {
     private final double[] octantMax = new double[OCTANTS * AXES];
 
     /**
-     * Report where a unit's clusters are as changed, for cached shadow maps.
-     *
-     * @param world The world.
-     * @param members The unit's clusters.
-     */
-    private void invalidate(@NonNull World world, @NonNull Collection<Member> members) {
-        for (Member member : members) {
-            shadows.addLevelOfDetail(
-                    world.origin, member.piece().clusters[member.index()].info().tight());
-        }
-    }
-
-    /**
      * Report where a unit shown or hidden by streaming is, for cached shadow maps: only a swap
      * between its clusters and their coarser parents, within the parents' error.
      *
@@ -3054,7 +3041,7 @@ public class LodRenderer {
     /**
      * Whether every mesh is uploaded.
      *
-     * @param meshes The meshes, null where there are none.
+     * @param uploading The batch.
      * @return True if all are.
      */
     private boolean isResident(@NonNull Uploading uploading) {

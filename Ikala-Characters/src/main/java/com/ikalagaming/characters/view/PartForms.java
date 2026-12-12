@@ -75,7 +75,7 @@ public final class PartForms {
                 (slot, standoff) -> {
                     boolean side = slot.contains(Part.SIDE_SEPARATOR);
                     if (standoff > 0 || side) {
-                        amounts.put(slot, Math.max(Math.min(standoff / bulkiest, 1f), 0f));
+                        amounts.put(slot, Math.clamp(standoff / bulkiest, 0f, 1f));
                     }
                 });
         return amounts;

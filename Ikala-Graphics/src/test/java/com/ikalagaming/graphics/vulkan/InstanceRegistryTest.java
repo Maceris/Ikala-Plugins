@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -201,7 +202,7 @@ class InstanceRegistryTest {
 
         // The slot isn't reused until it is freed
         InstanceHandle b = place("p", ball, 2);
-        assertTrue(b.slot() != slot);
+        assertNotEquals(slot, b.slot());
         registry.free(slot);
         InstanceHandle c = place("p", ball, 3);
         assertEquals(slot, c.slot());

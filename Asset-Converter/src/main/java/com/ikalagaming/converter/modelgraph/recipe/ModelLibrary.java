@@ -391,7 +391,7 @@ public final class ModelLibrary {
      */
     static Part part(@NonNull NodeInput input, @NonNull String name, @NonNull Primitive shape) {
         final String slotText = input.name(SLOT);
-        final String slot = slotText.isEmpty() ? input.slots().get(0) : slotText;
+        final String slot = slotText.isEmpty() ? input.slots().getFirst() : slotText;
         final Map<Face, String> faces = new EnumMap<>(Face.class);
         final String faceText = input.text(FACES);
         if (!faceText.isEmpty()) {
@@ -636,7 +636,7 @@ public final class ModelLibrary {
                     if (boxes.isEmpty()) {
                         throw new GridException("voxels need at least one box");
                     }
-                    Box bounds = boxes.get(0);
+                    Box bounds = boxes.getFirst();
                     for (Box box : boxes) {
                         bounds =
                                 Box.around(

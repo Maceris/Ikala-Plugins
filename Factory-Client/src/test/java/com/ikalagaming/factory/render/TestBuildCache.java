@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,7 +59,7 @@ class TestBuildCache {
         assertEquals(2, cache.size());
         assertSame(a, cache.get("a", AGAINST, CompletableFuture::new));
         CompletableFuture<String> b = cache.get("b", AGAINST, CompletableFuture::new);
-        assertEquals(false, b.isDone(), "b was built again");
+        assertFalse(b.isDone(), "b was built again");
     }
 
     /** Builds against other definitions are dropped, and failed builds are tried again. */

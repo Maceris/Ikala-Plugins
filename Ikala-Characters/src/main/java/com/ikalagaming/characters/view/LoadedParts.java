@@ -60,7 +60,7 @@ final class LoadedParts {
 
     /**
      * Each part's colors for its tint mask channels while their palette channels are uncolored, see
-     * {@link SkinnedPart#fallbacks}.
+     * {@link SkinnedPart#fallbacks()}.
      */
     final List<int[]> partFallbacks;
 

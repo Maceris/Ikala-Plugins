@@ -34,7 +34,11 @@ import javax.annotation.Nullable;
 public final class Renames {
     /** Labels of references written as paths relative to the naming file's folder. */
     private static final List<String> RELATIVE =
-            List.of("shared parameters", "subgraph", "image", "parent");
+            List.of(
+                    EditorTypes.SHARED_PARAMETERS,
+                    EditorTypes.SUBGRAPH_LABEL,
+                    EditorTypes.IMAGE,
+                    EditorTypes.PARENT_LABEL);
 
     /** Graph and instance keys holding folders relative to the file's folder. */
     private static final List<String> FOLDER_KEYS = List.of("data", "maps");
@@ -443,12 +447,12 @@ public final class Renames {
                 now = TextureInstance.rebase(folder, to.getParent(), to.getFileName().toString());
                 keys =
                         switch (ref.label()) {
-                            case "subgraph" -> List.of("type");
-                            case "image" -> List.of("file", "value");
-                            case "parent" -> List.of("parent");
+                            case EditorTypes.SUBGRAPH_LABEL -> List.of("type");
+                            case EditorTypes.IMAGE -> List.of("file", "value");
+                            case EditorTypes.PARENT_LABEL -> List.of("parent");
                             default -> List.of("");
                         };
-                if ("subgraph".equals(ref.label())) {
+                if (EditorTypes.SUBGRAPH_LABEL.equals(ref.label())) {
                     prefix = SUBGRAPH;
                 }
             } else if ("model".equals(ref.label()) || "makes".equals(ref.label())) {
@@ -520,13 +524,14 @@ public final class Renames {
                 final String now =
                         TextureInstance.rebase(
                                 to, named.getParent(), named.getFileName().toString());
-                final String prefix = "subgraph".equals(ref.label()) ? SUBGRAPH : "";
+                final String prefix =
+                        EditorTypes.SUBGRAPH_LABEL.equals(ref.label()) ? SUBGRAPH : "";
                 String rewritten = null;
                 for (String key :
                         switch (ref.label()) {
-                            case "subgraph" -> List.of("type");
-                            case "image" -> List.of("file", "value");
-                            case "parent" -> List.of("parent");
+                            case EditorTypes.SUBGRAPH_LABEL -> List.of("type");
+                            case EditorTypes.IMAGE -> List.of("file", "value");
+                            case EditorTypes.PARENT_LABEL -> List.of("parent");
                             default -> List.of("");
                         }) {
                     rewritten = replaceYaml(text, key, prefix + ref.name(), prefix + now);

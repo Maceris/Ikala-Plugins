@@ -2,6 +2,7 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
@@ -119,7 +120,7 @@ class TestGoTo {
         }
         assertEquals(GoTo.Status.GAVE_UP, goTo.status());
         assertTrue(frames >= (GoTo.MAX_SEARCHES - 1) * GoTo.RETRY_FRAMES, String.valueOf(frames));
-        assertEquals(null, goTo.path());
+        assertNull(goTo.path());
     }
 
     /**

@@ -150,7 +150,8 @@ class SpecInstanceTest {
         SpecInstance instance =
                 open(
                         spec(
-                                "content: { type: button, id: go, text: Go, onClick: start, width: 100 }\n"),
+                                "content: { type: button, id: go, text: Go, onClick: start, width:"
+                                        + " 100 }\n"),
                         new SpecBindings().handler("start", events::add));
 
         ui.click(instance.find(""));
@@ -194,12 +195,12 @@ class SpecInstanceTest {
                 open(
                         spec(
                                 """
-                                content:
-                                  type: column
-                                  id: root
-                                  children:
-                                    - { type: dropdown, id: color, options: "{options}", selected: "{selected}", onChange: picked }
-                                """),
+content:
+  type: column
+  id: root
+  children:
+    - { type: dropdown, id: color, options: "{options}", selected: "{selected}", onChange: picked }
+"""),
                         new SpecBindings()
                                 .value("options", options)
                                 .value("selected", selected)
@@ -236,7 +237,8 @@ class SpecInstanceTest {
         SpecInstance instance =
                 open(
                         spec(
-                                "content: { type: dropdown, id: size, options: [Small, Large], selected: 1 }\n"),
+                                "content: { type: dropdown, id: size, options: [Small, Large],"
+                                        + " selected: 1 }\n"),
                         new SpecBindings());
         Dropdown dropdown = (Dropdown) instance.find("");
         assertEquals(List.of("Small", "Large"), dropdown.getOptions());
@@ -251,12 +253,12 @@ class SpecInstanceTest {
                 open(
                         spec(
                                 """
-                                content:
-                                  type: column
-                                  id: root
-                                  children:
-                                    - { type: label, id: count, text: "Count: {count}", visible: "{shown}" }
-                                """),
+content:
+  type: column
+  id: root
+  children:
+    - { type: label, id: count, text: "Count: {count}", visible: "{shown}" }
+"""),
                         new SpecBindings().value("count", count).value("shown", shown));
         Label label = (Label) instance.find("count");
         assertEquals("Count: 1", label.getText());
@@ -285,14 +287,14 @@ class SpecInstanceTest {
                 open(
                         spec(
                                 """
-                                templates:
-                                  row:
-                                    node: { type: button, id: row, text: "{item.name} x{item.count}", onClick: pick, width: 100 }
-                                content:
-                                  type: column
-                                  id: root
-                                  repeat: { list: items, as: item, template: row, key: "{item.name}" }
-                                """),
+templates:
+  row:
+    node: { type: button, id: row, text: "{item.name} x{item.count}", onClick: pick, width: 100 }
+content:
+  type: column
+  id: root
+  repeat: { list: items, as: item, template: row, key: "{item.name}" }
+"""),
                         new SpecBindings()
                                 .list("items", items)
                                 .handler("pick", event -> clicked.add(event.item())));
@@ -335,8 +337,8 @@ class SpecInstanceTest {
                                 """),
                         new SpecBindings().bundle(bundle).value("name", Observable.of("Ches")));
 
-        assertEquals("Hello, Ches", ((Label) instance.find("hi")).getText());
-        assertEquals("@home", ((Label) instance.find("at")).getText());
+        assertEquals("Hello, Ches", instance.find("hi").getText());
+        assertEquals("@home", instance.find("at").getText());
     }
 
     @Test
@@ -345,13 +347,13 @@ class SpecInstanceTest {
                 open(
                         spec(
                                 """
-                                content:
-                                  type: column
-                                  id: root
-                                  gap: $spacing.medium
-                                  padding: 4
-                                  children: [ { type: label, id: a, text: A }, { type: label, id: b, text: B } ]
-                                """),
+content:
+  type: column
+  id: root
+  gap: $spacing.medium
+  padding: 4
+  children: [ { type: label, id: a, text: A }, { type: label, id: b, text: B } ]
+"""),
                         new SpecBindings());
 
         Node<?> root = instance.find("");
@@ -441,7 +443,8 @@ class SpecInstanceTest {
         SpecInstance instance =
                 open(
                         spec(
-                                "content: { type: button, id: go, text: Go, onClick: go, width: 100 }\n"),
+                                "content: { type: button, id: go, text: Go, onClick: go, width: 100"
+                                        + " }\n"),
                         bindings);
 
         bindings.handler("go", () -> heard.add("replaced"));

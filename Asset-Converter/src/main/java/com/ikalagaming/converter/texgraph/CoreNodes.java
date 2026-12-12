@@ -80,6 +80,36 @@ public final class CoreNodes {
     /** A common output's name. */
     static final String RESULT = "result";
 
+    /** Color in and out, and a color parameter. */
+    public static final String COLOR_PIN = "color";
+
+    /** Alpha in and out, and an alpha parameter. */
+    public static final String ALPHA_PIN = "alpha";
+
+    /** Coordinates in and out. */
+    public static final String COORDINATES_PIN = "coordinates";
+
+    /** A texture in or out. */
+    public static final String TEXTURE_PIN = "texture";
+
+    /** The alpha test threshold parameter. */
+    public static final String THRESHOLD = "threshold";
+
+    /** The coverage mask input. */
+    public static final String COVERAGE = "coverage";
+
+    /** The Clamp node type. */
+    public static final String CLAMP_TYPE = "math/clamp";
+
+    /** The Smoothstep node type. */
+    public static final String SMOOTHSTEP_TYPE = "math/smoothstep";
+
+    /** The Levels node type. */
+    public static final String LEVELS_TYPE = "ops/levels";
+
+    /** The Blend node type. */
+    public static final String BLEND_TYPE = "ops/blend";
+
     /** An alpha below this, out of 255, is a hole, as the old blockNormals tool counted it. */
     static final int HOLE_ALPHA = 128;
 
@@ -192,19 +222,19 @@ public final class CoreNodes {
                         "Color",
                         INPUTS,
                         List.of(),
-                        List.of(pin("color", COLOR)),
-                        List.of(param("color", "#808080"), param("alpha", "1"))),
+                        List.of(pin(COLOR_PIN, COLOR)),
+                        List.of(param(COLOR_PIN, "#808080"), param(ALPHA_PIN, "1"))),
                 context -> {
-                    final int rgb = hexColor(context.text("color"));
+                    final int rgb = hexColor(context.text(COLOR_PIN));
                     context.output(
-                            "color",
+                            COLOR_PIN,
                             Plane.filled(
                                     context.getWidth(),
                                     context.getHeight(),
                                     Srgb.decode((rgb >> 16) & 0xFF),
                                     Srgb.decode((rgb >> 8) & 0xFF),
                                     Srgb.decode(rgb & 0xFF),
-                                    context.number("alpha")));
+                                    context.number(ALPHA_PIN)));
                 });
         library.register(
                 type(
@@ -228,22 +258,22 @@ public final class CoreNodes {
                         "Tile Coordinates",
                         COORDS,
                         List.of(),
-                        List.of(pin("coordinates", COORDINATES)),
+                        List.of(pin(COORDINATES_PIN, COORDINATES)),
                         List.of()),
-                context -> context.output("coordinates", tileCoordinates(context)));
+                context -> context.output(COORDINATES_PIN, tileCoordinates(context)));
         library.register(
                 type(
                         TexturePins.SAMPLE,
                         "Sample",
                         COORDS,
-                        List.of(pin("texture", TEXTURE), pin("coordinates", COORDINATES)),
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(TEXTURE_PIN, TEXTURE), pin(COORDINATES_PIN, COORDINATES)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of()),
                 context -> {
-                    final Plane texture = context.input("texture");
+                    final Plane texture = context.input(TEXTURE_PIN);
                     final Plane at =
-                            context.linked("coordinates")
-                                    ? context.input("coordinates")
+                            context.linked(COORDINATES_PIN)
+                                    ? context.input(COORDINATES_PIN)
                                     : tileCoordinates(context);
                     final Plane out = context.plane(4);
                     for (int y = 0; y < context.getHeight(); ++y) {
@@ -255,7 +285,7 @@ public final class CoreNodes {
                             }
                         }
                     }
-                    context.output("color", out);
+                    context.output(COLOR_PIN, out);
                 });
     }
 
@@ -322,10 +352,10 @@ public final class CoreNodes {
                     INPUTS,
                     List.of(),
                     List.of(
-                            pin("color", COLOR),
+                            pin(COLOR_PIN, COLOR),
                             pin("brightness", SCALAR),
-                            pin("alpha", MASK),
-                            pin("texture", TEXTURE)),
+                            pin(ALPHA_PIN, MASK),
+                            pin(TEXTURE_PIN, TEXTURE)),
                     List.of(param(FILE, ""), param("x", "0"), param("y", "0")));
         }
 
@@ -363,10 +393,10 @@ public final class CoreNodes {
                     texture.set(x, y, 3, (argb >>> 24) / (float) Srgb.MAX_BYTE);
                 }
             }
-            context.output("color", color);
+            context.output(COLOR_PIN, color);
             context.output("brightness", brightness);
-            context.output("alpha", alpha);
-            context.output("texture", texture);
+            context.output(ALPHA_PIN, alpha);
+            context.output(TEXTURE_PIN, texture);
         }
 
         @Override
@@ -521,7 +551,7 @@ public final class CoreNodes {
                 });
         library.register(
                 type(
-                        "math/clamp",
+                        CLAMP_TYPE,
                         "Clamp",
                         MATH,
                         List.of(pin(VALUE, SCALAR)),
@@ -549,7 +579,7 @@ public final class CoreNodes {
                 });
         library.register(
                 type(
-                        "math/smoothstep",
+                        SMOOTHSTEP_TYPE,
                         "Smoothstep",
                         MATH,
                         List.of(pin(VALUE, SCALAR)),
@@ -640,7 +670,7 @@ public final class CoreNodes {
                         "channels/split",
                         "Split",
                         CHANNELS,
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of(
                                 pin("r", SCALAR),
                                 pin("g", SCALAR),
@@ -648,7 +678,7 @@ public final class CoreNodes {
                                 pin("a", SCALAR)),
                         List.of()),
                 context -> {
-                    final Plane color = context.input("color");
+                    final Plane color = context.input(COLOR_PIN);
                     final String[] names = {"r", "g", "b", "a"};
                     for (int c = 0; c < 4; ++c) {
                         final Plane out = context.plane(1);
@@ -670,7 +700,7 @@ public final class CoreNodes {
                                 pin("g", SCALAR),
                                 pin("b", SCALAR),
                                 pin("a", SCALAR)),
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of()),
                 context -> {
                     final String[] names = {"r", "g", "b", "a"};
@@ -687,29 +717,29 @@ public final class CoreNodes {
                             }
                         }
                     }
-                    context.output("color", out);
+                    context.output(COLOR_PIN, out);
                 });
         library.register(
                 type(
                         SET_ALPHA,
                         "Set Alpha",
                         CHANNELS,
-                        List.of(pin("color", COLOR), pin("alpha", SCALAR)),
-                        List.of(pin("color", COLOR)),
-                        List.of(param("alpha", "1"), param("threshold", ""))),
+                        List.of(pin(COLOR_PIN, COLOR), pin(ALPHA_PIN, SCALAR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
+                        List.of(param(ALPHA_PIN, "1"), param(THRESHOLD, ""))),
                 context -> {
                     // A color with its alpha replaced: by the linked value, else the setting,
                     // cut to 0 or 1 at the threshold when one is set, for cutouts
-                    final Plane color = context.input("color");
+                    final Plane color = context.input(COLOR_PIN);
                     final Plane alpha =
-                            context.linked("alpha")
-                                    ? context.input("alpha")
+                            context.linked(ALPHA_PIN)
+                                    ? context.input(ALPHA_PIN)
                                     : Plane.filled(
                                             context.getWidth(),
                                             context.getHeight(),
-                                            context.number("alpha"));
-                    final boolean cut = !context.text("threshold").isBlank();
-                    final float threshold = cut ? context.number("threshold") : 0;
+                                            context.number(ALPHA_PIN));
+                    final boolean cut = !context.text(THRESHOLD).isBlank();
+                    final float threshold = cut ? context.number(THRESHOLD) : 0;
                     final Plane out = context.plane(4);
                     for (int y = 0; y < context.getHeight(); ++y) {
                         for (int x = 0; x < context.getWidth(); ++x) {
@@ -724,19 +754,19 @@ public final class CoreNodes {
                                     cut ? (value >= threshold ? 1 : 0) : Math.clamp(value, 0, 1));
                         }
                     }
-                    context.output("color", out);
+                    context.output(COLOR_PIN, out);
                 });
         library.register(
                 type(
                         LUMINANCE,
                         "Luminance",
                         CHANNELS,
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of(pin(VALUE, SCALAR)),
                         List.of()),
                 context -> {
                     // Brightness as the eye sees it, which is of the sRGB values, not linear ones
-                    final Plane color = context.input("color");
+                    final Plane color = context.input(COLOR_PIN);
                     final Plane out = context.plane(1);
                     for (int y = 0; y < context.getHeight(); ++y) {
                         for (int x = 0; x < context.getWidth(); ++x) {
@@ -773,7 +803,7 @@ public final class CoreNodes {
     private static void operations(TextureLibrary library) {
         library.register(
                 type(
-                        "ops/levels",
+                        LEVELS_TYPE,
                         "Levels",
                         OPERATIONS,
                         List.of(pin(VALUE, SCALAR)),
@@ -809,11 +839,11 @@ public final class CoreNodes {
                 });
         library.register(
                 type(
-                        "ops/blend",
+                        BLEND_TYPE,
                         "Blend",
                         OPERATIONS,
                         List.of(pin("base", COLOR), pin("top", COLOR), pin("mask", MASK)),
-                        List.of(pin("color", COLOR)),
+                        List.of(pin(COLOR_PIN, COLOR)),
                         List.of(param("mode", "mix"), param("opacity", "1"))),
                 context -> {
                     final Plane base = context.input("base");
@@ -836,7 +866,8 @@ public final class CoreNodes {
                                         throw new TextureNode.NodeException(
                                                 "No blend mode called "
                                                         + mode
-                                                        + "; mix, multiply, add, screen or overlay");
+                                                        + "; mix, multiply, add, screen or"
+                                                        + " overlay");
                             };
                     final Plane out = context.plane(4);
                     for (int y = 0; y < context.getHeight(); ++y) {
@@ -849,7 +880,7 @@ public final class CoreNodes {
                             }
                         }
                     }
-                    context.output("color", out);
+                    context.output(COLOR_PIN, out);
                 });
     }
 
@@ -904,13 +935,13 @@ public final class CoreNodes {
                         HEIGHT_TO_NORMAL,
                         "Height to Normal",
                         SURFACE,
-                        List.of(pin("height", HEIGHT), pin("coverage", MASK)),
+                        List.of(pin("height", HEIGHT), pin(COVERAGE, MASK)),
                         List.of(pin("normal", VECTOR)),
                         List.of(param("strength", "1.5"), param("normalize", "true"))),
                 context -> {
                     final Plane coverage =
-                            context.linked("coverage")
-                                    ? context.input("coverage")
+                            context.linked(COVERAGE)
+                                    ? context.input(COVERAGE)
                                     : Plane.filled(context.getWidth(), context.getHeight(), 1);
                     context.output(
                             "normal",

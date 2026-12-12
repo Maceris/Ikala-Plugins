@@ -1441,15 +1441,15 @@ class IkGuiImplViewports {
         return bestMonitor;
     }
 
+    /** Scratch for {@link #updateViewportPlatformMonitor}, run for every viewport each frame. */
+    private static final RectFloat MONITOR_RECT = new RectFloat();
+
     /**
      * Update the monitor of a viewport from its rectangle. We use this info to clamp windows and
      * save windows lost on a removed monitor.
      *
      * @param viewport The viewport.
      */
-    /** Scratch for {@link #updateViewportPlatformMonitor}, run for every viewport each frame. */
-    private static final RectFloat MONITOR_RECT = new RectFloat();
-
     static void updateViewportPlatformMonitor(@NonNull Viewport viewport) {
         viewport.platformMonitor = findPlatformMonitorForRect(viewport.getMainRect(MONITOR_RECT));
     }

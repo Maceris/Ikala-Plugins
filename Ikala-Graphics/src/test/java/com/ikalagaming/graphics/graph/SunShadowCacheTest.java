@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.graph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.scene.Camera;
@@ -178,7 +179,7 @@ class SunShadowCacheTest {
                     int[] scroll = cascade.getScroll();
                     int[] rect = cascade.getRedrawRect();
                     int size = cascade.getMapSize();
-                    assertTrue((scroll[0] == 0) != (scroll[1] == 0), "Along one axis");
+                    assertNotEquals(scroll[0] == 0, scroll[1] == 0, "Along one axis");
                     long area = (long) (rect[2] - rect[0]) * (rect[3] - rect[1]);
                     assertEquals((long) Math.abs(scroll[0] + scroll[1]) * size, area);
                     if (scroll[0] > 0) {

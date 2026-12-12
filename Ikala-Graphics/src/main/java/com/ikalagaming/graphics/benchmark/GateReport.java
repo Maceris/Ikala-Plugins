@@ -203,7 +203,7 @@ public final class GateReport {
             return List.of();
         }
         final FrameTimings.Timing gpu =
-                results.timings().isEmpty() ? null : results.timings().get(0);
+                results.timings().isEmpty() ? null : results.timings().getFirst();
         final List<String> lines = new ArrayList<>();
         lines.add(
                 String.format(
@@ -228,8 +228,8 @@ public final class GateReport {
                                 verdict(gate.cracksPassed())));
         lines.add(
                 String.format(
-                        "Edits: %d of %d at %.0f a second, worst drawn at full resolution after %.1f"
-                                + " ms (%d frames) of %.0f ms, in level of detail after %.0f ms at"
+                        "Edits: %d of %d at %.0f a second, worst drawn at full resolution after"
+                                + " %.1f ms (%d frames) of %.0f ms, in level of detail after %.0f ms at"
                                 + " the 95th percentile, %s",
                         gate.edits() - gate.editsUnfinished(),
                         GATE_DIGS,
@@ -280,7 +280,8 @@ public final class GateReport {
         final GateScene.LoadStats load = results.load();
         out.append(
                 String.format(
-                        "%s gate benchmark: %s at radius %d with %,d lights, seed %d, %d x %d, %s%n",
+                        "%s gate benchmark: %s at radius %d with %,d lights, seed %d, %d x %d,"
+                                + " %s%n",
                         DATE.format(LocalDateTime.now()),
                         results.recipe(),
                         results.radius(),
@@ -291,8 +292,8 @@ public final class GateReport {
                         results.passed() ? "PASSED" : "FAILED"));
         out.append(
                 String.format(
-                        "  Load: %,d sections in the sphere, %,d with content in %,d columns (%.2f per"
-                                + " column), %,d placements, %,d triangles (%,.0f per section)%n",
+                        "  Load: %,d sections in the sphere, %,d with content in %,d columns (%.2f"
+                                + " per column), %,d placements, %,d triangles (%,.0f per section)%n",
                         load.sectionsInSphere(),
                         load.contentSections(),
                         load.columns(),

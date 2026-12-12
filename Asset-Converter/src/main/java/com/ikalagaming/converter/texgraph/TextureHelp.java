@@ -27,14 +27,12 @@ public final class TextureHelp {
     /** The start of a subgraph Output node's type ID, followed by its pin type. */
     private static final String SUBGRAPH_OUTPUT = "subgraph/output/";
 
+    /** The White noise node type, whose settings differ from the other noises'. */
+    public static final String WHITE_NOISE = "noise/white";
+
     /** The noise node types, which share their settings. */
     private static final String[] NOISES = {
-        "noise/value",
-        "noise/gradient",
-        "noise/cells",
-        "noise/simplex",
-        "noise/ridged",
-        "noise/white"
+        "noise/value", "noise/gradient", "noise/cells", "noise/simplex", "noise/ridged", WHITE_NOISE
     };
 
     /** The Output node types, which share their settings. */
@@ -76,12 +74,12 @@ public final class TextureHelp {
     /** Constants, colors, seeds, images, tile coordinates and sampling. */
     private static void inputs() {
         describe("input/constant", "One number on every pixel.");
-        describe("input/color", "One color on every pixel.");
+        describe(CoreNodes.COLOR_INPUT, "One color on every pixel.");
         describe(
                 "input/seed",
                 "A random number from 0 up to 1, the same on every pixel, from the node's seed.");
         describe(
-                "input/image",
+                CoreNodes.IMAGE,
                 "A PNG, read at the tile's size from an offset and wrapping: its color, its"
                         + " brightness as the eye sees it, its alpha, and the whole image as a"
                         + " texture to sample.");
@@ -93,11 +91,14 @@ public final class TextureHelp {
                 "texture/sample",
                 "Reads a texture at the coordinates linked in, blending the nearest pixels.");
         describeOn("input/constant", "value", "The number.");
-        describeOn("input/color", "color", "The color as #RRGGBB, as a paint program shows it.");
-        describeOn("input/color", "alpha", "Its alpha, 0 for a hole up to 1 for solid.");
-        describeOn("input/image", "file", "The PNG, relative to the graph's file.");
-        describeOn("input/image", "x", "The image pixel the tile's left edge starts at.");
-        describeOn("input/image", "y", "The image pixel the tile's top edge starts at.");
+        describeOn(
+                CoreNodes.COLOR_INPUT,
+                "color",
+                "The color as #RRGGBB, as a paint program shows it.");
+        describeOn(CoreNodes.COLOR_INPUT, "alpha", "Its alpha, 0 for a hole up to 1 for solid.");
+        describeOn(CoreNodes.IMAGE, "file", "The PNG, relative to the graph's file.");
+        describeOn(CoreNodes.IMAGE, "x", "The image pixel the tile's left edge starts at.");
+        describeOn(CoreNodes.IMAGE, "y", "The image pixel the tile's top edge starts at.");
     }
 
     /** Math nodes on scalars. */
@@ -116,21 +117,21 @@ public final class TextureHelp {
         describe("math/one_minus", "1 minus the value, turning a mask or a ramp around.");
         describe("math/sine", "The sine of the value, in radians.");
         describe("math/lerp", "Goes from a to b as t goes from 0 to 1.");
-        describe("math/clamp", "Keeps the value between a lowest and a highest.");
+        describe(CoreNodes.CLAMP_TYPE, "Keeps the value between a lowest and a highest.");
         describe("math/step", "1 where the value reaches the edge, 0 below it.");
         describe(
-                "math/smoothstep",
+                CoreNodes.SMOOTHSTEP_TYPE,
                 "0 below low, 1 above high, and a smooth S-shaped ramp between.");
         describe(
                 "math/expression",
                 "A one-line formula per pixel for anything the library lacks. It reads a, b, c and"
                         + " d; x and y, the pixel's middle as a part of the tile; px, py, w and h in"
                         + " pixels; and pi.");
-        describeOn("math/clamp", "min", "The lowest value let through.");
-        describeOn("math/clamp", "max", "The highest value let through.");
+        describeOn(CoreNodes.CLAMP_TYPE, "min", "The lowest value let through.");
+        describeOn(CoreNodes.CLAMP_TYPE, "max", "The highest value let through.");
         describeOn("math/step", "edge", "The value the result turns to 1 at.");
-        describeOn("math/smoothstep", "low", "Where the ramp starts, and below it is 0.");
-        describeOn("math/smoothstep", "high", "Where the ramp ends, and above it is 1.");
+        describeOn(CoreNodes.SMOOTHSTEP_TYPE, "low", "Where the ramp starts, and below it is 0.");
+        describeOn(CoreNodes.SMOOTHSTEP_TYPE, "high", "Where the ramp ends, and above it is 1.");
         describeOn(
                 "math/expression",
                 "formula",
@@ -146,7 +147,7 @@ public final class TextureHelp {
         describe("channels/combine", "A color from red, green, blue and alpha values.");
         describe("channels/luminance", "How bright a color is to the eye, as one value, linear.");
         describe(
-                "channels/component_mask",
+                OperationNodes.COMPONENT_MASK_TYPE,
                 "Keeps the channels switched on and sets the others to 0.");
         describe("channels/swizzle", "Reorders or repeats a color's channels.");
         describe(
@@ -165,10 +166,10 @@ public final class TextureHelp {
         describe(
                 "channels/append",
                 "Puts two or three values together as coordinates, or as a vector.");
-        describeOn("channels/component_mask", "r", "Whether to keep red.");
-        describeOn("channels/component_mask", "g", "Whether to keep green.");
-        describeOn("channels/component_mask", "b", "Whether to keep blue.");
-        describeOn("channels/component_mask", "a", "Whether to keep alpha.");
+        describeOn(OperationNodes.COMPONENT_MASK_TYPE, "r", "Whether to keep red.");
+        describeOn(OperationNodes.COMPONENT_MASK_TYPE, "g", "Whether to keep green.");
+        describeOn(OperationNodes.COMPONENT_MASK_TYPE, "b", "Whether to keep blue.");
+        describeOn(OperationNodes.COMPONENT_MASK_TYPE, "a", "Whether to keep alpha.");
         describeOn(
                 "channels/swizzle",
                 "order",
@@ -217,7 +218,7 @@ public final class TextureHelp {
                 "noise/ridged",
                 "Noise folded at its middle into sharp ridges, like veins, cracks or rock.");
         describe(
-                "noise/white",
+                WHITE_NOISE,
                 "One random value per cell, a pixel at size 1: the speckle pixel art is shaded"
                         + " with.");
         for (String noise : NOISES) {
@@ -227,7 +228,7 @@ public final class TextureHelp {
                     "How big its features are, in pixels; it divides into the tile, so it tiles.");
         }
         describeOn(
-                "noise/white",
+                WHITE_NOISE,
                 "size",
                 "How big each random cell is, in pixels; 1 gives a different value per pixel.");
         describeParam(
@@ -246,7 +247,7 @@ public final class TextureHelp {
     /** Height to normal and mask to ORM. */
     private static void surface() {
         describe(
-                "surface/height_to_normal",
+                CoreNodes.HEIGHT_TO_NORMAL,
                 "A normal map from a height, as the bake makes them, to see or blend; the Output"
                         + " makes its own from its height.");
         describe(
@@ -254,11 +255,11 @@ public final class TextureHelp {
                 "Turns a mask painted with a few colors into roughness and metallic: each pixel"
                         + " takes the nearest listed color's values.");
         describeOn(
-                "surface/height_to_normal",
-                "strength",
+                CoreNodes.HEIGHT_TO_NORMAL,
+                OutputNodes.STRENGTH,
                 "How steep the bumps are; higher makes small height changes stand out.");
         describeOn(
-                "surface/height_to_normal",
+                CoreNodes.HEIGHT_TO_NORMAL,
                 "normalize",
                 "Whether heights are spread from the tile's lowest to its highest point first, as"
                         + " the bake does.");
@@ -343,11 +344,11 @@ public final class TextureHelp {
     /** The patterns. */
     private static void patterns() {
         describe(
-                "pattern/bricks",
+                PatternNodes.BRICKS_TYPE,
                 "Rows of bricks, each row shifted along: a mask of the bricks, a random value per"
                         + " brick to shade them one by one, and a height beveled toward the gaps.");
         describe(
-                "pattern/planks",
+                PatternNodes.PLANKS_TYPE,
                 "Boards running up and down the tile, each column's joints shifted at random: a"
                         + " mask, a random value per board, and a height beveled toward the gaps."
                         + " Turn it with Transform for boards running across.");
@@ -356,31 +357,39 @@ public final class TextureHelp {
                 "A grid of square tiles: a mask, a random value per tile, and a height beveled"
                         + " toward the gaps.");
         describe(
-                "pattern/panel_seams",
+                PatternNodes.PANEL_SEAMS_TYPE,
                 "Seam lines on a square grid, like metal panels: a mask, 0 on the seams, and a"
                         + " height sunk along them.");
         describe(
-                "pattern/rivets",
+                PatternNodes.RIVETS_TYPE,
                 "Round rivets on a square grid: a mask, 1 on each rivet, and a domed height.");
-        describe("pattern/stripes", "Parallel stripes: 1 on the stripes, 0 between.");
+        describe(PatternNodes.STRIPES_TYPE, "Parallel stripes: 1 on the stripes, 0 between.");
         describe("pattern/checker", "A checkerboard of 1 and 0 squares.");
         describe("pattern/gradient", "A ramp from 0 to 1 across the tile.");
         describe(
-                "pattern/wood_grain",
+                PatternNodes.WOOD_GRAIN_TYPE,
                 "Wavy grain lines running down the tile, bent by noise, from 0 between them to 1"
                         + " on them.");
-        describe("pattern/scratches", "Thin straight lines at random angles, 1 on a scratch.");
-        describeOn("pattern/bricks", "width", "A brick's length along its row, in pixels.");
-        describeOn("pattern/bricks", "height", "A row's height, in pixels.");
+        describe(
+                PatternNodes.SCRATCHES_TYPE,
+                "Thin straight lines at random angles, 1 on a scratch.");
         describeOn(
-                "pattern/bricks",
+                PatternNodes.BRICKS_TYPE,
+                PatternNodes.WIDTH,
+                "A brick's length along its row, in pixels.");
+        describeOn(PatternNodes.BRICKS_TYPE, "height", "A row's height, in pixels.");
+        describeOn(
+                PatternNodes.BRICKS_TYPE,
                 "shift",
                 "How far each row moves along from the one above, as a part of a brick; 0.5 is a"
                         + " running bond.");
-        describeOn("pattern/planks", "width", "A board's width, in pixels.");
-        describeOn("pattern/planks", "length", "How long a board is between joints, in pixels.");
+        describeOn(PatternNodes.PLANKS_TYPE, PatternNodes.WIDTH, "A board's width, in pixels.");
         describeOn(
-                "pattern/planks",
+                PatternNodes.PLANKS_TYPE,
+                "length",
+                "How long a board is between joints, in pixels.");
+        describeOn(
+                PatternNodes.PLANKS_TYPE,
                 "shift",
                 "How far the joints may move from one column to the next, as a part of a board.");
         describeOn("pattern/tiles", "size", "A tile's size, in pixels.");
@@ -402,23 +411,25 @@ public final class TextureHelp {
         describeParam("gap", "The gap between pieces, in pixels, on each piece's far side.");
         describeParam(
                 "bevel", "How many pixels the height takes to rise from a gap to a piece's top.");
-        describeOn("pattern/panel_seams", "size", "A panel's size, in pixels.");
-        describeOn("pattern/panel_seams", "width", "A seam's width, in pixels.");
+        describeOn(PatternNodes.PANEL_SEAMS_TYPE, "size", "A panel's size, in pixels.");
+        describeOn(PatternNodes.PANEL_SEAMS_TYPE, PatternNodes.WIDTH, "A seam's width, in pixels.");
         describeOn(
-                "pattern/panel_seams", "depth", "How far the seams sink, as a part of the height.");
-        describeOn("pattern/rivets", "spacing", "The distance between rivets, in pixels.");
-        describeOn("pattern/rivets", "radius", "A rivet's radius, in pixels.");
+                PatternNodes.PANEL_SEAMS_TYPE,
+                "depth",
+                "How far the seams sink, as a part of the height.");
+        describeOn(PatternNodes.RIVETS_TYPE, "spacing", "The distance between rivets, in pixels.");
+        describeOn(PatternNodes.RIVETS_TYPE, "radius", "A rivet's radius, in pixels.");
         describeOn(
-                "pattern/rivets",
+                PatternNodes.RIVETS_TYPE,
                 "inset",
                 "How far the first rivet is from the corner, in pixels.");
         describeOn(
-                "pattern/stripes",
+                PatternNodes.STRIPES_TYPE,
                 "period",
                 "The distance from one stripe to the next, in pixels.");
-        describeOn("pattern/stripes", "width", "A stripe's width, in pixels.");
+        describeOn(PatternNodes.STRIPES_TYPE, PatternNodes.WIDTH, "A stripe's width, in pixels.");
         describeOn(
-                "pattern/stripes",
+                PatternNodes.STRIPES_TYPE,
                 "direction",
                 "Which way the stripes run: horizontal, vertical or diagonal.");
         describeOn("pattern/checker", "size", "A square's size, in pixels.");
@@ -427,35 +438,37 @@ public final class TextureHelp {
                 "kind",
                 "down (0 at the top), across (0 at the left), radial (from the middle) or ridge"
                         + " (1 along the middle row).");
-        describeOn("pattern/wood_grain", "lines", "How many grain lines across the tile.");
+        describeOn(PatternNodes.WOOD_GRAIN_TYPE, "lines", "How many grain lines across the tile.");
         describeOn(
-                "pattern/wood_grain",
+                PatternNodes.WOOD_GRAIN_TYPE,
                 "wobble",
                 "How far the noise bends the lines, as a part of the space between them.");
         describeOn(
-                "pattern/wood_grain",
+                PatternNodes.WOOD_GRAIN_TYPE,
                 "size",
                 "How big the bending noise's features are, in pixels.");
-        describeOn("pattern/scratches", "count", "How many scratches.");
-        describeOn("pattern/scratches", "length", "A scratch's length, in pixels.");
+        describeOn(PatternNodes.SCRATCHES_TYPE, "count", "How many scratches.");
+        describeOn(PatternNodes.SCRATCHES_TYPE, "length", "A scratch's length, in pixels.");
     }
 
     /** Levels, blending and the operations. */
     private static void operations() {
         describe(
-                "ops/levels",
+                CoreNodes.LEVELS_TYPE,
                 "Stretches a range of values to another, with a gamma to move the middle tones, as"
                         + " a paint program's Levels does.");
         describe(
-                "ops/blend",
+                CoreNodes.BLEND_TYPE,
                 "Lays the top color over the base where the mask is 1, by a blend mode.");
         describe(
                 "ops/curves",
                 "Remaps values along a smooth curve through points, which never overshoots"
                         + " between them.");
-        describe("ops/remap", "Maps values from one range to another, in a straight line.");
         describe(
-                "ops/threshold",
+                OperationNodes.REMAP_TYPE,
+                "Maps values from one range to another, in a straight line.");
+        describe(
+                OperationNodes.THRESHOLD_TYPE,
                 "1 where the value reaches a level, 0 below, with a soft edge if wanted.");
         describe(
                 "ops/edge_detect",
@@ -489,34 +502,45 @@ public final class TextureHelp {
         describe(
                 "ops/transform_color",
                 "Turns, scales and moves the color about the tile's middle.");
-        describeOn("ops/levels", "in low", "The input value that becomes the output's low.");
-        describeOn("ops/levels", "in high", "The input value that becomes the output's high.");
         describeOn(
-                "ops/levels",
+                CoreNodes.LEVELS_TYPE, "in low", "The input value that becomes the output's low.");
+        describeOn(
+                CoreNodes.LEVELS_TYPE,
+                "in high",
+                "The input value that becomes the output's high.");
+        describeOn(
+                CoreNodes.LEVELS_TYPE,
                 "gamma",
                 "Bends the middle tones: above 1 brightens them, below 1 darkens them.");
-        describeOn("ops/levels", "out low", "The output's lowest value.");
-        describeOn("ops/levels", "out high", "The output's highest value.");
+        describeOn(CoreNodes.LEVELS_TYPE, "out low", "The output's lowest value.");
+        describeOn(CoreNodes.LEVELS_TYPE, "out high", "The output's highest value.");
         describeOn(
-                "ops/blend",
+                CoreNodes.BLEND_TYPE,
                 "mode",
                 "mix (the top replaces the base), multiply, add, screen or overlay.");
-        describeOn("ops/blend", "opacity", "How much of the blend shows, 0 for none to 1 for all.");
+        describeOn(
+                CoreNodes.BLEND_TYPE,
+                "opacity",
+                "How much of the blend shows, 0 for none to 1 for all.");
         describeOn(
                 "ops/curves",
                 "points",
                 "The curve's points as input:output, like '0:0 0.5:0.7 1:1'.");
-        describeOn("ops/remap", "from low", "The input value that becomes 'to low'.");
-        describeOn("ops/remap", "from high", "The input value that becomes 'to high'.");
-        describeOn("ops/remap", "to low", "What 'from low' becomes.");
-        describeOn("ops/remap", "to high", "What 'from high' becomes.");
-        describeOn("ops/remap", "clamp", "Whether to keep results between 'to low' and 'to high'.");
-        describeOn("ops/threshold", "level", "The value the result turns to 1 at.");
+        describeOn(OperationNodes.REMAP_TYPE, "from low", "The input value that becomes 'to low'.");
         describeOn(
-                "ops/threshold",
+                OperationNodes.REMAP_TYPE, "from high", "The input value that becomes 'to high'.");
+        describeOn(OperationNodes.REMAP_TYPE, "to low", "What 'from low' becomes.");
+        describeOn(OperationNodes.REMAP_TYPE, "to high", "What 'from high' becomes.");
+        describeOn(
+                OperationNodes.REMAP_TYPE,
+                "clamp",
+                "Whether to keep results between 'to low' and 'to high'.");
+        describeOn(OperationNodes.THRESHOLD_TYPE, "level", "The value the result turns to 1 at.");
+        describeOn(
+                OperationNodes.THRESHOLD_TYPE,
                 "softness",
                 "How wide the ramp from 0 to 1 around the level is; 0 for a hard edge.");
-        describeOn("ops/edge_detect", "strength", "How bright the edges get.");
+        describeOn("ops/edge_detect", OutputNodes.STRENGTH, "How bright the edges get.");
         describeOn(
                 "ops/distance", "reach", "The distance, in pixels, at which the result reaches 1.");
         describeParam("radius", "How far the blur reaches, in pixels.");
@@ -541,28 +565,31 @@ public final class TextureHelp {
 
     /** The coordinate nodes. */
     private static void coordinates() {
-        describe("coords/offset", "Moves coordinates, so what samples them slides along.");
+        describe(
+                OperationNodes.OFFSET_TYPE,
+                "Moves coordinates, so what samples them slides along.");
         describe(
                 "coords/rotate",
                 "Turns coordinates about the tile's middle, so what samples them turns.");
         describe(
-                "coords/scale",
+                OperationNodes.SCALE_TYPE,
                 "Scales coordinates about the tile's middle; above 1 repeats what samples them.");
         describe(
                 "coords/polar",
                 "Turns coordinates into an angle around the middle and a distance from it, for"
                         + " rings and rays.");
         describe(
-                "coords/cells",
+                OperationNodes.CELLS_TYPE,
                 "Cuts coordinates into a grid of cells: a random value per cell, and coordinates"
                         + " from 0 to 1 within each cell.");
-        describeOn("coords/offset", "x", "How far to move across, as a part of the tile.");
-        describeOn("coords/offset", "y", "How far to move down, as a part of the tile.");
+        describeOn(
+                OperationNodes.OFFSET_TYPE, "x", "How far to move across, as a part of the tile.");
+        describeOn(OperationNodes.OFFSET_TYPE, "y", "How far to move down, as a part of the tile.");
         describeOn("coords/rotate", "degrees", "How far to turn, in degrees.");
-        describeOn("coords/scale", "x", "How much to scale across.");
-        describeOn("coords/scale", "y", "How much to scale down.");
-        describeOn("coords/cells", "across", "How many cells across.");
-        describeOn("coords/cells", "down", "How many cells down.");
+        describeOn(OperationNodes.SCALE_TYPE, "x", "How much to scale across.");
+        describeOn(OperationNodes.SCALE_TYPE, "y", "How much to scale down.");
+        describeOn(OperationNodes.CELLS_TYPE, "across", "How many cells across.");
+        describeOn(OperationNodes.CELLS_TYPE, "down", "How many cells down.");
     }
 
     /** The color nodes. */
@@ -570,9 +597,9 @@ public final class TextureHelp {
         describe(
                 "color/gradient_map",
                 "Colors a value by a gradient: 0 takes the first stop's color, 1 the last's.");
-        describe("color/hsv", "Shifts hue and scales saturation and brightness.");
+        describe(ColorNodes.HSV_TYPE, "Shifts hue and scales saturation and brightness.");
         describe(
-                "color/quantize",
+                ColorNodes.QUANTIZE_TYPE,
                 "Snaps each pixel to the nearest color of a palette, with dithering if wanted.");
         describe(
                 "color/palette",
@@ -583,13 +610,16 @@ public final class TextureHelp {
                 "stops",
                 "Each stop as position:#RRGGBB, like '0:#6e4e2c 0.5:#9a7347 1:#b98f5c'.");
         describeOn(
-                "color/hsv", "hue", "How far to turn the hue around the color wheel, in degrees.");
-        describeOn("color/hsv", "saturation", "What to multiply saturation by; 0 is gray.");
-        describeOn("color/hsv", "value", "What to multiply brightness by.");
-        describeOn("color/quantize", "palette", "The colors, as #RRGGBB separated by spaces.");
+                ColorNodes.HSV_TYPE,
+                "hue",
+                "How far to turn the hue around the color wheel, in degrees.");
+        describeOn(ColorNodes.HSV_TYPE, "saturation", "What to multiply saturation by; 0 is gray.");
+        describeOn(ColorNodes.HSV_TYPE, "value", "What to multiply brightness by.");
         describeOn(
-                "color/quantize",
-                "strength",
+                ColorNodes.QUANTIZE_TYPE, "palette", "The colors, as #RRGGBB separated by spaces.");
+        describeOn(
+                ColorNodes.QUANTIZE_TYPE,
+                OutputNodes.STRENGTH,
                 "How strong ordered dithering is, as a part of the palette's spacing.");
         describeOn("color/palette", "colors", "How many colors to keep.");
         describeParam(

@@ -7,8 +7,6 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
-import com.ikalagaming.graphics.vulkan.RenderStage;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -139,7 +137,6 @@ public class FilterRender implements RenderStage {
         final TextureInfoVulkan source = frameData.preFilterTexture;
         final TextureInfoVulkan target = frameData.finalTexture;
         final boolean hasScene = renderConfig.world();
-        final boolean sourceRendered = hasScene;
 
         final int width = Math.min(sceneTarget.width(), vulkanState.realSize.width());
         final int height = Math.min(sceneTarget.height(), vulkanState.realSize.height());
@@ -148,13 +145,13 @@ public class FilterRender implements RenderStage {
         updateScreenTexture(vulkanState, source);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            if (!sourceRendered) {
+            if (!hasScene) {
                 // Like OpenGL, the filter sees a cleared image if nothing rendered to it
                 clearSource(commandBuffer, source, stack);
             }
 
             VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
-            if (sourceRendered) {
+            if (hasScene) {
                 SceneRender.imageBarrier(
                         barriers.get(0),
                         source.texture,
@@ -168,7 +165,7 @@ public class FilterRender implements RenderStage {
             }
             // Last used by the blit to the swapchain, a frame or more ago
             SceneRender.imageBarrier(
-                    barriers.get(sourceRendered ? 1 : 0),
+                    barriers.get(hasScene ? 1 : 0),
                     target.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
@@ -177,7 +174,7 @@ public class FilterRender implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            barriers.limit(sourceRendered ? 2 : 1);
+            barriers.limit(hasScene ? 2 : 1);
             vkCmdPipelineBarrier2(
                     commandBuffer,
                     VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));

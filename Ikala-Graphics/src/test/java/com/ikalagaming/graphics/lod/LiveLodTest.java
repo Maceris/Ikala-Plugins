@@ -131,7 +131,7 @@ class LiveLodTest {
         putAll(kept, sections, 1);
         final List<LiveLod.Batch> batches = kept.settle();
         assertTrue(batches.size() > 1, batches.size() + " batches");
-        final LiveLod.Batch last = batches.get(batches.size() - 1);
+        final LiveLod.Batch last = batches.getLast();
         assertTrue(last.stale().isEmpty());
         assertTrue(last.added().stream().anyMatch(piece -> piece.key().level() > 0));
         int clusters = 0;
@@ -155,7 +155,7 @@ class LiveLodTest {
         kept.live.put(LodFixtures.position(edited), edited, 2);
         final List<LiveLod.Batch> batches = kept.settle();
         assertEquals(1, batches.size());
-        final LiveLod.Batch batch = batches.get(0);
+        final LiveLod.Batch batch = batches.getFirst();
         assertTrue(batch.stale().isEmpty());
         final List<LiveLod.Piece> added = batch.added();
         for (int i = 0; i < added.size(); ++i) {
@@ -214,7 +214,7 @@ class LiveLodTest {
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
-        final LodMesh edited = sections.get(0);
+        final LodMesh edited = sections.getFirst();
         for (long generation = 2; generation <= 5; ++generation) {
             kept.live.put(LodFixtures.position(edited), edited, generation);
         }
@@ -222,7 +222,7 @@ class LiveLodTest {
         kept.live.put(LodFixtures.position(edited), edited, 3);
         final List<LiveLod.Batch> batches = kept.settle();
         assertEquals(1, batches.size());
-        assertEquals(5L, batches.get(0).covered().get(LodFixtures.position(edited)));
+        assertEquals(5L, batches.getFirst().covered().get(LodFixtures.position(edited)));
     }
 
     /**
@@ -233,7 +233,7 @@ class LiveLodTest {
     void testCellsWaitToSettle() {
         final List<LodMesh> sections = LodFixtures.terrain(4);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
-        final LodMesh own = sections.get(0);
+        final LodMesh own = sections.getFirst();
         final double[] corner = own.getOrigin();
         kept.live.setNear(corner[0] + 1, corner[1] + 1, corner[2] + 1);
         putAll(kept, sections, 1);
@@ -243,7 +243,7 @@ class LiveLodTest {
         kept.now += 1;
         final List<LiveLod.Batch> loaded = kept.settle();
         assertFalse(loaded.isEmpty());
-        assertTrue(loaded.get(loaded.size() - 1).stale().isEmpty());
+        assertTrue(loaded.getLast().stale().isEmpty());
         for (LodMesh mesh : sections) {
             assertEquals(1L, kept.covered.get(LodFixtures.position(mesh)));
         }
@@ -251,10 +251,12 @@ class LiveLodTest {
         kept.live.put(LodFixtures.position(own), own, 2);
         final List<LiveLod.Batch> near = kept.settle();
         assertEquals(1, near.size());
-        assertEquals(kept.live.cellOf(LodFixtures.position(own)), near.get(0).added().get(0).key());
+        assertEquals(
+                kept.live.cellOf(LodFixtures.position(own)),
+                near.getFirst().added().getFirst().key());
         assertEquals(2L, kept.covered.get(LodFixtures.position(own)));
         // One elsewhere waits for its section to settle
-        final LodMesh edited = sections.get(sections.size() - 1);
+        final LodMesh edited = sections.getLast();
         kept.live.put(LodFixtures.position(edited), edited, 2);
         assertTrue(kept.settle().isEmpty());
         kept.now += LiveLod.SETTLE_NANOS;
@@ -267,8 +269,8 @@ class LiveLodTest {
     void testCellsWaitForExpectedBakes() {
         final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
-        final LodMesh late = sections.get(0);
-        final LodMesh failed = sections.get(sections.size() - 1);
+        final LodMesh late = sections.getFirst();
+        final LodMesh failed = sections.getLast();
         kept.live.expect(LodFixtures.position(late), 1);
         kept.live.expect(LodFixtures.position(failed), 1);
         for (LodMesh mesh : sections) {
@@ -319,8 +321,8 @@ class LiveLodTest {
     void testRemovalsBeforeTheFirstBuildAreCovered() {
         final List<LodMesh> sections = LodFixtures.terrain(2);
         final Kept kept = new Kept(LiveLod.SETTLE_NANOS);
-        final LodStore.SectionPos gone = LodFixtures.position(sections.get(0));
-        kept.live.put(gone, sections.get(0), 1);
+        final LodStore.SectionPos gone = LodFixtures.position(sections.getFirst());
+        kept.live.put(gone, sections.getFirst(), 1);
         // Taken out while its cell still settles, so the cell is never built
         kept.settle();
         kept.live.remove(gone, 2);
@@ -337,7 +339,7 @@ class LiveLodTest {
         final Kept kept = new Kept();
         putAll(kept, sections, 1);
         kept.settle();
-        final LodStore.SectionPos gone = LodFixtures.position(sections.get(0));
+        final LodStore.SectionPos gone = LodFixtures.position(sections.getFirst());
         kept.live.remove(gone, 2);
         final LodStore.SectionPos never = new LodStore.SectionPos(100, 100, 100);
         kept.live.remove(never, 7);

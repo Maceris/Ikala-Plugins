@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -113,7 +114,7 @@ class CoverageBricksTest {
                 ++held;
                 ++found;
                 // Its density, as a half float, is in the low bits of its first uint
-                assertTrue((data[0] & 0xFFFF) != 0, "Voxel " + v + " lost its density");
+                assertNotEquals(0, data[0] & 0xFFFF, "Voxel " + v + " lost its density");
             }
             assertEquals(HEAD + held, brick.words(), "A brick keeps only what it holds");
         }

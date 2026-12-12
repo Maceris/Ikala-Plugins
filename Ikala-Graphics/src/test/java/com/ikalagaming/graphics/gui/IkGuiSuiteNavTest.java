@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -104,17 +105,15 @@ class IkGuiSuiteNavTest {
                 () -> {
                     app();
                     IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS);
-                    if (IkGui.collapsingHeader("Window options")) {
-                        // A 3 way layout, where we transition to AAAA and not to the center most
-                        if (IkGui.beginTable("table", 3)) {
-                            final IkBoolean b = new IkBoolean(false);
-                            for (String label :
-                                    new String[] {"AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF"}) {
-                                IkGui.tableNextColumn();
-                                IkGui.checkbox(label, b);
-                            }
-                            IkGui.endTable();
+                    // A 3 way layout, where we transition to AAAA and not to the center most
+                    if (IkGui.collapsingHeader("Window options") && IkGui.beginTable("table", 3)) {
+                        final IkBoolean b = new IkBoolean(false);
+                        for (String label :
+                                new String[] {"AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF"}) {
+                            IkGui.tableNextColumn();
+                            IkGui.checkbox(label, b);
                         }
+                        IkGui.endTable();
                     }
                     IkGui.end();
                 });
@@ -202,9 +201,9 @@ class IkGuiSuiteNavTest {
             ctx.navActivate();
             final Window popup = g.navFocusedWindow;
             if (variant == 0) {
-                assertTrue((popup.flags & WindowFlags.INTERNAL_POPUP) != 0);
+                assertNotEquals(0, popup.flags & WindowFlags.INTERNAL_POPUP);
             } else {
-                assertTrue((popup.flags & WindowFlags.INTERNAL_MODAL) != 0);
+                assertNotEquals(0, popup.flags & WindowFlags.INTERNAL_MODAL);
             }
 
             // Activate "Field"
@@ -1125,7 +1124,7 @@ class IkGuiSuiteNavTest {
 
         // Enter the child window
         ctx.navActivate();
-        assertTrue((g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0);
+        assertNotEquals(0, g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_WINDOW);
         // Manipulate something
         ctx.keyPress(Key.ARROW_DOWN);
         assertEquals(ctx.getID("//$FOCUSED/Button 4"), g.navID);
@@ -1154,7 +1153,7 @@ class IkGuiSuiteNavTest {
 
             ctx.mouseClickOnVoid(mouseButton == 0 ? MouseButton.LEFT : MouseButton.RIGHT);
             if (mouseButton == 0) {
-                assertEquals(null, g.navFocusedWindow, description);
+                assertNull(g.navFocusedWindow, description);
                 assertFalse(g.io.wantCaptureMouse, description);
                 assertFalse(g.io.wantCaptureKeyboard, description);
             }

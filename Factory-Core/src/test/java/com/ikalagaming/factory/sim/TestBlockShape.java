@@ -3,6 +3,7 @@ package com.ikalagaming.factory.sim;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -68,7 +69,7 @@ class TestBlockShape {
             for (int box = 0; box < turned.boxCount(); ++box) {
                 for (int part = 0; part < BlockShape.BOX_SIZE; ++part) {
                     final int value = turned.get(box, part);
-                    assertEquals(true, value >= 0 && value <= BlockShape.CELL, each.toString());
+                    assertTrue(value >= 0 && value <= BlockShape.CELL, each.toString());
                 }
             }
         }

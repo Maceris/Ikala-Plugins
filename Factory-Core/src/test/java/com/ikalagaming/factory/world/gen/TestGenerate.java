@@ -176,8 +176,8 @@ class TestGenerate {
         final double[] values = {0.5, 0.0, 0.0};
         final var first = selector.rank(values, 1, 2, 3);
         assertEquals(first, selector.rank(values, 1, 2, 3));
-        assertEquals("test:desert", first.get(0).biome().id());
-        assertTrue(first.get(0).contains());
+        assertEquals("test:desert", first.getFirst().biome().id());
+        assertTrue(first.getFirst().contains());
         // Nothing contains a temperature this hot and wet, so the fallback wins
         assertEquals("test:plains", selector.choose(new double[] {0.9, 0.9, 0.0}, 0, 0, 0).id());
     }

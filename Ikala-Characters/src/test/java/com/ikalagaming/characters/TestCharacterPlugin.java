@@ -20,24 +20,16 @@ import java.nio.file.Path;
  */
 class TestCharacterPlugin {
 
-    /**
-     * Set up before all the tests.
-     *
-     * @throws Exception If something goes wrong.
-     */
+    /** Set up before all the tests. */
     @BeforeAll
-    static void setUpBeforeClass() throws Exception {
+    static void setUpBeforeClass() {
         EventManager.getInstance();
         PluginManager.getInstance();
     }
 
-    /**
-     * Tear down after all the tests.
-     *
-     * @throws Exception If something goes wrong.
-     */
+    /** Tear down after all the tests. */
     @AfterAll
-    static void tearDownAfterClass() throws Exception {
+    static void tearDownAfterClass() {
         PluginManager.destroyInstance();
         EventManager.destroyInstance();
     }

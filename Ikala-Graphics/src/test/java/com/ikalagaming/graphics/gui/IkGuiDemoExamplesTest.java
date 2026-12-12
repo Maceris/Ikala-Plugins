@@ -169,16 +169,22 @@ class IkGuiDemoExamplesTest extends IkGuiHeadless {
         // Type descending, then by ID
         IkGuiDemoExamples.ExampleAsset.sortWithSortSpecs(
                 specs(spec(1, SortDirection.DESCENDING)), items);
-        assertEquals(List.of(0, 2, 1, 3), items.stream().map(item -> item.id()).toList());
+        assertEquals(
+                List.of(0, 2, 1, 3),
+                items.stream().map(IkGuiDemoExamples.ExampleAsset::id).toList());
 
         // Index descending
         IkGuiDemoExamples.ExampleAsset.sortWithSortSpecs(
                 specs(spec(0, SortDirection.DESCENDING)), items);
-        assertEquals(List.of(3, 2, 1, 0), items.stream().map(item -> item.id()).toList());
+        assertEquals(
+                List.of(3, 2, 1, 0),
+                items.stream().map(IkGuiDemoExamples.ExampleAsset::id).toList());
 
         // No specs sorts by ID
         IkGuiDemoExamples.ExampleAsset.sortWithSortSpecs(specs(), items);
-        assertEquals(List.of(0, 1, 2, 3), items.stream().map(item -> item.id()).toList());
+        assertEquals(
+                List.of(0, 1, 2, 3),
+                items.stream().map(IkGuiDemoExamples.ExampleAsset::id).toList());
     }
 
     @Test

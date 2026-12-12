@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.bake;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -207,7 +208,7 @@ class SectionBakerTest {
                 int at = bucket.indices()[triangle * 3 + corner] * BakedVertex.SIZE;
                 allOnTop &= bucket.vertices().getShort(at + 2) == BakedVertex.STEPS_PER_UNIT;
             }
-            assertTrue(!allOnTop, "The top face is gone");
+            assertFalse(allOnTop, "The top face is gone");
         }
     }
 

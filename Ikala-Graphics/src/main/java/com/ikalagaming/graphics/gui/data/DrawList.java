@@ -10,7 +10,6 @@ import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.gui.util.MathUtil;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.util.FloatArrayList;
-import com.ikalagaming.util.IntArrayList;
 
 import lombok.*;
 import lombok.extern.slf4j.Slf4j;
@@ -164,8 +163,6 @@ public class DrawList {
     /** The rects {@link #clipRects} holds, one per depth, see {@link #takeClipRect()}. */
     private final List<RectFloat> clipRectEntries = new ArrayList<>();
 
-    private final IntArrayList textures;
-
     /** The points of the current path, as x, y pairs. */
     private final FloatArrayList path;
 
@@ -257,7 +254,6 @@ public class DrawList {
                 ByteBuffer.allocateDirect(100 * DrawData.SIZE_OF_QUAD_VERTICES)
                         .order(ByteOrder.nativeOrder());
         clipRects = new ArrayDeque<>();
-        textures = new IntArrayList();
         path = new FloatArrayList();
         splitter = new DrawListSplitter();
         textTransform = null;
@@ -272,7 +268,6 @@ public class DrawList {
         commandBuffer.clear();
         vertexBuffer.clear();
         clipRects.clear();
-        textures.clear();
         path.clear();
         textTransform = null;
     }
@@ -406,7 +401,10 @@ public class DrawList {
      * shader looks up the command for each quad by index, so every command needs exactly one quad.
      *
      * @param padding Extra space around the points, for things like line thickness.
-     * @param coordinates Pairs of x, y coordinates.
+     * @param x1 The x coordinate of the first point.
+     * @param y1 The y coordinate of the first point.
+     * @param x2 The x coordinate of the second point.
+     * @param y2 The y coordinate of the second point.
      * @return If we actually added the quad, false if it was entirely clipped.
      */
     private boolean addBoundingQuad(float padding, float x1, float y1, float x2, float y2) {
@@ -738,14 +736,6 @@ public class DrawList {
             IkGuiInternal.reportError(log, "Unbalanced clip rects while transforming text");
         }
         textTransform = null;
-    }
-
-    public void pushTextureId(int id) {
-        textures.push(id);
-    }
-
-    public void popTextureId() {
-        textures.pop();
     }
 
     public Vector2f getClipRectMin() {
@@ -2077,32 +2067,6 @@ public class DrawList {
             penX += previous.advance;
         }
         return (float) Math.ceil(penX);
-    }
-
-    /**
-     * Register and look up the characters of some text, skipping any that can't be found.
-     *
-     * @param atlas The font atlas.
-     * @param text The text.
-     * @param start The start of the range (inclusive).
-     * @param end The end of the range (exclusive).
-     * @param fontSize The font size.
-     * @return The info for each character that was found.
-     */
-    private static List<FontAtlas.CharInfo> layoutCharacters(
-            @NonNull FontAtlas atlas,
-            @NonNull CharSequence text,
-            int start,
-            int end,
-            int fontSize) {
-        final List<FontAtlas.CharInfo> infoList = new ArrayList<>(Math.max(0, end - start));
-        for (int i = start; i < end; ++i) {
-            final FontAtlas.CharInfo info = atlas.charInfo(text.charAt(i), fontSize);
-            if (info != null) {
-                infoList.add(info);
-            }
-        }
-        return infoList;
     }
 
     /**

@@ -94,7 +94,7 @@ class TestTeleport {
 
     /** Players are sent to places and to each other, with permission checked. */
     @Test
-    void testTeleport() throws Exception {
+    void testTeleport() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
@@ -177,7 +177,7 @@ class TestTeleport {
 
     /** Teleporting keeps the way a player looks. */
     @Test
-    void testKeepsLook() throws Exception {
+    void testKeepsLook() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
@@ -241,7 +241,7 @@ class TestTeleport {
 
     /** Places past the world border are refused; players already sent stay put. */
     @Test
-    void testBorder() throws Exception {
+    void testBorder() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", borderedWorld(), spawn, 1, 0)) {

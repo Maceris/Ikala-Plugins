@@ -2,6 +2,7 @@ package com.ikalagaming.converter.modelgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -78,7 +79,7 @@ class ShapeNodesTest {
         final List<ModelEvaluator.Model> models =
                 new ModelEvaluator(library).evaluate(compiled.graph(), compiled.defaultName());
         assertEquals(1, models.size());
-        return models.get(0);
+        return models.getFirst();
     }
 
     /**
@@ -123,8 +124,7 @@ class ShapeNodesTest {
      */
     private static VoxelGrid voxels(ModelEvaluator.Model model, String name) {
         final Object shape = shape(model, name);
-        assertTrue(shape instanceof VoxelGrid, "not voxels: " + shape);
-        return (VoxelGrid) shape;
+        return assertInstanceOf(VoxelGrid.class, shape, "not voxels: " + shape);
     }
 
     /**
@@ -341,10 +341,10 @@ class ShapeNodesTest {
                         HEAD
                                 +
                                 """
-                                parts:
-                                  - name: step
-                                    steps: {from: [0, 0, 0], to: [16, 16, 16], count: 4, toward: +z}
-                                """);
+parts:
+  - name: step
+    steps: {from: [0, 0, 0], to: [16, 16, 16], count: 4, toward: +z}
+""");
         assertEquals(List.of("step.1", "step.2", "step.3", "step.4"), names(stairs));
         assertEquals(Box.steps(0, 0, 0, 16, 4, 16), shape(stairs, "step.1"));
         assertEquals(Box.steps(0, 4, 4, 16, 8, 16), shape(stairs, "step.2"));
@@ -385,12 +385,12 @@ class ShapeNodesTest {
         return HEAD
                 +
                         """
-                parts:
-                  - name: both
-                    %s:
-                      - box: {from: [0, 0, 0], to: [8, 8, 8]}
-                      - box: {from: [4, 4, 4], to: [12, 12, 12]}
-                """
+                        parts:
+                          - name: both
+                            %s:
+                              - box: {from: [0, 0, 0], to: [8, 8, 8]}
+                              - box: {from: [4, 4, 4], to: [12, 12, 12]}
+                        """
                         .formatted(operation);
     }
 
@@ -433,10 +433,10 @@ class ShapeNodesTest {
                         HEAD
                                 +
                                         """
-                                parts:
-                                  - name: plane
-                                    plane: {axis: y, at: 4, from: [2, 2], to: [14, 14], facing: %s}
-                                """
+parts:
+  - name: plane
+    plane: {axis: y, at: 4, from: [2, 2], to: [14, 14], facing: %s}
+"""
                                         .formatted(facing)));
     }
 
@@ -517,11 +517,11 @@ class ShapeNodesTest {
                         HEAD
                                 +
                                         """
-                                parts:
-                                  - name: block
-                                    box: {from: [0, 0, 0], to: [4, 2, 2]}
-                                    turn: %d
-                                """
+                                        parts:
+                                          - name: block
+                                            box: {from: [0, 0, 0], to: [4, 2, 2]}
+                                            turn: %d
+                                        """
                                         .formatted(quarterTurn()));
         assertEquals(List.of(BLOCK), names(turned));
         // x runs to z and z to -x about the middle at 8
@@ -581,12 +581,12 @@ class ShapeNodesTest {
                         HEAD
                                 +
                                         """
-                                parts:
-                                  - name: west
-                                    box: {from: [0, 0, 0], to: [8, 8, 16]}
-                                  - name: east
-                                    box: {from: [8, 0, 0], to: [16, 8, 16]}
-                                %s"""
+                                        parts:
+                                          - name: west
+                                            box: {from: [0, 0, 0], to: [8, 8, 16]}
+                                          - name: east
+                                            box: {from: [8, 0, 0], to: [16, 8, 16]}
+                                        %s"""
                                         .formatted(hides)));
     }
 
@@ -617,10 +617,10 @@ class ShapeNodesTest {
                         HEAD
                                 +
                                         """
-                                parts:
-                                  - name: block
-                                    box: {from: %s, to: %s}
-                                %s"""
+                                        parts:
+                                          - name: block
+                                            box: {from: %s, to: %s}
+                                        %s"""
                                         .formatted(from, to, uv)));
     }
 

@@ -94,7 +94,7 @@ class TestFeatures {
         assertEquals(
                 List.of("feat:tufts", "feat:flowers"),
                 features.stream().map(PlacedFeature::id).toList());
-        assertEquals(Set.of("test:plains"), features.get(0).biomes());
+        assertEquals(Set.of("test:plains"), features.getFirst().biomes());
     }
 
     /**

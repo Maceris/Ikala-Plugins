@@ -1204,20 +1204,19 @@ public class IkIO {
                         mouseMoved = true;
                     }
                     case GuiInputEventType.MOUSE_BUTTON -> {
-                        final GuiInputEvent data = event;
-                        final int buttonMask = 1 << data.button().index;
+                        final int buttonMask = 1 << event.button().index;
                         // Trickling: stop if we got multiple actions on the same button
                         if (trickle && ((mouseButtonChanged & buttonMask) != 0 || mouseWheeled)) {
                             break processing;
                         }
                         // Touch screens have no initial hover
                         if (trickle
-                                && data.mouseSource() == MouseSource.TOUCH_SCREEN
+                                && event.mouseSource() == MouseSource.TOUCH_SCREEN
                                 && mouseMoved) {
                             break processing;
                         }
-                        handleMouseDown(data.button(), data.down());
-                        mouseSource = data.mouseSource();
+                        handleMouseDown(event.button(), event.down());
+                        mouseSource = event.mouseSource();
                         mouseButtonChanged |= buttonMask;
                     }
                     case GuiInputEventType.MOUSE_WHEEL -> {
@@ -1229,30 +1228,28 @@ public class IkIO {
                         mouseSource = event.mouseSource();
                         mouseWheeled = true;
                     }
-                    case GuiInputEventType.MOUSE_VIEWPORT -> {
-                        handleMouseViewport(event.viewportID());
-                    }
+                    case GuiInputEventType.MOUSE_VIEWPORT ->
+                            handleMouseViewport(event.viewportID());
                     case GuiInputEventType.KEY -> {
                         if (noKeyboard) {
                             break;
                         }
-                        final GuiInputEvent data = event;
-                        final int keyIndex = data.key().ordinal();
+                        final int keyIndex = event.key().ordinal();
                         // Trickling: stop if we got multiple actions on the same key
                         if (trickle
-                                && keysDown[keyIndex] != data.down()
+                                && keysDown[keyIndex] != event.down()
                                 && (keysChanged[keyIndex] || mouseButtonChanged != 0)) {
                             break processing;
                         }
                         final boolean keyIsPotentiallyForCharInput =
-                                isKeyPotentiallyCharInput(getMergedModsFromKeys(), data.key());
+                                isKeyPotentiallyCharInput(getMergedModsFromKeys(), event.key());
                         if (trickleInterleavedNonCharKeysAndText
                                 && textInputted
                                 && !keyIsPotentiallyForCharInput) {
                             break processing;
                         }
                         // Analog changes alone don't count, so they don't block other events
-                        if (keysDown[keyIndex] != data.down()) {
+                        if (keysDown[keyIndex] != event.down()) {
                             keyChanged = true;
                             keysChanged[keyIndex] = true;
                             if (trickleInterleavedNonCharKeysAndText
@@ -1260,7 +1257,7 @@ public class IkIO {
                                 keyChangedNonChar = true;
                             }
                         }
-                        handleKey(data.key(), data.down(), data.analogValue());
+                        handleKey(event.key(), event.down(), event.analogValue());
                     }
                     case GuiInputEventType.TEXT -> {
                         if (noKeyboard) {
@@ -1278,11 +1275,10 @@ public class IkIO {
                             textInputted = true;
                         }
                     }
-                    case GuiInputEventType.FOCUS -> {
                         // Processed in newFrame(), to give multi-viewport backends a chance to
-                        // queue a focus loss and gain in the same frame
-                        appFocusLost = !event.focused();
-                    }
+                        // queue
+                        // a focus loss and gain in the same frame
+                    case GuiInputEventType.FOCUS -> appFocusLost = !event.focused();
                     case GuiInputEventType.NONE -> {}
                 }
                 eventQueue.poll();

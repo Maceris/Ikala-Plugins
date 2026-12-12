@@ -117,19 +117,17 @@ public class Scroll extends Container<Scroll> {
         // The child window has read its colors, its content uses their own
         pushed.pop();
         window = open ? IkGuiInternal.getCurrentWindow() : null;
-        if (open) {
-            if (!children.isEmpty()) {
-                Node<?> content = children.getFirst();
-                // The cursor already includes the scroll offset
-                // Kept, as the scroll is laid out every frame
-                final Vector2f start = contentStart;
-                final Vector2f view = contentView;
-                IkGui.getCursorScreenPos(start);
-                IkGui.getContentRegionAvailable(view);
-                float height = Math.max(view.y, content.fit[1]);
-                frame.engine().layout(content, start.x, start.y, view.x, height, frame.context());
-                content.submitTree(frame);
-            }
+        if (open && !children.isEmpty()) {
+            Node<?> content = children.getFirst();
+            // The cursor already includes the scroll offset
+            // Kept, as the scroll is laid out every frame
+            final Vector2f start = contentStart;
+            final Vector2f view = contentView;
+            IkGui.getCursorScreenPos(start);
+            IkGui.getContentRegionAvailable(view);
+            float height = Math.max(view.y, content.fit[1]);
+            frame.engine().layout(content, start.x, start.y, view.x, height, frame.context());
+            content.submitTree(frame);
         }
         IkGui.endChild();
     }

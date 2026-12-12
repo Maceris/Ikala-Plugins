@@ -9,15 +9,9 @@ import static org.lwjgl.vulkan.KHRPortabilityEnumeration.*;
 import static org.lwjgl.vulkan.KHRPortabilitySubset.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.*;
-import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.*;
-import com.ikalagaming.graphics.BufferHolder;
-import com.ikalagaming.graphics.GraphicsManager;
-import com.ikalagaming.graphics.PreviewView;
-import com.ikalagaming.graphics.RenderConfig;
-import com.ikalagaming.graphics.Window;
 import com.ikalagaming.graphics.bake.BakeSources;
 import com.ikalagaming.graphics.bake.BakedVertex;
 import com.ikalagaming.graphics.exceptions.RenderException;
@@ -2469,14 +2463,12 @@ public class VulkanInstance {
         // copy into its texture filters it down
         final double scale =
                 view.isSupersampled()
-                        ? Math.max(
-                                1,
+                        ? Math.clamp(
                                 Math.min(
-                                        PreviewView.SUPERSAMPLE,
-                                        Math.min(
-                                                (double) state.realSize.width() / view.getWidth(),
-                                                (double) state.realSize.height()
-                                                        / view.getHeight())))
+                                        (double) state.realSize.width() / view.getWidth(),
+                                        (double) state.realSize.height() / view.getHeight()),
+                                1,
+                                PreviewView.SUPERSAMPLE)
                         : 1;
         final int width =
                 Math.min((int) Math.round(view.getWidth() * scale), state.realSize.width());
@@ -3004,21 +2996,18 @@ public class VulkanInstance {
                     }
                 }
 
-                if (presentFamily == QueueFamilyIndices.MISSING
-                        || presentFamily != graphicsFamily) {
-                    // Whether the family can present to any window on this platform, so we can
-                    // pick the device before there are windows
-                    if (glfwGetPhysicalDevicePresentationSupport(
-                            state.instance, deviceInfo.physicalDevice, i)) {
-                        presentFamily = i;
-                        if (graphicsFamily != i
-                                && (family.queueFlags() & VK_QUEUE_GRAPHICS_BIT) != 0) {
-                            /* We really prefer a graphics family that has both graphics and present,
-                             * so if we find a present family that also supports graphics we'll use that instead.
-                             */
-                            graphicsFamily = i;
-                            graphicsQueueCount = family.queueCount();
-                        }
+                // Whether the family can present to any window on this platform, so we can pick
+                // the device before there are windows
+                if ((presentFamily == QueueFamilyIndices.MISSING || presentFamily != graphicsFamily)
+                        && glfwGetPhysicalDevicePresentationSupport(
+                                state.instance, deviceInfo.physicalDevice, i)) {
+                    presentFamily = i;
+                    if (graphicsFamily != i && (family.queueFlags() & VK_QUEUE_GRAPHICS_BIT) != 0) {
+                        /* We really prefer a graphics family that has both graphics and present,
+                         * so if we find a present family that also supports graphics we'll use that instead.
+                         */
+                        graphicsFamily = i;
+                        graphicsQueueCount = family.queueCount();
                     }
                 }
             }

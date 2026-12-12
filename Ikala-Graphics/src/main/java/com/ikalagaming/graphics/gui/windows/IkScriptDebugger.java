@@ -904,7 +904,7 @@ public class IkScriptDebugger extends GuiWindow {
             runtime = null;
             return;
         }
-        runtime = compileResult.runtime().get().copyProgram();
+        runtime = compileResult.runtime().orElseThrow().copyProgram();
         ScriptManager.globalsFor(null).forEach(runtime::setGlobal);
         runtime.setYieldHandler(
                 (script, tag) -> {

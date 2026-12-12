@@ -89,6 +89,12 @@ public final class LodCellFile {
     /** The metadata key of the cache key. */
     public static final String KEY = "lod.key";
 
+    /** How a problem with a cluster's record starts, before the cluster's id. */
+    public static final String CLUSTER_PROBLEM = "Cluster ";
+
+    /** How a problem with a group's record starts, before the group's id. */
+    public static final String GROUP_PROBLEM = "Group ";
+
     /** Coordinates in a position. */
     private static final int AXES = 3;
 
@@ -850,7 +856,7 @@ public final class LodCellFile {
         final int id = in.getInt();
         final int level = in.getInt();
         if (level < 0 || level >= MAX_LEVELS) {
-            throw new IllegalArgumentException("Cluster " + id + " is at level " + level);
+            throw new IllegalArgumentException(CLUSTER_PROBLEM + id + " is at level " + level);
         }
         final int triangles = in.getInt();
         final int producer = in.getInt();
@@ -869,7 +875,7 @@ public final class LodCellFile {
                         Math.multiplyExact((long) vertexCount, vertexBytes),
                         Math.multiplyExact((long) triangles, TRIANGLE_BYTES)),
                 in,
-                "Cluster " + id + "'s vertices and triangles");
+                CLUSTER_PROBLEM + id + "'s vertices and triangles");
         final float[] positions = new float[vertexCount * AXES];
         for (int i = 0; i < positions.length; ++i) {
             positions[i] = in.getFloat();
@@ -887,7 +893,11 @@ public final class LodCellFile {
             final int index = Short.toUnsignedInt(in.getShort());
             if (index >= vertexCount) {
                 throw new IllegalArgumentException(
-                        "Cluster " + id + " has a corner past its " + vertexCount + " vertices");
+                        CLUSTER_PROBLEM
+                                + id
+                                + " has a corner past its "
+                                + vertexCount
+                                + " vertices");
             }
             System.arraycopy(positions, index * AXES, corners, c * AXES, AXES);
             if (table != null) {
@@ -908,7 +918,8 @@ public final class LodCellFile {
             visibility[i] = in.getFloat();
         }
         if (in.position() - start != size) {
-            throw new IllegalArgumentException("Cluster " + id + "'s record size doesn't match");
+            throw new IllegalArgumentException(
+                    CLUSTER_PROBLEM + id + "'s record size doesn't match");
         }
         return new LodDag.Cluster(
                 id,
@@ -1135,7 +1146,7 @@ public final class LodCellFile {
         fits(
                 Math.multiplyExact((long) childCount + outputCount, Integer.BYTES),
                 in,
-                "Group " + id + "'s children and outputs");
+                GROUP_PROBLEM + id + "'s children and outputs");
         final int[] children = new int[childCount];
         final int[] outputs = new int[outputCount];
         final double error = in.getDouble();
@@ -1158,14 +1169,15 @@ public final class LodCellFile {
         }
         final int tileCount = count(in.getInt(), Integer.BYTES, in, outputs.length, "bake tiles");
         if (tileCount != 0 && tileCount != outputs.length) {
-            throw new IllegalArgumentException("Group " + id + " has bake tiles for some outputs");
+            throw new IllegalArgumentException(
+                    GROUP_PROBLEM + id + " has bake tiles for some outputs");
         }
         final int[] bakeTiles = new int[tileCount];
         for (int i = 0; i < bakeTiles.length; ++i) {
             bakeTiles[i] = in.getInt();
         }
         if (in.position() - start != size) {
-            throw new IllegalArgumentException("Group " + id + "'s record size doesn't match");
+            throw new IllegalArgumentException(GROUP_PROBLEM + id + "'s record size doesn't match");
         }
         return new LodDag.Group(
                 id,

@@ -152,9 +152,9 @@ public record Part(
                         "How far it stands out over each body slot, as a share of the slot's"
                                 + " radius, with \"*\" for any other slot: a body part from the"
                                 + " reference body, which clothing over it is pushed out by, a layer"
-                                + " from the body part under it. Accessories resting on the slot"
-                                + " sit on both. Slots left out take a body part's form's share or"
-                                + " a layer's layer's standoff.")
+                                + " from the body part under it. Accessories resting on the slot sit on"
+                                + " both. Slots left out take a body part's form's share or a layer's"
+                                + " layer's standoff.")
                 @Optional
                 Map<String, Float> standoff,
         @Doc(
@@ -219,6 +219,9 @@ public record Part(
                 @Optional
                 Replaces replaces)
         implements Definition {
+
+    /** The start of the problem message for a clothing form the plan doesn't have. */
+    public static final String NO_FORM = "The plan has no form '";
 
     /** The field for the plan. */
     public static final String FIELD_PLAN = "plan";
@@ -748,7 +751,7 @@ public record Part(
             if (kind == PartKind.BODY) {
                 BodyPlan.Slot slot = body.slot(name);
                 if (slot == null) {
-                    checks.error(path, "The plan has no body slot '" + name + "'");
+                    checks.error(path, BodyPlan.NO_BODY_SLOT + name + "'");
                 } else if (mirror && slot.mirrorOf() == null) {
                     checks.error(path, "The slot '" + name + "' has no mirror to make");
                 }
@@ -800,14 +803,14 @@ public record Part(
                 checks.error(path, "The plan has no variant '" + variant + "'");
             }
             if (at >= 0 && body.formIndex(key.substring(at + 1)) < 0) {
-                checks.error(path, "The plan has no form '" + key.substring(at + 1) + "'");
+                checks.error(path, NO_FORM + key.substring(at + 1) + "'");
             }
         }
         if (form != null) {
             if (kind != PartKind.BODY) {
                 checks.error(JsonPath.at(FIELD_FORM), "Only body parts have a clothing form");
             } else if (body.formIndex(form) < 0) {
-                checks.error(JsonPath.at(FIELD_FORM), "The plan has no form '" + form + "'");
+                checks.error(JsonPath.at(FIELD_FORM), NO_FORM + form + "'");
             }
         }
         if (!standoff.isEmpty() && kind == PartKind.ACCESSORY) {
@@ -822,8 +825,7 @@ public record Part(
         for (int i = 0; i < covers.size(); ++i) {
             if (body.slot(covers.get(i)) == null) {
                 checks.error(
-                        JsonPath.at(FIELD_COVERS, i),
-                        "The plan has no body slot '" + covers.get(i) + "'");
+                        JsonPath.at(FIELD_COVERS, i), BodyPlan.NO_BODY_SLOT + covers.get(i) + "'");
             } else if (kind == PartKind.BODY && fills.contains(covers.get(i))) {
                 checks.error(
                         JsonPath.at(FIELD_COVERS, i),
@@ -845,8 +847,7 @@ public record Part(
                         JsonPath.at(FIELD_FITS_OVER),
                         "Only layers and body parts that cover slots fit over others");
             } else if (body.formIndex(fitsOver) < 0) {
-                checks.error(
-                        JsonPath.at(FIELD_FITS_OVER), "The plan has no form '" + fitsOver + "'");
+                checks.error(JsonPath.at(FIELD_FITS_OVER), NO_FORM + fitsOver + "'");
             }
         }
         if (!ends.isEmpty() && kind != PartKind.BODY) {
@@ -865,7 +866,7 @@ public record Part(
                 (slot, meters) -> {
                     String path = JsonPath.at(FIELD_STANDOFF);
                     if (!ANY_SLOT.equals(slot) && body.slot(slot) == null) {
-                        checks.error(path, "The plan has no body slot '" + slot + "'");
+                        checks.error(path, BodyPlan.NO_BODY_SLOT + slot + "'");
                     } else if (meters == null || meters < 0) {
                         checks.error(path, "A standoff can't be below 0");
                     }
@@ -1033,7 +1034,7 @@ public record Part(
                     String path = JsonPath.field(JsonPath.at(FIELD_STANDOFF_SIDES), slotName);
                     BodyPlan.Slot slot = body == null ? null : body.slot(slotName);
                     if (body != null && slot == null) {
-                        checks.error(path, "The plan has no body slot '" + slotName + "'");
+                        checks.error(path, BodyPlan.NO_BODY_SLOT + slotName + "'");
                         return;
                     }
                     sides.forEach(

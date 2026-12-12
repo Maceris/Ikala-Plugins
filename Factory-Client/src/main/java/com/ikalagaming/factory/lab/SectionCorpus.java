@@ -266,9 +266,20 @@ public final class SectionCorpus {
      */
     private static short checked(short index, @NonNull List<String> palette) {
         if (index < 0 || index >= palette.size()) {
-            throw new IllegalArgumentException("Corpus palette index " + index + " is invalid");
+            throw invalid("palette index", index);
         }
         return index;
+    }
+
+    /**
+     * The error for a bad number read from a corpus.
+     *
+     * @param what What the number is.
+     * @param value The number.
+     * @return The exception to throw.
+     */
+    private static IllegalArgumentException invalid(@NonNull String what, int value) {
+        return new IllegalArgumentException("Corpus " + what + " " + value + " is invalid");
     }
 
     /**
@@ -328,13 +339,13 @@ public final class SectionCorpus {
     private static List<String> getPalette(@NonNull ByteBuffer data) {
         final int count = data.getInt();
         if (count <= 0 || count > data.remaining()) {
-            throw new IllegalArgumentException("Corpus palette count " + count + " is invalid");
+            throw invalid("palette count", count);
         }
         List<String> palette = new ArrayList<>(count);
         for (int i = 0; i < count; ++i) {
             final int length = data.getInt();
             if (length < 0 || length > data.remaining()) {
-                throw new IllegalArgumentException("Corpus name length " + length + " is invalid");
+                throw invalid("name length", length);
             }
             byte[] bytes = new byte[length];
             data.get(bytes);

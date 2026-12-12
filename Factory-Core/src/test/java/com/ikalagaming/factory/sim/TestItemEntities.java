@@ -2,6 +2,7 @@ package com.ikalagaming.factory.sim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.ecs.World;
@@ -151,7 +152,7 @@ class TestItemEntities {
         final long b = ItemEntities.spawn(two, dirt, 0, 0, 0, 0, 0, 0, 7, 0, 1);
         assertEquals(one.get(ItemEntities.BODY, a), two.get(ItemEntities.BODY, b));
         final long c = ItemEntities.spawn(two, dirt, 0, 0, 0, 0, 0, 0, 7, 0, 2);
-        assertFalse(one.get(ItemEntities.BODY, a).equals(two.get(ItemEntities.BODY, c)));
+        assertNotEquals(one.get(ItemEntities.BODY, a), two.get(ItemEntities.BODY, c));
         final ItemEntities.Body body = one.get(ItemEntities.BODY, a);
         assertTrue(Math.abs(body.vx()) <= Fixed.perFrame(2, 1));
         assertTrue(body.vy() >= 0 && body.vy() <= Fixed.perFrame(1, 1));

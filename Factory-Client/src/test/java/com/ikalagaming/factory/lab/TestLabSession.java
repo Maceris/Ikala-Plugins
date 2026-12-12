@@ -2,6 +2,7 @@ package com.ikalagaming.factory.lab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -92,7 +93,7 @@ class TestLabSession {
         assertFalse(second.stale());
         assertEquals(5, second.debug().resolve("t:terrain", null).value(0, 0, 0, null));
         assertTrue(second.version() > first.version());
-        assertTrue(second.dataHash() != first.dataHash());
+        assertNotEquals(first.dataHash(), second.dataHash());
 
         // A broken edit keeps showing the last good world, and says what's wrong
         edit(terrain, "{type:\"nope\"}");

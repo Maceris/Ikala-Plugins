@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.gui.util.RectFloat;
 import lombok.Getter;
 import lombok.NonNull;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nullable;
 
 /**
@@ -41,7 +42,7 @@ public class Panel extends Surface {
     private final IkBoolean open = new IkBoolean(true);
 
     /** How many more frames to ask for focus, until the panel's tab shows. */
-    private volatile int focusFrames;
+    private final AtomicInteger focusFrames = new AtomicInteger();
 
     /** How many frames a panel brought to the front keeps asking for focus until its tab shows. */
     private static final int FOCUS_FRAMES = 10;
@@ -96,7 +97,7 @@ public class Panel extends Surface {
      * @return This panel.
      */
     public Panel bringToFront() {
-        focusFrames = FOCUS_FRAMES;
+        focusFrames.set(FOCUS_FRAMES);
         return this;
     }
 
@@ -157,7 +158,7 @@ public class Panel extends Surface {
 
     @Override
     boolean beginWindow(@NonNull UiFrame frame) {
-        final boolean focusing = focusFrames > 0;
+        final boolean focusing = focusFrames.get() > 0;
         if (focusing) {
             IkGui.setNextWindowFocus();
         }
@@ -186,9 +187,9 @@ public class Panel extends Surface {
     private void focused() {
         final Window window = IkGuiInternal.getCurrentWindow();
         if (window == null || !window.dockIsActive || window.dockTabIsVisible) {
-            focusFrames = 0;
+            focusFrames.set(0);
         } else {
-            focusFrames -= 1;
+            focusFrames.decrementAndGet();
         }
     }
 }

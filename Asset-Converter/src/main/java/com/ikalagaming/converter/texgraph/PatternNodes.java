@@ -61,6 +61,42 @@ public final class PatternNodes {
     /** How far each piece's sides may move in, at random. */
     static final String JITTER = "jitter";
 
+    /** A width parameter: of a brick, a plank, a seam or a stripe. */
+    public static final String WIDTH = "width";
+
+    /** A brick's height parameter. */
+    public static final String HEIGHT_PARAM = "height";
+
+    /** How far each row is shifted. */
+    public static final String SHIFT = "shift";
+
+    /** How wide the beveled edges are. */
+    public static final String BEVEL = "bevel";
+
+    /** A length parameter: of a plank or a scratch. */
+    public static final String LENGTH = "length";
+
+    /** The Bricks node type. */
+    public static final String BRICKS_TYPE = "pattern/bricks";
+
+    /** The Planks node type. */
+    public static final String PLANKS_TYPE = "pattern/planks";
+
+    /** The Panel Seams node type. */
+    public static final String PANEL_SEAMS_TYPE = "pattern/panel_seams";
+
+    /** The Rivets node type. */
+    public static final String RIVETS_TYPE = "pattern/rivets";
+
+    /** The Stripes node type. */
+    public static final String STRIPES_TYPE = "pattern/stripes";
+
+    /** The Wood Grain node type. */
+    public static final String WOOD_GRAIN_TYPE = "pattern/wood_grain";
+
+    /** The Scratches node type. */
+    public static final String SCRATCHES_TYPE = "pattern/scratches";
+
     /** Not made. */
     private PatternNodes() {}
 
@@ -73,42 +109,42 @@ public final class PatternNodes {
     public static TextureLibrary register(@NonNull TextureLibrary library) {
         register(
                 library,
-                pieces("pattern/bricks", "Bricks"),
+                pieces(BRICKS_TYPE, "Bricks"),
                 irregular(
-                        param("width", "8"),
-                        param("height", "4"),
+                        param(WIDTH, "8"),
+                        param(HEIGHT_PARAM, "4"),
                         param("gap", "1"),
-                        param("shift", "0.5"),
-                        param("bevel", "1")),
+                        param(SHIFT, "0.5"),
+                        param(BEVEL, "1")),
                 context ->
                         courses(
                                 context,
-                                context.number("width"),
-                                context.number("height"),
+                                context.number(WIDTH),
+                                context.number(HEIGHT_PARAM),
                                 context.number("gap"),
-                                context.number("shift"),
+                                context.number(SHIFT),
                                 false));
         register(
                 library,
-                pieces("pattern/planks", "Planks"),
+                pieces(PLANKS_TYPE, "Planks"),
                 irregular(
-                        param("width", "4"),
-                        param("length", "16"),
+                        param(WIDTH, "4"),
+                        param(LENGTH, "16"),
                         param("gap", "1"),
-                        param("shift", "0.37"),
-                        param("bevel", "1")),
+                        param(SHIFT, "0.37"),
+                        param(BEVEL, "1")),
                 context ->
                         courses(
                                 context,
-                                context.number("length"),
-                                context.number("width"),
+                                context.number(LENGTH),
+                                context.number(WIDTH),
                                 context.number("gap"),
-                                context.number("shift"),
+                                context.number(SHIFT),
                                 true));
         register(
                 library,
                 pieces("pattern/tiles", "Tiles"),
-                irregular(param("size", "8"), param("gap", "1"), param("bevel", "1")),
+                irregular(param("size", "8"), param("gap", "1"), param(BEVEL, "1")),
                 context ->
                         courses(
                                 context,
@@ -132,22 +168,22 @@ public final class PatternNodes {
                                 pin(HEIGHT_OUT, HEIGHT)),
                         List.of(
                                 param("size", "4"),
-                                param("jitter", "1"),
+                                param(JITTER, "1"),
                                 param("gap", "0"),
-                                param("bevel", "1"),
+                                param(BEVEL, "1"),
                                 CoreNodes.seedParam())),
                 PatternNodes::voronoi);
         library.register(
                 type(
-                        "pattern/panel_seams",
+                        PANEL_SEAMS_TYPE,
                         "Panel Seams",
                         PATTERNS,
                         List.of(),
                         List.of(pin(MASK_OUT, MASK), pin(HEIGHT_OUT, HEIGHT)),
-                        List.of(param("size", "16"), param("width", "1"), param("depth", "0.5"))),
+                        List.of(param("size", "16"), param(WIDTH, "1"), param("depth", "0.5"))),
                 context -> {
                     final int size = Math.max(1, Math.round(context.number("size")));
-                    final int width = Math.max(1, Math.round(context.number("width")));
+                    final int width = Math.max(1, Math.round(context.number(WIDTH)));
                     final float depth = context.number("depth");
                     final Plane mask = context.plane(1);
                     final Plane height = context.plane(1);
@@ -165,7 +201,7 @@ public final class PatternNodes {
                 });
         library.register(
                 type(
-                        "pattern/rivets",
+                        RIVETS_TYPE,
                         "Rivets",
                         PATTERNS,
                         List.of(),
@@ -200,18 +236,18 @@ public final class PatternNodes {
                 });
         library.register(
                 type(
-                        "pattern/stripes",
+                        STRIPES_TYPE,
                         "Stripes",
                         PATTERNS,
                         List.of(),
                         List.of(pin(MASK_OUT, MASK)),
                         List.of(
                                 param("period", "4"),
-                                param("width", "2"),
+                                param(WIDTH, "2"),
                                 param("direction", "horizontal"))),
                 context -> {
                     final int period = Math.max(1, Math.round(context.number("period")));
-                    final int width = Math.round(context.number("width"));
+                    final int width = Math.round(context.number(WIDTH));
                     final String direction =
                             context.text("direction").trim().toLowerCase(Locale.ROOT);
                     final Plane mask = context.plane(1);
@@ -290,7 +326,7 @@ public final class PatternNodes {
                 });
         library.register(
                 type(
-                        "pattern/wood_grain",
+                        WOOD_GRAIN_TYPE,
                         "Wood Grain",
                         PATTERNS,
                         List.of(),
@@ -324,15 +360,15 @@ public final class PatternNodes {
                 });
         library.register(
                 type(
-                        "pattern/scratches",
+                        SCRATCHES_TYPE,
                         "Scratches",
                         PATTERNS,
                         List.of(),
                         List.of(pin(MASK_OUT, MASK)),
-                        List.of(param("count", "6"), param("length", "6"), CoreNodes.seedParam())),
+                        List.of(param("count", "6"), param(LENGTH, "6"), CoreNodes.seedParam())),
                 context -> {
                     final int count = Math.clamp(context.integer("count"), 0, 4096);
-                    final float length = Math.max(1, context.number("length"));
+                    final float length = Math.max(1, context.number(LENGTH));
                     final int width = context.getWidth();
                     final int height = context.getHeight();
                     final Plane mask = context.plane(1);
@@ -442,7 +478,7 @@ public final class PatternNodes {
         final int length = Math.max(1, Math.round(pieceLength));
         final int thick = Math.max(1, Math.round(across));
         final int gapPixels = Math.max(0, Math.round(gap));
-        final float bevel = Math.max(0, context.number("bevel"));
+        final float bevel = Math.max(0, context.number(BEVEL));
         final int alongSize = down ? height : width;
         final int acrossSize = down ? width : height;
         final int rows = Math.max(1, Math.round((float) acrossSize / thick));
@@ -504,9 +540,9 @@ public final class PatternNodes {
         final int cellsX = Math.max(1, Math.round(width / feature));
         final int cellsY = Math.max(1, Math.round(height / feature));
         final float pixelsPerCell = (float) width / cellsX;
-        final float jitter = context.number("jitter");
+        final float jitter = context.number(JITTER);
         final float gap = Math.max(0, context.number("gap"));
-        final float bevel = Math.max(0, context.number("bevel"));
+        final float bevel = Math.max(0, context.number(BEVEL));
         final Plane f1 = context.plane(1);
         final Plane f2 = context.plane(1);
         final Plane edge = context.plane(1);
@@ -609,7 +645,7 @@ public final class PatternNodes {
         final int length = Math.max(1, Math.round(pieceLength));
         final int thick = Math.max(1, Math.round(across));
         final int gapPixels = Math.max(0, Math.round(gap));
-        final float bevel = Math.max(0, context.number("bevel"));
+        final float bevel = Math.max(0, context.number(BEVEL));
         final int alongSize = down ? height : width;
         final int acrossSize = down ? width : height;
         final int rows = Math.max(1, Math.round((float) acrossSize / thick));
@@ -653,8 +689,7 @@ public final class PatternNodes {
                     ends.add(at);
                 }
                 // A last piece shorter than the shortest joins the one before
-                if (ends.size() > 2
-                        && ends.get(ends.size() - 1) - ends.get(ends.size() - 2) < minLength) {
+                if (ends.size() > 2 && ends.getLast() - ends.get(ends.size() - 2) < minLength) {
                     ends.remove(ends.size() - 2);
                 }
                 offsets[row] =

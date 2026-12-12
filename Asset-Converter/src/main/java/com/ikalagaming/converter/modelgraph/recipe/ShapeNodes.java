@@ -599,7 +599,7 @@ final class ShapeNodes {
                     if (!second.isEmpty()) {
                         Voxels.combine(operation, result, voxels(input, second, box, resolution));
                     }
-                    return List.of(first.get(0).withShape(name, result));
+                    return List.of(first.getFirst().withShape(name, result));
                 });
     }
 

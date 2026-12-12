@@ -159,9 +159,10 @@ final class IkGuiStyler {
     private static void apply(@NonNull List<Push> pushes) {
         for (int i = 0; i < pushes.size(); ++i) {
             switch (pushes.get(i)) {
-                case ColorPush color -> IkGui.pushStyleColor(color.type(), color.color());
-                case FloatPush value -> IkGui.pushStyleVarFloat(value.variable(), value.value());
-                case PairPush pair -> IkGui.pushStyleVarFloat2(pair.variable(), pair.x(), pair.y());
+                case ColorPush(var type, var color) -> IkGui.pushStyleColor(type, color);
+                case FloatPush(var variable, var value) -> IkGui.pushStyleVarFloat(variable, value);
+                case PairPush(var variable, var x, var y) ->
+                        IkGui.pushStyleVarFloat2(variable, x, y);
             }
         }
     }

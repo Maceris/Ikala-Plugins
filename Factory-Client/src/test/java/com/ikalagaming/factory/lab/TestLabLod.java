@@ -2,6 +2,7 @@ package com.ikalagaming.factory.lab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.render.BlockMeshes;
@@ -153,7 +154,7 @@ class TestLabLod {
         boolean grassTopSeen = false;
         for (LodMesh mesh : baked) {
             for (int t = 0; t < mesh.getTriangleCount(); ++t) {
-                assertTrue(mesh.material(t) != WATER_MATERIAL, "Water is left out");
+                assertNotEquals(WATER_MATERIAL, mesh.material(t), "Water is left out");
                 grassSeen |= mesh.material(t) == GRASS_MATERIAL;
                 grassTopSeen |= mesh.material(t) == GRASS_TOP_MATERIAL;
             }

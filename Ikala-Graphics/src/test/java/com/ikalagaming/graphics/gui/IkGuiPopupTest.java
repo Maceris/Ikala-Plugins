@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -107,7 +108,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
                                 IkGui.text("Inside the popup");
                                 IkGui.endPopup();
                             }
-                            assertTrue(IkGui.isPopupOpen("my popup") == visible[0]);
+                            assertEquals(visible[0], IkGui.isPopupOpen("my popup"));
                         });
 
         moveMouse(150, 150);
@@ -424,7 +425,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         frames(2, ui);
         assertTrue(menuOpen[0]);
         final Window menuWindow = openPopupWindow(0);
-        assertTrue((menuWindow.flags & WindowFlags.INTERNAL_CHILD_MENU) != 0);
+        assertNotEquals(0, menuWindow.flags & WindowFlags.INTERNAL_CHILD_MENU);
         // The menu is placed below the menu bar
         assertTrue(menuWindow.position.y >= host.position.y + host.titleBarHeight);
         assertTrue(IkGuiInternal.isWindowActiveAndVisible(menuWindow));
@@ -526,7 +527,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final Window tooltip = IkGuiInternal.findWindowByName("##Tooltip_00");
         assertNotNull(tooltip);
         assertTrue(tooltip.active);
-        assertTrue((tooltip.flags & WindowFlags.INTERNAL_TOOLTIP) != 0);
+        assertNotEquals(0, tooltip.flags & WindowFlags.INTERNAL_TOOLTIP);
         // Tooltips are placed past the mouse cursor so they don't cover it
         assertTrue(tooltip.position.x > buttonMin.x + 3);
         assertTrue(tooltip.position.y > buttonMin.y + 3);

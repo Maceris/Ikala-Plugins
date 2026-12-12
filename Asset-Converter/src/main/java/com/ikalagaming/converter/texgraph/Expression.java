@@ -488,8 +488,7 @@ public final class Expression {
                     vars -> {
                         final double low = a.value(vars);
                         final double high = b.value(vars);
-                        final double t =
-                                Math.min(1, Math.max(0, (c.value(vars) - low) / (high - low)));
+                        final double t = Math.clamp((c.value(vars) - low) / (high - low), 0.0, 1.0);
                         return t * t * (3 - 2 * t);
                     };
         };

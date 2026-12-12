@@ -104,7 +104,7 @@ public class VolumeBricks {
 
     /**
      * The size of one slot's surface bits, which the occupancy volume reads for sections whose own
-     * meshes are off the GPU, see {@link VolumeVoxelizer.Brick#surfaces}.
+     * meshes are off the GPU, see {@link VolumeVoxelizer.Brick#surfaces()}.
      */
     public static final int SURFACES_SIZE = VolumeVoxelizer.SURFACE_INTS * Integer.BYTES;
 

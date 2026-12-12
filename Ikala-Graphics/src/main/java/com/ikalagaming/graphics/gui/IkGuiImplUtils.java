@@ -253,7 +253,8 @@ class IkGuiImplUtils {
         if (sorted.size() != context.windowDisplayOrder.size()) {
             IkGuiImplDebugTools.reportError(
                     log,
-                    "Window list mismatch when sorting ({} vs {}), parent/child links are probably wrong",
+                    "Window list mismatch when sorting ({} vs {}), parent/child links are probably"
+                            + " wrong",
                     sorted.size(),
                     context.windowDisplayOrder.size());
         } else {
@@ -1505,17 +1506,6 @@ class IkGuiImplUtils {
             case WINDOW_ROUNDING -> style.windowRounding;
             case WINDOW_TITLE_ALIGN -> style.windowTitleAlign.get(component);
         };
-    }
-
-    /**
-     * Set the current value of a style variable.
-     *
-     * @param variable The style variable.
-     * @param x The value for single values, or the x component.
-     * @param y The y component, ignored for single values.
-     */
-    private static void setStyleVarRaw(@NonNull StyleVariable variable, float x, float y) {
-        setStyleVarRaw(variable, x, y, 0, 0);
     }
 
     /**

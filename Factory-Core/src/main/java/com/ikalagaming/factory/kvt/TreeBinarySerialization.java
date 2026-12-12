@@ -48,6 +48,9 @@ public class TreeBinarySerialization {
     /** The smallest a string can be: its length. */
     private static final int STRING_HEADER_BYTES = 4;
 
+    /** The message key for a size that does not fit the data around it. */
+    public static final String NODE_BAD_SIZE = "NODE_BAD_SIZE";
+
     /**
      * Used to track how many bytes we have read so far, and how many in total we expect there to
      * be.
@@ -140,7 +143,7 @@ public class TreeBinarySerialization {
         if (size < smallest || size - 8 > parent.getRemaining()) {
             throw new IOException(
                     SafeResourceLoader.getStringFormatted(
-                            "NODE_BAD_SIZE", FactoryStrings.bundle(), "" + size));
+                            NODE_BAD_SIZE, FactoryStrings.bundle(), "" + size));
         }
         if (parent.getDepth() >= MAX_DEPTH) {
             throw new IOException(
@@ -212,11 +215,10 @@ public class TreeBinarySerialization {
                     size += 4;
                     size += 4 * arrayCount;
                 }
-                case NODE -> {
-                    size +=
-                            TreeBinarySerialization.calculateTotalSize(
-                                    (Node) entry.getValue(), sizes);
-                }
+                case NODE ->
+                        size +=
+                                TreeBinarySerialization.calculateTotalSize(
+                                        (Node) entry.getValue(), sizes);
                 case NODE_ARRAY -> {
                     int arraySize = 8 + 4;
                     for (int i = 0; i < arrayCount; ++i) {
@@ -273,7 +275,7 @@ public class TreeBinarySerialization {
             if (totalSize < NODE_HEADER_BYTES) {
                 throw new IOException(
                         SafeResourceLoader.getStringFormatted(
-                                "NODE_BAD_SIZE", FactoryStrings.bundle(), "" + totalSize));
+                                NODE_BAD_SIZE, FactoryStrings.bundle(), "" + totalSize));
             }
             ReadCount count = new ReadCount(totalSize);
             // NOTE(ches) The size that we just read.
@@ -305,7 +307,7 @@ public class TreeBinarySerialization {
         if (booleanCount > MAX_BOOLEANS) {
             throw new IOException(
                     SafeResourceLoader.getStringFormatted(
-                            "NODE_BAD_SIZE", FactoryStrings.bundle(), "" + booleanCount));
+                            NODE_BAD_SIZE, FactoryStrings.bundle(), "" + booleanCount));
         }
         TreeBinarySerialization.checkCount(booleanCount, 0, readCount);
         final int byteCount = (booleanCount + 7) / 8;
@@ -384,7 +386,7 @@ public class TreeBinarySerialization {
         if (count < 0) {
             throw new IOException(
                     SafeResourceLoader.getStringFormatted(
-                            "NODE_BAD_SIZE", FactoryStrings.bundle(), "" + count));
+                            NODE_BAD_SIZE, FactoryStrings.bundle(), "" + count));
         }
         final int toRead = (int) Math.min(count, readCount.getRemaining());
 
@@ -607,67 +609,55 @@ public class TreeBinarySerialization {
             String key = TreeBinarySerialization.readString(input, subCount);
 
             switch (NodeType.fromBinaryID(typeID)) {
-                case BOOLEAN -> {
-                    result.addBoolean(key, TreeBinarySerialization.readByte(input, subCount) != 0);
-                }
-                case BOOLEAN_ARRAY -> {
-                    result.addBooleanArray(
-                            key, TreeBinarySerialization.readBooleanArray(input, subCount));
-                }
+                case BOOLEAN ->
+                        result.addBoolean(
+                                key, TreeBinarySerialization.readByte(input, subCount) != 0);
+                case BOOLEAN_ARRAY ->
+                        result.addBooleanArray(
+                                key, TreeBinarySerialization.readBooleanArray(input, subCount));
                 case BYTE -> result.addByte(key, TreeBinarySerialization.readByte(input, subCount));
-                case BYTE_ARRAY -> {
-                    result.addByteArray(
-                            key, TreeBinarySerialization.readByteArray(input, subCount));
-                }
+                case BYTE_ARRAY ->
+                        result.addByteArray(
+                                key, TreeBinarySerialization.readByteArray(input, subCount));
                 case DOUBLE -> {
                     long temp = TreeBinarySerialization.readLong(input, subCount);
                     result.addDouble(key, Double.longBitsToDouble(temp));
                 }
-                case DOUBLE_ARRAY -> {
-                    result.addDoubleArray(
-                            key, TreeBinarySerialization.readDoubleArray(input, subCount));
-                }
-                case FLOAT -> {
-                    result.addFloat(
-                            key,
-                            Float.intBitsToFloat(
-                                    TreeBinarySerialization.readInteger(input, subCount)));
-                }
-                case FLOAT_ARRAY -> {
-                    result.addFloatArray(
-                            key, TreeBinarySerialization.readFloatArray(input, subCount));
-                }
-                case INTEGER -> {
-                    result.addInteger(key, TreeBinarySerialization.readInteger(input, subCount));
-                }
-                case INTEGER_ARRAY -> {
-                    result.addIntegerArray(
-                            key, TreeBinarySerialization.readIntegerArray(input, subCount));
-                }
+                case DOUBLE_ARRAY ->
+                        result.addDoubleArray(
+                                key, TreeBinarySerialization.readDoubleArray(input, subCount));
+                case FLOAT ->
+                        result.addFloat(
+                                key,
+                                Float.intBitsToFloat(
+                                        TreeBinarySerialization.readInteger(input, subCount)));
+                case FLOAT_ARRAY ->
+                        result.addFloatArray(
+                                key, TreeBinarySerialization.readFloatArray(input, subCount));
+                case INTEGER ->
+                        result.addInteger(
+                                key, TreeBinarySerialization.readInteger(input, subCount));
+                case INTEGER_ARRAY ->
+                        result.addIntegerArray(
+                                key, TreeBinarySerialization.readIntegerArray(input, subCount));
                 case LONG -> result.addLong(key, TreeBinarySerialization.readLong(input, subCount));
-                case LONG_ARRAY -> {
-                    result.addLongArray(
-                            key, TreeBinarySerialization.readLongArray(input, subCount));
-                }
+                case LONG_ARRAY ->
+                        result.addLongArray(
+                                key, TreeBinarySerialization.readLongArray(input, subCount));
                 case NODE -> result.addNode(key, TreeBinarySerialization.readNode(input, subCount));
-                case NODE_ARRAY -> {
-                    result.addNodeArray(
-                            key, TreeBinarySerialization.readNodeArray(input, subCount));
-                }
-                case SHORT -> {
-                    result.addShort(key, TreeBinarySerialization.readShort(input, subCount));
-                }
-                case SHORT_ARRAY -> {
-                    result.addShortArray(
-                            key, TreeBinarySerialization.readShortArray(input, subCount));
-                }
-                case STRING -> {
-                    result.addString(key, TreeBinarySerialization.readString(input, subCount));
-                }
-                case STRING_ARRAY -> {
-                    result.addStringArray(
-                            key, TreeBinarySerialization.readStringArray(input, subCount));
-                }
+                case NODE_ARRAY ->
+                        result.addNodeArray(
+                                key, TreeBinarySerialization.readNodeArray(input, subCount));
+                case SHORT ->
+                        result.addShort(key, TreeBinarySerialization.readShort(input, subCount));
+                case SHORT_ARRAY ->
+                        result.addShortArray(
+                                key, TreeBinarySerialization.readShortArray(input, subCount));
+                case STRING ->
+                        result.addString(key, TreeBinarySerialization.readString(input, subCount));
+                case STRING_ARRAY ->
+                        result.addStringArray(
+                                key, TreeBinarySerialization.readStringArray(input, subCount));
             }
         }
 
@@ -842,39 +832,31 @@ public class TreeBinarySerialization {
             throws IOException {
 
         switch (node.getType()) {
-            case BOOLEAN_ARRAY -> {
-                TreeBinarySerialization.writeBooleanArray((List<Boolean>) node.getValues(), stream);
-            }
-            case BYTE_ARRAY -> {
-                TreeBinarySerialization.writeByteArray((List<Byte>) node.getValues(), stream);
-            }
-            case DOUBLE_ARRAY -> {
-                TreeBinarySerialization.writeDoubleArray((List<Double>) node.getValues(), stream);
-            }
-            case FLOAT_ARRAY -> {
-                TreeBinarySerialization.writeFloatArray((List<Float>) node.getValues(), stream);
-            }
-            case INTEGER_ARRAY -> {
-                TreeBinarySerialization.writeIntegerArray((List<Integer>) node.getValues(), stream);
-            }
-            case LONG_ARRAY -> {
-                TreeBinarySerialization.writeLongArray((List<Long>) node.getValues(), stream);
-            }
-            case NODE_ARRAY -> {
-                TreeBinarySerialization.writeNodeArray(
-                        (List<Node>) node.getValues(), sizes.get(node), stream, sizes);
-            }
-            case SHORT_ARRAY -> {
-                TreeBinarySerialization.writeShortArray((List<Short>) node.getValues(), stream);
-            }
-            case STRING_ARRAY -> {
-                TreeBinarySerialization.writeStringArray(
-                        (List<String>) node.getValues(), sizes.get(node), stream);
-            }
-            default -> {
+            case BOOLEAN_ARRAY ->
+                    TreeBinarySerialization.writeBooleanArray(
+                            (List<Boolean>) node.getValues(), stream);
+            case BYTE_ARRAY ->
+                    TreeBinarySerialization.writeByteArray((List<Byte>) node.getValues(), stream);
+            case DOUBLE_ARRAY ->
+                    TreeBinarySerialization.writeDoubleArray(
+                            (List<Double>) node.getValues(), stream);
+            case FLOAT_ARRAY ->
+                    TreeBinarySerialization.writeFloatArray((List<Float>) node.getValues(), stream);
+            case INTEGER_ARRAY ->
+                    TreeBinarySerialization.writeIntegerArray(
+                            (List<Integer>) node.getValues(), stream);
+            case LONG_ARRAY ->
+                    TreeBinarySerialization.writeLongArray((List<Long>) node.getValues(), stream);
+            case NODE_ARRAY ->
+                    TreeBinarySerialization.writeNodeArray(
+                            (List<Node>) node.getValues(), sizes.get(node), stream, sizes);
+            case SHORT_ARRAY ->
+                    TreeBinarySerialization.writeShortArray((List<Short>) node.getValues(), stream);
+            case STRING_ARRAY ->
+                    TreeBinarySerialization.writeStringArray(
+                            (List<String>) node.getValues(), sizes.get(node), stream);
                 // BOOLEAN, BYTE, DOUBLE, FLOAT, INTEGER, LONG, NODE, SHORT, STRING are not arrays
-                TreeBinarySerialization.reportUnexpectedNode(node);
-            }
+            default -> TreeBinarySerialization.reportUnexpectedNode(node);
         }
     }
 
@@ -1192,27 +1174,22 @@ public class TreeBinarySerialization {
             final @NonNull ValueNode<T> node, OutputStream stream, Map<KVT, Integer> sizes)
             throws IOException {
         switch (node.getType()) {
-            case BOOLEAN -> {
-                TreeBinarySerialization.writeSingleBoolean((Boolean) node.getValue(), stream);
-            }
+            case BOOLEAN ->
+                    TreeBinarySerialization.writeSingleBoolean((Boolean) node.getValue(), stream);
             case BYTE -> TreeBinarySerialization.writeByte((Byte) node.getValue(), stream);
-            case DOUBLE -> {
-                TreeBinarySerialization.writeLong(
-                        Double.doubleToLongBits((Double) node.getValue()), stream);
-            }
-            case FLOAT -> {
-                TreeBinarySerialization.writeInteger(
-                        Float.floatToIntBits((Float) node.getValue()), stream);
-            }
+            case DOUBLE ->
+                    TreeBinarySerialization.writeLong(
+                            Double.doubleToLongBits((Double) node.getValue()), stream);
+            case FLOAT ->
+                    TreeBinarySerialization.writeInteger(
+                            Float.floatToIntBits((Float) node.getValue()), stream);
             case INTEGER -> TreeBinarySerialization.writeInteger((Integer) node.getValue(), stream);
             case LONG -> TreeBinarySerialization.writeLong((Long) node.getValue(), stream);
             case NODE -> TreeBinarySerialization.writeNode((Node) node.getValue(), stream, sizes);
             case SHORT -> TreeBinarySerialization.writeShort((Short) node.getValue(), stream);
             case STRING -> TreeBinarySerialization.writeString((String) node.getValue(), stream);
-            default -> {
                 // The *_ARRAY types are not single values
-                TreeBinarySerialization.reportUnexpectedNode(node);
-            }
+            default -> TreeBinarySerialization.reportUnexpectedNode(node);
         }
     }
 

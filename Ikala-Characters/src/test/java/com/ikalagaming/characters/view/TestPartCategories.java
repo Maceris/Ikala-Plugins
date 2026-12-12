@@ -96,7 +96,7 @@ class TestPartCategories {
                 List.of(PartCategories.UPPER_BODY),
                 categories.categories().stream().map(PartCategories.Category::id).toList());
         Assertions.assertEquals(
-                List.of("body", "shirt"), slotIds(slots, categories.categories().get(0)));
+                List.of("body", "shirt"), slotIds(slots, categories.categories().getFirst()));
     }
 
     /**

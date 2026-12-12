@@ -1468,10 +1468,8 @@ public class SceneView implements Viewer {
         if (IkGui.sliderFloat("Sun (lux)", value, 0, MAX_SUN, "%.0f", SliderFlags.LOGARITHMIC)) {
             sun.setIntensity(value[0]);
         }
-        if (shown.sun() != null) {
-            if (IkGui.button("Use the file's sun")) {
-                useFileSun();
-            }
+        if (shown.sun() != null && IkGui.button("Use the file's sun")) {
+            useFileSun();
         }
 
         final AmbientLight ambient = scene.getSceneLights().getAmbientLight();

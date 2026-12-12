@@ -84,7 +84,7 @@ class LightHierarchyTest {
             final List<Integer> under = new ArrayList<>();
             leaves(tree, node, under);
             float total = 0;
-            int brightest = under.get(0);
+            int brightest = under.getFirst();
             for (int light : under) {
                 total += tree.power(light);
                 if (tree.power(light) > tree.power(brightest)) {
@@ -139,7 +139,7 @@ class LightHierarchyTest {
         leaves(tree, tree.right(tree.getRoot()), second);
         assertEquals(8, first.size());
         assertEquals(8, second.size());
-        final boolean firstNear = first.get(0) % 2 == 0;
+        final boolean firstNear = first.getFirst() % 2 == 0;
         for (int light : first) {
             assertEquals(firstNear, light % 2 == 0, "Each side holds one row");
         }

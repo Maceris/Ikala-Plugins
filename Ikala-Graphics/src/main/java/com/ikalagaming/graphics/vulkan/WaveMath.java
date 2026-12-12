@@ -672,11 +672,18 @@ public final class WaveMath {
      */
     public static double[] swellAmplitudes(double direction, double spread) {
         final double[] weights = new double[DIRECTIONS];
-        double sum = 0;
+        double nearest = Double.POSITIVE_INFINITY;
         for (int b = 0; b < DIRECTIONS; ++b) {
             final double angle = TURN * b / DIRECTIONS - direction;
             final double apart = angle - TURN * Math.rint(angle / TURN);
-            final double weight = Math.exp(-0.5 * apart * apart / (spread * spread));
+            weights[b] = apart * apart;
+            nearest = Math.min(nearest, weights[b]);
+        }
+        // Measured from the nearest direction, which takes weight 1, so a very narrow swell
+        // doesn't underflow every weight to zero; the common factor cancels out below
+        double sum = 0;
+        for (int b = 0; b < DIRECTIONS; ++b) {
+            final double weight = Math.exp(-0.5 * (weights[b] - nearest) / (spread * spread));
             weights[b] = weight;
             sum += weight;
         }
@@ -854,7 +861,7 @@ public final class WaveMath {
         int state = (direction * WAVES + wave) * PCG_MULTIPLIER + PCG_INCREMENT;
         int word = ((state >>> ((state >>> PCG_SHIFT_BITS) + PCG_SHIFT_BASE)) ^ state) * PCG_WORD;
         word = (word >>> PCG_FINAL_SHIFT) ^ word;
-        return TURN * (word >>> PCG_DROP_BITS) / (double) (1 << (Integer.SIZE - PCG_DROP_BITS));
+        return TURN * (word >>> PCG_DROP_BITS) / (1 << (Integer.SIZE - PCG_DROP_BITS));
     }
 
     /**

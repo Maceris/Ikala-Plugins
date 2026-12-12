@@ -379,7 +379,7 @@ public final class LightHierarchy {
     }
 
     private static int quantize(double value) {
-        return (int) Math.clamp(Math.round(value), 0, MORTON_MAX);
+        return Math.clamp(Math.round(value), 0, MORTON_MAX);
     }
 
     /**

@@ -171,7 +171,7 @@ class TestTrees {
     @Test
     void testSpacing() {
         final WorldGenerator generator = generator();
-        final PlacedFeature placed = generator.getWorldType().features().get(0);
+        final PlacedFeature placed = generator.getWorldType().features().getFirst();
         final int[] size = placed.cells().size();
         final List<LargeFeatures.Candidate> trees = new ArrayList<>();
         final int cells = AREA * World.CHUNK_SIZE / size[0] + 1;

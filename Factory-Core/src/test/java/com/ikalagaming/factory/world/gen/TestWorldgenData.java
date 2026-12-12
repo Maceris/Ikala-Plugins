@@ -216,6 +216,6 @@ class TestWorldgenData {
         final int cavern = 2;
         final int enclosure = 2;
         assertEquals(12.0f, type.climates().get(cavern)[enclosure].min());
-        assertEquals(0.2f, type.climates().get(0)[0].max());
+        assertEquals(0.2f, type.climates().getFirst()[0].max());
     }
 }

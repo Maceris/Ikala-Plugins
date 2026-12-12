@@ -1159,11 +1159,7 @@ class IkGuiImplMetrics {
             if (IkGui.treeNode("Texture")) {
                 // Only show the part of the texture that is in use
                 final float usedHeight =
-                        Math.max(
-                                1,
-                                Math.min(
-                                        atlas.getShelvesHeight(),
-                                        FontAtlas.FONT_ATLAS_IMAGE_HEIGHT));
+                        Math.clamp(atlas.getShelvesHeight(), 1, FontAtlas.FONT_ATLAS_IMAGE_HEIGHT);
                 final float width = Math.min(512.0f, IkGui.getContentRegionAvailableX());
                 final float scale = width / FontAtlas.FONT_ATLAS_IMAGE_WIDTH;
                 IkGui.image(
@@ -2245,7 +2241,8 @@ class IkGuiImplMetrics {
                 IkGui.treeNode(
                         String.valueOf(commandIndex),
                         String.format(
-                                "DrawCmd %4d: %s %s, %d points, %d details, quad (%4.0f,%4.0f)-(%4.0f,%4.0f)",
+                                "DrawCmd %4d: %s %s, %d points, %d details, quad"
+                                        + " (%4.0f,%4.0f)-(%4.0f,%4.0f)",
                                 commandIndex,
                                 typeName,
                                 styleName,

@@ -556,7 +556,7 @@ public final class IntExpression {
         expect(")");
         final boolean min = "min".equals(function);
         return v -> {
-            long result = number(args.get(0).value(v));
+            long result = number(args.getFirst().value(v));
             for (int i = 1; i < args.size(); ++i) {
                 final long next = number(args.get(i).value(v));
                 result = min ? Math.min(result, next) : Math.max(result, next);

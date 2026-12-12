@@ -680,7 +680,7 @@ final class LabPreview implements AutoCloseable {
                         + "-"
                         + System.currentTimeMillis()
                         + ".ika";
-        final Path file = dataFolder.resolve("corpus").resolve(name);
+        final Path file = dataFolder.resolve(CORPUS_FOLDER).resolve(name);
         try {
             Files.createDirectories(file.getParent());
             SectionCorpus.write(

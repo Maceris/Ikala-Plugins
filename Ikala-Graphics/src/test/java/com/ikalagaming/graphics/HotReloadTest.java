@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.spec.Observable;
@@ -68,19 +67,19 @@ class HotReloadTest {
                         new SpecBindings().value("count", count));
         ui.frame();
         Surface before = manager.get("hot");
-        assertEquals("Before 3", ((Label) instance.find("l")).getText());
+        assertEquals("Before 3", instance.find("l").getText());
 
         write(file, SPEC.formatted("After"), 1);
         manager.reloadChangedSpecs();
         ui.frame();
 
-        assertEquals("After 3", ((Label) instance.find("l")).getText());
+        assertEquals("After 3", instance.find("l").getText());
         assertNotSame(before, manager.get("hot"));
         assertSame(instance.getSurface(), manager.get("hot"));
         assertEquals(1, count.listenerCount(), "The old build stopped listening");
         count.set(4);
         ui.frame();
-        assertEquals("After 4", ((Label) instance.find("l")).getText());
+        assertEquals("After 4", instance.find("l").getText());
     }
 
     @Test
@@ -100,10 +99,10 @@ class HotReloadTest {
         ui.frame();
 
         assertFalse(instance.isClosed());
-        assertEquals("Good 1", ((Label) instance.find("l")).getText());
+        assertEquals("Good 1", instance.find("l").getText());
 
         write(file, SPEC.formatted("Fixed"), 2);
         manager.reloadChangedSpecs();
-        assertEquals("Fixed 1", ((Label) instance.find("l")).getText());
+        assertEquals("Fixed 1", instance.find("l").getText());
     }
 }

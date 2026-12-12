@@ -166,16 +166,18 @@ final class LookTabs {
         IkGui.spacing();
         if (uses.size() < Design.MAX_FX && IkGui.button("Add effect")) {
             String socket =
-                    session.plan.sockets().isEmpty() ? null : session.plan.sockets().get(0).id();
+                    session.plan.sockets().isEmpty()
+                            ? null
+                            : session.plan.sockets().getFirst().id();
             String bone =
                     socket == null
-                            ? session.prepared.character().rig().bones().get(0).name()
+                            ? session.prepared.character().rig().bones().getFirst().name()
                             : null;
             changeLook.accept(
                     changed ->
                             changed.addFx(
                                     new FxUse(
-                                            all.get(0).id(),
+                                            all.getFirst().id(),
                                             bone,
                                             socket,
                                             null,
@@ -215,7 +217,8 @@ final class LookTabs {
                 boolean chosen = use != null && decal.id().equals(use.decal());
                 if (IkGui.selectable(
                         PreparedDesign.label(decal.id()) + "##" + decal.id(), chosen)) {
-                    String place = use == null ? session.plan.decals().get(0).id() : use.place();
+                    String place =
+                            use == null ? session.plan.decals().getFirst().id() : use.place();
                     Map<String, String> channels = use == null ? DECAL_CHANNELS : use.channels();
                     changeLook.accept(
                             changed -> changed.setDecal(new DecalUse(decal.id(), place, channels)));
@@ -302,7 +305,8 @@ final class LookTabs {
         if (second != null && !second.isBlank()) {
             channels.put(Decal.SECOND, second);
         }
-        String where = place == null || place.isBlank() ? session.plan.decals().get(0).id() : place;
+        String where =
+                place == null || place.isBlank() ? session.plan.decals().getFirst().id() : place;
         changeLook.accept(
                 changed -> changed.setDecal(new DecalUse(Id.parse(decalId), where, channels)));
         return true;
@@ -482,7 +486,7 @@ final class LookTabs {
             return NO_SWATCH;
         }
         if (colorChannel == null || !channels.contains(colorChannel)) {
-            colorChannel = channels.get(0);
+            colorChannel = channels.getFirst();
         }
         float swatch = IkGui.getFrameHeight();
         for (String channel : channels) {
@@ -504,15 +508,15 @@ final class LookTabs {
 
         int hovered = NO_SWATCH;
         List<Integer> swatches = Swatches.forChannel(colorChannel);
-        // A fixed size: sizing them to the panel's width made a scrollbar come and go each frame
-        float size = swatch;
         for (int i = 0; i < swatches.size(); ++i) {
             if (i % Swatches.COLUMNS != 0) {
                 IkGui.sameLine(0, SWATCH_GAP);
             }
             int code = swatches.get(i);
+            // A fixed size: sizing them to the panel's width made a scrollbar come and go each
+            // frame
             if (IkGui.colorButton(
-                    "##swatch" + i, rgba(code), ColorEditFlags.NO_TOOLTIP, size, size)) {
+                    "##swatch" + i, rgba(code), ColorEditFlags.NO_TOOLTIP, swatch, swatch)) {
                 changeLook.accept(changed -> changed.setColor(colorChannel, code));
             }
             if (IkGui.isItemHovered()) {

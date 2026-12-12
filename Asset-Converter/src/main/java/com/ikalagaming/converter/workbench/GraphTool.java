@@ -73,6 +73,9 @@ public class GraphTool {
     /** The toolbar's height. */
     private static final float TOOLBAR_HEIGHT = 30;
 
+    /** The start of the report after a file is saved; the file's name follows it. */
+    public static final String SAVED_REPORT = "Saved ";
+
     /** The node types and what they do. */
     private final TextureLibrary library = TextureLibraries.standard();
 
@@ -1203,7 +1206,7 @@ public class GraphTool {
         instanceChain = TextureInstance.chain(absolute);
         history.markSaved();
         status = "";
-        report.accept("Saved " + absolute.getFileName());
+        report.accept(SAVED_REPORT + absolute.getFileName());
         return true;
     }
 
@@ -1293,7 +1296,7 @@ public class GraphTool {
                             problems);
         }
         status =
-                "Saved "
+                SAVED_REPORT
                         + shared.getFileName()
                         + "; baked "
                         + baked
@@ -1823,7 +1826,7 @@ public class GraphTool {
         }
         refreshSubgraphs();
         status = "";
-        report.accept("Saved " + path.getFileName());
+        report.accept(SAVED_REPORT + path.getFileName());
         return true;
     }
 

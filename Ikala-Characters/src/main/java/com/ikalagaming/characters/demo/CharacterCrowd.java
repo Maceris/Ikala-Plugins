@@ -229,7 +229,7 @@ public final class CharacterCrowd {
                 throw new IllegalArgumentException("No body or layer part " + id);
             }
             if (part.kind() == Part.PartKind.LAYER) {
-                layers.put(part.fills().get(0), id);
+                layers.put(part.fills().getFirst(), id);
             } else if (part.kind() == Part.PartKind.BODY) {
                 part.fills().forEach(slot -> body.put(slot, id));
             } else {

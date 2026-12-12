@@ -877,14 +877,6 @@ class IkGuiDemo {
     }
 
     /**
-     * A combo for an enum style value.
-     *
-     * @param label The label.
-     * @param current The index of the current value.
-     * @param names The names of the values.
-     * @return The index of the new value.
-     */
-    /**
      * The name of a style.treeLinesFlags option.
      *
      * @param flags The flags.
@@ -899,6 +891,14 @@ class IkGuiDemo {
         };
     }
 
+    /**
+     * A combo for an enum style value.
+     *
+     * @param label The label.
+     * @param current The index of the current value.
+     * @param names The names of the values.
+     * @return The index of the new value.
+     */
     private static int styleCombo(String label, int current, String[] names) {
         final IkInt holder = new IkInt(current);
         IkGui.combo(label, holder, names);
@@ -1195,9 +1195,9 @@ class IkGuiDemo {
         }
         IkGui.sameLine();
         helpMarker(
-                "How far in from the left, top, right, and bottom edges the window background, title"
-                        + " bar and menu bar fade to the WindowBackgroundSecondary color. 0 is a hard edge."
-                        + " Borders and widgets don't fade.");
+                "How far in from the left, top, right, and bottom edges the window background,"
+                        + " title bar and menu bar fade to the WindowBackgroundSecondary color. 0 is a"
+                        + " hard edge. Borders and widgets don't fade.");
         if (IkGui.checkbox("WindowEdgeFadeInvert", vars.windowEdgeFadeInvert)) {
             vars.windowEdgeFadeInvert = !vars.windowEdgeFadeInvert;
         }
@@ -2009,18 +2009,17 @@ class IkGuiDemo {
 
         // Display grid lines for visible pixels
         if (data.gridEnabled.get() && zoom > 6.0f) {
-            final float step = zoom;
-            for (int px = (int) ((canvasMin.x - imageMinX) / step);
-                    px <= (int) ((canvasMax.x - imageMinX) / step);
+            for (int px = (int) ((canvasMin.x - imageMinX) / zoom);
+                    px <= (int) ((canvasMax.x - imageMinX) / zoom);
                     px++) {
                 drawList.addLineV(
-                        imageMinX + px * step, canvasMin.y, canvasMax.y, data.gridColor, 1.0f);
+                        imageMinX + px * zoom, canvasMin.y, canvasMax.y, data.gridColor, 1.0f);
             }
-            for (int py = (int) ((canvasMin.y - imageMinY) / step);
-                    py <= (int) ((canvasMax.y - imageMinY) / step);
+            for (int py = (int) ((canvasMin.y - imageMinY) / zoom);
+                    py <= (int) ((canvasMax.y - imageMinY) / zoom);
                     py++) {
                 drawList.addLineH(
-                        canvasMin.x, canvasMax.x, imageMinY + py * step, data.gridColor, 1.0f);
+                        canvasMin.x, canvasMax.x, imageMinY + py * zoom, data.gridColor, 1.0f);
             }
         }
         drawList.popClipRect();
@@ -2881,11 +2880,10 @@ class IkGuiDemo {
                                 EXAMPLE_NAMES[itemID],
                                 selection.contains(itemID),
                                 SelectableFlags.ALLOW_DOUBLE_CLICK);
-                        if (IkGui.isItemFocused()) {
-                            if (IkGui.isKeyPressed(Key.ENTER)
-                                    || IkGui.isMouseDoubleClicked(MouseButton.LEFT)) {
-                                requestMoveSelected = side;
-                            }
+                        if (IkGui.isItemFocused()
+                                && (IkGui.isKeyPressed(Key.ENTER)
+                                        || IkGui.isMouseDoubleClicked(MouseButton.LEFT))) {
+                            requestMoveSelected = side;
                         }
                     }
 
@@ -3211,9 +3209,9 @@ class IkGuiDemo {
         // A dual list box
         if (IkGui.treeNode("Multi-Select (dual list box)")) {
             final ExampleDualListBox listBox = multiSelectDualListBox;
-            if (listBox.items.get(0).isEmpty() && listBox.items.get(1).isEmpty()) {
+            if (listBox.items.getFirst().isEmpty() && listBox.items.get(1).isEmpty()) {
                 for (int itemID = 0; itemID < EXAMPLE_NAMES.length; ++itemID) {
-                    listBox.items.get(0).add(itemID);
+                    listBox.items.getFirst().add(itemID);
                 }
             }
             listBox.show();
@@ -4180,12 +4178,11 @@ class IkGuiDemo {
             IkGui.selectable("2. I am selectable", selectableBasic[1]);
             IkGui.selectable("3. I am selectable", selectableBasic[2]);
             if (IkGui.selectable(
-                    "4. I am double clickable",
-                    selectableBasic[3].get(),
-                    SelectableFlags.ALLOW_DOUBLE_CLICK)) {
-                if (IkGui.isMouseDoubleClicked(MouseButton.LEFT)) {
-                    selectableBasic[3].set(!selectableBasic[3].get());
-                }
+                            "4. I am double clickable",
+                            selectableBasic[3].get(),
+                            SelectableFlags.ALLOW_DOUBLE_CLICK)
+                    && IkGui.isMouseDoubleClicked(MouseButton.LEFT)) {
+                selectableBasic[3].set(!selectableBasic[3].get());
             }
             IkGui.treePop();
         }

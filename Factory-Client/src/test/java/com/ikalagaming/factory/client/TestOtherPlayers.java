@@ -65,7 +65,7 @@ class TestOtherPlayers {
                                 found.add(
                                         players.getWorld().get(PlayerSimulation.MOVEMENT, entity)));
         assertEquals(1, found.size());
-        return found.get(0);
+        return found.getFirst();
     }
 
     /** Players are drawn two frames behind the newest state, between the states around then. */

@@ -260,12 +260,11 @@ public final class Placing {
                                 doors.hinge(item, looking, target, hit, blocks));
             }
             case FLOOR_OR_WALL -> {
-                final int floor =
+                state =
                         list.with(
                                 list.with(state, OrientKind.KEY_ATTACH, OrientKind.FLOOR),
                                 OrientKind.KEY_FACING,
                                 OrientKind.SIDES.get(looking));
-                state = floor;
                 if (face != Aim.UP && face != Aim.DOWN) {
                     // Against the side clicked, unless it wouldn't hold it, like glass's edge
                     final int wall =

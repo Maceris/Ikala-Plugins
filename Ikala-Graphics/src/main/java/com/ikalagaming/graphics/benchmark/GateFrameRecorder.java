@@ -91,12 +91,7 @@ final class GateFrameRecorder {
      * @return Its series, made the first time.
      */
     private Series series(@NonNull String name) {
-        Series series = samples.get(name);
-        if (series == null) {
-            series = new Series();
-            samples.put(name, series);
-        }
-        return series;
+        return samples.computeIfAbsent(name, n -> new Series());
     }
 
     /** How many frames were measured. */

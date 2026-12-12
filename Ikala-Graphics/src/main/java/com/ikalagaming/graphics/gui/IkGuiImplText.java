@@ -396,7 +396,7 @@ class IkGuiImplText {
         if (IkGuiImplUtils.isItemHovered(HoveredFlags.FOR_TOOLTIP)) {
             IkGuiImplPopups.setTooltip("Open '" + target + "'");
         }
-        if (IkGuiImplPopups.beginPopupContextItem((String) null, PopupFlags.MOUSE_BUTTON_DEFAULT)) {
+        if (IkGuiImplPopups.beginPopupContextItem(null, PopupFlags.MOUSE_BUTTON_DEFAULT)) {
             if (IkGuiImplMenus.menuItem("Copy Link###CopyLink", null, false, true)) {
                 IkGuiImplUtils.setClipboardText(target);
             }

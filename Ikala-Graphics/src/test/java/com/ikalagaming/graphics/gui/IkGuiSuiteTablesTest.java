@@ -2,7 +2,9 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.IkBoolean;
@@ -63,8 +65,6 @@ class IkGuiSuiteTablesTest {
             ctx.destroy();
         }
     }
-
-    private static final float EPSILON = 0.0001f;
 
     /** The state shared by many of the table tests, like upstream's TableTestingVars. */
     private static class TableTestingVars {
@@ -1993,7 +1993,7 @@ class IkGuiSuiteTablesTest {
         final int tableID = ctx.getID("//Table Settings/table1");
         IkGuiTestContext.tableDiscardInstanceAndSettings(tableID);
         Table table = IkGuiImplTables.tableFindByID(tableID);
-        assertEquals(null, table);
+        assertNull(table);
 
         showContents[0] = true;
         windowFlags[0] &= ~WindowFlags.NO_SAVED_SETTINGS;
@@ -2136,7 +2136,7 @@ class IkGuiSuiteTablesTest {
             ctx.tableResizeColumn(tableID, "Two", 200.0f);
             assertEquals(200.0f, table.columns[1].widthRequest, d);
             assertEquals(1, table.columns[1].displayOrder, d);
-            assertTrue(table.columns[1].sortOrder != 0, d);
+            assertNotEquals(0, table.columns[1].sortOrder, d);
             assertEquals(SortDirection.ASCENDING, ctx.tableClickHeader(tableID, "Two"), d);
             assertEquals(0, table.columns[1].sortOrder, d);
             assertEquals(SortDirection.ASCENDING, table.columns[1].sortDirection, d);
@@ -2153,7 +2153,7 @@ class IkGuiSuiteTablesTest {
             ctx.yieldFrames(2);
             table = IkGuiImplTables.tableFindByID(tableID);
             assertNotNull(table, d);
-            assertTrue(table.columns[1].widthRequest != 200.0f, d);
+            assertNotEquals(200.0f, table.columns[1].widthRequest, d);
             assertEquals(2, table.columns[1].displayOrder, d);
             // "Three" kept its hidden state
             assertFalse(table.columns[1].isUserEnabled, d);
@@ -2268,7 +2268,6 @@ class IkGuiSuiteTablesTest {
             vars.addColumn("y");
             vars.addColumn("z");
             ctx.yieldFrames(2);
-            table = IkGuiImplTables.tableFindByID(tableID);
             ctx.tableResizeColumn(tableID, 0, 100.0f);
             ctx.tableResizeColumn(tableID, 1, 110.0f);
             ctx.tableResizeColumn(tableID, 2, 120.0f);
@@ -2293,7 +2292,6 @@ class IkGuiSuiteTablesTest {
             vars.addColumn("BB");
             vars.addColumn("BB");
             ctx.yieldFrames(2);
-            table = IkGuiImplTables.tableFindByID(tableID);
             ctx.tableResizeColumn(tableID, 0, 70.0f);
             ctx.tableResizeColumn(tableID, 1, 80.0f);
             ctx.tableResizeColumn(tableID, 2, 90.0f);
@@ -2507,7 +2505,7 @@ class IkGuiSuiteTablesTest {
         // Disabling sorting completely means no sort specs are returned
         tableFlags[0] = TableFlags.NONE;
         ctx.yieldFrame();
-        assertEquals(null, IkGuiTestContext.tableGetSortSpecs(tableID));
+        assertNull(IkGuiTestContext.tableGetSortSpecs(tableID));
 
         // Tristate mode. Upstream doesn't check for null specs here, as the settings are preserved
         // in the columns and restored on the NONE to SORTABLE transition.
@@ -2588,7 +2586,7 @@ class IkGuiSuiteTablesTest {
         assertEquals(0, column0.flags & TableColumnFlags.NO_SORT);
         column0Flags[0] = TableColumnFlags.NO_SORT_ASCENDING | TableColumnFlags.NO_SORT_DESCENDING;
         ctx.yieldFrame();
-        assertTrue((column0.flags & TableColumnFlags.NO_SORT) != 0);
+        assertNotEquals(0, column0.flags & TableColumnFlags.NO_SORT);
 
         column0.sortDirection = SortDirection.ASCENDING;
         column0Flags[0] = TableColumnFlags.NO_SORT_ASCENDING;
@@ -3438,32 +3436,31 @@ class IkGuiSuiteTablesTest {
         ctx.setGui(
                 () -> {
                     IkGui.setNextWindowSize(-1.0f, -1.0f, Condition.APPEARING);
-                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)) {
-                        // Not strictly required, but a tab bar is typically a widget that might
-                        // add a delay
-                        if (IkGui.beginTabBar("Tabs")) {
-                            if (IkGui.beginTabItem("Tab1")) {
-                                if (IkGui.beginTable(
-                                        "Table1",
-                                        4,
-                                        TableFlags.SCROLL_Y
-                                                | TableFlags.NO_SAVED_SETTINGS
-                                                | TableFlags.RESIZABLE)) {
-                                    for (int n = 0; n < 4; n++) {
-                                        IkGui.tableSetupColumn("Column" + n);
-                                    }
-                                    IkGui.tableHeadersRow();
-                                    for (int n = 0; n < 4 * 5; n++) {
-                                        if (IkGui.tableNextColumn()) {
-                                            IkGui.text("Test Item " + n);
-                                        }
-                                    }
-                                    IkGui.endTable();
+                    // Not strictly required, but a tab bar is typically a widget that might
+                    // add a delay
+                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)
+                            && IkGui.beginTabBar("Tabs")) {
+                        if (IkGui.beginTabItem("Tab1")) {
+                            if (IkGui.beginTable(
+                                    "Table1",
+                                    4,
+                                    TableFlags.SCROLL_Y
+                                            | TableFlags.NO_SAVED_SETTINGS
+                                            | TableFlags.RESIZABLE)) {
+                                for (int n = 0; n < 4; n++) {
+                                    IkGui.tableSetupColumn("Column" + n);
                                 }
-                                IkGui.endTabItem();
+                                IkGui.tableHeadersRow();
+                                for (int n = 0; n < 4 * 5; n++) {
+                                    if (IkGui.tableNextColumn()) {
+                                        IkGui.text("Test Item " + n);
+                                    }
+                                }
+                                IkGui.endTable();
                             }
-                            IkGui.endTabBar();
+                            IkGui.endTabItem();
                         }
+                        IkGui.endTabBar();
                     }
                     IkGui.end();
                 });
@@ -3659,7 +3656,7 @@ class IkGuiSuiteTablesTest {
         assertEquals(table.innerWidth, table.innerWindow.contentSize.x);
 
         // The resizable flag is cleared when no columns are resizable
-        assertTrue((table.flags & TableFlags.RESIZABLE) != 0);
+        assertNotEquals(0, table.flags & TableFlags.RESIZABLE);
         for (int i = 0; i < table.columnsCount; i++) {
             vars.columnFlags[i] |= TableColumnFlags.NO_RESIZE;
         }
@@ -3790,7 +3787,7 @@ class IkGuiSuiteTablesTest {
         // Left to right, and the column is still fully visible at the end of the resize
         ctx.itemDragWithDelta(resizeID, window.rectInner.getWidth() * 2.0f, 0.0f);
         IkGuiTestContext.ItemInfo info = ctx.itemInfo("table1/0");
-        assertTrue(info.id != 0);
+        assertNotEquals(0, info.id);
         assertTrue(
                 window.rectCurrentClip.getLeft() <= table.columns[0].clipRect.getLeft()
                         && window.rectCurrentClip.getRight()
@@ -3799,7 +3796,7 @@ class IkGuiSuiteTablesTest {
         // Right to left, and the column is still fully visible at the end of the resize
         ctx.itemDragWithDelta(resizeID, -window.rectInner.getWidth() * 2.0f, 0.0f);
         info = ctx.itemInfo("table1/0");
-        assertTrue(info.id != 0);
+        assertNotEquals(0, info.id);
         assertTrue(
                 window.rectCurrentClip.getLeft() <= table.columns[0].clipRect.getLeft()
                         && window.rectCurrentClip.getRight()

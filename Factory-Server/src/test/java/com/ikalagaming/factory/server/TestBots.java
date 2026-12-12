@@ -84,7 +84,7 @@ class TestBots {
      * Bots are added, steered, dressed, sent to players, made to follow and replay, and removed.
      */
     @Test
-    void testBots() throws Exception {
+    void testBots() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {

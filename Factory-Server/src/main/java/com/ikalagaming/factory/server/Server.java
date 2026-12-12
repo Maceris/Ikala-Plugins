@@ -7,7 +7,6 @@ import com.ikalagaming.factory.networking.LocalConnection;
 import com.ikalagaming.factory.networking.SimulatedLink;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.RequestHandler;
-import com.ikalagaming.factory.networking.request.serverbound.ServerBoundRequestHandler;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
@@ -44,8 +43,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -88,7 +85,6 @@ public class Server {
     private volatile CompletableFuture<Registries> loaded = new CompletableFuture<>();
 
     private final AtomicBoolean running;
-    private final List<ServerBoundRequestHandler> activeConnections;
 
     /** Guards opening and closing worlds. */
     private final ReentrantLock worldLock = new ReentrantLock();
@@ -123,7 +119,6 @@ public class Server {
 
     public Server() {
         running = new AtomicBoolean(false);
-        activeConnections = Collections.synchronizedList(new ArrayList<>());
     }
 
     /**

@@ -8,7 +8,7 @@ import org.joml.Matrix4fc;
  * A decal projected onto a skinned instance, like an emblem on a character's chest. It is fixed to
  * the instance at rest: a box in the meshes' rest space, given as the matrix from rest space into
  * it, where x and y run from 0 to 1 across the decal and z from -1 to 1 through its depth, with +z
- * out of the surface it lies on. Parts that take decals (see {@link SkinnedPart#decals}) show it
+ * out of the surface it lies on. Parts that take decals (see {@link SkinnedPart#decals()}) show it
  * wherever their rest surface lies in the box facing +z, so it stays put on them as they move.
  *
  * <p>Its art is a mask like a tint mask: red takes the first color, green the second, and alpha is

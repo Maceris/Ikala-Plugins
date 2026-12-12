@@ -107,19 +107,18 @@ public class FrameCapture {
      */
     public static BufferedImage toImage(
             byte @NonNull [] pixels, int width, int height, boolean bgra) {
-        final byte[] rgba = pixels;
-        if (rgba.length < (long) width * height * 4) {
+        if (pixels.length < (long) width * height * 4) {
             throw new IllegalArgumentException(
-                    "Need " + (long) width * height * 4 + " bytes, got " + rgba.length);
+                    "Need " + (long) width * height * 4 + " bytes, got " + pixels.length);
         }
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         int[] row = new int[width];
         for (int y = 0; y < height; ++y) {
             int at = y * width * 4;
             for (int x = 0; x < width; ++x, at += 4) {
-                final int red = rgba[bgra ? at + 2 : at] & 0xFF;
-                final int blue = rgba[bgra ? at : at + 2] & 0xFF;
-                row[x] = red << 16 | (rgba[at + 1] & 0xFF) << 8 | blue;
+                final int red = pixels[bgra ? at + 2 : at] & 0xFF;
+                final int blue = pixels[bgra ? at : at + 2] & 0xFF;
+                row[x] = red << 16 | (pixels[at + 1] & 0xFF) << 8 | blue;
             }
             image.setRGB(0, y, width, 1, row, 0, width);
         }

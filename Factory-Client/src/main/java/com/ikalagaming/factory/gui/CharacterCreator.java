@@ -79,7 +79,7 @@ public final class CharacterCreator {
             return fallback;
         }
         final List<Design> designs = registry.all(Design.class);
-        return designs.isEmpty() ? null : designs.get(0);
+        return designs.isEmpty() ? null : designs.getFirst();
     }
 
     /**

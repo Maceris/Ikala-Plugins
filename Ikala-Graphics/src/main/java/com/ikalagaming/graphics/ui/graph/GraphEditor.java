@@ -64,6 +64,12 @@ public class GraphEditor {
     /** What a copied part of a graph starts with on the clipboard. */
     public static final String CLIPBOARD_HEADER = "# ikala graph\n";
 
+    /** The name of deleting the selection, in the menu and the undo history. */
+    public static final String EDIT_DELETE = "Delete";
+
+    /** The text a new frame starts with. */
+    public static final String NEW_FRAME_TEXT = "Comment";
+
     /** How far a duplicate lands from what it copied, in canvas units. */
     static final float DUPLICATE_OFFSET = 32;
 
@@ -756,7 +762,7 @@ public class GraphEditor {
         if (doomed.isEmpty()) {
             return;
         }
-        history.edit("Delete", graph -> graph.remove(doomed));
+        history.edit(EDIT_DELETE, graph -> graph.remove(doomed));
         selection.clear();
     }
 
@@ -2442,9 +2448,9 @@ public class GraphEditor {
         }
         IkGui.separator();
         if (IkGui.menuItem("Frame selection")) {
-            frameSelection("Comment", menuAt.x, menuAt.y);
+            frameSelection(NEW_FRAME_TEXT, menuAt.x, menuAt.y);
         }
-        if (IkGui.menuItem("Delete", "Delete")) {
+        if (IkGui.menuItem(EDIT_DELETE, "Delete")) {
             deleteSelection();
         }
         if (nodeMenuItems != null) {
@@ -2488,7 +2494,7 @@ public class GraphEditor {
             insertReroute(menuLink, menuAt.x, menuAt.y);
         }
         if (IkGui.menuItem(getSelection().isEmpty() ? "Add frame" : "Frame selection")) {
-            frameSelection("Comment", menuAt.x, menuAt.y);
+            frameSelection(NEW_FRAME_TEXT, menuAt.x, menuAt.y);
         }
         if (IkGui.menuItem("Find...", "Ctrl+F")) {
             findText.set("", true);

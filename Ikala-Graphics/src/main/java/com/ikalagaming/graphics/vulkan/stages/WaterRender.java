@@ -1742,11 +1742,9 @@ public class WaterRender implements RenderStage {
             MemoryUtil.memPutFloat(at + 3 * Float.BYTES, tileClimates.get(index));
             final WaterTile tile = tiles.get(index);
             MemoryUtil.memPutFloat(
-                    at + ShaderBindings.Water.TILE_WIDTH_X,
-                    (float) (tile.cellsX() * tile.cellSize()));
+                    at + ShaderBindings.Water.TILE_WIDTH_X, tile.cellsX() * tile.cellSize());
             MemoryUtil.memPutFloat(
-                    at + ShaderBindings.Water.TILE_WIDTH_Z,
-                    (float) (tile.cellsZ() * tile.cellSize()));
+                    at + ShaderBindings.Water.TILE_WIDTH_Z, tile.cellsZ() * tile.cellSize());
             for (int edge = 0; edge < WaterNeighbors.EDGES; ++edge) {
                 MemoryUtil.memPutInt(
                         at + ShaderBindings.Water.TILE_NEIGHBORS + (long) edge * Integer.BYTES,

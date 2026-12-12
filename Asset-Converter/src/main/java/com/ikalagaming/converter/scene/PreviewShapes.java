@@ -55,6 +55,9 @@ public final class PreviewShapes {
     /** What the particle stage's scene is called, which tells the workbench to run the viewer. */
     public static final Path PARTICLE_STAGE = Path.of("Particle stage");
 
+    /** The name of the floor's mesh, material and node. */
+    public static final String FLOOR = "Floor";
+
     /** Half the particle stage's floor's width. */
     private static final float STAGE_HALF = 6;
 
@@ -102,7 +105,7 @@ public final class PreviewShapes {
                     case PLANE -> plane(1, 0);
                 };
         meshes.add(new Mesh(shape.label, data, 0));
-        meshes.add(new Mesh("Floor", plane(FLOOR_HALF, 0), 1));
+        meshes.add(new Mesh(FLOOR, plane(FLOOR_HALF, 0), 1));
 
         final List<ImportedMaterial> materials = new ArrayList<>();
         materials.add(
@@ -115,7 +118,7 @@ public final class PreviewShapes {
                         Map.of()));
         materials.add(
                 new ImportedMaterial(
-                        "Floor",
+                        FLOOR,
                         new Vector4f(0.35f, 0.35f, 0.35f, 1),
                         0.8f,
                         0,
@@ -127,7 +130,7 @@ public final class PreviewShapes {
         // Lift the shape so it rests on the floor; the plane floats a little above it
         final Matrix4d lift = new Matrix4d().translation(0, shape == Shape.PLANE ? 0.01 : 0.5, 0);
         root.addChild(new Node(shape.label, lift, root, root.world(), new int[] {0}));
-        root.addChild(new Node("Floor", identity, root, root.world(), new int[] {1}));
+        root.addChild(new Node(FLOOR, identity, root, root.world(), new int[] {1}));
         return new ImportedScene(
                 Path.of(shape.label + " preview"),
                 meshes,
@@ -177,7 +180,7 @@ public final class PreviewShapes {
     public static ImportedScene meshScene(@NonNull String name, @NonNull MeshData data) {
         final List<Mesh> meshes = new ArrayList<>();
         meshes.add(new Mesh(name, data, 0));
-        meshes.add(new Mesh("Floor", plane(FLOOR_HALF, 0), 1));
+        meshes.add(new Mesh(FLOOR, plane(FLOOR_HALF, 0), 1));
         final List<ImportedMaterial> materials = new ArrayList<>();
         materials.add(
                 new ImportedMaterial(
@@ -189,7 +192,7 @@ public final class PreviewShapes {
                         Map.of()));
         materials.add(
                 new ImportedMaterial(
-                        "Floor",
+                        FLOOR,
                         new Vector4f(0.35f, 0.35f, 0.35f, 1),
                         0.8f,
                         0,
@@ -205,7 +208,7 @@ public final class PreviewShapes {
                                 -data.getAabbMin().y,
                                 -(data.getAabbMin().z + data.getAabbMax().z) / 2);
         root.addChild(new Node(name, place, root, root.world(), new int[] {0}));
-        root.addChild(new Node("Floor", identity, root, root.world(), new int[] {1}));
+        root.addChild(new Node(FLOOR, identity, root, root.world(), new int[] {1}));
         return new ImportedScene(
                 Path.of(name), meshes, materials, root, List.of(), 1, 1, List.of(), 0);
     }
@@ -252,10 +255,10 @@ public final class PreviewShapes {
                             triangles(data, slot.firstTriangle(), slot.triangleCount()),
                             materials.size() - 1));
         }
-        meshes.add(new Mesh("Floor", plane(FLOOR_HALF, 0), materials.size()));
+        meshes.add(new Mesh(FLOOR, plane(FLOOR_HALF, 0), materials.size()));
         materials.add(
                 new ImportedMaterial(
-                        "Floor",
+                        FLOOR,
                         new Vector4f(0.35f, 0.35f, 0.35f, 1),
                         0.8f,
                         0,
@@ -272,8 +275,7 @@ public final class PreviewShapes {
                         root,
                         root.world(),
                         modelMeshes.stream().mapToInt(Integer::intValue).toArray()));
-        root.addChild(
-                new Node("Floor", identity, root, root.world(), new int[] {meshes.size() - 1}));
+        root.addChild(new Node(FLOOR, identity, root, root.world(), new int[] {meshes.size() - 1}));
         return new ImportedScene(
                 Path.of(name), meshes, materials, root, List.of(), 1, 1, List.of(), 0);
     }
@@ -295,13 +297,13 @@ public final class PreviewShapes {
         final List<Integer> order = new ArrayList<>();
         for (int i = 0; i < newIndices.length; ++i) {
             final int old = indices[first * 3 + i];
-            Integer index = kept.get(old);
-            if (index == null) {
-                index = order.size();
-                kept.put(old, index);
-                order.add(old);
-            }
-            newIndices[i] = index;
+            newIndices[i] =
+                    kept.computeIfAbsent(
+                            old,
+                            k -> {
+                                order.add(k);
+                                return order.size() - 1;
+                            });
         }
         final float[] vertices = new float[order.size() * stride];
         final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
@@ -337,14 +339,14 @@ public final class PreviewShapes {
      */
     public static ImportedScene particleStage() {
         final List<Mesh> meshes = new ArrayList<>();
-        meshes.add(new Mesh("Floor", plane(STAGE_HALF, 0), 0));
+        meshes.add(new Mesh(FLOOR, plane(STAGE_HALF, 0), 0));
         meshes.add(new Mesh("Wall", cube(0.5f), 1));
         meshes.add(new Mesh("Glass", cube(0.5f), 2));
 
         final List<ImportedMaterial> materials = new ArrayList<>();
         materials.add(
                 new ImportedMaterial(
-                        "Floor",
+                        FLOOR,
                         new Vector4f(0.35f, 0.35f, 0.35f, 1),
                         0.8f,
                         0,
@@ -369,7 +371,7 @@ public final class PreviewShapes {
 
         final Matrix4d identity = new Matrix4d();
         final Node root = new Node("Particle stage", identity, null, identity, new int[0]);
-        root.addChild(new Node("Floor", identity, root, root.world(), new int[] {0}));
+        root.addChild(new Node(FLOOR, identity, root, root.world(), new int[] {0}));
         root.addChild(
                 box(
                         root,

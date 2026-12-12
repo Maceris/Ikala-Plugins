@@ -16,9 +16,6 @@ import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
-import com.ikalagaming.graphics.vulkan.RenderStage;
-import com.ikalagaming.graphics.vulkan.TextureRegistry;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -1381,7 +1378,6 @@ public class SceneRender implements RenderStage {
     /**
      * Describe the vertex format a pipeline reads.
      *
-     * @param baked Whether it is the baked format rather than the full one.
      * @param stack The stack to allocate on.
      * @return The attributes, read from binding 0.
      */

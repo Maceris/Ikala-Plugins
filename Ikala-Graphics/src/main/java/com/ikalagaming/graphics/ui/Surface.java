@@ -392,10 +392,10 @@ public class Surface {
         }
         final float size =
                 switch (sizing) {
-                    case Sizing.Fixed fixed ->
-                            fixed.length().resolve(screen, context.scale(), fontPixels);
-                    case Sizing.Fit fit ->
-                            clamp(contentFit[i] + padding, fit.min(), fit.max(), screen, context);
+                    case Sizing.Fixed(var length) ->
+                            length.resolve(screen, context.scale(), fontPixels);
+                    case Sizing.Fit(var fitMin, var fitMax) ->
+                            clamp(contentFit[i] + padding, fitMin, fitMax, screen, context);
                     case Sizing.Grow grow -> clamp(screen, grow.min(), grow.max(), screen, context);
                 };
         placed[2 + i] = size;

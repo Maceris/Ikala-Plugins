@@ -47,6 +47,12 @@ public final class AssetIndex {
     /** The type of files no registered type matches. */
     public static final String FILE = "file";
 
+    /** The start of a path under a content root that overrides another namespace's file. */
+    public static final String OVERRIDES = "overrides/";
+
+    /** The cache key of a file's read error. */
+    public static final String ERROR_KEY = "error";
+
     /**
      * The cache file's format, raised when the types read files differently, so every file is read
      * again.
@@ -632,12 +638,12 @@ public final class AssetIndex {
         }
         String namespace = root.namespace();
         String path = relative;
-        if (path.startsWith("overrides/")) {
-            final int slash = path.indexOf('/', "overrides/".length());
+        if (path.startsWith(OVERRIDES)) {
+            final int slash = path.indexOf('/', OVERRIDES.length());
             if (slash < 0) {
                 return null;
             }
-            namespace = path.substring("overrides/".length(), slash);
+            namespace = path.substring(OVERRIDES.length(), slash);
             path = path.substring(slash + 1);
         }
         final String prefix = type.kind() + "/";
@@ -673,7 +679,7 @@ public final class AssetIndex {
             map.put("size", entry.size());
             map.put("modified", entry.modified());
             if (entry.error() != null) {
-                map.put("error", entry.error());
+                map.put(ERROR_KEY, entry.error());
             }
             final List<List<Object>> refs = new ArrayList<>();
             for (Ref ref : entry.refs()) {
@@ -811,6 +817,6 @@ public final class AssetIndex {
                 ((Number) map.get("size")).longValue(),
                 ((Number) map.get("modified")).longValue(),
                 refs,
-                map.get("error") == null ? null : String.valueOf(map.get("error")));
+                map.get(ERROR_KEY) == null ? null : String.valueOf(map.get(ERROR_KEY)));
     }
 }

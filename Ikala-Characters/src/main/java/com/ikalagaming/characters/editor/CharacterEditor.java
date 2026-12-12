@@ -96,6 +96,9 @@ public final class CharacterEditor {
     /** The tool's label, in editors' tool menus. */
     public static final String LABEL = "Character Editor";
 
+    /** The start of the save status when a save fails. */
+    public static final String NOT_SAVED = "Not saved: ";
+
     /** The part panel's spec, in the plugin's jar. */
     static final String PARTS_SPEC = "/ui/character-editor/parts.yml";
 
@@ -743,7 +746,7 @@ public final class CharacterEditor {
                         true);
         List<Problem> problems = design.validate(registry.get(), SLIDER_CONTEXT);
         if (!problems.isEmpty()) {
-            saveStatus = "Not saved: " + problems.get(0).message();
+            saveStatus = NOT_SAVED + problems.getFirst().message();
             return;
         }
         Path file = current.saveFolder().resolve("design").resolve(name + ".json");
@@ -754,7 +757,7 @@ public final class CharacterEditor {
                     new GsonBuilder().setPrettyPrinting().create().toJson(DataFormat.write(design))
                             + "\n");
         } catch (IOException e) {
-            saveStatus = "Not saved: " + e.getMessage();
+            saveStatus = NOT_SAVED + e.getMessage();
             return;
         }
         int bytes = DesignCodec.encode(design, registry.get()).length;
@@ -787,7 +790,7 @@ public final class CharacterEditor {
                         true);
         List<Problem> problems = design.validate(registry.get(), SLIDER_CONTEXT);
         if (!problems.isEmpty()) {
-            saveStatus = "Not saved: " + problems.get(0).message();
+            saveStatus = NOT_SAVED + problems.getFirst().message();
             return;
         }
         creatorSave.accept(design);

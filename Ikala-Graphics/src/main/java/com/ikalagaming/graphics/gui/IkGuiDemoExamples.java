@@ -491,10 +491,10 @@ final class IkGuiDemoExamples {
                 } else if (historyPos > 0) {
                     historyPos--;
                 }
-            } else if (data.getEventKey() == Key.ARROW_DOWN) {
-                if (historyPos != -1 && ++historyPos >= history.size()) {
-                    historyPos = -1;
-                }
+            } else if (data.getEventKey() == Key.ARROW_DOWN
+                    && historyPos != -1
+                    && ++historyPos >= history.size()) {
+                historyPos = -1;
             }
 
             // A better implementation would preserve the data on the current input line along
@@ -1806,7 +1806,8 @@ final class IkGuiDemoExamples {
         IkGui.checkbox("Enable grid", canvasEnableGrid);
         IkGui.checkbox("Enable context menu", canvasEnableContextMenu);
         IkGui.text(
-                "Mouse Left: drag to add lines,\nMouse Right: drag to scroll, click for context menu.");
+                "Mouse Left: drag to add lines,\n"
+                        + "Mouse Right: drag to scroll, click for context menu.");
 
         // Typically you would use a beginChild()/endChild() pair to benefit from a clipping region
         // + own scrolling. Here we demonstrate that this can be replaced by simple offsetting +
@@ -2988,7 +2989,7 @@ final class IkGuiDemoExamples {
                     // - Calculate next frame position of item under mouse
                     // - Set new scroll position to be used in next beginChild() call.
                     float hoveredItemRelativePosY =
-                            ((float) (hoveredItemIndex / layoutColumnCount) + hoveredItemNY % 1.0f)
+                            (hoveredItemIndex / layoutColumnCount + hoveredItemNY % 1.0f)
                                     * layoutItemStep;
                     hoveredItemRelativePosY += IkGui.getStyle().variable.windowPadding.y;
                     final float mouseLocalY = io.mousePosition.y - IkGui.getWindowPos().y;

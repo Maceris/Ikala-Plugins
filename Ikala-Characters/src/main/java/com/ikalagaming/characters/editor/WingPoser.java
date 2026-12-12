@@ -271,7 +271,7 @@ final class WingPoser {
                 stage.wings().stream()
                         .filter(worn -> worn.chain().equals(chain))
                         .findFirst()
-                        .orElse(stage.wings().get(0));
+                        .orElse(stage.wings().getFirst());
         if (IkGui.beginCombo("Wing", picked.chain())) {
             for (Worn worn : stage.wings()) {
                 if (IkGui.selectable(worn.chain(), worn == picked)) {
@@ -360,8 +360,8 @@ final class WingPoser {
         for (float[] field : fields) {
             turns.add(new Vec3(round(field[0], 2), round(field[1], 2), round(field[2], 2)));
         }
-        while (!turns.isEmpty() && Vec3.ZERO.equals(turns.get(turns.size() - 1))) {
-            turns.remove(turns.size() - 1);
+        while (!turns.isEmpty() && Vec3.ZERO.equals(turns.getLast())) {
+            turns.removeLast();
         }
         return turns;
     }

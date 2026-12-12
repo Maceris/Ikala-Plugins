@@ -8,8 +8,6 @@ import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
-import com.ikalagaming.graphics.vulkan.RenderStage;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +53,7 @@ public class AnimationRender implements RenderStage {
 
         // The old buffers are freed once frames in flight are done with them
         for (MeshData meshData : model.getMeshDataList()) {
-            var targetBuffer = (SharedBuffer) meshData.getAnimationTargetBuffer();
+            var targetBuffer = meshData.getAnimationTargetBuffer();
             targetBuffer.ensureFits(
                     (long) poseCap
                             * meshData.getVertexCount()
@@ -152,7 +150,7 @@ public class AnimationRender implements RenderStage {
                 final PerFrameData.ModelDrawInfo info = entry.getValue();
                 pushConstants.putLong(
                         ShaderBindings.Animation.PUSH_CONSTANT_ANIMATION_DATA_OFFSET,
-                        ((SharedBuffer) model.getAnimationBuffer()).deviceAddress);
+                        model.getAnimationBuffer().deviceAddress);
                 pushConstants.putInt(
                         ShaderBindings.Animation.PUSH_CONSTANT_FIRST_POSE_OFFSET, info.firstPose());
 
@@ -169,10 +167,10 @@ public class AnimationRender implements RenderStage {
                             vulkanState.geometry.vertexAddress(location));
                     pushConstants.putLong(
                             ShaderBindings.Animation.PUSH_CONSTANT_BONE_WEIGHTS_OFFSET,
-                            ((SharedBuffer) meshData.getBoneWeightBuffer()).deviceAddress);
+                            meshData.getBoneWeightBuffer().deviceAddress);
                     pushConstants.putLong(
                             ShaderBindings.Animation.PUSH_CONSTANT_ANIMATION_TARGET_OFFSET,
-                            ((SharedBuffer) meshData.getAnimationTargetBuffer()).deviceAddress);
+                            meshData.getAnimationTargetBuffer().deviceAddress);
                     pushConstants.putInt(
                             ShaderBindings.Animation.PUSH_CONSTANT_VERTEX_COUNT_OFFSET,
                             vertexCount);

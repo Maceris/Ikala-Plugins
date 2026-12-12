@@ -58,7 +58,7 @@ class TestActionLookup {
      * @return The clip, as file#name.
      */
     private static String clip(ActionLookup lookup, String action) {
-        return lookup.resolve(action).action().clips().get(0).clip();
+        return lookup.resolve(action).action().clips().getFirst().clip();
     }
 
     /** Actions come from the sets, and a variant's own override them. */

@@ -2,6 +2,7 @@ package com.ikalagaming.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -289,7 +290,7 @@ class PanelDockingTest {
                                 + "content: { type: label, id: text, text: View }\n"),
                 new SpecBindings());
         driver.frames(4);
-        assertTrue(manager.get("files") instanceof Panel);
+        assertInstanceOf(Panel.class, manager.get("files"));
         assertTrue(window("files").dockIsActive, "files docked");
         assertTrue(window("view").dockIsActive, "view docked");
         assertTrue(window("files").position.x < window("view").position.x);

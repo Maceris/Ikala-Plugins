@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -367,8 +366,7 @@ public final class ContentFolders {
             return List.of();
         }
         try (Stream<Path> list = Files.list(folder)) {
-            return list.sorted(Comparator.comparing((Function<Path, String>) Path::toString))
-                    .toList();
+            return list.sorted(Comparator.comparing(Path::toString)).toList();
         } catch (IOException e) {
             log.warn("Couldn't list {}: {}", folder, e.getMessage());
             return List.of();

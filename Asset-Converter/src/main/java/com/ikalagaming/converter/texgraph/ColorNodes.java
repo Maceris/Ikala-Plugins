@@ -30,6 +30,18 @@ public final class ColorNodes {
     /** The palette index output. */
     static final String INDEX = "index";
 
+    /** The value pin and parameter. */
+    public static final String VALUE = "value";
+
+    /** The dither parameter. */
+    public static final String DITHER = "dither";
+
+    /** The HSV node type. */
+    public static final String HSV_TYPE = "color/hsv";
+
+    /** The Quantize node type. */
+    public static final String QUANTIZE_TYPE = "color/quantize";
+
     /** The 4x4 Bayer matrix for ordered dither, 0 to 15. */
     private static final int[] BAYER = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
@@ -48,12 +60,12 @@ public final class ColorNodes {
                         "color/gradient_map",
                         "Gradient Map",
                         COLORS,
-                        List.of(pin("value", SCALAR)),
+                        List.of(pin(VALUE, SCALAR)),
                         List.of(pin(COLOR_PIN, COLOR)),
                         List.of(param("stops", "0:#000000 1:#ffffff"))),
                 context -> {
                     final List<float[]> stops = stops(context.text("stops"));
-                    final Plane in = context.input("value");
+                    final Plane in = context.input(VALUE);
                     final Plane out = context.plane(4);
                     for (int y = 0; y < context.getHeight(); ++y) {
                         for (int x = 0; x < context.getWidth(); ++x) {
@@ -67,16 +79,16 @@ public final class ColorNodes {
                 });
         library.register(
                 type(
-                        "color/hsv",
+                        HSV_TYPE,
                         "HSV Adjust",
                         COLORS,
                         List.of(pin(COLOR_PIN, COLOR)),
                         List.of(pin(COLOR_PIN, COLOR)),
-                        List.of(param("hue", "0"), param("saturation", "1"), param("value", "1"))),
+                        List.of(param("hue", "0"), param("saturation", "1"), param(VALUE, "1"))),
                 context -> {
                     final float hue = context.number("hue") / 360f;
                     final float saturation = context.number("saturation");
-                    final float value = context.number("value");
+                    final float value = context.number(VALUE);
                     final Plane in = context.input(COLOR_PIN);
                     final Plane out = context.plane(4);
                     final float[] hsv = new float[3];
@@ -97,14 +109,14 @@ public final class ColorNodes {
                 });
         library.register(
                 type(
-                        "color/quantize",
+                        QUANTIZE_TYPE,
                         "Quantize",
                         COLORS,
                         List.of(pin(COLOR_PIN, COLOR)),
                         List.of(pin(INDEX, PALETTE), pin(COLOR_PIN, COLOR)),
                         List.of(
                                 param("palette", "#000000 #ffffff"),
-                                param("dither", "none"),
+                                param(DITHER, "none"),
                                 param("strength", "1"))),
                 context -> {
                     final float[] palette = palette(context.text("palette"));
@@ -112,7 +124,7 @@ public final class ColorNodes {
                             quantize(
                                     context.input(COLOR_PIN),
                                     palette,
-                                    context.text("dither").trim().toLowerCase(Locale.ROOT),
+                                    context.text(DITHER).trim().toLowerCase(Locale.ROOT),
                                     context.number("strength"));
                     context.output(INDEX, index);
                     context.output(COLOR_PIN, TexturePins.throughPalette(index));
@@ -124,7 +136,7 @@ public final class ColorNodes {
                         COLORS,
                         List.of(pin(COLOR_PIN, COLOR)),
                         List.of(pin(INDEX, PALETTE), pin(COLOR_PIN, COLOR)),
-                        List.of(param("colors", "4"), param("dither", "none"))),
+                        List.of(param("colors", "4"), param(DITHER, "none"))),
                 context -> {
                     final Plane in = context.input(COLOR_PIN);
                     final float[] palette =
@@ -133,7 +145,7 @@ public final class ColorNodes {
                             quantize(
                                     in,
                                     palette,
-                                    context.text("dither").trim().toLowerCase(Locale.ROOT),
+                                    context.text(DITHER).trim().toLowerCase(Locale.ROOT),
                                     1);
                     context.output(INDEX, index);
                     context.output(COLOR_PIN, TexturePins.throughPalette(index));

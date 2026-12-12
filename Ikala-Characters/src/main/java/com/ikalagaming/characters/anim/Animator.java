@@ -158,8 +158,8 @@ public final class Animator {
                 return;
             }
             float scale = 1;
-            ActionClip slowest = clips.get(0);
-            ActionClip fastest = clips.get(clips.size() - 1);
+            ActionClip slowest = clips.getFirst();
+            ActionClip fastest = clips.getLast();
             if (moving <= slowest.getSpeed()) {
                 lower = 0;
                 blend = 0;
@@ -593,7 +593,7 @@ public final class Animator {
      */
     private ActionClip pick(List<ActionClip> clips) {
         if (clips.size() == 1) {
-            return clips.get(0);
+            return clips.getFirst();
         }
         float total = 0;
         for (ActionClip clip : clips) {
@@ -606,7 +606,7 @@ public final class Animator {
                 return clip;
             }
         }
-        return clips.get(clips.size() - 1);
+        return clips.getLast();
     }
 
     /**

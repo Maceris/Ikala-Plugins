@@ -610,15 +610,6 @@ public final class DetailsPanel {
         IkGui.popID();
     }
 
-    /**
-     * Draw a field's control by its kind.
-     *
-     * @param field The field.
-     * @param value The value shown, the first file's.
-     * @param mixed Whether the files differ.
-     * @param change Gets the new value, null to take the field out.
-     * @return Whether it was changed.
-     */
     /** What a nested value's drawing gives when the value is taken out. */
     private static final Object REMOVED = new Object();
 
@@ -976,6 +967,15 @@ public final class DetailsPanel {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
     }
 
+    /**
+     * Draw a field's control by its kind.
+     *
+     * @param field The field.
+     * @param value The value shown, the first file's.
+     * @param mixed Whether the files differ.
+     * @param change Gets the new value, null to take the field out.
+     * @return Whether it was changed.
+     */
     private boolean drawControl(
             Field field, @Nullable Object value, boolean mixed, Object[] change) {
         final String label = words(field.name());
@@ -1057,7 +1057,7 @@ public final class DetailsPanel {
             }
             case INTEGER -> {
                 final long now = value instanceof Number n ? n.longValue() : 0;
-                whole[0] = (int) Math.clamp(now, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                whole[0] = Math.clamp(now, Integer.MIN_VALUE, Integer.MAX_VALUE);
                 final int least = (int) Math.max(field.min(), Integer.MIN_VALUE);
                 final int most = (int) Math.min(field.max(), Integer.MAX_VALUE);
                 if (IkGui.dragInt(label, whole, 1, least, most)) {
@@ -1228,12 +1228,12 @@ public final class DetailsPanel {
             }
             String relative = root.folder().relativize(entry.file()).toString().replace('\\', '/');
             String namespace = root.namespace();
-            if (relative.startsWith("overrides/")) {
-                final int slash = relative.indexOf('/', "overrides/".length());
+            if (relative.startsWith(AssetIndex.OVERRIDES)) {
+                final int slash = relative.indexOf('/', AssetIndex.OVERRIDES.length());
                 if (slash < 0) {
                     continue;
                 }
-                namespace = relative.substring("overrides/".length(), slash);
+                namespace = relative.substring(AssetIndex.OVERRIDES.length(), slash);
                 relative = relative.substring(slash + 1);
             }
             if (!relative.startsWith(kind + "/") || namespace == null) {
@@ -1456,7 +1456,7 @@ public final class DetailsPanel {
      * A field's name as words, for its label: {@code specularTint} or {@code block_rules} as
      * "Specular tint" or "Block rules".
      *
-     * @param name The name.
+     * @param key The name.
      * @return The words.
      */
     static String words(@NonNull String key) {

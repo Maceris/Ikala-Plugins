@@ -171,8 +171,8 @@ class IkGuiImplSliders {
                             (long) value,
                             (long) dataType.getMinValue(),
                             (long) dataType.getMaxValue());
-            case LONG -> (double) (long) value;
-            case FLOAT -> (double) (float) value;
+            case LONG -> (long) value;
+            case FLOAT -> (float) value;
             case DOUBLE -> value;
         };
     }
@@ -788,6 +788,8 @@ class IkGuiImplSliders {
             boolean floating,
             long bits,
             @NonNull String format) {
+        // Identity rather than equals(): formats are nearly always the same constant, and a
+        // different instance with the same text only costs formatting the value again
         return kept != null
                 && kept.format() == format
                 && kept.dataType() == dataType

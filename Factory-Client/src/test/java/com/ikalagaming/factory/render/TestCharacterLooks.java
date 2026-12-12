@@ -138,11 +138,11 @@ class TestCharacterLooks {
         assertEquals(0, looks.shownCount());
         looks.update(world);
         assertEquals(1, builds.size(), "Not started again while in flight");
-        finish(builds.get(0));
+        finish(builds.getFirst());
         looks.update(world);
         assertEquals(1, looks.shownCount());
         assertEquals(0, looks.buildingCount());
-        assertEquals(Fixed.ONE, made.get(0).placed.x());
+        assertEquals(Fixed.ONE, made.getFirst().placed.x());
         looks.update(world);
         assertEquals(1, builds.size(), "Nothing changed, so nothing is rebuilt");
     }
@@ -172,9 +172,9 @@ class TestCharacterLooks {
     void testOldLookStaysUntilNewIsReady() {
         long entity = character(MINER);
         looks.update(world);
-        finish(builds.get(0));
+        finish(builds.getFirst());
         looks.update(world);
-        FakeLook old = made.get(0);
+        FakeLook old = made.getFirst();
 
         world.set(Appearance.COMPONENT, entity, HELMETED);
         looks.update(world);
@@ -199,7 +199,7 @@ class TestCharacterLooks {
         looks.update(world);
         assertEquals(1, builds.size(), "One build at a time per character");
 
-        finish(builds.get(0));
+        finish(builds.getFirst());
         looks.update(world);
         assertTrue(made.isEmpty(), "The miner's look is no longer wanted");
         assertEquals(2, builds.size());
@@ -208,7 +208,7 @@ class TestCharacterLooks {
         finish(builds.get(1));
         looks.update(world);
         assertEquals(1, made.size());
-        assertEquals(HELMETED, made.get(0).appearance);
+        assertEquals(HELMETED, made.getFirst().appearance);
     }
 
     /** Entities that are destroyed or lose their appearance have their looks closed. */
@@ -233,7 +233,7 @@ class TestCharacterLooks {
     void testFailureNotRetriedEachFrame() {
         long entity = character(MINER);
         looks.update(world);
-        builds.get(0).done().completeExceptionally(new IllegalArgumentException("No design"));
+        builds.getFirst().done().completeExceptionally(new IllegalArgumentException("No design"));
         looks.update(world);
         looks.update(world);
         assertEquals(1, builds.size());
@@ -264,13 +264,13 @@ class TestCharacterLooks {
         character(MINER);
         character(HELMETED);
         looks.update(world);
-        finish(builds.get(0));
+        finish(builds.getFirst());
         looks.update(world);
         looks.close();
-        assertTrue(made.get(0).closed);
+        assertTrue(made.getFirst().closed);
         assertEquals(0, looks.buildingCount());
         finish(builds.get(1));
         assertEquals(1, made.size(), "The dropped build is never shown");
-        assertSame(MINER, made.get(0).appearance);
+        assertSame(MINER, made.getFirst().appearance);
     }
 }

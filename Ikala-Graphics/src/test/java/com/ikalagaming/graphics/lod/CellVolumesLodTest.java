@@ -1,6 +1,6 @@
 package com.ikalagaming.graphics.lod;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
 import com.ikalagaming.graphics.vulkan.LodCullMath;
@@ -59,7 +59,7 @@ class CellVolumesLodTest {
                             List.of(),
                             volumes,
                             CrackCheck.TOLERANCE);
-            assertTrue(cracks.openEdges() == 0, "View " + v + ": " + cracks);
+            assertEquals(0, cracks.openEdges(), "View " + v + ": " + cracks);
         }
     }
 }

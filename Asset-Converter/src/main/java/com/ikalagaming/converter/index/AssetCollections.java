@@ -27,6 +27,12 @@ public final class AssetCollections {
     /** The file's format. */
     private static final int FORMAT = 1;
 
+    /** The key of a saved search's namespace. */
+    public static final String NAMESPACE_KEY = "namespace";
+
+    /** The key of a saved search's folder. */
+    public static final String FOLDER_KEY = "folder";
+
     /**
      * A collection.
      *
@@ -169,12 +175,12 @@ public final class AssetCollections {
                                             ? ""
                                             : String.valueOf(query.get("text")),
                                     text(query.get("type")),
-                                    query.get("namespace") == null
+                                    query.get(NAMESPACE_KEY) == null
                                             ? null
-                                            : String.valueOf(query.get("namespace")),
-                                    query.get("folder") == null
+                                            : String.valueOf(query.get(NAMESPACE_KEY)),
+                                    query.get(FOLDER_KEY) == null
                                             ? null
-                                            : Path.of(String.valueOf(query.get("folder"))));
+                                            : Path.of(String.valueOf(query.get(FOLDER_KEY))));
                 }
                 final Set<Path> files = new LinkedHashSet<>();
                 if (map.get("files") instanceof List<?> paths) {
@@ -210,10 +216,10 @@ public final class AssetCollections {
                     query.put("type", collection.search().type());
                 }
                 if (collection.search().namespace() != null) {
-                    query.put("namespace", collection.search().namespace());
+                    query.put(NAMESPACE_KEY, collection.search().namespace());
                 }
                 if (collection.search().folder() != null) {
-                    query.put("folder", collection.search().folder().toString());
+                    query.put(FOLDER_KEY, collection.search().folder().toString());
                 }
                 map.put("search", query);
             } else {

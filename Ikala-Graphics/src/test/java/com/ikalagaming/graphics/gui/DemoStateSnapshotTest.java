@@ -42,7 +42,7 @@ class DemoStateSnapshotTest {
             snapshot.restore();
         }
 
-        assertSame(names, IkGuiDemo.renameItems, "Final arrays keep their identity");
+        assertSame(IkGuiDemo.renameItems, names, "Final arrays keep their identity");
         assertEquals(firstName, names[0]);
         assertEquals(selected, IkGuiDemo.renameSelected);
         assertEquals(configInfo, IkGuiDemo.aboutShowConfigInfo.get());

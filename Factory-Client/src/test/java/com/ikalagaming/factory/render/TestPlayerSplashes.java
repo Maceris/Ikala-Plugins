@@ -48,11 +48,11 @@ class TestPlayerSplashes {
         final List<PlayerSplashes.Splash> gentle =
                 splashes.step(at(0.1, 0, slow), at(-0.2, 0, slow), SEA);
         assertEquals(1, gentle.size());
-        assertEquals(0, gentle.get(0).position().y());
+        assertEquals(0, gentle.getFirst().position().y());
         final List<PlayerSplashes.Splash> hard =
                 new PlayerSplashes().step(at(0.1, 0, fast), at(-0.2, 0, fast), SEA);
-        assertTrue(hard.get(0).strength() > gentle.get(0).strength());
-        assertTrue(hard.get(0).strength() <= PlayerSplashes.ENTRY_MAX);
+        assertTrue(hard.getFirst().strength() > gentle.getFirst().strength());
+        assertTrue(hard.getFirst().strength() <= PlayerSplashes.ENTRY_MAX);
         assertTrue(splashes.step(at(-1, 0, 0), at(-1, 0, 0), SEA).isEmpty());
     }
 
@@ -79,6 +79,6 @@ class TestPlayerSplashes {
                 new PlayerSplashes()
                         .step(at(-0.5, 0, Fixed.ONE / 10), at(0.2, 0, Fixed.ONE / 10), SEA);
         assertEquals(1, out.size());
-        assertEquals(PlayerSplashes.EXIT_STRENGTH, out.get(0).strength());
+        assertEquals(PlayerSplashes.EXIT_STRENGTH, out.getFirst().strength());
     }
 }

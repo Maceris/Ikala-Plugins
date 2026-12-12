@@ -570,11 +570,11 @@ class IkGuiImplMultiSelect {
             if (!ctrlOrShift && !noAutoClearOrSelect) {
                 requestClear = true;
             }
-        } else if (context.navJustMovedFromFocusScopeID == ms.focusScopeID) {
+        } else if (context.navJustMovedFromFocusScopeID == ms.focusScopeID
+                && !ctrlOrShift
+                && !noAutoClearOrSelect) {
             // Also clear on leaving the scope
-            if (!ctrlOrShift && !noAutoClearOrSelect) {
-                requestClear = true;
-            }
+            requestClear = true;
         }
 
         // Box-select handling: update the active state

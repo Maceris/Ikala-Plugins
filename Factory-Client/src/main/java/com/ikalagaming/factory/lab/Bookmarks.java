@@ -23,6 +23,24 @@ import java.util.Optional;
 @Slf4j
 public final class Bookmarks {
 
+    /** The key for the list of bookmarks. */
+    public static final String BOOKMARKS = "bookmarks";
+
+    /** The key for a bookmark's name. */
+    public static final String NAME = "name";
+
+    /** The key for a bookmark's target. */
+    public static final String TARGET = "target";
+
+    /** The key for a bookmark's plane. */
+    public static final String PLANE = "plane";
+
+    /** The key for a bookmark's center. */
+    public static final String CENTER = "center";
+
+    /** The key for a bookmark's scale. */
+    public static final String SCALE = "scale";
+
     /**
      * One saved view.
      *
@@ -93,19 +111,19 @@ public final class Bookmarks {
             final Optional<Node> root =
                     TreeStringSerialization.fromString(
                             Files.readString(file, StandardCharsets.UTF_8));
-            if (root.isEmpty() || !root.get().hasChild("bookmarks")) {
+            if (root.isEmpty() || !root.get().hasChild(BOOKMARKS)) {
                 return;
             }
-            for (Node node : root.get().getNodeArray("bookmarks")) {
+            for (Node node : root.get().getNodeArray(BOOKMARKS)) {
                 entries.add(
                         new Bookmark(
-                                node.getString("name"),
-                                node.getString("target"),
-                                WorldgenDebug.Plane.valueOf(node.getString("plane")),
-                                node.getDoubleArray("center").stream()
+                                node.getString(NAME),
+                                node.getString(TARGET),
+                                WorldgenDebug.Plane.valueOf(node.getString(PLANE)),
+                                node.getDoubleArray(CENTER).stream()
                                         .mapToDouble(Double::doubleValue)
                                         .toArray(),
-                                node.getDouble("scale")));
+                                node.getDouble(SCALE)));
             }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not read the Worldgen Lab bookmarks from {}", file, e);
@@ -115,19 +133,19 @@ public final class Bookmarks {
     /** Write the file. */
     private void save() {
         Node root = new Node();
-        root.addNodeArray("bookmarks");
-        List<Node> nodes = root.getNodeArray("bookmarks");
+        root.addNodeArray(BOOKMARKS);
+        List<Node> nodes = root.getNodeArray(BOOKMARKS);
         for (Bookmark bookmark : entries) {
             Node node = new Node();
-            node.addString("name", bookmark.name());
-            node.addString("target", bookmark.target());
-            node.addString("plane", bookmark.plane().name());
+            node.addString(NAME, bookmark.name());
+            node.addString(TARGET, bookmark.target());
+            node.addString(PLANE, bookmark.plane().name());
             List<Double> center = new ArrayList<>();
             for (double v : bookmark.center()) {
                 center.add(v);
             }
-            node.addDoubleArray("center", center);
-            node.addDouble("scale", bookmark.scale());
+            node.addDoubleArray(CENTER, center);
+            node.addDouble(SCALE, bookmark.scale());
             nodes.add(node);
         }
         try {

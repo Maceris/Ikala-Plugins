@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.ui.spec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -134,7 +135,7 @@ class SpecLoaderTest {
         assertEquals(Layer.BACKGROUND, surface.layer());
         assertTrue(surface.movable());
         assertEquals(List.of("one", "two"), surface.classes());
-        assertTrue(!surface.style().isEmpty());
+        assertFalse(surface.style().isEmpty());
         assertTrue(spec.files().isEmpty(), "Not from a file");
     }
 
@@ -170,25 +171,25 @@ class SpecLoaderTest {
                         SURFACE
                                 +
                                 """
-                                templates:
-                                  labelled:
-                                    params: [id, text, size]
-                                    node: { type: label, id: "${id}", text: "Item: ${text}", width: "${size}" }
-                                  pair:
-                                    params: [name]
-                                    node:
-                                      type: row
-                                      id: "${name}"
-                                      children:
-                                        - use: labelled
-                                          with: { id: "${name}-label", text: "${name}", size: 120 }
-                                content:
-                                  type: column
-                                  id: root
-                                  children:
-                                    - use: pair
-                                      with: { name: first }
-                                """);
+templates:
+  labelled:
+    params: [id, text, size]
+    node: { type: label, id: "${id}", text: "Item: ${text}", width: "${size}" }
+  pair:
+    params: [name]
+    node:
+      type: row
+      id: "${name}"
+      children:
+        - use: labelled
+          with: { id: "${name}-label", text: "${name}", size: 120 }
+content:
+  type: column
+  id: root
+  children:
+    - use: pair
+      with: { name: first }
+""");
 
         NodeSpec pair = spec.content().children().getFirst();
         assertEquals("row", pair.type());
@@ -207,13 +208,13 @@ class SpecLoaderTest {
                         SURFACE
                                 +
                                 """
-                                templates:
-                                  row: { node: { type: label, id: row, text: "{file.name}" } }
-                                content:
-                                  type: column
-                                  id: files
-                                  repeat: { list: files, as: file, template: row, key: "{file.path}" }
-                                """);
+templates:
+  row: { node: { type: label, id: row, text: "{file.name}" } }
+content:
+  type: column
+  id: files
+  repeat: { list: files, as: file, template: row, key: "{file.path}" }
+""");
 
         NodeSpec.RepeatSpec repeat = spec.content().repeat();
         assertNotNull(repeat);
@@ -384,38 +385,38 @@ class SpecLoaderTest {
                         SURFACE
                                 +
                                 """
-                                        templates:
-                                          t: { params: [a], node: { type: label, id: x } }
-                                        content: { use: t }
-                                        """,
+                                templates:
+                                  t: { params: [a], node: { type: label, id: x } }
+                                content: { use: t }
+                                """,
                         "content.with: missing parameter 'a' for template t"),
                 Arguments.of(
                         SURFACE
                                 +
                                 """
-                                        templates:
-                                          t: { node: { type: label, id: x } }
-                                        content: { use: t, with: { b: 1 } }
-                                        """,
+                                templates:
+                                  t: { node: { type: label, id: x } }
+                                content: { use: t, with: { b: 1 } }
+                                """,
                         "content.with.b: template t has no parameter b"),
                 Arguments.of(
                         SURFACE
                                 +
                                 """
-                                        templates:
-                                          t: { node: { type: label, id: "${missing}" } }
-                                        content: { use: t }
-                                        """,
+                                templates:
+                                  t: { node: { type: label, id: "${missing}" } }
+                                content: { use: t }
+                                """,
                         "templates.t.node.id: unknown parameter 'missing'"),
                 Arguments.of(
                         SURFACE
                                 +
                                 """
-                                        templates:
-                                          a: { node: { use: b } }
-                                          b: { node: { use: a } }
-                                        content: { use: a }
-                                        """,
+                                templates:
+                                  a: { node: { use: b } }
+                                  b: { node: { use: a } }
+                                content: { use: a }
+                                """,
                         "template cycle"),
                 Arguments.of(
                         "surface: { id: x, width: wide }\ncontent: {type: column, id: r}",
@@ -425,7 +426,8 @@ class SpecLoaderTest {
                         "unknown anchor preset 'middle'"),
                 Arguments.of(
                         SURFACE
-                                + "content: { type: column, id: r, repeat: { as: x, template: t } }",
+                                + "content: { type: column, id: r, repeat: { as: x, template: t }"
+                                + " }",
                         "missing 'list'"),
                 Arguments.of(
                         SURFACE + "templates: { import: [a.yml] }\ncontent: {type: column, id: r}",

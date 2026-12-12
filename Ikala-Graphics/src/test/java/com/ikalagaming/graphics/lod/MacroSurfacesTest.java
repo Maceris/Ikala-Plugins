@@ -151,7 +151,7 @@ class MacroSurfacesTest {
         int last = builder.vertex(GRID, 0, 0);
         for (int i = 1; i <= 2 * GRID; ++i) {
             final float x = i <= GRID ? GRID : 2 * GRID - i;
-            final float z = i <= GRID ? i : GRID;
+            final float z = Math.min(i, GRID);
             final int next = builder.vertex(x, 0, z);
             builder.triangle(corner, next, last, 0);
             last = next;

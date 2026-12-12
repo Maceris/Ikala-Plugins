@@ -65,6 +65,9 @@ public class Comparison {
     /** How far the labels sit in from the corners. */
     private static final float LABEL_INSET = 6;
 
+    /** The start of the status when a side can't be pinned; the problem follows it. */
+    public static final String CANT_PIN = "Can't pin: ";
+
     /** Loads the pinned image. */
     private final Textures textures;
 
@@ -126,7 +129,7 @@ public class Comparison {
             file = Files.createTempFile("ikala-pinned-", ".png");
         } catch (IOException e) {
             log.warn("Could not make a file for the pinned image", e);
-            status = "Can't pin: " + e.getMessage();
+            status = CANT_PIN + e.getMessage();
             return;
         }
         status = "Pinning...";
@@ -135,7 +138,7 @@ public class Comparison {
                         (saved, error) -> {
                             if (error != null) {
                                 deleteQuietly(file);
-                                post(() -> status = "Can't pin: " + error.getMessage());
+                                post(() -> status = CANT_PIN + error.getMessage());
                                 return;
                             }
                             post(() -> loadPinned(pin, file));
@@ -163,7 +166,7 @@ public class Comparison {
             }
         } catch (RuntimeException e) {
             log.warn("Could not load the pinned image {}", file, e);
-            status = "Can't pin: " + e.getMessage();
+            status = CANT_PIN + e.getMessage();
         } finally {
             deleteQuietly(file);
         }
@@ -344,19 +347,9 @@ public class Comparison {
      */
     private static void labels(DrawList drawList, float left, float top, float between) {
         drawList.addText(
-                (int) IkGui.getFontSize(),
-                left + LABEL_INSET,
-                top + LABEL_INSET,
-                LABEL_COLOR,
-                "B",
-                0);
+                IkGui.getFontSize(), left + LABEL_INSET, top + LABEL_INSET, LABEL_COLOR, "B", 0);
         drawList.addText(
-                (int) IkGui.getFontSize(),
-                between + LABEL_INSET,
-                top + LABEL_INSET,
-                LABEL_COLOR,
-                "A",
-                0);
+                IkGui.getFontSize(), between + LABEL_INSET, top + LABEL_INSET, LABEL_COLOR, "A", 0);
     }
 
     /** Release the pinned image, showing only A. */

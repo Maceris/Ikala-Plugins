@@ -58,7 +58,7 @@ class TestStringSerialization {
                         /* At the end */""");
         Assertions.assertTrue(maybeNode.isPresent());
         Assertions.assertEquals("a /* b */ c", maybeNode.get().getString("name"));
-        Assertions.assertEquals(2, (int) maybeNode.get().getInteger("count"));
+        Assertions.assertEquals(2, maybeNode.get().getInteger("count"));
         // Everything on one line still parses, which line comments wouldn't allow
         Assertions.assertTrue(
                 TreeStringSerialization.fromString("{/* note */a:1,/* note */b:[I;1,/* x */2]}")

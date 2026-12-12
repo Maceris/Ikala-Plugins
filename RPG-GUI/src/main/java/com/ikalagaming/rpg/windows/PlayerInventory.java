@@ -44,6 +44,9 @@ import java.util.Optional;
  */
 @Slf4j
 public class PlayerInventory implements GUIWindow {
+    /** The drag and drop payload type for items. */
+    public static final String ITEM_DRAG = "ItemDrag";
+
     /** The number of slots in a row of the inventory. */
     private static final int INVENTORY_WIDTH = 10;
 
@@ -135,7 +138,7 @@ public class PlayerInventory implements GUIWindow {
 
         IkGui.button("Trash", PlayerInventory.SLOT_WIDTH, PlayerInventory.SLOT_HEIGHT);
         if (IkGui.beginDragDropTarget()) {
-            InventoryDrag payload = IkGui.acceptDragDropPayload("ItemDrag");
+            InventoryDrag payload = IkGui.acceptDragDropPayload(ITEM_DRAG);
             if (payload != null) {
                 payload.setDragInProgress(false);
                 inventory.clearSlot(payload.getSourceIndex());
@@ -401,7 +404,7 @@ public class PlayerInventory implements GUIWindow {
     /** Make the previous item into a drag drop source. */
     private void setupDragDropSource() {
         if (IkGui.beginDragDropSource(DragDropFlags.NONE)) {
-            IkGui.setDragDropPayload("ItemDrag", itemDragInfo);
+            IkGui.setDragDropPayload(ITEM_DRAG, itemDragInfo);
 
             itemDragInfo.setDragInProgress(true);
             IkGui.text(inventory.getItem(itemDragInfo.getSourceIndex()).get().getID());
@@ -416,7 +419,7 @@ public class PlayerInventory implements GUIWindow {
      */
     private void setupDragDropTarget(int position) {
         if (IkGui.beginDragDropTarget()) {
-            InventoryDrag payload = IkGui.acceptDragDropPayload("ItemDrag");
+            InventoryDrag payload = IkGui.acceptDragDropPayload(ITEM_DRAG);
             if (payload != null) {
                 payload.setDragInProgress(false);
 

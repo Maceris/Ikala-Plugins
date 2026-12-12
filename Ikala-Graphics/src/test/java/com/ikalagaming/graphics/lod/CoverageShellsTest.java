@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -184,7 +185,7 @@ class CoverageShellsTest {
         for (int t = 0; t < plain.triangles(); ++t) {
             assertEquals(0, plain.materials()[t]);
         }
-        assertTrue(!Attributes.isNamedShell(plain.attributes(), 0));
+        assertFalse(Attributes.isNamedShell(plain.attributes(), 0));
     }
 
     @Test

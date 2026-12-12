@@ -45,6 +45,12 @@ public final class ParameterNodes {
     /** What Switch node types start with, then the pin type. */
     public static final String SWITCH_PREFIX = "switch/";
 
+    /** The output of a scalar, switch or seed parameter node. */
+    public static final String VALUE_PIN = "value";
+
+    /** The output of a color parameter node. */
+    public static final String COLOR_PIN = "color";
+
     /** Not made. */
     private ParameterNodes() {}
 
@@ -55,11 +61,11 @@ public final class ParameterNodes {
      * @return The library.
      */
     public static TextureLibrary register(@NonNull TextureLibrary library) {
-        parameter(library, GraphParameter.Kind.SCALAR, "Scalar Parameter", "value", SCALAR);
-        parameter(library, GraphParameter.Kind.COLOR, "Color Parameter", "color", COLOR);
-        parameter(library, GraphParameter.Kind.SWITCH, "Switch Parameter", "value", MASK);
+        parameter(library, GraphParameter.Kind.SCALAR, "Scalar Parameter", VALUE_PIN, SCALAR);
+        parameter(library, GraphParameter.Kind.COLOR, "Color Parameter", COLOR_PIN, COLOR);
+        parameter(library, GraphParameter.Kind.SWITCH, "Switch Parameter", VALUE_PIN, MASK);
         parameter(library, GraphParameter.Kind.CHOICE, "Choice Parameter", "index", SCALAR);
-        parameter(library, GraphParameter.Kind.SEED, "Seed Parameter", "value", SCALAR);
+        parameter(library, GraphParameter.Kind.SEED, "Seed Parameter", VALUE_PIN, SCALAR);
         final TextureParameter textureNode = new TextureParameter();
         library.register(textureNode.type(), textureNode);
         switchNode(library, SCALAR, "Switch");
@@ -208,7 +214,7 @@ public final class ParameterNodes {
                     "Texture Parameter",
                     PARAMETERS,
                     List.of(),
-                    List.of(pin("color", COLOR), pin("texture", TEXTURE)),
+                    List.of(pin(COLOR_PIN, COLOR), pin("texture", TEXTURE)),
                     List.of(param(NAME, "")));
         }
 
@@ -237,7 +243,7 @@ public final class ParameterNodes {
                     }
                 }
             }
-            context.output("color", color);
+            context.output(COLOR_PIN, color);
             context.output("texture", texture);
         }
 

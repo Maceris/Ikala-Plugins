@@ -67,7 +67,8 @@ class DagTest {
         final LodDag dag = DagBuilder.build(heightField(4), OPTIONS);
         assertTrue(dag.getLevels() >= 4, dag.getLevels() + " levels");
         final List<LodStats.Level> levels = LodStats.levels(dag);
-        assertTrue(levels.get(0).halving() < 0.7, "Level 0 kept " + levels.get(0).halving());
+        assertTrue(
+                levels.getFirst().halving() < 0.7, "Level 0 kept " + levels.getFirst().halving());
     }
 
     /** A group's error is at least its children's, and its sphere holds theirs. */

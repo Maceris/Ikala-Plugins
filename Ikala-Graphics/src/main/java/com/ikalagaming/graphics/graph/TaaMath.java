@@ -83,7 +83,7 @@ public final class TaaMath {
      */
     private static int jitterIndex(long frame) {
         // Skip the sequence's first element, 0, which would put every eighth frame on the middle
-        return (int) Math.floorMod(frame, JITTER_SAMPLES) + 1;
+        return Math.floorMod(frame, JITTER_SAMPLES) + 1;
     }
 
     /**

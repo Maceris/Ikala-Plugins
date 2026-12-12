@@ -37,6 +37,9 @@ public final class DataFormat {
     /** The field that names a definition's parent, handled before records are read. */
     public static final String EXTENDS = "extends";
 
+    /** The start of the message for a record field type the format can't handle. */
+    public static final String UNSUPPORTED_TYPE = "Unsupported field type ";
+
     /** Codecs for the value types that aren't read field by field. */
     private static final Map<Class<?>, ValueCodec<?>> CODECS =
             Map.of(
@@ -123,7 +126,7 @@ public final class DataFormat {
         } else if (type instanceof Class<?> c) {
             return readClass(json, c, path, report);
         }
-        throw new IllegalArgumentException("Unsupported field type " + type);
+        throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);
     }
 
     /**
@@ -197,7 +200,7 @@ public final class DataFormat {
         if (type.isRecord()) {
             return readRecord(json, (Class<? extends Record>) type, path, report, Set.of());
         }
-        throw new IllegalArgumentException("Unsupported field type " + type);
+        throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);
     }
 
     /**
@@ -596,11 +599,11 @@ public final class DataFormat {
                 }
                 schema.addProperty(SchemaKeys.REF, SchemaKeys.DEFS_REF_PREFIX + name);
             } else {
-                throw new IllegalArgumentException("Unsupported field type " + type);
+                throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);
             }
             return schema;
         }
-        throw new IllegalArgumentException("Unsupported field type " + type);
+        throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);
     }
 
     /**

@@ -168,7 +168,7 @@ public final class GameScripts {
     public static boolean newWorld(String name, String seed) {
         final List<String> types =
                 WorldgenData.load(ContentFolders.installed()).all(Kind.WORLD_TYPE).stream()
-                        .map(file -> file.id())
+                        .map(WorldgenData.DataFile::id)
                         .toList();
         if (types.isEmpty()) {
             log.warn("Script: there are no world types");

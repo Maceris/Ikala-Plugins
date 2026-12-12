@@ -158,9 +158,7 @@ public class ParticleClock {
         try {
             if (!paused) {
                 final double frame =
-                        fixedStep
-                                ? STEP_SECONDS
-                                : Math.min(Math.max(0, realSeconds), MAX_FRAME_SECONDS);
+                        fixedStep ? STEP_SECONDS : Math.clamp(realSeconds, 0, MAX_FRAME_SECONDS);
                 return frame * timeScale;
             }
             if (pendingSteps > 0) {

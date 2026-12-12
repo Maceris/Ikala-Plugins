@@ -1094,13 +1094,13 @@ class IkGuiImplWindows {
             final double startPositionX =
                     (double) window.position.x
                             + window.padding.x
-                            - (double) window.scrollPosition.x
+                            - window.scrollPosition.x
                             + window.decoOuterSizeX1
                             + window.columnsOffset;
             final double startPositionY =
                     (double) window.position.y
                             + window.padding.y
-                            - (double) window.scrollPosition.y
+                            - window.scrollPosition.y
                             + window.decoOuterSizeY1;
             window.cursorStartPosition.set((float) startPositionX, (float) startPositionY);
             window.cursorStartPositionLossyness.set(
@@ -1421,7 +1421,8 @@ class IkGuiImplWindows {
         if ((windowFlags & WindowFlags.ALWAYS_AUTO_RESIZE) != 0) {
             IkGuiImplDebugTools.reportError(
                     log,
-                    "Cannot specify WindowFlags.ALWAYS_AUTO_RESIZE for beginChild(). Use ChildFlags.ALWAYS_AUTO_RESIZE!");
+                    "Cannot specify WindowFlags.ALWAYS_AUTO_RESIZE for beginChild(). Use"
+                            + " ChildFlags.ALWAYS_AUTO_RESIZE!");
             windowFlags &= ~WindowFlags.ALWAYS_AUTO_RESIZE;
         }
 
@@ -1432,12 +1433,14 @@ class IkGuiImplWindows {
             if ((childFlags & (ChildFlags.RESIZE_X | ChildFlags.RESIZE_Y)) != 0) {
                 IkGuiImplDebugTools.reportError(
                         log,
-                        "Cannot use ChildFlags.RESIZE_X or ChildFlags.RESIZE_Y with ChildFlags.ALWAYS_AUTO_RESIZE!");
+                        "Cannot use ChildFlags.RESIZE_X or ChildFlags.RESIZE_Y with"
+                                + " ChildFlags.ALWAYS_AUTO_RESIZE!");
             }
             if ((childFlags & (ChildFlags.AUTO_RESIZE_X | ChildFlags.AUTO_RESIZE_Y)) == 0) {
                 IkGuiImplDebugTools.reportError(
                         log,
-                        "Must use ChildFlags.AUTO_RESIZE_X or ChildFlags.AUTO_RESIZE_Y with ChildFlags.ALWAYS_AUTO_RESIZE!");
+                        "Must use ChildFlags.AUTO_RESIZE_X or ChildFlags.AUTO_RESIZE_Y with"
+                                + " ChildFlags.ALWAYS_AUTO_RESIZE!");
             }
         }
         if ((childFlags & ChildFlags.AUTO_RESIZE_X) != 0) {
@@ -2184,14 +2187,8 @@ class IkGuiImplWindows {
         final Vector2f sizeMin = calcWindowMinSize(window, context.scratch.vector());
         final Vector2f sizeAutoFit =
                 context.scratch.vector(
-                        MathUtil.clamp(
-                                desiredX,
-                                Math.min(sizeMin.x, maxX),
-                                Math.max(maxX, Math.min(sizeMin.x, maxX))),
-                        MathUtil.clamp(
-                                desiredY,
-                                Math.min(sizeMin.y, maxY),
-                                Math.max(maxY, Math.min(sizeMin.y, maxY))));
+                        MathUtil.clamp(desiredX, Math.min(sizeMin.x, maxX), maxX),
+                        MathUtil.clamp(desiredY, Math.min(sizeMin.y, maxY), maxY));
 
         // When the window cannot fit all contents (either because of constraints, or because the
         // screen is too small), we grow the size on the other axis to compensate for the expected
@@ -3024,6 +3021,9 @@ class IkGuiImplWindows {
         }
     }
 
+    /** Scratch for {@link #renderWindowDecorations}, run for every window each frame. */
+    private static final RectFloat DECORATIONS_RECT = new RectFloat();
+
     /**
      * Draw the window background and borders, and handle scrollbars.
      *
@@ -3035,9 +3035,6 @@ class IkGuiImplWindows {
      * @param resizeGripColors The colors of the resize grips.
      * @param resizeGripDrawSize The size of the resize grips.
      */
-    /** Scratch for {@link #renderWindowDecorations}, run for every window each frame. */
-    private static final RectFloat DECORATIONS_RECT = new RectFloat();
-
     private static void renderWindowDecorations(
             @NonNull Window window,
             @NonNull RectFloat titleBarRect,
@@ -3466,15 +3463,6 @@ class IkGuiImplWindows {
                 clipRect);
     }
 
-    /**
-     * A button that collapses the window, shown in the title bar.
-     *
-     * @param id The ID of the button.
-     * @param posX The left of the button.
-     * @param posY The top of the button.
-     * @param dockNode The dock node, if this is the window menu button of a dock node, else null.
-     * @return True if pressed.
-     */
     /** The collapse button's hover state, kept between calls. */
     private static final IkBoolean COLLAPSE_HOVERED = new IkBoolean();
 
@@ -3505,6 +3493,15 @@ class IkGuiImplWindows {
     /** Scratch flag for scrollbars. */
     private static final IkBoolean SCROLLBAR_HELD = new IkBoolean();
 
+    /**
+     * A button that collapses the window, shown in the title bar.
+     *
+     * @param id The ID of the button.
+     * @param posX The left of the button.
+     * @param posY The top of the button.
+     * @param dockNode The dock node, if this is the window menu button of a dock node, else null.
+     * @return True if pressed.
+     */
     static boolean collapseButton(int id, float posX, float posY, DockNode dockNode) {
         final Window window = context.windowCurrent;
         final float size = IkGuiInternal.getFontSize();

@@ -291,7 +291,7 @@ class TestDesign {
         Assertions.assertEquals(knight.layers(), back.layers());
         Assertions.assertEquals(knight.palette(), back.palette());
         Assertions.assertEquals(knight.fx(), back.fx());
-        Assertions.assertEquals(DesignCodec.snap(0.25f), back.sliders().get(HEIGHT).get(0));
+        Assertions.assertEquals(DesignCodec.snap(0.25f), back.sliders().get(HEIGHT).getFirst());
         Assertions.assertEquals(
                 ColorCode.toColor(ColorCode.encode(Color.parse("#3355aa"))),
                 back.colors().get("primary"));
@@ -301,7 +301,6 @@ class TestDesign {
         Assertions.assertEquals(DesignCodec.hash(bytes), DesignCodec.hash(bytes.clone()));
     }
 
-    /** Broken bytes are refused rather than read as something else. */
     /** A decal goes through the codec, and designs from before decals still decode. */
     @Test
     void testDecal() {
@@ -361,6 +360,7 @@ class TestDesign {
         Assertions.assertTrue(found.contains("palette channel 'fur'"), found);
     }
 
+    /** Broken bytes are refused rather than read as something else. */
     @Test
     void testBrokenBytes() {
         byte[] bytes = DesignCodec.encode(registry.get(Design.class, KNIGHT), registry);

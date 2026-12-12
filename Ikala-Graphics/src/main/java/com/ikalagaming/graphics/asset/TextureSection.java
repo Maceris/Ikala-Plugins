@@ -160,6 +160,18 @@ public final class TextureSection {
     }
 
     /**
+     * The message for a map whose pixels don't fill the size it should have.
+     *
+     * @param map The map, like "The base color".
+     * @param length How many bytes it has.
+     * @param expected How many bytes it should have.
+     * @return The message.
+     */
+    private static String wrongSize(String map, long length, long expected) {
+        return map + " map has " + length + " bytes, not " + expected;
+    }
+
+    /**
      * Make a map's mip levels from its largest one, averaging each 2 by 2 block of the level above:
      * in linear light for sRGB maps, with normals renormalized, and plain values otherwise.
      *
@@ -173,14 +185,8 @@ public final class TextureSection {
     public static byte[] withMips(@NonNull Kind kind, byte @NonNull [] top, int width, int height) {
         if (top.length != width * height * CHANNELS) {
             throw new IllegalArgumentException(
-                    "A "
-                            + width
-                            + " x "
-                            + height
-                            + " map has "
-                            + width * height * CHANNELS
-                            + " bytes, not "
-                            + top.length);
+                    wrongSize(
+                            "A " + width + " x " + height, width * height * CHANNELS, top.length));
         }
         final int levels = levelCount(width, height);
         final List<byte[]> out = new ArrayList<>();
@@ -318,12 +324,7 @@ public final class TextureSection {
             }
             if (map.pixels().length != expected) {
                 throw new IllegalArgumentException(
-                        "The "
-                                + map.kind()
-                                + " map has "
-                                + map.pixels().length
-                                + " bytes, not "
-                                + expected);
+                        wrongSize("The " + map.kind(), map.pixels().length, expected));
             }
             size += 2 * Integer.BYTES + map.pixels().length;
         }
@@ -424,8 +425,7 @@ public final class TextureSection {
                 continue;
             }
             if (length != expected) {
-                throw new AssetFormatException(
-                        "The " + known.get() + " map has " + length + " bytes, not " + expected);
+                throw new AssetFormatException(wrongSize("The " + known.get(), length, expected));
             }
             maps.add(new MapData(known.get(), pixels));
         }

@@ -83,7 +83,8 @@ class SeamsTest {
     }
 
     /**
-     * Every triangle's kind and attributes, as the builder gives {@link Seams#find}.
+     * Every triangle's kind and attributes, as the builder gives {@link Seams#find(LodMesh, int[],
+     * int[])}.
      *
      * @param mesh The mesh.
      * @return The attributes.

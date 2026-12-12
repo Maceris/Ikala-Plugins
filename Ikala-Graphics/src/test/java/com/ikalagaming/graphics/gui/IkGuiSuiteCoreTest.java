@@ -1088,9 +1088,9 @@ class IkGuiSuiteCoreTest {
         // Open the popup without focusing the window
         ctx.itemClickNoFocus("Open", MouseButton.RIGHT);
         assertEquals(1, g.openPopupStack.size());
-        assertNotNull(g.openPopupStack.get(0).window);
+        assertNotNull(g.openPopupStack.getFirst().window);
         final int popupWindowID = Hash.getID(String.format("##Popup_%08x", ctx.getID("Popup")));
-        assertEquals(popupWindowID, g.openPopupStack.get(0).window.id);
+        assertEquals(popupWindowID, g.openPopupStack.getFirst().window.id);
     }
 
     /** window_popup_reopen: reopening an open popup moves it. */
@@ -1758,14 +1758,14 @@ class IkGuiSuiteCoreTest {
             final Vector2f mousePos = new Vector2f(g.io.mousePosition);
             final Window popup = g.navFocusedWindow;
             assertNotNull(popup, d);
-            assertTrue((popup.flags & expectedFlag) != 0, d);
+            assertNotEquals(0, popup.flags & expectedFlag, d);
             final Vector2f pos = new Vector2f(popup.position);
             // Try to mess with the popup state by opening an unrelated popup at another position
             ctx.menuClick("File/Exit");
             ctx.mouseMoveToPos(mousePos.x, mousePos.y);
             ctx.mouseClick(MouseButton.RIGHT);
             assertTrue(popup.active, d);
-            assertTrue((popup.flags & expectedFlag) != 0, d);
+            assertNotEquals(0, popup.flags & expectedFlag, d);
             assertEquals(pos, popup.position, d);
             ctx.popupCloseOne();
         }

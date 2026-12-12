@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.lod;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -88,7 +89,7 @@ class LodCacheTest {
         final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
         final List<LodMesh> edited = new ArrayList<>(sections);
-        edited.set(0, changed(sections.get(0), 1));
+        edited.set(0, changed(sections.getFirst(), 1));
         final LodStore warm = built(edited, new LodCache(folder, NO_CAP));
         // The section's cell, then one parent a level up to the root
         int levels = 0;
@@ -104,11 +105,11 @@ class LodCacheTest {
     void testKeysFollowInputs(@TempDir Path folder) {
         final List<LodMesh> sections = LodFixtures.terrain(1);
         final LodStore first = built(sections, new LodCache(folder, NO_CAP));
-        final LodStore.CellKey leaf = first.cellOf(LodFixtures.position(sections.get(0)));
+        final LodStore.CellKey leaf = first.cellOf(LodFixtures.position(sections.getFirst()));
         final String key = first.cacheKey(leaf);
         for (int change = 0; change < 3; ++change) {
             final List<LodMesh> edited = new ArrayList<>(sections);
-            edited.set(0, changed(sections.get(0), change));
+            edited.set(0, changed(sections.getFirst(), change));
             final LodStore store = built(edited, new LodCache(folder, NO_CAP));
             assertNotEquals(key, store.cacheKey(leaf), "Change " + change);
         }
@@ -132,7 +133,7 @@ class LodCacheTest {
     void testCorruptFileRebuilt(@TempDir Path folder) throws IOException {
         final List<LodMesh> sections = LodFixtures.terrain(1);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
-        final Path damaged = cellFiles(folder).get(0);
+        final Path damaged = cellFiles(folder).getFirst();
         final byte[] bytes = Files.readAllBytes(damaged);
         for (int i = bytes.length / 2; i < bytes.length / 2 + 16; ++i) {
             bytes[i] ^= (byte) 0x5A;
@@ -163,7 +164,7 @@ class LodCacheTest {
         final LodStore.CellKey read = store.cellKeys().iterator().next();
         final LodCache small = new LodCache(folder, total / 2);
         final String readKey = store.cacheKey(read);
-        assertTrue(small.load(readKey, LodStore.BUILDER_VERSION) != null);
+        assertNotNull(small.load(readKey, LodStore.BUILDER_VERSION));
         // Saving one more takes it over the cap
         small.save("extra", LodStore.BUILDER_VERSION, read, store.built(read));
         long after = 0;
@@ -175,7 +176,7 @@ class LodCacheTest {
         assertTrue(Files.exists(small.fileOf(readKey)), "The file just read stays");
         assertTrue(Files.exists(small.fileOf("extra")), "The file just saved stays");
         assertFalse(
-                Files.exists(files.get(0)) && !files.get(0).equals(small.fileOf(readKey)),
+                Files.exists(files.getFirst()) && !files.getFirst().equals(small.fileOf(readKey)),
                 "The oldest file goes");
         assertEquals(after, small.stats().folderBytes(), "The scan counted what was there");
     }

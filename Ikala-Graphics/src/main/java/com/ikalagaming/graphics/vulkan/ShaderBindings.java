@@ -2252,7 +2252,6 @@ public class ShaderBindings {
         /** Offset in the uniform buffer in bytes for what the physical sky is scaled by, a vec4. */
         public static final int SKY_SCALE_OFFSET = SUN_AND_RADIUS_OFFSET + 4 * Float.BYTES;
 
-        /** The size of the uniforms buffer. */
         /** The offset of whether the fog is drawn over the sky, 1 if it is. */
         public static final int FOG_ENABLED_OFFSET = SKY_SCALE_OFFSET + 4 * Float.BYTES;
 

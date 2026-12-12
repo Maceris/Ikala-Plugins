@@ -18,8 +18,6 @@ import org.yaml.snakeyaml.Yaml;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.*;
-import java.util.List;
-import java.util.Map;
 
 /**
  * Handles the server-side part of Lotomation.
@@ -58,12 +56,6 @@ public class FactoryServerPlugin extends Plugin {
         return FactoryServerPlugin.PLUGIN_NAME;
     }
 
-    /**
-     * Host the instance's save, if the game was started with one ({@code bin/runServer}), as a
-     * dedicated server that opens its port.
-     *
-     * @return True.
-     */
     /** The resource declaring this plugin's permission nodes. */
     private static final String PERMISSIONS_RESOURCE = "/permissions.yml";
 
@@ -71,6 +63,12 @@ public class FactoryServerPlugin extends Plugin {
     private static final List<String> CONSOLE_COMMANDS =
             List.of("gamemode", "op", "deop", "accept", "say", "time", "bot");
 
+    /**
+     * Host the instance's save, if the game was started with one ({@code bin/runServer}), as a
+     * dedicated server that opens its port.
+     *
+     * @return True.
+     */
     @Override
     public boolean onEnable() {
         declarePermissions();

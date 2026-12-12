@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.graph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.joml.Vector3d;
@@ -76,7 +77,7 @@ class OccupancyClipmapTest {
                                             && y < before[level][1] + SIZE
                                             && z >= before[level][2]
                                             && z < before[level][2] + SIZE;
-                            assertTrue(!wasCovered, "Level " + level);
+                            assertFalse(wasCovered, "Level " + level);
                         }
                     }
                 }

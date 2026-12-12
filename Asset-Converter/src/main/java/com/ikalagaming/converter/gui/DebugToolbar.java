@@ -1,7 +1,5 @@
 package com.ikalagaming.converter.gui;
 
-import static com.ikalagaming.converter.gui.DefaultWindows.*;
-
 import com.ikalagaming.converter.ConverterPlugin;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.WindowManager;

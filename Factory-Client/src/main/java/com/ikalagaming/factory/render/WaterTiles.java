@@ -238,9 +238,9 @@ public final class WaterTiles {
         return chunk == null
                 ? null
                 : chunk.getBlock(
-                                (int) Math.floorMod(x, World.CHUNK_SIZE),
-                                (int) Math.floorMod(y, World.CHUNK_SIZE),
-                                (int) Math.floorMod(z, World.CHUNK_SIZE))
+                                Math.floorMod(x, World.CHUNK_SIZE),
+                                Math.floorMod(y, World.CHUNK_SIZE),
+                                Math.floorMod(z, World.CHUNK_SIZE))
                         .getName();
     }
 
@@ -264,9 +264,9 @@ public final class WaterTiles {
         return chunk == null
                 ? null
                 : chunk.getBiome(
-                        (int) Math.floorMod(x, World.CHUNK_SIZE),
-                        (int) Math.floorMod(y, World.CHUNK_SIZE),
-                        (int) Math.floorMod(z, World.CHUNK_SIZE));
+                        Math.floorMod(x, World.CHUNK_SIZE),
+                        Math.floorMod(y, World.CHUNK_SIZE),
+                        Math.floorMod(z, World.CHUNK_SIZE));
     }
 
     /**

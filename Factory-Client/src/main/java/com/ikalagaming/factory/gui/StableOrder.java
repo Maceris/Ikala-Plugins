@@ -64,9 +64,8 @@ public final class StableOrder {
     public void update(@NonNull List<String> matching, long now) {
         boolean changed = false;
         for (String key : matching) {
-            if (!placed.contains(key) && !arrivedAt.containsKey(key)) {
+            if (!placed.contains(key) && arrivedAt.putIfAbsent(key, now) == null) {
                 arrived.add(key);
-                arrivedAt.put(key, now);
                 changed = true;
             }
         }

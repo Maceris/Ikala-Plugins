@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.vulkan.LodCullMath;
@@ -69,7 +70,7 @@ class CoarseLeavesTest {
             }
         }
         assertTrue(leaves > 0);
-        assertTrue(!dag.groups().isEmpty(), "Something was simplified");
+        assertFalse(dag.groups().isEmpty(), "Something was simplified");
         for (LodDag.Group group : dag.groups()) {
             assertTrue(
                     group.error() >= LEAF_ERROR, "Group " + group.id() + " error " + group.error());
@@ -83,7 +84,7 @@ class CoarseLeavesTest {
     @Test
     void testLeavesDrawnUpClose() {
         final LodDag dag = DagBuilder.build(coarse(), OPTIONS);
-        final double[] middle = dag.clusters().get(0).bound();
+        final double[] middle = dag.clusters().getFirst().bound();
         final boolean[] drawn =
                 LodCullMath.select(dag, new LodCut.View(middle[0], middle[1], middle[2], 1e6), 1);
         int leaves = 0;

@@ -14,8 +14,6 @@ import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.AmbientLight;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.vulkan.*;
-import com.ikalagaming.graphics.vulkan.Commands;
-import com.ikalagaming.graphics.vulkan.RenderStage;
 
 import lombok.NonNull;
 import lombok.Setter;

@@ -146,7 +146,7 @@ class EmitterRegistryTest {
         assertEquals(0, spawns.get(0).count());
         assertTrue(spawns.get(0).link() > 0);
         assertNotEquals(spawns.get(0).link(), spawns.get(1).link());
-        assertEquals(spawns.get(0).link(), collect(registry).get(0).link());
+        assertEquals(spawns.get(0).link(), collect(registry).getFirst().link());
     }
 
     /** Links are let go of with their emitter or effect, and run out past the most there are. */

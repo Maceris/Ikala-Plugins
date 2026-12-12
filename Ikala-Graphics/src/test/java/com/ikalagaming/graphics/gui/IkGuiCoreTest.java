@@ -2,7 +2,9 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -229,7 +231,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
 
         mouseUp();
         frames(2, ui);
-        assertEquals(null, context.windowMoving);
+        assertNull(context.windowMoving);
         assertEquals(100, window.position.x, DELTA);
         assertEquals(100, window.position.y, DELTA);
     }
@@ -560,8 +562,8 @@ class IkGuiCoreTest extends IkGuiHeadless {
                     ids[3] = IkGui.getID("item");
                     IkGui.end();
                 });
-        assertTrue(ids[0] != ids[1]);
-        assertTrue(ids[0] != ids[2]);
+        assertNotEquals(ids[1], ids[0]);
+        assertNotEquals(ids[2], ids[0]);
         assertEquals(ids[0], ids[3]);
     }
 

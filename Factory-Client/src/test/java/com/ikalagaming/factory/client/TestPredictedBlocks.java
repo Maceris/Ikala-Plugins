@@ -2,6 +2,7 @@ package com.ikalagaming.factory.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.auth.Identity;
@@ -72,7 +73,7 @@ class TestPredictedBlocks {
      * sent it, needs an item in survival, and goes back if no answer ever comes.
      */
     @Test
-    void testPredictPlace() throws Exception {
+    void testPredictPlace() {
         final ClientSession session =
                 new ClientSession(
                         Runnable::run,
@@ -122,11 +123,10 @@ class TestPredictedBlocks {
 
         // An empty slot, or none held in survival, places nothing
         frame = prediction.step(new PlayerInput(PlayerInput.PLACE, 0, 0, 1));
-        assertEquals(
-                null, session.predictPlace(frame, new PlayerInput(PlayerInput.PLACE, 0, 0, 1)));
+        assertNull(session.predictPlace(frame, new PlayerInput(PlayerInput.PLACE, 0, 0, 1)));
         session.getInventory().apply(InventoryUpdate.of(false, Map.of(DIRT, 0L), List.of()));
         frame = prediction.step(place);
-        assertEquals(null, session.predictPlace(frame, place));
+        assertNull(session.predictPlace(frame, place));
         session.getInventory().apply(InventoryUpdate.of(false, Map.of(DIRT, 1L), List.of()));
 
         // No answer ever comes: back to air once too old to wait for
@@ -140,7 +140,7 @@ class TestPredictedBlocks {
         final long last = prediction.step(nothing);
         session.predictPlace(last, nothing);
         assertEquals(World.AIR_NAME, session.getWorld().blockName(8, 2, 7));
-        assertTrue(session.waitingBlockChanges() == 0);
+        assertEquals(0, session.waitingBlockChanges());
     }
 
     /**
@@ -148,7 +148,7 @@ class TestPredictedBlocks {
      * server answers without breaking it.
      */
     @Test
-    void testPredictBreak() throws Exception {
+    void testPredictBreak() {
         final ClientSession session =
                 new ClientSession(
                         Runnable::run,
@@ -199,8 +199,8 @@ class TestPredictedBlocks {
             count += presses.press(true, frame) ? 1 : 0;
         }
         assertEquals(3, count);
-        assertEquals(false, presses.press(false, 200));
+        assertFalse(presses.press(false, 200));
         assertTrue(presses.press(true, 201));
-        assertEquals(false, presses.press(true, 202), "Too soon");
+        assertFalse(presses.press(true, 202), "Too soon");
     }
 }

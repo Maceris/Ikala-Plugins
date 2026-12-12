@@ -624,8 +624,7 @@ public class IkGui {
      * @see #beginPopupContextItem(String, int)
      */
     public static boolean beginPopupContextItem() {
-        return IkGuiImplPopups.beginPopupContextItem(
-                (String) null, PopupFlags.MOUSE_BUTTON_DEFAULT);
+        return IkGuiImplPopups.beginPopupContextItem(null, PopupFlags.MOUSE_BUTTON_DEFAULT);
     }
 
     /**
@@ -2711,18 +2710,12 @@ public class IkGui {
     }
 
     /**
-     * Get an ID given the current ID stack.
-     *
-     * @param name The name of the element.
-     * @return The new hash.
-     * @see Hash#getID(String)
-     * @see Hash#getID(String, int)
-     */
-    /**
      * Calculate a unique ID by hashing the provided value with the entire ID stack.
      *
      * @param name The name.
      * @return The ID.
+     * @see Hash#getID(String)
+     * @see Hash#getID(String, int)
      */
     public static int getID(String name) {
         return IkGuiImplUtils.getID(name);

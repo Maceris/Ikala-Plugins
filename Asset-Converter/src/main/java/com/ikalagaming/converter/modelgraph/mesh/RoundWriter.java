@@ -159,7 +159,7 @@ final class RoundWriter {
                 out.add(band);
                 continue;
             }
-            final Band last = out.get(out.size() - 1);
+            final Band last = out.getLast();
             if (band.from() < last.to()) {
                 throw new GridException(
                                 "it overlaps round part "
@@ -320,10 +320,9 @@ final class RoundWriter {
         final int u = column.axis() == 0 ? 1 : 0;
         final int v = column.axis() == 2 ? 1 : 2;
         final double outwardSign = outward ? 1 : -1;
-        final double[] axisDirection = new double[3];
-        axisDirection[column.axis()] = 1;
         // Bitangent points where texture v falls; v falls going up the axis, as on a box's side
-        final double[] bitangent = axisDirection;
+        final double[] bitangent = new double[3];
+        bitangent[column.axis()] = 1;
         // Run u around the way that keeps the tangent frame right-handed about the normal
         final double[] normal0 = direction(u, v, corner(sides, 0), outwardSign);
         final double[] tangent0 = tangentAt(u, v, corner(sides, 0), 1);

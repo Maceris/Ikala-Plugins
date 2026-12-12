@@ -2,7 +2,10 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -576,9 +579,9 @@ class IkGuiSuiteDockingTest {
                 assertNotNull(window1.dockNode, d);
                 if (n != 0) {
                     assertSame(window1.dockNode, window2.dockNode, d);
-                    assertEquals(null, window2.dockNode.parentNode, d);
+                    assertNull(window2.dockNode.parentNode, d);
                 }
-                assertEquals(null, window1.dockNode.parentNode, d);
+                assertNull(window1.dockNode.parentNode, d);
             }
         }
 
@@ -628,7 +631,7 @@ class IkGuiSuiteDockingTest {
                     // Windows 3 and 4 are in one dock tree
                     assertSame(window3.dockNode.hostWindow, window4.dockNode.hostWindow, d);
                     // Both groups belong to separate trees
-                    assertTrue(window1.dockNode.hostWindow != window3.dockNode.hostWindow, d);
+                    assertNotSame(window3.dockNode.hostWindow, window1.dockNode.hostWindow, d);
                 }
                 case 2 -> {
                     // The dock state of all the windows didn't change
@@ -803,12 +806,12 @@ class IkGuiSuiteDockingTest {
 
             // Dragging past the edge of a tab, but without entering another tab, doesn't reorder
             Vector2f tabPos =
-                    IkGuiImplTabs.tabBarGetTabPos(tabBar, tabBar.tabs.get(0), new Vector2f());
+                    IkGuiImplTabs.tabBarGetTabPos(tabBar, tabBar.tabs.getFirst(), new Vector2f());
             ctx.itemDragToPos("AAA/#TAB", tabPos.x + style.itemInnerSpacing.x * 0.5f, tabPos.y);
             tabBar = windowA.dockNode.tabBar;
             assertTrue(IkGuiTestContext.tabBarCompareOrder(tabBar, initialOrder), d + " after AAA");
-            tabPos = IkGuiImplTabs.tabBarGetTabPos(tabBar, tabBar.tabs.get(0), new Vector2f());
-            ctx.itemDragToPos("BBB/#TAB", tabPos.x + tabBar.tabs.get(0).width + 1.0f, tabPos.y);
+            tabPos = IkGuiImplTabs.tabBarGetTabPos(tabBar, tabBar.tabs.getFirst(), new Vector2f());
+            ctx.itemDragToPos("BBB/#TAB", tabPos.x + tabBar.tabs.getFirst().width + 1.0f, tabPos.y);
             tabBar = windowA.dockNode.tabBar;
             assertTrue(IkGuiTestContext.tabBarCompareOrder(tabBar, initialOrder), d + " after BBB");
             assertEquals(windowC.idTab, tabBar.tabs.get(2).id, d);
@@ -858,9 +861,9 @@ class IkGuiSuiteDockingTest {
 
         final Window windowA = ctx.getWindowByRef("AAA");
         final Window windowC = ctx.getWindowByRef("CCC");
-        assertTrue(windowC.dockID != 0);
+        assertNotEquals(0, windowC.dockID);
         assertNotNull(windowC.dockNode);
-        assertTrue(windowC.dockID != windowA.dockID);
+        assertNotEquals(windowA.dockID, windowC.dockID);
         ctx.dockInto(windowA.dockNode.id, windowC.id, Direction.NONE, false);
         assertSame(windowA.dockNode, windowC.dockNode);
 
@@ -936,7 +939,7 @@ class IkGuiSuiteDockingTest {
             final DockNode node2 = windowD.dockNode;
             assertNotNull(node1, d);
             assertNotNull(node2, d);
-            assertTrue(node1 != node2, d);
+            assertNotSame(node2, node1, d);
 
             ctx.windowFocus("//DDD");
             assertEquals(windowD.idTab, node2.selectedTabID, d);
@@ -1036,7 +1039,7 @@ class IkGuiSuiteDockingTest {
         ctx.dockClear("AAA", "BBB");
         ctx.dockInto("BBB", "AAA");
         assertEquals(0, buttonClicks[0]);
-        assertTrue(window.dockID != 0);
+        assertNotEquals(0, window.dockID);
         ctx.itemClick(ctx.getID("+", window.dockID));
         assertEquals(1, buttonClicks[0]);
     }
@@ -1229,7 +1232,7 @@ class IkGuiSuiteDockingTest {
         ctx.mouseMoveToPos(rect.getCenterX(), rect.getCenterY());
         assertSame(window1, g.navFocusedWindow);
         assertSame(window2, g.windowHovered);
-        assertEquals(null, g.debugHoveredDockNode);
+        assertNull(g.debugHoveredDockNode);
         ctx.mouseClick(MouseButton.LEFT);
         assertSame(window2, g.navFocusedWindow);
     }
@@ -1302,7 +1305,7 @@ class IkGuiSuiteDockingTest {
         ctx.dockInto("CCC", "BBB", Direction.DOWN);
         vars.showWindow[0] = true;
         ctx.yieldFrames(3);
-        assertTrue(window1.dockID != 0);
+        assertNotEquals(0, window1.dockID);
         assertEquals(window1.dockID, window2.dockID);
     }
 
@@ -1703,7 +1706,7 @@ class IkGuiSuiteDockingTest {
         assertNotNull(windowB.dockNode);
         assertSame(windowA.dockNode, windowB.dockNode);
         // Actually undocked
-        assertTrue(windowA.dockNode.id != dockspaceID);
+        assertNotEquals(dockspaceID, windowA.dockNode.id);
         assertEquals(windowB.size, windowA.dockNode.size);
         assertEquals(windowASizeOld, windowA.size);
         assertEquals(windowBSizeOld, windowB.size);
@@ -1970,7 +1973,7 @@ class IkGuiSuiteDockingTest {
                     rootNode = IkGuiInternal.dockNodeGetRootNode(windowA.dockNode);
                     assertEquals(windowB.dockID, rootNode.childNodes[0].id, d);
                     assertEquals(windowA.dockID, rootNode.childNodes[1].id, d);
-                    assertTrue(rootNode.childNodes[1].id != windowC.dockID, d);
+                    assertNotEquals(windowC.dockID, rootNode.childNodes[1].id, d);
                 }
                 case 3 -> {
                     // Desirable would be [ ] + BBB | CCC, but currently it's [ BBB | ... ] + CCC.
@@ -2306,17 +2309,21 @@ class IkGuiSuiteDockingTest {
                         + "Pos=0,16\n"
                         + "Size=119,759\n"
                         + "DockId=0x00000004\n"
-                        + "[Window][WindowOverViewport_11111111]"
-                        + "Pos=0,16\n"
+                        + "[Window][WindowOverViewport_11111111]Pos=0,16\n"
                         + "Size=600,759\n"
                         + "[Window][Window0003]\n"
                         + "Size=450,350\n"
                         + "[Docking][Data]\n"
-                        + "DockSpace     ID=0x08BD597D Window=0x1BBC0F80 Pos=100,116 Size=600,759 Split=X\n"
-                        + "  DockNode    ID=0x00000002 Parent=0x08BD597D SizeRef=479,800 CentralNode=1 NoTabBar=1 HiddenTabBar=1 Selected=0x5EE3988C\n"
-                        + "    DockNode  ID=0x00000004 Parent=0x00000001 SizeRef=119,399 NoTabBar=1 HiddenTabBar=1 Selected=0x35623F2B\n"
-                        + "    DockNode  ID=0x00000004 Parent=0x00000001 SizeRef=119,399 NoTabBar=1 HiddenTabBar=1 Selected=0x35623F2B\n"
-                        + "  DockNode    ID=0x00000002 Parent=0x08BD597D SizeRef=479,800 CentralNode=1 NoTabBar=1 HiddenTabBar=1 Selected=0x5EE3988C\n";
+                        + "DockSpace     ID=0x08BD597D Window=0x1BBC0F80 Pos=100,116 Size=600,759"
+                        + " Split=X\n"
+                        + "  DockNode    ID=0x00000002 Parent=0x08BD597D SizeRef=479,800 CentralNode=1"
+                        + " NoTabBar=1 HiddenTabBar=1 Selected=0x5EE3988C\n"
+                        + "    DockNode  ID=0x00000004 Parent=0x00000001 SizeRef=119,399 NoTabBar=1"
+                        + " HiddenTabBar=1 Selected=0x35623F2B\n"
+                        + "    DockNode  ID=0x00000004 Parent=0x00000001 SizeRef=119,399 NoTabBar=1"
+                        + " HiddenTabBar=1 Selected=0x35623F2B\n"
+                        + "  DockNode    ID=0x00000002 Parent=0x08BD597D SizeRef=479,800 CentralNode=1"
+                        + " NoTabBar=1 HiddenTabBar=1 Selected=0x5EE3988C\n";
         // Upstream creates a separate context for this. Each test here has a fresh context, so
         // the settings are loaded into it before its first frame with docking.
         IkGui.loadIniSettingsFromMemory(iniData);

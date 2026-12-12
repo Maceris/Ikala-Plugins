@@ -1035,13 +1035,13 @@ class IkGuiSuiteWidgetsTest {
             // Validating with enter after editing
             ctx.itemClick("Field");
             assertEquals(0, status.retValue, description);
-            assertTrue(status.activated != 0, description);
+            assertNotEquals(0, status.activated, description);
             assertEquals(0, status.deactivated, description);
             assertEquals(0, status.deactivatedAfterEdit, description);
             assertEquals(0, status.edited, description);
             status.clear();
             ctx.keyCharsAppend("Hello");
-            assertTrue(status.retValue != 0, description);
+            assertNotEquals(0, status.retValue, description);
             assertEquals(0, status.activated, description);
             assertEquals(0, status.deactivated, description);
             assertEquals(0, status.deactivatedAfterEdit, description);
@@ -1053,18 +1053,18 @@ class IkGuiSuiteWidgetsTest {
             ctx.keyPress(isMultiline ? chord(KeyModFlags.CTRL, Key.ENTER) : KeyChord.of(Key.ENTER));
             if (isMixedValue) {
                 assertEquals(1, status.retValue, description);
-                assertTrue(status.deactivated != 0, description);
-                assertTrue(status.deactivatedAfterEdit != 0, description);
+                assertNotEquals(0, status.deactivated, description);
+                assertNotEquals(0, status.deactivatedAfterEdit, description);
                 assertEquals(1, status.edited, description);
             } else if (!isTempApplyOnDeactivate) {
                 assertEquals(0, status.retValue, description);
-                assertTrue(status.deactivated != 0, description);
-                assertTrue(status.deactivatedAfterEdit != 0, description);
+                assertNotEquals(0, status.deactivated, description);
+                assertNotEquals(0, status.deactivatedAfterEdit, description);
                 assertEquals(0, status.edited, description);
             } else {
                 assertTrue(status.retValue >= 1, description);
-                assertTrue(status.deactivated != 0, description);
-                assertTrue(status.deactivatedAfterEdit != 0, description);
+                assertNotEquals(0, status.deactivated, description);
+                assertNotEquals(0, status.deactivatedAfterEdit, description);
                 assertTrue(status.edited >= 1, description);
             }
             assertEquals("Hello", str1.get(), description);
@@ -1077,8 +1077,8 @@ class IkGuiSuiteWidgetsTest {
             // Validating with tab after editing
             ctx.itemClick("Field");
             ctx.keyCharsAppend(" World");
-            assertTrue(status.retValue != 0, description);
-            assertTrue(status.activated != 0, description);
+            assertNotEquals(0, status.retValue, description);
+            assertNotEquals(0, status.activated, description);
             assertEquals(0, status.deactivated, description);
             assertEquals(0, status.deactivatedAfterEdit, description);
             assertTrue(status.edited >= 1, description);
@@ -1092,16 +1092,16 @@ class IkGuiSuiteWidgetsTest {
                 assertTrue(status.edited >= 1, description);
             }
             assertEquals(0, status.activated, description);
-            assertTrue(status.deactivated != 0, description);
-            assertTrue(status.deactivatedAfterEdit != 0, description);
+            assertNotEquals(0, status.deactivated, description);
+            assertNotEquals(0, status.deactivatedAfterEdit, description);
             assertEquals("Hello World", str1.get(), description);
             status.clear();
 
             // Validating by clicking on the earlier sibling after editing
             ctx.itemClick("Field");
             ctx.keyCharsReplace("123");
-            assertTrue(status.retValue != 0, description);
-            assertTrue(status.activated != 0, description);
+            assertNotEquals(0, status.retValue, description);
+            assertNotEquals(0, status.activated, description);
             assertEquals(0, status.deactivated, description);
             assertEquals(0, status.deactivatedAfterEdit, description);
             assertTrue(status.edited >= 1, description);
@@ -1115,8 +1115,8 @@ class IkGuiSuiteWidgetsTest {
                 assertTrue(status.edited >= 1, description);
             }
             assertEquals(0, status.activated, description);
-            assertTrue(status.deactivated != 0, description);
-            assertTrue(status.deactivatedAfterEdit != 0, description);
+            assertNotEquals(0, status.deactivated, description);
+            assertNotEquals(0, status.deactivatedAfterEdit, description);
             assertEquals("123", str1.get(), description);
             status.clear();
         }
@@ -1516,7 +1516,7 @@ class IkGuiSuiteWidgetsTest {
                         case 0 -> ret = IkGui.inputText("Field", str1);
                         case 1 -> IkGui.inputTextMultiline("Field", str1);
                         case 2 -> ret = IkGui.sliderFloat3("Slider3", color, 0.0f, 1.0f);
-                        case 3 -> ret = IkGui.inputFloat3("InputFloat3", color, (String) null);
+                        case 3 -> ret = IkGui.inputFloat3("InputFloat3", color, null);
                         default ->
                                 ret =
                                         IkGui.inputFloat3(
@@ -3556,11 +3556,11 @@ class IkGuiSuiteWidgetsTest {
         ctx.sleepNoSkip(1.0f, 1.0f / 60.0f);
 
         assertNotEquals(0, ctx.itemInfo("Widgets").id);
-        assertTrue((ctx.itemInfo("Widgets").statusFlags & ItemStatusFlags.OPENED) != 0);
+        assertNotEquals(0, ctx.itemInfo("Widgets").statusFlags & ItemStatusFlags.OPENED);
         assertEquals(activeID, g.activeID);
         ctx.mouseMoveNoFocus("Tree Nodes");
         ctx.sleepNoSkip(1.0f, 1.0f / 60.0f);
-        assertTrue((ctx.itemInfo("Tree Nodes").statusFlags & ItemStatusFlags.OPENED) != 0);
+        assertNotEquals(0, ctx.itemInfo("Tree Nodes").statusFlags & ItemStatusFlags.OPENED);
         assertEquals(activeID, g.activeID);
         ctx.mouseUp(MouseButton.LEFT);
     }
@@ -4192,16 +4192,16 @@ class IkGuiSuiteWidgetsTest {
         ctx.mouseMoveNoFocus("BBB");
         ctx.mouseMoveNoFocus("CCC");
         assertNotNull(g.navFocusedWindow);
-        assertTrue((g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU) != 0);
+        assertNotEquals(0, g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU);
         ctx.mouseMoveNoFocus("DDD");
         assertEquals(ctx.getID("DDD"), g.hoveredIDPreviousFrame);
-        assertTrue((g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU) != 0);
+        assertNotEquals(0, g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU);
         ctx.mouseMoveNoFocus("EEE");
         assertEquals(ctx.getID("EEE"), g.hoveredIDPreviousFrame);
         ctx.mouseMoveNoFocus("FFF");
         assertEquals(ctx.getID("FFF"), g.hoveredIDPreviousFrame);
         ctx.yieldFrame();
-        assertTrue((g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU) == 0);
+        assertEquals(0, g.navFocusedWindow.flags & WindowFlags.INTERNAL_CHILD_MENU);
     }
 
     /** widgets_menu_reopen: clicking an already open menu doesn't make it flicker. */
@@ -4270,19 +4270,18 @@ class IkGuiSuiteWidgetsTest {
     void testMenuReopen2() {
         ctx.setGui(
                 () -> {
-                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)) {
-                        if (IkGui.beginMenu("Nested1")) {
-                            if (IkGui.beginMenu("Nested2")) {
-                                for (int i = 0; i < 10; ++i) {
-                                    if (IkGui.beginMenu(Integer.toString(i))) {
-                                        IkGui.text("Nothing here");
-                                        IkGui.endMenu();
-                                    }
+                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)
+                            && IkGui.beginMenu("Nested1")) {
+                        if (IkGui.beginMenu("Nested2")) {
+                            for (int i = 0; i < 10; ++i) {
+                                if (IkGui.beginMenu(Integer.toString(i))) {
+                                    IkGui.text("Nothing here");
+                                    IkGui.endMenu();
                                 }
-                                IkGui.endMenu();
                             }
                             IkGui.endMenu();
                         }
+                        IkGui.endMenu();
                     }
                     IkGui.end();
                 });
@@ -4339,12 +4338,11 @@ class IkGuiSuiteWidgetsTest {
     void testMenuInPopup() {
         ctx.setGui(
                 () -> {
-                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)) {
-                        if (IkGui.beginMenu("Menu1")) {
-                            IkGui.menuItem("MenuItem1");
-                            IkGui.menuItem("MenuItem2");
-                            IkGui.endMenu();
-                        }
+                    if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)
+                            && IkGui.beginMenu("Menu1")) {
+                        IkGui.menuItem("MenuItem1");
+                        IkGui.menuItem("MenuItem2");
+                        IkGui.endMenu();
                     }
                     IkGui.end();
                 });

@@ -4,6 +4,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
@@ -150,7 +151,7 @@ class ScriptToolsTest {
 
         debugger.compile();
         frames(3, ui);
-        assertEquals(null, debugger.getRuntime());
+        assertNull(debugger.getRuntime());
     }
 
     @Test

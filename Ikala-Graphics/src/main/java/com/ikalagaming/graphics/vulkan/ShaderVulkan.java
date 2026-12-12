@@ -194,7 +194,7 @@ public class ShaderVulkan {
         StringBuilder text = new StringBuilder(sourceCode);
         addIncludes(sourceCode, seen, pending);
         while (!pending.isEmpty()) {
-            String name = pending.remove(pending.size() - 1);
+            String name = pending.removeLast();
             String content = readInclude(name);
             // So a file's name and its neighbors' text can't run into each other
             text.append('\0').append(name).append('\0');

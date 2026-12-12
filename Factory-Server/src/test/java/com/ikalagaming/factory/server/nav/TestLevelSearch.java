@@ -1,6 +1,8 @@
 package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.ChunkPos;
@@ -81,7 +83,7 @@ class TestLevelSearch {
                 return new Trip(false, cost, pieces);
             }
             final long end = piece.moves().getLast().place();
-            assertTrue(end != at, "a piece went nowhere");
+            assertNotEquals(at, end, "a piece went nowhere");
             at = end;
         }
         return new Trip(false, cost, MAX_PIECES);
@@ -249,8 +251,8 @@ class TestLevelSearch {
                             goal,
                             LevelSearch.NEAR,
                             PathSearch.DEFAULT_LIMIT);
-            assertTrue(!plain.reached(), "plain A* reached it");
-            assertTrue(!piece.reached(), "the level search reached it");
+            assertFalse(plain.reached(), "plain A* reached it");
+            assertFalse(piece.reached(), "the level search reached it");
             assertTrue(
                     piece.expanded() * 2 < plain.expanded(),
                     piece.expanded() + " vs " + plain.expanded());

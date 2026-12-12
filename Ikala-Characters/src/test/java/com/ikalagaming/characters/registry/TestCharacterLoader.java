@@ -364,20 +364,20 @@ class TestCharacterLoader {
         write(
                 root.resolve("animationSet/broken.json"),
                 """
-                {
-                  "id": "ikala:anim/broken",
-                  "plan": "ikala:biped",
-                  "actions": {
-                    "idle": { "clips": [ { "clip": "test.glb#idle_2" } ] },
-                    "Attack": { "clips": [ { "clip": "test.glb" } ], "mask": "legs" },
-                    "hit": {
-                      "clips": [ { "clip": "a.glb#b", "rate": 0, "events": [
-                        { "at": -1, "event": "fx:ikala:fx/missing" }, { "at": 0, "event": "fx:nope" } ] } ]
-                    }
-                  },
-                  "variants": { "tall": {} }
-                }
-                """);
+{
+  "id": "ikala:anim/broken",
+  "plan": "ikala:biped",
+  "actions": {
+    "idle": { "clips": [ { "clip": "test.glb#idle_2" } ] },
+    "Attack": { "clips": [ { "clip": "test.glb" } ], "mask": "legs" },
+    "hit": {
+      "clips": [ { "clip": "a.glb#b", "rate": 0, "events": [
+        { "at": -1, "event": "fx:ikala:fx/missing" }, { "at": 0, "event": "fx:nope" } ] } ]
+    }
+  },
+  "variants": { "tall": {} }
+}
+""");
         CharacterLoader.Result result =
                 CharacterLoader.load(List.of(new ContentSource("ikala", root)));
         String problems = text(result);
@@ -395,11 +395,11 @@ class TestCharacterLoader {
                 CharacterLoader.load(List.of(new ContentSource("ikala", content()))).registry();
         AnimationSet biped = registry.get(AnimationSet.class, Id.parse("ikala:anim/biped"));
         Assertions.assertTrue(biped.actions().get("move").blendsBySpeed());
-        Assertions.assertEquals("test.glb", biped.actions().get("idle").clips().get(0).file());
-        Assertions.assertEquals("idle", biped.actions().get("idle").clips().get(0).name());
+        Assertions.assertEquals("test.glb", biped.actions().get("idle").clips().getFirst().file());
+        Assertions.assertEquals("idle", biped.actions().get("idle").clips().getFirst().name());
         Assertions.assertEquals(
                 Id.parse("ikala:fx/sparks"),
-                biped.actions().get("attack.melee").clips().get(0).events().get(1).effect());
+                biped.actions().get("attack.melee").clips().getFirst().events().get(1).effect());
         Assertions.assertNotNull(registry.get(AnimStyle.class, Id.parse("ikala:style/zombie")));
     }
 
@@ -410,17 +410,17 @@ class TestCharacterLoader {
         write(
                 root.resolve("item/broken.json"),
                 """
-                [
-                  { "id": "ikala:item/hat", "slots": ["head", "feet"],
-                    "looks": { "ikala:biped": { "part": "ikala:part/biped/forearm_stump" } } },
-                  { "id": "ikala:item/club", "slots": ["mainHand"],
-                    "looks": { "ikala:biped": { "mesh": "club.glb", "states": { "worn": "head_top" },
-                      "attach": { "belt": {} }, "style": "ikala:style/missing" } } },
-                  { "id": "ikala:item/both", "slots": ["mainHand"],
-                    "looks": { "ikala:biped": { "part": "ikala:part/biped/helmet_iron",
-                      "mesh": "a.glb#a" }, "biped": {} } }
-                ]
-                """);
+[
+  { "id": "ikala:item/hat", "slots": ["head", "feet"],
+    "looks": { "ikala:biped": { "part": "ikala:part/biped/forearm_stump" } } },
+  { "id": "ikala:item/club", "slots": ["mainHand"],
+    "looks": { "ikala:biped": { "mesh": "club.glb", "states": { "worn": "head_top" },
+      "attach": { "belt": {} }, "style": "ikala:style/missing" } } },
+  { "id": "ikala:item/both", "slots": ["mainHand"],
+    "looks": { "ikala:biped": { "part": "ikala:part/biped/helmet_iron",
+      "mesh": "a.glb#a" }, "biped": {} } }
+]
+""");
         String problems = text(CharacterLoader.load(List.of(new ContentSource("ikala", root))));
         Assertions.assertTrue(problems.contains("no equipment slot 'feet'"), problems);
         Assertions.assertTrue(

@@ -88,7 +88,7 @@ class LodCellFileTest {
             assertEquals(cell.leafEdge(), back.cell().leafEdge());
             parents += key.level() > 0 ? 1 : 0;
         }
-        assertEquals(true, parents > 0, "Parents were checked too");
+        assertTrue(parents > 0, "Parents were checked too");
     }
 
     /** A file read for the wrong key or builder version is refused. */
@@ -310,7 +310,7 @@ class LodCellFileTest {
     /** Forged counts and levels in the clusters are refused. */
     @Test
     void testForgedClusterCountsRefused() {
-        final LodDag.Cluster first = validCell.dag().clusters().get(0);
+        final LodDag.Cluster first = validCell.dag().clusters().getFirst();
         assertField(validCell.dag().clusters().size(), LodCellFile.LCLU, 0, "The cluster count");
         assertField(first.level(), LodCellFile.LCLU, LEVEL_AT, "The first cluster's level");
         assertField(
@@ -333,7 +333,7 @@ class LodCellFileTest {
     /** Forged counts in the groups are refused. */
     @Test
     void testForgedGroupCountsRefused() {
-        final LodDag.Group first = validCell.dag().groups().get(0);
+        final LodDag.Group first = validCell.dag().groups().getFirst();
         assertField(validCell.dag().groups().size(), LodCellFile.LGRP, 0, "The group count");
         assertField(
                 first.children().length,
@@ -443,7 +443,7 @@ class LodCellFileTest {
         final LodCache cache = new LodCache(folder, Long.MAX_VALUE);
         final Path file = cache.fileOf(KEY);
         assertField(
-                validCell.dag().clusters().get(0).triangleCount(),
+                validCell.dag().clusters().getFirst().triangleCount(),
                 LodCellFile.LCLU,
                 TRIANGLES_AT,
                 "The first cluster's triangle count");

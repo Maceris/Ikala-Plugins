@@ -307,7 +307,7 @@ final class CharacterLook {
             Id startStyle,
             DecalUse startDecal) {
         if (!variants.isEmpty()) {
-            variant = variantIndex < 0 ? 0 : variantIndex;
+            variant = Math.max(0, variantIndex);
             startSliders();
         }
         startValues.forEach(
@@ -747,7 +747,7 @@ final class CharacterLook {
             return info.initial();
         }
         List<Integer> shown = available(slot);
-        return shown.isEmpty() ? info.initial() : shown.get(0);
+        return shown.isEmpty() ? info.initial() : shown.getFirst();
     }
 
     /**
@@ -1003,7 +1003,7 @@ final class CharacterLook {
             return;
         }
         int at = shown.indexOf(choices[slot]);
-        choose(slot, shown.get(Math.floorMod((at < 0 ? 0 : at) + step, shown.size())));
+        choose(slot, shown.get(Math.floorMod(Math.max(0, at) + step, shown.size())));
     }
 
     /**

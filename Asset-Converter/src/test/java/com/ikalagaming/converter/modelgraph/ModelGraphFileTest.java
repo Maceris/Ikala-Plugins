@@ -1,8 +1,10 @@
 package com.ikalagaming.converter.modelgraph;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,9 +44,6 @@ import java.util.Map;
 class ModelGraphFileTest {
     /** Where the example recipes are. */
     private static final String RECIPES = "fixtures/modelgraph/recipes/";
-
-    /** Where the example recipes sharing parts are. */
-    private static final String SHARED = RECIPES + "shared/";
 
     /** The examples, relative to {@link #RECIPES}. */
     private static final List<String> EXAMPLES =
@@ -143,7 +142,7 @@ class ModelGraphFileTest {
         picks.put("stem", "bark.texgraph.yml");
         picks.put("leaf", "../leaves/it's green.material.yml");
         picks.put("berry: red", "berry.texgraph.yml");
-        final String text = ModelGraphFile.write(compile(EXAMPLES.get(0)).graph(), picks);
+        final String text = ModelGraphFile.write(compile(EXAMPLES.getFirst()).graph(), picks);
         final ModelGraphFile.Read read = ModelGraphFile.read(library, text);
         assertTrue(read.problems().isEmpty(), read.problems().toString());
         assertEquals(List.copyOf(picks.entrySet()), List.copyOf(read.preview().entrySet()));
@@ -247,7 +246,7 @@ class ModelGraphFileTest {
             assertNotNull(evaluator.cached(part.getKey()), part.getValue());
         }
         evaluator.clear();
-        assertEquals(null, evaluator.cached(recipe.nodeParts().keySet().iterator().next()));
+        assertNull(evaluator.cached(recipe.nodeParts().keySet().iterator().next()));
     }
 
     /**
@@ -299,10 +298,9 @@ class ModelGraphFileTest {
             final int a = built.mesh().getIndices()[slot.firstTriangle() * 3 + i];
             final int b = part.getIndices()[i];
             used.add(b);
-            assertTrue(
-                    Arrays.equals(
-                            Arrays.copyOfRange(from, a * stride, a * stride + stride),
-                            Arrays.copyOfRange(to, b * stride, b * stride + stride)),
+            assertArrayEquals(
+                    Arrays.copyOfRange(from, a * stride, a * stride + stride),
+                    Arrays.copyOfRange(to, b * stride, b * stride + stride),
                     "vertex " + i + " moved");
         }
         assertEquals(to.length / stride, used.size(), "unused vertices kept");
@@ -315,7 +313,7 @@ class ModelGraphFileTest {
         final int[] footprint = {1, 2, 1};
         final float[] first = ModelSketch.draw(built.mesh(), built.slots(), footprint, 32);
         final float[] again = ModelSketch.draw(built.mesh(), built.slots(), footprint, 32);
-        assertTrue(Arrays.equals(first, again));
+        assertArrayEquals(first, again);
         assertEquals(32 * 32 * 4, first.length);
         final float background = first[0];
         boolean drawn = false;

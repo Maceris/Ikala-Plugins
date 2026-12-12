@@ -601,7 +601,8 @@ public class IkGuiInternal {
         if (context.currentTabBar == tabBar) {
             IkGuiImplDebugTools.reportError(
                     log,
-                    "Can't add tabs to the active tab bar, as the tab doesn't have an X offset yet");
+                    "Can't add tabs to the active tab bar, as the tab doesn't have an X offset"
+                            + " yet");
             return;
         }
         if (!window.hasCloseButton) {
@@ -1072,15 +1073,16 @@ public class IkGuiInternal {
                 });
         int countSameWidth = 1;
         while (widthExcess > 0.001f && countSameWidth < count) {
-            while (countSameWidth < count && view.get(0).width <= view.get(countSameWidth).width) {
+            while (countSameWidth < count
+                    && view.getFirst().width <= view.get(countSameWidth).width) {
                 countSameWidth++;
             }
             float maxWidthToRemovePerItem =
                     (countSameWidth < count && view.get(countSameWidth).width >= 0.0f)
-                            ? (view.get(0).width - view.get(countSameWidth).width)
-                            : (view.get(0).width - 1.0f);
+                            ? (view.getFirst().width - view.get(countSameWidth).width)
+                            : (view.getFirst().width - 1.0f);
             maxWidthToRemovePerItem =
-                    Math.min(view.get(0).width - widthMin, maxWidthToRemovePerItem);
+                    Math.min(view.getFirst().width - widthMin, maxWidthToRemovePerItem);
             if (maxWidthToRemovePerItem <= 0.0f) {
                 break;
             }

@@ -53,7 +53,7 @@ public final class Arithmetic {
 
         @Override
         public double value(double x, double y, double z, EvalCache cache) {
-            double result = args.get(0).value(x, y, z, cache);
+            double result = args.getFirst().value(x, y, z, cache);
             for (int i = 1; i < args.size(); ++i) {
                 final double next = args.get(i).value(x, y, z, cache);
                 result =
@@ -84,7 +84,7 @@ public final class Arithmetic {
 
         @Override
         public Interval bounds(@NonNull Box box) {
-            Interval result = args.get(0).bounds(box);
+            Interval result = args.getFirst().bounds(box);
             for (int i = 1; i < args.size(); ++i) {
                 final Interval next = args.get(i).bounds(box);
                 result =

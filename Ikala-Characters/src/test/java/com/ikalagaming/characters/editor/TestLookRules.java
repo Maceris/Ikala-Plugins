@@ -245,7 +245,7 @@ class TestLookRules {
     void fullHelmHides() {
         CharacterLook look = look();
         look.choose(HAIR, 0);
-        int hairMesh = look.slots().slots().get(HAIR).options().get(0).get(0);
+        int hairMesh = look.slots().slots().get(HAIR).options().getFirst().getFirst();
         Assertions.assertTrue(look.worn(CharacterLook.NO_PREVIEW, 0).contains(hairMesh));
         look.choose(HELMET, 1);
         Assertions.assertFalse(look.worn(CharacterLook.NO_PREVIEW, 0).contains(hairMesh));

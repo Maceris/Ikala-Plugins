@@ -30,7 +30,6 @@ import java.util.function.IntPredicate;
 @Slf4j
 public final class DagBuilder {
 
-    /** Levels at most, as a safety net. */
     /** How far apart a projected triangle's texture repeats: once a unit, as a block's does. */
     private static final double PROJECTED_REPEAT = 1;
 
@@ -40,6 +39,7 @@ public final class DagBuilder {
     /** The look of a material with no average known: mid grey, half rough, not metal. */
     private static final float[] UNKNOWN_LOOK = {0.18f, 0.18f, 0.18f, 0.5f, 0, 0.5f};
 
+    /** Levels at most, as a safety net. */
     private static final int MAX_LEVELS = 32;
 
     /** Runs of edges per worker the face contacts are searched in, so uneven runs even out. */
@@ -715,7 +715,7 @@ public final class DagBuilder {
         if (inputs.isEmpty()) {
             throw new IllegalArgumentException("A DAG needs at least one mesh");
         }
-        DagBuilder builder = new DagBuilder(inputs.get(0).getOrigin().clone(), options);
+        DagBuilder builder = new DagBuilder(inputs.getFirst().getOrigin().clone(), options);
         ExecutorService pool =
                 Executors.newFixedThreadPool(options.threads(), daemonThreads(BUILD_THREAD_NAME));
         try {
@@ -954,7 +954,7 @@ public final class DagBuilder {
      * Split each input into leaf clusters, work out how visible their triangles are, and find the
      * open border.
      *
-     * @param inputs The meshes.
+     * @param given The meshes.
      * @param pool The workers.
      */
     private void leaves(@NonNull List<LodMesh> given, @NonNull ExecutorService pool) {
@@ -1238,12 +1238,10 @@ public final class DagBuilder {
     private Map<Grouping.Corner, Integer> owners(int @NonNull [][] groups) {
         Map<Grouping.Corner, Integer> owners = new HashMap<>();
         for (int g = 0; g < groups.length; ++g) {
-            final int group = g;
             for (int id : groups[g]) {
                 final float[] corners = dag.clusters().get(id).corners();
                 for (int i = 0; i < corners.length; i += AXES) {
-                    owners.merge(
-                            Grouping.Corner.of(corners, i), group, (a, b) -> a.equals(b) ? a : -1);
+                    owners.merge(Grouping.Corner.of(corners, i), g, (a, b) -> a.equals(b) ? a : -1);
                 }
             }
         }
@@ -1390,7 +1388,8 @@ public final class DagBuilder {
      * still meet. Edges the groups share exactly are locked already, by their corners.
      *
      * @param owners Which group uses each corner; the corners found become -1.
-     * @param groups The groups.
+     * @param grouped The level's clusters and edges.
+     * @param pool The workers.
      * @return Where groups meet.
      */
     private Meetings lockTJunctions(
@@ -1468,7 +1467,7 @@ public final class DagBuilder {
      * locked in edge order, so the result doesn't depend on how they were split.
      *
      * @param owners Which group uses each corner; the corners found become -1.
-     * @param groups The groups.
+     * @param grouped The level's clusters and edges.
      * @param pool The workers.
      * @return Each face corner found, with the groups of the edges resting on it.
      */
@@ -1952,9 +1951,9 @@ public final class DagBuilder {
      */
     private static Grouping.Corner cornerOf(@NonNull LodMesh merged, int v) {
         return new Grouping.Corner(
-                Float.floatToIntBits((float) merged.position(v, 0) + 0f),
-                Float.floatToIntBits((float) merged.position(v, 1) + 0f),
-                Float.floatToIntBits((float) merged.position(v, 2) + 0f));
+                Float.floatToIntBits(merged.position(v, 0) + 0f),
+                Float.floatToIntBits(merged.position(v, 1) + 0f),
+                Float.floatToIntBits(merged.position(v, 2) + 0f));
     }
 
     /**
@@ -2687,9 +2686,9 @@ public final class DagBuilder {
             final int root = part[v];
             final Grouping.Corner corner =
                     new Grouping.Corner(
-                            Float.floatToIntBits((float) merged.position(v, 0) + 0f),
-                            Float.floatToIntBits((float) merged.position(v, 1) + 0f),
-                            Float.floatToIntBits((float) merged.position(v, 2) + 0f));
+                            Float.floatToIntBits(merged.position(v, 0) + 0f),
+                            Float.floatToIntBits(merged.position(v, 1) + 0f),
+                            Float.floatToIntBits(merged.position(v, 2) + 0f));
             locked[root] |= shared.contains(corner) || openBorder.contains(corner);
         }
         final double[] area = new double[vertices];
@@ -2742,9 +2741,7 @@ public final class DagBuilder {
         for (int v = 0; v < vertices; ++v) {
             final int at =
                     kept.vertex(
-                            (float) merged.position(v, 0),
-                            (float) merged.position(v, 1),
-                            (float) merged.position(v, 2));
+                            merged.position(v, 0), merged.position(v, 1), merged.position(v, 2));
             if (at != v) {
                 throw new IllegalStateException("Merged vertices weren't distinct");
             }

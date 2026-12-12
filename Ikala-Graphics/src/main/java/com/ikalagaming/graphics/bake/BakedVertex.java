@@ -115,7 +115,7 @@ public final class BakedVertex {
      * @return The snorm16.
      */
     public static short snorm16(float value) {
-        return (short) Math.round(Math.max(-1, Math.min(1, value)) * Short.MAX_VALUE);
+        return (short) Math.round(Math.clamp(value, -1f, 1f) * Short.MAX_VALUE);
     }
 
     /**

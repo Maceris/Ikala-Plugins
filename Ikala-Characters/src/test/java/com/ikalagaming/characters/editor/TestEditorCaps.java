@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The editor shows a seam cap only where the worn part across its seam is open, as a game's build
@@ -66,7 +67,7 @@ class TestEditorCaps {
         look.setCapSeams(CharacterLook.capSeams(built.character(), built.plan()));
         Assertions.assertTrue(
                 CharacterLook.capSeams(built.character(), built.plan()).stream()
-                        .anyMatch(seam -> seam != null),
+                        .anyMatch(Objects::nonNull),
                 "Some offered part has caps");
         Assertions.assertEquals(List.of(), caps(look, built));
 

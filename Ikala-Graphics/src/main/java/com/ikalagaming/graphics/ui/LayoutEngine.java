@@ -298,9 +298,9 @@ public final class LayoutEngine {
      */
     private static float preferred(Node<?> child, Axis axis, LayoutContext context) {
         return switch (sizing(child, axis)) {
-            case Sizing.Fixed fixed -> resolve(fixed.length(), 0, child, context);
-            case Sizing.Fit fit ->
-                    clamp(child, axis, child.fit[axis.index()], fit.min(), fit.max(), 0, context);
+            case Sizing.Fixed(var length) -> resolve(length, 0, child, context);
+            case Sizing.Fit(var fitMin, var fitMax) ->
+                    clamp(child, axis, child.fit[axis.index()], fitMin, fitMax, 0, context);
             case Sizing.Grow grow ->
                     clamp(child, axis, child.fit[axis.index()], grow.min(), grow.max(), 0, context);
         };
@@ -365,14 +365,14 @@ public final class LayoutEngine {
             Node<?> child, Axis axis, float available, boolean stretch, LayoutContext context) {
         float fitSize = child.fit[axis.index()];
         return switch (sizing(child, axis)) {
-            case Sizing.Fixed fixed -> resolve(fixed.length(), available, child, context);
-            case Sizing.Fit fit ->
+            case Sizing.Fixed(var length) -> resolve(length, available, child, context);
+            case Sizing.Fit(var fitMin, var fitMax) ->
                     clamp(
                             child,
                             axis,
                             stretch ? available : fitSize,
-                            fit.min(),
-                            fit.max(),
+                            fitMin,
+                            fitMax,
                             available,
                             context);
             case Sizing.Grow grow ->
@@ -402,15 +402,14 @@ public final class LayoutEngine {
             Sizing sizing = sizing(child, axis);
             child.size[i] =
                     switch (sizing) {
-                        case Sizing.Fixed fixed ->
-                                resolve(fixed.length(), available, child, context);
-                        case Sizing.Fit fit ->
+                        case Sizing.Fixed(var length) -> resolve(length, available, child, context);
+                        case Sizing.Fit(var fitMin, var fitMax) ->
                                 clamp(
                                         child,
                                         axis,
                                         child.fit[i],
-                                        fit.min(),
-                                        fit.max(),
+                                        fitMin,
+                                        fitMax,
                                         available,
                                         context);
                         case Sizing.Grow grow -> {

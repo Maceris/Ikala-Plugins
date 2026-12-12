@@ -40,7 +40,7 @@ class TestChatCommands {
 
     /** Chat reaches everyone; commands check permissions, change game modes and roles. */
     @Test
-    void testChatAndCommands() throws Exception {
+    void testChatAndCommands() {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
@@ -69,7 +69,7 @@ class TestChatCommands {
             run(world, () -> world.chat(bob, "hello there"));
             assertEquals("<Bob> hello there", ownerClient.last().plain());
             assertEquals("[Owner] <Owner> hi", say(world, owner, "hi", bobClient).plain());
-            assertEquals(ChatText.GOLD, bobClient.last().spans().get(0).color());
+            assertEquals(ChatText.GOLD, bobClient.last().spans().getFirst().color());
 
             say(world, bob, "/gamemode creative", bobClient);
             assertEquals("You don't have permission to do that.", bobClient.last().plain());
