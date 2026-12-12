@@ -62,6 +62,9 @@ public final class GraphicsOptions {
     /** The most frames a second. */
     public static final String FRAME_RATE = "frame-rate";
 
+    /** How much brighter or darker than the exposure picked the image shows. */
+    public static final String EXPOSURE_COMPENSATION = "exposure-compensation";
+
     /**
      * One choice of an option.
      *
@@ -126,6 +129,12 @@ public final class GraphicsOptions {
     private static final Map<String, Integer> SHADOW_BUDGETS =
             Map.of("off", 0, "low", 2, "medium", 4, "high", 8);
 
+    /** The exposure compensations, in stops, by choice key. */
+    private static final Map<String, Float> COMPENSATIONS =
+            Map.of(
+                    "-2", -2f, "-1.5", -1.5f, "-1", -1f, "-0.5", -0.5f, "0", 0f, "0.5", 0.5f, "1",
+                    1f, "1.5", 1.5f, "2", 2f);
+
     /** The frame rate limits, by choice key; 0 follows the display. */
     private static final Map<String, Integer> FRAME_RATES =
             Map.of("display", 0, "30", 30, "60", 60, "120", 120, "144", 144, "240", 240);
@@ -184,6 +193,22 @@ public final class GraphicsOptions {
                             TOGGLE,
                             settings -> String.valueOf(settings.translucentShadows),
                             (settings, key) -> settings.translucentShadows = ON.equals(key)),
+                    new Option(
+                            EXPOSURE_COMPENSATION,
+                            "GRAPHICS_EXPOSURE_COMPENSATION",
+                            List.of(
+                                    new Choice("-2", "GRAPHICS_EV_MINUS_2"),
+                                    new Choice("-1.5", "GRAPHICS_EV_MINUS_1_5"),
+                                    new Choice("-1", "GRAPHICS_EV_MINUS_1"),
+                                    new Choice("-0.5", "GRAPHICS_EV_MINUS_0_5"),
+                                    new Choice("0", "GRAPHICS_EV_0"),
+                                    new Choice("0.5", "GRAPHICS_EV_PLUS_0_5"),
+                                    new Choice("1", "GRAPHICS_EV_PLUS_1"),
+                                    new Choice("1.5", "GRAPHICS_EV_PLUS_1_5"),
+                                    new Choice("2", "GRAPHICS_EV_PLUS_2")),
+                            settings -> keyOf(COMPENSATIONS, settings.exposureCompensation),
+                            (settings, key) ->
+                                    settings.exposureCompensation = COMPENSATIONS.get(key)),
                     new Option(
                             FRAME_RATE,
                             "GRAPHICS_FRAME_RATE",
@@ -394,9 +419,9 @@ public final class GraphicsOptions {
      * @param value The value.
      * @return Its key, or the value as text if no key has it.
      */
-    private static String keyOf(@NonNull Map<String, Integer> map, int value) {
-        for (Map.Entry<String, Integer> entry : map.entrySet()) {
-            if (entry.getValue() == value) {
+    private static <T> String keyOf(@NonNull Map<String, T> map, T value) {
+        for (Map.Entry<String, T> entry : map.entrySet()) {
+            if (entry.getValue().equals(value)) {
                 return entry.getKey();
             }
         }

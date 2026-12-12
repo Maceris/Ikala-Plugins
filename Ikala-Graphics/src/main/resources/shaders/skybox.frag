@@ -131,14 +131,18 @@ float starLight(vec3 d) {
 
 // The scene color is linear light, tone mapped later. The sky's texture samples in linear light
 // already; its color is given sRGB encoded, as material colors are.
-// The sky's light, seen through the fog
+// The most a half float holds
+const float HALF_MAX = 65504.0;
+
+// The sky's light, seen through the fog. The sun's disk can pass what half floats hold when the
+// pre-exposure is up for a dim room, so the sky stops at the most they do.
 void finish(vec3 color)
 {
     if (fogEnabled != 0) {
         FogSeen seen = fogBeyond(gl_FragCoord.xy);
         color = color * seen.through + seen.light;
     }
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(min(color, vec3(HALF_MAX)), 1.0);
 }
 
 void main()

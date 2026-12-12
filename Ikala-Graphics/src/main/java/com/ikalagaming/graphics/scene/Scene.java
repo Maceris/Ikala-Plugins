@@ -202,15 +202,25 @@ public class Scene {
     @Setter private volatile float exposureCompensation;
 
     /**
-     * What every light is multiplied by as it is uploaded, so the GPU's half floats hold the
-     * scene's light at any brightness; the exposure takes it back out, so it changes nothing shown.
-     * See {@link LightUnits}. -- GETTER -- The pre-exposure. -- SETTER -- Set the pre-exposure,
-     * above 0, such as higher for a night lit only by the moon.
+     * What every light is multiplied by as it is uploaded, while the exposure doesn't adapt, so the
+     * GPU's half floats hold the scene's light at any brightness; the exposure takes it back out,
+     * so it changes nothing shown. See {@link LightUnits}. While the exposure adapts, the renderer
+     * picks the pre-exposure itself, see {@link #getPreExposure()}. -- SETTER -- Set the
+     * pre-exposure, above 0, such as higher for a night lit only by the moon.
      *
      * @param preExposure The pre-exposure.
-     * @return The pre-exposure.
      */
     @Setter private volatile float preExposure;
+
+    /**
+     * The pre-exposure the renderer picked from what the exposure adapted to, or NaN for none yet.
+     * Set by the renderer between frames, on the render thread. -- GETTER -- The automatic
+     * pre-exposure. -- SETTER -- Set the automatic pre-exposure.
+     *
+     * @param automaticPreExposure The pre-exposure, or NaN.
+     * @return The pre-exposure, or NaN.
+     */
+    @Setter private volatile float automaticPreExposure;
 
     /**
      * What the filter stage shows for this scene, like a preview showing its roughness, or null for
@@ -269,11 +279,24 @@ public class Scene {
         exposureValue = LightUnits.DEFAULT_EV100;
         exposureCompensation = 0;
         preExposure = LightUnits.REFERENCE_PRE_EXPOSURE;
+        automaticPreExposure = Float.NaN;
         camera = new Camera();
         fog = new Fog();
         skyboxDiffuse = new Vector4f(0.65f, 0.65f, 0.65f, 1f);
         debugVisualizers = new DebugVisualizers();
         frozenObserver = null;
+    }
+
+    /**
+     * What every light is multiplied by as it is uploaded this frame: while the exposure adapts,
+     * the one the renderer picked from what it adapted to, so dim rooms and nights keep their
+     * precision; otherwise the one set.
+     *
+     * @return The pre-exposure.
+     */
+    public float getPreExposure() {
+        final float automatic = automaticPreExposure;
+        return autoExposure && automatic > 0 ? automatic : preExposure;
     }
 
     /**

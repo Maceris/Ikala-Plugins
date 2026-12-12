@@ -263,7 +263,8 @@ public class Taa implements RenderStage {
                 constants.putFloat(
                         ShaderBindings.Taa.PUSH_CONSTANT_SCREEN_SIZE_OFFSET + Float.BYTES, height);
                 constants.putFloat(
-                        ShaderBindings.Taa.PUSH_CONSTANT_EXPOSURE_OFFSET, scene.displayExposure());
+                        ShaderBindings.Taa.PUSH_CONSTANT_EXPOSURE_OFFSET,
+                        scene.displayExposure() * GraphicsManager.getSettings().exposureScale());
                 constants.putInt(
                         ShaderBindings.Taa.PUSH_CONSTANT_MOTION_INDEX_OFFSET,
                         frameData.gBuffer.textures()[GBuffer.MOTION].bindlessIndex);

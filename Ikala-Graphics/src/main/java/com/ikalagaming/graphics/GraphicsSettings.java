@@ -29,6 +29,21 @@ public class GraphicsSettings {
     /** How much of the blurred image {@link #bloom} blends in, from 0 to 1. */
     public float bloomStrength = 0.04f;
 
+    /**
+     * How much brighter than the exposure picked the image is shown, in stops: 1 is twice as
+     * bright, -1 half. For the player's taste and screen; the light itself doesn't change.
+     */
+    public float exposureCompensation = 0;
+
+    /**
+     * What {@link #exposureCompensation} multiplies the exposure by.
+     *
+     * @return The factor, 1 for none.
+     */
+    public float exposureScale() {
+        return (float) Math.pow(2, exposureCompensation);
+    }
+
     /** Whether anti-aliasing is enabled. */
     public boolean antiAliasing = true;
 

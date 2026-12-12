@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.scene.LightUnits;
+
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link ExposureMath}. */
@@ -28,14 +30,50 @@ class ExposureMathTest {
         java.util.Arrays.fill(pixels, 0.5f);
         final double metered = ExposureMath.meter(histogramOf(pixels));
         assertEquals(-1, metered, HALF_BIN + 1e-6);
-        // Brought most of the way to middle gray: three quarters of the stops between them
-        final double stops = Math.log(0.18 / 0.5) / Math.log(2);
-        assertEquals(Math.pow(2, stops * 0.75), ExposureMath.exposure(metered), 0.02);
+    }
+
+    /** A bright day shows at middle gray, as the reference pre-exposure's exposure of 1 did. */
+    @Test
+    void aBrightDayShowsAtMiddleGray() {
+        final double exposure = ExposureMath.exposure(ExposureMath.FULL_LUMINANCE);
+        assertEquals(LightUnits.REFERENCE_PRE_EXPOSURE, exposure, 1e-9);
         assertEquals(
-                1,
-                ExposureMath.exposure(Math.log(0.18) / Math.log(2)),
-                1e-6,
-                "Middle gray keeps the exposure as it was");
+                ExposureMath.MIDDLE_GRAY,
+                exposure * Math.pow(2, ExposureMath.FULL_LUMINANCE),
+                1e-6);
+    }
+
+    /**
+     * A scene some stops dimmer than a bright day shows a quarter of those stops darker: a lamp-lit
+     * room ten stops down shows two and a half down.
+     */
+    @Test
+    void dimmerScenesShowPartlyDarker() {
+        final double day = ExposureMath.FULL_LUMINANCE;
+        final double room = day - 10;
+        final double shownDay = ExposureMath.exposure(day) * Math.pow(2, day);
+        final double shownRoom = ExposureMath.exposure(room) * Math.pow(2, room);
+        assertEquals(-2.5, Math.log(shownRoom / shownDay) / Math.log(2), 1e-6);
+    }
+
+    /**
+     * The curve is the one Lotomation's sky light made by hand, with its pre-exposure rising at
+     * night and a compensation taking out what the eye wouldn't adapt to: night looks as it did.
+     */
+    @Test
+    void nightLooksAsTheSkyLightMadeIt() {
+        final double reference = LightUnits.REFERENCE_PRE_EXPOSURE;
+        // A moonlit field, adapted to; the old pre-exposure was 40,000 times the reference
+        final double adapted = Math.log(0.024) / Math.log(2);
+        final double pre = 40_000;
+        final double relative =
+                Math.pow(
+                        2,
+                        (Math.log(0.18) / Math.log(2)
+                                        - (adapted + Math.log(reference * pre) / Math.log(2)))
+                                * 0.75);
+        final double old = reference * pre * relative * Math.pow(pre, -0.25);
+        assertEquals(1, ExposureMath.exposure(adapted) / old, 1e-4);
     }
 
     @Test
@@ -65,9 +103,42 @@ class ExposureMathTest {
         assertEquals(-6, adapted, 0.01);
     }
 
+    /** Past the darkest and brightest luminances adapted to, the exposure stops changing. */
     @Test
-    void nightStaysDark() {
-        assertEquals(ExposureMath.MAX_EXPOSURE, ExposureMath.exposure(-20), 1e-9);
-        assertEquals(ExposureMath.MIN_EXPOSURE, ExposureMath.exposure(10), 1e-9);
+    void adaptationHasLimits() {
+        assertEquals(
+                ExposureMath.exposure(ExposureMath.MIN_ADAPTED), ExposureMath.exposure(-30), 1e-12);
+        assertEquals(
+                ExposureMath.exposure(ExposureMath.MAX_ADAPTED), ExposureMath.exposure(30), 1e-12);
+    }
+
+    /**
+     * The pre-exposure draws the adapted scene at the same value however bright, within limits:
+     * never under the reference, never over the most, and never so much that the sun passes what
+     * half floats hold.
+     */
+    @Test
+    void preExposureFollowsTheEye() {
+        final double room = Math.log(3) / Math.log(2);
+        final float pre = ExposureMath.preExposure(room, 0);
+        assertEquals(ExposureMath.PRE_EXPOSED_ADAPTED, pre * 3, 1e-6);
+        assertEquals(
+                LightUnits.REFERENCE_PRE_EXPOSURE,
+                ExposureMath.preExposure(ExposureMath.FULL_LUMINANCE, 0),
+                1e-12,
+                "A bright day keeps the reference");
+        assertEquals(ExposureMath.MAX_PRE_EXPOSURE, ExposureMath.preExposure(-30, 0), 1e-6);
+        final float sunny = ExposureMath.preExposure(room, LightUnits.DAYLIGHT_LUX);
+        assertEquals(
+                ExposureMath.MAX_PRE_EXPOSED_DIRECTIONAL, sunny * LightUnits.DAYLIGHT_LUX, 1e-3);
+    }
+
+    /** The pre-exposure moves no faster than its limit, so history buffers keep up. */
+    @Test
+    void preExposureMovesSlowly() {
+        assertEquals(8, ExposureMath.followPreExposure(Float.NaN, 8, 0.1), 1e-6, "Starts at once");
+        final float step = ExposureMath.followPreExposure(1, 1024, 0.5);
+        assertEquals(Math.pow(2, ExposureMath.PRE_EXPOSURE_STOPS_PER_SECOND * 0.5), step, 1e-4);
+        assertEquals(0.5, ExposureMath.followPreExposure(1, 0.5f, 10), 1e-6, "Stops on it");
     }
 }

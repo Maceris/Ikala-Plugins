@@ -11,11 +11,32 @@ Exposure is a camera's, in EV100 (a sunny day about 14.8), or stops of compensat
 
 Half floats can't hold daylight and moonlight in the same units, so every light is multiplied by the scene's
 pre-exposure as it is uploaded, and the exposure divides it back out (`LightUnits`, `Scene.preExposure`). At the
-reference pre-exposure, 3/100,000, full sun comes to 3 on the GPU, the scale the shaders were tuned at; a game raises it
-for a night lit by the moon. Things kept across frames are stored at the reference scale and scaled when drawn: a level
+reference pre-exposure, 3/100,000, full sun comes to 3 on the GPU, the scale the shaders were tuned at. While the
+exposure adapts, the renderer picks the pre-exposure itself (below). Things kept across frames are stored at the reference scale and scaled when drawn: a level
 of detail bake's emission page is multiplied by its page material's emission, which is itself pre-exposed. Particles
 take their light when they spawn. Light ranges and their cutoff are measured at the reference scale, so a light reaches
 as far whatever the pre-exposure.
+
+## Automatic exposure
+
+The eye adapts to what is in view, not to the sky: a room lit by ceiling panels is about ten stops dimmer than a sunny
+field and should still read as a lit room. `auto_exposure.comp` meters absolute luminance, the pre-exposure taken out,
+and the exposure takes three quarters of the stops between the adapted luminance and a bright day away
+(`ExposureMath`): the room shows two and a half stops darker than the field, a moonlit night darker still, and night
+stays dark without a floor or a night knob. Full adaptation was tried and made a dusk forest look like day.
+
+- **Absolute, not relative:** metering the pre-exposed color with limits a few stops either side of it tied the eye to
+  whatever pre-exposure the game set. Lotomation set it from the sky, so a lamp-lit room by day sat under the
+  meter's darkest bin and drew near black. The absolute curve is the one Lotomation had built by hand for nights
+  out of a sky-driven pre-exposure and a compensation, so outdoor days and nights look as they did.
+- **Pre-exposure follows the eye:** the CPU reads the adapted luminance back a frame or two late and pre-exposes the
+  next frames so it lands near 0.03 on the GPU, keeping dim rooms and nights in the half floats' precision. It
+  never goes below the reference, above 128, or so high that the directional light passes 100 on the GPU, since a
+  dim room's pre-exposure would take sunlight through a window, and the sun's disk, past what half floats hold;
+  the sky also clamps to the half float maximum. It moves at most two stops a second, so history buffers (TAA, fog,
+  the visibility filter) see small changes rather than rescaling.
+- **Compensation is the player's:** `GraphicsSettings.exposureCompensation`, the Exposure compensation option, shifts
+  the shown exposure by whole and half stops for taste and screens. It changes nothing about the light.
 
 ## Many lights: clustered culling
 

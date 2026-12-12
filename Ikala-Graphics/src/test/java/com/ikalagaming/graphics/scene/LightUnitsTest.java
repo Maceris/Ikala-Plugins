@@ -43,4 +43,17 @@ class LightUnitsTest {
         scene.setExposureCompensation(-2);
         assertEquals(0.25, scene.displayExposure(), 1e-6);
     }
+
+    /** While adapting, the pre-exposure the renderer picked is the one used, once there is one. */
+    @Test
+    void testAutomaticPreExposure() {
+        final Scene scene = new Scene(16, 16);
+        scene.setPreExposure(2);
+        scene.setAutomaticPreExposure(5);
+        assertEquals(2, scene.getPreExposure(), "Not adapting");
+        scene.setAutoExposure(true);
+        assertEquals(5, scene.getPreExposure());
+        scene.setAutomaticPreExposure(Float.NaN);
+        assertEquals(2, scene.getPreExposure(), "None picked yet");
+    }
 }

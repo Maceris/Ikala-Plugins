@@ -356,14 +356,17 @@ public class ShaderBindings {
         /** How fast it adapts toward darker. */
         public static final int SPEED_DOWN_OFFSET = SPEED_UP_OFFSET + Float.BYTES;
 
-        /** The least exposure. */
-        public static final int MIN_EXPOSURE_OFFSET = SPEED_DOWN_OFFSET + Float.BYTES;
+        /** This frame's pre-exposure. */
+        public static final int PRE_EXPOSURE_OFFSET = SPEED_DOWN_OFFSET + Float.BYTES;
 
-        /** The most exposure. */
-        public static final int MAX_EXPOSURE_OFFSET = MIN_EXPOSURE_OFFSET + Float.BYTES;
+        /** The log2 luminance shown at middle gray. */
+        public static final int FULL_LUMINANCE_OFFSET = PRE_EXPOSURE_OFFSET + Float.BYTES;
+
+        /** The exposure that shows it there with no pre-exposure. */
+        public static final int FULL_EXPOSURE_OFFSET = FULL_LUMINANCE_OFFSET + Float.BYTES;
 
         /** The size of the push constants in bytes. */
-        public static final int PUSH_CONSTANTS_SIZE = MAX_EXPOSURE_OFFSET + Float.BYTES;
+        public static final int PUSH_CONSTANTS_SIZE = FULL_EXPOSURE_OFFSET + Float.BYTES;
 
         /** Count the scene's luminance into the histogram. */
         public static final int MODE_HISTOGRAM = 0;

@@ -26,7 +26,8 @@ import java.nio.LongBuffer;
  * Automatic exposure, for the tone map stage: meters the scene color before tone mapping and adapts
  * to it over time, see {@code auto_exposure.comp} and {@link ExposureMath}. The exposure stays on
  * the GPU, in a small state buffer the tone map reads by its address; it is host visible so the
- * debug window can show it.
+ * debug window can show it, and so the pre-exposure can follow what was adapted to, a frame or two
+ * late, see {@link #nextPreExposure}.
  */
 public class AutoExposure {
 
@@ -68,6 +69,9 @@ public class AutoExposure {
 
     /** When the last frame metered, from {@link System#nanoTime()}, or 0 for none yet. */
     private long lastNanos;
+
+    /** How long the last frame metered took, in seconds. */
+    private double lastSeconds;
 
     /**
      * Set up the helper.
@@ -159,9 +163,26 @@ public class AutoExposure {
     }
 
     /**
+     * The pre-exposure for the next frame: following what the eye adapted to, no faster than {@link
+     * ExposureMath#PRE_EXPOSURE_STOPS_PER_SECOND}, or at once when there was none.
+     *
+     * @param current The automatic pre-exposure now, or NaN for none.
+     * @param directionalLux The scene's directional light, in lux, 0 for none.
+     * @return The pre-exposure, or NaN until something was adapted to.
+     */
+    public float nextPreExposure(float current, float directionalLux) {
+        final long base = exposureState.allocationInfo.pMappedData();
+        if (MemoryUtil.memGetInt(base + STATE_VALID_OFFSET) == 0) {
+            return Float.NaN;
+        }
+        final float wanted = ExposureMath.preExposure(MemoryUtil.memGetFloat(base), directionalLux);
+        return ExposureMath.followPreExposure(current, wanted, lastSeconds);
+    }
+
+    /**
      * The average log2 luminance metered last, for the debug window.
      *
-     * @return The log2 luminance, or NaN before any.
+     * @return The log2 luminance, in cd/m^2, or NaN before any.
      */
     public float getMetered() {
         final long base = exposureState.allocationInfo.pMappedData();
@@ -187,19 +208,22 @@ public class AutoExposure {
      * @param source The scene color.
      * @param width Its width to meter.
      * @param height Its height to meter.
+     * @param preExposure What every light was multiplied by this frame.
      */
     public void record(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
             @NonNull TextureInfoVulkan source,
             int width,
-            int height) {
+            int height,
+            float preExposure) {
         final long now = System.nanoTime();
         final double seconds =
                 lastNanos == 0
                         ? 0
                         : Math.min((now - lastNanos) / NANOS_PER_SECOND, MAX_FRAME_SECONDS);
         lastNanos = now;
+        lastSeconds = seconds;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Last frame's tone map read the state, and its adapt pass cleared the histogram
             barrier(
@@ -230,10 +254,12 @@ public class AutoExposure {
             constants.putFloat(ShaderBindings.AutoExposure.SPEED_UP_OFFSET, ExposureMath.SPEED_UP);
             constants.putFloat(
                     ShaderBindings.AutoExposure.SPEED_DOWN_OFFSET, ExposureMath.SPEED_DOWN);
+            constants.putFloat(ShaderBindings.AutoExposure.PRE_EXPOSURE_OFFSET, preExposure);
             constants.putFloat(
-                    ShaderBindings.AutoExposure.MIN_EXPOSURE_OFFSET, ExposureMath.MIN_EXPOSURE);
+                    ShaderBindings.AutoExposure.FULL_LUMINANCE_OFFSET, ExposureMath.FULL_LUMINANCE);
             constants.putFloat(
-                    ShaderBindings.AutoExposure.MAX_EXPOSURE_OFFSET, ExposureMath.MAX_EXPOSURE);
+                    ShaderBindings.AutoExposure.FULL_EXPOSURE_OFFSET,
+                    (float) ExposureMath.exposure(ExposureMath.FULL_LUMINANCE));
 
             constants.putInt(
                     ShaderBindings.AutoExposure.MODE_OFFSET,

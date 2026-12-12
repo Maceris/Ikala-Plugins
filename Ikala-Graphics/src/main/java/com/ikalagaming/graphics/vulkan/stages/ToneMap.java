@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.vulkan.BloomMath;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
@@ -170,9 +171,19 @@ public class ToneMap implements RenderStage {
             // Meter what is about to be shown, outside the render pass
             final boolean auto = scene != null && scene.isAutoExposure();
             if (auto && width > 0 && height > 0) {
-                autoExposure.record(commandBuffer, state, source, width, height);
+                autoExposure.record(
+                        commandBuffer, state, source, width, height, scene.getPreExposure());
+                // The next frame's lights follow what the eye adapted to
+                final DirectionalLight sun = scene.getSceneLights().getDirLight();
+                scene.setAutomaticPreExposure(
+                        autoExposure.nextPreExposure(
+                                scene.getAutomaticPreExposure(),
+                                sun == null ? 0 : sun.getIntensity()));
             } else if (!auto) {
                 autoExposure.reset();
+                if (scene != null) {
+                    scene.setAutomaticPreExposure(Float.NaN);
+                }
             }
             final GraphicsSettings settings = GraphicsManager.getSettings();
             final int bloomLevels =
@@ -209,7 +220,7 @@ public class ToneMap implements RenderStage {
                         source.bindlessIndex);
                 constants.putFloat(
                         ShaderBindings.ToneMap.PUSH_CONSTANT_EXPOSURE_OFFSET,
-                        scene.displayExposure());
+                        scene.displayExposure() * settings.exposureScale());
                 constants.putLong(
                         ShaderBindings.ToneMap.PUSH_CONSTANT_EXPOSURE_STATE_OFFSET,
                         autoExposure.getStateAddress());
