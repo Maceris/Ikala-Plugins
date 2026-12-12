@@ -65,8 +65,14 @@ public record PlayerInput(int buttons, int yaw, int pitch, int slot) {
     /** With {@link #DROP}, throw every one held instead of one. */
     public static final int DROP_ALL = 1 << 11;
 
+    /**
+     * Use the body's special move, for creatures that have one: on the ground a leaper leaps, and
+     * in the air a leaper steers its leap and a glider glides. Held, like the movement keys.
+     */
+    public static final int ABILITY = 1 << 12;
+
     /** Every button there is. */
-    public static final int ALL_BUTTONS = (1 << 12) - 1;
+    public static final int ALL_BUTTONS = (1 << 13) - 1;
 
     /** Buttons that are presses rather than held, which a lost input mustn't repeat. */
     public static final int PRESSES = PLACE | DROP | DROP_ALL;

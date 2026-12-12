@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
+import com.ikalagaming.factory.server.TeleportRequest;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Body;
@@ -147,6 +148,12 @@ public final class GoTo implements BotBehavior {
     /** The frame it last pressed at a door. */
     private long doorFrame = Long.MIN_VALUE / 2;
 
+    /** The first frame it can teleport again. */
+    private long teleportFrame = Long.MIN_VALUE;
+
+    /** The teleport it asked for with its last input, or null. */
+    private TeleportRequest teleport;
+
     /**
      * Walk a player's body to a block.
      *
@@ -219,8 +226,14 @@ public final class GoTo implements BotBehavior {
     }
 
     @Override
+    public TeleportRequest teleport() {
+        return teleport;
+    }
+
+    @Override
     public PlayerInput input(
             long frame, @NonNull Movement self, @NonNull Function<String, Movement> players) {
+        teleport = null;
         // A flier up in the air hovers while it waits or once it is there, rather than falling
         final boolean hovers =
                 profile.flies() && self.mode() == MoveMode.FLYING && !self.onGround();
@@ -245,7 +258,7 @@ public final class GoTo implements BotBehavior {
             if (opening != null) {
                 return opening;
             }
-            final PlayerInput input = follower.input(self);
+            final PlayerInput input = followerInput(self, frame);
             switch (follower.status()) {
                 case FOLLOWING -> {
                     claim(frame);
@@ -413,6 +426,24 @@ public final class GoTo implements BotBehavior {
     }
 
     /**
+     * The follower's input for a frame, and the teleport it asks for, if any. A teleport is taken
+     * to happen, so it doesn't ask again until its teleport is ready; if the world refused it, the
+     * follower asks again then.
+     *
+     * @param self Where the body is.
+     * @param frame The frame.
+     * @return The input.
+     */
+    private PlayerInput followerInput(Movement self, long frame) {
+        final PlayerInput input = follower.input(self, frame >= teleportFrame);
+        teleport = follower.teleport();
+        if (teleport != null) {
+            teleportFrame = frame + profile.teleportFrames();
+        }
+        return input;
+    }
+
+    /**
      * Start following a path.
      *
      * @param found The path.
@@ -425,7 +456,7 @@ public final class GoTo implements BotBehavior {
         follower = new PathFollower(path, profile, body, navigation.view());
         status = Status.WALKING;
         claimedMove = -1;
-        final PlayerInput input = follower.input(self);
+        final PlayerInput input = followerInput(self, frame);
         claim(frame);
         return input;
     }

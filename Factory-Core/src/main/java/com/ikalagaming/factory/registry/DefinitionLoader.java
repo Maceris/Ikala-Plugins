@@ -30,8 +30,8 @@ import java.util.*;
 
 /**
  * Loads the game's definitions from content folders ({@link ContentFolders}) into registries: each
- * folder's tags from its {@link TagFile}, then one KVT file per definition for materials, blocks and
- * items. They are rules, which the server, the client and the tools all read.
+ * folder's tags from its {@link TagFile}, then one KVT file per definition for materials, blocks
+ * and items. They are rules, which the server, the client and the tools all read.
  *
  * <ul>
  *   <li>{@code tags.yml}: tag names nested under their parents, see {@link TagFile}.
@@ -121,6 +121,27 @@ public class DefinitionLoader {
 
     /** Whether a movement profile leaves fluids. */
     public static final String KEY_LEAVES_FLUID = "leaves_fluid";
+
+    /** The longest leap a movement profile makes, in blocks. */
+    public static final String KEY_LEAP = "leap";
+
+    /** How high a movement profile's leap rises. */
+    public static final String KEY_LEAP_HEIGHT = "leap_height";
+
+    /** How fast a movement profile glides across. */
+    public static final String KEY_GLIDE_SPEED = "glide_speed";
+
+    /** How fast a movement profile sinks while gliding. */
+    public static final String KEY_GLIDE_SINK = "glide_sink";
+
+    /** How far a movement profile teleports. */
+    public static final String KEY_TELEPORT = "teleport";
+
+    /** How long a movement profile's teleport takes. */
+    public static final String KEY_TELEPORT_TIME = "teleport_time";
+
+    /** How long a movement profile waits between teleports. */
+    public static final String KEY_TELEPORT_COOLDOWN = "teleport_cooldown";
 
     /** Whether a movement profile opens doors. */
     public static final String KEY_DOORS = "doors";
@@ -340,7 +361,15 @@ public class DefinitionLoader {
                                 values.number(KEY_HARMFUL_COST),
                                 values.number(KEY_FLY_SPEED),
                                 values.number(KEY_SWIM_SPEED),
-                                values.flag(KEY_LEAVES_FLUID)));
+                                values.flag(KEY_LEAVES_FLUID),
+                                new MovementProfile.Specials(
+                                        (int) values.number(KEY_LEAP),
+                                        values.number(KEY_LEAP_HEIGHT),
+                                        values.number(KEY_GLIDE_SPEED),
+                                        values.number(KEY_GLIDE_SINK),
+                                        values.number(KEY_TELEPORT),
+                                        values.number(KEY_TELEPORT_TIME),
+                                        values.number(KEY_TELEPORT_COOLDOWN))));
             } catch (IllegalArgumentException e) {
                 log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
             }
@@ -497,8 +526,8 @@ public class DefinitionLoader {
     }
 
     /**
-     * Declare every folder's tags, in folder order, so a tag keeps the parent it was first
-     * declared under.
+     * Declare every folder's tags, in folder order, so a tag keeps the parent it was first declared
+     * under.
      *
      * @param folders The content folders, in load order.
      * @param tagRegistry Where we are registering tags.

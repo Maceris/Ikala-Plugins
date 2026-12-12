@@ -483,6 +483,9 @@ public final class ServerWorld implements AutoCloseable {
     /** The frame each creature last used a door in, by entity. Tick thread only. */
     private final Map<Long, Long> creatureUses = new HashMap<>();
 
+    /** The first world frame each creature that has teleported can teleport again. */
+    private final Map<Long, Long> creatureTeleports = new HashMap<>();
+
     /** How long blocks take to break. */
     private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
 
@@ -1706,6 +1709,7 @@ public final class ServerWorld implements AutoCloseable {
             return false;
         }
         creatureUses.remove(entity);
+        creatureTeleports.remove(entity);
         sim.destroy(entity);
         return true;
     }
@@ -1783,6 +1787,10 @@ public final class ServerWorld implements AutoCloseable {
                     PlayerSimulation.INPUT,
                     entity,
                     entry.getValue().input(frame, movement, this::movementOf).sanitized());
+            final TeleportRequest teleport = entry.getValue().teleport();
+            if (teleport != null) {
+                teleportCreature(entity, teleport, frame);
+            }
         }
         Creatures.step(sim, worldBlocks, this::simulatedAt);
         for (long entity : creatures.keySet()) {
@@ -1790,6 +1798,49 @@ public final class ServerWorld implements AutoCloseable {
                 useDoor(entity, frame);
             }
         }
+    }
+
+    /**
+     * Teleport a creature where its behavior asked, if its kind teleports that far, its last
+     * teleport is long enough ago, and its body fits there. The target may be up to a block further
+     * than its teleport, since a creature doesn't stand exactly in the middle of its cell. Tick
+     * thread only.
+     *
+     * @param entity The creature.
+     * @param teleport Where to.
+     * @param frame The world frame.
+     */
+    private void teleportCreature(long entity, TeleportRequest teleport, long frame) {
+        final Long ready = creatureTeleports.get(entity);
+        if (ready != null && frame < ready) {
+            return;
+        }
+        final Creature creature = sim.get(Creatures.CREATURE, entity);
+        final CreatureKind kind = creatureKinds.get(creature.kind());
+        if (kind == null || !kind.movement().specials().teleports()) {
+            return;
+        }
+        final Movement before = sim.get(PlayerSimulation.MOVEMENT, entity);
+        final double dx = (double) (teleport.x() - before.x()) / Fixed.ONE;
+        final double dy = (double) (teleport.y() - before.y()) / Fixed.ONE;
+        final double dz = (double) (teleport.z() - before.z()) / Fixed.ONE;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) > kind.movement().specials().teleport() + 1) {
+            return;
+        }
+        final Movement after =
+                PlayerSimulation.teleport(
+                        before,
+                        teleport.x(),
+                        teleport.y(),
+                        teleport.z(),
+                        worldBlocks,
+                        creature.body(),
+                        creature.gait());
+        if (after == null) {
+            return;
+        }
+        sim.set(PlayerSimulation.MOVEMENT, entity, after);
+        creatureTeleports.put(entity, frame + kind.movement().teleportFrames());
     }
 
     /**

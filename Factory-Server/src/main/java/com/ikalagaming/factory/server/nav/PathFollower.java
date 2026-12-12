@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.server.BotBehavior;
+import com.ikalagaming.factory.server.TeleportRequest;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
@@ -28,6 +29,12 @@ import java.util.List;
  * all the while, so at the top it climbs until it clears the wall and steps off onto it. Going down
  * or getting on, it lets go to slide and sneaks once its feet are at the place, which holds it
  * there. Walking off a ladder it climbs or holds on to keep its feet level with the floor beside.
+ *
+ * <p>For special moves it holds the ability button: leaping from near the middle of its cell, at
+ * the speed across that lands it on the place; gliding once off the edge, until it is over the
+ * place, then sinking onto it. At a blink it stands and asks to teleport to the place. A creature
+ * whose teleport has a cooldown asks to teleport ahead along its path, when it can and that saves
+ * at least {@link #TELEPORT_SAVING} milliseconds.
  */
 public final class PathFollower {
 
@@ -89,6 +96,15 @@ public final class PathFollower {
     /** How fast it closes on a place it stops at, per meter away, in m/s. */
     private static final double ARRIVE_RATE = 3;
 
+    /** How much a teleport ahead along the path must save, in milliseconds. */
+    static final double TELEPORT_SAVING = 1000;
+
+    /** The most frames it looks ahead for a body in the air to come down: ten seconds. */
+    private static final int MOST_AIR_FRAMES = 10_000 / Frames.FRAME_MILLIS;
+
+    /** How far its middle may be past the middle of its cell when it leaps, in meters. */
+    private static final double LEAP_LATE = 0.25;
+
     /** Meters per second in a {@link Fixed} unit per frame. */
     private static final double SPEED_UNIT = 1000.0 / Frames.FRAME_MILLIS / Fixed.ONE;
 
@@ -118,6 +134,12 @@ public final class PathFollower {
 
     /** How it is going. */
     private Status status;
+
+    /** The teleport it asked for with its last input, or null. */
+    private TeleportRequest teleport;
+
+    /** The move a teleport ahead along the path ends at, or -1. */
+    private int skipTo = -1;
 
     /**
      * Follow a path.
@@ -207,15 +229,45 @@ public final class PathFollower {
     }
 
     /**
-     * The input for a frame.
+     * The input for a frame, for a body that can't teleport now.
      *
      * @param self Where the body is after the frame before.
      * @return The input.
      */
     public PlayerInput input(@NonNull Movement self) {
+        return input(self, false);
+    }
+
+    /**
+     * The teleport it asked for with its last input.
+     *
+     * @return The teleport, or null for none.
+     */
+    public TeleportRequest teleport() {
+        return teleport;
+    }
+
+    /**
+     * The input for a frame.
+     *
+     * @param self Where the body is after the frame before.
+     * @param canTeleport Whether it can teleport now: its last teleport is long enough ago.
+     * @return The input.
+     */
+    public PlayerInput input(@NonNull Movement self, boolean canTeleport) {
+        teleport = null;
         final double x = (double) self.x() / Fixed.ONE;
         final double y = (double) self.y() / Fixed.ONE;
         final double z = (double) self.z() / Fixed.ONE;
+        if (skipTo >= next
+                && status == Status.FOLLOWING
+                && reached(moves.get(skipTo), self, x, y, z)) {
+            // Teleported ahead
+            next = skipTo;
+            nearest = Double.MAX_VALUE;
+            idle = 0;
+        }
+        skipTo = -1;
         while (status == Status.FOLLOWING && reached(moves.get(next), self, x, y, z)) {
             ++next;
             nearest = Double.MAX_VALUE;
@@ -241,6 +293,32 @@ public final class PathFollower {
         }
         if (move.kind().flies() || move.kind().swims()) {
             return fly(self, move, distance, y - ty, dx, dz);
+        }
+        final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
+        switch (move.kind()) {
+            case BLINK -> {
+                // Stand, and teleport when it can
+                if (canTeleport) {
+                    teleport = target(move);
+                }
+                return new PlayerInput(0, yaw, 0);
+            }
+            case LEAP -> {
+                return leap(self, from, move, distance, y, dx, dz);
+            }
+            case GLIDE -> {
+                return glide(self, from, move, distance, dx, dz);
+            }
+            default -> {
+                if (canTeleport && self.onGround()) {
+                    final int ahead = shortcut(x, y, z);
+                    if (ahead >= 0) {
+                        teleport = target(moves.get(ahead));
+                        skipTo = ahead;
+                        return new PlayerInput(0, yaw, 0);
+                    }
+                }
+            }
         }
         // How fast it goes toward the place now, and how far its middle is from the face of the
         // cell it is leaving, along the move
@@ -315,7 +393,170 @@ public final class PathFollower {
             buttons |= PlayerInput.UP;
         }
         buttons |= climb;
+        return new PlayerInput(buttons, yaw, 0);
+    }
+
+    /**
+     * Where a teleport to a move's end place puts the feet: in the middle of its cell, on its
+     * floor.
+     *
+     * @param move The move.
+     * @return The teleport.
+     */
+    private static TeleportRequest target(Move move) {
+        return new TeleportRequest(
+                move.x() * Fixed.ONE + Fixed.ONE / 2,
+                (long) move.feet() * Fixed.ONE / BlockShape.CELL,
+                move.z() * Fixed.ONE + Fixed.ONE / 2);
+    }
+
+    /**
+     * The move ahead whose end a teleport with a cooldown should go to: the one within the
+     * teleport's reach of the feet that saves the most time against following the path there, if
+     * it saves at least {@link #TELEPORT_SAVING}. Only standing places at the end of moves on the
+     * ground count, not leaves or ladders.
+     *
+     * @param x The body's x, in meters.
+     * @param y The body's feet, in meters.
+     * @param z The body's z, in meters.
+     * @return The move's index, or -1 for none.
+     */
+    private int shortcut(double x, double y, double z) {
+        final MovementProfile.Specials specials = profile.specials();
+        if (!specials.teleports() || specials.blinks()) {
+            return -1;
+        }
+        final double reach = specials.teleport();
+        final double took = profile.teleportMillis();
+        double cost = 0;
+        double best = TELEPORT_SAVING;
+        int found = -1;
+        for (int i = next; i < moves.size(); ++i) {
+            final Move move = moves.get(i);
+            cost += move.cost();
+            if (move.kind().intoLeaf() || move.kind().climbs()) {
+                continue;
+            }
+            final double ex = move.x() + 0.5 - x;
+            final double ey = (double) move.feet() / BlockShape.CELL - y;
+            final double ez = move.z() + 0.5 - z;
+            if (Math.sqrt(ex * ex + ey * ey + ez * ez) > reach) {
+                continue;
+            }
+            if (cost - took > best) {
+                best = cost - took;
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The input for a leap: walk to near the middle of the cell it leaves, then hold the ability
+     * button, which leaps, and in the air keep holding it and steer at the speed across that brings
+     * it over the place as its feet come down to the place's floor.
+     *
+     * @param self Where the body is.
+     * @param from Where the move starts.
+     * @param move The move.
+     * @param distance How far the place's middle is along x and z, in meters.
+     * @param y The feet, in meters.
+     * @param dx The middle's x from the body, in meters.
+     * @param dz The middle's z from the body, in meters.
+     * @return The input.
+     */
+    @SuppressWarnings("java:S107") // Where it is, the move and the way to it
+    private PlayerInput leap(
+            Movement self, Move from, Move move, double distance, double y, double dx, double dz) {
         final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
+        final double toward =
+                distance > 1e-6
+                        ? (self.vx() * SPEED_UNIT * dx + self.vz() * SPEED_UNIT * dz) / distance
+                        : 0;
+        if (self.onGround()) {
+            // Its middle's distance past the middle of the cell it leaves, along the move
+            final double past = 0.5 - toFace(from, move, (double) self.x() / Fixed.ONE,
+                    (double) self.z() / Fixed.ONE);
+            if (past < -MovementProfile.LEAP_TAKEOFF) {
+                final int buttons = toward < CAREFUL_SPEED ? PlayerInput.FORWARD : 0;
+                return new PlayerInput(buttons, yaw, 0);
+            }
+            if (past > LEAP_LATE && inColumn(from, (double) self.x() / Fixed.ONE,
+                    (double) self.z() / Fixed.ONE)) {
+                // Too far on: back up first
+                return new PlayerInput(PlayerInput.BACK, yaw, 0);
+            }
+            return new PlayerInput(PlayerInput.ABILITY | PlayerInput.FORWARD, yaw, 0);
+        }
+        final int frames =
+                landingFrames(self.vy(), self.y(), (long) move.feet() * Fixed.GRID);
+        final double wanted =
+                frames > 0
+                        ? Math.min(profile.leapSpeed(), distance * 1000 / (frames * (double) Frames.FRAME_MILLIS))
+                        : 0;
+        int buttons = PlayerInput.ABILITY;
+        if (toward < wanted) {
+            buttons |= PlayerInput.FORWARD;
+        } else if (toward > wanted + SPEED_SLACK) {
+            buttons |= PlayerInput.BACK;
+        }
+        return new PlayerInput(buttons, yaw, 0);
+    }
+
+    /**
+     * How many frames until a body in the air comes down to a height, stepped as movement steps
+     * it.
+     *
+     * @param vy Its speed up, in {@link Fixed} units per frame.
+     * @param feet Its feet, in units.
+     * @param floor The height, in units.
+     * @return The frames, at least 1; 0 if it is already below and falling.
+     */
+    private static int landingFrames(long vy, long feet, long floor) {
+        long speed = vy;
+        long at = feet;
+        int frames = 0;
+        while (frames < MOST_AIR_FRAMES) {
+            speed = Math.max(speed - PlayerSimulation.GRAVITY, -PlayerSimulation.TERMINAL_SPEED);
+            at += speed;
+            ++frames;
+            if (speed <= 0 && at <= floor) {
+                return frames;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * The input for a glide: walk carefully off the edge, then hold the ability button to glide
+     * straight for the place, and stop going across once over it to sink onto it.
+     *
+     * @param self Where the body is.
+     * @param from Where the move starts.
+     * @param move The move.
+     * @param distance How far the place's middle is along x and z, in meters.
+     * @param dx The middle's x from the body, in meters.
+     * @param dz The middle's z from the body, in meters.
+     * @return The input.
+     */
+    private PlayerInput glide(
+            Movement self, Move from, Move move, double distance, double dx, double dz) {
+        final int yaw = distance > 1e-6 ? BotBehavior.yawToward(dx, dz) : self.yaw();
+        if (self.onGround()) {
+            final double toward =
+                    distance > 1e-6
+                            ? (self.vx() * SPEED_UNIT * dx + self.vz() * SPEED_UNIT * dz)
+                                    / distance
+                            : 0;
+            final double face =
+                    toFace(from, move, (double) self.x() / Fixed.ONE, (double) self.z() / Fixed.ONE);
+            final double wanted = face < CAREFUL_DISTANCE ? CAREFUL_SPEED : walkSpeed(
+                    (double) self.x() / Fixed.ONE, (double) self.y() / Fixed.ONE,
+                    (double) self.z() / Fixed.ONE);
+            return new PlayerInput(toward < wanted ? PlayerInput.FORWARD : 0, yaw, 0);
+        }
+        final double step = profile.specials().glideSpeed() * Frames.FRAME_MILLIS / 1000;
+        final int buttons = PlayerInput.ABILITY | (distance > step ? PlayerInput.FORWARD : 0);
         return new PlayerInput(buttons, yaw, 0);
     }
 

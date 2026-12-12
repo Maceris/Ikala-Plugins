@@ -14,8 +14,27 @@ import lombok.NonNull;
  * @param feet Where the body's feet end, in 1/16 m grid steps: at an air leaf, its bottom.
  * @param cost How long it takes, in milliseconds.
  * @param side The side of the air leaf it ends in, in blocks; 1 for every other place.
+ * @param special What a special move was made with, for what its link needs: a leap's rise in grid
+ *     steps, a glide's ratio in sixteenths, a blink's length in whole blocks; 0 for every other
+ *     move.
  */
-public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, int side) {
+public record Move(
+        @NonNull Kind kind, int x, int y, int z, int feet, int cost, int side, int special) {
+
+    /**
+     * A move that isn't special.
+     *
+     * @param kind How the body gets there.
+     * @param x The x of the place it ends at.
+     * @param y The y of the place it ends at.
+     * @param z The z of the place it ends at.
+     * @param feet Where the body's feet end, in 1/16 m grid steps.
+     * @param cost How long it takes, in milliseconds.
+     * @param side The side of the air leaf it ends in, in blocks; 1 for every other place.
+     */
+    public Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, int side) {
+        this(kind, x, y, z, feet, cost, side, 0);
+    }
 
     /**
      * A move to a place that isn't an air leaf larger than a block.
@@ -38,7 +57,7 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, 
      * @return The move.
      */
     public Move withCost(int cost) {
-        return new Move(kind, x, y, z, feet, cost, side);
+        return new Move(kind, x, y, z, feet, cost, side, special);
     }
 
     /**
@@ -123,7 +142,28 @@ public record Move(@NonNull Kind kind, int x, int y, int z, int feet, int cost, 
          * Out of the water onto a standing place: across one of its faces, or up onto a bank, for a
          * swimmer.
          */
-        SWIM_OUT;
+        SWIM_OUT,
+        /**
+         * Leaping straight out from a standing place to one up to the profile's leap away, over
+         * whatever is in between that the arc clears, with the ability button.
+         */
+        LEAP,
+        /**
+         * Walking off an edge with the ability button held and gliding straight out, sinking as
+         * the profile's glide ratio says, to the first floor in the way.
+         */
+        GLIDE,
+        /** Teleporting from a standing place to one near it, through anything in between. */
+        BLINK;
+
+        /**
+         * Whether it is one of the special moves, which come from abilities.
+         *
+         * @return True for leaps, glides and blinks.
+         */
+        public boolean special() {
+            return this == LEAP || this == GLIDE || this == BLINK;
+        }
 
         /**
          * Whether it is one of the climbing moves, which only climbers make.

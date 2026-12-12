@@ -42,6 +42,15 @@ public interface BotBehavior {
             long frame, @NonNull Movement self, @NonNull Function<String, Movement> players);
 
     /**
+     * Where it wants to teleport after the input it just gave, for creatures that teleport.
+     *
+     * @return The teleport, or null for none.
+     */
+    default TeleportRequest teleport() {
+        return null;
+    }
+
+    /**
      * Stand still, looking where it looks.
      *
      * @return The behavior.

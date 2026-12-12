@@ -61,7 +61,7 @@ public final class PlayerSimulation {
     public static final long GRAVITY = Fixed.perFrameSquared(25, 1);
 
     /** The fastest fall: 60 m/s. */
-    static final long TERMINAL_SPEED = Fixed.perFrame(60, 1);
+    public static final long TERMINAL_SPEED = Fixed.perFrame(60, 1);
 
     /** The speed a jump starts with: 8.3 m/s, which rises a little over 1.3 m. */
     public static final long JUMP_SPEED = Fixed.perFrame(83, 10);
@@ -226,8 +226,16 @@ public final class PlayerSimulation {
         final boolean wading =
                 !submerged && blocks.fluid(column, (int) (before.y() >> Fixed.SHIFT), row);
         final long onLand = input.held(PlayerInput.SPRINT) ? gait.sprintSpeed() : gait.walkSpeed();
+        // The ability button: a leaper leaps from the ground and steers in the air; a glider glides
+        final boolean ability = input.held(PlayerInput.ABILITY) && !submerged && !wading;
+        final boolean leaping = ability && gait.leaps();
+        final boolean gliding = ability && gait.glides() && !before.onGround();
         final long speed;
-        if (submerged && gait.swims()) {
+        if (gliding) {
+            speed = gait.glideSpeed();
+        } else if (leaping) {
+            speed = gait.leapSpeed();
+        } else if (submerged && gait.swims()) {
             speed = gait.swimSpeed();
         } else if (submerged || wading) {
             // Wading, or walking the bottom for one that doesn't swim
@@ -265,11 +273,16 @@ public final class PlayerSimulation {
                         | (clinging ? walls : 0);
         final boolean swimming = submerged && climb == 0 && !hanging;
         final long control =
-                before.onGround() || climb != 0 || hanging || swimming
+                before.onGround() || climb != 0 || hanging || swimming || leaping
                         ? GROUND_CONTROL
                         : AIR_CONTROL;
         long vx = approach(before.vx(), wanted[0], control);
         long vz = approach(before.vz(), wanted[1], control);
+        if (gliding && climb == 0 && !hanging) {
+            // A glide goes where the keys point at its glide speed, from the first frame
+            vx = wanted[0];
+            vz = wanted[1];
+        }
         long vy = before.mode() == MoveMode.WALKING ? before.vy() : 0;
         if (hanging) {
             vx = Math.clamp(vx, -gait.climbSideSpeed(), gait.climbSideSpeed());
@@ -300,7 +313,9 @@ public final class PlayerSimulation {
             // Out of a fluid, wading, or leaping out of one faster than it swims
             final boolean out =
                     !before.onGround() && climbsOut(blocks, min, max, input, wanted, gait);
-            if (before.onGround() && input.held(PlayerInput.UP)) {
+            if (before.onGround() && leaping) {
+                vy = gait.leapJumpSpeed();
+            } else if (before.onGround() && input.held(PlayerInput.UP)) {
                 vy = gait.jumpSpeed();
             } else if (out && wading) {
                 // Up the bank while the feet are in the fluid, as a ladder is climbed
@@ -313,6 +328,9 @@ public final class PlayerSimulation {
                 vy = gait.jumpSpeed();
             }
             vy = Math.max(vy - GRAVITY, -TERMINAL_SPEED);
+            if (gliding) {
+                vy = Math.max(vy, -gait.glideSink());
+            }
         }
 
         final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
@@ -595,6 +613,88 @@ public final class PlayerSimulation {
             return hover(before, input, in, body, gait.flySpeed());
         }
         return walk(before, input, in, body, gait);
+    }
+
+    /**
+     * A teleport: the body moved to its feet at a point, at rest, if its box fits there without
+     * overlapping any block's collision. What is in between doesn't matter. One that never leaves
+     * a fluid finds every other block solid, as it does when it moves.
+     *
+     * @param before The movement before.
+     * @param x The x of the feet, in {@link Fixed} units.
+     * @param y The y of the feet, in units.
+     * @param z The z of the feet, in units.
+     * @param blocks The blocks.
+     * @param body The box it moves as.
+     * @param gait Its speeds.
+     * @return The movement after, or null if the body doesn't fit there.
+     */
+    public static Movement teleport(
+            @NonNull Movement before,
+            long x,
+            long y,
+            long z,
+            @NonNull BlockView blocks,
+            @NonNull Body body,
+            @NonNull Gait gait) {
+        final BlockView in = gait.leavesFluid() ? blocks : BlockView.fluidOnly(blocks);
+        final long halfWidth = body.halfWidth();
+        final long[] min = {x - halfWidth, y, z - halfWidth};
+        final long[] max = {x + halfWidth, y + body.height(), z + halfWidth};
+        if (overlapsBlocks(in, min, max)) {
+            return null;
+        }
+        // Standing on something just under the feet, it lands on the ground
+        final long[] below = {min[0], y - 1, min[2]};
+        final long[] under = {max[0], y, max[2]};
+        return new Movement(
+                MoveMode.WALKING,
+                x,
+                y,
+                z,
+                0,
+                0,
+                0,
+                before.yaw(),
+                before.pitch(),
+                overlapsBlocks(in, below, under));
+    }
+
+    /**
+     * Whether a box overlaps any block's collision boxes, strictly, so touching doesn't count.
+     *
+     * @param blocks The blocks.
+     * @param min The box's low corner.
+     * @param max The box's high corner.
+     * @return True if it overlaps one.
+     */
+    private static boolean overlapsBlocks(BlockView blocks, long[] min, long[] max) {
+        final long[] from = new long[3];
+        final long[] to = new long[3];
+        for (long cx = Math.floorDiv(min[0], Fixed.ONE);
+                cx <= Math.floorDiv(max[0] - 1, Fixed.ONE);
+                ++cx) {
+            for (long cy = Math.floorDiv(min[1], Fixed.ONE);
+                    cy <= Math.floorDiv(max[1] - 1, Fixed.ONE);
+                    ++cy) {
+                for (long cz = Math.floorDiv(min[2], Fixed.ONE);
+                        cz <= Math.floorDiv(max[2] - 1, Fixed.ONE);
+                        ++cz) {
+                    final BlockShape shape = blocks.shape((int) cx, (int) cy, (int) cz);
+                    final long[] origin = {cx * Fixed.ONE, cy * Fixed.ONE, cz * Fixed.ONE};
+                    for (int box = 0; box < shape.boxCount(); ++box) {
+                        for (int axis = 0; axis < 3; ++axis) {
+                            from[axis] = origin[axis] + shape.get(box, axis) * Fixed.GRID;
+                            to[axis] = origin[axis] + shape.get(box, axis + 3) * Fixed.GRID;
+                        }
+                        if (overlaps(from, to, min, max)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

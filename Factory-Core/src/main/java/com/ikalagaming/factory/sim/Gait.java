@@ -15,6 +15,16 @@ package com.ikalagaming.factory.sim;
  * @param clings Whether it holds on to any solid wall or ceiling it touches, as a spider does, and
  *     not only to ladders.
  * @param flySpeed Flying speed, in units per frame; 0 for something that doesn't fly.
+ * @param swimSpeed Swimming speed, in units per frame; 0 for something that sinks.
+ * @param leavesFluid Whether it leaves a fluid; false for a fish, which finds every other block
+ *     solid.
+ * @param leapJumpSpeed The upward speed a leap starts with, in units per frame; 0 for something
+ *     that doesn't leap.
+ * @param leapSpeed The fastest it moves across in a leap, along the ground and in the air, in
+ *     units per frame.
+ * @param glideSpeed How fast it moves across while gliding, in units per frame; 0 for something
+ *     that doesn't glide.
+ * @param glideSink The fastest it falls while gliding, in units per frame.
  */
 public record Gait(
         long walkSpeed,
@@ -26,7 +36,11 @@ public record Gait(
         boolean clings,
         long flySpeed,
         long swimSpeed,
-        boolean leavesFluid) {
+        boolean leavesFluid,
+        long leapJumpSpeed,
+        long leapSpeed,
+        long glideSpeed,
+        long glideSink) {
 
     /** The player's speeds, from {@link PlayerSimulation}. */
     public static final Gait PLAYER =
@@ -128,6 +142,67 @@ public record Gait(
     }
 
     /**
+     * A gait without special moves: no leaping or gliding.
+     *
+     * @param walkSpeed Walking, in {@link Fixed} units per frame.
+     * @param sprintSpeed Sprinting, in units per frame.
+     * @param jumpSpeed The upward speed of a jump, in units per frame.
+     * @param climbSpeed Climbing up, in units per frame.
+     * @param climbSlideSpeed The fastest slide down, in units per frame.
+     * @param climbSideSpeed The fastest move across a climb, in units per frame.
+     * @param clings Whether it holds on to any wall or ceiling.
+     * @param flySpeed Flying, in units per frame; 0 for one that doesn't fly.
+     * @param swimSpeed Swimming, in units per frame; 0 for one that sinks.
+     * @param leavesFluid Whether it leaves a fluid.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less the special moves
+    public Gait(
+            long walkSpeed,
+            long sprintSpeed,
+            long jumpSpeed,
+            long climbSpeed,
+            long climbSlideSpeed,
+            long climbSideSpeed,
+            boolean clings,
+            long flySpeed,
+            long swimSpeed,
+            boolean leavesFluid) {
+        this(
+                walkSpeed,
+                sprintSpeed,
+                jumpSpeed,
+                climbSpeed,
+                climbSlideSpeed,
+                climbSideSpeed,
+                clings,
+                flySpeed,
+                swimSpeed,
+                leavesFluid,
+                0,
+                0,
+                0,
+                0);
+    }
+
+    /**
+     * Whether it leaps: holding the ability button jumps at its leap speed and steers in the air.
+     *
+     * @return True if it has a leap.
+     */
+    public boolean leaps() {
+        return leapJumpSpeed > 0;
+    }
+
+    /**
+     * Whether it glides: holding the ability button in the air falls no faster than its glide sink.
+     *
+     * @return True if it has a glide speed.
+     */
+    public boolean glides() {
+        return glideSpeed > 0;
+    }
+
+    /**
      * Whether it swims: rises, dives and moves at its swimming speed in a fluid, rather than
      * sinking.
      *
@@ -159,11 +234,18 @@ public record Gait(
                 || climbSlideSpeed < 0
                 || climbSideSpeed < 0
                 || flySpeed < 0
-                || swimSpeed < 0) {
+                || swimSpeed < 0
+                || leapJumpSpeed < 0
+                || leapSpeed < 0
+                || glideSpeed < 0
+                || glideSink < 0) {
             throw new IllegalArgumentException("Speeds can't be negative");
         }
         if (!leavesFluid && swimSpeed == 0) {
             throw new IllegalArgumentException("One that never leaves a fluid must swim");
+        }
+        if (glideSpeed > 0 && glideSink == 0) {
+            throw new IllegalArgumentException("A glider must sink");
         }
     }
 
@@ -211,5 +293,29 @@ public record Gait(
             }
         }
         return high;
+    }
+
+    /**
+     * How many frames a jump is in the air before its feet come down to a height, stepped as
+     * walking steps it.
+     *
+     * @param jumpSpeed The speed the jump starts with, in units per frame.
+     * @param rise How much higher than the take-off the feet come down, in units; negative for
+     *     lower.
+     * @return The frames, or -1 if the jump never rises that high.
+     */
+    public static int airFrames(long jumpSpeed, long rise) {
+        if (rise > rise(jumpSpeed)) {
+            return -1;
+        }
+        long feet = 0;
+        long speed = jumpSpeed;
+        int frames = 0;
+        do {
+            speed = Math.max(speed - PlayerSimulation.GRAVITY, -PlayerSimulation.TERMINAL_SPEED);
+            feet += speed;
+            ++frames;
+        } while (speed > 0 || feet > rise);
+        return frames;
     }
 }

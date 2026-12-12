@@ -574,7 +574,53 @@ public final class ContentSchemas {
                     Field.flag(
                             DefinitionLoader.KEY_LEAVES_FLUID,
                             true,
-                            "Whether it leaves water; false for a fish, which must swim"));
+                            "Whether it leaves water; false for a fish, which must swim"),
+                    Field.integer(
+                            DefinitionLoader.KEY_LEAP,
+                            0,
+                            0,
+                            MovementProfile.Specials.MOST_BLOCKS,
+                            "The longest leap it makes, in blocks across, with the ability"
+                                    + " button; 0, the default, for one that doesn't leap"),
+                    Field.number(
+                            DefinitionLoader.KEY_LEAP_HEIGHT,
+                            0,
+                            0,
+                            16,
+                            "How high its feet rise in a leap, in meters"),
+                    Field.number(
+                            DefinitionLoader.KEY_GLIDE_SPEED,
+                            0,
+                            0,
+                            100,
+                            "How fast it moves across while gliding, in m/s; 0, the default, for"
+                                    + " one that doesn't glide"),
+                    Field.number(
+                            DefinitionLoader.KEY_GLIDE_SINK,
+                            0,
+                            0,
+                            100,
+                            "How fast it falls while gliding, in m/s"),
+                    Field.number(
+                            DefinitionLoader.KEY_TELEPORT,
+                            0,
+                            0,
+                            MovementProfile.Specials.MOST_BLOCKS,
+                            "How far it teleports, in blocks, through anything in between; 0,"
+                                    + " the default, for one that doesn't"),
+                    Field.number(
+                            DefinitionLoader.KEY_TELEPORT_TIME,
+                            0,
+                            0,
+                            100,
+                            "How long a teleport takes, in seconds"),
+                    Field.number(
+                            DefinitionLoader.KEY_TELEPORT_COOLDOWN,
+                            0,
+                            0,
+                            3600,
+                            "How long after a teleport it can teleport again, in seconds; 0,"
+                                    + " the default, for a blink, which paths plan with"));
 
     /** A creature kind: how it moves and the box it moves as. */
     public static final Schema CREATURE =

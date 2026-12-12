@@ -200,9 +200,22 @@ public final class Hierarchy {
                         Math.floorDiv(largest.high() - 1, BlockShape.CELL));
         final int air =
                 reach.fly() ? 2 * ChunkGroups.BOX + largestTall + 2 * largestBody + SLACK : 0;
-        nearSide = Math.max(reach.gap() + 1 + 2 * body + SLACK, air);
-        nearBelow = Math.max(rise + tall + 1 + SLACK, air);
-        nearAbove = Math.max(Math.ceilDiv(reach.safeDrop(), BlockShape.CELL) + 2 + SLACK, air);
+        // Special moves: a leap's arc reaches its length out and its rise up; a glide goes out
+        // and down at most its limit each way; a blink reads the places within its reach
+        final int glide = reach.glide() > 0 ? MoveGenerator.GLIDE_BLOCKS : 0;
+        final int special = Math.max(Math.max(reach.leap(), glide), reach.blink());
+        final int specialRise =
+                Math.max(Math.ceilDiv(reach.leapHeight(), BlockShape.CELL), reach.blink());
+        final int specialDrop = Math.max(glide, reach.blink());
+        nearSide =
+                Math.max(Math.max(reach.gap(), special) + 1 + 2 * body + SLACK, air);
+        nearBelow = Math.max(Math.max(rise, specialRise) + tall + 1 + SLACK, air);
+        nearAbove =
+                Math.max(
+                        Math.max(Math.ceilDiv(reach.safeDrop(), BlockShape.CELL), specialDrop)
+                                + 2
+                                + SLACK,
+                        air);
         dropSide = 1 + 2 * body + SLACK;
         // A wall climb down reads the wall under its edge and the column beside it
         dropAbove =

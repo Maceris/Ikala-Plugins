@@ -45,6 +45,15 @@ public final class NavDebug {
     /** Swimming in, across and out: deep blue. */
     static final int SWIM_COLOR = 0x2040FFFF;
 
+    /** Leaps: lime. */
+    static final int LEAP_COLOR = 0xB0FF20FF;
+
+    /** Glides: white. */
+    static final int GLIDE_COLOR = 0xF0F0F0FF;
+
+    /** Blinks: purple. */
+    static final int BLINK_COLOR = 0x9040FFFF;
+
     /** From the end of a path that stops short to the goal: red. */
     static final int SHORT_COLOR = 0xFF3030FF;
 
@@ -71,6 +80,9 @@ public final class NavDebug {
             case CLIMB_UP, CLIMB_DOWN, CLIMB_ON, WALL_UP, WALL_DOWN -> CLIMB_COLOR;
             case TAKE_OFF, FLY, LAND -> FLY_COLOR;
             case SWIM_IN, SWIM, SWIM_OUT -> SWIM_COLOR;
+            case LEAP -> LEAP_COLOR;
+            case GLIDE -> GLIDE_COLOR;
+            case BLINK -> BLINK_COLOR;
             default -> WALK_COLOR;
         };
     }

@@ -34,6 +34,9 @@ import java.util.Optional;
  * @param harmfulCost What entering a harmful place costs on top of the move, in milliseconds, for a
  *     profile that avoids them.
  * @param flySpeed How fast it flies, in m/s; 0 for one that doesn't fly.
+ * @param swimSpeed How fast it swims, in m/s; 0 for one that sinks and walks the bottom.
+ * @param leavesFluid Whether it leaves a fluid; false for a fish.
+ * @param specials Its special moves: leaping, gliding and teleporting.
  */
 public record MovementProfile(
         @NonNull String name,
@@ -52,7 +55,125 @@ public record MovementProfile(
         double harmfulCost,
         double flySpeed,
         double swimSpeed,
-        boolean leavesFluid) {
+        boolean leavesFluid,
+        @NonNull Specials specials) {
+
+    /**
+     * Moves beyond walking, climbing, flying and swimming, as abilities a kind has. See the
+     * Navigation design doc, "Movement Profiles".
+     *
+     * @param leap The longest leap, in blocks across from where it takes off to where it lands; 0
+     *     for one that doesn't leap.
+     * @param leapHeight How high its feet rise in a leap, in meters.
+     * @param glideSpeed How fast it moves across while gliding, in m/s; 0 for one that doesn't
+     *     glide.
+     * @param glideSink How fast it falls while gliding, in m/s.
+     * @param teleport How far it teleports, in blocks from feet to feet; 0 for one that doesn't.
+     * @param teleportTime How long a teleport takes, in seconds: it teleports at most once in that
+     *     time.
+     * @param teleportCooldown How long after a teleport it can teleport again, in seconds; 0 for a
+     *     blink, which it uses as often as it takes, and paths plan with.
+     */
+    public record Specials(
+            int leap,
+            double leapHeight,
+            double glideSpeed,
+            double glideSink,
+            double teleport,
+            double teleportTime,
+            double teleportCooldown) {
+
+        /** No special moves. */
+        public static final Specials NONE = new Specials(0, 0, 0, 0, 0, 0, 0);
+
+        /** The longest leap or teleport there is, in blocks, so moves stay near enough to plan. */
+        public static final int MOST_BLOCKS = 16;
+
+        /**
+         * Check the numbers.
+         *
+         * @throws IllegalArgumentException If a number isn't a number, is negative, a leap or
+         *     teleport is longer than {@link #MOST_BLOCKS}, a leap has no height, a glider doesn't
+         *     sink, or a teleport takes no time.
+         */
+        public Specials {
+            if (Double.isNaN(leapHeight)
+                    || Double.isNaN(glideSpeed)
+                    || Double.isNaN(glideSink)
+                    || Double.isNaN(teleport)
+                    || Double.isNaN(teleportTime)
+                    || Double.isNaN(teleportCooldown)) {
+                throw new IllegalArgumentException("Special move numbers can't be NaN");
+            }
+            if (leap < 0
+                    || leapHeight < 0
+                    || glideSpeed < 0
+                    || glideSink < 0
+                    || teleport < 0
+                    || teleportTime < 0
+                    || teleportCooldown < 0) {
+                throw new IllegalArgumentException("Special move numbers can't be negative");
+            }
+            if (leap > MOST_BLOCKS || teleport > MOST_BLOCKS) {
+                throw new IllegalArgumentException(
+                        "Leaps and teleports go at most " + MOST_BLOCKS + " blocks");
+            }
+            if (leap > 0 && leapHeight <= 0) {
+                throw new IllegalArgumentException("A leap must rise");
+            }
+            if (glideSpeed > 0 && glideSink <= 0) {
+                throw new IllegalArgumentException("A glider must sink");
+            }
+            if (teleport > 0 && teleportTime <= 0) {
+                throw new IllegalArgumentException("A teleport must take time");
+            }
+        }
+
+        /**
+         * Whether it leaps.
+         *
+         * @return True if it has a leap.
+         */
+        public boolean leaps() {
+            return leap > 0;
+        }
+
+        /**
+         * Whether it glides.
+         *
+         * @return True if it has a glide speed.
+         */
+        public boolean glides() {
+            return glideSpeed > 0;
+        }
+
+        /**
+         * Whether it teleports at all, blinking or with a cooldown.
+         *
+         * @return True if it has a teleport.
+         */
+        public boolean teleports() {
+            return teleport > 0;
+        }
+
+        /**
+         * Whether it blinks: teleports without a cooldown, so paths plan with it.
+         *
+         * @return True if it does.
+         */
+        public boolean blinks() {
+            return teleports() && teleportCooldown == 0;
+        }
+
+        /**
+         * How far it glides across for each meter it sinks.
+         *
+         * @return The ratio; 0 for one that doesn't glide.
+         */
+        public double glideRatio() {
+            return glides() ? glideSpeed / glideSink : 0;
+        }
+    }
 
     /** What a creature climbs. See the Navigation design doc, "Movement Profiles". */
     public enum Climbing {
@@ -198,6 +319,95 @@ public record MovementProfile(
         if (climbing != Climbing.NONE && climbSpeed <= 0) {
             throw new IllegalArgumentException("A climber's climbing speed must be above 0");
         }
+    }
+
+    /**
+     * A profile without special moves.
+     *
+     * @param name The name.
+     * @param size The size class.
+     * @param walkSpeed Walking speed, in m/s.
+     * @param sprintSpeed Sprinting speed, in m/s.
+     * @param jumpHeight How high it jumps, in meters.
+     * @param gap The longest gap it jumps, in blocks.
+     * @param safeDrop The highest drop that doesn't hurt, in meters.
+     * @param maxDrop The highest drop it takes, in meters.
+     * @param hurtCost What a hurting drop costs per meter past the safe one, in milliseconds.
+     * @param climbing What it climbs.
+     * @param climbSpeed Climbing speed, in m/s.
+     * @param opensDoors Whether it opens doors.
+     * @param harmful How it treats harm.
+     * @param harmfulCost What going into harm costs one that avoids it, in milliseconds.
+     * @param flySpeed Flying speed, in m/s; 0 for one that doesn't fly.
+     * @param swimSpeed Swimming speed, in m/s; 0 for one that sinks.
+     * @param leavesFluid Whether it leaves a fluid.
+     */
+    @SuppressWarnings("java:S107") // The record's numbers, less the special moves
+    public MovementProfile(
+            @NonNull String name,
+            @NonNull SizeClass size,
+            double walkSpeed,
+            double sprintSpeed,
+            double jumpHeight,
+            int gap,
+            double safeDrop,
+            double maxDrop,
+            double hurtCost,
+            @NonNull Climbing climbing,
+            double climbSpeed,
+            boolean opensDoors,
+            @NonNull Harmful harmful,
+            double harmfulCost,
+            double flySpeed,
+            double swimSpeed,
+            boolean leavesFluid) {
+        this(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                climbing,
+                climbSpeed,
+                opensDoors,
+                harmful,
+                harmfulCost,
+                flySpeed,
+                swimSpeed,
+                leavesFluid,
+                Specials.NONE);
+    }
+
+    /**
+     * This profile with other special moves.
+     *
+     * @param moves The special moves.
+     * @return The profile.
+     */
+    public MovementProfile withSpecials(@NonNull Specials moves) {
+        return new MovementProfile(
+                name,
+                size,
+                walkSpeed,
+                sprintSpeed,
+                jumpHeight,
+                gap,
+                safeDrop,
+                maxDrop,
+                hurtCost,
+                climbing,
+                climbSpeed,
+                opensDoors,
+                harmful,
+                harmfulCost,
+                flySpeed,
+                swimSpeed,
+                leavesFluid,
+                moves);
     }
 
     /**
@@ -430,13 +640,104 @@ public record MovementProfile(
     }
 
     /**
-     * The least time a meter takes, walking or flying, for search estimates, which must never
-     * overestimate.
+     * The least time a meter takes, by any of its ways of moving, special moves included, for
+     * search estimates, which must never overestimate.
      *
      * @return The time, in milliseconds.
      */
     public double cheapestMillisPerMeter() {
-        return Math.min(walkMillis(1), Math.min(flyMillis(1), swimMillis(1)));
+        double cheapest = Math.min(walkMillis(1), Math.min(flyMillis(1), swimMillis(1)));
+        if (specials.leaps()) {
+            // A leap moves across no faster than its leap speed
+            cheapest = Math.min(cheapest, MILLIS / leapSpeed());
+        }
+        if (specials.glides()) {
+            cheapest = Math.min(cheapest, MILLIS / specials.glideSpeed());
+        }
+        if (specials.blinks()) {
+            cheapest = Math.min(cheapest, teleportMillis() / specials.teleport());
+        }
+        return cheapest;
+    }
+
+    /**
+     * How long a leap is in the air, stepped as movement steps it.
+     *
+     * @param rise How much higher it lands than it took off, in meters; negative when lower.
+     * @return The time, in milliseconds; infinite if the leap doesn't rise that high or the profile
+     *     doesn't leap.
+     */
+    public double leapMillis(double rise) {
+        if (!specials.leaps()) {
+            return Double.POSITIVE_INFINITY;
+        }
+        final int frames = Gait.airFrames(leapJumpSpeed(), Meters.units(rise));
+        return frames < 0 ? Double.POSITIVE_INFINITY : (double) frames * Frames.FRAME_MILLIS;
+    }
+
+    /**
+     * The upward speed a leap starts with: the slowest that rises the leap height, stepped as
+     * movement steps it.
+     *
+     * @return The speed, in {@link Fixed} units per frame; 0 for one that doesn't leap.
+     */
+    public long leapJumpSpeed() {
+        return specials.leaps() ? Gait.jumpSpeedFor(Meters.units(specials.leapHeight())) : 0;
+    }
+
+    /**
+     * How fast it moves across in a leap: fast enough to land its longest leap on level ground,
+     * taking off up to {@link #LEAP_TAKEOFF} short of the middle of its cell and getting up to
+     * speed in the first frames, as movement steps it.
+     *
+     * @return The speed, in m/s; 0 for one that doesn't leap.
+     */
+    public double leapSpeed() {
+        if (!specials.leaps()) {
+            return 0;
+        }
+        final double seconds = leapMillis(0) / MILLIS - LEAP_RAMP;
+        return (specials.leap() + LEAP_TAKEOFF) / seconds;
+    }
+
+    /**
+     * How far short of the middle of its cell a leaper may take off, in meters, which its leap
+     * speed allows for.
+     */
+    public static final double LEAP_TAKEOFF = 0.25;
+
+    /**
+     * The time a leap loses getting up to speed, in seconds: closing a quarter of the way each
+     * frame, it falls short by about four frames' worth.
+     */
+    public static final double LEAP_RAMP = 4.0 * Frames.FRAME_MILLIS / MILLIS;
+
+    /**
+     * How long a teleport takes, for paths to plan with.
+     *
+     * @return The time, in milliseconds; infinite for one that doesn't teleport.
+     */
+    public double teleportMillis() {
+        return specials.teleports()
+                ? specials.teleportTime() * MILLIS
+                : Double.POSITIVE_INFINITY;
+    }
+
+    /**
+     * How many frames after a teleport it can teleport again: its cooldown, or for a blink, the
+     * time a teleport takes.
+     *
+     * @return The frames, at least 1; 0 for one that doesn't teleport.
+     */
+    public int teleportFrames() {
+        if (!specials.teleports()) {
+            return 0;
+        }
+        final double seconds =
+                specials.teleportCooldown() > 0
+                        ? specials.teleportCooldown()
+                        : specials.teleportTime();
+        return (int) Math.max(1, Math.ceil(seconds * MILLIS / Frames.FRAME_MILLIS));
     }
 
     /**
@@ -491,7 +792,11 @@ public record MovementProfile(
                 climbing == Climbing.ANY,
                 Meters.perFrame(flySpeed),
                 Meters.perFrame(swimSpeed),
-                leavesFluid);
+                leavesFluid,
+                leapJumpSpeed(),
+                Meters.perFrame(leapSpeed()),
+                Meters.perFrame(specials.glideSpeed()),
+                Meters.perFrame(specials.glideSink()));
     }
 
     /**

@@ -2,13 +2,17 @@ package com.ikalagaming.factory.server.nav;
 
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.Frames;
+import com.ikalagaming.factory.sim.Gait;
 import com.ikalagaming.factory.sim.PlayerSimulation;
+import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.NavShape;
 import com.ikalagaming.factory.world.SizeClass;
 
 import lombok.NonNull;
 
+import java.util.Arrays;
 import java.util.function.Consumer;
 
 /**
@@ -41,6 +45,20 @@ import java.util.function.Consumer;
  *       from one ladder to the next.
  * </ul>
  *
+ * <p>Special moves come from a profile's abilities, and are links between groups unless every
+ * profile of the class makes them:
+ *
+ * <ul>
+ *   <li><b>Leap</b> in the 4 straight directions, to each standing place up to the profile's leap
+ *       away that its arc reaches, from the leap height above the start down to a safe drop below
+ *       it, where the arc clears everything in between.
+ *   <li><b>Glide</b> off an edge in the 4 straight directions, along a line that sinks a block for
+ *       every glide ratio's worth of blocks across, onto each floor at most a block under the line
+ *       before something blocks it, at most {@link #GLIDE_BLOCKS} across.
+ *   <li><b>Blink</b> to every standing place within the profile's teleport, straight out in the 8
+ *       directions or straight up or down, through anything in between.
+ * </ul>
+ *
  * <p>A generator {@link #forSearch for a search} also follows the profile's rules for doors and
  * harmful places: going into a closed door from outside one is only for profiles that open doors,
  * and costs {@link #DOOR_COST} more; going into a harmful place from outside one costs the
@@ -62,6 +80,16 @@ public final class MoveGenerator {
 
     /** The highest wall a climber goes up in one move, in blocks. */
     public static final int WALL_BLOCKS = 16;
+
+    /** The farthest a glide goes across, in blocks, and the farthest it sinks. */
+    public static final int GLIDE_BLOCKS = 16;
+
+    /** Frames a leap takes to get up to speed: closing a quarter of the gap a frame. */
+    private static final double LEAP_RAMP_FRAMES =
+            MovementProfile.LEAP_RAMP * 1000 / Frames.FRAME_MILLIS;
+
+    /** Meters in a {@link Fixed} unit. */
+    private static final double UNIT_METERS = 1.0 / Fixed.ONE;
 
     /** How many of {@link #DIRECTIONS} are straight. */
     private static final int STRAIGHT = 4;
@@ -130,6 +158,36 @@ public final class MoveGenerator {
         {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}
     };
 
+    /** The longest leap, in blocks; 0 for one that doesn't leap. */
+    private final int leap;
+
+    /** How high a leap rises, in grid steps. */
+    private final int leapRise;
+
+    /** The upward speed a leap starts with, in {@link Fixed} units per frame. */
+    private final long leapJump;
+
+    /** The fastest a leap goes across, in meters per frame. */
+    private final double leapPerFrame;
+
+    /** How far a glide goes across for each block it sinks, in sixteenths; 0 for none. */
+    private final int glide;
+
+    /** How fast a glide goes across, in meters per frame. */
+    private final double glidePerFrame;
+
+    /** How fast a glide sinks at most, in {@link Fixed} units per frame. */
+    private final long glideSink;
+
+    /** How far a blink goes, in whole blocks; 0 for one that doesn't blink. */
+    private final int blink;
+
+    /** What a blink costs, in milliseconds. */
+    private final int blinkCost;
+
+    /** Half the class's box's width, in blocks. */
+    private final double halfWidth;
+
     /** Whether moves follow the profile's rules for doors and harmful places. */
     private final boolean search;
 
@@ -181,6 +239,16 @@ public final class MoveGenerator {
         flies = reach.fly();
         swims = reach.swim();
         leaves = reach.leaves();
+        leap = reach.leap();
+        leapRise = reach.leapHeight();
+        leapJump = profile.leapJumpSpeed();
+        leapPerFrame = profile.leapSpeed() * Frames.FRAME_MILLIS / 1000;
+        glide = reach.glide();
+        glidePerFrame = profile.specials().glideSpeed() * Frames.FRAME_MILLIS / 1000;
+        glideSink = Meters.perFrame(profile.specials().glideSink());
+        blink = reach.blink();
+        blinkCost = blink > 0 ? millis(profile.teleportMillis()) : 0;
+        halfWidth = (double) size.width() / BlockShape.CELL / 2;
     }
 
     /**
@@ -325,6 +393,17 @@ public final class MoveGenerator {
                 gap(x, y, z, h0, dx, dz, out);
             }
             drop(x, y, z, h0, dx, dz, straight, out);
+            if (straight && jumps && glide > 0) {
+                glide(x, y, z, h0, dx, dz, out);
+            }
+        }
+        if (jumps && leap > 0) {
+            for (int d = 0; d < STRAIGHT; ++d) {
+                leap(x, y, z, h0, DIRECTIONS[d][0], DIRECTIONS[d][1], out);
+            }
+        }
+        if (standing && blink > 0) {
+            blink(x, y, z, h0, out);
         }
         if (climbs) {
             climb(x, y, z, h0, standing, out);
@@ -1061,6 +1140,280 @@ public final class MoveGenerator {
                     size, nx, nz, ny * BlockShape.CELL, ny * BlockShape.CELL + BlockShape.CELL)) {
                 return;
             }
+        }
+    }
+
+    /**
+     * Make the leaps out of a standing place one way: to each standing place in the columns up to
+     * the leap's length away, from the leap's rise above the feet down to a safe drop below them,
+     * that the leap reaches with its arc clear. A place in the next column that a walk or jump up
+     * reaches is left to them.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param out Gets each move.
+     */
+    private void leap(int x, int y, int z, int h0, int dx, int dz, Consumer<Move> out) {
+        final int top = Math.floorDiv(h0 + leapRise, BlockShape.CELL);
+        final int bottom = Math.floorDiv(h0 - safeDrop, BlockShape.CELL) - 1;
+        for (int k = 1; k <= leap; ++k) {
+            final int nx = x + k * dx;
+            final int nz = z + k * dz;
+            for (int ny = top; ny >= bottom; --ny) {
+                if (!view.fits(size, nx, ny, nz)) {
+                    continue;
+                }
+                final int h1 = view.feet(nx, ny, nz);
+                if (h1 > h0 + leapRise || h1 < h0 - safeDrop || k == 1 && h1 - h0 <= jump) {
+                    continue;
+                }
+                final int frames = leapFrames(x, z, h0, dx, dz, k, h1);
+                if (frames > 0) {
+                    out.accept(
+                            new Move(
+                                    Move.Kind.LEAP,
+                                    nx,
+                                    ny,
+                                    nz,
+                                    h1,
+                                    frames * Frames.FRAME_MILLIS,
+                                    1,
+                                    leapRise));
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a leap reaches a floor some columns out, and how long it takes: the jump comes down
+     * to the floor's height after some frames, which must leave time to get across at no more than
+     * the leap speed, taking off a little short of the middle of the cell and getting up to speed
+     * first. The arc, stepped frame by frame as movement steps it, must clear every column it
+     * passes over.
+     *
+     * @param x The start's x.
+     * @param z The start's z.
+     * @param h0 The start's feet.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param k How many columns out it lands.
+     * @param h1 The floor it lands on.
+     * @return The frames in the air, or 0 if it doesn't reach.
+     */
+    @SuppressWarnings("java:S107") // A start, a direction and a landing
+    private int leapFrames(int x, int z, int h0, int dx, int dz, int k, int h1) {
+        final long rise = (long) (h1 - h0) * Fixed.GRID;
+        final int frames = Gait.airFrames(leapJump, rise);
+        if (frames <= LEAP_RAMP_FRAMES) {
+            return 0;
+        }
+        final double across = k + MovementProfile.LEAP_TAKEOFF;
+        final double perFrame = across / (frames - LEAP_RAMP_FRAMES);
+        if (perFrame > leapPerFrame) {
+            return 0;
+        }
+        // Each column's lowest and highest feet while the box is over it, in units above the start
+        final long[] low = new long[k + 1];
+        final long[] high = new long[k + 1];
+        Arrays.fill(low, Long.MAX_VALUE);
+        Arrays.fill(high, Long.MIN_VALUE);
+        long feet = 0;
+        long speed = leapJump;
+        mark(low, high, -MovementProfile.LEAP_TAKEOFF, 0);
+        for (int frame = 1; frame <= frames; ++frame) {
+            speed = Math.max(speed - PlayerSimulation.GRAVITY, -PlayerSimulation.TERMINAL_SPEED);
+            feet += speed;
+            final double along = Math.min(k, frame * perFrame - MovementProfile.LEAP_TAKEOFF);
+            // It comes down on the floor, not through it
+            mark(low, high, along, frame == frames ? rise : feet);
+        }
+        for (int j = 0; j <= k; ++j) {
+            if (low[j] > high[j]) {
+                continue;
+            }
+            final int from = h0 + (int) Math.floorDiv(low[j], Fixed.GRID);
+            final int to = h0 + (int) Math.ceilDiv(high[j], Fixed.GRID) + size.height();
+            if (!view.clear(size, x + j * dx, z + j * dz, from, to)) {
+                return 0;
+            }
+        }
+        return frames;
+    }
+
+    /**
+     * Note the feet at a point along a straight move in the columns whose box the body may overlap
+     * there: those within half a block and half the class's width of it.
+     *
+     * @param low Each column's lowest feet so far.
+     * @param high Each column's highest feet so far.
+     * @param along How far along the move the body's middle is, in blocks from the start's middle.
+     * @param feet The feet, in units.
+     */
+    private void mark(long[] low, long[] high, double along, long feet) {
+        final double reach = 0.5 + halfWidth;
+        final int first = Math.max(0, (int) Math.ceil(along - reach));
+        final int last = Math.min(low.length - 1, (int) Math.floor(along + reach));
+        for (int j = first; j <= last; ++j) {
+            low[j] = Math.min(low[j], feet);
+            high[j] = Math.max(high[j], feet);
+        }
+    }
+
+    /**
+     * Make the glides off the edge of a standing place one way: walking off with the ability
+     * button held, the body goes out at its glide speed and sinks no faster than its glide sink,
+     * stepped frame by frame as movement steps it, along a line a block lower for every glide
+     * ratio's worth of blocks out. It can stop going out over any column and sink straight down,
+     * so it lands on each floor at most a block under the line, two or more columns out, until
+     * the line runs into something, goes {@link #GLIDE_BLOCKS} out or sinks as far.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param dx The direction's x.
+     * @param dz The direction's z.
+     * @param out Gets each move.
+     */
+    private void glide(int x, int y, int z, int h0, int dx, int dz, Consumer<Move> out) {
+        final int columns = GLIDE_BLOCKS + 1;
+        final long[] low = new long[columns + 1];
+        final long[] high = new long[columns + 1];
+        // The feet over each column's middle, and the frame it gets there
+        final long[] middle = new long[columns + 1];
+        final int[] at = new int[columns + 1];
+        Arrays.fill(low, Long.MAX_VALUE);
+        Arrays.fill(high, Long.MIN_VALUE);
+        Arrays.fill(at, -1);
+        // It leaves the floor once its middle is past the edge
+        double along = 0.5;
+        long feet = 0;
+        long speed = 0;
+        final long deepest = -(long) GLIDE_BLOCKS * Fixed.ONE;
+        int frame = 0;
+        mark(low, high, along, 0);
+        while (along < columns && feet > deepest) {
+            ++frame;
+            speed = Math.max(speed - PlayerSimulation.GRAVITY, -glideSink);
+            feet += speed;
+            final double next = along + glidePerFrame;
+            mark(low, high, next, feet);
+            final int column = (int) Math.floor(next + 0.5);
+            if (column <= columns && at[column] < 0 && next >= column) {
+                middle[column] = feet;
+                at[column] = frame;
+            }
+            along = next;
+        }
+        // A body later off the edge than the line says is a little higher: allow for it above
+        final int slack = (int) Math.ceil(halfWidth * BlockShape.CELL * BlockShape.CELL / glide) + 1;
+        final int walkOff = straightCost / 2;
+        for (int k = 1; k <= columns && at[k] >= 0; ++k) {
+            final int cx = x + k * dx;
+            final int cz = z + k * dz;
+            final int line = h0 + (int) Math.floorDiv(middle[k], Fixed.GRID);
+            final int from = h0 + (int) Math.floorDiv(low[k], Fixed.GRID);
+            final int to = h0 + (int) Math.ceilDiv(high[k], Fixed.GRID) + size.height() + slack;
+            if (k >= 2) {
+                // The highest floor under the line within a block, sunk to straight down
+                for (int ny = Math.floorDiv(line, BlockShape.CELL);
+                        ny >= Math.floorDiv(line - BlockShape.CELL, BlockShape.CELL);
+                        --ny) {
+                    if (!view.fits(size, cx, ny, cz)) {
+                        continue;
+                    }
+                    final int h1 = view.feet(cx, ny, cz);
+                    if (h1 > line || h1 < line - BlockShape.CELL) {
+                        continue;
+                    }
+                    if (view.clear(size, cx, cz, h1, to)) {
+                        final double sink =
+                                (double) (line - h1) / BlockShape.CELL
+                                        / profile.specials().glideSink()
+                                        * 1000;
+                        out.accept(
+                                new Move(
+                                        Move.Kind.GLIDE,
+                                        cx,
+                                        ny,
+                                        cz,
+                                        h1,
+                                        millis(
+                                                walkOff
+                                                        + at[k] * Frames.FRAME_MILLIS
+                                                        + sink),
+                                        1,
+                                        glide));
+                    }
+                    break;
+                }
+            }
+            if (!view.clear(size, cx, cz, from, to)
+                    || view.fluid(cx, Math.floorDiv(from, BlockShape.CELL), cz)) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Make the blinks out of a standing place: to every standing place within the blink's reach,
+     * straight up or down, or out in the 8 directions, whatever is in between.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param h0 The feet.
+     * @param out Gets each move.
+     */
+    private void blink(int x, int y, int z, int h0, Consumer<Move> out) {
+        blinkColumn(x, y, z, h0, 0, 0, out);
+        for (int[] direction : DIRECTIONS) {
+            final int dx = direction[0];
+            final int dz = direction[1];
+            for (int k = 1; k * k * (dx * dx + dz * dz) <= blink * blink; ++k) {
+                blinkColumn(x, y, z, h0, k * dx, k * dz, out);
+            }
+        }
+    }
+
+    /**
+     * Make the blinks into one column: to each standing place in it within the blink's reach.
+     *
+     * @param x The start's x.
+     * @param y The start's y.
+     * @param z The start's z.
+     * @param h0 The start's feet.
+     * @param ox How far out the column is along x.
+     * @param oz How far out the column is along z.
+     * @param out Gets each move.
+     */
+    @SuppressWarnings("java:S107") // A start, a column and where moves go
+    private void blinkColumn(int x, int y, int z, int h0, int ox, int oz, Consumer<Move> out) {
+        final int flat = ox * ox + oz * oz;
+        for (int ny = y + blink; ny >= y - blink; --ny) {
+            if (ox == 0 && oz == 0 && ny == y || !view.fits(size, x + ox, ny, z + oz)) {
+                continue;
+            }
+            final int h1 = view.feet(x + ox, ny, z + oz);
+            final double up = (double) (h1 - h0) / BlockShape.CELL;
+            final double length = Math.sqrt(flat + up * up);
+            if (length > blink) {
+                continue;
+            }
+            out.accept(
+                    new Move(
+                            Move.Kind.BLINK,
+                            x + ox,
+                            ny,
+                            z + oz,
+                            h1,
+                            blinkCost,
+                            1,
+                            (int) Math.ceil(length - 1e-9)));
         }
     }
 }
