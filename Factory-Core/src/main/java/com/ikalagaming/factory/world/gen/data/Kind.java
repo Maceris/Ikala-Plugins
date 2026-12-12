@@ -32,6 +32,12 @@ public enum Kind {
     PLACED_FEATURE("placed_feature"),
     /** Saved block arrangements. */
     TEMPLATE("template"),
+    /** What a building is made of, block by role. */
+    MATERIAL_SET("material_set"),
+    /** Kinds of room: their size and what is in them. */
+    ROOM("room"),
+    /** Buildings put together from materials and rooms. */
+    BUILDING("building"),
     /** Things built on the terrain: what they are made of and the ground they need. */
     STRUCTURE("structure"),
     /** Structures placed over a grid of cells. */

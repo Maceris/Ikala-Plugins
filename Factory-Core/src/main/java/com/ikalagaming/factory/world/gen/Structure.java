@@ -9,7 +9,8 @@ import lombok.NonNull;
  * needs, and how it fits itself to that ground. See the Features and Structures design doc.
  *
  * @param id The data ID.
- * @param template What it builds.
+ * @param template What it builds, or null when it is a building.
+ * @param building The building it puts together, or null when it is a template.
  * @param turns Whether it turns a random quarter turn, or always faces the way it was saved.
  * @param minAir How many open blocks it needs above its anchor.
  * @param maxStep The most the ground under its footprint may rise or fall from its anchor, in
@@ -23,7 +24,8 @@ import lombok.NonNull;
  */
 public record Structure(
         @NonNull String id,
-        @NonNull Template template,
+        Template template,
+        BuildingPlan building,
         boolean turns,
         int minAir,
         int maxStep,
@@ -39,6 +41,7 @@ public record Structure(
      *
      * @param id The data ID.
      * @param template What it builds.
+     * @param building The building it puts together.
      * @param turns Whether it turns.
      * @param minAir Open blocks it needs.
      * @param maxStep The most the ground may step.
@@ -59,5 +62,46 @@ public record Structure(
                 || clearance < 0) {
             throw new IllegalArgumentException("A structure's limits can't be below 0");
         }
+        if ((template == null) == (building == null)) {
+            throw new IllegalArgumentException("A structure is a template or a building");
+        }
+    }
+
+    /**
+     * How many of its layers go below the ground.
+     *
+     * @return Its sunk layers.
+     */
+    public int ground() {
+        return template != null ? template.ground() : 1;
+    }
+
+    /**
+     * The widest it can be, west to east, before turning.
+     *
+     * @return Its largest x size.
+     */
+    public int largestX() {
+        return template != null ? template.sizeX() : Buildings.sizeX(Buildings.largest(building));
+    }
+
+    /**
+     * The tallest it can be.
+     *
+     * @return Its largest y size.
+     */
+    public int largestY() {
+        return template != null
+                ? template.sizeY()
+                : Buildings.sizeY(building, Buildings.largest(building));
+    }
+
+    /**
+     * The deepest it can be, north to south, before turning.
+     *
+     * @return Its largest z size.
+     */
+    public int largestZ() {
+        return template != null ? template.sizeZ() : Buildings.sizeZ(Buildings.largest(building));
     }
 }

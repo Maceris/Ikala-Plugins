@@ -1,0 +1,3 @@
+{width:[I;5,9], depth:[I;7,13], storeys:[I;1,2], storey_height:4, materials:"test:timber",
+ rooms:{min_size:4, max_size:8, split_chance:0.6, first:"test:hall", kinds:[N;{id:"test:bedroom", weight:2}]},
+ window_spacing:3}

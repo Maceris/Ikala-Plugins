@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.world.gen.data;
 
+import com.ikalagaming.factory.world.gen.BuildingPlan;
 import com.ikalagaming.factory.world.gen.Template;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
@@ -7,6 +8,7 @@ import com.ikalagaming.util.schema.Variants;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -358,6 +360,118 @@ public final class WorldgenSchemas {
     /** The highest a structure set's anchors go, when it doesn't say. */
     public static final int DEFAULT_STRUCTURE_MAX_Y = 320;
 
+    /** A named point in a template. */
+    static final Schema TEMPLATE_ANCHOR =
+            Schema.of(
+                    "anchor",
+                    Field.text("name", null, "What it is for, such as sleep or work").asRequired(),
+                    Field.numbers("at", 3, "Its cell: x, y and z from the template's corner")
+                            .asRequired());
+
+    /** How many storeys a building has, when it doesn't say. */
+    public static final List<Double> DEFAULT_STOREYS = List.of(1.0, 1.0);
+
+    /** A storey's height, when a building doesn't say. */
+    public static final int DEFAULT_STOREY_HEIGHT = 4;
+
+    /** How far apart windows are, when a building doesn't say. */
+    public static final int DEFAULT_WINDOW_SPACING = 3;
+
+    /** The chance a room splits, when a building doesn't say. */
+    public static final double DEFAULT_SPLIT_CHANCE = 0.6;
+
+    /** A material set: a block for each role. */
+    public static final Schema MATERIAL_SET = materialSet();
+
+    /** One piece of furniture in a room kind. */
+    static final Schema FURNISHING =
+            Schema.of(
+                    "furnishing",
+                    WorldgenFields.id(
+                            "template", Kind.TEMPLATE, "What it is, its back to the north"),
+                    Field.choice(
+                            "place",
+                            WorldgenCompiler.PLACE_WALL,
+                            "Where in the room it goes",
+                            WorldgenCompiler.PLACE_WALL,
+                            WorldgenCompiler.PLACE_CORNER,
+                            WorldgenCompiler.PLACE_MIDDLE),
+                    Field.numbers("count", List.of(1.0, 1.0), "How many of it, fewest and most"));
+
+    /** A room kind. */
+    public static final Schema ROOM =
+            Schema.of(
+                    "room",
+                    Field.numbers(
+                            "area",
+                            List.of(0.0, (double) Integer.MAX_VALUE),
+                            "The floor it may have, in blocks, least and most"),
+                    WorldgenFields.objects(
+                            "items", FURNISHING, "What goes in it; earlier items pick first"));
+
+    /** One of a building's room kinds. */
+    static final Schema ROOM_ENTRY =
+            Schema.of(
+                    "room entry",
+                    WorldgenFields.id("id", Kind.ROOM, "The room kind"),
+                    Field.number(
+                            "weight",
+                            1,
+                            Double.MIN_VALUE,
+                            Double.MAX_VALUE,
+                            "How likely it is among the others; above 0"));
+
+    /** How a building's storeys split into rooms. */
+    static final Schema ROOMS =
+            Schema.of(
+                    "rooms",
+                    Field.integer(
+                            "min_size",
+                            BuildingPlan.MIN_ROOM,
+                            BuildingPlan.MIN_ROOM,
+                            BuildingPlan.MAX_ACROSS,
+                            "The least a room is across, its wall on one side included"),
+                    Field.integer(
+                            "max_size",
+                            BuildingPlan.MAX_ACROSS,
+                            BuildingPlan.MIN_ROOM,
+                            BuildingPlan.MAX_ACROSS,
+                            "The most a room is across before it must split"),
+                    Field.number(
+                            "split_chance",
+                            DEFAULT_SPLIT_CHANCE,
+                            0,
+                            1,
+                            "The chance a room that may split does"),
+                    WorldgenFields.id("first", Kind.ROOM, "The room the door opens into"),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "kinds",
+                                    ROOM_ENTRY,
+                                    "The other rooms' kinds, chosen by weight")));
+
+    /** A building. */
+    public static final Schema BUILDING =
+            Schema.of(
+                    "building",
+                    WorldgenFields.range("width", "Its width west to east, across the roof"),
+                    WorldgenFields.range("depth", "Its depth north to south, along the ridge"),
+                    Field.numbers("storeys", DEFAULT_STOREYS, "How many storeys, fewest and most"),
+                    Field.integer(
+                            "storey_height",
+                            DEFAULT_STOREY_HEIGHT,
+                            BuildingPlan.MIN_STOREY_HEIGHT,
+                            Template.MAX_SIZE,
+                            "Each storey's height, its floor included"),
+                    WorldgenFields.id("materials", Kind.MATERIAL_SET, "What it is built of"),
+                    Field.object("rooms", ROOMS, "How its storeys split into rooms").asRequired(),
+                    Field.integer(
+                            "window_spacing",
+                            DEFAULT_WINDOW_SPACING,
+                            0,
+                            BuildingPlan.MAX_ACROSS,
+                            "How far apart windows are; 0 for none"));
+
     /** One of a template's palette keys. */
     static final Schema PALETTE_ENTRY =
             Schema.of(
@@ -392,7 +506,12 @@ public final class WorldgenSchemas {
                             0,
                             0,
                             Template.MAX_SIZE,
-                            "How many layers go below the ground it stands on"));
+                            "How many layers go below the ground it stands on"),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "anchors",
+                                    TEMPLATE_ANCHOR,
+                                    "Named points people aim at, such as where they sleep")));
 
     /** The ground a structure needs. */
     static final Schema STRUCTURE_ANCHOR =
@@ -467,9 +586,14 @@ public final class WorldgenSchemas {
                                     "type",
                                     WorldgenCompiler.STRUCTURE_TEMPLATE,
                                     "What builds it",
-                                    WorldgenCompiler.STRUCTURE_TEMPLATE)
+                                    WorldgenCompiler.STRUCTURE_TEMPLATE,
+                                    WorldgenCompiler.STRUCTURE_BUILDING)
                             .asRequired(),
-                    WorldgenFields.id("template", Kind.TEMPLATE, "Its template"),
+                    WorldgenFields.optional(
+                            WorldgenFields.id("template", Kind.TEMPLATE, "Its template")),
+                    WorldgenFields.optional(
+                            WorldgenFields.id(
+                                    "building", Kind.BUILDING, "The building it puts together")),
                     Field.choice(
                             "rotation",
                             WorldgenCompiler.ROTATION_RANDOM,
@@ -536,6 +660,28 @@ public final class WorldgenSchemas {
                             "The heights its anchors may be at, lowest first; the search for"
                                     + " the ground starts at the top"));
 
+    /**
+     * A material set's fields: one block per role.
+     *
+     * @return The schema.
+     */
+    private static Schema materialSet() {
+        final List<Field> fields = new ArrayList<>();
+        for (String role : BuildingPlan.MaterialSet.ROLES) {
+            Field field =
+                    Field.text(
+                            role,
+                            null,
+                            "The " + role.replace('_', ' ') + " block, maybe with states");
+            if (BuildingPlan.MaterialSet.WALL.equals(role)
+                    || BuildingPlan.MaterialSet.FLOOR.equals(role)) {
+                field = field.asRequired();
+            }
+            fields.add(field);
+        }
+        return Schema.of("material set", fields.toArray(new Field[0]));
+    }
+
     /** Not made. */
     private WorldgenSchemas() {
         throw new UnsupportedOperationException("This utility class should not be instantiated");
@@ -581,6 +727,9 @@ public final class WorldgenSchemas {
             case PLACED_FEATURE -> Field.object(name, PLACED_FEATURE, "A placed feature");
             case WORLD_TYPE -> Field.object(name, WORLD_TYPE, "A world type");
             case TEMPLATE -> Field.object(name, TEMPLATE, "A template");
+            case MATERIAL_SET -> Field.object(name, MATERIAL_SET, "A material set");
+            case ROOM -> Field.object(name, ROOM, "A room kind");
+            case BUILDING -> Field.object(name, BUILDING, "A building");
             case STRUCTURE -> Field.object(name, STRUCTURE, "A structure");
             case STRUCTURE_SET -> Field.object(name, STRUCTURE_SET, "A structure set");
         };

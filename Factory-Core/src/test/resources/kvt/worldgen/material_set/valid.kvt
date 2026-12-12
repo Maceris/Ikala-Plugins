@@ -1,0 +1,2 @@
+{wall:"test:planks", floor:"test:boards", frame:"test:log[axis=y]", roof_stairs:"test:stairs[facing=east]",
+ window:"test:window[facing=north]", door:"test:door[facing=north,half=lower]", ladder:"test:ladder"}

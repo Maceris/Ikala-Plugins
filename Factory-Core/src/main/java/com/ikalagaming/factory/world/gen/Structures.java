@@ -129,7 +129,9 @@ final class Structures {
      * A structure that fits where it was placed.
      *
      * @param structure What it is.
-     * @param template Its template, turned.
+     * @param sizeX Its template's size west to east, turned.
+     * @param sizeY Its template's height.
+     * @param sizeZ Its template's size north to south, turned.
      * @param turns How many quarter turns, clockwise.
      * @param x The west edge of its template.
      * @param y The bottom of its template.
@@ -141,7 +143,9 @@ final class Structures {
      */
     record Instance(
             Structure structure,
-            Template template,
+            int sizeX,
+            int sizeY,
+            int sizeZ,
             int turns,
             long x,
             long y,
@@ -213,16 +217,17 @@ final class Structures {
             final StructureSet set = sets.get(s);
             int most = 0;
             for (Structure structure : set.structures()) {
-                final Template[] each = new Template[Template.TURNS];
-                for (int turn = 0; turn < Template.TURNS; ++turn) {
-                    each[turn] = structure.template().turned(turn);
+                if (structure.template() != null) {
+                    final Template[] each = new Template[Template.TURNS];
+                    for (int turn = 0; turn < Template.TURNS; ++turn) {
+                        each[turn] = structure.template().turned(turn);
+                    }
+                    turned.putIfAbsent(structure, each);
                 }
-                turned.putIfAbsent(structure, each);
-                final Template template = structure.template();
                 most =
                         Math.max(
                                 most,
-                                Math.max(template.sizeX(), template.sizeZ())
+                                Math.max(structure.largestX(), structure.largestZ())
                                         + structure.clearance());
             }
             reach[s] = set.spacing() + most;
@@ -318,6 +323,21 @@ final class Structures {
     }
 
     /**
+     * An instance's blocks: its template turned, or its building put together and turned.
+     *
+     * @param instance The instance.
+     * @return Its template.
+     */
+    Template shape(@NonNull Instance instance) {
+        final Structure structure = instance.structure();
+        if (structure.template() != null) {
+            return turned.get(structure)[instance.turns()];
+        }
+        return Buildings.make(structure.id(), structure.building(), instance.seed())
+                .turned(instance.turns());
+    }
+
+    /**
      * The structure sets.
      *
      * @return The sets, in order.
@@ -385,7 +405,7 @@ final class Structures {
             most =
                     Math.max(
                             most,
-                            structure.template().ground()
+                            structure.ground()
                                     + structure.maxStep()
                                     + structure.foundationDepth()
                                     + structure.clearance()
@@ -406,7 +426,7 @@ final class Structures {
             most =
                     Math.max(
                             most,
-                            structure.template().sizeY()
+                            structure.largestY()
                                     + structure.maxStep()
                                     + structure.carveHeight()
                                     + structure.clearance());
@@ -428,18 +448,33 @@ final class Structures {
         }
         final Structure structure = set.pick(unit(hash, SALT_PICK));
         final int turns = structure.turns() ? (int) (unit(hash, SALT_TURN) * Template.TURNS) : 0;
-        final Template template = turned.get(structure)[turns];
+        final long seed = WorldgenHash.mix64(hash ^ SALT_SEED);
+        final int sizeX;
+        final int sizeY;
+        final int sizeZ;
+        if (structure.template() != null) {
+            final Template template = turned.get(structure)[turns];
+            sizeX = template.sizeX();
+            sizeY = template.sizeY();
+            sizeZ = template.sizeZ();
+        } else {
+            final Buildings.Size size = Buildings.size(structure.building(), seed);
+            final boolean across = turns % 2 == 1;
+            sizeX = across ? Buildings.sizeZ(size) : Buildings.sizeX(size);
+            sizeY = Buildings.sizeY(structure.building(), size);
+            sizeZ = across ? Buildings.sizeX(size) : Buildings.sizeZ(size);
+        }
         final int room = set.spacing() - set.separation();
         final long x =
                 key.x() * set.spacing()
-                        + (long) (unit(hash, SALT_X) * Math.max(1, room - template.sizeX() + 1));
+                        + (long) (unit(hash, SALT_X) * Math.max(1, room - sizeX + 1));
         final long z =
                 key.z() * set.spacing()
-                        + (long) (unit(hash, SALT_Z) * Math.max(1, room - template.sizeZ() + 1));
+                        + (long) (unit(hash, SALT_Z) * Math.max(1, room - sizeZ + 1));
 
         // The anchor: the top of the ground in the middle column
-        final long midX = x + template.sizeX() / 2;
-        final long midZ = z + template.sizeZ() / 2;
+        final long midX = x + sizeX / 2;
+        final long midZ = z + sizeZ / 2;
         final long anchor = ground(midX, midZ, set.maxY(), set.minY());
         if (anchor == NO_GROUND) {
             return new Placement(null, "no ground");
@@ -461,15 +496,15 @@ final class Structures {
         }
 
         // Every column's own ground, near the anchor's
-        final long bottom = anchor - template.ground();
-        final long top = bottom + template.sizeY();
-        final long[] grounds = new long[template.sizeX() * template.sizeZ()];
+        final long bottom = anchor - structure.ground();
+        final long top = bottom + sizeY;
+        final long[] grounds = new long[sizeX * sizeZ];
         long cut = 0;
         long fill = 0;
         long lowest = bottom;
         long highest = top - 1;
-        for (int tz = 0; tz < template.sizeZ(); ++tz) {
-            for (int tx = 0; tx < template.sizeX(); ++tx) {
+        for (int tz = 0; tz < sizeZ; ++tz) {
+            for (int tx = 0; tx < sizeX; ++tx) {
                 final long here =
                         ground(
                                 x + tx,
@@ -482,7 +517,7 @@ final class Structures {
                 if (here == UNDER_WATER) {
                     return new Placement(null, "water under it");
                 }
-                grounds[tz * template.sizeX() + tx] = here;
+                grounds[tz * sizeX + tx] = here;
                 if (here < bottom && structure.foundation() != null) {
                     if (bottom - here > structure.foundationDepth()) {
                         return new Placement(null, "foundation too deep");
@@ -505,9 +540,7 @@ final class Structures {
         if (fill > structure.fillBudget()) {
             return new Placement(null, "fill " + fill + " over budget");
         }
-        final Footprint bounds =
-                new Footprint(
-                        x, lowest, z, x + template.sizeX() - 1, highest, z + template.sizeZ() - 1);
+        final Footprint bounds = new Footprint(x, lowest, z, x + sizeX - 1, highest, z + sizeZ - 1);
         final int clear = structure.clearance();
         final Footprint footprint =
                 new Footprint(
@@ -519,15 +552,7 @@ final class Structures {
                         bounds.maxZ() + clear);
         return new Placement(
                 new Instance(
-                        structure,
-                        template,
-                        turns,
-                        x,
-                        bottom,
-                        z,
-                        grounds,
-                        WorldgenHash.mix64(hash ^ SALT_SEED),
-                        bounds,
+                        structure, sizeX, sizeY, sizeZ, turns, x, bottom, z, grounds, seed, bounds,
                         footprint),
                 null);
     }
@@ -569,7 +594,7 @@ final class Structures {
      */
     private Map<ChunkPos, Part> layout(CellKey key) {
         final Instance instance = placements.get(key).instance();
-        final Template template = instance.template();
+        final Template template = shape(instance);
         final Structure structure = instance.structure();
         final Map<ChunkPos, List<Integer>> indices = new HashMap<>();
         final Map<ChunkPos, List<Block>> blocks = new HashMap<>();

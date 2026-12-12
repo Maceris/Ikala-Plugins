@@ -164,7 +164,7 @@ public final class WorldGenerator {
      * @param minZ The area's least z.
      * @param maxX The area's greatest x.
      * @param maxZ The area's greatest z.
-     * @return One line per cell whose corner is in the area.
+     * @return One line per cell whose corner is in the area, then one per anchor of what it holds.
      */
     public List<String> describeStructures(long minX, long minZ, long maxX, long maxZ) {
         final List<String> out = new ArrayList<>();
@@ -189,11 +189,22 @@ public final class WorldGenerator {
                                             instance.x(),
                                             instance.y(),
                                             instance.z(),
-                                            instance.template().sizeX(),
-                                            instance.template().sizeY(),
-                                            instance.template().sizeZ(),
+                                            instance.sizeX(),
+                                            instance.sizeY(),
+                                            instance.sizeZ(),
                                             instance.turns());
                     out.add(String.format("%s cell %d %d: %s", set.id(), cx, cz, what));
+                    if (instance != null) {
+                        for (Template.Anchor anchor : structures.shape(instance).anchors()) {
+                            out.add(
+                                    String.format(
+                                            "  %s at %d %d %d",
+                                            anchor.name(),
+                                            instance.x() + anchor.x(),
+                                            instance.y() + anchor.y(),
+                                            instance.z() + anchor.z()));
+                        }
+                    }
                 }
             }
         }

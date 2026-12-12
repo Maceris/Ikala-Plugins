@@ -214,7 +214,7 @@ class TestStructures {
         final List<Structures.Instance> huts = instances(structures);
         assertFalse(huts.isEmpty(), "Some hut should fit the fixture's plains");
         for (Structures.Instance hut : huts) {
-            final Template template = hut.template();
+            final Template template = structures.shape(hut);
             // Inside its cell, clear of the next cell's separation
             final long cellX = Math.floorDiv(hut.x(), 48);
             assertTrue(hut.x() + template.sizeX() <= cellX * 48 + 48 - 8);
@@ -250,9 +250,9 @@ class TestStructures {
         final ChunkPos first = ChunkPos.containing(hut.x(), hut.y() + 1, hut.z());
         final ChunkPos last =
                 ChunkPos.containing(
-                        hut.x() + hut.template().sizeX() - 1,
-                        hut.y() + hut.template().sizeY() - 1,
-                        hut.z() + hut.template().sizeZ() - 1);
+                        hut.x() + hut.sizeX() - 1,
+                        hut.y() + hut.sizeY() - 1,
+                        hut.z() + hut.sizeZ() - 1);
         final WorldGenerator forward = generator("structures");
         final Chunk a1 = forward.generate(first);
         final Chunk a2 = forward.generate(last);

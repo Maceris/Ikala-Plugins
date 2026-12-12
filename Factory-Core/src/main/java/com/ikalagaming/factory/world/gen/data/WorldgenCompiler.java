@@ -109,6 +109,21 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** The structure type built from one template. */
     public static final String STRUCTURE_TEMPLATE = "template";
 
+    /** The structure type put together from a building. */
+    public static final String STRUCTURE_BUILDING = "building";
+
+    /** Furniture against a wall. */
+    public static final String PLACE_WALL = "wall";
+
+    /** Furniture in a corner. */
+    public static final String PLACE_CORNER = "corner";
+
+    /** Furniture away from the walls. */
+    public static final String PLACE_MIDDLE = "middle";
+
+    /** How many numbers an anchor's cell has. */
+    private static final int ANCHOR_AXES = 3;
+
     /** A structure turned a random quarter turn. */
     public static final String ROTATION_RANDOM = "random";
 
@@ -217,6 +232,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     case TREE_SPECIES -> treeSpecies(file.id(), null);
                     case WORLD_TYPE -> worldType(file.id(), null);
                     case TEMPLATE -> template(file.id(), null);
+                    case MATERIAL_SET -> materialSet(file.id(), null);
+                    case ROOM -> room(file.id(), null);
+                    case BUILDING -> building(file.id(), null);
                     case STRUCTURE -> structure(file.id(), null);
                     case STRUCTURE_SET -> structureSet(file.id(), null);
                 }
@@ -1311,11 +1329,22 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 }
             }
         }
+        final List<Template.Anchor> anchors = new ArrayList<>();
+        if (root.has("anchors")) {
+            for (FieldReader entry : root.get("anchors").list()) {
+                entry.warnUnknownFields(WorldgenSchemas.TEMPLATE_ANCHOR);
+                final double[] at = entry.get("at").numbers(ANCHOR_AXES);
+                anchors.add(
+                        new Template.Anchor(
+                                entry.get("name").string(), (int) at[0], (int) at[1], (int) at[2]));
+            }
+        }
         if (!good) {
             return null;
         }
         try {
-            return new Template(id, sizeX, sizeY, sizeZ, root.get("ground").integer(0), cells);
+            return new Template(
+                    id, sizeX, sizeY, sizeZ, root.get("ground").integer(0), cells, anchors);
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_TEMPLATE", e.getMessage());
             return null;
@@ -1381,14 +1410,23 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         root.warnUnknownFields(WorldgenSchemas.STRUCTURE);
         final FieldReader typeField = root.get(KEY_TYPE);
         final String type = typeField.string();
-        if (!STRUCTURE_TEMPLATE.equals(type)) {
+        Optional<Template> template = Optional.empty();
+        Optional<BuildingPlan> building = Optional.empty();
+        if (STRUCTURE_TEMPLATE.equals(type)) {
+            final FieldReader templateField = root.get("template");
+            template = template(templateField.string(), templateField);
+        } else if (STRUCTURE_BUILDING.equals(type)) {
+            final FieldReader buildingField = root.get("building");
+            building = building(buildingField.string(), buildingField);
+        } else {
             if (!type.isEmpty()) {
-                typeField.error("WORLDGEN_UNKNOWN_TYPE", type, STRUCTURE_TEMPLATE);
+                typeField.error(
+                        "WORLDGEN_UNKNOWN_TYPE",
+                        type,
+                        STRUCTURE_TEMPLATE + ", " + STRUCTURE_BUILDING);
             }
             return null;
         }
-        final FieldReader templateField = root.get("template");
-        final Optional<Template> template = template(templateField.string(), templateField);
         final FieldReader rotationField = root.get("rotation");
         final String rotation = rotationField.string(ROTATION_RANDOM);
         if (!ROTATION_RANDOM.equals(rotation) && !ROTATION_NONE.equals(rotation)) {
@@ -1407,13 +1445,14 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         budget.warnUnknownFields(WorldgenSchemas.BUDGET);
         final Block foundationBlock =
                 foundation.has("block") ? stateBlock(foundation.get("block")) : null;
-        if (template.isEmpty()) {
+        if (template.isEmpty() && building.isEmpty()) {
             return null;
         }
         try {
             return new Structure(
                     id,
-                    template.get(),
+                    template.orElse(null),
+                    building.orElse(null),
                     ROTATION_RANDOM.equals(rotation),
                     anchor.get("min_air").integer(WorldgenSchemas.DEFAULT_MIN_AIR),
                     anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
@@ -1425,6 +1464,198 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A material set file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The set, if the file is good.
+     */
+    public Optional<BuildingPlan.MaterialSet> materialSet(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.MATERIAL_SET, id, from, root -> buildMaterialSet(id, root));
+    }
+
+    /**
+     * Build a material set: a block for each role a building's blocks play.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The set, or null after an error.
+     */
+    private BuildingPlan.MaterialSet buildMaterialSet(
+            @NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.MATERIAL_SET);
+        final Map<String, Block> blocks = new HashMap<>();
+        for (String role : BuildingPlan.MaterialSet.ROLES) {
+            if (root.has(role)) {
+                blocks.put(role, stateBlock(root.get(role)));
+            }
+        }
+        try {
+            return new BuildingPlan.MaterialSet(id, blocks);
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A room kind file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The room kind, if the file is good.
+     */
+    public Optional<BuildingPlan.RoomKind> room(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.ROOM, id, from, root -> buildRoom(id, root));
+    }
+
+    /**
+     * Build a room kind: how much floor it takes and the furniture that goes in it.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The room kind, or null after an error.
+     */
+    private BuildingPlan.RoomKind buildRoom(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.ROOM);
+        final List<BuildingPlan.Furnishing> items = new ArrayList<>();
+        boolean good = true;
+        for (FieldReader entry : root.get("items").list()) {
+            entry.warnUnknownFields(WorldgenSchemas.FURNISHING);
+            final FieldReader templateField = entry.get("template");
+            final Optional<Template> template = template(templateField.string(), templateField);
+            final BuildingPlan.Place place =
+                    switch (entry.get("place").string(PLACE_WALL)) {
+                        case PLACE_CORNER -> BuildingPlan.Place.CORNER;
+                        case PLACE_MIDDLE -> BuildingPlan.Place.MIDDLE;
+                        default -> BuildingPlan.Place.WALL;
+                    };
+            final int[] count = intRange(entry.get("count"), 1, 1);
+            if (template.isEmpty() || count == null) {
+                good = false;
+                continue;
+            }
+            try {
+                items.add(new BuildingPlan.Furnishing(template.get(), place, count[0], count[1]));
+            } catch (IllegalArgumentException e) {
+                entry.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+                good = false;
+            }
+        }
+        final int[] area = intRange(root.get("area"), 0, Integer.MAX_VALUE);
+        if (!good || area == null) {
+            return null;
+        }
+        try {
+            return new BuildingPlan.RoomKind(id, area[0], area[1], items);
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A range of whole numbers, both ends included, or its default when not given.
+     *
+     * @param field The field.
+     * @param least The default's low end.
+     * @param most The default's high end.
+     * @return The range, or null after an error.
+     */
+    private static int[] intRange(@NonNull FieldReader field, int least, int most) {
+        if (!field.exists()) {
+            return new int[] {least, most};
+        }
+        final double[] range = field.numbers(RANGE_LENGTH);
+        if (range.length != RANGE_LENGTH || range[0] > range[1]) {
+            field.error("WORLDGEN_BAD_RANGE");
+            return null;
+        }
+        return new int[] {(int) range[0], (int) range[1]};
+    }
+
+    /**
+     * A building file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The building, if the file is good.
+     */
+    public Optional<BuildingPlan> building(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.BUILDING, id, from, root -> buildBuilding(id, root));
+    }
+
+    /**
+     * Build a building plan: its size, materials, rooms and windows.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The plan, or null after an error.
+     */
+    private BuildingPlan buildBuilding(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.BUILDING);
+        final FieldReader materialsField = root.get("materials");
+        final Optional<BuildingPlan.MaterialSet> materials =
+                materialSet(materialsField.string(), materialsField);
+        final FieldReader rooms = root.get("rooms");
+        rooms.warnUnknownFields(WorldgenSchemas.ROOMS);
+        final FieldReader firstField = rooms.get("first");
+        final Optional<BuildingPlan.RoomKind> first = room(firstField.string(), firstField);
+        final List<BuildingPlan.RoomKind> kinds = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        boolean good = true;
+        if (rooms.has("kinds")) {
+            for (FieldReader entry : rooms.get("kinds").list()) {
+                entry.warnUnknownFields(WorldgenSchemas.ROOM_ENTRY);
+                final FieldReader idField = entry.get("id");
+                final Optional<BuildingPlan.RoomKind> kind = room(idField.string(), idField);
+                final FieldReader weightField = entry.get("weight");
+                final double weight = weightField.number(1);
+                if (weight <= 0) {
+                    weightField.error("WORLDGEN_NOT_POSITIVE");
+                    good = false;
+                    continue;
+                }
+                if (kind.isEmpty()) {
+                    good = false;
+                    continue;
+                }
+                kinds.add(kind.get());
+                weights.add(weight);
+            }
+        }
+        final int[] width = intRange(root.get("width"), 0, 0);
+        final int[] depth = intRange(root.get("depth"), 0, 0);
+        final int[] storeys = intRange(root.get("storeys"), 1, 1);
+        if (!good
+                || materials.isEmpty()
+                || first.isEmpty()
+                || width == null
+                || depth == null
+                || storeys == null) {
+            return null;
+        }
+        try {
+            return new BuildingPlan(
+                    width,
+                    depth,
+                    storeys,
+                    root.get("storey_height").integer(WorldgenSchemas.DEFAULT_STOREY_HEIGHT),
+                    materials.get(),
+                    rooms.get("min_size").integer(BuildingPlan.MIN_ROOM),
+                    rooms.get("max_size").integer(BuildingPlan.MAX_ACROSS),
+                    rooms.get("split_chance").number(WorldgenSchemas.DEFAULT_SPLIT_CHANCE),
+                    first.get(),
+                    kinds,
+                    weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    root.get("window_spacing").integer(WorldgenSchemas.DEFAULT_WINDOW_SPACING));
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
             return null;
         }
     }
