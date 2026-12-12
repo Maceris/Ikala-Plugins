@@ -5,7 +5,6 @@ import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
-import com.ikalagaming.graphics.vulkan.ExposureMath;
 
 import lombok.NonNull;
 import org.joml.Quaternionf;
@@ -22,10 +21,9 @@ import org.joml.Vector3f;
  * starlight and airglow. The scene has one directional light, which casts the cascaded shadows: it
  * is the sun by day, and is handed to the moon once the sun has set.
  *
- * <p>Night is millions of times darker than day, below what half floats hold well, so the scene's
- * pre-exposure rises at dusk and the exposure compensation takes that back out, less the part the
- * eye would have adapted to anyway, see {@link #compensation}. Graphics pre-exposes every light,
- * glowing blocks included, so they keep their brightness against the night.
+ * <p>Night is millions of times darker than day. The automatic exposure adapts to what is in view,
+ * a lamp-lit room or a moonlit field, only partly, as an eye does, so night stays dark; Graphics
+ * raises the pre-exposure with it so dim views keep their precision.
  */
 public final class SkyLight {
 
@@ -80,12 +78,6 @@ public final class SkyLight {
     /** The illuminance of a magnitude 0 star above the atmosphere, in lux. */
     static final float MAGNITUDE_ZERO_LUX = 2.54e-6f;
 
-    /**
-     * The sky's light, in lux, below which the pre-exposure rises: a sun this weak is a few degrees
-     * above the horizon, so the day is drawn at the reference pre-exposure.
-     */
-    static final float PRE_EXPOSURE_LUX = SUN_LUX / 10;
-
     /** How far the sun's path leans, about which the sky turns. */
     private static final double TILT = Math.toRadians(WorldTime.SUN_TILT_DEGREES);
 
@@ -104,8 +96,6 @@ public final class SkyLight {
 
     private final DirectionalLight previousSun;
     private final boolean previousAutoExposure;
-    private final float previousCompensation;
-    private final float previousPreExposure;
 
     /**
      * Light a scene by the world's clock.
@@ -117,8 +107,6 @@ public final class SkyLight {
         previousSky = scene.getPhysicalSky();
         previousSun = scene.getSceneLights().getDirLight();
         previousAutoExposure = scene.isAutoExposure();
-        previousCompensation = scene.getExposureCompensation();
-        previousPreExposure = scene.getPreExposure();
         scene.setPhysicalSky(sky);
         scene.getSceneLights().setDirLight(light);
         scene.setAutoExposure(true);
@@ -140,8 +128,6 @@ public final class SkyLight {
         // The glow: twilight while the sun's own sky fades, then the night's airglow and stars
         final float twilight = twilightLux(sunUp) * (1 - fade(sunUp));
 
-        final float preExposure = preExposure(sunLight + moonLight + twilight + NIGHT_LUX);
-
         final double[] toward;
         if (sunLight > 0) {
             toward = towardSun;
@@ -161,10 +147,6 @@ public final class SkyLight {
         glow.fma(NIGHT_LUX, NIGHT_COLOR).div((float) Math.PI);
         sky.setStarIlluminance(MAGNITUDE_ZERO_LUX);
         starRotation(ticks, sky.getStarRotation());
-
-        scene.setPreExposure(LightUnits.REFERENCE_PRE_EXPOSURE * preExposure);
-        scene.setExposureCompensation(
-                previousCompensation + (float) (Math.log(compensation(preExposure)) / Math.log(2)));
     }
 
     /**
@@ -268,29 +250,6 @@ public final class SkyLight {
     }
 
     /**
-     * How much brighter than the reference pre-exposure the scene's lights are drawn.
-     *
-     * @param lux The sky's light, in lux.
-     * @return 1 by day, more as it gets dark.
-     */
-    static float preExposure(float lux) {
-        return Math.max(PRE_EXPOSURE_LUX / Math.max(lux, Float.MIN_NORMAL), 1);
-    }
-
-    /**
-     * What the exposure is multiplied by to take a pre-exposure out. The automatic exposure only
-     * takes {@link ExposureMath#ADAPTATION} of a change in brightness away, so a scene k times
-     * brighter shows k^(1 - adaptation) times brighter, which this undoes: the night shows as an
-     * eye partly adapted to it would see it.
-     *
-     * @param preExposure The pre-exposure.
-     * @return The factor.
-     */
-    static float compensation(float preExposure) {
-        return (float) Math.pow(preExposure, -(1 - ExposureMath.ADAPTATION));
-    }
-
-    /**
      * Scale a linear color to Rec. 709 luminance 1.
      *
      * @param color The color, changed.
@@ -305,7 +264,5 @@ public final class SkyLight {
         scene.setPhysicalSky(previousSky);
         scene.getSceneLights().setDirLight(previousSun);
         scene.setAutoExposure(previousAutoExposure);
-        scene.setExposureCompensation(previousCompensation);
-        scene.setPreExposure(previousPreExposure);
     }
 }

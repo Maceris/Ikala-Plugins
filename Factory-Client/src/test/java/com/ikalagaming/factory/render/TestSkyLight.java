@@ -1,9 +1,11 @@
 package com.ikalagaming.factory.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.WorldTime;
+import com.ikalagaming.graphics.scene.Scene;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -76,16 +78,23 @@ class TestSkyLight {
         assertEquals(0, SkyLight.fade(SkyLight.FADE_START), EPSILON);
     }
 
-    /** By day nothing is pre-exposed, so the day looks as it did. */
+    /**
+     * The sky turns automatic exposure on and leaves the exposure to it: the pre-exposure and the
+     * compensation, the player's, stay as they were, day or night.
+     */
     @Test
-    void testNoPreExposureByDay() {
-        assertEquals(1, SkyLight.preExposure(SkyLight.SUN_LUX), EPSILON);
-        assertEquals(1, SkyLight.compensation(1), EPSILON);
-        // A moonlit night is pre-exposed a lot, and shows darker than day all the same
-        final float moonlit = SkyLight.FULL_MOON_LUX;
-        final float preExposure = SkyLight.preExposure(moonlit);
-        assertTrue(preExposure > 1000, "pre-exposure " + preExposure);
-        assertTrue(SkyLight.compensation(preExposure) < 1);
+    void testExposureIsLeftToGraphics() {
+        final Scene scene = new Scene(16, 16);
+        scene.setExposureCompensation(0.5f);
+        final float preExposure = scene.getPreExposure();
+        final SkyLight sky = new SkyLight(scene);
+        assertTrue(scene.isAutoExposure());
+        sky.update(at(0, 0));
+        sky.update(at(0, 12));
+        assertEquals(0.5f, scene.getExposureCompensation(), EPSILON);
+        assertEquals(preExposure, scene.getPreExposure(), EPSILON);
+        sky.restore();
+        assertFalse(scene.isAutoExposure());
     }
 
     /** The stars turn with the sun: the star sphere seen toward the sun stays the same. */
