@@ -1,0 +1,2 @@
+/* clearance is a whole number */
+{type:"template", template:"test:hut", clearance:"wide"}

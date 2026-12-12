@@ -95,6 +95,9 @@ public final class WorldGenerator {
     private final ComputeCache<ChunkPos, Chunk> baseChunks =
             new ComputeCache<>(BASE_CAPACITY, pos -> generate(pos, Stage.BLOCK_RULES));
 
+    /** The structures layer, or null if the world type places no structures. */
+    private final Structures structures;
+
     /** The large layer, or null if the world type places nothing large. */
     private final LargeFeatures large;
 
@@ -121,10 +124,15 @@ public final class WorldGenerator {
                     .add(placed);
         }
         small = List.copyOf(smallFeatures);
+        structures =
+                worldType.structureSets().isEmpty()
+                        ? null
+                        : new Structures(worldType.structureSets(), baseChunks::get, fluidBlocks());
         large =
                 largeFeatures.isEmpty()
                         ? null
-                        : new LargeFeatures(largeFeatures, baseChunks::get, fluidBlocks());
+                        : new LargeFeatures(
+                                largeFeatures, baseChunks::get, fluidBlocks(), structures);
     }
 
     /**
@@ -146,6 +154,59 @@ public final class WorldGenerator {
      */
     LargeFeatures getLarge() {
         return large;
+    }
+
+    /**
+     * Describe what each structure set's cells hold over an area: the structure placed there, or
+     * why there is none. For the command line tools.
+     *
+     * @param minX The area's least x.
+     * @param minZ The area's least z.
+     * @param maxX The area's greatest x.
+     * @param maxZ The area's greatest z.
+     * @return One line per cell whose corner is in the area.
+     */
+    public List<String> describeStructures(long minX, long minZ, long maxX, long maxZ) {
+        final List<String> out = new ArrayList<>();
+        if (structures == null) {
+            return out;
+        }
+        for (int s = 0; s < structures.sets().size(); ++s) {
+            final StructureSet set = structures.sets().get(s);
+            final int spacing = set.spacing();
+            for (long cz = Math.floorDiv(minZ, spacing); cz <= Math.floorDiv(maxZ, spacing); ++cz) {
+                for (long cx = Math.floorDiv(minX, spacing);
+                        cx <= Math.floorDiv(maxX, spacing);
+                        ++cx) {
+                    final Structures.Placement placement = structures.placement(s, cx, cz);
+                    final Structures.Instance instance = placement.instance();
+                    final String what =
+                            instance == null
+                                    ? "none: " + placement.reason()
+                                    : String.format(
+                                            "%s at %d %d %d, %d by %d by %d, turned %d",
+                                            instance.structure().id(),
+                                            instance.x(),
+                                            instance.y(),
+                                            instance.z(),
+                                            instance.template().sizeX(),
+                                            instance.template().sizeY(),
+                                            instance.template().sizeZ(),
+                                            instance.turns());
+                    out.add(String.format("%s cell %d %d: %s", set.id(), cx, cz, what));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The structures layer, for tests and debug views.
+     *
+     * @return The layer, or null if the world type places no structures.
+     */
+    Structures getStructures() {
+        return structures;
     }
 
     /**
@@ -226,12 +287,17 @@ public final class WorldGenerator {
         final Block[] fluid =
                 until.includes(Stage.FLUIDS) ? fluids(pos, solid, cache) : new Block[0];
         fill(chunk, pos, solid, fluid, until.includes(Stage.BLOCK_RULES), cache);
+        if (until.includes(Stage.STRUCTURES) && structures != null) {
+            structures.stamp(chunk, pos);
+        }
         if (until.includes(Stage.FEATURES)) {
+            final List<Structures.Footprint> footprints =
+                    structures == null ? List.of() : structures.footprints(pos);
             if (large != null) {
-                large.stamp(chunk, pos);
+                large.stamp(chunk, pos, footprints);
             }
             if (!small.isEmpty()) {
-                placeFeatures(chunk, pos, solid, fluid, cache);
+                placeFeatures(chunk, pos, solid, fluid, footprints, cache);
             }
         }
         return chunk;
@@ -283,12 +349,14 @@ public final class WorldGenerator {
      * Place the small features, after the large ones: every open position with solid ground under
      * it that is still air rolls once for each placed feature that goes in its biome, in order, and
      * takes the first that lands and passes its conditions. Everything is worked out from the
-     * terrain and block rules, so the chunk below never needs to exist.
+     * terrain and block rules, so the chunk below never needs to exist. Nothing goes inside a
+     * structure's footprint, whose ground the structure may have changed.
      *
      * @param chunk The chunk, its blocks chosen.
      * @param pos Where it is.
      * @param solid The solid flags.
      * @param fluid The fluid at each position, or empty.
+     * @param footprints The structure footprints that reach the chunk.
      * @param cache The chunk's cache.
      */
     private void placeFeatures(
@@ -296,6 +364,7 @@ public final class WorldGenerator {
             @NonNull ChunkPos pos,
             boolean @NonNull [] solid,
             Block @NonNull [] fluid,
+            @NonNull List<Structures.Footprint> footprints,
             EvalCache cache) {
         for (int y = 0; y < World.CHUNK_SIZE; ++y) {
             for (int z = 0; z < World.CHUNK_SIZE; ++z) {
@@ -306,13 +375,36 @@ public final class WorldGenerator {
                     final int index = regionIndex(rx, ry, rz);
                     if (solid[index]
                             || (fluid.length > 0 && fluid[index] != null)
-                            || !solid[regionIndex(rx, ry - 1, rz)]) {
+                            || !solid[regionIndex(rx, ry - 1, rz)]
+                            || inFootprint(
+                                    footprints,
+                                    pos.blockX() + x,
+                                    pos.blockY() + y,
+                                    pos.blockZ() + z)) {
                         continue;
                     }
                     placeOn(chunk, pos, x, y, z, solid, fluid, cache);
                 }
             }
         }
+    }
+
+    /**
+     * Whether a position is inside any of some structure footprints.
+     *
+     * @param footprints The footprints.
+     * @param x The x.
+     * @param y The y.
+     * @param z The z.
+     * @return True if inside one.
+     */
+    static boolean inFootprint(List<Structures.Footprint> footprints, long x, long y, long z) {
+        for (int i = 0; i < footprints.size(); ++i) {
+            if (footprints.get(i).contains(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

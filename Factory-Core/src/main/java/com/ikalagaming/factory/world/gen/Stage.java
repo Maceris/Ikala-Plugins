@@ -4,7 +4,7 @@ package com.ikalagaming.factory.world.gen;
  * The stages of generating a chunk, in order. Each only adds to what the stages before it made, so
  * a chunk can be generated up to any stage to see what that stage does. Stages up to {@link
  * #BLOCK_RULES} are pure functions that can be evaluated anywhere; the later ones pull in nearby
- * starts. Structures and the final pass aren't built yet.
+ * starts. The final pass isn't built yet.
  */
 public enum Stage {
     /** The parameters biomes are chosen by. Nothing visible in the chunk. */
@@ -17,9 +17,9 @@ public enum Stage {
     FLUIDS,
     /** Each solid block chosen by its biome's block rules. */
     BLOCK_RULES,
-    /** Networks and structures. Not built yet, so generating through it skips it. */
+    /** Structures from structure sets. Networks aren't built yet. */
     STRUCTURES,
-    /** Placed features. Only single blocks on floors are built so far. */
+    /** Placed features: trees, and single blocks on floors. */
     FEATURES,
     /** The final pass, such as snow and ice. Not built yet. */
     DECORATION;
@@ -30,7 +30,7 @@ public enum Stage {
      * @return True for the stages that are built.
      */
     public boolean isBuilt() {
-        return this != STRUCTURES && this != DECORATION;
+        return this != DECORATION;
     }
 
     /**

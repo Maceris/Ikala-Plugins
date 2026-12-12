@@ -1,0 +1,4 @@
+{structures:[N;{id:"struct:hut", weight:1}],
+ spacing:48, separation:8, chance:1.0,
+ biomes:[T;"test:plains"],
+ y_range:[I;-64,128]}

@@ -1,0 +1,4 @@
+{type:"template", template:"test:hut", rotation:"none",
+ anchor:{min_air:4, max_step:2},
+ adapt:{foundation:{block:"test:stone", max_depth:4}, carve:{max_height:6}, budget:{cut:200, fill:150}},
+ clearance:3}

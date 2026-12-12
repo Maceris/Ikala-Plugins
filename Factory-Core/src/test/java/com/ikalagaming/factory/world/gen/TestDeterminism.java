@@ -211,6 +211,59 @@ class TestDeterminism {
         }
     }
 
+    /**
+     * With structures, trees and plants, which read the ground of chunks around them, the order and
+     * the threads still change nothing. Each run has its own generator, so nothing is cached from
+     * another.
+     *
+     * @throws Exception If a thread fails.
+     */
+    @Test
+    void testStructuresOrderAndThreadsDontMatter() throws Exception {
+        final String[] mods = {"structures", "trees", "features"};
+        final List<ChunkPos> area = new ArrayList<>();
+        for (int y = -1; y <= 0; ++y) {
+            for (int z = -2; z <= 4; ++z) {
+                for (int x = -6; x <= 5; ++x) {
+                    area.add(new ChunkPos(x, y, z));
+                }
+            }
+        }
+        final WorldGenerator first = TestStructures.generator(mods);
+        final Map<ChunkPos, Long> forward = new HashMap<>();
+        boolean anyStructure = false;
+        for (ChunkPos pos : area) {
+            forward.put(pos, first.generate(pos).contentHash());
+            anyStructure |= !first.getStructures().footprints(pos).isEmpty();
+        }
+        assertTrue(anyStructure, "No structure reaches the area, so this tests nothing");
+
+        final List<ChunkPos> shuffled = new ArrayList<>(area);
+        Collections.shuffle(shuffled, new Random(WorldgenFixtures.SEED));
+        final WorldGenerator second = TestStructures.generator(mods);
+        final Map<ChunkPos, Long> backward = new HashMap<>();
+        for (ChunkPos pos : shuffled) {
+            backward.put(pos, second.generate(pos).contentHash());
+        }
+        assertEquals(forward, backward);
+
+        final WorldGenerator shared = TestStructures.generator(mods);
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        try {
+            Map<ChunkPos, Future<Long>> futures = new HashMap<>();
+            for (ChunkPos pos : shuffled) {
+                futures.put(pos, pool.submit(() -> shared.generate(pos).contentHash()));
+            }
+            Map<ChunkPos, Long> threaded = new HashMap<>();
+            for (Map.Entry<ChunkPos, Future<Long>> entry : futures.entrySet()) {
+                threaded.put(entry.getKey(), entry.getValue().get());
+            }
+            assertEquals(forward, threaded);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     /** The seed matters: no two seeds make the same chunks. */
     @Test
     void testSeedsDiffer() {

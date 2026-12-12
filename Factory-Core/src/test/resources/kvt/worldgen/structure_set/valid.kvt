@@ -1,0 +1,4 @@
+{structures:[N;{id:"test:hut", weight:3}, {id:"test:well", weight:1}],
+ spacing:256, separation:32, chance:0.5,
+ biomes:"#test:grassy",
+ y_range:[I;-16,200]}

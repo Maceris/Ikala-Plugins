@@ -1,0 +1,14 @@
+/* A small hut: a sunk floor, basalt walls with a door on the south side, a sand roof, and moss
+   facing north by the door, to check that blocks turn with it */
+{ground:1,
+ palette:[N;
+  {key:"f", block:"test:deepstone"},
+  {key:"#", block:"test:basalt"},
+  {key:".", block:"air"},
+  {key:"m", block:"test:moss[facing=north]"},
+  {key:"r", block:"test:sand"}],
+ layers:[N;
+  {rows:[T;"fffff","fffff","fffff","fffff","fffff"]},
+  {rows:[T;"#####","#...#","#...#","#..m#","##.##"]},
+  {rows:[T;"#####","#...#","#...#","#...#","##.##"]},
+  {rows:[T;"rrrrr","rrrrr","rrrrr","rrrrr","rrrrr"]}]}

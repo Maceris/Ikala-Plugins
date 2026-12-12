@@ -1,0 +1,3 @@
+{ground:1,
+ palette:[N;{key:"#", block:"test:stone"}, {key:".", block:"air"}, {key:"s", block:"test:stairs[facing=north]"}],
+ layers:[N;{rows:[T;"###","###"]}, {rows:[T;"#.#","#s "]}]}

@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.world.gen.data;
 
+import com.ikalagaming.factory.world.gen.Template;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 import com.ikalagaming.util.schema.Variants;
@@ -334,8 +335,206 @@ public final class WorldgenSchemas {
                             "How far styles blend, in blocks"),
                     WorldgenFields.fluids(
                             "fluids", "Where fluid fills open space; none by default"),
-                    Field.textList("structure_sets", null, "Its structures; not read yet"),
                     Field.object("spawn", SPAWN, "Where players appear"));
+
+    /** The open blocks a structure needs above its anchor, when it doesn't say. */
+    public static final int DEFAULT_MIN_AIR = 4;
+
+    /** How far the ground under a structure may step, when it doesn't say. */
+    public static final int DEFAULT_MAX_STEP = 3;
+
+    /** How deep a foundation may go, when the structure doesn't say. */
+    public static final int DEFAULT_FOUNDATION_DEPTH = 4;
+
+    /** How far above a structure the ground is cleared, when it doesn't say. */
+    public static final int DEFAULT_CARVE_HEIGHT = 4;
+
+    /** How far trees and plants keep from a structure, when it doesn't say. */
+    public static final int DEFAULT_CLEARANCE = 2;
+
+    /** The lowest a structure set's anchors go, when it doesn't say. */
+    public static final int DEFAULT_STRUCTURE_MIN_Y = -64;
+
+    /** The highest a structure set's anchors go, when it doesn't say. */
+    public static final int DEFAULT_STRUCTURE_MAX_Y = 320;
+
+    /** One of a template's palette keys. */
+    static final Schema PALETTE_ENTRY =
+            Schema.of(
+                    "palette entry",
+                    Field.text("key", null, "One character, not a space").asRequired(),
+                    Field.text(
+                                    "block",
+                                    null,
+                                    "Its block, maybe with states: mod:name[key=value,...], or"
+                                            + " air")
+                            .asRequired());
+
+    /** One of a template's layers. */
+    static final Schema TEMPLATE_LAYER =
+            Schema.of(
+                    "template layer",
+                    Field.textList(
+                                    "rows",
+                                    null,
+                                    "Its rows, north to south, each west to east; a space keeps"
+                                            + " what is there")
+                            .asRequired());
+
+    /** A template: a box of blocks. */
+    public static final Schema TEMPLATE =
+            Schema.of(
+                    "template",
+                    WorldgenFields.objects("palette", PALETTE_ENTRY, "What each character is"),
+                    WorldgenFields.objects("layers", TEMPLATE_LAYER, "Its layers, bottom first"),
+                    Field.integer(
+                            "ground",
+                            0,
+                            0,
+                            Template.MAX_SIZE,
+                            "How many layers go below the ground it stands on"));
+
+    /** The ground a structure needs. */
+    static final Schema STRUCTURE_ANCHOR =
+            Schema.of(
+                    "structure anchor",
+                    Field.integer(
+                            "min_air",
+                            DEFAULT_MIN_AIR,
+                            0,
+                            Integer.MAX_VALUE,
+                            "Open blocks it needs above its anchor"),
+                    Field.integer(
+                            "max_step",
+                            DEFAULT_MAX_STEP,
+                            0,
+                            Integer.MAX_VALUE,
+                            "The most the ground under it may rise or fall, in blocks"));
+
+    /** What fills under a structure. */
+    static final Schema FOUNDATION =
+            Schema.of(
+                    "foundation",
+                    Field.text("block", null, "What it is made of; none leaves gaps open"),
+                    Field.integer(
+                            "max_depth",
+                            DEFAULT_FOUNDATION_DEPTH,
+                            0,
+                            Integer.MAX_VALUE,
+                            "The deepest it goes, in blocks"));
+
+    /** How far above a structure the ground is cleared. */
+    static final Schema CARVE =
+            Schema.of(
+                    "carve",
+                    Field.integer(
+                            "max_height",
+                            DEFAULT_CARVE_HEIGHT,
+                            0,
+                            Integer.MAX_VALUE,
+                            "The most ground cleared above it, in blocks"));
+
+    /** How much ground a structure may change. */
+    static final Schema BUDGET =
+            Schema.of(
+                    "budget",
+                    Field.integer(
+                            "cut",
+                            Integer.MAX_VALUE,
+                            0,
+                            Integer.MAX_VALUE,
+                            "The most ground it clears, in blocks"),
+                    Field.integer(
+                            "fill",
+                            Integer.MAX_VALUE,
+                            0,
+                            Integer.MAX_VALUE,
+                            "The most foundation it adds, in blocks"));
+
+    /** How a structure fits itself to the ground. */
+    static final Schema ADAPT =
+            Schema.of(
+                    "adapt",
+                    Field.object("foundation", FOUNDATION, "What fills under it"),
+                    Field.object("carve", CARVE, "How far above it is cleared"),
+                    Field.object("budget", BUDGET, "How much ground it may change"));
+
+    /** A structure. */
+    public static final Schema STRUCTURE =
+            Schema.of(
+                    "structure",
+                    Field.choice(
+                                    "type",
+                                    WorldgenCompiler.STRUCTURE_TEMPLATE,
+                                    "What builds it",
+                                    WorldgenCompiler.STRUCTURE_TEMPLATE)
+                            .asRequired(),
+                    WorldgenFields.id("template", Kind.TEMPLATE, "Its template"),
+                    Field.choice(
+                            "rotation",
+                            WorldgenCompiler.ROTATION_RANDOM,
+                            "Whether it turns a random quarter turn",
+                            WorldgenCompiler.ROTATION_RANDOM,
+                            WorldgenCompiler.ROTATION_NONE),
+                    Field.object("anchor", STRUCTURE_ANCHOR, "The ground it needs"),
+                    Field.object("adapt", ADAPT, "How it fits itself to the ground"),
+                    Field.integer(
+                            "clearance",
+                            DEFAULT_CLEARANCE,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far trees and plants keep from it, in blocks"));
+
+    /** One of a structure set's structures. */
+    static final Schema STRUCTURE_ENTRY =
+            Schema.of(
+                    "structure entry",
+                    WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
+                    Field.number(
+                            "weight",
+                            1,
+                            Double.MIN_VALUE,
+                            Double.MAX_VALUE,
+                            "How likely it is among the others; above 0"));
+
+    /** A structure set. */
+    public static final Schema STRUCTURE_SET =
+            Schema.of(
+                    "structure set",
+                    WorldgenFields.objects(
+                            "structures", STRUCTURE_ENTRY, "The structures, chosen by weight"),
+                    Field.integer(
+                                    "spacing",
+                                    256,
+                                    1,
+                                    Integer.MAX_VALUE,
+                                    "Its cells' size across, in blocks")
+                            .asRequired(),
+                    Field.integer(
+                            "separation",
+                            0,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far apart structures in neighboring cells keep, in blocks"),
+                    Field.number("chance", 1, 0, 1, "How likely each cell is to try one"),
+                    Field.union(
+                                    "biomes",
+                                    "The biomes it is in: an ID or #tag, or a list of them",
+                                    Field.reference(
+                                            "id",
+                                            WorldgenFields.folder(Kind.BIOME),
+                                            null,
+                                            "A biome"),
+                                    Field.textList(
+                                            "list", WorldgenFields.folder(Kind.BIOME), "Biomes"))
+                            .asRequired(),
+                    Field.numbers(
+                            "y_range",
+                            List.of(
+                                    (double) DEFAULT_STRUCTURE_MIN_Y,
+                                    (double) DEFAULT_STRUCTURE_MAX_Y),
+                            "The heights its anchors may be at, lowest first; the search for"
+                                    + " the ground starts at the top"));
 
     /** Not made. */
     private WorldgenSchemas() {
@@ -381,6 +580,9 @@ public final class WorldgenSchemas {
             case FEATURE -> Field.typed(name, FEATURE_TYPES, "A feature");
             case PLACED_FEATURE -> Field.object(name, PLACED_FEATURE, "A placed feature");
             case WORLD_TYPE -> Field.object(name, WORLD_TYPE, "A world type");
+            case TEMPLATE -> Field.object(name, TEMPLATE, "A template");
+            case STRUCTURE -> Field.object(name, STRUCTURE, "A structure");
+            case STRUCTURE_SET -> Field.object(name, STRUCTURE_SET, "A structure set");
         };
     }
 }

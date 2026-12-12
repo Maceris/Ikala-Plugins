@@ -30,6 +30,12 @@ public enum Kind {
     FEATURE("feature"),
     /** Features, and where and how often they go. */
     PLACED_FEATURE("placed_feature"),
+    /** Saved block arrangements. */
+    TEMPLATE("template"),
+    /** Things built on the terrain: what they are made of and the ground they need. */
+    STRUCTURE("structure"),
+    /** Structures placed over a grid of cells. */
+    STRUCTURE_SET("structure_set"),
     /** What ties a world together. */
     WORLD_TYPE("world_type");
 

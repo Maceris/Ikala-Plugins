@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen.data;
 import com.ikalagaming.factory.FactoryStrings;
 import com.ikalagaming.factory.registry.RegistryConstants;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.*;
 import com.ikalagaming.factory.world.gen.density.Arithmetic;
@@ -105,6 +106,27 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** The placement step that tests a block rule condition. */
     public static final String PLACEMENT_CONDITION = "condition";
 
+    /** The structure type built from one template. */
+    public static final String STRUCTURE_TEMPLATE = "template";
+
+    /** A structure turned a random quarter turn. */
+    public static final String ROTATION_RANDOM = "random";
+
+    /** A structure that faces the way it was saved. */
+    public static final String ROTATION_NONE = "none";
+
+    /** The template character that keeps whatever is there. */
+    public static final char TEMPLATE_KEEP = ' ';
+
+    /** How a template palette names air. */
+    public static final String TEMPLATE_AIR = "air";
+
+    /** What opens a block's states in a template palette, as in {@code id[key=value]}. */
+    private static final char STATES_OPEN = '[';
+
+    /** What closes a block's states. */
+    private static final char STATES_CLOSE = ']';
+
     /** What starts a tag in a list of IDs. */
     public static final String TAG_PREFIX = "#";
 
@@ -194,6 +216,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     case PLACED_FEATURE -> placedFeature(file.id(), null);
                     case TREE_SPECIES -> treeSpecies(file.id(), null);
                     case WORLD_TYPE -> worldType(file.id(), null);
+                    case TEMPLATE -> template(file.id(), null);
+                    case STRUCTURE -> structure(file.id(), null);
+                    case STRUCTURE_SET -> structureSet(file.id(), null);
                 }
             }
         }
@@ -824,7 +849,6 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      * @return The world type, or null after an error.
      */
     private WorldType buildWorldType(@NonNull String id, @NonNull FieldReader root) {
-        // structure_sets is read by a later step
         root.warnUnknownFields(WorldgenSchemas.WORLD_TYPE);
         final boolean styled = root.has("styles");
         DensityNode density = null;
@@ -941,6 +965,14 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         features.sort(
                 Comparator.comparingInt(PlacedFeature::priority).thenComparing(PlacedFeature::id));
+        // Structure sets also say which biomes they go in
+        final List<StructureSet> structureSets = new ArrayList<>();
+        for (WorldgenData.DataFile file : data.all(Kind.STRUCTURE_SET)) {
+            structureSet(file.id(), null)
+                    .filter(set -> !Collections.disjoint(set.biomes(), biomeIds))
+                    .ifPresent(structureSets::add);
+        }
+        structureSets.sort(Comparator.comparing(StructureSet::id));
         return new WorldType(
                 id,
                 density,
@@ -954,7 +986,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 fluids,
                 List.copyOf(climates),
                 root.has("spawn") ? spawnRule(root.get("spawn")) : SpawnRule.DEFAULT,
-                List.copyOf(features));
+                List.copyOf(features),
+                List.copyOf(structureSets));
     }
 
     /**
@@ -1201,6 +1234,273 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 cells,
                 conditions,
                 WorldgenHash.seed(seed, Kind.PLACED_FEATURE.getFolder() + "/" + id));
+    }
+
+    /**
+     * A template file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The template, if the file is good.
+     */
+    public Optional<Template> template(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.TEMPLATE, id, from, root -> buildTemplate(id, root));
+    }
+
+    /**
+     * Build a template: a palette of one-character keys, and its layers from the bottom up, each a
+     * list of rows from north to south, each row's characters from west to east. A space keeps what
+     * is there.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The template, or null after an error.
+     */
+    private Template buildTemplate(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.TEMPLATE);
+        final Map<Character, Block> palette = new HashMap<>();
+        for (FieldReader entry : root.get("palette").list()) {
+            entry.warnUnknownFields(WorldgenSchemas.PALETTE_ENTRY);
+            final FieldReader keyField = entry.get("key");
+            final String key = keyField.string();
+            if (key.length() != 1 || key.charAt(0) == TEMPLATE_KEEP) {
+                keyField.error("WORLDGEN_PALETTE_KEY");
+                continue;
+            }
+            palette.put(key.charAt(0), stateBlock(entry.get("block")));
+        }
+        final List<FieldReader> layers = root.get("layers").list();
+        if (layers.isEmpty()) {
+            root.get("layers").error("WORLDGEN_EMPTY_LIST");
+            return null;
+        }
+        final List<List<String>> rows = new ArrayList<>();
+        for (FieldReader layer : layers) {
+            layer.warnUnknownFields(WorldgenSchemas.TEMPLATE_LAYER);
+            rows.add(layer.get("rows").strings());
+        }
+        final int sizeY = rows.size();
+        final int sizeZ = rows.getFirst().size();
+        final int sizeX = sizeZ == 0 ? 0 : rows.getFirst().getFirst().length();
+        final Block[] cells = new Block[Math.max(0, sizeX * sizeY * sizeZ)];
+        boolean good = sizeX > 0;
+        for (int y = 0; y < sizeY; ++y) {
+            final List<String> layer = rows.get(y);
+            final FieldReader layerField = layers.get(y).get("rows");
+            if (layer.size() != sizeZ
+                    || layer.stream().anyMatch(row -> row.length() != sizeX)
+                    || sizeX == 0) {
+                layerField.error("WORLDGEN_TEMPLATE_ROWS", y, sizeZ, sizeX);
+                good = false;
+                continue;
+            }
+            for (int z = 0; z < sizeZ; ++z) {
+                final String row = layer.get(z);
+                for (int x = 0; x < sizeX; ++x) {
+                    final char key = row.charAt(x);
+                    if (key == TEMPLATE_KEEP) {
+                        continue;
+                    }
+                    final Block block = palette.get(key);
+                    if (block == null) {
+                        layerField.error("WORLDGEN_TEMPLATE_KEY", String.valueOf(key), y);
+                        good = false;
+                        continue;
+                    }
+                    cells[(y * sizeZ + z) * sizeX + x] = block;
+                }
+            }
+        }
+        if (!good) {
+            return null;
+        }
+        try {
+            return new Template(id, sizeX, sizeY, sizeZ, root.get("ground").integer(0), cells);
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_TEMPLATE", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Read a block that may name states, like {@code lotomation:oak_stairs[facing=north]}.
+     *
+     * @param reader The value.
+     * @return The block, with its state data; air after an error.
+     */
+    private Block stateBlock(@NonNull FieldReader reader) {
+        final String text = reader.string();
+        if (TEMPLATE_AIR.equals(text)) {
+            return World.AIR;
+        }
+        final int open = text.indexOf(STATES_OPEN);
+        if (open < 0) {
+            return block(reader);
+        }
+        final String name = text.substring(0, open);
+        if (text.charAt(text.length() - 1) != STATES_CLOSE) {
+            reader.error("WORLDGEN_BAD_BLOCK_STATES", text);
+            return World.AIR;
+        }
+        final Map<String, String> values;
+        try {
+            values = StateList.parse(text.substring(open + 1, text.length() - 1));
+        } catch (IllegalArgumentException e) {
+            reader.error("WORLDGEN_BAD_BLOCK_STATES", text);
+            return World.AIR;
+        }
+        if (!BLOCK_ID.matcher(name).matches()) {
+            reader.error("WORLDGEN_BAD_BLOCK_ID", name);
+            return World.AIR;
+        }
+        if (knownBlocks != null && !knownBlocks.contains(name)) {
+            reader.error("WORLDGEN_UNKNOWN_BLOCK", name);
+        }
+        return new Block(name, StateList.node(values));
+    }
+
+    /**
+     * A structure file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The structure, if the file is good.
+     */
+    public Optional<Structure> structure(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.STRUCTURE, id, from, root -> buildStructure(id, root));
+    }
+
+    /**
+     * Build a structure: a template, the ground it needs and how it fits itself to it.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The structure, or null after an error.
+     */
+    private Structure buildStructure(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.STRUCTURE);
+        final FieldReader typeField = root.get(KEY_TYPE);
+        final String type = typeField.string();
+        if (!STRUCTURE_TEMPLATE.equals(type)) {
+            if (!type.isEmpty()) {
+                typeField.error("WORLDGEN_UNKNOWN_TYPE", type, STRUCTURE_TEMPLATE);
+            }
+            return null;
+        }
+        final FieldReader templateField = root.get("template");
+        final Optional<Template> template = template(templateField.string(), templateField);
+        final FieldReader rotationField = root.get("rotation");
+        final String rotation = rotationField.string(ROTATION_RANDOM);
+        if (!ROTATION_RANDOM.equals(rotation) && !ROTATION_NONE.equals(rotation)) {
+            rotationField.error(
+                    "WORLDGEN_UNKNOWN_TYPE", rotation, ROTATION_RANDOM + ", " + ROTATION_NONE);
+        }
+        final FieldReader anchor = root.get("anchor");
+        anchor.warnUnknownFields(WorldgenSchemas.STRUCTURE_ANCHOR);
+        final FieldReader adapt = root.get("adapt");
+        adapt.warnUnknownFields(WorldgenSchemas.ADAPT);
+        final FieldReader foundation = adapt.get("foundation");
+        foundation.warnUnknownFields(WorldgenSchemas.FOUNDATION);
+        final FieldReader carve = adapt.get("carve");
+        carve.warnUnknownFields(WorldgenSchemas.CARVE);
+        final FieldReader budget = adapt.get("budget");
+        budget.warnUnknownFields(WorldgenSchemas.BUDGET);
+        final Block foundationBlock =
+                foundation.has("block") ? stateBlock(foundation.get("block")) : null;
+        if (template.isEmpty()) {
+            return null;
+        }
+        try {
+            return new Structure(
+                    id,
+                    template.get(),
+                    ROTATION_RANDOM.equals(rotation),
+                    anchor.get("min_air").integer(WorldgenSchemas.DEFAULT_MIN_AIR),
+                    anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
+                    foundationBlock,
+                    foundation.get("max_depth").integer(WorldgenSchemas.DEFAULT_FOUNDATION_DEPTH),
+                    carve.get("max_height").integer(WorldgenSchemas.DEFAULT_CARVE_HEIGHT),
+                    budget.get("cut").integer(Integer.MAX_VALUE),
+                    budget.get("fill").integer(Integer.MAX_VALUE),
+                    root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE));
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A structure set file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The set, if the file is good.
+     */
+    public Optional<StructureSet> structureSet(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.STRUCTURE_SET, id, from, root -> buildStructureSet(id, root));
+    }
+
+    /**
+     * Build a structure set: weighted structures over a grid of cells, in some biomes and heights.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The set, or null after an error.
+     */
+    private StructureSet buildStructureSet(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.STRUCTURE_SET);
+        final List<Structure> structures = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        boolean good = true;
+        for (FieldReader entry : root.get("structures").list()) {
+            entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
+            final FieldReader idField = entry.get("id");
+            final Optional<Structure> structure = structure(idField.string(), idField);
+            final FieldReader weightField = entry.get("weight");
+            final double weight = weightField.number(1);
+            if (weight <= 0) {
+                weightField.error("WORLDGEN_NOT_POSITIVE");
+                good = false;
+                continue;
+            }
+            if (structure.isEmpty()) {
+                good = false;
+                continue;
+            }
+            structures.add(structure.get());
+            weights.add(weight);
+        }
+        if (good && structures.isEmpty()) {
+            root.get("structures").error("WORLDGEN_EMPTY_LIST");
+            return null;
+        }
+        final Set<String> biomes = biomeSet(root.get("biomes"));
+        final double[] yRange =
+                root.has("y_range")
+                        ? root.get("y_range").numbers(RANGE_LENGTH)
+                        : new double[] {
+                            WorldgenSchemas.DEFAULT_STRUCTURE_MIN_Y,
+                            WorldgenSchemas.DEFAULT_STRUCTURE_MAX_Y
+                        };
+        if (!good) {
+            return null;
+        }
+        try {
+            return new StructureSet(
+                    id,
+                    structures,
+                    weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    root.get("spacing").integer(),
+                    root.get("separation").integer(0),
+                    root.get("chance").number(1),
+                    biomes,
+                    (int) yRange[0],
+                    (int) yRange[1],
+                    WorldgenHash.seed(seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_STRUCTURE_SET", e.getMessage());
+            return null;
+        }
     }
 
     /**

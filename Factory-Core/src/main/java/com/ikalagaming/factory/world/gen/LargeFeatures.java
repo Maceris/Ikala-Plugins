@@ -112,6 +112,9 @@ final class LargeFeatures {
     /** The blocks fluids fill with, which aren't ground. */
     private final Set<String> fluidBlocks;
 
+    /** The structures layer, whose footprints trees keep out of, or null. */
+    private final Structures structures;
+
     /** The leaves of every species, which logs may grow through. */
     private final Set<Block> leaves = new HashSet<>();
 
@@ -144,27 +147,34 @@ final class LargeFeatures {
      * @param features The large layer's placed features, in order.
      * @param base Finds a chunk generated to the block rules stage.
      * @param fluidBlocks The names of blocks fluids fill with.
+     * @param structures The structures layer, whose footprints trees keep out of, or null.
      */
     LargeFeatures(
             @NonNull List<PlacedFeature> features,
             @NonNull Function<ChunkPos, Chunk> base,
-            @NonNull Set<String> fluidBlocks) {
+            @NonNull Set<String> fluidBlocks,
+            Structures structures) {
         this.features = List.copyOf(features);
         this.base = base;
         this.fluidBlocks = Set.copyOf(fluidBlocks);
+        this.structures = structures;
         for (PlacedFeature placed : features) {
             leaves.add(((Feature.Tree) placed.feature()).species().leaves());
         }
     }
 
     /**
-     * Stamp every instance that reaches a chunk into it. A block only goes where there is air, and
-     * logs also replace leaves.
+     * Stamp every instance that reaches a chunk into it. A block only goes where there is air and
+     * outside structure footprints, and logs also replace leaves.
      *
      * @param chunk The chunk, generated to the block rules stage.
      * @param pos Where it is.
+     * @param footprints The structure footprints that reach the chunk.
      */
-    void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos) {
+    void stamp(
+            @NonNull Chunk chunk,
+            @NonNull ChunkPos pos,
+            @NonNull List<Structures.Footprint> footprints) {
         for (int f = 0; f < features.size(); ++f) {
             final PlacedFeature placed = features.get(f);
             final TreeSpecies species = ((Feature.Tree) placed.feature()).species();
@@ -192,7 +202,7 @@ final class LargeFeatures {
                                                                 tree.seed()))
                                                 .get(pos);
                                 if (part != null) {
-                                    write(chunk, part);
+                                    write(chunk, pos, part, footprints);
                                 }
                             }
                         }
@@ -237,9 +247,12 @@ final class LargeFeatures {
      * Write an instance's part into a chunk.
      *
      * @param chunk The chunk.
+     * @param pos Where it is.
      * @param part The part.
+     * @param footprints The structure footprints that reach the chunk.
      */
-    private void write(Chunk chunk, Part part) {
+    private void write(
+            Chunk chunk, ChunkPos pos, Part part, List<Structures.Footprint> footprints) {
         final int size = World.CHUNK_SIZE;
         for (int i = 0; i < part.indices().length; ++i) {
             final int index = part.indices()[i];
@@ -247,7 +260,9 @@ final class LargeFeatures {
             final int z = index / size % size;
             final int y = index / (size * size);
             final Block there = chunk.getBlock(x, y, z);
-            if (World.AIR.equals(there) || (part.logs()[i] && leaves.contains(there))) {
+            if ((World.AIR.equals(there) || (part.logs()[i] && leaves.contains(there)))
+                    && !WorldGenerator.inFootprint(
+                            footprints, pos.blockX() + x, pos.blockY() + y, pos.blockZ() + z)) {
                 chunk.setBlock(x, y, z, part.blocks()[i]);
             }
         }
@@ -308,6 +323,12 @@ final class LargeFeatures {
         final String biome =
                 base.apply(pos).getBiome((int) x & mask, (int) y & mask, (int) z & mask);
         if (!placed.biomes().contains(biome)) {
+            return null;
+        }
+        if (structures != null
+                && structures.covers(
+                        x, y, z, ((Feature.Tree) placed.feature()).species().maxRadius())) {
+            // A crown reaching into a structure would grow through it
             return null;
         }
         final EvalCache cache = new EvalCache();

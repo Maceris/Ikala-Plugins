@@ -1,0 +1,2 @@
+/* spacing is one number across */
+{structures:[N;{id:"test:hut"}], spacing:[I;256,0,256], biomes:[T;"test:plains"]}

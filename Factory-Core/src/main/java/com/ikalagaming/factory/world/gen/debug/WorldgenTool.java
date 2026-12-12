@@ -22,9 +22,9 @@ import javax.imageio.ImageIO;
 
 /**
  * The world generation command line tools: {@code check}, {@code render}, {@code hash}, {@code
- * trace} and {@code biome}. Runs from the Gradle {@code worldgen} task, and from the {@code
- * worldgen} console command while the game or editor is running. Both run the same code the game
- * generates with.
+ * trace}, {@code biome}, {@code bounds} and {@code structures}. Runs from the Gradle {@code
+ * worldgen} task, and from the {@code worldgen} console command while the game or editor is
+ * running. Both run the same code the game generates with.
  */
 public final class WorldgenTool {
 
@@ -48,13 +48,19 @@ public final class WorldgenTool {
               biome --data <folder> --world <id> --at x,y,z [--seed N]
                   Print the parameters at a point and how well each biome fits.
               bounds --data <folder> --world <id> --target <target> --box x0,y0,z0,x1,y1,z1
-                  Print every node's range over a box, to see why a region is or isn't skipped.""";
+                  Print every node's range over a box, to see why a region is or isn't skipped.
+              structures --data <folder> --world <id> --area x0,z0,x1,z1 [--seed N]
+                  Print what each structure set's cells over an area hold: the structure and
+                  where it stands, or why there is none.""";
 
     /** The default seed for tools. */
     private static final long DEFAULT_SEED = 0;
 
     /** How many numbers an image size has. */
     private static final int IMAGE_AXES = 2;
+
+    /** How many numbers an area is: two corners' x and z. */
+    private static final int AREA_NUMBERS = 4;
 
     /** The default image size, in pixels. */
     private static final int DEFAULT_SIZE = 256;
@@ -111,6 +117,7 @@ public final class WorldgenTool {
                 case "trace" -> trace(options, out);
                 case "biome" -> biome(options, out);
                 case "bounds" -> bounds(options, out);
+                case "structures" -> structures(options, out);
                 default -> {
                     out.println(USAGE);
                     yield 1;
@@ -369,6 +376,29 @@ public final class WorldgenTool {
             final Chunk chunk = debug.generate(pos, stage);
             out.printf("%d %d %d %016x%n", pos.x(), pos.y(), pos.z(), chunk.contentHash());
         }
+        return 0;
+    }
+
+    /**
+     * Print what structure cells hold.
+     *
+     * @param options The options.
+     * @param out Where to print.
+     * @return 0 on success.
+     * @throws IOException If a file can't be read.
+     */
+    private static int structures(@NonNull Options options, @NonNull PrintStream out)
+            throws IOException {
+        final WorldgenDebug debug = load(options, out);
+        final double[] area = options.numbers("area", AREA_NUMBERS, "0,0,512,512");
+        final List<String> lines =
+                debug.getGenerator()
+                        .describeStructures(
+                                (long) area[0], (long) area[1], (long) area[2], (long) area[3]);
+        if (lines.isEmpty()) {
+            out.println("No structure sets in this world type");
+        }
+        lines.forEach(out::println);
         return 0;
     }
 
