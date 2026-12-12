@@ -119,6 +119,99 @@ class WaterMeshTest {
         assertEquals(0.875f - 1, lowest, 1e-6);
     }
 
+    /**
+     * A pool one meter deep, a row of cells along x, its bottom given.
+     *
+     * @param x Its corner's x.
+     * @param y Its bottom's height.
+     * @param cells How many cells along x.
+     * @param spills Whether it spills over its edges.
+     * @return The tile.
+     */
+    private static WaterTile pool(int x, int y, int cells, boolean spills) {
+        final float[] heights = new float[(cells + 1) * 2];
+        Arrays.fill(heights, 1);
+        return new WaterTile(
+                        new Vector3d(x, y, 0),
+                        1,
+                        cells,
+                        1,
+                        heights,
+                        new float[(cells + 1) * 2],
+                        null,
+                        STILL)
+                .withSpills(spills);
+    }
+
+    /**
+     * The lowest of a tile's side vertices facing a way, relative to the tile.
+     *
+     * @param mesh The mesh.
+     * @param tile The tile.
+     * @param x The sides' normal along x.
+     * @return The height, or positive infinity where it has none.
+     */
+    private static float lowestSide(WaterMesh.Mesh mesh, int tile, float x) {
+        float lowest = Float.POSITIVE_INFINITY;
+        for (int v = 0; v < mesh.count(); ++v) {
+            final int at = v * WaterMesh.VERTEX_FLOATS;
+            if (Float.floatToRawIntBits(mesh.vertices()[at + WaterMesh.TILE_FLOAT]) == tile
+                    && mesh.vertices()[at + WaterMesh.NORMAL_FLOAT] == x) {
+                lowest = Math.min(lowest, mesh.vertices()[at + 1]);
+            }
+        }
+        return lowest;
+    }
+
+    /**
+     * Pools on floors one above another, as in a building, stay apart: a pool's side stops at its
+     * own bottom rather than falling to water on a floor below, water on a floor above doesn't hide
+     * a side, and water below doesn't put sides between cells of one pool. Water that spills still
+     * falls onto lower water beside it.
+     */
+    @Test
+    void testStackedFloors() {
+        // A pool on the floor above, beside a column of the lower pool
+        final WaterTile lower = pool(0, 0, 4, false);
+        final WaterTile upper = pool(0, 10, 2, false);
+        final WaterMesh.Mesh apart = WaterMesh.build(List.of(upper, lower));
+        assertEquals(0, lowestSide(apart, 0, 1), 1e-6, "the upper side ends at its own bottom");
+        assertEquals(2 * SIDE, sides(apart, 1, 0), "each pool's far edge, nothing between");
+        assertEquals(2 * SIDE, sides(apart, -1, 0));
+
+        // The same in the other order: the lower pool's cells don't see the upper one's
+        final WaterMesh.Mesh swapped = WaterMesh.build(List.of(lower, upper));
+        assertEquals(2 * SIDE, sides(swapped, 1, 0));
+        assertEquals(0, lowestSide(swapped, 1, 1), 1e-6);
+
+        // A higher pool beside a lower one, not reaching down to it, hides none of its sides
+        final WaterTile west = pool(0, 0, 2, false);
+        final WaterTile eastHigh = pool(2, 10, 2, false);
+        final WaterMesh.Mesh beside = WaterMesh.build(List.of(west, eastHigh));
+        assertEquals(2 * SIDE, sides(beside, 1, 0), "the west pool's east edge is closed");
+        assertEquals(2 * SIDE, sides(beside, -1, 0));
+
+        // Spilling water falls onto the lower pool beside it, as from a fountain's tier
+        final WaterTile spilling = pool(0, 10, 2, true);
+        final WaterMesh.Mesh falls = WaterMesh.build(List.of(spilling, lower));
+        assertEquals(-9, lowestSide(falls, 0, 1), 1e-6, "down to the lower pool's surface");
+    }
+
+    /** Water falls onto a cell only from a neighbor that reaches down past it, or spills. */
+    @Test
+    void testPlungeOnlyFromWaterThatReaches() {
+        final WaterTile lower = pool(0, 0, 4, false);
+        final WaterTile upper = pool(0, 10, 2, false);
+        final WaterMesh.CellData apart =
+                WaterMesh.waterCellData(List.of(lower, upper), List.of(-1, -1));
+        final WaterTile spilling = pool(0, 10, 2, true);
+        final WaterMesh.CellData falls =
+                WaterMesh.waterCellData(List.of(lower, spilling), List.of(-1, -1));
+        // The lower pool's cell beside the upper pool's edge
+        assertEquals(0, apart.value(apart.row(2, 0), WaterMesh.CELL_PLUNGE), 1e-6);
+        assertEquals(10, falls.value(falls.row(2, 0), WaterMesh.CELL_PLUNGE), 1e-6);
+    }
+
     /** Shallow water calms its waves, and a masked cell is an edge. */
     @Test
     void testShallowAndMasked() {

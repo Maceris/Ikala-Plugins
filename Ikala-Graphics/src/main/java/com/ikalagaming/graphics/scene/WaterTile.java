@@ -31,6 +31,11 @@ import javax.annotation.Nullable;
  * @param flows How fast the water flows at each corner, in meters a second: x then z, two values a
  *     corner, the same layout as the heights, or null for still water. A river's current carries
  *     its waves and ripples downstream.
+ * @param spills Whether the water at an edge spills onto lower water beside it that it doesn't
+ *     reach, as over a ledge, its side falling all the way down to that water. Without it, a side
+ *     stops at the water's own bottom, and only water that reaches its height counts as beside it,
+ *     so water stacked on floors above other water stays apart: for water whose falls are water of
+ *     their own, such as blocks.
  */
 public record WaterTile(
         @NonNull Vector3dc origin,
@@ -41,7 +46,8 @@ public record WaterTile(
         @Nullable float[] bottoms,
         @Nullable boolean[] mask,
         @NonNull WaterBody body,
-        @Nullable float[] flows) {
+        @Nullable float[] flows,
+        boolean spills) {
 
     /** The most cells a tile has along each side. */
     public static final int MAX_CELLS = 64;
@@ -113,7 +119,44 @@ public record WaterTile(
             @Nullable float[] bottoms,
             @Nullable boolean[] mask,
             @NonNull WaterBody body) {
-        this(origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, null);
+        this(origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, null, true);
+    }
+
+    /**
+     * A tile of water that spills over its edges onto lower water beside it.
+     *
+     * @param origin The grid's corner with the smallest x and z, in the world.
+     * @param cellSize How wide each cell is, in meters.
+     * @param cellsX How many cells across x.
+     * @param cellsZ How many cells across z.
+     * @param heights The surface's height above the origin at each corner.
+     * @param bottoms The bottom's height above the origin at each corner, or null.
+     * @param mask Which cells hold water, or null for every cell.
+     * @param body What the water holds.
+     * @param flows How fast it flows at each corner, x then z, or null for still water.
+     */
+    public WaterTile(
+            @NonNull Vector3dc origin,
+            float cellSize,
+            int cellsX,
+            int cellsZ,
+            float @NonNull [] heights,
+            @Nullable float[] bottoms,
+            @Nullable boolean[] mask,
+            @NonNull WaterBody body,
+            @Nullable float[] flows) {
+        this(origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flows, true);
+    }
+
+    /**
+     * The same water, spilling over its edges or not, see {@link #spills()}.
+     *
+     * @param spillsNow Whether it spills onto lower water beside it that it doesn't reach.
+     * @return A changed copy.
+     */
+    public WaterTile withSpills(boolean spillsNow) {
+        return new WaterTile(
+                origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flows, spillsNow);
     }
 
     /**
@@ -124,7 +167,7 @@ public record WaterTile(
      */
     public WaterTile withFlows(@Nullable float[] flowsNow) {
         return new WaterTile(
-                origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flowsNow);
+                origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flowsNow, spills);
     }
 
     /**
@@ -169,7 +212,8 @@ public record WaterTile(
      * @return A changed copy.
      */
     public WaterTile withBody(@NonNull WaterBody body) {
-        return new WaterTile(origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flows);
+        return new WaterTile(
+                origin, cellSize, cellsX, cellsZ, heights, bottoms, mask, body, flows, spills);
     }
 
     /**

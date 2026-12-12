@@ -21,7 +21,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * step to water at another level, where waves would otherwise rise past the bank. Sides go down
  * from the edge of a cell whose neighbor holds no water to the cell's bottom, or to the neighbor's
  * surface where it stands lower, which makes banks, steps between levels and the tops of
- * waterfalls. Neighbors are found across tiles that share a cell size.
+ * waterfalls. Neighbors are found across tiles that share a cell size, and by height as well as
+ * place, since water can stand on floors one above another: a neighbor is the water beside a cell
+ * that reaches its height, or for tiles that {@linkplain WaterTile#spills() spill}, the highest
+ * water lower down that it can fall onto.
  *
  * <p>Surface corners are shared by the cells around them, and drawn through indices, so the waves
  * are worked out once a corner. Each vertex is {@link #VERTEX_FLOATS} floats: its place relative to
@@ -148,20 +151,26 @@ public final class WaterMesh {
      * @param x The cell along the tile's x.
      * @param z The cell along its z.
      */
-    /** Values each cell has in {@link #cellValues}: its tile, x and z. */
-    private static final int CELL_VALUES = 3;
+    /**
+     * Values each cell has in {@link #cellValues}: its tile, x and z, and the next cell in the same
+     * column of the world, at another height, or -1.
+     */
+    private static final int CELL_VALUES = 4;
+
+    /** Where in a cell's values the next cell in its column is. */
+    private static final int CELL_NEXT = 3;
 
     /** The tiles being built. */
     private List<WaterTile> tiles = List.of();
 
     /**
      * Each cell size's cells that hold water, by world cell, as indices into {@link #cellValues}:
-     * in primitive maps, since every corner looks around itself, and boxed keys were most of what
-     * building water allocated.
+     * the first of the column's cells, which chain on to the others. In primitive maps, since every
+     * corner looks around itself, and boxed keys were most of what building water allocated.
      */
     private final Map<Float, LongIntMap> cells = new HashMap<>();
 
-    /** The cells that hold water, {@link #CELL_VALUES} each: tile, x, z. */
+    /** The cells that hold water, {@link #CELL_VALUES} each: tile, x, z, next. */
     private int[] cellValues = new int[CELL_VALUES * EXPECTED_CELLS];
 
     /** How many cells hold water. */
@@ -172,15 +181,6 @@ public final class WaterMesh {
 
     /** A replaced build's cell data, reused by the next one, or null. */
     private final AtomicReference<CellData> spareCells = new AtomicReference<>();
-
-    /** Scratch for {@link #cellData}: each world cell's slot in {@link #surfaces}. */
-    private final LongIntMap surfaceAt = new LongIntMap(EXPECTED_CELLS);
-
-    /** Scratch for {@link #cellData}: each slot's highest surface. */
-    private float[] surfaces = new float[EXPECTED_CELLS];
-
-    /** Scratch for {@link #cellData}: each water cell's world x and z. */
-    private long[] worldCells = new long[2 * EXPECTED_CELLS];
 
     /** The cells of the cell size of the tile being added, which {@link #cellAt} looks in. */
     private LongIntMap sizeCells;
@@ -328,15 +328,17 @@ public final class WaterMesh {
             for (int z = 0; z < tile.cellsZ(); ++z) {
                 for (int x = 0; x < tile.cellsX(); ++x) {
                     if (tile.isWater(x, z)) {
-                        bySize.put(
-                                key(worldCell(tile, x, true), worldCell(tile, z, false)),
-                                cellCount);
+                        final long key = key(worldCell(tile, x, true), worldCell(tile, z, false));
+                        final int next = bySize.get(key);
+                        bySize.put(key, cellCount);
                         if ((cellCount + 1) * CELL_VALUES > cellValues.length) {
                             cellValues = Arrays.copyOf(cellValues, cellValues.length * 2);
                         }
                         cellValues[cellCount * CELL_VALUES] = index;
                         cellValues[cellCount * CELL_VALUES + 1] = x;
                         cellValues[cellCount * CELL_VALUES + 2] = z;
+                        cellValues[cellCount * CELL_VALUES + CELL_NEXT] =
+                                next == LongIntMap.MISSING ? -1 : next;
                         ++cellCount;
                     }
                 }
@@ -382,8 +384,10 @@ public final class WaterMesh {
                     }
                     addIndex(vertex);
                 }
+                final float top = surfaceOf(tile, x, z);
+                final float bottom = bottomOf(tile, x, z);
                 for (int[] edge : EDGES) {
-                    addSide(index, tile, x, z, edge);
+                    addSide(index, tile, x, z, edge, top, bottom);
                 }
             }
         }
@@ -449,20 +453,25 @@ public final class WaterMesh {
      * @param x The cell along x.
      * @param z The cell along z.
      * @param edge The neighbor's offset along x and z, then the edge's two corners' offsets.
+     * @param top The cell's surface, in the world.
+     * @param bottom Its bottom, in the world, or negative infinity where the tile has none.
      */
-    private void addSide(int index, WaterTile tile, int x, int z, int[] edge) {
+    private void addSide(
+            int index, WaterTile tile, int x, int z, int[] edge, float top, float bottom) {
         final int ax = x + edge[2];
         final int az = z + edge[3];
         final int bx = x + edge[4];
         final int bz = z + edge[5];
         final float topA = tile.heightAt(ax, az);
         final float topB = tile.heightAt(bx, bz);
-        final int neighbor = cellAt(tile, x + edge[0], z + edge[1]);
+        final int neighbor = cellAt(tile, x + edge[0], z + edge[1], top, bottom);
         float lowA;
         float lowB;
+        final float ownLowA = tile.hasBottoms() ? tile.bottomAt(ax, az) : topA - SIDE_DEPTH;
+        final float ownLowB = tile.hasBottoms() ? tile.bottomAt(bx, bz) : topB - SIDE_DEPTH;
         if (neighbor < 0) {
-            lowA = tile.hasBottoms() ? tile.bottomAt(ax, az) : topA - SIDE_DEPTH;
-            lowB = tile.hasBottoms() ? tile.bottomAt(bx, bz) : topB - SIDE_DEPTH;
+            lowA = ownLowA;
+            lowB = ownLowB;
         } else {
             // The neighbor's surface at the same two corners, from its tile's base
             final WaterTile other = tiles.get(cellValues[neighbor * CELL_VALUES]);
@@ -473,6 +482,11 @@ public final class WaterMesh {
             lowB = base + other.heightAt(bx + dx, bz + dz);
             if (topA - lowA <= LEVEL_STEP && topB - lowB <= LEVEL_STEP) {
                 return;
+            }
+            if (!tile.spills()) {
+                // Water that doesn't spill ends at its own bottom
+                lowA = Math.max(lowA, ownLowA);
+                lowB = Math.max(lowB, ownLowB);
             }
         }
         if (lowA >= topA && lowB >= topB) {
@@ -536,6 +550,8 @@ public final class WaterMesh {
      * @return Whether an edge is there.
      */
     private boolean edgeInRing(WaterTile tile, int cx, int cz, int ring, float height) {
+        final float base = (float) tile.origin().y();
+        final float low = tile.hasBottoms() ? tile.bottomAt(cx, cz) : Float.NEGATIVE_INFINITY;
         for (int z = cz - 1 - ring; z <= cz + ring; ++z) {
             for (int x = cx - 1 - ring; x <= cx + ring; ++x) {
                 final boolean onRing =
@@ -546,7 +562,7 @@ public final class WaterMesh {
                 if (!onRing) {
                     continue;
                 }
-                final int cell = cellAt(tile, x, z);
+                final int cell = cellAt(tile, x, z, base + height, base + low);
                 if (cell < 0) {
                     return true;
                 }
@@ -565,20 +581,96 @@ public final class WaterMesh {
     }
 
     /**
-     * The water cell at a place given in a tile's cells, which may be in another tile of the same
-     * cell size. Only for the tile being added, whose cell size's cells it looks in.
+     * The water cell beside water at some height, at a place given in a tile's cells, which may be
+     * in another tile of the same cell size. Only for the tile being added, whose cell size's cells
+     * it looks in. Of the column's cells, the highest that reaches the height counts; failing that,
+     * if the tile spills, the highest standing lower, which its water falls onto.
      *
      * @param tile The tile the place is given in.
      * @param x The cell along its x, perhaps outside it.
      * @param z The cell along its z.
-     * @return The cell's index in {@link #cellValues}, or -1 where no water is.
+     * @param top The surface of the water looking, in the world.
+     * @param bottom Its bottom, in the world, or negative infinity where unknown.
+     * @return The cell's index in {@link #cellValues}, or -1 where no water is beside it.
      */
-    private int cellAt(WaterTile tile, int x, int z) {
+    private int cellAt(WaterTile tile, int x, int z, float top, float bottom) {
         if (sizeCells == null) {
             return -1;
         }
-        final int at = sizeCells.get(key(worldCell(tile, x, true), worldCell(tile, z, false)));
-        return at == LongIntMap.MISSING ? -1 : at;
+        final int first = sizeCells.get(key(worldCell(tile, x, true), worldCell(tile, z, false)));
+        if (first == LongIntMap.MISSING) {
+            return -1;
+        }
+        int meeting = -1;
+        float meetingTop = Float.NEGATIVE_INFINITY;
+        int lower = -1;
+        float lowerTop = Float.NEGATIVE_INFINITY;
+        for (int cell = first; cell >= 0; cell = cellValues[cell * CELL_VALUES + CELL_NEXT]) {
+            final WaterTile other = tiles.get(cellValues[cell * CELL_VALUES]);
+            final int ox = cellValues[cell * CELL_VALUES + 1];
+            final int oz = cellValues[cell * CELL_VALUES + 2];
+            final float otherTop = surfaceOf(other, ox, oz);
+            if (meets(otherTop, bottomOf(other, ox, oz), top, bottom)) {
+                if (otherTop > meetingTop) {
+                    meeting = cell;
+                    meetingTop = otherTop;
+                }
+            } else if (otherTop < top && otherTop > lowerTop) {
+                lower = cell;
+                lowerTop = otherTop;
+            }
+        }
+        return meeting >= 0 || !tile.spills() ? meeting : lower;
+    }
+
+    /**
+     * Whether two columns of water side by side reach the same height, more than a level step's
+     * worth, so they are one water rather than water stacked on different floors.
+     *
+     * @param topA The first's surface.
+     * @param bottomA Its bottom, or negative infinity where unknown.
+     * @param topB The second's surface.
+     * @param bottomB Its bottom.
+     * @return Whether they meet.
+     */
+    static boolean meets(float topA, float bottomA, float topB, float bottomB) {
+        return bottomA < topB - LEVEL_STEP && bottomB < topA - LEVEL_STEP;
+    }
+
+    /**
+     * A cell's surface at rest, in the world: its corners' average.
+     *
+     * @param tile Its tile.
+     * @param x The cell along x.
+     * @param z Along z.
+     * @return The height.
+     */
+    private static float surfaceOf(WaterTile tile, int x, int z) {
+        return (float) tile.origin().y()
+                + (tile.heightAt(x, z)
+                                + tile.heightAt(x + 1, z)
+                                + tile.heightAt(x, z + 1)
+                                + tile.heightAt(x + 1, z + 1))
+                        / CELL_CORNERS;
+    }
+
+    /**
+     * A cell's bottom, in the world: the highest of its corners', since each corner takes the
+     * deepest cell around it.
+     *
+     * @param tile Its tile.
+     * @param x The cell along x.
+     * @param z Along z.
+     * @return The height, or negative infinity where the tile has no bottoms.
+     */
+    private static float bottomOf(WaterTile tile, int x, int z) {
+        if (!tile.hasBottoms()) {
+            return Float.NEGATIVE_INFINITY;
+        }
+        return (float) tile.origin().y()
+                + Math.max(
+                        Math.max(tile.bottomAt(x, z), tile.bottomAt(x + 1, z)),
+                        Math.max(tile.bottomAt(x, z + 1), tile.bottomAt(x + 1, z + 1)));
     }
 
     /**
@@ -818,6 +910,8 @@ public final class WaterMesh {
             result.rowCount = 0;
         }
         final LongIntMap covered = result.index;
+        this.tiles = tiles;
+        index();
         for (int t = 0; t < tiles.size(); ++t) {
             final WaterTile tile = tiles.get(t);
             final int climate = t < climates.size() ? climates.get(t) : -1;
@@ -831,6 +925,7 @@ public final class WaterMesh {
                     final float[] data = result.rows;
                     final int at = row * CELL_DATA;
                     data[at + CELL_CLIMATE] = climate;
+                    data[at + CELL_PLUNGE] = plunge(tile, x, z);
                     data[at + CELL_SURFACE] = (float) tile.origin().y();
                     for (int c = 0; c < CELL_CORNERS; ++c) {
                         final int cx = x + (c & 1);
@@ -854,75 +949,50 @@ public final class WaterMesh {
                 }
             }
         }
-        // Falls: a neighbor's surface standing higher than a cell's pours onto it
-        surfaceAt.clear();
-        int waterCells = 0;
-        for (WaterTile tile : tiles) {
-            for (int z = 0; z < tile.cellsZ(); ++z) {
-                for (int x = 0; x < tile.cellsX(); ++x) {
-                    if (!tile.isWater(x, z)) {
-                        continue;
-                    }
-                    final float surface =
-                            (float) tile.origin().y()
-                                    + (tile.heightAt(x, z)
-                                                    + tile.heightAt(x + 1, z)
-                                                    + tile.heightAt(x, z + 1)
-                                                    + tile.heightAt(x + 1, z + 1))
-                                            / CELL_CORNERS;
-                    final long wx = (long) Math.floor(tile.origin().x() + x * tile.cellSize());
-                    final long wz = (long) Math.floor(tile.origin().z() + z * tile.cellSize());
-                    final long key = worldKey(wx, wz);
-                    final int known = surfaceAt.get(key);
-                    if (known != LongIntMap.MISSING) {
-                        surfaces[known] = Math.max(surfaces[known], surface);
-                    } else {
-                        final int slot = surfaceAt.size();
-                        if (slot == surfaces.length) {
-                            surfaces = Arrays.copyOf(surfaces, slot * 2);
-                        }
-                        surfaces[slot] = surface;
-                        surfaceAt.put(key, slot);
-                    }
-                    if (2 * waterCells + 1 >= worldCells.length) {
-                        worldCells = Arrays.copyOf(worldCells, worldCells.length * 2);
-                    }
-                    worldCells[2 * waterCells] = wx;
-                    worldCells[2 * waterCells + 1] = wz;
-                    ++waterCells;
-                }
-            }
-        }
-        for (int c = 0; c < waterCells; ++c) {
-            final long wx = worldCells[2 * c];
-            final long wz = worldCells[2 * c + 1];
-            final long key = worldKey(wx, wz);
-            final int here = surfaceAt.get(key);
-            final int row = covered.get(key);
-            if (here == LongIntMap.MISSING || row == LongIntMap.MISSING) {
-                continue;
-            }
-            float drop = 0;
-            for (int[] step : PLUNGE_NEIGHBORS) {
-                final int above = surfaceAt.get(worldKey(wx + step[0], wz + step[1]));
-                if (above != LongIntMap.MISSING && surfaces[above] - surfaces[here] > LEVEL_STEP) {
-                    drop = Math.max(drop, surfaces[above] - surfaces[here]);
-                }
-            }
-            if (drop > result.value(row, CELL_PLUNGE)) {
-                // The one meter cells of a larger cell share its row: give this one its own
-                final int own = result.addRow();
-                System.arraycopy(
-                        result.rows, row * CELL_DATA, result.rows, own * CELL_DATA, CELL_DATA);
-                result.rows[own * CELL_DATA + CELL_PLUNGE] = drop;
-                covered.put(key, own);
-            }
-        }
+        this.tiles = List.of();
+        sizeCells = null;
         return result;
     }
 
     /** The four neighbors a cell's water can fall from. */
     private static final int[][] PLUNGE_NEIGHBORS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    /**
+     * How far water falls onto a cell from a higher neighbor, the most of any: one whose water
+     * reaches down past the cell's surface, or that spills. Only after {@link #index()}.
+     *
+     * @param tile The cell's tile.
+     * @param x The cell along x.
+     * @param z Along z.
+     * @return The drop, in meters, 0 for none.
+     */
+    private float plunge(WaterTile tile, int x, int z) {
+        final LongIntMap bySize = cells.get(tile.cellSize());
+        if (bySize == null) {
+            return 0;
+        }
+        final float top = surfaceOf(tile, x, z);
+        float drop = 0;
+        for (int[] step : PLUNGE_NEIGHBORS) {
+            final long key =
+                    key(worldCell(tile, x + step[0], true), worldCell(tile, z + step[1], false));
+            final int first = bySize.get(key);
+            if (first == LongIntMap.MISSING) {
+                continue;
+            }
+            for (int cell = first; cell >= 0; cell = cellValues[cell * CELL_VALUES + CELL_NEXT]) {
+                final WaterTile other = tiles.get(cellValues[cell * CELL_VALUES]);
+                final int ox = cellValues[cell * CELL_VALUES + 1];
+                final int oz = cellValues[cell * CELL_VALUES + 2];
+                final float above = surfaceOf(other, ox, oz) - top;
+                if (above > LEVEL_STEP
+                        && (other.spills() || bottomOf(other, ox, oz) < top - LEVEL_STEP)) {
+                    drop = Math.max(drop, above);
+                }
+            }
+        }
+        return drop;
+    }
 
     /**
      * Add an index.

@@ -99,6 +99,11 @@ rivers then come from real concentrations.
 
 - Sides are faces of the water's volume, 1 cm off what they stand against, closing banks, steps and waterfall tops.
   A streaking, aerated falling-sheet look was tried and rejected for looking like an extra layer.
+- A cell's neighbor is the water beside it that reaches its height, not just any water in the next column: water
+  can stand on floors one above another, and matching by place alone hung sides from a pool down to the pool a
+  floor below, hid sides behind water a floor above, and put sides inside one pool. Tiles that spill
+  (`WaterTile.spills`, the default) also fall onto lower water beside them, as a fountain's tiers do; content whose
+  falls are water of its own, such as block water, turns it off, and its sides stop at the water's own bottom.
 - A view through a side refracts in, crosses the water to where it leaves the tile's box, and refracts out. The
   water draws its surfaces, copies the scene, then draws its sides, so sides show water behind them; a far-first
   two-layer scheme made every far pixel shade twice under grazing waves.
