@@ -198,7 +198,23 @@ public final class WorldGenerator {
             throw new IllegalArgumentException("Stage " + until + " is not built yet");
         }
         stats.chunks.incrementAndGet();
-        final EvalCache cache = new EvalCache();
+        final EvalCache cache = EvalCache.borrow();
+        try {
+            return generate(pos, until, cache);
+        } finally {
+            EvalCache.giveBack(cache);
+        }
+    }
+
+    /**
+     * Generate a chunk up to a stage, with a cache.
+     *
+     * @param pos The chunk.
+     * @param until The last stage to run.
+     * @param cache The chunk's cache, empty.
+     * @return The chunk.
+     */
+    private Chunk generate(@NonNull ChunkPos pos, @NonNull Stage until, @NonNull EvalCache cache) {
         Chunk chunk = new Chunk(World.AIR, worldType.fallbackBiome().id());
         if (until.includes(Stage.BIOMES)) {
             chooseBiomes(chunk, pos, cache);
@@ -573,29 +589,47 @@ public final class WorldGenerator {
          * @return The density.
          */
         double interpolate(double @NonNull [] samples, long x, long y, long z) {
-            final long[] p = {x, y, z};
-            int[] base = new int[DensityNode.AXIS_COUNT];
-            double[] t = new double[DensityNode.AXIS_COUNT];
-            for (int axis = 0; axis < DensityNode.AXIS_COUNT; ++axis) {
-                final long offset = p[axis] - starts[axis];
-                base[axis] = (int) (offset / cells[axis]);
-                t[axis] = (double) (offset % cells[axis]) / cells[axis];
-                if (base[axis] >= sizes[axis] - 1) {
-                    base[axis] = sizes[axis] - 2;
-                    t[axis] = 1;
-                }
+            // Scalars rather than per-axis arrays: this runs for every block generated
+            final long ox = x - starts[0];
+            final long oy = y - starts[1];
+            final long oz = z - starts[2];
+            int bx = (int) (ox / cells[0]);
+            int by = (int) (oy / cells[1]);
+            int bz = (int) (oz / cells[2]);
+            double tx = (double) (ox % cells[0]) / cells[0];
+            double ty = (double) (oy % cells[1]) / cells[1];
+            double tz = (double) (oz % cells[2]) / cells[2];
+            if (bx >= sizes[0] - 1) {
+                bx = sizes[0] - 2;
+                tx = 1;
             }
+            if (by >= sizes[1] - 1) {
+                by = sizes[1] - 2;
+                ty = 1;
+            }
+            if (bz >= sizes[2] - 1) {
+                bz = sizes[2] - 2;
+                tz = 1;
+            }
+            // Corners in the same order, and weights multiplied in the same order, as ever, so
+            // the result is bit for bit the same
             double result = 0;
             for (int corner = 0; corner < 1 << DensityNode.AXIS_COUNT; ++corner) {
+                final boolean farX = (corner & 1) != 0;
+                final boolean farY = (corner & 2) != 0;
+                final boolean farZ = (corner & 4) != 0;
                 double weight = 1;
-                int[] at = new int[DensityNode.AXIS_COUNT];
-                for (int axis = 0; axis < DensityNode.AXIS_COUNT; ++axis) {
-                    final boolean far = (corner >> axis & 1) != 0;
-                    at[axis] = base[axis] + (far ? 1 : 0);
-                    weight *= far ? t[axis] : 1 - t[axis];
-                }
+                weight *= farX ? tx : 1 - tx;
+                weight *= farY ? ty : 1 - ty;
+                weight *= farZ ? tz : 1 - tz;
                 if (weight != 0) {
-                    result += weight * samples[index(at[0], at[1], at[2])];
+                    result +=
+                            weight
+                                    * samples[
+                                            index(
+                                                    bx + (farX ? 1 : 0),
+                                                    by + (farY ? 1 : 0),
+                                                    bz + (farZ ? 1 : 0))];
                 }
             }
             return result;

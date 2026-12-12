@@ -13,33 +13,32 @@ public final class Sources {
      * Read a cached value for a node that ignores some axes, keyed by the axes it uses, or work it
      * out when there's no cache.
      *
-     * @param node The node.
+     * @param node The node, which works out the value.
      * @param slot Its cache slot, or negative for none.
      * @param x The x coordinate.
      * @param y The y coordinate.
      * @param z The z coordinate.
      * @param cache The chunk's cache, or null.
-     * @param compute Works out the value.
      * @return The value.
      */
-    static double cached(
-            @NonNull DensityNode node,
-            int slot,
-            double x,
-            double y,
-            double z,
-            EvalCache cache,
-            @NonNull java.util.function.DoubleSupplier compute) {
+    static <T extends DensityNode & EvalCache.Source> double cached(
+            @NonNull T node, int slot, double x, double y, double z, EvalCache cache) {
+        if (cache == null || slot < 0) {
+            return node.uncached(x, y, z, cache);
+        }
         final int axes = node.axes();
-        if (cache == null || slot < 0 || axes == DensityNode.ALL) {
-            return compute.getAsDouble();
+        if (axes == DensityNode.ALL) {
+            return node.uncached(x, y, z, cache);
         }
         return cache.get(
                 slot,
                 (axes & DensityNode.X) != 0 ? x : 0,
                 (axes & DensityNode.Y) != 0 ? y : 0,
                 (axes & DensityNode.Z) != 0 ? z : 0,
-                compute);
+                node,
+                x,
+                y,
+                z);
     }
 
     /**
@@ -81,10 +80,16 @@ public final class Sources {
      * @param channel Which of its channels.
      * @param slot The cache slot for 2D noise, or negative for none.
      */
-    public record NoiseNode(@NonNull Noise noise, int channel, int slot) implements DensityNode {
+    public record NoiseNode(@NonNull Noise noise, int channel, int slot)
+            implements DensityNode, EvalCache.Source {
         @Override
         public double value(double x, double y, double z, EvalCache cache) {
-            return cached(this, slot, x, y, z, cache, () -> noise.sample(channel, x, y, z));
+            return cached(this, slot, x, y, z, cache);
+        }
+
+        @Override
+        public double uncached(double x, double y, double z, EvalCache cache) {
+            return noise.sample(channel, x, y, z);
         }
 
         @Override
@@ -152,13 +157,38 @@ public final class Sources {
      * @param id The referenced data ID.
      * @param target The referenced function.
      * @param slot The cache slot, or negative for none.
+     * @param axes The target's {@link DensityNode#axes()}, worked out once: walking the target's
+     *     tree on every value made deep trees slow.
      */
     public record Ref(
-            @NonNull String type, @NonNull String id, @NonNull DensityNode target, int slot)
-            implements DensityNode {
+            @NonNull String type,
+            @NonNull String id,
+            @NonNull DensityNode target,
+            int slot,
+            int axes)
+            implements DensityNode, EvalCache.Source {
+
+        /**
+         * A reference, with its axes taken from the target.
+         *
+         * @param type {@code ref} or {@code parameter}.
+         * @param id The referenced data ID.
+         * @param target The referenced function.
+         * @param slot The cache slot, or negative for none.
+         */
+        public Ref(
+                @NonNull String type, @NonNull String id, @NonNull DensityNode target, int slot) {
+            this(type, id, target, slot, target.axes());
+        }
+
         @Override
         public double value(double x, double y, double z, EvalCache cache) {
-            return cached(this, slot, x, y, z, cache, () -> target.value(x, y, z, cache));
+            return cached(this, slot, x, y, z, cache);
+        }
+
+        @Override
+        public double uncached(double x, double y, double z, EvalCache cache) {
+            return target.value(x, y, z, cache);
         }
 
         @Override
@@ -168,7 +198,7 @@ public final class Sources {
 
         @Override
         public int axes() {
-            return target.axes();
+            return axes;
         }
 
         @Override

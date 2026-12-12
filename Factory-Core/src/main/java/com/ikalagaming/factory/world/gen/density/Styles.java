@@ -175,7 +175,10 @@ public final class Styles implements DensityNode {
             double z,
             EvalCache cache) {
         double result = terrain;
-        for (Style overlay : overlays) {
+        // Indexed rather than an iterator, which runs for every block generated
+        final int count = overlays.size();
+        for (int i = 0; i < count; ++i) {
+            final Style overlay = overlays.get(i);
             final double w = overlay.weightAt(x, y, z, cache);
             if (w <= 0) {
                 continue;

@@ -15,7 +15,7 @@ import java.util.List;
  *
  * <p>Axes the child ignores aren't interpolated along. Lattice samples are cached for the chunk.
  */
-public final class Interpolated implements DensityNode {
+public final class Interpolated implements DensityNode, EvalCache.Source {
 
     /** How far from a lattice point a blur averages, as a share of the cell. */
     private static final double BLUR_REACH = 0.5;
@@ -32,6 +32,9 @@ public final class Interpolated implements DensityNode {
     /** The cache slot for lattice samples, or negative for none. */
     private final int slot;
 
+    /** The argument's axes, worked out once: they are checked for every corner of every sample. */
+    private final int argAxes;
+
     /**
      * Set up a lattice.
      *
@@ -45,6 +48,7 @@ public final class Interpolated implements DensityNode {
         this.cell = cell.clone();
         this.blur = blur;
         this.slot = slot;
+        this.argAxes = arg.axes();
     }
 
     /**
@@ -54,7 +58,7 @@ public final class Interpolated implements DensityNode {
      * @return True if the child depends on it.
      */
     private boolean uses(int axis) {
-        return (arg.axes() & Transforms.AXIS_BITS[axis]) != 0;
+        return (argAxes & Transforms.AXIS_BITS[axis]) != 0;
     }
 
     @Override
@@ -110,11 +114,25 @@ public final class Interpolated implements DensityNode {
         if (cache == null || slot < 0) {
             return compute(x, y, z, cache);
         }
-        return cache.get(slot, x, y, z, () -> compute(x, y, z, cache));
+        return cache.get(slot, x, y, z, this, x, y, z);
     }
 
     /**
      * Work out a lattice sample.
+     *
+     * @param x The lattice point's x.
+     * @param y The lattice point's y.
+     * @param z The lattice point's z.
+     * @param cache The chunk's cache, or null.
+     * @return The sample.
+     */
+    @Override
+    public double uncached(double x, double y, double z, EvalCache cache) {
+        return compute(x, y, z, cache);
+    }
+
+    /**
+     * Work out a lattice sample without the cache: the work behind {@link #uncached}.
      *
      * @param x The lattice point's x.
      * @param y The lattice point's y.
@@ -167,7 +185,7 @@ public final class Interpolated implements DensityNode {
 
     @Override
     public int axes() {
-        return arg.axes();
+        return argAxes;
     }
 
     @Override

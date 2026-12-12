@@ -216,11 +216,20 @@ public record BlockRules(@NonNull String id, @NonNull List<Rule> rules) {
     public record Combined(@NonNull Logic logic, @NonNull List<Condition> of) implements Condition {
         @Override
         public boolean test(@NonNull Context context) {
-            return switch (logic) {
-                case ALL -> of.stream().allMatch(c -> c.test(context));
-                case ANY -> of.stream().anyMatch(c -> c.test(context));
-                case NOT -> of.stream().noneMatch(c -> c.test(context));
-            };
+            // A loop rather than a stream, which allocated for every block generated
+            final boolean all = logic == Logic.ALL;
+            final int count = of.size();
+            for (int i = 0; i < count; ++i) {
+                final boolean passes = of.get(i).test(context);
+                if (all && !passes) {
+                    return false;
+                }
+                if (!all && passes) {
+                    // ANY found one; NOT found one that passes
+                    return logic == Logic.ANY;
+                }
+            }
+            return logic != Logic.ANY;
         }
     }
 }

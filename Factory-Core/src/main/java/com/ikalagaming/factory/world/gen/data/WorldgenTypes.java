@@ -1,10 +1,12 @@
 package com.ikalagaming.factory.world.gen.data;
 
 import com.ikalagaming.factory.world.gen.BlockRules;
+import com.ikalagaming.factory.world.gen.BoxSubdivision;
 import com.ikalagaming.factory.world.gen.Fluids;
 import com.ikalagaming.factory.world.gen.density.*;
 import com.ikalagaming.factory.world.gen.noise.Noise;
 import com.ikalagaming.factory.world.gen.noise.SimplexNoise;
+import com.ikalagaming.factory.world.gen.noise.SubdivisionNoise;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -137,6 +139,76 @@ public final class WorldgenTypes {
                             Double.MAX_VALUE,
                             "How much fainter each octave is"));
 
+    /** The chance a box splits when a subdivision noise doesn't say. */
+    private static final double DEFAULT_SPLIT_CHANCE = 0.75;
+
+    /** A doorway's width when a subdivision noise doesn't say, in blocks. */
+    private static final int DEFAULT_DOOR_WIDTH = 3;
+
+    /** A doorway's height when a subdivision noise doesn't say, in blocks. */
+    private static final int DEFAULT_DOOR_HEIGHT = 3;
+
+    /** How many blocks of wall get a doorway when a subdivision noise doesn't say. */
+    private static final int DEFAULT_DOOR_SPACING = 16;
+
+    /** A corridor's width when a subdivision noise doesn't say, in blocks, walls included. */
+    private static final int DEFAULT_CORRIDOR_WIDTH = 5;
+
+    /** The largest door or corridor size a subdivision noise may ask for, in blocks. */
+    private static final int MAX_DOOR_SIZE = 1024;
+
+    /** A subdivision noise's doorways. */
+    private static final Schema DOORS =
+            Schema.of(
+                    "doors",
+                    Field.integer(
+                            "width",
+                            DEFAULT_DOOR_WIDTH,
+                            1,
+                            MAX_DOOR_SIZE,
+                            "How wide a doorway is, along the wall"),
+                    Field.integer(
+                            "height",
+                            DEFAULT_DOOR_HEIGHT,
+                            1,
+                            MAX_DOOR_SIZE,
+                            "How tall, from the block above the floor"),
+                    Field.integer(
+                            "spacing",
+                            DEFAULT_DOOR_SPACING,
+                            1,
+                            MAX_DOOR_SIZE,
+                            "One doorway for each this many blocks of wall, and at least one"),
+                    Field.integer(
+                            "level",
+                            0,
+                            0,
+                            MAX_DOOR_SIZE,
+                            "Doorways repeat every this many blocks up; 0 for only at the bottom"),
+                    Field.number(
+                            "wide_chance",
+                            0,
+                            0,
+                            1,
+                            "The chance a doorway is a wide opening instead"));
+
+    /** A subdivision noise's corridors. */
+    private static final Schema CORRIDORS =
+            Schema.of(
+                    "corridors",
+                    Field.number(
+                            "chance",
+                            0,
+                            0,
+                            1,
+                            "The chance a split leaves a corridor between its halves"),
+                    Field.integer(
+                            "width",
+                            DEFAULT_CORRIDOR_WIDTH,
+                            1,
+                            MAX_DOOR_SIZE,
+                            "The corridor's width, its walls included"));
+
     /** The field every typed object has. */
     private static final String TYPE = "type";
 
@@ -153,6 +225,7 @@ public final class WorldgenTypes {
         registerShapes();
         registerSampling();
         registerNoise();
+        registerSubdivision();
         registerConditions();
         registerFluids();
     }
@@ -747,6 +820,139 @@ public final class WorldgenTypes {
                             octaves,
                             lacunarity,
                             gain);
+                });
+    }
+
+    /**
+     * Read whole sizes per axis, or one for all of them, each at least 1.
+     *
+     * @param reader The field.
+     * @return The sizes; 1 where a value was bad.
+     */
+    private static long[] wholeSizes(@NonNull FieldReader reader) {
+        final double[] values = reader.numbers(DensityNode.AXIS_COUNT);
+        long[] sizes = new long[values.length];
+        boolean reported = false;
+        for (int i = 0; i < values.length; ++i) {
+            if (values[i] < 1 || values[i] != Math.rint(values[i])) {
+                if (!reported) {
+                    reader.error("WORLDGEN_ROOM_SIZE");
+                    reported = true;
+                }
+                sizes[i] = 1;
+            } else {
+                sizes[i] = (long) values[i];
+            }
+        }
+        return sizes;
+    }
+
+    /**
+     * Read a whole number of blocks for a subdivision's doorways or corridors.
+     *
+     * @param reader The field.
+     * @param fallback The value when the field is missing.
+     * @param min The least it may be.
+     * @return The number; the fallback after an error.
+     */
+    private static int whole(@NonNull FieldReader reader, int fallback, int min) {
+        final int value = reader.integer(fallback);
+        if (value < min || value > MAX_DOOR_SIZE) {
+            reader.error("WORLDGEN_OUT_OF_RANGE", min);
+            return fallback;
+        }
+        return value;
+    }
+
+    /**
+     * Read a chance, from 0 to 1.
+     *
+     * @param reader The field.
+     * @return The chance, 0 when missing; clamped after an error.
+     */
+    private static double chance(@NonNull FieldReader reader) {
+        final double value = reader.number(0);
+        if (value < 0 || value > 1) {
+            reader.error("WORLDGEN_OUT_OF_RANGE", 0);
+        }
+        return Math.clamp(value, 0, 1);
+    }
+
+    /** Register the subdivision noise. */
+    private static void registerSubdivision() {
+        NOISE.register(
+                "subdivision",
+                Schema.of(
+                        "subdivision",
+                        WorldgenFields.perAxis(
+                                "root_size", "The largest a room can be, in whole blocks"),
+                        WorldgenFields.perAxis(
+                                "min_size", "The smallest a room can be, in whole blocks"),
+                        WorldgenFields.optional(
+                                WorldgenFields.perAxis(
+                                        "max_size",
+                                        "Larger boxes always split where they can; the root size"
+                                                + " by default")),
+                        Field.number(
+                                "split_chance",
+                                DEFAULT_SPLIT_CHANCE,
+                                0,
+                                1,
+                                "The chance each box that can split does"),
+                        WorldgenFields.optional(
+                                WorldgenFields.perAxis(
+                                        "axis_weights",
+                                        "How likely each axis is to be split along; 1 by default")),
+                        Field.object("doors", DOORS, "Doorways through the walls; none by default"),
+                        Field.object(
+                                "corridors",
+                                CORRIDORS,
+                                "Corridors left between the halves of splits; none by default"),
+                        Field.text("salt", null, "Changes the pattern; the file's ID by default")),
+                (r, seed, wavelengthOverride, c) -> {
+                    final long[] root = wholeSizes(r.get("root_size"));
+                    final long[] min = wholeSizes(r.get("min_size"));
+                    final long[] max =
+                            r.has("max_size") ? wholeSizes(r.get("max_size")) : root.clone();
+                    final double chance = r.get("split_chance").number(DEFAULT_SPLIT_CHANCE);
+                    final double[] weights =
+                            r.has("axis_weights")
+                                    ? perAxis(r.get("axis_weights"), 0, false)
+                                    : new double[] {1, 1, 1};
+                    BoxSubdivision.Doors doors = BoxSubdivision.Doors.NONE;
+                    if (r.has("doors")) {
+                        final FieldReader d = r.get("doors");
+                        d.warnUnknownFields(DOORS);
+                        doors =
+                                new BoxSubdivision.Doors(
+                                        whole(d.get("width"), DEFAULT_DOOR_WIDTH, 1),
+                                        whole(d.get("height"), DEFAULT_DOOR_HEIGHT, 1),
+                                        whole(d.get("spacing"), DEFAULT_DOOR_SPACING, 1),
+                                        whole(d.get("level"), 0, 0),
+                                        chance(d.get("wide_chance")));
+                    }
+                    BoxSubdivision.Corridors corridors = BoxSubdivision.Corridors.NONE;
+                    if (r.has("corridors")) {
+                        final FieldReader k = r.get("corridors");
+                        k.warnUnknownFields(CORRIDORS);
+                        corridors =
+                                new BoxSubdivision.Corridors(
+                                        chance(k.get("chance")),
+                                        whole(k.get("width"), DEFAULT_CORRIDOR_WIDTH, 1));
+                    }
+                    return new SubdivisionNoise(
+                            seed,
+                            root,
+                            min,
+                            max,
+                            chance,
+                            new double[] {
+                                Math.max(weights[0], 0),
+                                Math.max(weights[1], 0),
+                                Math.max(weights[2], 0)
+                            },
+                            doors,
+                            corridors);
                 });
     }
 

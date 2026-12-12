@@ -263,9 +263,10 @@ public final class Transforms {
 
         @Override
         public int axes() {
-            int axes = arg.axes();
+            final int argAxes = arg.axes();
+            int axes = argAxes;
             for (int axis = 0; axis < AXES; ++axis) {
-                if ((arg.axes() & AXIS_BITS[axis]) != 0) {
+                if ((argAxes & AXIS_BITS[axis]) != 0) {
                     axes |= by.get(axis).axes();
                 }
             }
