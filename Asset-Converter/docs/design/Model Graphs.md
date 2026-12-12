@@ -46,6 +46,9 @@ parts:
 - **Variants** are a list of values, each set as a parameter, or a map from a value's name to the top-level keys it
   overrides (`shape: {straight: {}, inner: {parts: [...]}}`). Several keys give every combination, and `{key}` in
   `name` is replaced by the value. Variants are for shapes; which one a placed block shows is the game's choice.
+  A value's parts are named in that value's own scope, so `straight` and `corner` may each have a `rail`. A value's
+  top-level part named like a top-level base part replaces it for that value, and `remove: [pole]` in a value
+  leaves base parts out of it; naming any other base part is an error.
 - **Errors** name the file, line and part, as in `chair.model.yml:14: part leg: ...`.
 
 ### Shapes
@@ -58,7 +61,7 @@ parts:
 | `cross` | two diagonal planes through the footprint's diagonals, like a grass tuft |
 | `voxels` | a list of `boxes` filled into a voxel grid |
 | `spots` | boxes of one `size` at `count` of a list of places, picked by `seed` |
-| `lathe` | stacked rings around a `center` (`layers` of from, to and radius), solid or with a `wall` |
+| `lathe` | stacked rings around a `center` (`layers` of from, to and radius), solid or with a `wall`; with `sides` (a multiple of 4, 8 to 128) the rings are smooth, and `axis` may lay them along x or z |
 | `cluster` | `count` boxes of one `size` scattered by `seed` in a box (`in`), as voxels, for leaves |
 | `field` | voxels in a box (`in`) wherever a formula reaches its `threshold`; see below |
 | `frame` | four bars of a `width` around a rectangle, open along an `axis` |
@@ -107,6 +110,14 @@ UV origin, and splits edges where another rectangle's corner meets them so no T-
 closed where the parts are closed, which the tests check edge by edge. Triangles are sorted by slot, and the `SLOT`
 section gives each slot's name and triangle range; a look gives each slot a material.
 
+A lathe with `sides` is a round part (`grid/Round`, meshed by `mesh/RoundWriter`): an N-sided prism per layer whose
+flats touch the layer's square, so its bounds are still on the grid while its side vertices are not. Round parts on
+one axis line with the same sides and wall form a column: touching layers of the same radius, slot and UV origin
+merge into one band even across parts, a cap is drawn only where the neighboring band doesn't cover it, and two
+round parts overlapping on one axis line are an error. Round parts don't hide or get hidden by box faces and can't
+be combined as voxels. Their sides' u runs along the circumference in meters and v along the axis, so a 16x16
+texture keeps its texel size.
+
 UVs are positions: a face's UV is where it is, in meters, along the axes block textures already use, measured from
 the model's origin or the part's corner. A material texture therefore tiles once per meter, parts next to each other
 continue one pattern like blocks in a wall, and an oak chair and the oak planks block share one texture.
@@ -119,6 +130,9 @@ second. Files whose bytes wouldn't change are left alone, so a build commits not
 
 - `--check` writes nothing, and fails listing every mesh that is missing or out of date.
 - Names after the two folders build only those recipes.
+- `--preview <folder>` also writes a thumbnail PNG per mesh there (`--preview-size`, 128 unless set), drawn on the
+  CPU by `IconRaster` (Ikala-Graphics). Each slot shows the texture its recipe's `preview:` map picks (a slot name
+  to a texture graph, whose baked color map is used, or a PNG, as a path relative to the recipe), or a flat color.
 - The report gives each mesh's vertices, triangles, slots, finest grid step, triangles per part, and the collision
   boxes its cells would have, and warns past a budget.
 
@@ -127,7 +141,8 @@ Built meshes are committed (in LFS) like every `.ika`; the game's build doesn't 
 ## The node editor
 
 A recipe compiles into the same graph the node editor edits: each part is a shape node, copies are mirror, repeat
-and turn nodes, `if` is a condition node, and every part feeds one Model output. The evaluator only ever runs
+and turn nodes, `if` is a condition node, and every part feeds one Model output through join nodes of up to eight
+inputs. The evaluator only ever runs
 graphs, so a text recipe and a graph saved from the editor can't build differently; each example recipe, opened as
 a graph and saved, builds byte for byte the meshes its text did. The evaluator caches each node's parts by its type,
 settings and inputs, so a change runs again only the nodes below it.

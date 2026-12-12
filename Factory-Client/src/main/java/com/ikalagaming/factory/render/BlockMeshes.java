@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.graphics.asset.SlotSection;
 import com.ikalagaming.graphics.bake.BakeSource;
 import com.ikalagaming.graphics.bake.CubeRotations;
+import com.ikalagaming.graphics.bake.IconRaster;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;

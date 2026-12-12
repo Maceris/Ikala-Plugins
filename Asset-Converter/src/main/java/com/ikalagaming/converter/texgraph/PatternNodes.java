@@ -37,6 +37,30 @@ public final class PatternNodes {
     /** The value output. */
     static final String VALUE = "value";
 
+    /** Voronoi cells. */
+    static final String VORONOI = "noise/voronoi";
+
+    /** The distance to the nearest point. */
+    static final String F1 = "f1";
+
+    /** The distance to the second nearest point. */
+    static final String F2 = "f2";
+
+    /** F2 minus F1, small near a cell's edge. */
+    static final String EDGE = "edge";
+
+    /** Random piece lengths along a row: the shortest. */
+    static final String MIN_LENGTH = "min_length";
+
+    /** Random piece lengths along a row: the longest. */
+    static final String MAX_LENGTH = "max_length";
+
+    /** How often a row is a double row. */
+    static final String DOUBLE = "double_rows";
+
+    /** How far each piece's sides may move in, at random. */
+    static final String JITTER = "jitter";
+
     /** Not made. */
     private PatternNodes() {}
 
@@ -50,7 +74,7 @@ public final class PatternNodes {
         register(
                 library,
                 pieces("pattern/bricks", "Bricks"),
-                List.of(
+                irregular(
                         param("width", "8"),
                         param("height", "4"),
                         param("gap", "1"),
@@ -67,7 +91,7 @@ public final class PatternNodes {
         register(
                 library,
                 pieces("pattern/planks", "Planks"),
-                List.of(
+                irregular(
                         param("width", "4"),
                         param("length", "16"),
                         param("gap", "1"),
@@ -84,7 +108,7 @@ public final class PatternNodes {
         register(
                 library,
                 pieces("pattern/tiles", "Tiles"),
-                List.of(param("size", "8"), param("gap", "1"), param("bevel", "1")),
+                irregular(param("size", "8"), param("gap", "1"), param("bevel", "1")),
                 context ->
                         courses(
                                 context,
@@ -93,6 +117,26 @@ public final class PatternNodes {
                                 context.number("gap"),
                                 0,
                                 false));
+        library.register(
+                type(
+                        VORONOI,
+                        "Voronoi",
+                        CoreNodes.NOISE,
+                        List.of(),
+                        List.of(
+                                pin(F1, SCALAR),
+                                pin(F2, SCALAR),
+                                pin(EDGE, SCALAR),
+                                pin(ID, SCALAR),
+                                pin(MASK_OUT, MASK),
+                                pin(HEIGHT_OUT, HEIGHT)),
+                        List.of(
+                                param("size", "4"),
+                                param("jitter", "1"),
+                                param("gap", "0"),
+                                param("bevel", "1"),
+                                CoreNodes.seedParam())),
+                PatternNodes::voronoi);
         library.register(
                 type(
                         "pattern/panel_seams",
@@ -389,6 +433,10 @@ public final class PatternNodes {
             float gap,
             float shift,
             boolean down) {
+        if (isIrregular(context)) {
+            irregularCourses(context, pieceLength, across, gap, shift, down);
+            return;
+        }
         final int width = context.getWidth();
         final int height = context.getHeight();
         final int length = Math.max(1, Math.round(pieceLength));
@@ -430,6 +478,240 @@ public final class PatternNodes {
                         y,
                         0,
                         CoreNodes.unit(Evaluator.mix(context.getSeed() ^ (row * 7919L + piece))));
+                bump.set(
+                        x,
+                        y,
+                        0,
+                        inGap ? 0 : bevel == 0 ? 1 : Math.min(1, (edge + 1) / (bevel + 1)));
+            }
+        }
+        context.output(MASK_OUT, mask);
+        context.output(ID, id);
+        context.output(HEIGHT_OUT, bump);
+    }
+
+    /**
+     * Voronoi cells: F1, F2 and their difference, normalized so a cell is 1 across; a random value
+     * per cell; and stones with gaps between them, as a mask and a height beveled toward the gaps,
+     * measured as the true distance to the cell's border.
+     *
+     * @param context The node's context.
+     */
+    private static void voronoi(NodeContext context) {
+        final int width = context.getWidth();
+        final int height = context.getHeight();
+        final float feature = Math.max(1, context.number("size"));
+        final int cellsX = Math.max(1, Math.round(width / feature));
+        final int cellsY = Math.max(1, Math.round(height / feature));
+        final float pixelsPerCell = (float) width / cellsX;
+        final float jitter = context.number("jitter");
+        final float gap = Math.max(0, context.number("gap"));
+        final float bevel = Math.max(0, context.number("bevel"));
+        final Plane f1 = context.plane(1);
+        final Plane f2 = context.plane(1);
+        final Plane edge = context.plane(1);
+        final Plane id = context.plane(1);
+        final Plane mask = context.plane(1);
+        final Plane bump = context.plane(1);
+        final float[] cell = new float[4];
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                com.ikalagaming.converter.noise.Noise.voronoi(
+                        (x + 0.5f) / width * cellsX,
+                        (y + 0.5f) / height * cellsY,
+                        cellsX,
+                        cellsY,
+                        context.getSeed(),
+                        jitter,
+                        cell);
+                final float first = cell[com.ikalagaming.converter.noise.Noise.F1];
+                final float second = cell[com.ikalagaming.converter.noise.Noise.F2];
+                f1.set(x, y, 0, Math.min(1, first));
+                f2.set(x, y, 0, Math.min(1, second));
+                edge.set(x, y, 0, Math.min(1, second - first));
+                id.set(x, y, 0, cell[com.ikalagaming.converter.noise.Noise.CELL_ID]);
+                // Pixels from this pixel's middle to the stone's edge, the gap split between cells
+                final float inside =
+                        cell[com.ikalagaming.converter.noise.Noise.BORDER] * pixelsPerCell
+                                - gap / 2;
+                final boolean inGap = gap > 0 && inside < 0;
+                mask.set(x, y, 0, inGap ? 0 : 1);
+                bump.set(
+                        x,
+                        y,
+                        0,
+                        inGap
+                                ? 0
+                                : bevel == 0
+                                        ? 1
+                                        : Math.min(
+                                                1, (Math.max(0, inside) + 0.5f) / (bevel + 0.5f)));
+            }
+        }
+        context.output(F1, f1);
+        context.output(F2, f2);
+        context.output(EDGE, edge);
+        context.output(ID, id);
+        context.output(MASK_OUT, mask);
+        context.output(HEIGHT_OUT, bump);
+    }
+
+    /**
+     * A pieces pattern's parameters with the ones that break up its rows: random piece lengths,
+     * double rows and jitter, all off unless set.
+     *
+     * @param params Its own parameters.
+     * @return Them and the irregular ones.
+     */
+    private static List<NodeTypes.Param> irregular(NodeTypes.Param... params) {
+        final List<NodeTypes.Param> all = new java.util.ArrayList<>(List.of(params));
+        all.add(param(MIN_LENGTH, "0"));
+        all.add(param(MAX_LENGTH, "0"));
+        all.add(param(DOUBLE, "0"));
+        all.add(param(JITTER, "0"));
+        return all;
+    }
+
+    /**
+     * Whether a pieces pattern breaks up its rows.
+     *
+     * @param context The node's context.
+     * @return True if random lengths, double rows or jitter are set.
+     */
+    private static boolean isIrregular(NodeContext context) {
+        return context.number(MAX_LENGTH) > 0
+                || context.number(DOUBLE) > 0
+                || context.number(JITTER) > 0;
+    }
+
+    /**
+     * Rows of pieces broken up: each row's pieces of random lengths between a shortest and a
+     * longest, some rows twice as thick, and each piece's far end and far side moved in at random
+     * by up to the jitter, widening the gap there. Rows still wrap at the tile's edges.
+     *
+     * @param context The node's context.
+     * @param pieceLength A piece's length along its row, in pixels, unless lengths are random.
+     * @param across A row's thickness, in pixels.
+     * @param gap The gap between pieces, in pixels.
+     * @param shift How far each row moves along, as a part of a piece; planks shift by random.
+     * @param down Whether rows run down the tile rather than across.
+     */
+    private static void irregularCourses(
+            NodeContext context,
+            float pieceLength,
+            float across,
+            float gap,
+            float shift,
+            boolean down) {
+        final int width = context.getWidth();
+        final int height = context.getHeight();
+        final long seed = context.getSeed();
+        final int length = Math.max(1, Math.round(pieceLength));
+        final int thick = Math.max(1, Math.round(across));
+        final int gapPixels = Math.max(0, Math.round(gap));
+        final float bevel = Math.max(0, context.number("bevel"));
+        final int alongSize = down ? height : width;
+        final int acrossSize = down ? width : height;
+        final int rows = Math.max(1, Math.round((float) acrossSize / thick));
+        final int perRow = Math.max(1, Math.round((float) alongSize / length));
+        final int maxLength = Math.round(context.number(MAX_LENGTH));
+        final int minLength =
+                Math.clamp(Math.round(context.number(MIN_LENGTH)), 1, Math.max(1, maxLength));
+        final float doubles = Math.clamp(context.number(DOUBLE), 0, 1);
+        final float jitter = Math.max(0, context.number(JITTER));
+        // Rows, some joined with the next into a double row: each one's start, the last's end
+        final List<Integer> rowStarts = new java.util.ArrayList<>();
+        for (int row = 0; row < rows; ++row) {
+            rowStarts.add(row * acrossSize / rows);
+            if (row + 1 < rows
+                    && CoreNodes.unit(Evaluator.mix(seed ^ (row * 104_729L + 0xD0B1EL)))
+                            < doubles) {
+                ++row;
+            }
+        }
+        rowStarts.add(acrossSize);
+        final int courses = rowStarts.size() - 1;
+        // Each row's piece boundaries along it, from 0 to the tile's size, and its shift
+        final int[][] bounds = new int[courses][];
+        final int[] offsets = new int[courses];
+        for (int row = 0; row < courses; ++row) {
+            final List<Integer> ends = new java.util.ArrayList<>();
+            ends.add(0);
+            if (maxLength > 0) {
+                long bits = Evaluator.mix(seed ^ (row * 15_485_863L + 0x1E46L));
+                int at = 0;
+                while (at < alongSize) {
+                    bits = Evaluator.mix(bits);
+                    final int next =
+                            minLength
+                                    + Math.min(
+                                            maxLength - minLength,
+                                            (int)
+                                                    (CoreNodes.unit(bits)
+                                                            * (maxLength - minLength + 1)));
+                    at = Math.min(alongSize, at + next);
+                    ends.add(at);
+                }
+                // A last piece shorter than the shortest joins the one before
+                if (ends.size() > 2
+                        && ends.get(ends.size() - 1) - ends.get(ends.size() - 2) < minLength) {
+                    ends.remove(ends.size() - 2);
+                }
+                offsets[row] =
+                        Math.round(
+                                CoreNodes.unit(Evaluator.mix(seed ^ (row * 7_919L + 0x0FF5L)))
+                                        * alongSize);
+            } else {
+                for (int piece = 1; piece <= perRow; ++piece) {
+                    ends.add(piece * alongSize / perRow);
+                }
+                final float rowShift =
+                        down ? CoreNodes.unit(Evaluator.mix(seed ^ row)) * shift : row * shift;
+                offsets[row] = Math.round(rowShift * alongSize / perRow);
+            }
+            bounds[row] = ends.stream().mapToInt(Integer::intValue).toArray();
+        }
+        final Plane mask = context.plane(1);
+        final Plane id = context.plane(1);
+        final Plane bump = context.plane(1);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                final int along = down ? y : x;
+                final int side = down ? x : y;
+                int row = 0;
+                while (row + 1 < courses && rowStarts.get(row + 1) <= side) {
+                    ++row;
+                }
+                final int rowStart = rowStarts.get(row);
+                final int rowEnd = rowStarts.get(row + 1);
+                final int shifted = Math.floorMod(along + offsets[row], alongSize);
+                final int[] ends = bounds[row];
+                int piece = 0;
+                while (piece + 2 < ends.length && ends[piece + 1] <= shifted) {
+                    ++piece;
+                }
+                final long pieceBits = Evaluator.mix(seed ^ (row * 7919L + piece));
+                // The far end and far side move in by their own random whole pixels, up to the
+                // jitter; a fraction makes the last pixel less likely
+                final int[] inset = new int[2];
+                long jitterBits = Evaluator.mix(pieceBits ^ 0x7177E4L);
+                for (int i = 0; i < 2; ++i) {
+                    jitterBits = Evaluator.mix(jitterBits);
+                    inset[i] =
+                            Math.min(
+                                    (int) Math.ceil(jitter),
+                                    (int) (CoreNodes.unit(jitterBits) * (jitter + 1)));
+                }
+                final int toEnd =
+                        Math.min(
+                                shifted - ends[piece],
+                                ends[piece + 1] - gapPixels - 1 - shifted - inset[0]);
+                final int toSide =
+                        Math.min(side - rowStart, rowEnd - gapPixels - 1 - side - inset[1]);
+                final int edge = Math.min(toEnd, toSide);
+                final boolean inGap = edge < 0;
+                mask.set(x, y, 0, inGap ? 0 : 1);
+                id.set(x, y, 0, CoreNodes.unit(pieceBits));
                 bump.set(
                         x,
                         y,

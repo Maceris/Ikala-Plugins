@@ -41,7 +41,8 @@ public final class ModelHelp {
         describe(
                 ShapeNodes.LATHE,
                 "A round shape of stacked rings around a middle, like a pot, barrel or mushroom"
-                        + " stem, made of voxels; solid, or hollow with a wall.");
+                        + " stem; solid, or hollow with a wall. Made of voxels, or with sides set,"
+                        + " a smooth polygon of that many sides about an axis.");
         describe(
                 ShapeNodes.CLUSTER,
                 "Boxes of one size scattered by a seed inside a box, as voxels, like a plant's"
@@ -58,7 +59,10 @@ public final class ModelHelp {
                 "A box flush against one face of the cell, standing out by its depth, like a"
                         + " door or a button.");
         describe(ShapeNodes.STEPS, "A box cut into steps climbing toward one side, like stairs.");
-        describe(ModelLibrary.JOIN, "Puts two lists of parts together, the first then the second.");
+        describe(
+                ModelLibrary.JOIN,
+                "Puts up to eight lists of parts together, in the order of its inputs; inputs left"
+                        + " open add nothing.");
         describe(
                 ShapeNodes.COMBINE,
                 "Combines two lists of parts into one voxel part: their union, the first minus"
@@ -184,6 +188,15 @@ public final class ModelHelp {
                 "The triangles a mesh may have before the build warns; empty for the build's"
                         + " own.");
 
+        describeParam(
+                ShapeNodes.SIDES,
+                "A smooth round shape's side count, a multiple of 4 from 8 to 128; empty for"
+                        + " voxels.");
+        describeOn(
+                ShapeNodes.LATHE,
+                ModelLibrary.AXIS,
+                "The axis it is round about, with sides set: y (the default), x or z. The middle"
+                        + " is then given along the other two axes, in x, y, z order.");
         describeOn(
                 ModelLibrary.PLANE,
                 ModelLibrary.AT,

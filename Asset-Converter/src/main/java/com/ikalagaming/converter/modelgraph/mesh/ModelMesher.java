@@ -8,6 +8,7 @@ import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.PartList;
 import com.ikalagaming.converter.modelgraph.grid.Plane;
 import com.ikalagaming.converter.modelgraph.grid.Primitive;
+import com.ikalagaming.converter.modelgraph.grid.Round;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
 import com.ikalagaming.converter.scene.MeshExport;
@@ -46,11 +47,12 @@ import java.util.TreeMap;
  *       vertex there, so no T-junction is left.
  * </ol>
  *
- * <p>Diagonal planes skip all that and become their own quads, split at cell boundaries. Every
- * triangle winds counter-clockwise seen from outside. Texture coordinates are positions in meters
- * along {@link LodTexturing}'s axes, from the model's origin or a part's low corner, so a material
- * tiles once per meter. A two-sided plane's back takes its front's texture coordinates and tangent
- * frame, so a cutout reads the same from both sides, as the shipped grass tuft does.
+ * <p>Diagonal planes skip all that and become their own quads, split at cell boundaries, and smooth
+ * round parts are written by {@link RoundWriter}. Every triangle winds counter-clockwise seen from
+ * outside. Texture coordinates are positions in meters along {@link LodTexturing}'s axes, from the
+ * model's origin or a part's low corner, so a material tiles once per meter. A two-sided plane's
+ * back takes its front's texture coordinates and tangent frame, so a cutout reads the same from
+ * both sides, as the shipped grass tuft does.
  */
 public final class ModelMesher {
     /** Exactly representable meters per unit. */
@@ -160,6 +162,9 @@ public final class ModelMesher {
     /** The triangles of each slot. */
     private final MeshBuffer[] buffers;
 
+    /** Each slot's vertices of round parts, which are off the grid by design. */
+    private final BitSet[] freeVertices;
+
     /** Planes in a fixed order, so the same model always gives the same bytes. */
     private static final Comparator<PlaneKey> PLANE_ORDER =
             Comparator.comparingInt((PlaneKey key) -> key.face().ordinal())
@@ -182,8 +187,10 @@ public final class ModelMesher {
         unit = unitOf(parts);
         partTriangles = new int[parts.size()];
         buffers = new MeshBuffer[slotNames.size()];
+        freeVertices = new BitSet[slotNames.size()];
         for (int i = 0; i < buffers.length; ++i) {
             buffers[i] = new MeshBuffer();
+            freeVertices[i] = new BitSet();
         }
     }
 
@@ -226,7 +233,7 @@ public final class ModelMesher {
         int unit = Grid.UNITS_PER_CELL;
         for (Part part : parts.parts()) {
             final Primitive shape = part.shape();
-            if (shape instanceof Plane plane && !plane.isAxisAligned()) {
+            if (shape instanceof Plane plane && !plane.isAxisAligned() || shape instanceof Round) {
                 continue;
             }
             final Vec low = shape.bounds().low();
@@ -322,6 +329,7 @@ public final class ModelMesher {
                 writeDiagonal(part, plane);
             }
         }
+        new RoundWriter(list, buffers, partTriangles, this::slotIndex, freeVertices).write();
         return finish();
     }
 
@@ -379,6 +387,9 @@ public final class ModelMesher {
                 if (plane.isAxisAligned()) {
                     emitAxisPlane(part, plane, origin, partNumber);
                 }
+            }
+            case Round round -> {
+                // Written after the grid faces, by RoundWriter
             }
         }
     }
@@ -900,7 +911,7 @@ public final class ModelMesher {
      * @param face The face picking the texture axes.
      * @return The tangent and the bitangent.
      */
-    private static double[][] frame(@NonNull Face face) {
+    static double[][] frame(@NonNull Face face) {
         final double[] normal = new double[3];
         normal[face.getAxis()] = face.getSign();
         final double[] at = new double[3];
@@ -940,7 +951,7 @@ public final class ModelMesher {
      * @param scale Texture repeats per meter.
      * @return U and v.
      */
-    private static double[] textureCoordinates(
+    static double[] textureCoordinates(
             @NonNull Face uvFace, double @NonNull [] position, @NonNull Vec origin, int scale) {
         final double[] normal = new double[3];
         normal[uvFace.getAxis()] = uvFace.getSign();
@@ -1217,15 +1228,23 @@ public final class ModelMesher {
         // Checked against the finest grid a part uses: 1/16 m, or a finer voxel part's
         final int stepsPerMeter = Grid.UNITS_PER_METER / finestStep();
         int offGrid = 0;
+        final BitSet free = new BitSet();
+        int slotStart = 0;
+        for (int slot = 0; slot < buffers.length; ++slot) {
+            final int start = slotStart;
+            freeVertices[slot].stream().forEach(v -> free.set(start + v));
+            slotStart += buffers[slot].vertexCount();
+        }
         for (int v = 0; v < vertexCount; ++v) {
             final int base = v * MeshBuffer.STRIDE;
             final Vector3f position =
                     new Vector3f(vertices[base], vertices[base + 1], vertices[base + 2]);
             min.min(position);
             max.max(position);
-            if (!MeshExport.onGrid(position.x, stepsPerMeter)
-                    || !MeshExport.onGrid(position.y, stepsPerMeter)
-                    || !MeshExport.onGrid(position.z, stepsPerMeter)) {
+            if (!free.get(v)
+                    && (!MeshExport.onGrid(position.x, stepsPerMeter)
+                            || !MeshExport.onGrid(position.y, stepsPerMeter)
+                            || !MeshExport.onGrid(position.z, stepsPerMeter))) {
                 ++offGrid;
             }
         }

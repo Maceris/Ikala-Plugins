@@ -45,8 +45,12 @@ import java.util.stream.Stream;
  * changed.
  *
  * <pre>
- * buildModels [--check] [--budget triangles] &lt;recipes&gt; &lt;shipped&gt; [recipe names]
+ * buildModels [--check] [--budget triangles] [--preview folder [--preview-size pixels]]
+ *     &lt;recipes&gt; &lt;shipped&gt; [recipe names]
  * </pre>
+ *
+ * <p>With {@code --preview}, each mesh built is also drawn to {@code <name>.png} in that folder, at
+ * the recipe's relative place, with each slot's {@code preview} pick; see {@link ModelPreview}.
  *
  * <p>Recipes may include files of shared parts ({@code *.parts.yml}) named relative to themselves.
  * A mesh with more triangles than its recipe's budget, or else {@code --budget}, builds with a
@@ -63,6 +67,12 @@ public final class BuildModels {
 
     /** The option setting the triangle budget for recipes that set none. */
     public static final String BUDGET = "--budget";
+
+    /** The option naming a folder to draw each mesh's picture in. */
+    public static final String PREVIEW = "--preview";
+
+    /** The option setting the pictures' size. */
+    public static final String PREVIEW_SIZE = "--preview-size";
 
     /** The triangle budget for recipes that set none and runs that give none. */
     public static final int DEFAULT_BUDGET = 2000;
@@ -105,11 +115,24 @@ public final class BuildModels {
             @NonNull List<String> args, @NonNull PrintStream out, @NonNull PrintStream err) {
         boolean check = false;
         int budget = DEFAULT_BUDGET;
+        Path previews = null;
+        int previewSize = ModelPreview.DEFAULT_SIZE;
         final List<String> rest = new ArrayList<>();
         for (int i = 0; i < args.size(); ++i) {
             final String arg = args.get(i);
             if (CHECK.equals(arg)) {
                 check = true;
+            } else if (PREVIEW.equals(arg) && i + 1 < args.size()) {
+                previews = Path.of(args.get(++i)).toAbsolutePath().normalize();
+            } else if (PREVIEW_SIZE.equals(arg) && i + 1 < args.size()) {
+                try {
+                    previewSize = Integer.parseInt(args.get(++i));
+                } catch (NumberFormatException e) {
+                    return usage(err);
+                }
+                if (previewSize < 1) {
+                    return usage(err);
+                }
             } else if (BUDGET.equals(arg) && i + 1 < args.size()) {
                 try {
                     budget = Integer.parseInt(args.get(++i));
@@ -156,6 +179,10 @@ public final class BuildModels {
                     relative.getParent() == null
                             ? shipped
                             : shipped.resolve(relative.getParent().toString());
+            final Path previewFolder =
+                    previews == null || relative.getParent() == null
+                            ? previews
+                            : previews.resolve(relative.getParent().toString());
             final List<Outcome> outcomes;
             try {
                 outcomes =
@@ -163,7 +190,13 @@ public final class BuildModels {
                                 file,
                                 relative,
                                 folder,
-                                new Settings(library, version, check, budget),
+                                new Settings(
+                                        library,
+                                        version,
+                                        check,
+                                        budget,
+                                        previewFolder,
+                                        previewSize),
                                 madeBy,
                                 out);
             } catch (Failure e) {
@@ -227,9 +260,16 @@ public final class BuildModels {
      * @param version The converter's version.
      * @param check Whether to only check.
      * @param budget The triangle budget for recipes that set none.
+     * @param previews The folder to draw meshes in, or null for none.
+     * @param previewSize The pictures' size, in pixels.
      */
     private record Settings(
-            @NonNull ModelLibrary library, @NonNull String version, boolean check, int budget) {}
+            @NonNull ModelLibrary library,
+            @NonNull String version,
+            boolean check,
+            int budget,
+            Path previews,
+            int previewSize) {}
 
     /**
      * Build one recipe's meshes.
@@ -290,6 +330,15 @@ public final class BuildModels {
             throw new Failure(locate(where, compiled, null, e));
         }
         final List<Outcome> outcomes = new ArrayList<>();
+        final List<String> previewProblems = new ArrayList<>();
+        final Map<String, java.awt.image.BufferedImage> pictures =
+                settings.previews() == null
+                        ? Map.of()
+                        : ModelPreview.pictures(
+                                file.getParent(), compiled.preview(), previewProblems);
+        for (String problem : previewProblems) {
+            out.println(where + ": preview " + problem);
+        }
         for (ModelEvaluator.Model model : models) {
             final BuiltMesh mesh;
             try {
@@ -326,6 +375,19 @@ public final class BuildModels {
                         mesh,
                         changed,
                         model.budget() > 0 ? model.budget() : settings.budget());
+            }
+            if (settings.previews() != null && !settings.check()) {
+                final Path picture = settings.previews().resolve(model.name() + ".png");
+                Files.createDirectories(picture.getParent());
+                javax.imageio.ImageIO.write(
+                        ModelPreview.draw(
+                                mesh,
+                                model.parts().getFootprint(),
+                                pictures,
+                                settings.previewSize()),
+                        "png",
+                        picture.toFile());
+                out.println("  preview " + picture);
             }
             outcomes.add(new Outcome(target, changed));
         }
@@ -540,7 +602,9 @@ public final class BuildModels {
      */
     private static int usage(@NonNull PrintStream err) {
         err.println(
-                "Usage: buildModels [--check] <recipes folder> <shipped folder> [recipe names]");
+                "Usage: buildModels [--check] [--budget triangles] [--preview folder"
+                        + " [--preview-size pixels]] <recipes folder> <shipped folder> [recipe"
+                        + " names]");
         return 2;
     }
 }

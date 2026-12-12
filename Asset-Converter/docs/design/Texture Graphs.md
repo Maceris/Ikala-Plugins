@@ -96,6 +96,14 @@ axis a circle as long as its cells. Patterns of pieces put the gap on each piece
 per piece from the node's seed, so a graph can shade bricks or planks one by one. Operations that move pixels come
 for scalars and for colors, since a color doesn't turn into a scalar by itself.
 
+Voronoi (`noise/voronoi`) gives, per pixel, the distance to the nearest of one jittered point per cell (`f1`), to the
+second nearest (`f2`), to the border between the two (`edge`, measured on the bisector, so it is exact), a random
+`id` per cell, and like the piece patterns a `mask` with a `gap` and a `height` with a `bevel`: cobbles and flagstones
+in one node. Bricks, planks and tiles may set `min_length` and `max_length` for pieces of random length per row,
+`double_rows` (0 to 1) for courses twice as tall now and then, and `jitter` in pixels to shrink each piece's far end
+and side at random; with all four left at 0 they draw exactly what they always did. Set Alpha
+(`channels/set_alpha`) gives a color a scalar alpha, or with `threshold` a hard cutout.
+
 ## Palettes are where pixel art lives
 
 A palette index pin carries an index per pixel and the palette it indexes, and reads as color through it. Quantize
@@ -195,10 +203,16 @@ for the open graph: it bakes the maps, lists them as baked in their folder's `.g
 `textures/<texture>.ika` in the graph's content folder (`Baker.shipped`), so nothing else needs running before the
 game sees the change.
 
+`--report` prints each texture's average linear color (`Albedo`, over pixels at least half opaque) after it bakes.
+A graph may set `albedo: [r, g, b]`, a measured linear albedo, and `albedo tolerance` (0.15 unless set, relative per
+channel); the report then warns when the bake is off and says by how much to scale the color to match its
+luminance. Targets are optional and only warn. The average covers the whole baked map, so a texture whose layout
+holds several faces (a grass block's top and dirt sides) averages them all.
+
 ## The file
 
 `*.texgraph.yml`: the graph's settings first (format, size, seed, the content folder it bakes to relative to the
 file, the folder of textures its maps bake under when not the content folder's, the texture's name under its
-textures folder, the model whose UVs give the layout, the shared parameter files
+textures folder, the model whose UVs give the layout, an optional albedo target and tolerance, the shared parameter files
 it reads, and its parameters, one line each without their defaults), then the graph as `GraphFile` writes it. A
 placed subgraph's node type is `subgraph:` and the file's path relative to the graph. Graph files for the base game's blocks live in Lotomation's `art/textures/block/`.

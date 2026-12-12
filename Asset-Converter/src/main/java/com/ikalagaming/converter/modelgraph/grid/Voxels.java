@@ -104,6 +104,10 @@ public final class Voxels {
             case Box box -> resolutionOf(box);
             case VoxelGrid grid -> grid.getResolution();
             case Plane plane -> throw new GridException("a plane has no inside to make voxels of");
+            case Round round ->
+                    throw new GridException(
+                            "a round shape with sides can't be combined as voxels; leave out its"
+                                    + " sides");
         };
     }
 
@@ -119,6 +123,10 @@ public final class Voxels {
             case Box box -> box;
             case VoxelGrid grid -> grid.getBox();
             case Plane plane -> throw new GridException("a plane has no inside to make voxels of");
+            case Round round ->
+                    throw new GridException(
+                            "a round shape with sides can't be combined as voxels; leave out its"
+                                    + " sides");
         };
     }
 

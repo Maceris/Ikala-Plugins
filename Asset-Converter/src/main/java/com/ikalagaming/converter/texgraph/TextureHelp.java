@@ -150,6 +150,19 @@ public final class TextureHelp {
                 "Keeps the channels switched on and sets the others to 0.");
         describe("channels/swizzle", "Reorders or repeats a color's channels.");
         describe(
+                CoreNodes.SET_ALPHA,
+                "The color with its alpha replaced, for cutouts: by the linked value, else by the"
+                        + " alpha setting.");
+        describeOn(
+                CoreNodes.SET_ALPHA,
+                "alpha",
+                "The alpha when nothing is linked into it, 0 (clear) to 1 (opaque).");
+        describeOn(
+                CoreNodes.SET_ALPHA,
+                "threshold",
+                "If set, alpha becomes 1 where the value reaches it and 0 below, a hard cutout;"
+                        + " empty keeps the value as it is.");
+        describe(
                 "channels/append",
                 "Puts two or three values together as coordinates, or as a vector.");
         describeOn("channels/component_mask", "r", "Whether to keep red.");
@@ -174,6 +187,29 @@ public final class TextureHelp {
                 "noise/cells",
                 "Cellular (Worley) noise, the distance to scattered points, like cobbles, scales"
                         + " or cracked mud.");
+        describe(
+                PatternNodes.VORONOI,
+                "Voronoi (Worley) cells, tiling: the distance to the nearest point (f1) and the"
+                        + " second (f2), edge (f2 - f1, 0 on the borders), a random value per cell,"
+                        + " and stones with gaps: a mask and a height beveled toward the borders."
+                        + " For cobbles, flagstones and cracked earth.");
+        describeOn(
+                PatternNodes.VORONOI,
+                "size",
+                "How big a cell is, in pixels; it divides into the tile, so it tiles.");
+        describeOn(
+                PatternNodes.VORONOI,
+                "jitter",
+                "How far points stray from a grid, 0 (square cells) to 1 (anywhere in their"
+                        + " cell).");
+        describeOn(
+                PatternNodes.VORONOI,
+                "gap",
+                "The gap between stones, in pixels, centered on the cell borders; 0 for none.");
+        describeOn(
+                PatternNodes.VORONOI,
+                "bevel",
+                "How many pixels the height takes to rise from a border to a stone's top.");
         describe(
                 "noise/simplex",
                 "Simplex noise: smooth like gradient noise, with less grid in it.");
@@ -348,6 +384,21 @@ public final class TextureHelp {
                 "shift",
                 "How far the joints may move from one column to the next, as a part of a board.");
         describeOn("pattern/tiles", "size", "A tile's size, in pixels.");
+        describeParam(
+                PatternNodes.MIN_LENGTH,
+                "With max_length set, the shortest a piece may be along its row, in pixels.");
+        describeParam(
+                PatternNodes.MAX_LENGTH,
+                "Random piece lengths: the longest a piece may be along its row, in pixels; each"
+                        + " row is cut anew and shifted at random. 0 keeps every piece one length.");
+        describeParam(
+                PatternNodes.DOUBLE,
+                "How often a row joins the next into one double-height row, 0 to 1; 0 for"
+                        + " never.");
+        describeParam(
+                PatternNodes.JITTER,
+                "How many pixels a piece's far end and far side may move in at random, so pieces"
+                        + " differ in size; a fraction like 0.5 moves fewer of them; 0 for none.");
         describeParam("gap", "The gap between pieces, in pixels, on each piece's far side.");
         describeParam(
                 "bevel", "How many pixels the height takes to rise from a gap to a piece's top.");

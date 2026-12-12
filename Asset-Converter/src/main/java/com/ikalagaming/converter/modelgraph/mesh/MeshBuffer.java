@@ -73,6 +73,17 @@ final class MeshBuffer {
      * @param b The second vertex.
      * @param c The third vertex.
      */
+    /**
+     * A vertex's position.
+     *
+     * @param index The vertex.
+     * @return Its position, as stored.
+     */
+    double[] position(int index) {
+        final int at = index * STRIDE;
+        return new double[] {vertices[at], vertices[at + 1], vertices[at + 2]};
+    }
+
     void triangle(int a, int b, int c) {
         if (indexCount + 3 > indices.length) {
             indices = Arrays.copyOf(indices, indices.length * 2);

@@ -1,4 +1,4 @@
-package com.ikalagaming.factory.render;
+package com.ikalagaming.graphics.bake;
 
 import com.ikalagaming.graphics.graph.MeshData;
 
@@ -9,10 +9,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Draws a block's model into a small picture for item slots, on the CPU: seen from above, the south
- * and east sides showing, with no perspective, each texel sharp and each face shaded by the way it
- * points. A 1 m cell fills the picture whatever the model's size, so a slab or a tuft of grass
- * looks as small beside a full block as it does in the world.
+ * Draws a model in a 1 m cell into a small picture on the CPU, like an item slot's icon or a build
+ * tool's thumbnail: seen from above, the south and east sides showing, with no perspective, each
+ * texel sharp and each face shaded by the way it points. The cell fills the picture whatever the
+ * model's size, so a slab or a tuft of grass looks as small beside a full block as it does in the
+ * world.
  */
 public final class IconRaster {
 

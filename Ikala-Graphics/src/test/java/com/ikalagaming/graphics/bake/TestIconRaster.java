@@ -1,4 +1,4 @@
-package com.ikalagaming.factory.render;
+package com.ikalagaming.graphics.bake;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;

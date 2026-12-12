@@ -289,6 +289,90 @@ public final class Noise {
         return Hash.mix(seed ^ Hash.mix(wrapped));
     }
 
+    /** What {@link #voronoi} gives, by index in its output. */
+    public static final int F1 = 0;
+
+    /** The distance to the second nearest point. */
+    public static final int F2 = 1;
+
+    /** The distance to the nearest cell border. */
+    public static final int BORDER = 2;
+
+    /** A random value for the nearest point's cell. */
+    public static final int CELL_ID = 3;
+
+    /**
+     * Tiling Voronoi (Worley) cells at a point of the plane: the distances to the nearest and
+     * second nearest scattered points, the exact distance to the border between the nearest cell
+     * and its neighbors, and a random value per cell. Distances are in cells.
+     *
+     * @param u Across, in cells.
+     * @param v Down, in cells.
+     * @param cellsX Cells across the tile, where it wraps.
+     * @param cellsY Cells down the tile.
+     * @param seed The seed.
+     * @param jitter How far points stray from their cell's middle, 0 (a grid) to 1 (anywhere in
+     *     it).
+     * @param out Gets F1, F2, the border distance and the cell's value, at {@link #F1}, {@link
+     *     #F2}, {@link #BORDER} and {@link #CELL_ID}.
+     */
+    public static void voronoi(
+            float u,
+            float v,
+            int cellsX,
+            int cellsY,
+            long seed,
+            float jitter,
+            float @NonNull [] out) {
+        final int ix = (int) Math.floor(u);
+        final int iy = (int) Math.floor(v);
+        final float fx = u - ix;
+        final float fy = v - iy;
+        final float spread = Math.clamp(jitter, 0, 1);
+        final int reach = 2;
+        final int across = reach * 2 + 1;
+        final float[] pointsX = new float[across * across];
+        final float[] pointsY = new float[across * across];
+        final long[] bits = new long[across * across];
+        float first = Float.MAX_VALUE;
+        float second = Float.MAX_VALUE;
+        int nearest = 0;
+        for (int dy = -reach; dy <= reach; ++dy) {
+            for (int dx = -reach; dx <= reach; ++dx) {
+                final int at = (dy + reach) * across + dx + reach;
+                final long cell = lattice(ix + dx, iy + dy, cellsX, cellsY, seed);
+                bits[at] = cell;
+                pointsX[at] = dx + 0.5f + spread * (Hash.unit(cell) - 0.5f) - fx;
+                pointsY[at] = dy + 0.5f + spread * (Hash.unit(Hash.mix(cell)) - 0.5f) - fy;
+                final float distance = pointsX[at] * pointsX[at] + pointsY[at] * pointsY[at];
+                if (distance < first) {
+                    second = first;
+                    first = distance;
+                    nearest = at;
+                } else if (distance < second) {
+                    second = distance;
+                }
+            }
+        }
+        // The border with each neighbor is the line halfway between the two points
+        float border = Float.MAX_VALUE;
+        for (int at = 0; at < pointsX.length; ++at) {
+            final float toX = pointsX[at] - pointsX[nearest];
+            final float toY = pointsY[at] - pointsY[nearest];
+            final float length = (float) Math.sqrt(toX * toX + toY * toY);
+            if (length < 1e-6f) {
+                continue;
+            }
+            final float midX = (pointsX[at] + pointsX[nearest]) * 0.5f;
+            final float midY = (pointsY[at] + pointsY[nearest]) * 0.5f;
+            border = Math.min(border, (midX * toX + midY * toY) / length);
+        }
+        out[F1] = (float) Math.sqrt(first);
+        out[F2] = (float) Math.sqrt(second);
+        out[BORDER] = Math.max(0, border);
+        out[CELL_ID] = Hash.unit(Hash.mix(bits[nearest] ^ 0x1D1DL));
+    }
+
     /**
      * Random bits for a point of the lattice in space.
      *

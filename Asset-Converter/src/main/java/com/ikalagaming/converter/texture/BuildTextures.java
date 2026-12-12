@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.texture;
 
+import com.ikalagaming.converter.texgraph.Albedo;
 import com.ikalagaming.converter.texgraph.Baker;
 import com.ikalagaming.converter.texgraph.Evaluator;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
@@ -25,16 +26,22 @@ import java.util.stream.Stream;
  * change are left alone, so running it again changes only what an edit changed.
  *
  * <pre>
- * buildTextures &lt;sources&gt; &lt;shipped&gt; [--uses &lt;shared parameter file&gt;]
+ * buildTextures &lt;sources&gt; &lt;shipped&gt; [--uses &lt;shared parameter file&gt;] [--report]
  * </pre>
  *
- * With {@code --uses}, only graphs reading that shared parameter file bake, but every texture is
+ * A graph that sets an {@code albedo} gets a warning when its base color's average, in linear
+ * light, is off it; {@code --report} also prints every baked base color's average.
+ *
+ * <p>With {@code --uses}, only graphs reading that shared parameter file bake, but every texture is
  * still converted. The baked maps are listed in a {@code .gitignore} beside them, as build output,
  * so painted PNGs in the same folder stay tracked. Exits with 1 if anything failed.
  */
 public final class BuildTextures {
     /** The option limiting the bake to graphs reading a shared parameter file. */
     private static final String USES = "--uses";
+
+    /** The option printing each baked base color's average. */
+    private static final String REPORT = "--report";
 
     /** Not made. */
     private BuildTextures() {}
@@ -58,10 +65,13 @@ public final class BuildTextures {
      */
     static int run(@NonNull List<String> args, @NonNull PrintStream out, @NonNull PrintStream err) {
         Path uses = null;
+        boolean report = false;
         final List<Path> folders = new ArrayList<>();
         for (int i = 0; i < args.size(); ++i) {
             if (USES.equals(args.get(i)) && i + 1 < args.size()) {
                 uses = Path.of(args.get(++i)).toAbsolutePath().normalize();
+            } else if (REPORT.equals(args.get(i))) {
+                report = true;
             } else if (args.get(i).startsWith("-")) {
                 return usage(err);
             } else {
@@ -131,6 +141,14 @@ public final class BuildTextures {
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
+            albedo(
+                    file,
+                    result,
+                    graph.getAlbedo(),
+                    graph.getAlbedoTolerance(),
+                    report,
+                    sources,
+                    out);
         }
         for (Path file : instances) {
             // With --uses, those whose graph baked
@@ -154,6 +172,7 @@ public final class BuildTextures {
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
+            albedo(file, result, null, null, report, sources, out);
         }
         try {
             ignoreBaked(bakedMaps);
@@ -192,6 +211,76 @@ public final class BuildTextures {
                         + " unchanged"
                         + (failed == 0 ? "" : "; " + failed + " failed"));
         return failed == 0 ? 0 : 1;
+    }
+
+    /**
+     * Report a baked base color's average, and warn when it is off the graph's albedo.
+     *
+     * @param file The graph or instance.
+     * @param result What its bake wrote or left.
+     * @param target The albedo its average should match, or null.
+     * @param tolerance How far off it may be, or null for the usual.
+     * @param report Whether to print the average even without a target.
+     * @param sources The sources folder, for shorter names.
+     * @param out Where to print.
+     */
+    @SuppressWarnings("java:S107") // A report line needs all of these
+    private static void albedo(
+            @NonNull Path file,
+            @NonNull Baker.Result result,
+            float[] target,
+            Float tolerance,
+            boolean report,
+            @NonNull Path sources,
+            @NonNull PrintStream out) {
+        if (target == null && !report) {
+            return;
+        }
+        final Path color = colorMap(result);
+        final String name = sources.relativize(file.toAbsolutePath().normalize()).toString();
+        if (color == null) {
+            if (target != null) {
+                out.println("Warning: " + name + " sets an albedo but bakes no base color");
+            }
+            return;
+        }
+        final Albedo.Average average;
+        try {
+            average = Albedo.of(color);
+        } catch (IOException e) {
+            out.println("Warning: can't measure " + color + ": " + e.getMessage());
+            return;
+        }
+        if (average == null) {
+            out.println((report ? "Albedo " : "Warning: ") + name + ": no opaque pixels");
+            return;
+        }
+        final String problem = target == null ? null : Albedo.check(average, target, tolerance);
+        if (problem != null) {
+            out.println("Warning: " + name + ": " + problem);
+        } else if (report) {
+            out.println("Albedo " + name + ": " + average + (target == null ? "" : ", on target"));
+        }
+    }
+
+    /**
+     * The base color map among a bake's files: the one with no map suffix.
+     *
+     * @param result The bake.
+     * @return The map, or null if it baked none.
+     */
+    private static Path colorMap(@NonNull Baker.Result result) {
+        final List<Path> all = new ArrayList<>(result.written());
+        all.addAll(result.unchanged());
+        for (Path map : all) {
+            final String fileName = map.getFileName().toString();
+            // Maps are <name>.png and <name>.<kind>.png
+            if (fileName.endsWith(".png")
+                    && fileName.indexOf('.') == fileName.length() - ".png".length()) {
+                return map;
+            }
+        }
+        return null;
     }
 
     /** What heads a {@code .gitignore} this keeps, so a hand-written one is never touched. */
@@ -261,12 +350,15 @@ public final class BuildTextures {
      * @return The exit code for bad arguments.
      */
     private static int usage(PrintStream err) {
-        err.println("Usage: buildTextures <sources> <shipped> [--uses <shared parameter file>]");
+        err.println(
+                "Usage: buildTextures <sources> <shipped> [--uses <shared parameter file>]"
+                        + " [--report]");
         err.println(
                 "Bakes every *"
                         + TextureGraph.SUFFIX
                         + " under <sources>, then turns every texture's PNG maps there into a"
-                        + " .ika under <shipped>.");
+                        + " .ika under <shipped>. --report prints each base color's average in"
+                        + " linear light; graphs with an albedo warn when they are off it.");
         return 2;
     }
 }

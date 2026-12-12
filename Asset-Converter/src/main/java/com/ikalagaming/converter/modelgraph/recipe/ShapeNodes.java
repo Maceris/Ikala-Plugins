@@ -4,6 +4,7 @@ import com.ikalagaming.converter.modelgraph.grid.Box;
 import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
+import com.ikalagaming.converter.modelgraph.grid.Round;
 import com.ikalagaming.converter.modelgraph.grid.Transform;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
@@ -55,6 +56,9 @@ final class ShapeNodes {
     /** The box a cluster scatters in. */
     public static final String IN = "in";
 
+    /** A smooth lathe's side count; voxels when unset. */
+    public static final String SIDES = "sides";
+
     /** A hollow lathe's wall. */
     public static final String WALL = "wall";
 
@@ -88,7 +92,7 @@ final class ShapeNodes {
         library.shape(
                 LATHE,
                 "Lathe",
-                List.of(CENTER, LAYERS, WALL, ModelLibrary.RESOLUTION),
+                List.of(CENTER, LAYERS, WALL, ModelLibrary.RESOLUTION, SIDES, ModelLibrary.AXIS),
                 ShapeNodes::lathe);
         library.shape(
                 CLUSTER,
@@ -163,6 +167,12 @@ final class ShapeNodes {
      * @return The voxel part.
      */
     private static List<Part> lathe(@NonNull NodeInput input) {
+        if (!input.text(SIDES).isEmpty()) {
+            return roundLathe(input);
+        }
+        if (!input.text(ModelLibrary.AXIS).isEmpty()) {
+            throw new GridException("a lathe's axis needs sides; a voxel lathe stands on y");
+        }
         final String name = ModelLibrary.partName(input);
         return ModelLibrary.named(
                 name,
@@ -231,6 +241,51 @@ final class ShapeNodes {
                         }
                     }
                     return List.of(template.withShape(name, grid));
+                });
+    }
+
+    /**
+     * A smooth lathe: layers of a regular polygon with flat sides a radius from a middle, about an
+     * axis.
+     *
+     * @param input Its input.
+     * @return The round part.
+     */
+    private static List<Part> roundLathe(@NonNull NodeInput input) {
+        final String name = ModelLibrary.partName(input);
+        return ModelLibrary.named(
+                name,
+                () -> {
+                    final int resolution = input.resolution();
+                    final int axis =
+                            input.text(ModelLibrary.AXIS).isEmpty()
+                                    ? 1
+                                    : ModelLibrary.axis(input.text(ModelLibrary.AXIS));
+                    final int u = axis == 0 ? 1 : 0;
+                    final int v = axis == 2 ? 1 : 2;
+                    final int[] center = input.units(CENTER, input.text(CENTER), 2, resolution);
+                    final int wall = input.text(WALL).isEmpty() ? 0 : input.unit(WALL, resolution);
+                    final List<Box> layers = new ArrayList<>();
+                    for (String entry : input.text(LAYERS).split(";")) {
+                        if (entry.isBlank()) {
+                            continue;
+                        }
+                        final int[] layer = input.units(LAYERS, entry, 3, resolution);
+                        if (layer[2] <= 0) {
+                            throw new GridException("a lathe layer's radius is above 0");
+                        }
+                        final int[] low = new int[3];
+                        final int[] high = new int[3];
+                        low[axis] = layer[0];
+                        high[axis] = layer[1];
+                        low[u] = center[0] - layer[2];
+                        high[u] = center[0] + layer[2];
+                        low[v] = center[1] - layer[2];
+                        high[v] = center[1] + layer[2];
+                        layers.add(new Box(Vec.of(low), Vec.of(high)));
+                    }
+                    final Round round = new Round(axis, layers, wall, input.integer(SIDES));
+                    return List.of(ModelLibrary.part(input, name, round));
                 });
     }
 

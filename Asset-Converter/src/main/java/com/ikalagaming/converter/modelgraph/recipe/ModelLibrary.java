@@ -48,6 +48,13 @@ public final class ModelLibrary {
     /** A join's second input. */
     public static final String SECOND = "second";
 
+    /**
+     * A join's inputs, in order: the first two are a combination's too, so graphs saved with a
+     * two-input join still read.
+     */
+    public static final List<String> JOIN_INPUTS =
+            List.of(FIRST, SECOND, "third", "fourth", "fifth", "sixth", "seventh", "eighth");
+
     /** A box. */
     public static final String BOX = "model/box";
 
@@ -242,13 +249,15 @@ public final class ModelLibrary {
                 JOIN,
                 "Join",
                 COMBINING,
-                List.of(new NodeTypes.Pin(FIRST, PARTS), new NodeTypes.Pin(SECOND, PARTS)),
+                JOIN_INPUTS.stream().map(pin -> new NodeTypes.Pin(pin, PARTS)).toList(),
                 out,
                 List.of(),
                 input -> {
-                    final List<Part> both = new ArrayList<>(input.parts(FIRST));
-                    both.addAll(input.parts(SECOND));
-                    return both;
+                    final List<Part> all = new ArrayList<>();
+                    for (String pin : JOIN_INPUTS) {
+                        all.addAll(input.parts(pin));
+                    }
+                    return all;
                 });
         register(MIRROR, "Mirror", TRANSFORMS, in, out, List.of(AXES), ModelLibrary::mirror);
         register(REPEAT, "Repeat", TRANSFORMS, in, out, List.of(COUNT, STEP), ModelLibrary::repeat);

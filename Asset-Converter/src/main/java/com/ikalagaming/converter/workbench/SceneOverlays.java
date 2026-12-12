@@ -27,7 +27,8 @@ import java.util.List;
 /**
  * What the 3D viewer can draw over a scene, to check it against the block grid: a grid of 1/16 m
  * squares on the ground under it, its bounds, the edges of the whole cells a block model fills, the
- * vertices that are off that grid, its normals and its wireframe. Drawn as debug shapes in the viewer's preview only. Render thread only.
+ * vertices that are off that grid, its normals and its wireframe. Drawn as debug shapes in the
+ * viewer's preview only. Render thread only.
  */
 public class SceneOverlays {
     /** The grid's step, in meters: a block's pixel. */

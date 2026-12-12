@@ -41,7 +41,9 @@ import javax.annotation.Nullable;
  * names the maps under its {@code textures} folder, and {@code model} the model under its {@code
  * models} folder whose UVs give the face layout. {@code shared} lists shared parameter files the
  * graph reads, relative to it, and {@code parameters} the values it exposes; see {@link
- * GraphParameter} and {@link SharedParameters}.
+ * GraphParameter} and {@link SharedParameters}. {@code albedo}, optional, is the real material's
+ * linear albedo the base color's average should match, as {@code [r, g, b]}, and {@code albedo
+ * tolerance} how far off each channel may be, as a part of it; see {@link Albedo}.
  */
 public final class TextureGraph {
     /** What a texture graph file's name ends with. */
@@ -52,6 +54,12 @@ public final class TextureGraph {
 
     /** The key holding the format's version. */
     static final String FORMAT_KEY = "texture graph";
+
+    /** The key holding the albedo the base color's average should match. */
+    static final String ALBEDO = "albedo";
+
+    /** The key holding how far off the albedo may be. */
+    static final String ALBEDO_TOLERANCE = "albedo tolerance";
 
     /** The key holding the graph's parameters. */
     static final String PARAMETERS = "parameters";
@@ -137,6 +145,24 @@ public final class TextureGraph {
      * @return The name, or null.
      */
     @Getter @Setter private @Nullable String model;
+
+    /**
+     * The linear albedo the base color's average should match, red, green and blue, or null for
+     * none. -- GETTER -- The target. -- SETTER -- Set the target.
+     *
+     * @param albedo The target.
+     * @return The target, or null.
+     */
+    @Getter @Setter private float[] albedo;
+
+    /**
+     * How far off the albedo may be, as a part of each channel's target, or null for {@link
+     * Albedo#DEFAULT_TOLERANCE}. -- GETTER -- The tolerance. -- SETTER -- Set the tolerance.
+     *
+     * @param albedoTolerance The tolerance.
+     * @return The tolerance, or null.
+     */
+    @Getter @Setter private @Nullable Float albedoTolerance;
 
     /** The graph's own parameters, by name, in the order added. */
     private final Map<String, GraphParameter> parameters = new LinkedHashMap<>();
@@ -322,6 +348,22 @@ public final class TextureGraph {
         if (model != null) {
             out.append("model: ").append(quote(model)).append('\n');
         }
+        if (albedo != null) {
+            out.append(ALBEDO)
+                    .append(": [")
+                    .append(Albedo.number(albedo[0]))
+                    .append(", ")
+                    .append(Albedo.number(albedo[1]))
+                    .append(", ")
+                    .append(Albedo.number(albedo[2]))
+                    .append("]\n");
+        }
+        if (albedoTolerance != null) {
+            out.append(ALBEDO_TOLERANCE)
+                    .append(": ")
+                    .append(Albedo.number(albedoTolerance))
+                    .append('\n');
+        }
         if (!shared.isEmpty()) {
             out.append("shared: [")
                     .append(String.join(", ", shared.stream().map(TextureGraph::quote).toList()))
@@ -382,6 +424,23 @@ public final class TextureGraph {
         maps = text(root, "maps");
         texture = text(root, "texture");
         model = text(root, "model");
+        albedo = null;
+        if (root.get(ALBEDO) instanceof List<?> rgb
+                && rgb.size() == 3
+                && rgb.stream().allMatch(Number.class::isInstance)) {
+            albedo = new float[3];
+            for (int c = 0; c < 3; ++c) {
+                albedo[c] = ((Number) rgb.get(c)).floatValue();
+            }
+        } else if (root.containsKey(ALBEDO)) {
+            problems.add(ALBEDO + " is [r, g, b], linear, 0 to 1");
+        }
+        albedoTolerance = null;
+        if (root.get(ALBEDO_TOLERANCE) instanceof Number tolerance) {
+            albedoTolerance = tolerance.floatValue();
+        } else if (root.containsKey(ALBEDO_TOLERANCE)) {
+            problems.add(ALBEDO_TOLERANCE + " is a part of the albedo, like 0.15");
+        }
         shared.clear();
         if (root.get("shared") instanceof List<?> files) {
             for (Object file : files) {

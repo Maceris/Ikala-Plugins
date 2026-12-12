@@ -2,8 +2,8 @@ package com.ikalagaming.converter.modelgraph.grid;
 
 import lombok.NonNull;
 
-/** The shape a part is made of: a box, a plane or a grid of voxels. */
-public sealed interface Primitive permits Box, Plane, VoxelGrid {
+/** The shape a part is made of: a box, a plane, a grid of voxels or a smooth round shape. */
+public sealed interface Primitive permits Box, Plane, VoxelGrid, Round {
     /**
      * The smallest box around the shape, in units, flat on an axis for a plane facing along it.
      *

@@ -74,6 +74,9 @@ public final class CoreNodes {
     /** A common output's name. */
     static final String VALUE = "value";
 
+    /** Replaces a color's alpha. */
+    static final String SET_ALPHA = "channels/set_alpha";
+
     /** A common output's name. */
     static final String RESULT = "result";
 
@@ -682,6 +685,43 @@ public final class CoreNodes {
                             for (int x = 0; x < context.getWidth(); ++x) {
                                 out.set(x, y, c, in.get(x, y, 0));
                             }
+                        }
+                    }
+                    context.output("color", out);
+                });
+        library.register(
+                type(
+                        SET_ALPHA,
+                        "Set Alpha",
+                        CHANNELS,
+                        List.of(pin("color", COLOR), pin("alpha", SCALAR)),
+                        List.of(pin("color", COLOR)),
+                        List.of(param("alpha", "1"), param("threshold", ""))),
+                context -> {
+                    // A color with its alpha replaced: by the linked value, else the setting,
+                    // cut to 0 or 1 at the threshold when one is set, for cutouts
+                    final Plane color = context.input("color");
+                    final Plane alpha =
+                            context.linked("alpha")
+                                    ? context.input("alpha")
+                                    : Plane.filled(
+                                            context.getWidth(),
+                                            context.getHeight(),
+                                            context.number("alpha"));
+                    final boolean cut = !context.text("threshold").isBlank();
+                    final float threshold = cut ? context.number("threshold") : 0;
+                    final Plane out = context.plane(4);
+                    for (int y = 0; y < context.getHeight(); ++y) {
+                        for (int x = 0; x < context.getWidth(); ++x) {
+                            for (int c = 0; c < 3; ++c) {
+                                out.set(x, y, c, color.get(x, y, c));
+                            }
+                            final float value = alpha.get(x, y, 0);
+                            out.set(
+                                    x,
+                                    y,
+                                    3,
+                                    cut ? (value >= threshold ? 1 : 0) : Math.clamp(value, 0, 1));
                         }
                     }
                     context.output("color", out);

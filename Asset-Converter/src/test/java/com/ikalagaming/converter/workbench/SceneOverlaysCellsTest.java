@@ -65,7 +65,7 @@ class SceneOverlaysCellsTest {
                 lines.stream()
                         .anyMatch(
                                 line ->
-                                        line.from().equals(new Vector3d(0, 1, 0))
-                                                && line.to().equals(new Vector3d(1, 1, 0))));
+                                        new Vector3d(0, 1, 0).equals(line.from())
+                                                && new Vector3d(1, 1, 0).equals(line.to())));
     }
 }

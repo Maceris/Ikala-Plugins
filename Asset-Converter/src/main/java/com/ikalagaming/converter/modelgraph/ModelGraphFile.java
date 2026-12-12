@@ -149,7 +149,8 @@ public final class ModelGraphFile {
                 nodeParts.put(node.getId(), name.strip());
             }
         }
-        return new RecipeCompiler.Compiled(read.graph(), stem(fileName), Map.of(), nodeParts);
+        return new RecipeCompiler.Compiled(
+                read.graph(), stem(fileName), Map.of(), nodeParts, read.preview());
     }
 
     /**

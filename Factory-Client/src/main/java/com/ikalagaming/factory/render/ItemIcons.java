@@ -3,6 +3,7 @@ package com.ikalagaming.factory.render;
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.bake.IconRaster;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;

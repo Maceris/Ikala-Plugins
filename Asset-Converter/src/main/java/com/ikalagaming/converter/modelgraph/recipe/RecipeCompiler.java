@@ -67,6 +67,15 @@ public final class RecipeCompiler {
     /** A part made from an included file's part of that name. */
     public static final String USE = "use";
 
+    /** The base parts a variant value leaves out. */
+    public static final String REMOVE = "remove";
+
+    /**
+     * What the build's previews draw each slot with: a texture graph or PNG, relative to the
+     * recipe, by slot name. The same key as a model graph file's.
+     */
+    public static final String PREVIEW = "preview";
+
     /** The files of shared parts a recipe reads. */
     public static final String INCLUDE = "include";
 
@@ -88,6 +97,7 @@ public final class RecipeCompiler {
                     ModelLibrary.MESH_NAME,
                     ModelLibrary.BUDGET,
                     FieldNode.FIELDS,
+                    PREVIEW,
                     PARTS);
 
     /** The keys a file of shared parts may have. */
@@ -95,7 +105,7 @@ public final class RecipeCompiler {
             Set.of(PARTS_FORMAT_KEY, ModelLibrary.PARAMETERS, PARTS);
 
     /** The keys a variant given as a map may set. */
-    private static final Set<String> VARIANT_KEYS = Set.of(ModelLibrary.PARAMETERS, PARTS);
+    private static final Set<String> VARIANT_KEYS = Set.of(ModelLibrary.PARAMETERS, PARTS, REMOVE);
 
     /** Shape keys, by the node type they make. */
     private static final Map<String, String> SHAPES =
@@ -164,7 +174,9 @@ public final class RecipeCompiler {
                                     ShapeNodes.CENTER,
                                     ShapeNodes.LAYERS,
                                     ShapeNodes.WALL,
-                                    ModelLibrary.RESOLUTION)),
+                                    ModelLibrary.RESOLUTION,
+                                    ShapeNodes.SIDES,
+                                    ModelLibrary.AXIS)),
                     Map.entry(
                             ShapeNodes.FRAME,
                             Set.of(
@@ -243,12 +255,30 @@ public final class RecipeCompiler {
      * @param defaultName The mesh's name when the recipe names none: its file name.
      * @param partLines The line each part starts on, by part name.
      * @param nodeParts The part each node was made for, by node ID.
+     * @param preview What previews draw each slot with, relative to the file, by slot name.
      */
     public record Compiled(
             @NonNull Graph graph,
             @NonNull String defaultName,
             @NonNull Map<String, Integer> partLines,
-            @NonNull Map<String, String> nodeParts) {}
+            @NonNull Map<String, String> nodeParts,
+            @NonNull Map<String, String> preview) {
+        /**
+         * A compiled recipe with no preview picks.
+         *
+         * @param graph The graph.
+         * @param defaultName The mesh's name when the recipe names none.
+         * @param partLines The line each part starts on, by part name.
+         * @param nodeParts The part each node was made for, by node ID.
+         */
+        public Compiled(
+                @NonNull Graph graph,
+                @NonNull String defaultName,
+                @NonNull Map<String, Integer> partLines,
+                @NonNull Map<String, String> nodeParts) {
+            this(graph, defaultName, partLines, nodeParts, Map.of());
+        }
+    }
 
     /** The library the graph is made of. */
     private final ModelLibrary library;
@@ -270,6 +300,27 @@ public final class RecipeCompiler {
 
     /** The shared parts of included files, by name. */
     private final Map<String, Shared> shared = new LinkedHashMap<>();
+
+    /** The scope part names are unique in: empty for the base parts, or a variant value's. */
+    private String scope = "";
+
+    /** The line of every part, nested ones too, by scope and name. */
+    private final Map<String, Map<String, Integer>> scopedNames = new LinkedHashMap<>();
+
+    /** The line of each top-level part, by scope and name. */
+    private final Map<String, Map<String, Integer>> topNames = new LinkedHashMap<>();
+
+    /** The base part names a variant value leaves out, with their lines, by scope. */
+    private final Map<String, Map<String, Integer>> removals = new LinkedHashMap<>();
+
+    /** Each scope's test, like {@code form != post}, true when another value is chosen. */
+    private final Map<String, String> otherTests = new HashMap<>();
+
+    /** What previews draw each slot with, by slot name. */
+    private final Map<String, String> preview = new LinkedHashMap<>();
+
+    /** The name of the part {@link #part} made last. */
+    private String lastName;
 
     /** The recipe's named fields, as a field node's text; empty if it has none. */
     private String fieldText = "";
@@ -335,7 +386,12 @@ public final class RecipeCompiler {
         }
         final RecipeCompiler compiler = new RecipeCompiler(library, includes);
         compiler.top(top);
-        return new Compiled(compiler.graph, defaultName, compiler.partLines, compiler.nodeParts);
+        return new Compiled(
+                compiler.graph,
+                defaultName,
+                compiler.partLines,
+                compiler.nodeParts,
+                compiler.preview);
     }
 
     /**
@@ -469,6 +525,12 @@ public final class RecipeCompiler {
         if (entries.containsKey(INCLUDE)) {
             include(entries.get(INCLUDE));
         }
+        if (entries.containsKey(PREVIEW)) {
+            for (Map.Entry<String, Node> pick :
+                    entries(map(entries.get(PREVIEW), PREVIEW), null, PREVIEW).entrySet()) {
+                preview.put(pick.getKey(), scalar(pick.getValue(), pick.getKey()));
+            }
+        }
         if (entries.containsKey(FieldNode.FIELDS)) {
             fieldText = fields(entries.get(FieldNode.FIELDS));
         }
@@ -543,11 +605,90 @@ public final class RecipeCompiler {
             throw new RecipeException(
                     parts == null ? line(top) : line(parts), "a recipe needs a list of parts");
         }
-        String joined = parts(list.getValue(), Map.of(), null);
-        for (String extra : extraParts) {
-            joined = join(joined, extra);
+        final List<String> all = new ArrayList<>(baseParts(list.getValue()));
+        all.addAll(extraParts);
+        link(joinAll(all), ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
+        checkVariantNames();
+    }
+
+    /**
+     * Compile the base parts, leaving each out of the variant values that remove or replace it.
+     *
+     * @param parts The recipe's parts.
+     * @return The node giving each part, in order.
+     */
+    private List<String> baseParts(@NonNull List<Node> parts) {
+        // Each base part name, the tests that pass when a value that drops it isn't chosen
+        final Map<String, List<String>> dropped = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, Integer>> value : topNames.entrySet()) {
+            for (String name : value.getValue().keySet()) {
+                dropped.computeIfAbsent(name, k -> new ArrayList<>())
+                        .add(otherTests.get(value.getKey()));
+            }
         }
-        link(joined, ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
+        for (Map.Entry<String, Map<String, Integer>> value : removals.entrySet()) {
+            for (String name : value.getValue().keySet()) {
+                dropped.computeIfAbsent(name, k -> new ArrayList<>())
+                        .add(otherTests.get(value.getKey()));
+            }
+        }
+        final List<String> made = new ArrayList<>();
+        for (Node part : parts) {
+            String id = part(map(part, "a part"), Map.of(), null);
+            topNames.computeIfAbsent(scope, k -> new LinkedHashMap<>()).put(lastName, line(part));
+            final List<String> tests = dropped.get(lastName);
+            if (tests != null) {
+                id =
+                        wrap(
+                                id,
+                                ModelLibrary.CONDITION,
+                                lastName,
+                                Map.of(ModelLibrary.TEST, String.join(" and ", tests)));
+            }
+            made.add(id);
+        }
+        return made;
+    }
+
+    /**
+     * Check that variant values replace and remove only top-level base parts, and that their other
+     * parts have names of their own.
+     */
+    private void checkVariantNames() {
+        final Map<String, Integer> base = scopedNames.getOrDefault("", Map.of());
+        final Map<String, Integer> baseTops = topNames.getOrDefault("", Map.of());
+        for (Map.Entry<String, Map<String, Integer>> value : scopedNames.entrySet()) {
+            if (value.getKey().isEmpty()) {
+                continue;
+            }
+            final Map<String, Integer> tops = topNames.getOrDefault(value.getKey(), Map.of());
+            for (Map.Entry<String, Integer> name : value.getValue().entrySet()) {
+                final boolean replaces =
+                        tops.containsKey(name.getKey()) && baseTops.containsKey(name.getKey());
+                if (base.containsKey(name.getKey()) && !replaces) {
+                    throw new RecipeException(
+                            name.getValue(),
+                            "part "
+                                    + name.getKey()
+                                    + " of "
+                                    + value.getKey()
+                                    + " has the same name as a base part; only a top-level part"
+                                    + " can replace a top-level base part");
+                }
+            }
+        }
+        for (Map.Entry<String, Map<String, Integer>> value : removals.entrySet()) {
+            for (Map.Entry<String, Integer> name : value.getValue().entrySet()) {
+                if (!baseTops.containsKey(name.getKey())) {
+                    throw new RecipeException(
+                            name.getValue(),
+                            value.getKey()
+                                    + " removes "
+                                    + name.getKey()
+                                    + ", which isn't a top-level base part");
+                }
+            }
+        }
     }
 
     /** Included files' parameters, in order. */
@@ -681,15 +822,40 @@ public final class RecipeCompiler {
                             .put(value.getKey(), scalar(parameter.getValue(), parameter.getKey()));
                 }
             }
+            // Names are unique within a value; its top-level parts replace base parts of their name
+            final String valueScope = key + ": " + value.getKey();
+            otherTests.put(valueScope, key + " != " + value.getKey());
+            if (settings.containsKey(REMOVE)) {
+                final Node removed = settings.get(REMOVE);
+                final List<Node> names =
+                        removed instanceof SequenceNode sequence
+                                ? sequence.getValue()
+                                : List.of(removed);
+                for (Node name : names) {
+                    removals.computeIfAbsent(valueScope, k -> new LinkedHashMap<>())
+                            .put(scalar(name, REMOVE), line(name));
+                }
+            }
             if (settings.containsKey(PARTS)) {
                 if (!(settings.get(PARTS) instanceof SequenceNode list)
                         || list.getValue().isEmpty()) {
                     throw new RecipeException(
                             line(settings.get(PARTS)), "a variant's parts must be a list");
                 }
-                final String made = parts(list.getValue(), Map.of(), null);
+                scope = valueScope;
+                final List<String> made = new ArrayList<>();
+                for (Node part : list.getValue()) {
+                    made.add(part(map(part, "a part"), Map.of(), null));
+                    topNames.computeIfAbsent(scope, k -> new LinkedHashMap<>())
+                            .put(lastName, line(part));
+                }
+                scope = "";
                 extraParts.add(
-                        wrap(made, ModelLibrary.CONDITION, key, Map.of(ModelLibrary.TEST, test)));
+                        wrap(
+                                joinAll(made),
+                                ModelLibrary.CONDITION,
+                                key,
+                                Map.of(ModelLibrary.TEST, test)));
             }
         }
         for (Map.Entry<String, Map<String, String>> override : overrides.entrySet()) {
@@ -727,17 +893,28 @@ public final class RecipeCompiler {
     }
 
     /**
-     * Join two nodes' parts, the first's first.
+     * Join nodes' parts in order, with as few join nodes as their inputs allow.
      *
-     * @param first One node.
-     * @param second The other.
-     * @return The join node's ID.
+     * @param nodes The nodes, at least one.
+     * @return The node giving all their parts: the only node, or the last join.
      */
-    private String join(@NonNull String first, @NonNull String second) {
-        final Graph.Node join = graph.add(ModelLibrary.JOIN, COLUMN * 2, row++ * ROW);
-        link(first, ModelLibrary.PARTS, join.getId(), ModelLibrary.FIRST);
-        link(second, ModelLibrary.PARTS, join.getId(), ModelLibrary.SECOND);
-        return join.getId();
+    private String joinAll(@NonNull List<String> nodes) {
+        String joined = nodes.get(0);
+        int next = 1;
+        final int inputs = ModelLibrary.JOIN_INPUTS.size();
+        while (next < nodes.size()) {
+            final Graph.Node join = graph.add(ModelLibrary.JOIN, COLUMN * 2, row++ * ROW);
+            link(joined, ModelLibrary.PARTS, join.getId(), ModelLibrary.JOIN_INPUTS.get(0));
+            for (int pin = 1; pin < inputs && next < nodes.size(); ++pin, ++next) {
+                link(
+                        nodes.get(next),
+                        ModelLibrary.PARTS,
+                        join.getId(),
+                        ModelLibrary.JOIN_INPUTS.get(pin));
+            }
+            joined = join.getId();
+        }
+        return joined;
     }
 
     /**
@@ -765,18 +942,17 @@ public final class RecipeCompiler {
      */
     private String parts(
             @NonNull List<Node> parts, @NonNull Map<String, String> inherited, String groupName) {
-        String joined = null;
+        final List<String> made = new ArrayList<>();
         int index = 0;
         for (Node part : parts) {
             ++index;
-            final String made =
+            made.add(
                     part(
                             map(part, "a part"),
                             inherited,
-                            groupName == null ? null : groupName + "." + index);
-            joined = joined == null ? made : join(joined, made);
+                            groupName == null ? null : groupName + "." + index));
         }
-        return joined;
+        return joinAll(made);
     }
 
     /**
@@ -825,10 +1001,18 @@ public final class RecipeCompiler {
         if (name == null || name.isBlank()) {
             throw new RecipeException(line(part), "a part needs a name");
         }
-        if (partLines.putIfAbsent(name, line(part)) != null) {
+        if (scopedNames
+                        .computeIfAbsent(scope, k -> new LinkedHashMap<>())
+                        .putIfAbsent(name, line(part))
+                != null) {
             throw new RecipeException(
-                    line(part), "part " + name + " has the same name as another part");
+                    line(part),
+                    "part "
+                            + name
+                            + " has the same name as another part"
+                            + (scope.isEmpty() ? "" : " of " + scope));
         }
+        partLines.putIfAbsent(name, line(part));
         final Map<String, String> settings = new LinkedHashMap<>(inherited);
         String shape = null;
         Node shapeValue = null;
@@ -963,6 +1147,8 @@ public final class RecipeCompiler {
                             name,
                             Map.of(ModelLibrary.TEST, scalar(entries.get(IF), IF)));
         }
+        // Set last, since a group's or combination's children are named in between
+        lastName = name;
         return last;
     }
 
