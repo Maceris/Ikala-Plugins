@@ -21,6 +21,9 @@ import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.ui.script.StartupScripts;
+import com.ikalagaming.graphics.vulkan.ClusterMath;
+import com.ikalagaming.graphics.vulkan.FrameTimings;
+import com.ikalagaming.graphics.vulkan.stages.LightCull;
 import com.ikalagaming.plugins.PluginInfo;
 import com.ikalagaming.plugins.PluginManager;
 
@@ -91,6 +94,37 @@ public final class GameScripts {
      */
     public static void log(String message) {
         log.info("Script: {}", message);
+    }
+
+    /**
+     * Write how long each part of a frame takes to the log, averaged over the last couple of
+     * seconds, as Graphics Debug shows them, for checks that measure.
+     *
+     * @param label What the line is about, in plain ASCII.
+     */
+    public static void logTimings(String label) {
+        final List<FrameTimings.Timing> timings =
+                GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME).frameTimings();
+        final StringBuilder line = new StringBuilder();
+        for (FrameTimings.Timing timing : timings) {
+            line.append(
+                    String.format(
+                            "%n    %-28s %8.3f ms avg %8.3f ms p95 %8.3f ms max",
+                            timing.name(), timing.average(), timing.p95(), timing.max()));
+        }
+        final var renderer = GraphicsManager.getRenderInstance();
+        if (renderer != null && renderer.getState().lightStats != null) {
+            final LightCull.Stats stats = renderer.getState().lightStats;
+            line.append(
+                    String.format(
+                            "%n    Lights %,d, busiest cluster %,d, %.1f listed a cluster,"
+                                    + " %,d clusters full",
+                            GraphicsManager.getScene().getLightRegistry().getLightCount(),
+                            stats.busiest(),
+                            stats.listed() / (double) ClusterMath.COUNT,
+                            stats.overflowing()));
+        }
+        log.info("Script: timings {}:{}", label, timings.isEmpty() ? " none" : line);
     }
 
     /**

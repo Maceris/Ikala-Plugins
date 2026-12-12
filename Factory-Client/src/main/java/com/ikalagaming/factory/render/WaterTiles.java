@@ -22,7 +22,9 @@ import java.util.function.Predicate;
  * surface is the top of water under air, and its bottom is the ground under that water. A square is
  * {@value #SIZE} blocks on a side, one tile per surface height in it, so a sea and a pond above it
  * in the same square are two tiles. Each tile holds the water of the biome most of its surface is
- * in. Pure: the caller reads chunks and makes bodies. See the Water design doc.
+ * in. The tiles don't {@linkplain WaterTile#spills() spill}: falling water is blocks of its own,
+ * and halls stacked one above another hold pools that must not reach down to each other. Pure: the
+ * caller reads chunks and makes bodies. See the Water design doc.
  */
 public final class WaterTiles {
 
@@ -204,14 +206,16 @@ public final class WaterTiles {
         // A flat surface at the top of the water blocks
         final float[] heights = new float[corners * corners];
         return new WaterTile(
-                new Vector3d((double) square.x() * SIZE, surface, (double) square.z() * SIZE),
-                1,
-                SIZE,
-                SIZE,
-                heights,
-                bottoms,
-                mask,
-                bodies.apply(biome));
+                        new Vector3d(
+                                (double) square.x() * SIZE, surface, (double) square.z() * SIZE),
+                        1,
+                        SIZE,
+                        SIZE,
+                        heights,
+                        bottoms,
+                        mask,
+                        bodies.apply(biome))
+                .withSpills(false);
     }
 
     /**

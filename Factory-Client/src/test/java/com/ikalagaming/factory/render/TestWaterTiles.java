@@ -101,6 +101,9 @@ class TestWaterTiles {
         assertTrue(pond.isWater(21, 21));
         assertFalse(pond.isWater(20, 21));
         assertEquals(-1, pond.bottomAt(21, 21));
+        // Block water doesn't spill over its edges: falling water is blocks of its own
+        assertFalse(sea.spills());
+        assertFalse(pond.spills());
     }
 
     /** A square with no water, or no chunks, has no tiles; water under a roof isn't a surface. */
