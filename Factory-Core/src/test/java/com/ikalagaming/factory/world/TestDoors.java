@@ -278,8 +278,8 @@ class TestDoors {
     }
 
     /**
-     * The hinge goes against a wall, away from a door beside it so the two make a double door,
-     * and otherwise on the side of the cell clicked.
+     * The hinge goes against a wall, away from a door beside it so the two make a double door, and
+     * otherwise on the side of the cell clicked.
      */
     @Test
     void testHinge() {
@@ -300,7 +300,13 @@ class TestDoors {
                 "beside a door, the hinge goes on the far side");
         final Aim.Hit eastHalf =
                 new Aim.Hit(
-                        -3, -1, 0, Aim.UP, Fixed.ONE, (-3L << Fixed.SHIFT) + Fixed.ONE * 3 / 4, 0,
+                        -3,
+                        -1,
+                        0,
+                        Aim.UP,
+                        Fixed.ONE,
+                        (-3L << Fixed.SHIFT) + Fixed.ONE * 3 / 4,
+                        0,
                         Fixed.ONE / 2);
         assertEquals(
                 OrientKind.RIGHT,
@@ -309,8 +315,8 @@ class TestDoors {
     }
 
     /**
-     * Opening either half opens both, and the other door of a double door; closing closes them;
-     * a door beside it that isn't its pair stays as it is.
+     * Opening either half opens both, and the other door of a double door; closing closes them; a
+     * door beside it that isn't its pair stays as it is.
      */
     @Test
     void testOpening() {
@@ -341,8 +347,8 @@ class TestDoors {
     }
 
     /**
-     * Breaking either half takes the other with it, dropping nothing more; a door losing its
-     * floor breaks and drops once.
+     * Breaking either half takes the other with it, dropping nothing more; a door losing its floor
+     * breaks and drops once.
      */
     @Test
     void testBreakingEitherHalf() {
@@ -369,8 +375,7 @@ class TestDoors {
         final List<NeighborUpdates.Change> made = new ArrayList<>();
         updates.run(grid, NeighborUpdates.MAX_UPDATES, made::add);
         assertEquals(2, made.size(), made.toString());
-        assertEquals(
-                1, made.stream().filter(NeighborUpdates.Change::broke).count(), "drops once");
+        assertEquals(1, made.stream().filter(NeighborUpdates.Change::broke).count(), "drops once");
         assertEquals(World.AIR, grid.block(0, 1, 0));
     }
 
@@ -380,8 +385,8 @@ class TestDoors {
         assertEquals(0, STATES.supportFaces(STATES.id(STATES.block(DOOR, "half=upper"))));
         assertEquals(
                 1 << Aim.DOWN, STATES.supportFaces(STATES.id(STATES.block(DOOR, "half=lower"))));
-        assertEquals(1, STATES.otherHalf(STATES.id(STATES.block(DOOR, "half=lower"))));
-        assertEquals(-1, STATES.otherHalf(STATES.id(STATES.block(DOOR, "half=upper"))));
-        assertEquals(0, STATES.otherHalf(STATES.id(STATES.block(STONE, ""))));
+        assertEquals(Aim.UP, STATES.otherHalf(STATES.id(STATES.block(DOOR, "half=lower"))));
+        assertEquals(Aim.DOWN, STATES.otherHalf(STATES.id(STATES.block(DOOR, "half=upper"))));
+        assertEquals(StateTable.ONE_CELL, STATES.otherHalf(STATES.id(STATES.block(STONE, ""))));
     }
 }

@@ -115,8 +115,8 @@ public final class BoxSubdivision {
 
     /**
      * The working state of one walk down from a root box, so that walks, done for every block
-     * generated, allocate nothing. One thread's own: callers that sample often keep one and pass
-     * it in, and the methods without one use a per-thread one.
+     * generated, allocate nothing. One thread's own: callers that sample often keep one and pass it
+     * in, and the methods without one use a per-thread one.
      */
     public static final class Walk {
         /** The block being looked up. */
@@ -327,8 +327,8 @@ public final class BoxSubdivision {
     }
 
     /**
-     * Find the room the block at a position is in without allocating: its corners are written to
-     * an array as minimum x, y, z then maximum x, y, z (exclusive), as in {@link Room}.
+     * Find the room the block at a position is in without allocating: its corners are written to an
+     * array as minimum x, y, z then maximum x, y, z (exclusive), as in {@link Room}.
      *
      * @param x The x coordinate.
      * @param y The y coordinate.
@@ -354,12 +354,7 @@ public final class BoxSubdivision {
      * @return The room's hash, as {@link Room#hash()}.
      */
     public long findRoom(
-            double x,
-            double y,
-            double z,
-            long @NonNull [] bounds,
-            int offset,
-            @NonNull Walk walk) {
+            double x, double y, double z, long @NonNull [] bounds, int offset, @NonNull Walk walk) {
         final long hash = walkToRoom(walk, x, y, z);
         System.arraycopy(walk.lo, 0, bounds, offset, AXES);
         System.arraycopy(walk.hi, 0, bounds, offset + AXES, AXES);
@@ -367,8 +362,8 @@ public final class BoxSubdivision {
     }
 
     /**
-     * Walk down from the root box to the room the block at a position is in, leaving its corners
-     * in the walk's current box.
+     * Walk down from the root box to the room the block at a position is in, leaving its corners in
+     * the walk's current box.
      *
      * @param walk The walk.
      * @param x The x coordinate.

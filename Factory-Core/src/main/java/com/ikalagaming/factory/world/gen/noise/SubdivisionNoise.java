@@ -173,14 +173,17 @@ public final class SubdivisionNoise implements Noise {
         int entry = memory.find(bx, by, bz);
         if (entry < 0) {
             entry = memory.next;
-            memory.hashes[entry] = rooms.findRoom(x, y, z, memory.bounds, entry * BOUNDS, memory.walk);
+            memory.hashes[entry] =
+                    rooms.findRoom(x, y, z, memory.bounds, entry * BOUNDS, memory.walk);
             memory.next = (entry + 1) % RECENT;
             memory.count = Math.max(memory.count, entry + 1);
         }
         final long[] b = memory.bounds;
         final int at = entry * BOUNDS;
         final long wall =
-                Math.min(Math.min(bx - b[at], b[at + 3] - 1 - bx), Math.min(bz - b[at + 2], b[at + 5] - 1 - bz));
+                Math.min(
+                        Math.min(bx - b[at], b[at + 3] - 1 - bx),
+                        Math.min(bz - b[at + 2], b[at + 5] - 1 - bz));
         return switch (channel) {
             case WALL_INDEX -> wall;
             case FLOOR_INDEX -> by - b[at + 1];
@@ -190,7 +193,9 @@ public final class SubdivisionNoise implements Noise {
             case DOOR_INDEX -> wall == 0 && rooms.inDoorway(x, y, z, memory.walk) ? 1 : -1;
             default -> {
                 final double volume =
-                        (double) (b[at + 3] - b[at]) * (b[at + 4] - b[at + 1]) * (b[at + 5] - b[at + 2]);
+                        (double) (b[at + 3] - b[at])
+                                * (b[at + 4] - b[at + 1])
+                                * (b[at + 5] - b[at + 2]);
                 yield 2 * volume / rootVolume - 1;
             }
         };

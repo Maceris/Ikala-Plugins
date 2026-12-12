@@ -11,6 +11,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class StateTable {
     /** A state id for a block this table doesn't know. */
     public static final int UNKNOWN = -1;
+
+    /** The {@link #otherHalf} of a block of one cell, which has none. */
+    public static final int ONE_CELL = -1;
 
     /** One block's place in the table. */
     private record Entry(@NonNull BlockDefinition definition, int first) {}
@@ -64,8 +68,9 @@ public final class StateTable {
     private final int[] supportFaces;
 
     /**
-     * Where each state's other half is, as a step in y, by state id: up for a door's lower half,
-     * down for its upper half, 0 for blocks of one cell.
+     * The face of each state's cell its other half is beyond, as in {@link Aim}, by state id: up
+     * for a door's lower half, down for its upper half, ahead for a bed's foot and behind for its
+     * head, {@link #ONE_CELL} for blocks of one cell.
      */
     private final int[] otherHalf;
 
@@ -103,6 +108,7 @@ public final class StateTable {
         climbFaces = new int[count];
         supportFaces = new int[count];
         otherHalf = new int[count];
+        Arrays.fill(otherHalf, ONE_CELL);
         navShapes = new NavShape[count];
         solidFaces = new int[count];
         final Map<BlockShape, NavShape> navs = new HashMap<>();
@@ -124,11 +130,17 @@ public final class StateTable {
                     final boolean upper =
                             OrientKind.UPPER.equals(
                                     states.list().value(state, OrientKind.KEY_HALF));
-                    otherHalf[id] = upper ? -1 : 1;
+                    otherHalf[id] = upper ? Aim.DOWN : Aim.UP;
                     // The upper half stands on the lower, which holds it up
                     if (upper) {
                         supportFaces[id] = 0;
                     }
+                } else if (states.orient() == OrientKind.BED) {
+                    final int ahead =
+                            OrientKind.faceOf(states.list().value(state, OrientKind.KEY_FACING));
+                    final boolean head =
+                            OrientKind.HEAD.equals(states.list().value(state, OrientKind.KEY_PART));
+                    otherHalf[id] = head ? ahead ^ 1 : ahead;
                 }
                 navShapes[id] = navs.computeIfAbsent(shapes[id], NavShape::of);
                 solidFaces[id] = shapes[id].solidFaces();
@@ -450,11 +462,12 @@ public final class StateTable {
     }
 
     /**
-     * Where a state's other half is, for blocks two cells tall.
+     * Where a state's other half is, for blocks of two cells: doors and beds.
      *
      * @param id The state id.
-     * @return The step in y to it: 1 for a door's lower half, -1 for its upper half, 0 for a block
-     *     of one cell.
+     * @return The face of its cell the other half is beyond, as in {@link Aim}: up for a door's
+     *     lower half, down for its upper half, the way a bed faces for its foot and the other way
+     *     for its head; {@link #ONE_CELL} for a block of one cell.
      */
     public int otherHalf(int id) {
         return otherHalf[id];
@@ -473,18 +486,20 @@ public final class StateTable {
      * @return True if it is whole.
      */
     public boolean whole(int id, int x, int y, int z, @NonNull Placing.BlockAt blocks) {
-        final int step = otherHalf[id];
-        if (step == 0) {
+        final int face = otherHalf[id];
+        if (face == ONE_CELL) {
             return true;
         }
-        final Block other = blocks.block(x, y + step, z);
+        final Block other =
+                blocks.block(x + Aim.stepX(face), y + Aim.stepY(face), z + Aim.stepZ(face));
         if (other == null) {
             return true;
         }
         final int otherId = id(other);
+        // The other half's other half is back through the opposite face
         return otherId != UNKNOWN
                 && names[otherId].equals(names[id])
-                && otherHalf[otherId] == -step;
+                && otherHalf[otherId] == (face ^ 1);
     }
 
     /**

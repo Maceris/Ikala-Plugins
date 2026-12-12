@@ -28,8 +28,8 @@ public enum PlaceKind {
     SLAB,
     /**
      * A door: {@code facing} the way the player looks, the lower half in the cell placed into and
-     * the upper half above, which must be free too, and {@code hinge} against a wall or away from
-     * a door beside it, so two doors side by side make a double door.
+     * the upper half above, which must be free too, and {@code hinge} against a wall or away from a
+     * door beside it, so two doors side by side make a double door.
      */
     DOOR,
     /**
@@ -37,7 +37,18 @@ public enum PlaceKind {
      * attach} floor, {@code facing} the way the player looks, when the top or bottom of a block is
      * clicked or the wall wouldn't hold it.
      */
-    FLOOR_OR_WALL;
+    FLOOR_OR_WALL,
+    /**
+     * A fence: {@code north}, {@code east}, {@code south} and {@code west} joined toward a fence
+     * beside it, or a block whose side toward it is solid, and joined again whenever a block beside
+     * it changes.
+     */
+    FENCE,
+    /**
+     * A bed: {@code facing} the way the player looks and {@code part} {@code foot} in the cell
+     * placed into, with the head in the cell ahead, which must be free too.
+     */
+    BED;
 
     /**
      * What is wrong with a block's states for this kind: the keys it sets must be there with the

@@ -279,6 +279,19 @@ public final class Placing {
                     }
                 }
             }
+            case FENCE -> state = fenceState(list, state, target, blocks);
+            case BED -> {
+                final Block ahead =
+                        blocks.block(
+                                target.x() + SIDE_X[looking],
+                                target.y(),
+                                target.z() + SIDE_Z[looking]);
+                if (ahead == null || !replaceable(ahead.getName())) {
+                    return null;
+                }
+                state = list.with(state, OrientKind.KEY_FACING, OrientKind.SIDES.get(looking));
+                state = list.with(state, OrientKind.KEY_PART, OrientKind.FOOT);
+            }
         }
         final int id = states.id(item, state);
         if (!states.supported(id, target.x(), target.y(), target.z(), blocks)) {
@@ -288,7 +301,8 @@ public final class Placing {
     }
 
     /**
-     * The other blocks a placed block puts down beside its own cell: a door's upper half above it.
+     * The other blocks a placed block puts down beside its own cell: a door's upper half above it,
+     * a bed's head ahead of its foot.
      *
      * @param placed The block {@link #placed} gave.
      * @param target Where it goes.
@@ -296,9 +310,29 @@ public final class Placing {
      */
     public List<Change> alsoPlaced(@NonNull Block placed, @NonNull Target target) {
         final Block upper = doors.upperOf(placed);
-        return upper == null
-                ? List.of()
-                : List.of(new Change(target.x(), target.y() + 1, target.z(), upper));
+        if (upper != null) {
+            return List.of(new Change(target.x(), target.y() + 1, target.z(), upper));
+        }
+        final int id = states.id(placed);
+        if (id == StateTable.UNKNOWN
+                || !OrientKind.FOOT.equals(states.value(id, OrientKind.KEY_PART))
+                || states.definition(placed.getName()).orElseThrow().states().orient()
+                        != OrientKind.BED) {
+            return List.of();
+        }
+        final int face = states.otherHalf(id);
+        final StateList list = states.definition(placed.getName()).orElseThrow().states().list();
+        final Block head =
+                states.block(
+                        states.id(
+                                placed.getName(),
+                                list.with(states.state(id), OrientKind.KEY_PART, OrientKind.HEAD)));
+        return List.of(
+                new Change(
+                        target.x() + Aim.stepX(face),
+                        target.y() + Aim.stepY(face),
+                        target.z() + Aim.stepZ(face),
+                        head));
     }
 
     /**
@@ -382,13 +416,14 @@ public final class Placing {
     }
 
     /**
-     * A stair with the shape its neighbors give it now.
+     * A stair or fence with the shape its neighbors give it now.
      *
-     * @param x The stair's x.
+     * @param x The block's x.
      * @param y Its y.
      * @param z Its z.
      * @param blocks The blocks around.
-     * @return The stair in its new shape, or null if it isn't a stair or its shape doesn't change.
+     * @return The block in its new shape, or null if it isn't a stair or fence or its shape doesn't
+     *     change.
      */
     Block reshaped(int x, int y, int z, @NonNull BlockAt blocks) {
         final Block block = blocks.block(x, y, z);
@@ -396,9 +431,18 @@ public final class Placing {
             return null;
         }
         final int id = states.id(block);
-        if (id == StateTable.UNKNOWN
-                || states.definition(block.getName()).orElseThrow().states().orient()
-                        != OrientKind.STAIRS) {
+        if (id == StateTable.UNKNOWN) {
+            return null;
+        }
+        final OrientKind orient =
+                states.definition(block.getName()).orElseThrow().states().orient();
+        if (orient == OrientKind.FENCE) {
+            final StateList list = states.definition(block.getName()).orElseThrow().states().list();
+            final int state = states.state(id);
+            final int joined = fenceState(list, state, new Target(x, y, z), blocks);
+            return joined == state ? null : states.block(states.id(block.getName(), joined));
+        }
+        if (orient != OrientKind.STAIRS) {
             return null;
         }
         final int facing = OrientKind.SIDES.indexOf(states.value(id, OrientKind.KEY_FACING));
@@ -411,6 +455,54 @@ public final class Placing {
         return states.block(
                 states.id(
                         block.getName(), list.with(states.state(id), OrientKind.KEY_SHAPE, shape)));
+    }
+
+    /**
+     * A fence's state joined toward each side where it should be: toward another fence, or a block
+     * whose side toward it is solid, like a wall. Sides whose blocks aren't known keep what they
+     * have, so a fence at the edge of what is loaded doesn't change.
+     *
+     * @param list The fence's states.
+     * @param state Its state now.
+     * @param at Where it is.
+     * @param blocks The blocks around.
+     * @return The joined state.
+     */
+    private int fenceState(StateList list, int state, Target at, BlockAt blocks) {
+        int joined = state;
+        for (int side = 0; side < SIDE_X.length; ++side) {
+            final Block beside = blocks.block(at.x() + SIDE_X[side], at.y(), at.z() + SIDE_Z[side]);
+            if (beside == null) {
+                continue;
+            }
+            joined =
+                    list.with(
+                            joined,
+                            OrientKind.SIDES.get(side),
+                            joinsFence(beside, side) ? OrientKind.OPEN : OrientKind.CLOSED);
+        }
+        return joined;
+    }
+
+    /**
+     * Whether a fence joins the block on one of its sides.
+     *
+     * @param beside The block on that side.
+     * @param side The side, as an index in {@link OrientKind#SIDES}.
+     * @return True for another fence, or a block whose face toward the fence is solid.
+     */
+    private boolean joinsFence(Block beside, int side) {
+        final int id = states.id(beside);
+        if (id == StateTable.UNKNOWN) {
+            return false;
+        }
+        if (states.definition(beside.getName()).orElseThrow().states().orient()
+                == OrientKind.FENCE) {
+            return true;
+        }
+        // The face of the block beside that touches the fence is the opposite one
+        final int face = OrientKind.faceOf(OrientKind.SIDES.get(side)) ^ 1;
+        return (states.solidFaces(id) & 1 << face) != 0;
     }
 
     /**

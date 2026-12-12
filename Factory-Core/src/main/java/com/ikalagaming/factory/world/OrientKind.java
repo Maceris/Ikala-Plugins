@@ -34,10 +34,24 @@ public enum OrientKind {
      * Doors, two cells tall: {@code facing} as {@link #FACING}, {@code half} lower or upper, {@code
      * hinge} left or right and {@code open}. A closed door is its hinge's form; an open one is the
      * other hinge's form turned a quarter turn toward its hinge side, so its panel lies against
-     * that side with the hinge where it was. The upper half is the {@code upper} form, drawn by
-     * the lower half's model.
+     * that side with the hinge where it was. The upper half is the {@code upper} form, drawn by the
+     * lower half's model.
      */
-    DOOR;
+    DOOR,
+    /**
+     * Fences: {@code north}, {@code east}, {@code south} and {@code west}, each {@code true} where
+     * the fence joins what is on that side. Those four pick the form (a lone {@code post}, an
+     * {@code end}, {@code straight}, a {@code corner}, a {@code tee} or a {@code cross}) and turn
+     * it: each form's model has its arms on the north side first, going clockwise (an end to the
+     * north, straight north and south, a corner north and east, a tee north, east and south).
+     */
+    FENCE,
+    /**
+     * Beds, two cells long: {@code facing} as {@link #FACING}, the way from the foot to the head,
+     * and {@code part} {@code foot} or {@code head}, which is also the form. The head is the cell
+     * ahead of the foot.
+     */
+    BED;
 
     /** The state key of facing. */
     public static final String KEY_FACING = "facing";
@@ -137,6 +151,46 @@ public enum OrientKind {
     /** Against the side it faces, and its form. */
     public static final String WALL = "wall";
 
+    /** The state key of which half of a bed a cell is, which is also its form. */
+    public static final String KEY_PART = "part";
+
+    /** The half of a bed placed first, nearest whoever placed it, and its form. */
+    public static final String FOOT = "foot";
+
+    /** The half of a bed ahead of its foot, where the pillow is, and its form. */
+    public static final String HEAD = "head";
+
+    /** A bed's two halves. */
+    public static final List<String> BED_PARTS = List.of(FOOT, HEAD);
+
+    /** A fence standing alone, and its form. */
+    public static final String POST = "post";
+
+    /** A fence joined on one side, and its form. */
+    public static final String END = "end";
+
+    /** A fence joined on two sides next to each other, and its form. */
+    public static final String CORNER = "corner";
+
+    /** A fence joined on three sides, and its form. */
+    public static final String TEE = "tee";
+
+    /** A fence joined on all four sides, and its form. */
+    public static final String CROSS = "cross";
+
+    /** The forms fences need. */
+    public static final Set<String> FENCE_FORMS = Set.of(POST, END, STRAIGHT, CORNER, TEE, CROSS);
+
+    /**
+     * Each fence form's sides as written, a mask of {@code 1 << side} by index in {@link #SIDES},
+     * by how many sides it has: none, north, north and east, north east and south, all. Straight is
+     * the one exception, {@link #FENCE_STRAIGHT}.
+     */
+    private static final int[] FENCE_WRITTEN = {0b0000, 0b0001, 0b0011, 0b0111, 0b1111};
+
+    /** A straight fence's sides as written: north and south. */
+    private static final int FENCE_STRAIGHT = 0b0101;
+
     /** What a torch may be fixed to. */
     public static final List<String> ATTACHMENTS = List.of(FLOOR, WALL);
 
@@ -203,6 +257,24 @@ public enum OrientKind {
                         ? problem
                         : Optional.of("Doors need the forms left, right and upper");
             }
+            case FENCE -> {
+                Optional<String> problem = Optional.empty();
+                for (String side : SIDES) {
+                    problem = problem.or(() -> needs(states, side, OPEN_VALUES));
+                }
+                yield problem.isPresent() || forms.containsAll(FENCE_FORMS)
+                        ? problem
+                        : Optional.of(
+                                "Fences need the forms post, end, straight, corner, tee and cross");
+            }
+            case BED -> {
+                final Optional<String> problem =
+                        needs(states, KEY_FACING, SIDES)
+                                .or(() -> needs(states, KEY_PART, BED_PARTS));
+                yield problem.isPresent() || forms.containsAll(BED_PARTS)
+                        ? problem
+                        : Optional.of("Beds need the forms foot and head");
+            }
         };
     }
 
@@ -265,6 +337,8 @@ public enum OrientKind {
                 final boolean left = !RIGHT.equals(states.value(state, KEY_HINGE));
                 yield Orientation.aboutUp(left ? 1 : 3).then(facing);
             }
+            case FENCE -> Orientation.aboutUp(fenceTurn(fenceSides(states, state)));
+            case BED -> facing(states, state);
         };
     }
 
@@ -285,6 +359,19 @@ public enum OrientKind {
             // Open, the other hinge's panel turned toward this one's side
             return left != open ? LEFT : RIGHT;
         }
+        if (this == BED) {
+            return HEAD.equals(states.value(state, KEY_PART)) ? HEAD : FOOT;
+        }
+        if (this == FENCE) {
+            final int sides = fenceSides(states, state);
+            return switch (Integer.bitCount(sides)) {
+                case 0 -> POST;
+                case 1 -> END;
+                case 2 -> straight(sides) ? STRAIGHT : CORNER;
+                case 3 -> TEE;
+                default -> CROSS;
+            };
+        }
         if (this != STAIRS) {
             return null;
         }
@@ -293,6 +380,62 @@ public enum OrientKind {
             return STRAIGHT;
         }
         return shape.startsWith(INNER) ? INNER : OUTER;
+    }
+
+    /**
+     * The sides a fence is joined on.
+     *
+     * @param states The block's states.
+     * @param state The state's number.
+     * @return A mask of {@code 1 << side}, by index in {@link #SIDES}.
+     */
+    public static int fenceSides(@NonNull StateList states, int state) {
+        int sides = 0;
+        for (int side = 0; side < SIDES.size(); ++side) {
+            if (OPEN.equals(states.value(state, SIDES.get(side)))) {
+                sides |= 1 << side;
+            }
+        }
+        return sides;
+    }
+
+    /**
+     * Whether a fence's sides are two opposite ones.
+     *
+     * @param sides A mask of {@code 1 << side}.
+     * @return True for north and south, or east and west.
+     */
+    private static boolean straight(int sides) {
+        return sides == FENCE_STRAIGHT || sides == FENCE_STRAIGHT << 1;
+    }
+
+    /**
+     * The quarter turns clockwise that bring a fence form, as written, to a set of sides.
+     *
+     * @param sides The sides it is joined on, a mask of {@code 1 << side}.
+     * @return The turns, 0 to 3.
+     */
+    static int fenceTurn(int sides) {
+        final int count = Integer.bitCount(sides);
+        final int written = count == 2 && straight(sides) ? FENCE_STRAIGHT : FENCE_WRITTEN[count];
+        for (int turn = 0; turn < SIDES.size(); ++turn) {
+            if (turned(written, turn) == sides) {
+                return turn;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Turn a mask of sides clockwise.
+     *
+     * @param sides A mask of {@code 1 << side}.
+     * @param turns Quarter turns clockwise.
+     * @return The turned mask.
+     */
+    private static int turned(int sides, int turns) {
+        final int all = (1 << SIDES.size()) - 1;
+        return (sides << turns | sides >>> (SIDES.size() - turns)) & all;
     }
 
     /**
