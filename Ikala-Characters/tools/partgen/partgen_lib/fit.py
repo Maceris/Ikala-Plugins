@@ -9,11 +9,11 @@ from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body
     material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of, templated,
     thickest_form)
 from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
-    fit_image, fresh, kept, ready, run_blender, simplifier_args)
-from partgen_lib.masks import (COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends, guide_key,
-    guides, painted_area, painted_on)
+    fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args)
+from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
+    guide_key, guides, painted_area, painted_on)
 from partgen_lib.backs import make_backs
-from partgen_lib.meshes import cut_out
+from partgen_lib.meshes import cut_out, cut_picture
 
 
 PLAN_ID = "ikala:biped"
@@ -528,8 +528,12 @@ def fit_body_part(config, batch, brief):
     back_args = []
     if back is not None:
         picture, back_painted, _ = back_area(config, brief, out, back)
+        # Both pictures' objects cut out, which leaves out the soft shadows they cast on the
+        # white below them: gray enough to count as the part, they colored a paw's wrist pale
         back_args = ["--back-image", picture, "--back-painted", back_painted,
-                     "--back-guide", guides(config, part, "back") / "guide.json"]
+                     "--back-guide", guides(config, part, "back") / "guide.json",
+                     "--cut", cut_out(config, folder, fit_number(brief)),
+                     "--back-cut", cut_picture(config, picture, out / BACK_CUT)]
     steps = [
         ("fit_body.py", "fit.json",
          ["--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
@@ -542,6 +546,9 @@ def fit_body_part(config, batch, brief):
          + (["--size", brief["size"]] if "size" in brief else [])
          # A brief may let a part be reined in further, like a bulky robot leg made to fit pants
          + (["--rein-least", fit["reinLeast"]] if "reinLeast" in fit else [])
+         # And a foot standing on talons curled below its sole be squashed further to stand
+         + (["--floor-least", fit["floorLeast"]] if "floorLeast" in fit else [])
+         + (["--floor-whole"] if fit.get("floorWhole") else [])
          + (["--open", left_open] if left_open else [])
          + (["--voxel", rule["voxel"]] if "voxel" in rule else [])
          + simplifier_args(config)),
@@ -552,7 +559,10 @@ def fit_body_part(config, batch, brief):
           "--image", fit_image(folder, brief),
           "--painted", painted, "--guide",
           guides(config, part) / "guide.json", "--out", out, "--name", brief["id"],
-          "--slots", slots, *back_args]),
+          "--slots", slots, *back_args]
+         # A part with a small colorless material, like a talon foot's black talons in its
+         # yellow, may have it split off at a smaller share (see tints.TINT_SPLIT_SHARE)
+         + (["--tint-split", fit["tintSplit"]] if "tintSplit" in fit else [])),
     ]
     reports = {}
     fresh(out, [report for _, report, _ in steps])

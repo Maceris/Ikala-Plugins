@@ -129,6 +129,24 @@ SDXL draws a paw toes up, and against a guide with its fingers down the fit kept
 at the wrist, so the turned slots also point their fingers or toes up the picture. The fit lines the mesh up on the
 slots turned that way, then turns the result back, and the bake reads the picture through the same turn. The
 mannequin's long fingers still steer a picture toward a clawed hand, so a paw with short toes also loosens the guide.
+A seam stops the area a picture may paint along the line its ring is seen as, which only holds when the ring is seen
+nearly edge on. Seen with the sole, the ankle's ring faces the camera at 40 degrees and its line crossed the sole, so
+SDXL painted only the toes; a turned guide shows nothing past its slots, so it skips seams seen that face on.
+Not every foot is known by its sole: a hoof is known from the side and a bird's foot by its toes spread in front,
+and over a human sole's outline SDXL drew yellow human feet for talons and gray blobs for hooves. A brief sets its own
+view in its fit, as it may any rule key: the talons from the front three quarters. A hoof is still unsolved: from the
+side a human foot's outline is a shoe's, and turned toes down it is too long for a hoof, so SDXL drew gray lumps.
+
+A talon foot stands on talons curled below its sole, so it is shrunk further than a leg's fit may be to meet the floor
+(its brief's `floorLeast`), and shrunk whole about the ankle rather than along the up axis (`floorWhole`): squashed,
+its talons came out blunt stubs. The bake makes the same move on TRELLIS's mesh it bakes from and undoes it to find
+each point in the pictures; a moved foot otherwise took its colors from beside itself and lost its black talons to the
+yellow. Its talons are too small a share of it to split off as their own colorless group at the usual share, so its
+brief lowers it (`tintSplit`); lowered for every part, it split six more, a golem arm and a knit beanie among them.
+Shrunk, its bulk sat forward of the female ankle's axis from 10 mm below it, so a weld may
+cut as near as 5 mm when no deeper cut goes round the limb. The faces that close a cut's other openings take one texel
+each: the fill gave each corner the coordinates of the edge beside it, and a cut across several UV islands stretched
+them across the texture.
 Pictures painted before the turn keep fitting over the unturned guides they were painted over. For the same reason, a
 part on a hand is captured close up from its palm and its back as well as from the side, and one on a foot from above.
 The hand's are nearly level: looked at steeply, the hanging hand has the shoulder and body behind it and its arm
@@ -140,8 +158,10 @@ the two as they are: what faces either camera takes its picture, and the sides b
 front picture turned left to right, which is the part's outline seen from the other side, edited into its back with
 the front as the reference; its guide is the slots turned the other way round, whose render is the front's turned left
 to right too, so the two line up without the mannequin's hand, whose outline a paw doesn't share. A part pictured on
-its own takes its colors only from what isn't the white background: its painted area takes in the background where the
-mannequin's long fingers were, round a paw's short toes, which blurred into the toes' edges as white.
+its own takes its colors only from each picture's object as BiRefNet cuts it out, and not from near-white pixels in
+it: its painted area takes in the background where the mannequin's long fingers were, round a paw's short toes, which
+blurred into the toes' edges as white, and the soft shadow a picture casts on the white below it is gray enough to
+pass for the part, which colored a paw's wrist pale.
 
 ## Backs come from a back picture
 

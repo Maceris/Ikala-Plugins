@@ -23,7 +23,8 @@ plugin's assembler, <id>_cap_<seam>.
     blender -b --python bake_body.py -- --weighted <weighted.blend> --figure <part.glb>
         --image <picked.png> --painted <painted.png> --guide <guide.json> --out <folder>
         --name <id> --slots lowerArm.L [--size 1024]
-        [--back-image <png> --back-painted <png> --back-guide <guide.json>]
+        [--back-image <png> --back-painted <png> --back-guide <guide.json>
+         --cut <png> --back-cut <png>]
 
 writes baked.glb (the part and its caps with their textures, skinned to the rig), <id>_masks/
 with the tint mask, bake.json (the tint groups' default colors, and which is skin) and renders
@@ -44,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 import texels  # noqa: E402
 from add_caps import CAP_INFIX  # noqa: E402
+from shape_body import floor_move  # noqa: E402
 from bake_layer import (FRONT_FULL, FRONT_START, face_out, outer_faces,  # noqa: E402
                         paint_from_image, surface_maps)
 from fit_layer import guide_pixels  # noqa: E402
@@ -61,6 +63,9 @@ BAKE_REACH = 0.06
 # (25 out of 255): the pictures' soft drop shadows and fur's pale fringe against the white
 # still came out as pale streaks down a paw's toes at 0.1
 BACKGROUND = 0.3
+# Steps undoing a move to the floor (see unmoved); the error shrinks at least by the move's
+# scale each step
+UNMOVE_STEPS = 30
 # A tint group is the mannequin's skin when its default color has less than SKIN_CHROMA between
 # its strongest and weakest channels (out of 255), lies within SKIN_BAND of the mannequin's gray
 # in lightness (SKIN_GRAY, the guide render's middle; shadowed bone is darker), and its texels
@@ -145,11 +150,12 @@ def paint_front(base_image, covered, position, normal, picked, painted, guide):
 
 
 def paint_both(base_image, covered, position, normal, picked, painted, guide, back_picked,
-               back_painted, back_guide):
+               back_painted, back_guide, cut, back_cut):
     """Color the part from its front and back pictures (see paint_from_image), seen in the front
-    guide's turned frame. The back guide's turn is the front's and then a half turn about the
-    image's up, which turns the image left to right: its columns run the other way in this
-    frame. Gives how many texels took the front exactly and how many the back."""
+    guide's turned frame, taking colors only where each picture's object was cut out (cut and
+    back_cut) and isn't its white background. The back guide's turn is the front's and then a
+    half turn about the image's up, which turns the image left to right: its columns run the
+    other way in this frame. Gives how many texels took the front exactly and how many the back."""
     turn = shown_turn(guide)
     back_turn = shown_turn(back_guide)
     half = back_turn @ np.linalg.inv(turn)
@@ -162,9 +168,28 @@ def paint_both(base_image, covered, position, normal, picked, painted, guide, ba
                       middleX=float(half[0, 3]) - back_guide.get("middleX", 0.0))
     front, back, _ = paint_from_image(
         base_image, covered, position, normal, picked, painted, dict(guide, turn=None),
-        colored=painted & not_background(picked),
-        back=(back_picked, back_painted, back_painted & not_background(back_picked), back_guide))
+        colored=painted & cut & not_background(picked),
+        back=(back_picked, back_painted, back_painted & back_cut & not_background(back_picked),
+              back_guide))
     return front, back
+
+
+def shape_move(out):
+    """The move shape_body.py made to the floor (see its reach_floor), from shape.json in out, or
+    None."""
+    path = pathlib.Path(out) / "shape.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8")).get("extents", {}).get("floor_move")
+
+
+def unmoved(points, move):
+    """Where points moved to the floor (see shape_body.py's floor_move) were before, found by
+    stepping back by how far each guess moves wrong, as the move shrinks smoothly."""
+    guess = points.copy()
+    for _ in range(UNMOVE_STEPS):
+        guess -= floor_move(guess.copy(), move) - points
+    return guess
 
 
 def not_background(picture):
@@ -251,14 +276,18 @@ def main():
     for name in ("--weighted", "--figure", "--image", "--painted", "--guide", "--out", "--name"):
         parser.add_argument(name, required=True)
     parser.add_argument("--slots", required=True, help="Comma-separated slots the part fills.")
+    parser.add_argument("--tint-split", type=float, default=tints.TINT_SPLIT_SHARE,
+                        help="The share of a tint group its colorless texels must make to be "
+                             "split off (see tints.TINT_SPLIT_SHARE).")
     parser.add_argument("--size", type=int, default=None,
                         help="Texture size; by default from the part's area (see "
                         "texels.texture_size)")
     parser.add_argument("--back-image", help="A picture of the part's other side, painted over "
                                              "--back-guide's render.")
-    for name in ("--back-painted", "--back-guide"):
-        parser.add_argument(name, help="With --back-image: where it shows the part, and its "
-                                       "guide.json.")
+    for name in ("--back-painted", "--back-guide", "--cut", "--back-cut"):
+        parser.add_argument(name, help="With --back-image: where it shows the part, its "
+                                       "guide.json, and the front and back pictures' objects "
+                                       "cut out (see partgen_lib/meshes.py's cut_picture).")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
 
@@ -279,6 +308,15 @@ def main():
 
     baking.BAKE_REACH = BAKE_REACH
     high = import_figure(args.figure)
+    # The figure moved to the floor as the part was (see shape_body.py's reach_floor), so the
+    # bake finds its surface where the part's is
+    move = shape_move(out)
+    if move:
+        world = np.array(high.matrix_world)
+        points = np.array([v.co[:] for v in high.data.vertices]) @ world[:3, :3].T + world[:3, 3]
+        points = (floor_move(points, move) - world[:3, 3]) @ np.linalg.inv(world[:3, :3]).T
+        high.data.vertices.foreach_set("co", points.ravel())
+        high.data.update()
     inner = outer_faces(high, low)
     for cap in caps:
         cap.hide_render = True
@@ -293,18 +331,23 @@ def main():
         guide = json.load(file)
     picked = read_image(args.image)
     painted = read_image(args.painted)[..., 0] > 0.5
+    # The pictures show the part as it was fitted, before it was moved to the floor
+    pictured = unmoved(position, move) if move else position
     if args.back_image:
         with open(args.back_guide, encoding="utf-8") as file:
             back_guide = json.load(file)
-        front, back = paint_both(base_image, covered, position, normal, picked, painted, guide,
+        front, back = paint_both(base_image, covered, pictured, normal, picked, painted, guide,
                                  read_image(args.back_image),
-                                 read_image(args.back_painted)[..., 0] > 0.5, back_guide)
+                                 read_image(args.back_painted)[..., 0] > 0.5, back_guide,
+                                 read_image(args.cut)[..., 0] > 0.5,
+                                 read_image(args.back_cut)[..., 0] > 0.5)
     else:
-        front = paint_front(base_image, covered, position, normal, picked, painted, guide)
+        front = paint_front(base_image, covered, pictured, normal, picked, painted, guide)
         back = 0
     kept = []
     defaults, original = tints.tint_masks(base_image, covered, out / (args.name + "_masks"),
-                                        surface=(position, normal), kept=kept)
+                                        surface=(position, normal), kept=kept,
+                                        split_share=args.tint_split)
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
     skin = skin_channel(groups, kept)

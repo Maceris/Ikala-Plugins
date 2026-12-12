@@ -49,8 +49,10 @@ from blend import import_figure, render  # noqa: E402
 VOXEL = 0.005
 THICKNESS = 2.0
 # How far short of a welded seam's plane the solid may be cut, in meters, for the band that
-# bridges it to the ring, the nearest first
-WELD_INSETS = (0.01, 0.02, 0.03, 0.04)
+# bridges it to the ring, the nearest first. The last, nearer still, is tried only when none of
+# the others goes round the limb: a talon foot squashed to stand on its talons, carried to the
+# female body, had its bulk forward of her ankle's axis from 10 mm below it down
+WELD_INSETS = (0.01, 0.02, 0.03, 0.04, 0.005)
 # The vertex group the ring vertices are in, which the weights keep exactly
 SEAM_GROUP = "seam"
 PART_COLOR = (0.85, 0.45, 0.15, 1)
@@ -77,8 +79,11 @@ CLAMP_KNEE = 0.01
 # How far a leg's sole may be from the floor, the mannequin's lowest point, before it is stretched
 FLOOR_TOLERANCE = 0.005
 # How much a leg may be stretched or shrunk to meet the floor; past this the fit is wrong, not
-# the leg's length, and the part is rejected
+# the leg's length, and the part is rejected. --floor-least lowers the least, for a foot whose
+# picture stands it on talons curled down below its sole
 FLOOR_RANGE = (0.8, 1.25)
+# How far below the seam a whole shrink to the floor (--floor-whole) takes over fully, in meters
+FLOOR_BLEND = 0.02
 # How far past the wrist a hand may reach, as shares of the mannequin hand's reach
 HAND_RANGE = (0.75, 1.3)
 BODY_COLOR = (0.7, 0.7, 0.72, 1)
@@ -284,6 +289,20 @@ def trim(obj, plane):
     return inset
 
 
+def flat_fill(mesh, faces):
+    """Give faces filling holes one point of texture each, their first corner's: the fill takes
+    each corner's coordinates from the edge beside it, and a hole cut across several UV islands
+    gave faces stretched across the texture, over a talon foot's ankle covering 38% of its islands
+    twice. A part being shaped has no coordinates yet."""
+    layer = mesh.loops.layers.uv.active
+    if layer is None:
+        return
+    for face in faces:
+        point = face.loops[0][layer].uv.copy()
+        for loop in face.loops:
+            loop[layer].uv = point
+
+
 def bridge(obj, seam, plane, ring, inset):
     """Bridge the part's edge where it was trimmed inset short of a seam to the ring: the edge
     loop on the cut that goes round the limb, any other openings the cut made being filled. It
@@ -303,7 +322,7 @@ def bridge(obj, seam, plane, ring, inset):
     if others:
         verts = {mesh.verts[i] for loop in others for i in loop}
         edges = [e for e in mesh.edges if e.is_boundary and all(v in verts for v in e.verts)]
-        bmesh.ops.holes_fill(mesh, edges=edges, sides=0)
+        flat_fill(mesh, bmesh.ops.holes_fill(mesh, edges=edges, sides=0)["faces"])
     mesh.verts.ensure_lookup_table()
     cut = [mesh.verts[main_loop[k]] for k in cut_order]
     ring_way = around(np.array([r["co"] for r in ring]), middle, normal)
@@ -348,7 +367,7 @@ def close_strays(obj, rings):
     mesh.verts.ensure_lookup_table()
     verts = {mesh.verts[i] for loop in strays for i in loop}
     edges = [e for e in mesh.edges if e.is_boundary and all(v in verts for v in e.verts)]
-    bmesh.ops.holes_fill(mesh, edges=edges, sides=0)
+    flat_fill(mesh, bmesh.ops.holes_fill(mesh, edges=edges, sides=0)["faces"])
     mesh.to_mesh(obj.data)
     mesh.free()
     return len(strays)
@@ -483,24 +502,52 @@ def ring_mask(part):
     return mask
 
 
-def reach_floor(part, names, rings, inside, floor):
+def reach_floor(part, names, rings, inside, floor, whole=False):
     """Stretch or shrink a part that ends a leg so its sole meets the floor, along the up axis
-    below the seam it starts at, so the seam ring stays where it is. Gives the scale, or None if
-    the part doesn't end a leg or already meets the floor (the given height)."""
+    below the seam it starts at, so the seam ring stays where it is; or, whole, shrink it all about
+    the seam's middle, keeping its shape, as a foot hanging talons below its sole needs: squashed
+    along the up axis, they came out blunt stubs. The whole shrink grows in over FLOOR_BLEND below
+    the seam, so the band welded to it stays. Gives the scale, or None if the part doesn't end a
+    leg or already meets the floor (the given height), and the move (see floor_move), which
+    bake_body.py makes on the figure it bakes from and undoes to find each point in the pictures."""
     if not any(name.startswith("foot.") for name in names):
-        return None
+        return None, None
     seams = outer_seams(names)
     # The seam furthest from the foot is where the part starts
-    top = max((seam_plane(rings[s], inside)[0][2], s) for s in seams)[0]
+    top, seam = max((seam_plane(rings[s], inside)[0][2], s) for s in seams)
     points = points_of(part)
     lowest = float(points[:, 2].min())
     if abs(lowest - floor) <= FLOOR_TOLERANCE or top - lowest < 1e-3:
-        return None
+        return None, None
     scale = (top - floor) / (top - lowest)
-    below = (points[:, 2] < top) & ~ring_mask(part)
-    points[below, 2] = top + (points[below, 2] - top) * scale
+    move = {"top": top, "scale": scale, "settle": 1.0}
+    if whole:
+        move["middle"] = seam_plane(rings[seam], inside)[0].tolist()
+        # The blend keeps the lowest point from reaching all the way; settle it on the floor
+        low = float(floor_move(points.copy(), move)[:, 2].min())
+        move["settle"] = (top - floor) / (top - low)
+    keep = ring_mask(part)
+    moved = floor_move(points.copy(), move)
+    points[~keep] = moved[~keep]
     set_points(part, points)
-    return round(float(scale), 3)
+    return round(float(scale), 3), move
+
+
+def floor_move(points, move):
+    """Points moved as reach_floor moves a part to the floor (its move): those below its top
+    scaled toward the top along the up axis, or, with a "middle", shrunk toward it, the shrink
+    growing in over FLOOR_BLEND, and then settled along the up axis. Gives them."""
+    top = move["top"]
+    below = points[:, 2] < top
+    if "middle" in move:
+        middle = np.asarray(move["middle"])
+        share = np.clip((top - points[below, 2]) / FLOOR_BLEND, 0, 1)[:, None]
+        points[below] += share * ((middle + (points[below] - middle) * move["scale"])
+                                  - points[below])
+        points[below, 2] = top + (points[below, 2] - top) * move["settle"]
+    else:
+        points[below, 2] = top + (points[below, 2] - top) * move["scale"]
+    return points
 
 
 def hand_length(part, names, rings, inside, segments, bones, mannequin):
@@ -556,6 +603,12 @@ def main():
     parser.add_argument("--rein-least", type=float, default=REIN_LEAST,
                         help="The least share of how far it stands out that reining it in may"
                              " scale it to before it is rejected.")
+    parser.add_argument("--floor-whole", action="store_true",
+                        help="Shrink a leg's part to meet the floor whole, keeping its shape,"
+                             " rather than along the up axis (see reach_floor).")
+    parser.add_argument("--floor-least", type=float, default=FLOOR_RANGE[0],
+                        help="The least a leg's part may be shrunk to meet the floor before it is"
+                             " rejected.")
     parser.add_argument("--simplifier", help="The classpath of Ikala-Graphics and Ikala-Core, "
                         "to reduce with their simplifier rather than Blender's decimation (see "
                         "SimplifyMesh.java).")
@@ -619,13 +672,15 @@ def main():
 
     # Extents: legs reach the floor, hands stay hand-sized, and the surface fits in its size's
     # clothing form, or is clamped into it, or rejected
-    extents = {"floor_scale": reach_floor(part, names, rings, inside, float(body[:, 2].min()))}
+    floor_scale, floor_moved = reach_floor(part, names, rings, inside, float(body[:, 2].min()),
+                                           args.floor_whole)
+    extents = {"floor_scale": floor_scale, "floor_move": floor_moved}
     hand_parts = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(
         "mannequin_hand")]
     mannequin_hands = merged(hand_parts)[0] if hand_parts else np.zeros((0, 3))
     extents["hand_scale"] = (hand_length(part, names, rings, inside, segments, bones,
                                          mannequin_hands) if len(mannequin_hands) else None)
-    low, high = FLOOR_RANGE
+    low, high = args.floor_least, FLOOR_RANGE[1]
     if extents["floor_scale"] and not low <= extents["floor_scale"] <= high:
         extents["rejected"] = ("needs stretching x%s to meet the floor, more than %s-%s; the fit"
                                " is likely wrong" % (extents["floor_scale"], low, high))

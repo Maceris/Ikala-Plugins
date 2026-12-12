@@ -24,12 +24,12 @@ RULE_FILES = ("layers.json", "bodyparts.json", "armor.json", "sockets.json", "ex
 RULE_KEYS = frozenset((
     "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove", "bottomOffset",
     "bySocket", "cavityClearance", "clear", "clearance", "contact", "covers", "cuffs", "cut",
-    "faces", "fills", "fit", "flap", "flare", "forms", "gap", "guideEnd", "guideStrength",
-    "hangs", "hides", "isolated", "keepThin", "legGap", "length", "line", "maskDown",
-    "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd",
-    "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root", "scale",
-    "shell", "show", "side", "size", "slots", "socket", "template", "texture", "topClearance",
-    "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
+    "faces", "fills", "fit", "flap", "flare", "floorLeast", "floorWhole", "forms", "gap",
+    "guideEnd", "guideStrength", "hangs", "hides", "isolated", "keepThin", "legGap", "length",
+    "line", "maskDown", "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece",
+    "open", "openEnd", "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root",
+    "scale", "shell", "show", "side", "size", "slots", "socket", "template", "texture",
+    "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror

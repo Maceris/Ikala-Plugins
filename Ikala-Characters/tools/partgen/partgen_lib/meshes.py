@@ -97,10 +97,15 @@ def make_meshes(config, batch, briefs, kind):
 def cut_out(config, folder, pick):
     """A mask of the picked picture's object, cut out by BiRefNet (see cut_out.py), made the
     first time. Gives its path."""
-    mask = folder / ("cut_%d.png" % pick)
-    if not mask.exists():
+    return cut_picture(config, folder / "images" / ("%d.png" % pick),
+                       folder / ("cut_%d.png" % pick))
+
+
+def cut_picture(config, picture, mask):
+    """A mask of a picture's object (see cut_out), made again when the picture is newer. Gives
+    its path."""
+    if not mask.exists() or mask.stat().st_mtime < picture.stat().st_mtime:
         trellis = pathlib.Path(config["trellis"])
         subprocess.run([str(trellis / ".venv/Scripts/python.exe"), str(TOOLS / "cut_out.py"),
-                        "--trellis", str(trellis), str(folder / "images" / ("%d.png" % pick)),
-                        str(mask)], check=True)
+                        "--trellis", str(trellis), str(picture), str(mask)], check=True)
     return mask

@@ -26,6 +26,10 @@ FRAME_PAD = 0.15
 LIMB_CHAINS = (("upperArm.L", "lowerArm.L", "hand.L"), ("upperLeg.L", "lowerLeg.L", "foot.L"))
 # The seam rings of the mannequin the guides are rendered from, beside its glb
 SEAMS = "%s_seams.json"
+# How nearly edge on a seam's ring must be seen, as the share of its normal across the image,
+# for its line to stop a turned guide's mask (see beyond_seams): a wrist seen with the palm is
+# 1.0, an ankle seen with the sole 0.64
+SEAM_EDGE_ON = 0.8
 # Guides are kept in work/guides/<key>, the key this many hex digits of a hash of what they are
 # rendered from (see guide_key), so a changed mannequin or render_guides.py renders them again
 GUIDE_KEY_DIGITS = 12
@@ -67,6 +71,8 @@ COLORED_MASK = "colored.png"
 BACK_PICTURE = "back_picture.png"
 BACK_PAINTED = "back_painted.png"
 BACK_COLORED = "back_colored.png"
+# A body part's back picture's object, cut out (see meshes.cut_picture)
+BACK_CUT = "back_cut.png"
 # How far past the front's painted area, seen from behind, a back picture's garment may reach,
 # in pixels (an odd filter size): a jacket's back hangs a little lower than its front
 BACK_REACH = 41
@@ -397,6 +403,11 @@ def beyond_seams(config, folder, guide, part):
         center = ring.mean(0)
         normal = np.linalg.svd(ring - center)[2][2]
         line = np.array([normal[0], normal[2]])
+        # A guide that turns the slots shows only them, so nothing beyond a seam is drawn to
+        # leave out; a ring seen more face on than SEAM_EDGE_ON lies over the part, not at its
+        # edge, and its line cut a foot shown from the sole off across the middle
+        if guide.get("turn") and np.linalg.norm(line) < SEAM_EDGE_ON:
+            continue
         if np.linalg.norm(line) < 0.1:
             raise SystemExit("The ring of %s faces the camera, so it has no line to stop at"
                              % seam)

@@ -130,10 +130,11 @@ def shades(centers):
     return alike
 
 
-def color_groups(linear):
+def color_groups(linear, split_share=TINT_SPLIT_SHARE):
     """Split texel colors into up to four groups a tint can recolor alike. Lightness counts
     less than hue, so the shading across one cloth stays in one group; the fewest groups that
-    keep each one tight are used, and groups too small or too alike are merged."""
+    keep each one tight are used, and groups too small or too alike are merged. A group's
+    colorless texels are split off at split_share (see TINT_SPLIT_SHARE)."""
     features = lab(linear) * np.array([TINT_LIGHTNESS, 1, 1])
     sample = features[:: max(1, len(features) // TINT_SAMPLE)]
     for k in range(1, len(MASK_CHANNELS) + 1):
@@ -185,7 +186,7 @@ def color_groups(linear):
         share = members.sum()
         gray = members & (colorful < TINT_COLORLESS)
         colored = members & (colorful > TINT_COLORED)
-        if min(gray.sum(), colored.sum()) >= max(TINT_SPLIT_SHARE * share,
+        if min(gray.sum(), colored.sum()) >= max(split_share * share,
                                                   TINT_SMALLEST * len(labels)):
             labels[members & (colorful < TINT_SPLIT)] = count
             count, split = count + 1, True
@@ -218,7 +219,8 @@ def saturation(linear):
     return np.hypot(colors[:, 1], colors[:, 2]) / np.maximum(colors[:, 0], TINT_DARKEST)
 
 
-def tint_masks(image, covered, folder, match=None, surface=None, kept=None):
+def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
+               split_share=TINT_SPLIT_SHARE):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
@@ -233,7 +235,7 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None):
     original = pixels.copy()
     linear = srgb_to_linear(pixels[:, :3])
     labels = np.zeros(len(linear), dtype=np.int64)
-    found, count, split = color_groups(linear[covered])
+    found, count, split = color_groups(linear[covered], split_share)
     if match:
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found
