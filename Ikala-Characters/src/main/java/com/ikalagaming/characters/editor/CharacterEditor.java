@@ -183,6 +183,12 @@ public final class CharacterEditor {
     /** The smallest radius framed, so a small region like the head isn't filled edge to edge. */
     static final double MIN_FRAME_RADIUS = 0.35;
 
+    /**
+     * The smallest radius framed close up, so a small part like a hand fills the view, its own
+     * shape seen rather than the body around it.
+     */
+    static final double CLOSE_FRAME_RADIUS = 0.08;
+
     /** How many characters the save name holds. */
     private static final int SAVE_NAME_CAPACITY = 64;
 
@@ -1307,9 +1313,10 @@ public final class CharacterEditor {
      * @param partId The part to frame, or null for the whole character.
      * @param pitch The pitch, positive looking down.
      * @param yaw The yaw, as {@link OrbitCamera#look} takes it.
+     * @param smallest The smallest radius framed, in meters.
      * @return False if nothing is shown or no slot offers the part.
      */
-    boolean frame(String partId, double pitch, double yaw) {
+    boolean frame(String partId, double pitch, double yaw, double smallest) {
         if (session == null) {
             return false;
         }
@@ -1337,7 +1344,7 @@ public final class CharacterEditor {
         Vector3d center =
                 new Vector3d((min.x + max.x) / 2.0, (min.y + max.y) / 2.0, (min.z + max.z) / 2.0)
                         .add(CharacterStage.origin());
-        double radius = Math.max(MIN_FRAME_RADIUS, new Vector3f(max).sub(min).length() / 2);
+        double radius = Math.max(smallest, new Vector3f(max).sub(min).length() / 2);
         orbit.look(
                 GraphicsManager.getScene().getCamera(),
                 center,

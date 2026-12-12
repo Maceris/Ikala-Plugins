@@ -282,6 +282,13 @@ def image_outline(image_path):
         .reshape(OUTLINE_GRID, step, OUTLINE_GRID, step).any((1, 3))
 
 
+def shown_turn(guide):
+    """The turn the guide shows the slots with, from where they are at rest, as a 4x4 matrix
+    (see render_guides.py's --show); none for a guide that shows them as they are."""
+    turn = guide.get("turn") if guide else None
+    return np.array(turn, dtype=float) if turn else np.eye(4)
+
+
 def solve_turn(points, slot_points, slot_surface, guide, image_path):
     """Where an isolated part's mesh goes: TRELLIS turns an object on its own as it pleases, so
     its long axis is laid along that of the mannequin's slots, scaled to their length, and turned
@@ -732,8 +739,14 @@ def main():
                                     args.open_end, args.anchor)
         rounds, residual = 0, 0.0
     elif args.isolated:
-        m, candidates = solve_turn(points, chosen[0], tree(*chosen), guide, args.image)
-        m, rounds, residual = icp(points, tree(*chosen), m, scaled=False)
+        # Lined up on the slots as the picture shows them, turned if the guide turned them,
+        # and turned back to the slots at rest
+        shown = shown_turn(guide)
+        slot_points = apply(shown, chosen[0])
+        m, candidates = solve_turn(points, slot_points, tree(slot_points, chosen[1]), guide,
+                                   args.image)
+        m, rounds, residual = icp(points, tree(slot_points, chosen[1]), m, scaled=False)
+        m = np.linalg.inv(shown) @ m
         m, slid, centered = reach_seams(points, m, list(slots), seams, segments,
                                         principal(chosen[0])[1])
     else:
@@ -747,7 +760,7 @@ def main():
     turn = turn_degrees(m)
     outline_overlap = None
     if args.isolated:
-        outline = front_outline(apply(m, points), guide)
+        outline = front_outline(apply(shown_turn(guide) @ m, points), guide)
         picture = image_outline(args.image)
         outline_overlap = float((outline & picture).sum() / max((outline | picture).sum(), 1))
     figure.matrix_world = Matrix(m.tolist()) @ figure.matrix_world

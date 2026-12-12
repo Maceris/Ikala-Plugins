@@ -4,6 +4,12 @@ back lines up with the back guide's camera as the front picture lines up with th
 the bake takes both straight onto the part (see masks.back_area and blender/bake_layer.py); the
 front picture is the second reference, which says what to paint.
 
+A hand or foot body part, pictured on its own from its palm or sole (see bodyparts.json's
+"show"), gets a back picture too: the front picture turned left to right, which is the part's
+outline seen from the other side, edited into its back, the front picture again the reference.
+Its back guide sees the slots turned the other way round (masks.guides), whose render is the
+front guide's turned left to right too, so the edit lines up with it as the front does.
+
 A brief's back pictures are kept in its manifest entry under BACKS, the newest seed by the number
 of the front picture it was made from, and how each was made in images/BACK_RECORD.
 """
@@ -12,7 +18,7 @@ import pathlib
 import shutil
 import time
 
-from partgen_lib.rules import is_armor, layer_of
+from partgen_lib.rules import body_of, is_armor, layer_of
 from partgen_lib.batch import (BACK_PICTURE, BACK_RECORD, BACKS, ENV, environment, file_hash,
     fit_number, kept, ready)
 from partgen_lib.comfy import Comfy
@@ -39,6 +45,12 @@ BACK_PROMPT = ("Picture 1 shows the gray mannequin from behind. Dress it in the 
                "mannequin's body, pose, size and place in picture 1 exactly as they are, keep its "
                "head, hands and feet bare and gray, and keep the background as it is. Only add the "
                "clothing.")
+# A body part's: picture 1 is its front picture turned left to right
+BODY_BACK_PROMPT = ("Picture 2 shows {piece}, {description}, seen from the front. Picture 1 is "
+                    "the same picture turned left to right. Repaint picture 1 as the back of the "
+                    "same thing, seen from behind: the same colors, materials and fur, with what "
+                    "its back has instead of what its front has. Keep its outline, size, pose and "
+                    "place in picture 1 exactly as they are, and keep the white background.")
 
 
 def edit_workflow(image, prompt, seed, steps, cfg, lightning, prefix="partgen/edit"):
@@ -91,7 +103,10 @@ def back_workflow(back, front, prompt, seed):
 
 def wants_back(brief):
     """Whether a brief's part is colored from a back picture too: clothing painted over the
-    mannequin from the front. Armor is pictured on its own, and capes from behind already."""
+    mannequin from the front, and a body part pictured on its own from the side its rule shows,
+    like a paw from its palm. Armor is pictured on its own, and capes from behind already."""
+    if brief["kind"] == "body" and not is_armor(brief):
+        return bool(body_of(brief)[0].get("show"))
     return (brief["kind"] == "layer" and not is_armor(brief)
             and layer_of(brief)[1].get("view", "front") == "front")
 
@@ -120,13 +135,23 @@ def make_back(config, comfy, batch, brief, env):
               if record_file.exists() else {})
     seed = max(map(int, record), default=BACK_SEED - 1) + 1
     started = time.monotonic()
-    with painted_on(batch, brief):
-        key = guide_key(config)
-        back = "partgen_back_%s.png" % key
-        shutil.copyfile(guides(config, layer_of(brief)[0], "back") / "gray.png", inputs / back)
     front = "partgen_front_%s_%s_%d.png" % (batch.name, brief["id"], number)
     shutil.copyfile(folder / ("%d.png" % number), inputs / front)
-    prompt = BACK_PROMPT.format(description=brief["description"])
+    with painted_on(batch, brief):
+        key = guide_key(config)
+    if brief["kind"] == "body":
+        from PIL import Image
+        back = "partgen_front_%s_%s_%d_turned.png" % (batch.name, brief["id"], number)
+        Image.open(folder / ("%d.png" % number)).transpose(
+            Image.Transpose.FLIP_LEFT_RIGHT).save(inputs / back)
+        prompt = BODY_BACK_PROMPT.format(piece=body_of(brief)[1]["piece"],
+                                         description=brief["description"])
+    else:
+        back = "partgen_back_%s.png" % key
+        with painted_on(batch, brief):
+            shutil.copyfile(guides(config, layer_of(brief)[0], "back") / "gray.png",
+                            inputs / back)
+        prompt = BACK_PROMPT.format(description=brief["description"])
     image = comfy.run(back_workflow(back, front, prompt, seed))[0]
     (folder / (BACK_PICTURE % seed)).write_bytes(image)
     record[str(seed)] = {"front": number, "model": UNET, "steps": LIGHTNING_STEPS,

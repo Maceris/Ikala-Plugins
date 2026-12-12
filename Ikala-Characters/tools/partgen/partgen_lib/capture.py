@@ -14,11 +14,21 @@ from partgen_lib.batch import CONFIG_EXAMPLE, ready
 
 # Editor captures: the mannequin design per body variant, unless config.json's "captureDesigns"
 # names others, and the shots of each: (name, framed on the part, pitch, yaw), radians, yaw 0 at
-# the front and pi/2 at the character's left
+# the front and pi/2 at the character's left; framed CLOSE, the part fills the view
 CAPTURE_DESIGNS = {"male": "test:design/mannequin_male",
                    "female": "test:design/mannequin_female"}
+CLOSE = "close"
 CAPTURE_VIEWS = [("front", False, 0.1, 0.0), ("side", False, 0.1, 1.5708),
                  ("back", False, 0.1, 3.1416), ("close", True, 0.25, 0.6)]
+# Parts on some slots are also shown close up from where their shape shows, by the slots their
+# brief names: a hand or paw from its palm and its back, as the side close-up shows its edge,
+# and a foot from above (under the sole is under the floor). The hanging hand's palm faces the
+# thigh, so it is seen from beside it and its back from outside, both nearly level: looked at
+# steeply, the shoulder and body fill the view behind it and the arm runs into it end on. The
+# palm is at yaw pi/2 and the back at -pi/2, found from the shots: with the body behind the
+# hand the camera is outside it
+CAPTURE_SLOT_VIEWS = {"hand.L": [("palm", CLOSE, -0.2, 1.6), ("handback", CLOSE, 0.2, -1.6)],
+                      "foot.L": [("top", CLOSE, 1.0, 0.3)]}
 # Body parts are also shown under clothing: these layers, where they cover the part, unless
 # config.json's "captureLayers" names others, from the front and close up. Accessories are shown
 # over the thickest body part for the slot their socket rests on and these layers over it, to see
@@ -170,10 +180,13 @@ def capture_script(config, batch, briefs):
                       "characters.bare();"]
             lines += ["characters.wear(%s);" % json.dumps(i) for i in ids]
             names = []
-            for view, framed, pitch, yaw in CAPTURE_VIEWS:
+            slot_views = [v for slot in brief.get("slots", [])
+                          for v in CAPTURE_SLOT_VIEWS.get(slot, [])]
+            for view, framed, pitch, yaw in CAPTURE_VIEWS + slot_views:
                 name = "%s/%s_%s.png" % (CAPTURE_FOLDER, variant, view)
-                lines += ["characters.frame(%s, %r, %r);"
-                          % (json.dumps(ids[0]) if framed else "null", pitch, yaw),
+                lines += ["characters.%s(%s, %r, %r);"
+                          % ("frameClose" if framed == CLOSE else "frame",
+                             json.dumps(ids[0]) if framed else "null", pitch, yaw),
                           # Temporal anti-aliasing and exposure settle after the camera jumps
                           "await(t.frames(%d));" % CAPTURE_SETTLE_FRAMES,
                           "await(t.saveFrame(%s));" % json.dumps((folder / name).as_posix())]

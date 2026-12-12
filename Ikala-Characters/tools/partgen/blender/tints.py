@@ -38,6 +38,25 @@ TINT_CHROMA = 15.0
 # meant to (the normal and ORM maps still carry the shape and wear); 1 keeps it all. Generated
 # base colors carry baked shading, which kept would leave a recolored crown darker than its brim
 TINT_DETAIL = 0.0
+# A group holding both colorless and colored texels is two materials alike in lightness and hue,
+# like a bear paw's glossy black pads and claws in its dark brown fur, which grouping by color
+# (where lightness counts little, see TINT_LIGHTNESS) left one gray group. Its texels with less
+# than TINT_COLORLESS chroma against lightness (Lab chroma over lightness, the lightness taken
+# as at least TINT_DARKEST so near-black texels don't count as colored) are split off when they
+# and those with more than TINT_COLORED each make at least TINT_SPLIT_SHARE of the group, the
+# two told apart at TINT_SPLIT. A shaded cloth is colored light and dark, so it has no such two
+# parts. The colorless group's light and dark are its look, as a glossy surface's highlights
+# are, so it keeps its texture's lightness under its tint (TINT_DETAIL 1): flat, its typical
+# color, taken high for baked shadow, turned the paw's black pads gray
+TINT_COLORLESS = 0.15
+TINT_COLORED = 0.35
+TINT_SPLIT = 0.25
+TINT_SPLIT_SHARE = 0.2
+TINT_DARKEST = 10.0
+# Fur's pale, nearly colorless hairs fell on the colorless side one by one and showed as light
+# specks in the fur: after a split, each covered texel takes the group most of the covered
+# texels within this many texels of it are in
+TINT_TIDY = 2
 # Relative luminance of linear sRGB
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
@@ -157,12 +176,49 @@ def color_groups(linear):
         centers = centers[keep]
         labels = np.searchsorted(keep, labels)
         centers = np.array([features[labels == c].mean(0) for c in range(len(centers))])
+    count, split = len(centers), False
+    colorful = saturation(linear)
+    for group in range(count):
+        if count == len(MASK_CHANNELS):
+            break
+        members = labels == group
+        share = members.sum()
+        gray = members & (colorful < TINT_COLORLESS)
+        colored = members & (colorful > TINT_COLORED)
+        if min(gray.sum(), colored.sum()) >= max(TINT_SPLIT_SHARE * share,
+                                                  TINT_SMALLEST * len(labels)):
+            labels[members & (colorful < TINT_SPLIT)] = count
+            count, split = count + 1, True
     # The biggest group takes the first mask channel
-    order = np.argsort(-np.bincount(labels, minlength=len(centers)))
-    return np.argsort(order)[labels], len(centers)
+    order = np.argsort(-np.bincount(labels, minlength=count))
+    return np.argsort(order)[labels], count, split
 
 
-def tint_masks(image, covered, folder, match=None, surface=None):
+def tidied(labels, covered, size, count):
+    """Each covered texel's group, as the most of the covered texels round it take (see
+    TINT_TIDY), on the texture's grid."""
+    width = 2 * TINT_TIDY + 1
+    votes = []
+    for group in range(count):
+        grid = ((labels == group) & covered).reshape(size, size).astype(np.int32)
+        padded = np.pad(grid, TINT_TIDY)
+        total = np.zeros_like(grid)
+        for dy in range(width):
+            for dx in range(width):
+                total += padded[dy:dy + size, dx:dx + size]
+        votes.append(total.ravel())
+    out = labels.copy()
+    out[covered] = np.argmax(np.stack(votes, axis=1), axis=1)[covered]
+    return out
+
+
+def saturation(linear):
+    """Colors' Lab chroma against their lightness (see TINT_COLORLESS)."""
+    colors = lab(linear)
+    return np.hypot(colors[:, 1], colors[:, 2]) / np.maximum(colors[:, 0], TINT_DARKEST)
+
+
+def tint_masks(image, covered, folder, match=None, surface=None, kept=None):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
@@ -170,24 +226,33 @@ def tint_masks(image, covered, folder, match=None, surface=None):
     body's version of a part tints alike. Texels not covered take the group of the one they
     would take a color from (see texels.sources), given each texel's place and normal on the
     mesh (surface) where known. Gives the default colors, by mask channel, and the original
-    pixels."""
+    pixels; adds to the list kept, if given, the channels that keep their lightness (see
+    TINT_SPLIT)."""
     size = image.size[0]
     pixels = texels.read(image)
     original = pixels.copy()
     linear = srgb_to_linear(pixels[:, :3])
     labels = np.zeros(len(linear), dtype=np.int64)
-    found, count = color_groups(linear[covered])
+    found, count, split = color_groups(linear[covered])
     if match:
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found
+    if split:
+        labels = tidied(labels, covered, size, count)
     if (~covered).any():
         index = texels.sources(covered, size, *(surface or (None, None)))
         labels[~covered] = labels[index[~covered]]
         linear[~covered] = linear[index[~covered]]
     mask = np.zeros((len(linear), 4))
     defaults = {}
+    colorful = saturation(linear)
     for group in range(count):
         members = labels == group
+        # A colorless group split off a colored one keeps its lightness (see TINT_SPLIT)
+        detail = 1.0 if split and np.median(colorful[members & covered]) < TINT_SPLIT \
+            else TINT_DETAIL
+        if detail != TINT_DETAIL and kept is not None:
+            kept.append(MASK_CHANNELS[group])
         # The group's color, and what detail it keeps as gray: lightness against the color's
         # own. Dividing each channel instead leaves a saturated red with nothing in green or
         # blue, which a green tint then multiplies into black
@@ -197,7 +262,7 @@ def tint_masks(image, covered, folder, match=None, surface=None):
         near = (lightness[members & covered] >= low) & (lightness[members & covered] <= high)
         reference = linear[members & covered][near].mean(0)
         level = max(float(reference @ LUMINANCE), 1e-4)
-        linear[members] = (np.clip(lightness[members] / level, 0, 1) ** TINT_DETAIL)[:, None]
+        linear[members] = (np.clip(lightness[members] / level, 0, 1) ** detail)[:, None]
         mask[members, group] = 1
         rgb = np.round(linear_to_srgb(reference) * 255).astype(int)
         defaults[MASK_CHANNELS[group]] = "#%02x%02x%02x" % tuple(rgb)

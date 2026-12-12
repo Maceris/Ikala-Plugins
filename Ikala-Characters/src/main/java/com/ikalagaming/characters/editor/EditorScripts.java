@@ -472,7 +472,26 @@ public final class EditorScripts {
      * @throws IllegalStateException If nothing is shown or the part isn't offered.
      */
     public static void frame(String partId, double pitch, double yaw) {
-        if (!call(editor -> editor.frame(partId, pitch, yaw))) {
+        frameAt(partId, pitch, yaw, CharacterEditor.MIN_FRAME_RADIUS);
+    }
+
+    /**
+     * Look at one part close up, so even a small part like a hand fills the view: its own shape,
+     * not the body around it.
+     *
+     * @param partId The part to frame.
+     * @param pitch How far the camera looks down, in radians.
+     * @param yaw How far the camera has turned around the character, in radians; 0 looks at its
+     *     front, pi/2 at its left side.
+     * @throws IllegalStateException If nothing is shown or the part isn't offered.
+     */
+    public static void frameClose(@NonNull String partId, double pitch, double yaw) {
+        frameAt(partId, pitch, yaw, CharacterEditor.CLOSE_FRAME_RADIUS);
+    }
+
+    /** Look at the character or a part, framing at least a sphere of some radius. */
+    private static void frameAt(String partId, double pitch, double yaw, double smallest) {
+        if (!call(editor -> editor.frame(partId, pitch, yaw, smallest))) {
             throw new IllegalStateException(
                     "Can't frame " + (partId == null ? "the character" : partId));
         }

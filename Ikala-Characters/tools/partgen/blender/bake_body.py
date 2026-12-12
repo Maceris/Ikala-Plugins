@@ -6,7 +6,11 @@ and an ORM map), from the part fit_body.py cut out of TRELLIS.2's figure, which 
 solid does. Only that figure's faces looking the part's way bake, as TRELLIS's surfaces have an
 inner side. Unlike clothing, a body part is what the figure was made of, so TRELLIS's colors and
 metalness stand on its sides and back: a mechanical arm's steel stays metal. Only what faces the
-front camera takes the picked image's colors exactly.
+front camera takes the picked image's colors exactly. Given a back picture too (a hand or foot
+pictured from its palm or sole, see partgen_lib/backs.py), the part is colored from the two as
+clothing is (bake_layer.paint_from_image): what faces either camera takes its picture exactly,
+and the sides blend the two pictures by which way they face, rather than keep TRELLIS's colors,
+which on a furry paw were gray beside the pictures' brown.
 
 The base color is then split into tint groups. One that is about the mannequin's gray and not
 metal is the skin TRELLIS kept from the mannequin, which the part file gives the character's skin
@@ -19,6 +23,7 @@ plugin's assembler, <id>_cap_<seam>.
     blender -b --python bake_body.py -- --weighted <weighted.blend> --figure <part.glb>
         --image <picked.png> --painted <painted.png> --guide <guide.json> --out <folder>
         --name <id> --slots lowerArm.L [--size 1024]
+        [--back-image <png> --back-painted <png> --back-guide <guide.json>]
 
 writes baked.glb (the part and its caps with their textures, skinned to the rig), <id>_masks/
 with the tint mask, bake.json (the tint groups' default colors, and which is skin) and renders
@@ -39,7 +44,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 import texels  # noqa: E402
 from add_caps import CAP_INFIX  # noqa: E402
-from bake_layer import FRONT_FULL, FRONT_START, face_out, outer_faces, surface_maps  # noqa: E402
+from bake_layer import (FRONT_FULL, FRONT_START, face_out, outer_faces,  # noqa: E402
+                        paint_from_image, surface_maps)
 from fit_layer import guide_pixels  # noqa: E402
 import blend  # noqa: E402
 from blend import import_figure, read_image, render  # noqa: E402
@@ -50,6 +56,11 @@ import tints  # noqa: E402
 # garment, a body part isn't pushed onto the figure's surface, so the solid it was rebuilt into
 # can lie a few centimeters from the cut figure, where TRELLIS's sheets were thin
 BAKE_REACH = 0.06
+# How far from white a picture's pixel must be to be the part rather than its background, as the
+# distance between their colors (0 to 1 a channel). Well past partgen_lib/masks.py's PAINTED
+# (25 out of 255): the pictures' soft drop shadows and fur's pale fringe against the white
+# still came out as pale streaks down a paw's toes at 0.1
+BACKGROUND = 0.3
 # A tint group is the mannequin's skin when its default color has less than SKIN_CHROMA between
 # its strongest and weakest channels (out of 255), lies within SKIN_BAND of the mannequin's gray
 # in lightness (SKIN_GRAY, the guide render's middle; shadowed bone is darker), and its texels
@@ -115,6 +126,10 @@ def paint_front(base_image, covered, position, normal, picked, painted, guide):
     took it."""
     pixels = texels.read(base_image).reshape(-1, 4)
     size = guide["size"]
+    # Seen as the guide showed the slots, turned if it turned them (render_guides.py's --show)
+    turn = shown_turn(guide)
+    position = position @ turn[:3, :3].T + turn[:3, 3]
+    normal = normal @ turn[:3, :3].T
     column, row = (np.floor(v).astype(int) for v in guide_pixels(position, guide))
     on_image = covered & (column >= 0) & (column < size) & (row >= 0) & (row < size)
     inside = np.zeros_like(on_image)
@@ -127,6 +142,41 @@ def paint_front(base_image, covered, position, normal, picked, painted, guide):
     pixels[:, :3] = exact * facing[:, None] + pixels[:, :3] * (1 - facing[:, None])
     base_image.pixels.foreach_set(pixels.ravel().astype(np.float32))
     return int((facing > 0).sum())
+
+
+def paint_both(base_image, covered, position, normal, picked, painted, guide, back_picked,
+               back_painted, back_guide):
+    """Color the part from its front and back pictures (see paint_from_image), seen in the front
+    guide's turned frame. The back guide's turn is the front's and then a half turn about the
+    image's up, which turns the image left to right: its columns run the other way in this
+    frame. Gives how many texels took the front exactly and how many the back."""
+    turn = shown_turn(guide)
+    back_turn = shown_turn(back_guide)
+    half = back_turn @ np.linalg.inv(turn)
+    if not np.allclose(half[:3, :3], np.diag([-1.0, -1.0, 1.0]), atol=1e-3):
+        raise SystemExit("The back guide isn't the front one turned round about the image's up")
+    position = position @ turn[:3, :3].T + turn[:3, 3]
+    normal = normal @ turn[:3, :3].T
+    # A point's column in the back picture runs from half[0, 3] - x, so along -x from there
+    back_guide = dict(back_guide, turn=None, right=[-1.0, 0.0, 0.0],
+                      middleX=float(half[0, 3]) - back_guide.get("middleX", 0.0))
+    front, back, _ = paint_from_image(
+        base_image, covered, position, normal, picked, painted, dict(guide, turn=None),
+        colored=painted & not_background(picked),
+        back=(back_picked, back_painted, back_painted & not_background(back_picked), back_guide))
+    return front, back
+
+
+def not_background(picture):
+    """The pixels of a picture of a part on its own that aren't its white background: the
+    painted area takes in the background where the mannequin's render was, like between its
+    long fingers round a paw's short toes, which blurred into the toes' edges as white."""
+    return np.linalg.norm(picture[..., :3] - 1.0, axis=-1) > BACKGROUND
+
+
+def shown_turn(guide):
+    """The turn a guide shows the slots with, as a 4x4 matrix (see render_guides.py's --show)."""
+    return np.array(guide.get("turn") or np.eye(4), dtype=float)
 
 
 def tint_groups(defaults, mask_image, orm_image, covered):
@@ -146,14 +196,18 @@ def tint_groups(defaults, mask_image, orm_image, covered):
     return groups
 
 
-def skin_channel(groups):
+def skin_channel(groups, kept=()):
     """The biggest tint group that is the mannequin's skin (see SKIN_CHROMA), or None. A part of
     one group is all part, never skin: skin TRELLIS kept from the mannequin only ever borders the
-    part's own colors, and a single gray group is the part's matte plates or steel."""
+    part's own colors, and a single gray group is the part's matte plates or steel. Nor is a
+    group that keeps its lightness (kept, see tints.TINT_SPLIT): colorless beside the part's
+    colored texels, glossy like a paw's black pads, whose highlights make it gray on average."""
     if len(groups) < 2:
         return None
     best = None
     for channel, group in groups.items():
+        if channel in kept:
+            continue
         rgb = [int(group["color"][i:i + 2], 16) for i in (1, 3, 5)]
         gray = max(rgb) - min(rgb) < SKIN_CHROMA and abs(sum(rgb) / 3 - SKIN_GRAY) < SKIN_BAND
         if gray and group["metal"] < SKIN_METAL:
@@ -200,6 +254,11 @@ def main():
     parser.add_argument("--size", type=int, default=None,
                         help="Texture size; by default from the part's area (see "
                         "texels.texture_size)")
+    parser.add_argument("--back-image", help="A picture of the part's other side, painted over "
+                                             "--back-guide's render.")
+    for name in ("--back-painted", "--back-guide"):
+        parser.add_argument(name, help="With --back-image: where it shows the part, and its "
+                                       "guide.json.")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
 
@@ -234,18 +293,27 @@ def main():
         guide = json.load(file)
     picked = read_image(args.image)
     painted = read_image(args.painted)[..., 0] > 0.5
-    front = paint_front(base_image, covered, position, normal, picked, painted, guide)
+    if args.back_image:
+        with open(args.back_guide, encoding="utf-8") as file:
+            back_guide = json.load(file)
+        front, back = paint_both(base_image, covered, position, normal, picked, painted, guide,
+                                 read_image(args.back_image),
+                                 read_image(args.back_painted)[..., 0] > 0.5, back_guide)
+    else:
+        front = paint_front(base_image, covered, position, normal, picked, painted, guide)
+        back = 0
+    kept = []
     defaults, original = tints.tint_masks(base_image, covered, out / (args.name + "_masks"),
-                                        surface=(position, normal))
+                                        surface=(position, normal), kept=kept)
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
-    skin = skin_channel(groups)
+    skin = skin_channel(groups, kept)
     base_image.pack()
     bpy.data.objects.remove(high)
     dress_caps(low, caps)
 
-    report = {"front_texels": front, "reversed_normals": reversed_, "inner_faces": inner,
-              "filled_texels": filled, "defaults": defaults, "groups": groups,
+    report = {"front_texels": front, "back_texels": back, "reversed_normals": reversed_, "inner_faces": inner,
+              "filled_texels": filled, "defaults": defaults, "groups": groups, "detail": kept,
               "skin": skin, "caps": [c.name for c in caps], "size": args.size}
     print("[bake_body]", json.dumps(report))
     with open(out / "bake.json", "w", encoding="utf-8") as file:

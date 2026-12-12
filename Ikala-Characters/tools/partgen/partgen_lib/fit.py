@@ -522,6 +522,14 @@ def fit_body_part(config, batch, brief):
     body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
     slots = ",".join(part["covers"])
     left_open = ",".join(seam for seam, mode in part["seams"].items() if mode == "open")
+    painted = painted_area(config, brief, out)
+    # A picture of the part's other side colors it, when there is one (see backs.py)
+    back = back_image(folder, brief)
+    back_args = []
+    if back is not None:
+        picture, back_painted, _ = back_area(config, brief, out, back)
+        back_args = ["--back-image", picture, "--back-painted", back_painted,
+                     "--back-guide", guides(config, part, "back") / "guide.json"]
     steps = [
         ("fit_body.py", "fit.json",
          ["--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
@@ -542,9 +550,9 @@ def fit_body_part(config, batch, brief):
         ("bake_body.py", "bake.json",
          ["--weighted", out / "weighted.blend", "--figure", out / "part.glb",
           "--image", fit_image(folder, brief),
-          "--painted", painted_area(config, brief, out), "--guide",
+          "--painted", painted, "--guide",
           guides(config, part) / "guide.json", "--out", out, "--name", brief["id"],
-          "--slots", slots]),
+          "--slots", slots, *back_args]),
     ]
     reports = {}
     fresh(out, [report for _, report, _ in steps])

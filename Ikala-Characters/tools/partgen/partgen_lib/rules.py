@@ -28,8 +28,8 @@ RULE_KEYS = frozenset((
     "hangs", "hides", "isolated", "keepThin", "legGap", "length", "line", "maskDown",
     "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd",
     "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root", "scale",
-    "shell", "side", "size", "slots", "socket", "template", "texture", "topClearance",
-    "triangles", "view", "voxel", "wholeMask", "wrap"))
+    "shell", "show", "side", "size", "slots", "socket", "template", "texture", "topClearance",
+    "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror
@@ -254,7 +254,8 @@ def body_of(brief):
     rule = dict(rules[group], **brief.get("fit", {}))
     part = {"id": "body_" + brief["id"], "group": group, "covers": named, "seams": seams,
             "keepsOut": [s["id"] for s in plan["slots"] if s["id"] not in named],
-            "isolated": bool(rule.get("isolated")), "roll": rule.get("roll", 0)}
+            "isolated": bool(rule.get("isolated")), "roll": rule.get("roll", 0),
+            "show": rule.get("show"), "up": rule.get("up")}
     return part, rule
 
 

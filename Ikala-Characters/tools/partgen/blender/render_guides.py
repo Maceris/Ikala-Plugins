@@ -9,7 +9,12 @@ maps match the render pixel for pixel. --frame narrows the view onto part of the
 turns the camera about its view, so the body shows turned that many degrees counterclockwise:
 a leg standing straight up, painted on its own, TRELLIS takes for one of a pair, and makes
 both, or the hips too; slanted like an arm in the A pose, it makes the one. --view sees the body
-from the back or from its left side instead of the front, like a cape from behind.
+from the back or from its left side instead of the front, like a cape from behind. --show turns
+the slots --only renders about their middle so that a side of them, given as the direction it
+faces at rest, faces the camera: a hand or a paw only looks like one from its palm or back, and
+the hanging hand shows the camera its edge. --up then turns them about the view so a direction
+at rest, like the way the fingers point, points up the image. guide.json's "turn" is that turn, a 4x4 matrix from
+the slots at rest to where they are shown, which fit_body.py and bake_body.py undo.
 
 --chain renders a stand-in for a part on one of the body plan's extension chains instead of the
 body: a plain tail, wing or cape along the chain's bones at rest (the hand-made test shapes from
@@ -17,7 +22,8 @@ tools/blender/test_extensions.py), --chain-scale times the rig's length, so a ge
 wing comes out in the chain's pose and proportions.
 
     blender -b --python render_guides.py -- --body <male.blend> --out <folder> [--size 1024]
-        [--frame x,z,view] [--only <slot>,<slot>] [--roll degrees] [--view front|back|left]
+        [--frame x,z,view] [--only <slot>,<slot> [--show x,y,z [--up x,y,z]]] [--roll degrees]
+        [--view front|back|left]
         [--chain tail|wing.L [--chain-scale 1]]
 
 writes gray.png, depth.png (near is white), normal.png (ControlNet's colors), slots.png (which
@@ -147,14 +153,32 @@ def save(path, array):
     image.save()
 
 
-def render_gray(path, size, only=None):
-    """A plain studio render from the guide camera, gray body (or some slots of it) on white."""
+def shown_turn(points, show, up=None):
+    """The turn, about the points' middle, that makes the side facing the direction show face the
+    camera, then the direction up point up the image as near as it can, as a 4x4 matrix."""
+    middle = Vector(((points.min(axis=0) + points.max(axis=0)) / 2).tolist())
+    rotation = Vector(show).normalized().rotation_difference(-Vector(LOOK)).to_matrix()
+    if up is not None:
+        # Up as shown, flattened onto the image, turned about the view onto the image's up
+        shown = rotation @ Vector(up)
+        shown -= Vector(LOOK) * shown.dot(Vector(LOOK))
+        if shown.length > 1e-6:
+            rotation = shown.rotation_difference(Vector((0, 0, 1))).to_matrix() @ rotation
+    rotation = rotation.to_4x4()
+    return Matrix.Translation(middle) @ rotation @ Matrix.Translation(-middle)
+
+
+def render_gray(path, size, only=None, turn=None):
+    """A plain studio render from the guide camera, gray body (or some slots of it) on white,
+    the slots turned by the 4x4 matrix turn if there is one."""
     scene = bpy.context.scene
     material = bpy.data.materials.new("guide")
     material.diffuse_color = GRAY
     for obj in bpy.data.objects:
         if obj.type == "MESH":
             obj.hide_render = bool(only) and slot_of(obj) not in only
+            if turn is not None and not obj.hide_render:
+                obj.matrix_world = turn @ obj.matrix_world
             obj.data.materials.clear()
             obj.data.materials.append(material)
             obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
@@ -200,6 +224,10 @@ def main():
                                         "of the body, in meters, instead of the whole body.")
     parser.add_argument("--only", help="Comma-separated slots to render on their own, the rest "
                                        "of the body left out, like a forearm and hand.")
+    parser.add_argument("--show", help="x,y,z: with --only, turn the slots so their side facing "
+                                       "this direction at rest faces the camera.")
+    parser.add_argument("--up", help="x,y,z: with --show, the direction at rest that points up "
+                                     "the image.")
     parser.add_argument("--roll", type=float, default=0.0,
                         help="Degrees to turn the camera about its view; the body shows turned "
                              "that much counterclockwise.")
@@ -222,6 +250,14 @@ def main():
         only = {slot_of(stand_in(args.chain, args.chain_scale))}
 
     points, faces, names, starts = body_mesh(only)
+    turn = None
+    if args.show:
+        if not only:
+            raise SystemExit("--show turns the slots --only renders, so give --only too")
+        turn = shown_turn(points, [float(v) for v in args.show.split(",")],
+                          [float(v) for v in args.up.split(",")] if args.up else None)
+        m = np.array(turn)
+        points = points @ m[:3, :3].T + m[:3, 3]
     depth, normal, face = trace(points, faces, args.size)
     slots = [slot_of(bpy.data.objects[name]) for name in names]
     owner = np.searchsorted(starts, face, side="right")
@@ -240,7 +276,7 @@ def main():
                   -(normal @ np.array(LOOK, dtype=float))], axis=-1)
     normal_image = np.where(hit[..., None], n * 0.5 + 0.5, np.array([0.5, 0.5, 1.0]))
     save(os.path.join(args.out, "normal.png"), normal_image)
-    render_gray(os.path.join(args.out, "gray.png"), args.size, only)
+    render_gray(os.path.join(args.out, "gray.png"), args.size, only, turn)
 
     with open(os.path.join(args.out, "guide.json"), "w", encoding="utf-8") as file:
         json.dump({
@@ -256,6 +292,7 @@ def main():
             "covered": float(hit.mean()),
             "slots": slots,
             "only": sorted(only) if only else None,
+            "turn": [list(row) for row in turn] if turn is not None else None,
         }, file, indent=1)
     print("[guides] wrote %s: body covers %.0f%% of the image" % (args.out, hit.mean() * 100))
 

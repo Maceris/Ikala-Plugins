@@ -129,34 +129,68 @@ def guides(config, part=None, view="front"):
     figure in its pose: an arm on its own, TRELLIS turns as it pleases. An isolated part's guides
     show its own slots and nothing else, framed on them; fit_body.py works out its turn instead.
     A part on an extension chain gets a stand-in shape along its chain, with nothing else, seen
-    as its rule says (see chain_guides)."""
+    as its rule says (see chain_guides). An isolated part whose rule says which side to "show"
+    has its slots turned so that side faces the camera, like a hand's palm, framed on a first
+    unframed render of them turned; seen from the back, the other side faces it, turned about
+    the image's up so the render is the front's turned left to right (see backs.py)."""
     name = GUIDE_VARIANT if view == "front" else "%s_%s" % (GUIDE_VARIANT, view)
-    frame, only, roll = None, None, 0
+    frame, only, roll, show = None, None, 0, None
     if part is not None and part.get("group"):
         framed = part["covers"] if part.get("isolated") else frame_chain(part)
         roll = part.get("roll", 0) if part.get("isolated") else 0
-        name = "%s_%s%s%s" % (GUIDE_VARIANT, "only_" if part.get("isolated") else "",
-                              re.sub(r"[^a-z0-9]+", "_", "_".join(framed).lower()),
-                              "_roll%g" % roll if roll else "")
-        frame = body_frame(config, framed, roll)
+        show = part.get("show") if part.get("isolated") else None
+        up = part.get("up") if show else None
+        if show and painted_key is not None and not (
+                pathlib.Path(config["work"]) / "guides" / painted_key
+                / part_guide_name(part, framed, roll, show, up)).exists():
+            # A picture painted over guides that never showed the slots turned was painted
+            # before they were, over them as they are
+            show = up = None
+        if show and view == "back":
+            show = [-v for v in show]
+        name = part_guide_name(part, framed, roll, show, up)
         only = framed if part.get("isolated") else None
+        if not show:
+            frame = body_frame(config, framed, roll)
     folder = pathlib.Path(config["work"]) / "guides" / guide_key(config) / name
     source = folder / "guide.json"
     if not source.exists():
         body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
-        result = subprocess.run(
-            [config["blender"], *BLENDER_FLAGS, "--python",
-             str(TOOLS / "blender" / "render_guides.py"), "--", "--body", str(body),
-             "--out", str(folder), "--size", str(SDXL_SIZE)]
-            + (["--frame", "%.4f,%.4f,%.4f" % frame] if frame else [])
-            + (["--only", ",".join(only)] if only else [])
-            + (["--roll", str(roll)] if roll else [])
-            + (["--view", view] if view != "front" else []),
-            capture_output=True, text=True)
-        if result.returncode != 0 or not source.exists():
-            raise SystemExit("Rendering the guides failed:\n" + result.stdout[-2000:]
-                             + result.stderr[-2000:])
+        common = [config["blender"], *BLENDER_FLAGS, "--python",
+                  str(TOOLS / "blender" / "render_guides.py"), "--", "--body", str(body)]
+        shown = ["--only", ",".join(only)] if only else []
+        if show:
+            # Joined, since a direction starting with a minus would read as an option
+            shown += ["--show=" + ",".join("%g" % v for v in show)]
+            shown += ["--up=" + ",".join("%g" % v for v in up)] if up else []
+            scout = folder / "scout"
+            fresh(scout, ["guide.json"])
+            render(common + ["--out", str(scout), "--size", "256"] + shown)
+            frame = chain_frame(scout, roll)
+        render(common + ["--out", str(folder), "--size", str(SDXL_SIZE)]
+               + (["--frame=%.4f,%.4f,%.4f" % frame] if frame else []) + shown
+               + (["--roll", str(roll)] if roll else [])
+               + (["--view", view] if view != "front" and not show else []))
+        if not source.exists():
+            raise SystemExit("Rendering the guides wrote no " + str(source))
     return folder
+
+
+def part_guide_name(part, framed, roll, show, up=None):
+    """The name of a body part's guides folder, from what they show."""
+    return "%s_%s%s%s%s%s" % (GUIDE_VARIANT, "only_" if part.get("isolated") else "",
+                              re.sub(r"[^a-z0-9]+", "_", "_".join(framed).lower()),
+                              "_roll%g" % roll if roll else "",
+                              "_show%s" % "_".join("%g" % v for v in show) if show else "",
+                              "_up%s" % "_".join("%g" % v for v in up) if up else "")
+
+
+def render(command):
+    """Run render_guides.py, stopping if it fails."""
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit("Rendering the guides failed:\n" + result.stdout[-2000:]
+                         + result.stderr[-2000:])
 
 
 guide_keys = {}
@@ -357,6 +391,9 @@ def beyond_seams(config, folder, guide, part):
         if seam not in rings:
             raise SystemExit("The mannequin has no ring for the seam " + seam)
         ring = np.array(rings[seam], dtype=float)
+        # Turned as the guide shows the slots (render_guides.py's --show)
+        turn = np.array(guide.get("turn") or np.eye(4), dtype=float)
+        ring = ring @ turn[:3, :3].T + turn[:3, 3]
         center = ring.mean(0)
         normal = np.linalg.svd(ring - center)[2][2]
         line = np.array([normal[0], normal[2]])
@@ -569,6 +606,17 @@ def back_area(config, brief, out, picture):
         image = image.resize((gray.shape[1], gray.shape[0]), Image.LANCZOS)
     image.save(out / BACK_PICTURE)
     image = np.asarray(image, dtype=float)
+    if brief["kind"] == "body":
+        # A body part pictured on its own is all that isn't the white background, however gray
+        # (a paw's black pads), within reach of the front's outline turned round
+        part = np.sqrt(((image - 255) ** 2).sum(-1)) > PAINTED
+        front = Image.open(out / "painted_back.png").convert("L").transpose(
+            Image.Transpose.FLIP_LEFT_RIGHT).resize((gray.shape[1], gray.shape[0]))
+        part &= np.asarray(front.filter(ImageFilter.MaxFilter(BACK_REACH))) > 127
+        mask = Image.fromarray(part.astype(np.uint8) * 255).filter(ImageFilter.MedianFilter(5))
+        for name in (BACK_PAINTED, BACK_COLORED):
+            mask.save(out / name)
+        return out / BACK_PICTURE, out / BACK_PAINTED, out / BACK_COLORED
     distance = np.sqrt(((image - gray) ** 2).sum(-1))
     chroma = image.max(-1) - image.min(-1)
     garment = distance > GARMENT_SURE

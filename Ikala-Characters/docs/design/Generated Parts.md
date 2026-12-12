@@ -117,6 +117,32 @@ grazing angles. Fur takes a third subsurface, as the soft coat the user picked h
 anisotropic, which stretches highlights along the surface's tangent; a fitted part's tangents follow its texture layout,
 which runs any way across the fur, so anisotropy waits for a layout combed along the part.
 
+## Hands and feet are pictured from the palm and sole
+
+A hand or a paw only looks like one from its palm or its back; from the side it is a blob with a thumb. The mannequin's
+hanging hand shows the front camera its edge, so pictures of a bear paw over it came out as furry mittens, tails and
+clawed human hands, and the claws never reached the mesh. An isolated hand or foot is pictured on its own, so its
+slots can be turned without anything getting in the way: the body part rules turn a hand to show its palm and a foot
+its sole, the view a paw's pads, toes and claws are known by. Seen square on, a sole is all TRELLIS gets, and it made a
+flat paw-print plaque, so the palm and sole are tilted 40 degrees toward the front to show the part's thickness too.
+SDXL draws a paw toes up, and against a guide with its fingers down the fit kept the picture's up and seated the toes
+at the wrist, so the turned slots also point their fingers or toes up the picture. The fit lines the mesh up on the
+slots turned that way, then turns the result back, and the bake reads the picture through the same turn. The
+mannequin's long fingers still steer a picture toward a clawed hand, so a paw with short toes also loosens the guide.
+Pictures painted before the turn keep fitting over the unturned guides they were painted over. For the same reason, a
+part on a hand is captured close up from its palm and its back as well as from the side, and one on a foot from above.
+The hand's are nearly level: looked at steeply, the hanging hand has the shoulder and body behind it and its arm
+running into it end on.
+
+A hand or foot pictured from one side only took the picture's colors there; its sides and back kept TRELLIS's, and a
+bear paw's fur was brown where pictured and gray elsewhere. It gets a back picture, as garments do, and is colored from
+the two as they are: what faces either camera takes its picture, and the sides blend them. The back picture is the
+front picture turned left to right, which is the part's outline seen from the other side, edited into its back with
+the front as the reference; its guide is the slots turned the other way round, whose render is the front's turned left
+to right too, so the two line up without the mannequin's hand, whose outline a paw doesn't share. A part pictured on
+its own takes its colors only from what isn't the white background: its painted area takes in the background where the
+mannequin's long fingers were, round a paw's short toes, which blurred into the toes' edges as white.
+
 ## Backs come from a back picture
 
 The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,
@@ -137,6 +163,14 @@ back to the front's blur only because a step was skipped.
 Tint groups are found per mesh by color, so the same hat on two bodies could put its band on different palette
 channels. Variants after the first take the guide's channels by color (`--match-tints`). Small but distinct colors
 keep their own group, or a tricorn's trim merged into its felt.
+
+Grouping by color counts lightness little, so shading stays in one group, and colorless texels have no hue, so a paw's
+glossy black pads and claws fell in one gray group with its dark brown fur. A group whose texels are partly colorless
+and partly colored, each a good share, is two materials: the colorless ones are split off. A shaded cloth is colored
+light and dark, so it isn't split. The colorless group keeps its texture's lightness under its tint, as its light and
+dark are its gloss: tinted flat with its typical color, taken high against baked shadow, the black pads came out gray,
+and its gray average had it taken for the mannequin's skin. Each texel then takes the group most of its neighbors in
+the texture take, as the fur's pale hairs fell on the colorless side one by one and showed as specks.
 
 ## Rigid accessories are cut where hidden
 
