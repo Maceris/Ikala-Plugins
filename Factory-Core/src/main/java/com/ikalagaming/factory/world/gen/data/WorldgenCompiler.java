@@ -1691,6 +1691,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final List<Structure> outskirts = new ArrayList<>();
         final List<Double> outskirtWeights = new ArrayList<>();
         good &= weighted(field, "outskirts", outskirts, outskirtWeights);
+        final List<Structure> core = new ArrayList<>();
+        final List<Double> coreWeights = new ArrayList<>();
+        good &= weighted(field, "core", core, coreWeights);
         final int[] houseCount = range(field, "count", WorldgenSchemas.DEFAULT_VILLAGE_COUNT);
         final int[] outskirtCount =
                 range(field, "outskirts_count", WorldgenSchemas.DEFAULT_OUTSKIRTS_COUNT);
@@ -1701,6 +1704,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 range(field, "branch_length", WorldgenSchemas.DEFAULT_BRANCH_LENGTH);
         final Block lane = stateBlock(field.get("lane"));
         final Block path = field.has("path") ? stateBlock(field.get("path")) : null;
+        final Block square = field.has("square") ? stateBlock(field.get("square")) : null;
+        final Block squareSteps =
+                field.has("square_steps") ? stateBlock(field.get("square_steps")) : null;
+        final Block side = field.has("side_lane") ? stateBlock(field.get("side_lane")) : null;
         if (!good
                 || houseCount == null
                 || outskirtCount == null
@@ -1736,7 +1743,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     path,
                     field.get("path_width").integer(WorldgenSchemas.DEFAULT_VILLAGE_PATH_WIDTH),
                     field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP),
-                    field.get("setback").integer(WorldgenSchemas.DEFAULT_SETBACK));
+                    field.get("setback").integer(WorldgenSchemas.DEFAULT_SETBACK),
+                    square,
+                    side,
+                    field.get("side_lane_width").integer(0),
+                    core,
+                    coreWeights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    field.get("core_radius").integer(0),
+                    field.get("core_gap")
+                            .integer(field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP)),
+                    squareSteps);
         } catch (IllegalArgumentException e) {
             field.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
             return null;
@@ -1881,7 +1897,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     first.get(),
                     kinds,
                     weights.stream().mapToDouble(Double::doubleValue).toArray(),
-                    root.get("window_spacing").integer(WorldgenSchemas.DEFAULT_WINDOW_SPACING));
+                    root.get("window_spacing").integer(WorldgenSchemas.DEFAULT_WINDOW_SPACING),
+                    root.get("households").integer(0),
+                    root.get("households_per_storey").integer(0));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
             return null;

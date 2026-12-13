@@ -24,6 +24,10 @@ import java.util.Map;
  * @param kinds The kinds the other rooms are chosen from.
  * @param weights How likely each of {@code kinds} is.
  * @param windowSpacing How far apart windows are along an outer wall, in blocks; 0 for none.
+ * @param households How many households live in the whole building; 0 when nobody lives there, as
+ *     in a barn or an inn.
+ * @param householdsPerStorey How many more households live on each storey, as lodgers above a shop
+ *     or a family to each floor of a town house.
  */
 public record BuildingPlan(
         int @NonNull [] width,
@@ -37,7 +41,9 @@ public record BuildingPlan(
         @NonNull RoomKind first,
         @NonNull List<RoomKind> kinds,
         double @NonNull [] weights,
-        int windowSpacing) {
+        int windowSpacing,
+        int households,
+        int householdsPerStorey) {
 
     /** The smallest a building may be across, so it has a room inside its walls. */
     public static final int MIN_ACROSS = 4;
@@ -69,6 +75,8 @@ public record BuildingPlan(
      * @param kinds The other rooms' kinds.
      * @param weights Their weights.
      * @param windowSpacing Window spacing.
+     * @param households Households in the whole building.
+     * @param householdsPerStorey Households on each storey.
      */
     public BuildingPlan {
         kinds = List.copyOf(kinds);
@@ -92,9 +100,22 @@ public record BuildingPlan(
         if (windowSpacing < 0) {
             throw new IllegalArgumentException("window_spacing can't be below 0");
         }
+        if (households < 0 || householdsPerStorey < 0) {
+            throw new IllegalArgumentException("households can't be below 0");
+        }
         if (storeys[1] > 1 && materials.get(MaterialSet.LADDER) == null) {
             throw new IllegalArgumentException("A building of more than one storey needs a ladder");
         }
+    }
+
+    /**
+     * How many households live in a building of this plan.
+     *
+     * @param storeys How many storeys it was rolled.
+     * @return The households.
+     */
+    public int householdsIn(int storeys) {
+        return households + householdsPerStorey * storeys;
     }
 
     /**

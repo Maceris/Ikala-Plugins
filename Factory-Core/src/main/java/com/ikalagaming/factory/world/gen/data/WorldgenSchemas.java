@@ -472,7 +472,19 @@ public final class WorldgenSchemas {
                             DEFAULT_WINDOW_SPACING,
                             0,
                             BuildingPlan.MAX_ACROSS,
-                            "How far apart windows are; 0 for none"));
+                            "How far apart windows are; 0 for none"),
+                    Field.integer(
+                            "households",
+                            0,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How many households live in the whole building; 0 when nobody does"),
+                    Field.integer(
+                            "households_per_storey",
+                            0,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How many more households live on each storey"));
 
     /** One of a template's palette keys. */
     static final Schema PALETTE_ENTRY =
@@ -756,7 +768,47 @@ public final class WorldgenSchemas {
                             DEFAULT_SETBACK,
                             0,
                             Integer.MAX_VALUE,
-                            "How far a house's front keeps from its lane's edge, in blocks"));
+                            "How far a house's front keeps from its lane's edge, in blocks"),
+                    Field.text(
+                            "square",
+                            null,
+                            "What the green is paved with, as a town's square, flat at one"
+                                    + " height; none to leave it"),
+                    Field.text(
+                            "square_steps",
+                            null,
+                            "The stairs stepping up or down from the square to the ground,"
+                                    + " written rising to the north; the square's block when not"
+                                    + " given"),
+                    Field.text(
+                            "side_lane",
+                            null,
+                            "What side lanes are made of; the lanes' block when not given"),
+                    Field.integer(
+                            "side_lane_width",
+                            0,
+                            0,
+                            StructureVillage.MAX_LANE_WIDTH,
+                            "How wide side lanes are, in blocks; the lanes' width when 0"),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "core",
+                                    STRUCTURE_ENTRY,
+                                    "The houses near the middle instead of the others, chosen by"
+                                            + " weight, such as a town's stone houses")),
+                    Field.integer(
+                            "core_radius",
+                            0,
+                            0,
+                            StructureVillage.MAX_LENGTH,
+                            "How far from the middle the core reaches, in blocks"),
+                    Field.integer(
+                            "core_gap",
+                            DEFAULT_GROUP_GAP,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far apart core houses keep from other pieces, in blocks: 0 for"
+                                    + " rows wall to wall; the gap when not given"));
 
     /** A structure. */
     public static final Schema STRUCTURE =

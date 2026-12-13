@@ -185,10 +185,11 @@ public final class WorldGenerator {
                     } else if (!placement.structure().members().isEmpty()) {
                         out.add(
                                 String.format(
-                                        "%s%s, %d pieces",
+                                        "%s%s, %d pieces, %d households",
                                         prefix,
                                         placement.structure().id(),
-                                        placement.pieces().size()));
+                                        placement.pieces().size(),
+                                        Structures.households(placement)));
                         for (Structures.Instance instance : placement.pieces()) {
                             describe(out, "  ", instance);
                         }

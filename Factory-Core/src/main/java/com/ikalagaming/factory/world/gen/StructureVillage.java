@@ -11,7 +11,9 @@ import java.util.List;
  * A village: a green with a piece in its middle and public places around it, lanes that wander out
  * from it with side lanes off them, houses along both sides of every lane facing it, and outskirts
  * such as fields past the houses. Every piece is fitted to its own ground, and paths run from each
- * door to its lane. See the Generation Data Format design doc.
+ * door to its lane. A town is a village with a paved square for its green, main streets wider than
+ * its side lanes, and a core of other houses near the square. See the Generation Data Format design
+ * doc.
  *
  * @param center What stands in the middle of the green, such as a well.
  * @param around Public places, placed once each around the green, facing its middle.
@@ -38,6 +40,16 @@ import java.util.List;
  * @param pathWidth How wide those paths are, in blocks.
  * @param gap How far apart pieces keep, in blocks.
  * @param setback How far a house's front keeps from its lane's edge, in blocks.
+ * @param square What the green is paved with, or null to leave it as it is.
+ * @param side What side lanes are made of; the lanes' block when not given.
+ * @param sideWidth How wide side lanes are, in blocks; the lanes' width when 0.
+ * @param core The houses near the middle, chosen by weight instead of the others; may be empty.
+ * @param coreWeights How likely each is, in the same order.
+ * @param coreRadius How far from the middle a house is in the core, in blocks; 0 for no core.
+ * @param coreGap How far apart core houses keep from other pieces, in blocks: 0 for rows of houses
+ *     wall to wall.
+ * @param squareSteps The stairs that step up or down from the square to the ground, written rising
+ *     to the north; null for steps of the square's own block.
  */
 public record StructureVillage(
         @NonNull Structure center,
@@ -64,10 +76,18 @@ public record StructureVillage(
         Block path,
         int pathWidth,
         int gap,
-        int setback) {
+        int setback,
+        Block square,
+        Block side,
+        int sideWidth,
+        @NonNull List<Structure> core,
+        double @NonNull [] coreWeights,
+        int coreRadius,
+        int coreGap,
+        Block squareSteps) {
 
     /** The most houses or outskirts a village can have. */
-    public static final int MAX_PIECES = 256;
+    public static final int MAX_PIECES = 512;
 
     /** The most lanes or side lanes a village can have. */
     public static final int MAX_LANES = 32;
@@ -106,11 +126,32 @@ public record StructureVillage(
      * @param pathWidth How wide door paths are.
      * @param gap How far apart pieces keep.
      * @param setback How far houses keep from their lane.
+     * @param square What the green is paved with.
+     * @param side What side lanes are made of.
+     * @param sideWidth How wide side lanes are.
+     * @param core The houses near the middle.
+     * @param coreWeights Their weights.
+     * @param coreRadius How far the core reaches.
+     * @param coreGap How far apart core houses keep.
+     * @param squareSteps The square's steps.
      */
     public StructureVillage {
         around = List.copyOf(around);
         houses = List.copyOf(houses);
         outskirts = List.copyOf(outskirts);
+        core = List.copyOf(core);
+        if (side == null) {
+            side = lane;
+        }
+        if (sideWidth == 0) {
+            sideWidth = laneWidth;
+        }
+        if (core.size() != coreWeights.length) {
+            throw new IllegalArgumentException("A village needs a weight per core house");
+        }
+        if (coreRadius < 0 || core.isEmpty() != (coreRadius == 0)) {
+            throw new IllegalArgumentException("core and core_radius go together");
+        }
         if (houses.isEmpty() || houses.size() != houseWeights.length) {
             throw new IllegalArgumentException("A village needs houses, with a weight for each");
         }
@@ -132,14 +173,17 @@ public record StructureVillage(
         if (green < 0 || green >= maxLength) {
             throw new IllegalArgumentException("green must be from 0 to below the longest lane");
         }
-        if (laneWidth < 1 || laneWidth > MAX_LANE_WIDTH) {
+        if (laneWidth < 1
+                || laneWidth > MAX_LANE_WIDTH
+                || sideWidth < 1
+                || sideWidth > MAX_LANE_WIDTH) {
             throw new IllegalArgumentException("lane width must be from 1 to " + MAX_LANE_WIDTH);
         }
         if (pathWidth < 1 || pathWidth > StructureGroup.MAX_PATH_WIDTH) {
             throw new IllegalArgumentException(
                     "path width must be from 1 to " + StructureGroup.MAX_PATH_WIDTH);
         }
-        if (gap < 0 || setback < 0) {
+        if (gap < 0 || setback < 0 || coreGap < 0) {
             throw new IllegalArgumentException("gap and setback can't be below 0");
         }
         // The fields aren't set until the end, so this reads the arguments
@@ -147,6 +191,7 @@ public record StructureVillage(
         members.add(center);
         members.addAll(houses);
         members.addAll(outskirts);
+        members.addAll(core);
         for (Structure piece : members) {
             if (piece.group() != null || piece.village() != null) {
                 throw new IllegalArgumentException(
@@ -177,6 +222,16 @@ public record StructureVillage(
      */
     public Structure pickHouse(double roll) {
         return pick(houses, houseWeights, roll);
+    }
+
+    /**
+     * Choose a core house by weight.
+     *
+     * @param roll A roll from 0 up to 1.
+     * @return The house.
+     */
+    public Structure pickCore(double roll) {
+        return pick(core, coreWeights, roll);
     }
 
     /**
@@ -223,6 +278,7 @@ public record StructureVillage(
         out.addAll(around);
         out.addAll(houses);
         out.addAll(outskirts);
+        out.addAll(core);
         return out;
     }
 
@@ -247,7 +303,8 @@ public record StructureVillage(
      */
     public int across() {
         final int pieces = 2 * largestPiece();
-        final int lanes = maxLength + maxBranchLength + laneWidth + setback + pieces;
+        final int lanes =
+                maxLength + maxBranchLength + Math.max(laneWidth, sideWidth) + setback + pieces;
         return 2 * Math.max(lanes, green + pieces) + 1;
     }
 }

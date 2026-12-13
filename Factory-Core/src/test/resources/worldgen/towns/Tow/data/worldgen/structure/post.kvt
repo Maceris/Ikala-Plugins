@@ -1,0 +1,4 @@
+{type:"template", template:"tow:post", rotation:"none",
+ anchor:{min_air:3, max_step:2},
+ adapt:{foundation:{block:"test:stone", max_depth:4}, carve:{max_height:4}},
+ clearance:1}

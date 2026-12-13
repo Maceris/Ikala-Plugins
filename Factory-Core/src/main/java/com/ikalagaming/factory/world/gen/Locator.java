@@ -105,7 +105,8 @@ public final class Locator {
     }
 
     /**
-     * Every structure the world type's sets can place, groups' and villages' pieces included, by ID.
+     * Every structure the world type's sets can place, groups' and villages' pieces included, by
+     * ID.
      *
      * @return The structures.
      */

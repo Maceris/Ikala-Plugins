@@ -364,6 +364,28 @@ class TestBuildings {
         return false;
     }
 
+    /**
+     * A building's households: none by default, its own and more on each storey it was rolled, and
+     * never below none.
+     */
+    @Test
+    void testHouseholds() {
+        assertEquals(0, plan(HOUSE).householdsIn(3));
+        final String lodgings =
+                HOUSE.replace(
+                        "window_spacing:3,",
+                        "window_spacing:3," + " households:1, households_per_storey:2,");
+        assertEquals(7, plan(lodgings).householdsIn(3));
+        assertEquals(3, plan(lodgings).householdsIn(1));
+        assertFalse(
+                errors(
+                                data(HOUSE.replace(
+                                                "window_spacing:3,",
+                                                "window_spacing:3, households:-1,"))
+                                        .compileAll())
+                        .isEmpty());
+    }
+
     /** A building of more than one storey needs a ladder, and ranges must be in order. */
     @Test
     void testBadBuildings() {

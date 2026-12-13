@@ -220,7 +220,7 @@ class TestDeterminism {
      */
     @Test
     void testStructuresOrderAndThreadsDontMatter() throws Exception {
-        final String[] mods = {"villages", "hamlets", "structures", "trees", "features"};
+        final String[] mods = {"towns", "villages", "hamlets", "structures", "trees", "features"};
         final List<ChunkPos> area = new ArrayList<>();
         for (int y = -1; y <= 0; ++y) {
             for (int z = -2; z <= 4; ++z) {

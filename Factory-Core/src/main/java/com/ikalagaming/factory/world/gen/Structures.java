@@ -134,6 +134,21 @@ final class Structures {
     /** How many more times a village may try to fit pieces, past that. */
     private static final int EXTRA_FITS = 40;
 
+    /** The most a town square cuts or fills a column to bring it to the square's height. */
+    private static final int SQUARE_SLACK = 8;
+
+    /** How many rings of steps a town square may have around it, up or down to the ground. */
+    private static final int SQUARE_RINGS = 8;
+
+    /** How far above and below a town square's height it looks for the ground. */
+    private static final int SQUARE_REACH = SQUARE_SLACK + SQUARE_RINGS;
+
+    /** How far apart columns are sampled to find a town square's height. */
+    private static final int SQUARE_SAMPLE = 2;
+
+    /** How far past a town square's edge houses keep. */
+    private static final int SQUARE_MARGIN = 2;
+
     /**
      * A structure set's cell.
      *
@@ -225,6 +240,8 @@ final class Structures {
      * @param width How wide it is, in blocks.
      * @param block What it is made of.
      * @param slack How far above and below its points' heights it looks for the ground.
+     * @param round Whether it levels and paves every column within half its width of its one point
+     *     at that point's height, as a town's square, instead of running through its points.
      * @param bounds Every block it can change.
      */
     record Lane(
@@ -236,6 +253,7 @@ final class Structures {
             int width,
             Block block,
             int slack,
+            boolean round,
             Footprint bounds) {}
 
     /**
@@ -556,6 +574,35 @@ final class Structures {
      */
     private static long cellHash(StructureSet set, long cellX, long cellZ) {
         return WorldgenHash.combine(set.salt(), WorldgenHash.combine(cellX, cellZ));
+    }
+
+    /**
+     * How many households live in a piece: its building's, by how many storeys it was rolled; none
+     * in a template.
+     *
+     * @param instance The piece.
+     * @return The households.
+     */
+    static int households(@NonNull Instance instance) {
+        final BuildingPlan plan = instance.structure().building();
+        if (plan == null) {
+            return 0;
+        }
+        return plan.householdsIn(Buildings.size(plan, instance.seed()).storeys());
+    }
+
+    /**
+     * How many households live in a placement's pieces.
+     *
+     * @param placement The placement.
+     * @return The households.
+     */
+    static int households(@NonNull Placement placement) {
+        int total = 0;
+        for (Instance piece : placement.pieces()) {
+            total += households(piece);
+        }
+        return total;
     }
 
     /**
@@ -1011,6 +1058,7 @@ final class Structures {
                 width,
                 block,
                 slack,
+                false,
                 bounds);
     }
 
@@ -1019,7 +1067,7 @@ final class Structures {
      *
      * @param points Its points: x, z and the ground's height.
      */
-    private record Walk(List<long[]> points) {}
+    private record Walk(List<long[]> points, int width, Block block) {}
 
     /**
      * A place beside a village lane where a piece may stand, facing the lane.
@@ -1028,8 +1076,9 @@ final class Structures {
      * @param nx Which way is out from the lane: x.
      * @param nz Which way is out from the lane: z.
      * @param distance How far the point is from the village's middle.
+     * @param width How wide its lane is.
      */
-    private record Plot(long[] point, double nx, double nz, double distance) {}
+    private record Plot(long[] point, double nx, double nz, double distance, int width) {}
 
     /**
      * Work out what a village's cell holds: its middle piece fitted like any structure, lanes
@@ -1115,7 +1164,27 @@ final class Structures {
         }
         final List<Instance> pieces = new ArrayList<>();
         pieces.add(middle.instance());
-        final long anchor = middle.instance().y() + center.ground();
+        long ground = middle.instance().y() + center.ground();
+        if (village.square() != null) {
+            // A town's square is flat at the height most of its ground is at, its middle on it
+            final long level = squareLevel(midX, midZ, ground, village.green());
+            if (level != ground) {
+                final Fit leveled =
+                        fitAt(
+                                center,
+                                centerSize,
+                                centerTurns,
+                                midX - centerSize[0] / 2,
+                                midZ - centerSize[2] / 2,
+                                centerSeed,
+                                level);
+                if (leveled.instance() != null) {
+                    pieces.set(0, leveled.instance());
+                    ground = level;
+                }
+            }
+        }
+        final long anchor = ground;
 
         // Public places around the green, facing its middle, a little further out each try
         final List<long[]> targets = new ArrayList<>();
@@ -1137,17 +1206,23 @@ final class Structures {
                 if (overlaps(pieces, px, pz, size, village.gap())) {
                     continue;
                 }
+                // On a town's square, at its height
+                final boolean onSquare =
+                        village.square() != null
+                                && onGreen(px, pz, size, midX, midZ, village.green());
                 final Fit fit =
-                        fit(
-                                piece,
-                                size,
-                                turns,
-                                px,
-                                pz,
-                                pieceSeed,
-                                anchor + piece.maxStep() + PLOT_STEP,
-                                anchor - piece.maxStep() - PLOT_STEP,
-                                null);
+                        onSquare
+                                ? fitAt(piece, size, turns, px, pz, pieceSeed, anchor)
+                                : fit(
+                                        piece,
+                                        size,
+                                        turns,
+                                        px,
+                                        pz,
+                                        pieceSeed,
+                                        anchor + piece.maxStep() + PLOT_STEP,
+                                        anchor - piece.maxStep() - PLOT_STEP,
+                                        null);
                 if (fit.instance() != null) {
                     pieces.add(fit.instance());
                     targets.add(new long[] {midX, midZ, anchor});
@@ -1177,7 +1252,11 @@ final class Structures {
                     structure,
                     spread + village.green(),
                     pieces,
-                    random);
+                    random,
+                    village.laneWidth(),
+                    village.lane(),
+                    midX,
+                    midZ);
         }
         final int mains = walks.size();
         final int branchCount =
@@ -1196,41 +1275,62 @@ final class Structures {
             final long[] next = parent.points().get(at + 1);
             final double heading =
                     Math.atan2(next[1] - from[1], next[0] - from[0]) + side * Math.PI / 2 + jitter;
-            walk(walks, from, heading, length, anchor, structure, spread, pieces, random);
+            walk(
+                    walks,
+                    from,
+                    heading,
+                    length,
+                    anchor,
+                    structure,
+                    spread,
+                    pieces,
+                    random,
+                    village.sideWidth(),
+                    village.side(),
+                    midX,
+                    midZ);
         }
         if (walks.isEmpty()) {
             return Placement.rejected("no lane fits");
         }
 
         // Outskirts at the lanes' far ends, then houses beside the lanes, nearest the middle first
-        final List<Plot> plots = plots(walks, midX, midZ, village.green());
+        final List<Plot> plots = plots(walks, midX, midZ, village.green(), village.coreRadius());
         final int houseTarget = roll(random, village.minHouses(), village.maxHouses());
         final int outskirtTarget = roll(random, village.minOutskirts(), village.maxOutskirts());
         linePlots(
                 plots.reversed(),
                 outskirtTarget,
                 village::pickOutskirt,
+                null,
+                0,
                 random,
                 village,
                 walks,
                 pieces,
-                targets);
+                targets,
+                midX,
+                midZ);
         final int houses =
                 linePlots(
                         plots,
                         houseTarget,
                         village::pickHouse,
+                        village.core().isEmpty() ? null : village::pickCore,
+                        village.coreRadius(),
                         random,
                         village,
                         walks,
                         pieces,
-                        targets);
+                        targets,
+                        midX,
+                        midZ);
         if (houses < village.minHouses()) {
             fitted[0] = houses;
             return Placement.rejected(
                     houses == 1 ? "only 1 house fits" : "only " + houses + " houses fit");
         }
-        return villagePlacement(structure, pieces, walks, targets, publicPlaces);
+        return villagePlacement(structure, pieces, walks, targets, publicPlaces, anchor);
     }
 
     /**
@@ -1240,45 +1340,58 @@ final class Structures {
      * @param plots The places beside the lanes, in the order to try them.
      * @param target How many pieces to stand.
      * @param pick Chooses a piece from a roll.
+     * @param core Chooses a piece from a roll for places nearer the middle than the core's radius,
+     *     or null for no core.
+     * @param coreRadius How far the core reaches.
      * @param random The village's numbers.
      * @param village The village.
      * @param walks Its lanes.
      * @param pieces The pieces standing so far, which this adds to.
      * @param targets Where each piece's door path goes, which this adds to.
+     * @param midX The village's middle: x.
+     * @param midZ The village's middle: z.
      * @return How many it stood.
      */
     private int linePlots(
             List<Plot> plots,
             int target,
             DoubleFunction<Structure> pick,
+            DoubleFunction<Structure> core,
+            int coreRadius,
             Random random,
             StructureVillage village,
             List<Walk> walks,
             List<Instance> pieces,
-            List<long[]> targets) {
+            List<long[]> targets,
+            long midX,
+            long midZ) {
         if (target == 0) {
             return 0;
         }
         int fitsLeft = FITS_PER_PIECE * target + EXTRA_FITS;
         int placed = 0;
-        Structure next = pick.apply(random.nextDouble());
+        double roll = random.nextDouble();
         long nextSeed = random.nextLong();
         for (Plot plot : plots) {
             if (placed >= target || fitsLeft <= 0) {
                 break;
             }
             final long[] point = plot.point();
+            final boolean inCore = core != null && plot.distance() < coreRadius;
+            final Structure next = (inCore ? core : pick).apply(roll);
             final int turns =
                     next.turns()
                             ? facing(-Math.round(plot.nx() * 100), -Math.round(plot.nz() * 100))
                             : 0;
             final int[] size = size(next, turns, nextSeed);
             final double depth = Math.abs(plot.nx()) > Math.abs(plot.nz()) ? size[0] : size[2];
-            final double out = village.laneWidth() / 2.0 + village.setback() + depth / 2.0 + 0.5;
+            final double out = plot.width() / 2.0 + village.setback() + depth / 2.0 + 0.5;
             final long px = Math.round(point[0] + plot.nx() * out) - size[0] / 2;
             final long pz = Math.round(point[1] + plot.nz() * out) - size[2] / 2;
-            if (overlaps(pieces, px, pz, size, village.gap())
-                    || nearLane(walks, px, pz, size, village.laneWidth())) {
+            if (overlaps(pieces, px, pz, size, inCore ? village.coreGap() : village.gap())
+                    || nearLane(walks, px, pz, size)
+                    || village.square() != null
+                            && onGreen(px, pz, size, midX, midZ, village.green() + SQUARE_MARGIN)) {
                 continue;
             }
             --fitsLeft;
@@ -1299,7 +1412,7 @@ final class Structures {
             pieces.add(fit.instance());
             targets.add(point);
             ++placed;
-            next = pick.apply(random.nextDouble());
+            roll = random.nextDouble();
             nextSeed = random.nextLong();
         }
         return placed;
@@ -1315,6 +1428,7 @@ final class Structures {
      * @param targets Where each piece's door path goes: the middle for the public places, a lane's
      *     point for the rest; null for the middle itself.
      * @param publicPlaces How many pieces, the middle included, stand around the green.
+     * @param anchor The height of the village's middle.
      * @return The placement.
      */
     private static Placement villagePlacement(
@@ -1322,13 +1436,41 @@ final class Structures {
             List<Instance> pieces,
             List<Walk> walks,
             List<long[]> targets,
-            int publicPlaces) {
+            int publicPlaces,
+            long anchor) {
         final StructureVillage village = structure.village();
         final int clear = structure.clearance();
         final List<Lane> lanes = new ArrayList<>();
         final List<Footprint> parts = new ArrayList<>();
-        final int half = village.laneWidth() / 2 + 1;
+        if (village.square() != null && village.green() > 0) {
+            // First, so the lanes are laid over it
+            final Instance middle = pieces.getFirst();
+            final long x = middle.x() + middle.sizeX() / 2;
+            final long z = middle.z() + middle.sizeZ() / 2;
+            final int green = village.green();
+            final Lane square =
+                    new Lane(
+                            -1,
+                            -1,
+                            new long[] {x},
+                            new long[] {z},
+                            new long[] {anchor},
+                            2 * green + 1,
+                            village.square(),
+                            SQUARE_REACH,
+                            true,
+                            new Footprint(
+                                    x - green - SQUARE_RINGS,
+                                    anchor - SQUARE_REACH - 1,
+                                    z - green - SQUARE_RINGS,
+                                    x + green + SQUARE_RINGS,
+                                    anchor + SQUARE_REACH,
+                                    z + green + SQUARE_RINGS));
+            lanes.add(square);
+            parts.add(around(square.bounds(), clear));
+        }
         for (Walk walk : walks) {
+            final int half = walk.width() / 2 + 1;
             final int n = walk.points().size();
             final long[] xs = new long[n];
             final long[] zs = new long[n];
@@ -1371,9 +1513,10 @@ final class Structures {
                             xs,
                             zs,
                             ys,
-                            village.laneWidth(),
-                            village.lane(),
+                            walk.width(),
+                            walk.block(),
                             LANE_SLACK,
+                            false,
                             new Footprint(
                                     minX - half,
                                     minY - LANE_SLACK - 1,
@@ -1459,6 +1602,10 @@ final class Structures {
      * @param pieces The pieces standing so far, which it goes around; the first, where lanes meet,
      *     it crosses.
      * @param random The village's numbers.
+     * @param width How wide the lane is.
+     * @param block What it is made of.
+     * @param midX The village's middle: x.
+     * @param midZ The village's middle: z.
      */
     private void walk(
             List<Walk> walks,
@@ -1469,7 +1616,13 @@ final class Structures {
             Structure structure,
             int spread,
             List<Instance> pieces,
-            Random random) {
+            Random random,
+            int width,
+            Block block,
+            long midX,
+            long midZ) {
+        // A town's square is crossed at its height, and its steps climb further than a lane
+        final int square = structure.village().square() == null ? -1 : structure.village().green();
         final List<long[]> points = new ArrayList<>();
         points.add(start);
         double px = start[0];
@@ -1477,7 +1630,7 @@ final class Structures {
         long y = start[2];
         double h = heading;
         final int steps = length / LANE_STEP;
-        final int near = 2 * structure.village().largestPiece() + structure.village().laneWidth();
+        final int near = 2 * structure.village().largestPiece() + width;
         for (int step = 1; step <= steps; ++step) {
             h += (random.nextDouble() - 0.5) * 2 * LANE_TURN;
             h = Math.clamp(h, heading - LANE_BEND, heading + LANE_BEND);
@@ -1490,12 +1643,14 @@ final class Structures {
                 }
                 final long gx = Math.round(px + Math.cos(way) * LANE_STEP);
                 final long gz = Math.round(pz + Math.sin(way) * LANE_STEP);
-                final long here = ground(gx, gz, y + LANE_CLIMB, y - LANE_CLIMB);
+                final long reach = Math.max(Math.abs(gx - midX), Math.abs(gz - midZ));
+                final int climb = reach <= square + SQUARE_RINGS ? SQUARE_REACH : LANE_CLIMB;
+                final long here = reach <= square ? anchor : ground(gx, gz, y + climb, y - climb);
                 if (here != NO_GROUND
                         && here != UNDER_WATER
                         && Math.abs(here - anchor) <= structure.maxStep()
                         && !tooNear(walks, gx, gz, start, spread, near)
-                        && !blocks(pieces, gx, gz, structure.village().laneWidth())) {
+                        && !blocks(pieces, gx, gz, width)) {
                     found = new long[] {gx, gz, here};
                     h = way;
                     break;
@@ -1510,7 +1665,7 @@ final class Structures {
             points.add(found);
         }
         if (points.size() > 1) {
-            walks.add(new Walk(points));
+            walks.add(new Walk(points, width, block));
         }
     }
 
@@ -1579,9 +1734,12 @@ final class Structures {
      * @param midX The middle's x.
      * @param midZ The middle's z.
      * @param green How far the green reaches.
+     * @param coreRadius How far the core reaches, where there is a place every block along the
+     *     lanes instead of at every point, so its houses can stand side by side.
      * @return The places.
      */
-    private static List<Plot> plots(List<Walk> walks, long midX, long midZ, int green) {
+    private static List<Plot> plots(
+            List<Walk> walks, long midX, long midZ, int green, int coreRadius) {
         final List<Plot> out = new ArrayList<>();
         for (Walk walk : walks) {
             final List<long[]> points = walk.points();
@@ -1599,13 +1757,78 @@ final class Structures {
                 if (length == 0) {
                     continue;
                 }
-                out.add(new Plot(point, -hz / length, hx / length, distance));
-                out.add(new Plot(point, hz / length, -hx / length, distance));
+                out.add(new Plot(point, -hz / length, hx / length, distance, walk.width()));
+                out.add(new Plot(point, hz / length, -hx / length, distance, walk.width()));
+                if (distance >= coreRadius) {
+                    continue;
+                }
+                // Between this point and the last, a place every block
+                for (int step = 1; step < LANE_STEP; ++step) {
+                    final double t = (double) step / LANE_STEP;
+                    final long[] between = {
+                        Math.round(back[0] + (point[0] - back[0]) * t),
+                        Math.round(back[1] + (point[1] - back[1]) * t),
+                        Math.round(back[2] + (point[2] - back[2]) * t)
+                    };
+                    final double away = Math.hypot(between[0] - midX, between[1] - midZ);
+                    if (away < green) {
+                        continue;
+                    }
+                    out.add(new Plot(between, -hz / length, hx / length, away, walk.width()));
+                    out.add(new Plot(between, hz / length, -hx / length, away, walk.width()));
+                }
             }
         }
         // A stable sort keeps the lanes' order between plots as far out
         out.sort(Comparator.comparingDouble(Plot::distance));
         return out;
+    }
+
+    /**
+     * Whether any column of a box is on a town's square, a square of columns {@code green} each way
+     * from the middle.
+     *
+     * @param x The box's west edge.
+     * @param z The box's north edge.
+     * @param size Its size.
+     * @param midX The middle's x.
+     * @param midZ The middle's z.
+     * @param green How far the green reaches.
+     * @return True if so.
+     */
+    private static boolean onGreen(long x, long z, int[] size, long midX, long midZ, int green) {
+        return x <= midX + green
+                && x + size[0] - 1 >= midX - green
+                && z <= midZ + green
+                && z + size[2] - 1 >= midZ - green;
+    }
+
+    /**
+     * The height a town's square is flat at: the middle of the heights of the ground under it, so
+     * it cuts about as much as it fills.
+     *
+     * @param midX The middle's x.
+     * @param midZ The middle's z.
+     * @param ground The ground's height at the middle.
+     * @param green How far the square reaches each way.
+     * @return The height, the first open position above the square.
+     */
+    private long squareLevel(long midX, long midZ, long ground, int green) {
+        final List<Long> heights = new ArrayList<>();
+        for (long dz = -green; dz <= green; dz += SQUARE_SAMPLE) {
+            for (long dx = -green; dx <= green; dx += SQUARE_SAMPLE) {
+                final long here =
+                        ground(midX + dx, midZ + dz, ground + SQUARE_SLACK, ground - SQUARE_SLACK);
+                if (here != NO_GROUND && here != UNDER_WATER) {
+                    heights.add(here);
+                }
+            }
+        }
+        if (heights.isEmpty()) {
+            return ground;
+        }
+        heights.sort(null);
+        return heights.get(heights.size() / 2);
     }
 
     /**
@@ -1615,16 +1838,15 @@ final class Structures {
      * @param x The box's west edge.
      * @param z The box's north edge.
      * @param size Its size.
-     * @param laneWidth How wide lanes are.
      * @return True if it would.
      */
-    private static boolean nearLane(List<Walk> walks, long x, long z, int[] size, int laneWidth) {
-        final long margin = laneWidth / 2;
-        final long minX = x - margin;
-        final long minZ = z - margin;
-        final long maxX = x + size[0] - 1 + margin;
-        final long maxZ = z + size[2] - 1 + margin;
+    private static boolean nearLane(List<Walk> walks, long x, long z, int[] size) {
         for (Walk walk : walks) {
+            final long margin = walk.width() / 2;
+            final long minX = x - margin;
+            final long minZ = z - margin;
+            final long maxX = x + size[0] - 1 + margin;
+            final long maxZ = z + size[2] - 1 + margin;
             final List<long[]> points = walk.points();
             for (int i = 1; i < points.size(); ++i) {
                 final long[] a = points.get(i - 1);
@@ -1732,14 +1954,62 @@ final class Structures {
             long from,
             long to,
             Set<String> biomes) {
+        return fit(structure, size, turns, x, z, seed, from, to, biomes, NO_GROUND);
+    }
+
+    /**
+     * Fit a structure with its anchor at a given height, as on a town's square, instead of on the
+     * ground in its middle column; every column's own ground must still be within its limits.
+     *
+     * @param structure The structure, not a group.
+     * @param size Its size once turned.
+     * @param turns How many quarter turns.
+     * @param x Its west edge.
+     * @param z Its north edge.
+     * @param seed Its own seed.
+     * @param level Its anchor's height.
+     * @return The instance, or why it doesn't fit.
+     */
+    private Fit fitAt(
+            Structure structure, int[] size, int turns, long x, long z, long seed, long level) {
+        return fit(structure, size, turns, x, z, seed, level, level, null, level);
+    }
+
+    /**
+     * Fit a structure to the ground, or at a given height.
+     *
+     * @param structure The structure, not a group.
+     * @param size Its size once turned.
+     * @param turns How many quarter turns.
+     * @param x Its west edge.
+     * @param z Its north edge.
+     * @param seed Its own seed.
+     * @param from The highest its anchor may be.
+     * @param to The lowest its anchor may be.
+     * @param biomes The biomes its anchor may be in, or null for any.
+     * @param level Its anchor's height, or {@link #NO_GROUND} to find it on the ground.
+     * @return The instance, or why it doesn't fit.
+     */
+    private Fit fit(
+            Structure structure,
+            int[] size,
+            int turns,
+            long x,
+            long z,
+            long seed,
+            long from,
+            long to,
+            Set<String> biomes,
+            long level) {
         final int sizeX = size[0];
         final int sizeY = size[1];
         final int sizeZ = size[2];
 
-        // The anchor: the top of the ground in the middle column
+        // The anchor: the top of the ground in the middle column, or the height given
         final long midX = x + sizeX / 2;
         final long midZ = z + sizeZ / 2;
-        final long anchor = ground(midX, midZ, from, to);
+        final boolean given = level != NO_GROUND;
+        final long anchor = given ? level : ground(midX, midZ, from, to);
         if (anchor == NO_GROUND) {
             return new Fit(null, "no ground");
         }
@@ -1752,7 +2022,7 @@ final class Structures {
                 return new Fit(null, "biome " + biome);
             }
         }
-        for (int up = 0; up < structure.minAir(); ++up) {
+        for (int up = 0; !given && up < structure.minAir(); ++up) {
             if (!World.AIR.equals(block(midX, anchor + up, midZ))) {
                 return new Fit(null, "no room above");
             }
@@ -1941,6 +2211,14 @@ final class Structures {
             Map<ChunkPos, List<Integer>> indices,
             Map<ChunkPos, List<Block>> blocks) {
         final List<Instance> pieces = placement.pieces();
+        if (lane.round()) {
+            laySquare(placement, lane, indices, blocks);
+            return;
+        }
+        final Lane square =
+                placement.lanes().isEmpty() || !placement.lanes().getFirst().round()
+                        ? null
+                        : placement.lanes().getFirst();
         final int count = lane.xs().length + (lane.from() >= 0 ? 1 : 0);
         final long[] xs = new long[count];
         final long[] zs = new long[count];
@@ -1983,7 +2261,8 @@ final class Structures {
                     final int side = w - (lane.width() - 1) / 2;
                     final long px = alongX ? x : x + side;
                     final long pz = alongX ? z + side : z;
-                    if (insideAny(pieces, px, pz)) {
+                    if (insideAny(pieces, px, pz)
+                            || square != null && squareColumn(placement, square, px, pz) != null) {
                         continue;
                     }
                     final long here = ground(px, pz, y + lane.slack(), y - lane.slack());
@@ -1993,6 +2272,110 @@ final class Structures {
                 }
             }
         }
+    }
+
+    /**
+     * Lay out a town's square: flat at its height, cut or filled by up to {@link #SQUARE_SLACK},
+     * with rings of steps around it up or down to the ground where the ground is higher or lower.
+     * Columns under its pieces are left to them.
+     *
+     * @param placement Its structure's placement.
+     * @param square The square.
+     * @param indices Each chunk's indices.
+     * @param blocks Each chunk's blocks.
+     */
+    private void laySquare(
+            Placement placement,
+            Lane square,
+            Map<ChunkPos, List<Integer>> indices,
+            Map<ChunkPos, List<Block>> blocks) {
+        final int reach = square.width() / 2 + SQUARE_RINGS;
+        for (long dz = -reach; dz <= reach; ++dz) {
+            for (long dx = -reach; dx <= reach; ++dx) {
+                final long px = square.xs()[0] + dx;
+                final long pz = square.zs()[0] + dz;
+                final SquareColumn column = squareColumn(placement, square, px, pz);
+                if (column == null) {
+                    continue;
+                }
+                // Fill up to the top, or clear down to it
+                for (long at = column.ground(); at < column.top(); ++at) {
+                    add(indices, blocks, px, at, pz, square.block());
+                }
+                for (long at = column.top() + 1; at < column.ground(); ++at) {
+                    add(indices, blocks, px, at, pz, World.AIR);
+                }
+                add(indices, blocks, px, column.top(), pz, column.block());
+            }
+        }
+    }
+
+    /**
+     * What a town's square makes of one column.
+     *
+     * @param ground The ground's top before: the first open position.
+     * @param top Where the square's or a step's top block goes.
+     * @param block That block.
+     */
+    private record SquareColumn(long ground, long top, Block block) {}
+
+    /**
+     * What a town's square makes of a column: paved at its height on the square, a step in a ring
+     * around it where the ground is higher or lower, or nothing.
+     *
+     * @param placement Its structure's placement.
+     * @param square The square.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return The column, or null where the square leaves it as it is.
+     */
+    private SquareColumn squareColumn(Placement placement, Lane square, long x, long z) {
+        final long dx = x - square.xs()[0];
+        final long dz = z - square.zs()[0];
+        final int ring = (int) Math.max(Math.abs(dx), Math.abs(dz)) - square.width() / 2;
+        if (ring > SQUARE_RINGS || insideAny(placement.pieces(), x, z)) {
+            return null;
+        }
+        final long level = square.ys()[0];
+        final long here = ground(x, z, level + square.slack(), level - square.slack());
+        if (here == NO_GROUND || here == UNDER_WATER) {
+            return null;
+        }
+        if (ring <= 0) {
+            return Math.abs(here - level) > SQUARE_SLACK
+                    ? null
+                    : new SquareColumn(here, level - 1, square.block());
+        }
+        // A step a block nearer the ground for each ring out, rising toward the square where
+        // the ground is lower and away from it where it is higher
+        final long plaza = level - 1;
+        final long ground = here - 1;
+        final boolean down = ground < plaza;
+        final long top = down ? plaza - ring : plaza + ring;
+        if (ground == plaza || (down ? ground >= top : ground <= top)) {
+            return null;
+        }
+        final Block steps = placement.structure().village().squareSteps();
+        if (steps == null) {
+            return new SquareColumn(here, top, square.block());
+        }
+        // Which side of the square the column is on: north, east, south or west
+        final int side = Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0);
+        final int rise = down ? (side + 2) % Template.TURNS : side;
+        return new SquareColumn(here, top, rise == 0 ? steps : Template.turnBlock(steps, rise));
+    }
+
+    /**
+     * Whether a column is on a town's square.
+     *
+     * @param square The square.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return True if within its reach each way.
+     */
+    private static boolean onSquare(Lane square, long x, long z) {
+        final long reach = square.width() / 2;
+        return Math.abs(x - square.xs()[0]) <= reach && Math.abs(z - square.zs()[0]) <= reach;
     }
 
     /**

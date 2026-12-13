@@ -1,0 +1,10 @@
+/* A town: a paved square around a post, main streets wider than its side lanes, and stone houses
+   near the square */
+{type:"village",
+ village:{center:"tow:post", green:10, square:"test:square", square_steps:"test:steps[facing=north]",
+          houses:[N;{id:"tow:house"}], count:[I;8,24],
+          core:[N;{id:"tow:stone"}], core_radius:26, core_gap:0,
+          lanes:[I;3,4], length:[I;48,72], branches:[I;2,4], branch_length:[I;20,32],
+          lane:"test:lane", lane_width:3, side_lane:"test:side", side_lane_width:1,
+          path:"test:path", path_width:1, gap:1, setback:1},
+ anchor:{max_step:12}, clearance:2}
