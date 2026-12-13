@@ -9,8 +9,9 @@ import lombok.NonNull;
  * needs, and how it fits itself to that ground. See the Features and Structures design doc.
  *
  * @param id The data ID.
- * @param template What it builds, or null when it is a building.
- * @param building The building it puts together, or null when it is a template.
+ * @param template What it builds, or null when it is something else.
+ * @param building The building it puts together, or null when it is something else.
+ * @param group The structures it places together, or null when it is something else.
  * @param turns Whether it turns a random quarter turn, or always faces the way it was saved.
  * @param minAir How many open blocks it needs above its anchor.
  * @param maxStep The most the ground under its footprint may rise or fall from its anchor, in
@@ -26,6 +27,7 @@ public record Structure(
         @NonNull String id,
         Template template,
         BuildingPlan building,
+        StructureGroup group,
         boolean turns,
         int minAir,
         int maxStep,
@@ -42,6 +44,7 @@ public record Structure(
      * @param id The data ID.
      * @param template What it builds.
      * @param building The building it puts together.
+     * @param group The structures it places together.
      * @param turns Whether it turns.
      * @param minAir Open blocks it needs.
      * @param maxStep The most the ground may step.
@@ -62,8 +65,10 @@ public record Structure(
                 || clearance < 0) {
             throw new IllegalArgumentException("A structure's limits can't be below 0");
         }
-        if ((template == null) == (building == null)) {
-            throw new IllegalArgumentException("A structure is a template or a building");
+        if ((template != null ? 1 : 0) + (building != null ? 1 : 0) + (group != null ? 1 : 0)
+                != 1) {
+            throw new IllegalArgumentException(
+                    "A structure is one of a template, a building or a group");
         }
     }
 
@@ -73,7 +78,10 @@ public record Structure(
      * @return Its sunk layers.
      */
     public int ground() {
-        return template != null ? template.ground() : 1;
+        if (template != null) {
+            return template.ground();
+        }
+        return building != null ? 1 : 0;
     }
 
     /**
@@ -82,6 +90,9 @@ public record Structure(
      * @return Its largest x size.
      */
     public int largestX() {
+        if (group != null) {
+            return group.across();
+        }
         return template != null ? template.sizeX() : Buildings.sizeX(Buildings.largest(building));
     }
 
@@ -91,6 +102,13 @@ public record Structure(
      * @return Its largest y size.
      */
     public int largestY() {
+        if (group != null) {
+            int most = 0;
+            for (Structure member : group.members()) {
+                most = Math.max(most, member.largestY());
+            }
+            return most;
+        }
         return template != null
                 ? template.sizeY()
                 : Buildings.sizeY(building, Buildings.largest(building));
@@ -102,6 +120,9 @@ public record Structure(
      * @return Its largest z size.
      */
     public int largestZ() {
+        if (group != null) {
+            return group.across();
+        }
         return template != null ? template.sizeZ() : Buildings.sizeZ(Buildings.largest(building));
     }
 }

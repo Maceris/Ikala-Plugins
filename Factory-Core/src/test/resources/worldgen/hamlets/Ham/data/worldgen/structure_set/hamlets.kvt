@@ -1,0 +1,4 @@
+{structures:[N;{id:"ham:hamlet"}],
+ spacing:128, separation:48, chance:1.0,
+ biomes:[T;"test:plains"],
+ y_range:[I;-64,128]}

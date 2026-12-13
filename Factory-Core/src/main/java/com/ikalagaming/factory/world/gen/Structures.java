@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -32,6 +33,10 @@ import java.util.function.Function;
  *       budget rejects it. Otherwise it fills under itself down to the ground with its foundation
  *       and clears the ground above itself.
  * </ol>
+ *
+ * <p>A group places several structures together: its middle piece is placed as above, and the
+ * others are put in a ring around it, each turned to face the middle and fitted to its own ground
+ * near the middle's height. Paths run from their doors to the middle.
  *
  * <p>Its terrain edits are blocks in its own layout, inside its footprint. The layers after it keep
  * out of that footprint, so they never stand on ground a structure changed. Candidates look at the
@@ -75,6 +80,15 @@ final class Structures {
 
     /** A column whose ground is under water. */
     private static final long UNDER_WATER = Long.MIN_VALUE + 1;
+
+    /** How many places a group tries for each piece. */
+    private static final int PIECE_TRIES = 12;
+
+    /** How far past a group's steps its paths look for the ground, in blocks. */
+    private static final int PATH_SLACK = 4;
+
+    /** The anchor a path starts from, at a piece's door. */
+    static final String DOOR_ANCHOR = "door";
 
     /**
      * A structure set's cell.
@@ -158,14 +172,50 @@ final class Structures {
     /**
      * What a cell holds: a structure, or why it has none.
      *
-     * @param instance The structure, or null.
+     * @param structure What it holds, or null.
+     * @param pieces The pieces fitted to the ground: the structure itself, or a group's middle
+     *     first and then the rest; empty when the cell holds nothing.
+     * @param bounds Every block it changes, or null.
+     * @param footprint Where later layers keep away: its bounds and clearance, or null.
      * @param reason Why there is none, or null.
      */
-    record Placement(Instance instance, String reason) {
+    record Placement(
+            Structure structure,
+            List<Instance> pieces,
+            Footprint bounds,
+            Footprint footprint,
+            String reason) {
 
         /** A cell that doesn't try. */
-        static final Placement NONE = new Placement(null, "no roll");
+        static final Placement NONE = rejected("no roll");
+
+        /**
+         * A cell that holds nothing.
+         *
+         * @param reason Why.
+         * @return The placement.
+         */
+        static Placement rejected(String reason) {
+            return new Placement(null, List.of(), null, null, reason);
+        }
+
+        /**
+         * The structure fitted to the ground, or a group's first piece.
+         *
+         * @return The piece, or null when the cell holds nothing.
+         */
+        Instance instance() {
+            return pieces.isEmpty() ? null : pieces.getFirst();
+        }
     }
+
+    /**
+     * A structure fitted to the ground, or why it didn't fit.
+     *
+     * @param instance The structure, or null.
+     * @param reason Why it didn't fit, or null.
+     */
+    private record Fit(Instance instance, String reason) {}
 
     /**
      * An instance's blocks in one chunk.
@@ -217,12 +267,9 @@ final class Structures {
             final StructureSet set = sets.get(s);
             int most = 0;
             for (Structure structure : set.structures()) {
-                if (structure.template() != null) {
-                    final Template[] each = new Template[Template.TURNS];
-                    for (int turn = 0; turn < Template.TURNS; ++turn) {
-                        each[turn] = structure.template().turned(turn);
-                    }
-                    turned.putIfAbsent(structure, each);
+                turnTemplates(structure);
+                if (structure.group() != null) {
+                    structure.group().members().forEach(this::turnTemplates);
                 }
                 most =
                         Math.max(
@@ -232,6 +279,22 @@ final class Structures {
             }
             reach[s] = set.spacing() + most;
         }
+    }
+
+    /**
+     * Keep a template structure's template in each turn.
+     *
+     * @param structure The structure.
+     */
+    private void turnTemplates(Structure structure) {
+        if (structure.template() == null || turned.containsKey(structure)) {
+            return;
+        }
+        final Template[] each = new Template[Template.TURNS];
+        for (int turn = 0; turn < Template.TURNS; ++turn) {
+            each[turn] = structure.template().turned(turn);
+        }
+        turned.put(structure, each);
     }
 
     /**
@@ -245,8 +308,8 @@ final class Structures {
             forEachCell(
                     s,
                     pos,
-                    (key, instance) -> {
-                        if (instance.bounds().reaches(pos)) {
+                    (key, placement) -> {
+                        if (placement.bounds().reaches(pos)) {
                             final Part part = layouts.get(key).get(pos);
                             if (part != null) {
                                 write(chunk, part);
@@ -268,9 +331,9 @@ final class Structures {
             forEachCell(
                     s,
                     pos,
-                    (key, instance) -> {
-                        if (instance.footprint().reaches(pos)) {
-                            out.add(instance.footprint());
+                    (key, placement) -> {
+                        if (placement.footprint().reaches(pos)) {
+                            out.add(placement.footprint());
                         }
                     });
         }
@@ -347,7 +410,7 @@ final class Structures {
     }
 
     /**
-     * What to do with an instance whose cell is near a chunk.
+     * What to do with a placement whose cell is near a chunk.
      *
      * @see Structures#forEachCell
      */
@@ -355,20 +418,20 @@ final class Structures {
     private interface CellAction {
 
         /**
-         * Act on an instance.
+         * Act on a placement.
          *
          * @param key Its cell.
-         * @param instance The instance.
+         * @param placement The placement, which holds a structure.
          */
-        void accept(CellKey key, Instance instance);
+        void accept(CellKey key, Placement placement);
     }
 
     /**
-     * Visit the instances of every cell of a set whose structure could reach a chunk.
+     * Visit the placements of every cell of a set whose structure could reach a chunk.
      *
      * @param s The set's index.
      * @param pos The chunk.
-     * @param action What to do with each instance.
+     * @param action What to do with each placement.
      */
     private void forEachCell(int s, ChunkPos pos, CellAction action) {
         final StructureSet set = sets.get(s);
@@ -385,9 +448,9 @@ final class Structures {
         for (long cz = minZ; cz <= maxZ; ++cz) {
             for (long cx = minX; cx <= maxX; ++cx) {
                 final CellKey key = new CellKey(s, cx, cz);
-                final Instance instance = placements.get(key).instance();
-                if (instance != null) {
-                    action.accept(key, instance);
+                final Placement placement = placements.get(key);
+                if (placement.structure() != null) {
+                    action.accept(key, placement);
                 }
             }
         }
@@ -402,16 +465,30 @@ final class Structures {
     private static int lowest(StructureSet set) {
         int most = 0;
         for (Structure structure : set.structures()) {
-            most =
-                    Math.max(
-                            most,
-                            structure.ground()
-                                    + structure.maxStep()
-                                    + structure.foundationDepth()
-                                    + structure.clearance()
-                                    + 1);
+            most = Math.max(most, lowest(structure));
         }
         return most;
+    }
+
+    /**
+     * How far below its anchor a structure can reach.
+     *
+     * @param structure The structure.
+     * @return The distance, in blocks.
+     */
+    private static int lowest(Structure structure) {
+        if (structure.group() != null) {
+            int most = PATH_SLACK + 1;
+            for (Structure member : structure.group().members()) {
+                most = Math.max(most, lowest(member));
+            }
+            return structure.maxStep() + most + structure.clearance();
+        }
+        return structure.ground()
+                + structure.maxStep()
+                + structure.foundationDepth()
+                + structure.clearance()
+                + 1;
     }
 
     /**
@@ -423,15 +500,29 @@ final class Structures {
     private static int highest(StructureSet set) {
         int most = 0;
         for (Structure structure : set.structures()) {
-            most =
-                    Math.max(
-                            most,
-                            structure.largestY()
-                                    + structure.maxStep()
-                                    + structure.carveHeight()
-                                    + structure.clearance());
+            most = Math.max(most, highest(structure));
         }
         return most;
+    }
+
+    /**
+     * How far above its anchor a structure can reach.
+     *
+     * @param structure The structure.
+     * @return The distance, in blocks.
+     */
+    private static int highest(Structure structure) {
+        if (structure.group() != null) {
+            int most = PATH_SLACK;
+            for (Structure member : structure.group().members()) {
+                most = Math.max(most, highest(member));
+            }
+            return structure.maxStep() + most + structure.clearance();
+        }
+        return structure.largestY()
+                + structure.maxStep()
+                + structure.carveHeight()
+                + structure.clearance();
     }
 
     /**
@@ -441,57 +532,327 @@ final class Structures {
      * @return Its placement.
      */
     private Placement place(CellKey key) {
+        final Placement placement = placeAlone(key);
+        if (placement.structure() == null) {
+            return placement;
+        }
+        final String near = nearEarlier(key.set(), placement.footprint());
+        return near == null ? placement : Placement.rejected("too near " + near);
+    }
+
+    /**
+     * Find the structure an earlier set placed that a footprint would overlap, since earlier sets
+     * keep their places.
+     *
+     * @param set The later set's index.
+     * @param footprint The later structure's footprint.
+     * @return The earlier structure's ID, or null if none is in the way.
+     */
+    private String nearEarlier(int set, Footprint footprint) {
+        for (int s = 0; s < set; ++s) {
+            final int spacing = sets.get(s).spacing();
+            final long minX = Math.floorDiv(footprint.minX() - reach[s], spacing);
+            final long maxX = Math.floorDiv(footprint.maxX(), spacing);
+            final long minZ = Math.floorDiv(footprint.minZ() - reach[s], spacing);
+            final long maxZ = Math.floorDiv(footprint.maxZ(), spacing);
+            for (long cz = minZ; cz <= maxZ; ++cz) {
+                for (long cx = minX; cx <= maxX; ++cx) {
+                    final Placement other = placements.get(new CellKey(s, cx, cz));
+                    final Footprint theirs = other.footprint();
+                    if (theirs != null
+                            && theirs.minX() <= footprint.maxX()
+                            && theirs.maxX() >= footprint.minX()
+                            && theirs.minY() <= footprint.maxY()
+                            && theirs.maxY() >= footprint.minY()
+                            && theirs.minZ() <= footprint.maxZ()
+                            && theirs.maxZ() >= footprint.minZ()) {
+                        return other.structure().id();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Work out what a cell would hold if no other set were near.
+     *
+     * @param key The cell.
+     * @return Its placement.
+     */
+    private Placement placeAlone(CellKey key) {
         final StructureSet set = sets.get(key.set());
         final long hash = WorldgenHash.combine(set.salt(), WorldgenHash.combine(key.x(), key.z()));
         if (unit(hash, SALT_CHANCE) >= set.chance()) {
             return Placement.NONE;
         }
         final Structure structure = set.pick(unit(hash, SALT_PICK));
-        final int turns = structure.turns() ? (int) (unit(hash, SALT_TURN) * Template.TURNS) : 0;
         final long seed = WorldgenHash.mix64(hash ^ SALT_SEED);
-        final int sizeX;
-        final int sizeY;
-        final int sizeZ;
-        if (structure.template() != null) {
-            final Template template = turned.get(structure)[turns];
-            sizeX = template.sizeX();
-            sizeY = template.sizeY();
-            sizeZ = template.sizeZ();
-        } else {
-            final Buildings.Size size = Buildings.size(structure.building(), seed);
-            final boolean across = turns % 2 == 1;
-            sizeX = across ? Buildings.sizeZ(size) : Buildings.sizeX(size);
-            sizeY = Buildings.sizeY(structure.building(), size);
-            sizeZ = across ? Buildings.sizeX(size) : Buildings.sizeZ(size);
+        if (structure.group() != null) {
+            return placeGroup(set, key, hash, structure, seed);
         }
+        final int turns = structure.turns() ? (int) (unit(hash, SALT_TURN) * Template.TURNS) : 0;
+        final int[] size = size(structure, turns, seed);
         final int room = set.spacing() - set.separation();
         final long x =
                 key.x() * set.spacing()
-                        + (long) (unit(hash, SALT_X) * Math.max(1, room - sizeX + 1));
+                        + (long) (unit(hash, SALT_X) * Math.max(1, room - size[0] + 1));
         final long z =
                 key.z() * set.spacing()
-                        + (long) (unit(hash, SALT_Z) * Math.max(1, room - sizeZ + 1));
+                        + (long) (unit(hash, SALT_Z) * Math.max(1, room - size[2] + 1));
+        final Fit fit =
+                fit(structure, size, turns, x, z, seed, set.maxY(), set.minY(), set.biomes());
+        if (fit.instance() == null) {
+            return Placement.rejected(fit.reason());
+        }
+        final Instance instance = fit.instance();
+        return new Placement(
+                structure, List.of(instance), instance.bounds(), instance.footprint(), null);
+    }
+
+    /**
+     * Work out what a group's cell holds: its middle piece fitted like any structure, then the
+     * others in a ring around it, each facing the middle and fitted to its own ground.
+     *
+     * @param set The set.
+     * @param key The cell.
+     * @param hash The cell's hash.
+     * @param structure The group.
+     * @param seed Its own seed.
+     * @return Its placement.
+     */
+    private Placement placeGroup(
+            StructureSet set, CellKey key, long hash, Structure structure, long seed) {
+        final StructureGroup group = structure.group();
+        final int across = group.across();
+        final int room = set.spacing() - set.separation();
+        final long x =
+                key.x() * set.spacing()
+                        + (long) (unit(hash, SALT_X) * Math.max(1, room - across + 1));
+        final long z =
+                key.z() * set.spacing()
+                        + (long) (unit(hash, SALT_Z) * Math.max(1, room - across + 1));
+        final long midX = x + across / 2;
+        final long midZ = z + across / 2;
+        final Random random = new Random(seed);
+        final List<Instance> pieces = new ArrayList<>();
+        final long anchor;
+        if (group.center() != null) {
+            final Structure center = group.center();
+            final int turns = center.turns() ? random.nextInt(Template.TURNS) : 0;
+            final long pieceSeed = random.nextLong();
+            final int[] size = size(center, turns, pieceSeed);
+            final Fit fit =
+                    fit(
+                            center,
+                            size,
+                            turns,
+                            midX - size[0] / 2,
+                            midZ - size[2] / 2,
+                            pieceSeed,
+                            set.maxY(),
+                            set.minY(),
+                            set.biomes());
+            if (fit.instance() == null) {
+                return Placement.rejected("middle: " + fit.reason());
+            }
+            pieces.add(fit.instance());
+            anchor = fit.instance().y() + center.ground();
+        } else {
+            anchor = ground(midX, midZ, set.maxY(), set.minY());
+            if (anchor == NO_GROUND) {
+                return Placement.rejected("no ground");
+            }
+            if (anchor == UNDER_WATER) {
+                return Placement.rejected("under water");
+            }
+            final String biome = biome(midX, anchor, midZ);
+            if (!set.biomes().contains(biome)) {
+                return Placement.rejected("biome " + biome);
+            }
+        }
+        final int count =
+                group.minCount() + random.nextInt(group.maxCount() - group.minCount() + 1);
+        int placed = 0;
+        for (int i = 0; i < count; ++i) {
+            final Structure piece =
+                    i < group.always().size()
+                            ? group.always().get(i)
+                            : group.pick(random.nextDouble());
+            final long pieceSeed = random.nextLong();
+            for (int tries = 0; tries < PIECE_TRIES; ++tries) {
+                final double angle = random.nextDouble() * 2 * Math.PI;
+                final double radius =
+                        group.minRadius()
+                                + random.nextDouble() * (group.maxRadius() - group.minRadius());
+                final long pieceX = midX + Math.round(radius * Math.cos(angle));
+                final long pieceZ = midZ + Math.round(radius * Math.sin(angle));
+                final int turns = piece.turns() ? facing(midX - pieceX, midZ - pieceZ) : 0;
+                final int[] size = size(piece, turns, pieceSeed);
+                final long px = pieceX - size[0] / 2;
+                final long pz = pieceZ - size[2] / 2;
+                if (overlaps(pieces, px, pz, size, group.gap())) {
+                    continue;
+                }
+                final Fit fit =
+                        fit(
+                                piece,
+                                size,
+                                turns,
+                                px,
+                                pz,
+                                pieceSeed,
+                                anchor + structure.maxStep(),
+                                anchor - structure.maxStep(),
+                                null);
+                if (fit.instance() != null) {
+                    pieces.add(fit.instance());
+                    ++placed;
+                    break;
+                }
+            }
+        }
+        if (placed < group.minCount()) {
+            return Placement.rejected(
+                    placed == 1 ? "only 1 piece fits" : "only " + placed + " pieces fit");
+        }
+
+        // Everything it changes: its pieces, and the paths between them
+        long minX = Long.MAX_VALUE;
+        long minY = anchor - structure.maxStep() - PATH_SLACK - 1;
+        long minZ = Long.MAX_VALUE;
+        long maxX = Long.MIN_VALUE;
+        long maxY = anchor + structure.maxStep() + PATH_SLACK;
+        long maxZ = Long.MIN_VALUE;
+        for (Instance piece : pieces) {
+            minX = Math.min(minX, piece.bounds().minX());
+            minY = Math.min(minY, piece.bounds().minY());
+            minZ = Math.min(minZ, piece.bounds().minZ());
+            maxX = Math.max(maxX, piece.bounds().maxX());
+            maxY = Math.max(maxY, piece.bounds().maxY());
+            maxZ = Math.max(maxZ, piece.bounds().maxZ());
+        }
+        final int wide = StructureGroup.MAX_PATH_WIDTH;
+        final Footprint bounds =
+                new Footprint(minX - wide, minY, minZ - wide, maxX + wide, maxY, maxZ + wide);
+        final int clear = structure.clearance();
+        final Footprint footprint =
+                new Footprint(
+                        bounds.minX() - clear,
+                        bounds.minY() - 1,
+                        bounds.minZ() - clear,
+                        bounds.maxX() + clear,
+                        bounds.maxY() + clear,
+                        bounds.maxZ() + clear);
+        return new Placement(structure, List.copyOf(pieces), bounds, footprint, null);
+    }
+
+    /**
+     * A structure's size once turned: a template's, or a building's rolled from its seed.
+     *
+     * @param structure The structure, not a group.
+     * @param turns How many quarter turns.
+     * @param seed Its own seed.
+     * @return Its size west to east, its height and its size north to south.
+     */
+    private int[] size(Structure structure, int turns, long seed) {
+        if (structure.template() != null) {
+            final Template template = turned.get(structure)[turns];
+            return new int[] {template.sizeX(), template.sizeY(), template.sizeZ()};
+        }
+        final Buildings.Size size = Buildings.size(structure.building(), seed);
+        final boolean across = turns % 2 == 1;
+        return new int[] {
+            across ? Buildings.sizeZ(size) : Buildings.sizeX(size),
+            Buildings.sizeY(structure.building(), size),
+            across ? Buildings.sizeX(size) : Buildings.sizeZ(size)
+        };
+    }
+
+    /**
+     * The quarter turns that face a structure's front, its south side as saved, toward a point.
+     *
+     * @param dx How far east the point is.
+     * @param dz How far south the point is.
+     * @return The turns, clockwise.
+     */
+    static int facing(long dx, long dz) {
+        if (Math.abs(dx) > Math.abs(dz)) {
+            return dx > 0 ? 3 : 1;
+        }
+        return dz >= 0 ? 0 : 2;
+    }
+
+    /**
+     * Whether a box would come within a gap of any piece already placed.
+     *
+     * @param pieces The pieces.
+     * @param x The box's west edge.
+     * @param z The box's north edge.
+     * @param size Its size.
+     * @param gap How far apart they keep.
+     * @return True if too close.
+     */
+    private static boolean overlaps(List<Instance> pieces, long x, long z, int[] size, int gap) {
+        for (Instance piece : pieces) {
+            if (x - gap <= piece.bounds().maxX()
+                    && x + size[0] - 1 + gap >= piece.bounds().minX()
+                    && z - gap <= piece.bounds().maxZ()
+                    && z + size[2] - 1 + gap >= piece.bounds().minZ()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Fit a structure to the ground: find its anchor, then every footprint column's own ground,
+     * within its limits and budgets.
+     *
+     * @param structure The structure, not a group.
+     * @param size Its size once turned.
+     * @param turns How many quarter turns.
+     * @param x Its west edge.
+     * @param z Its north edge.
+     * @param seed Its own seed.
+     * @param from The highest its anchor may be.
+     * @param to The lowest its anchor may be.
+     * @param biomes The biomes its anchor may be in, or null for any.
+     * @return The instance, or why it doesn't fit.
+     */
+    private Fit fit(
+            Structure structure,
+            int[] size,
+            int turns,
+            long x,
+            long z,
+            long seed,
+            long from,
+            long to,
+            Set<String> biomes) {
+        final int sizeX = size[0];
+        final int sizeY = size[1];
+        final int sizeZ = size[2];
 
         // The anchor: the top of the ground in the middle column
         final long midX = x + sizeX / 2;
         final long midZ = z + sizeZ / 2;
-        final long anchor = ground(midX, midZ, set.maxY(), set.minY());
+        final long anchor = ground(midX, midZ, from, to);
         if (anchor == NO_GROUND) {
-            return new Placement(null, "no ground");
+            return new Fit(null, "no ground");
         }
         if (anchor == UNDER_WATER) {
-            return new Placement(null, "under water");
+            return new Fit(null, "under water");
         }
-        final int mask = World.CHUNK_SIZE - 1;
-        final String biome =
-                base.apply(ChunkPos.containing(midX, anchor, midZ))
-                        .getBiome((int) midX & mask, (int) anchor & mask, (int) midZ & mask);
-        if (!set.biomes().contains(biome)) {
-            return new Placement(null, "biome " + biome);
+        if (biomes != null) {
+            final String biome = biome(midX, anchor, midZ);
+            if (!biomes.contains(biome)) {
+                return new Fit(null, "biome " + biome);
+            }
         }
         for (int up = 0; up < structure.minAir(); ++up) {
             if (!World.AIR.equals(block(midX, anchor + up, midZ))) {
-                return new Placement(null, "no room above");
+                return new Fit(null, "no room above");
             }
         }
 
@@ -512,22 +873,22 @@ final class Structures {
                                 anchor + structure.maxStep(),
                                 anchor - structure.maxStep());
                 if (here == NO_GROUND) {
-                    return new Placement(null, "ground too steep");
+                    return new Fit(null, "ground too steep");
                 }
                 if (here == UNDER_WATER) {
-                    return new Placement(null, "water under it");
+                    return new Fit(null, "water under it");
                 }
                 grounds[tz * sizeX + tx] = here;
                 if (here < bottom && structure.foundation() != null) {
                     if (bottom - here > structure.foundationDepth()) {
-                        return new Placement(null, "foundation too deep");
+                        return new Fit(null, "foundation too deep");
                     }
                     fill += bottom - here;
                     lowest = Math.min(lowest, here);
                 }
                 if (here > anchor) {
                     if (here - top > structure.carveHeight()) {
-                        return new Placement(null, "buried too deep");
+                        return new Fit(null, "buried too deep");
                     }
                     cut += here - anchor;
                     highest = Math.max(highest, here - 1);
@@ -535,10 +896,10 @@ final class Structures {
             }
         }
         if (cut > structure.cutBudget()) {
-            return new Placement(null, "cut " + cut + " over budget");
+            return new Fit(null, "cut " + cut + " over budget");
         }
         if (fill > structure.fillBudget()) {
-            return new Placement(null, "fill " + fill + " over budget");
+            return new Fit(null, "fill " + fill + " over budget");
         }
         final Footprint bounds = new Footprint(x, lowest, z, x + sizeX - 1, highest, z + sizeZ - 1);
         final int clear = structure.clearance();
@@ -550,11 +911,25 @@ final class Structures {
                         bounds.maxX() + clear,
                         bounds.maxY() + clear,
                         bounds.maxZ() + clear);
-        return new Placement(
+        return new Fit(
                 new Instance(
                         structure, sizeX, sizeY, sizeZ, turns, x, bottom, z, grounds, seed, bounds,
                         footprint),
                 null);
+    }
+
+    /**
+     * The biome at a position, as the terrain makes it.
+     *
+     * @param x The x.
+     * @param y The y.
+     * @param z The z.
+     * @return The biome's ID.
+     */
+    private String biome(long x, long y, long z) {
+        final int mask = World.CHUNK_SIZE - 1;
+        return base.apply(ChunkPos.containing(x, y, z))
+                .getBiome((int) x & mask, (int) y & mask, (int) z & mask);
     }
 
     /**
@@ -586,18 +961,48 @@ final class Structures {
     }
 
     /**
-     * Lay out an instance's blocks, sorted by chunk: its foundation, its template and the ground
-     * cleared above it.
+     * Lay out a cell's blocks, sorted by chunk: each piece's foundation, template and the ground
+     * cleared above it, and a group's paths.
      *
      * @param key The instance's cell.
      * @return Its blocks in each chunk it reaches.
      */
     private Map<ChunkPos, Part> layout(CellKey key) {
-        final Instance instance = placements.get(key).instance();
-        final Template template = shape(instance);
-        final Structure structure = instance.structure();
+        final Placement placement = placements.get(key);
         final Map<ChunkPos, List<Integer>> indices = new HashMap<>();
         final Map<ChunkPos, List<Block>> blocks = new HashMap<>();
+        final StructureGroup group = placement.structure().group();
+        if (group != null && group.path() != null && group.center() != null) {
+            paths(placement, indices, blocks);
+        }
+        for (Instance instance : placement.pieces()) {
+            layPiece(instance, indices, blocks);
+        }
+        final Map<ChunkPos, Part> out = new HashMap<>();
+        for (Map.Entry<ChunkPos, List<Integer>> entry : indices.entrySet()) {
+            final List<Integer> each = entry.getValue();
+            final int[] at = new int[each.size()];
+            for (int i = 0; i < at.length; ++i) {
+                at[i] = each.get(i);
+            }
+            out.put(entry.getKey(), new Part(at, blocks.get(entry.getKey()).toArray(new Block[0])));
+        }
+        return out;
+    }
+
+    /**
+     * Lay out one piece's blocks: its foundation, its template and the ground cleared above it.
+     *
+     * @param instance The piece.
+     * @param indices Each chunk's indices.
+     * @param blocks Each chunk's blocks.
+     */
+    private void layPiece(
+            Instance instance,
+            Map<ChunkPos, List<Integer>> indices,
+            Map<ChunkPos, List<Block>> blocks) {
+        final Template template = shape(instance);
+        final Structure structure = instance.structure();
         final long top = instance.y() + template.sizeY();
         for (int tz = 0; tz < template.sizeZ(); ++tz) {
             for (int tx = 0; tx < template.sizeX(); ++tx) {
@@ -620,16 +1025,95 @@ final class Structures {
                 }
             }
         }
-        final Map<ChunkPos, Part> out = new HashMap<>();
-        for (Map.Entry<ChunkPos, List<Integer>> entry : indices.entrySet()) {
-            final List<Integer> each = entry.getValue();
-            final int[] at = new int[each.size()];
-            for (int i = 0; i < at.length; ++i) {
-                at[i] = each.get(i);
+    }
+
+    /**
+     * Lay out a group's paths: from each piece's door, or its middle if it has none, straight to
+     * the middle piece, over the top of the ground and around the pieces.
+     *
+     * @param placement The group's placement.
+     * @param indices Each chunk's indices.
+     * @param blocks Each chunk's blocks.
+     */
+    private void paths(
+            Placement placement,
+            Map<ChunkPos, List<Integer>> indices,
+            Map<ChunkPos, List<Block>> blocks) {
+        final Structure structure = placement.structure();
+        final StructureGroup group = structure.group();
+        final Instance middle = placement.pieces().getFirst();
+        final long anchor = middle.y() + middle.structure().ground();
+        final long from = anchor + structure.maxStep() + PATH_SLACK;
+        final long to = anchor - structure.maxStep() - PATH_SLACK;
+        final long endX = middle.x() + middle.sizeX() / 2;
+        final long endZ = middle.z() + middle.sizeZ() / 2;
+        for (int p = 1; p < placement.pieces().size(); ++p) {
+            final Instance piece = placement.pieces().get(p);
+            long startX = piece.x() + piece.sizeX() / 2;
+            long startZ = piece.z() + piece.sizeZ() / 2;
+            for (Template.Anchor door : shape(piece).anchors()) {
+                if (DOOR_ANCHOR.equals(door.name())) {
+                    startX = piece.x() + door.x();
+                    startZ = piece.z() + door.z();
+                    break;
+                }
             }
-            out.put(entry.getKey(), new Part(at, blocks.get(entry.getKey()).toArray(new Block[0])));
+            final long dx = endX - startX;
+            final long dz = endZ - startZ;
+            final long steps = Math.max(Math.abs(dx), Math.abs(dz));
+            final boolean alongX = Math.abs(dx) >= Math.abs(dz);
+            for (long step = 0; step <= steps; ++step) {
+                final long x = startX + (steps == 0 ? 0 : Math.round((double) dx * step / steps));
+                final long z = startZ + (steps == 0 ? 0 : Math.round((double) dz * step / steps));
+                if (inside(middle, x, z)) {
+                    break;
+                }
+                for (int w = 0; w < group.pathWidth(); ++w) {
+                    final int side = w - (group.pathWidth() - 1) / 2;
+                    final long px = alongX ? x : x + side;
+                    final long pz = alongX ? z + side : z;
+                    if (insideAny(placement.pieces(), px, pz)) {
+                        continue;
+                    }
+                    final long here = ground(px, pz, from, to);
+                    if (here != NO_GROUND && here != UNDER_WATER) {
+                        add(indices, blocks, px, here - 1, pz, group.path());
+                    }
+                }
+            }
         }
-        return out;
+    }
+
+    /**
+     * Whether a column is inside a piece.
+     *
+     * @param piece The piece.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return True if inside.
+     */
+    private static boolean inside(Instance piece, long x, long z) {
+        return x >= piece.bounds().minX()
+                && x <= piece.bounds().maxX()
+                && z >= piece.bounds().minZ()
+                && z <= piece.bounds().maxZ();
+    }
+
+    /**
+     * Whether a column is inside any piece.
+     *
+     * @param pieces The pieces.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return True if inside one.
+     */
+    private static boolean insideAny(List<Instance> pieces, long x, long z) {
+        for (Instance piece : pieces) {
+            if (inside(piece, x, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -112,6 +112,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** The structure type put together from a building. */
     public static final String STRUCTURE_BUILDING = "building";
 
+    /** The structure type that places several structures together. */
+    public static final String STRUCTURE_GROUP = "group";
+
     /** Furniture against a wall. */
     public static final String PLACE_WALL = "wall";
 
@@ -1412,18 +1415,24 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final String type = typeField.string();
         Optional<Template> template = Optional.empty();
         Optional<BuildingPlan> building = Optional.empty();
+        StructureGroup group = null;
         if (STRUCTURE_TEMPLATE.equals(type)) {
             final FieldReader templateField = root.get("template");
             template = template(templateField.string(), templateField);
         } else if (STRUCTURE_BUILDING.equals(type)) {
             final FieldReader buildingField = root.get("building");
             building = building(buildingField.string(), buildingField);
+        } else if (STRUCTURE_GROUP.equals(type)) {
+            group = group(root.get(STRUCTURE_GROUP));
+            if (group == null) {
+                return null;
+            }
         } else {
             if (!type.isEmpty()) {
                 typeField.error(
                         "WORLDGEN_UNKNOWN_TYPE",
                         type,
-                        STRUCTURE_TEMPLATE + ", " + STRUCTURE_BUILDING);
+                        STRUCTURE_TEMPLATE + ", " + STRUCTURE_BUILDING + ", " + STRUCTURE_GROUP);
             }
             return null;
         }
@@ -1445,7 +1454,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         budget.warnUnknownFields(WorldgenSchemas.BUDGET);
         final Block foundationBlock =
                 foundation.has("block") ? stateBlock(foundation.get("block")) : null;
-        if (template.isEmpty() && building.isEmpty()) {
+        if (template.isEmpty() && building.isEmpty() && group == null) {
             return null;
         }
         try {
@@ -1453,6 +1462,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     id,
                     template.orElse(null),
                     building.orElse(null),
+                    group,
                     ROTATION_RANDOM.equals(rotation),
                     anchor.get("min_air").integer(WorldgenSchemas.DEFAULT_MIN_AIR),
                     anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
@@ -1464,6 +1474,84 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Read a group: its middle, the pieces around it and its paths.
+     *
+     * @param field The group's field.
+     * @return The group, or null after an error.
+     */
+    private StructureGroup group(@NonNull FieldReader field) {
+        field.warnUnknownFields(WorldgenSchemas.GROUP);
+        boolean good = true;
+        Structure center = null;
+        if (field.has("center")) {
+            final FieldReader centerField = field.get("center");
+            final Optional<Structure> found = structure(centerField.string(), centerField);
+            good = found.isPresent();
+            center = found.orElse(null);
+        }
+        final List<Structure> always = new ArrayList<>();
+        for (FieldReader entry :
+                field.has("always") ? field.get("always").list() : List.<FieldReader>of()) {
+            final Optional<Structure> found = structure(entry.string(), entry);
+            if (found.isEmpty()) {
+                good = false;
+            } else {
+                always.add(found.get());
+            }
+        }
+        final List<Structure> pieces = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        for (FieldReader entry :
+                field.has("pieces") ? field.get("pieces").list() : List.<FieldReader>of()) {
+            entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
+            final FieldReader idField = entry.get("id");
+            final Optional<Structure> found = structure(idField.string(), idField);
+            final FieldReader weightField = entry.get("weight");
+            final double weight = weightField.number(1);
+            if (weight <= 0) {
+                weightField.error("WORLDGEN_NOT_POSITIVE");
+                good = false;
+            } else if (found.isEmpty()) {
+                good = false;
+            } else {
+                pieces.add(found.get());
+                weights.add(weight);
+            }
+        }
+        final int[] count =
+                intRange(
+                        field.get("count"),
+                        WorldgenSchemas.DEFAULT_GROUP_COUNT.get(0).intValue(),
+                        WorldgenSchemas.DEFAULT_GROUP_COUNT.get(1).intValue());
+        final int[] radius =
+                intRange(
+                        field.get("radius"),
+                        WorldgenSchemas.DEFAULT_GROUP_RADIUS.get(0).intValue(),
+                        WorldgenSchemas.DEFAULT_GROUP_RADIUS.get(1).intValue());
+        final Block path = field.has("path") ? stateBlock(field.get("path")) : null;
+        if (!good || count == null || radius == null) {
+            return null;
+        }
+        try {
+            return new StructureGroup(
+                    center,
+                    always,
+                    pieces,
+                    weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    count[0],
+                    count[1],
+                    radius[0],
+                    radius[1],
+                    field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP),
+                    path,
+                    field.get("path_width").integer(WorldgenSchemas.DEFAULT_PATH_WIDTH));
+        } catch (IllegalArgumentException e) {
+            field.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
             return null;
         }
     }

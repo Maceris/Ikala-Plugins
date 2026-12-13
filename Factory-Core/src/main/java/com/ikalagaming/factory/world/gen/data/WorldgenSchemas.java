@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.world.gen.data;
 
 import com.ikalagaming.factory.world.gen.BuildingPlan;
+import com.ikalagaming.factory.world.gen.StructureGroup;
 import com.ikalagaming.factory.world.gen.Template;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
@@ -578,6 +579,74 @@ public final class WorldgenSchemas {
                     Field.object("carve", CARVE, "How far above it is cleared"),
                     Field.object("budget", BUDGET, "How much ground it may change"));
 
+    /** One of a structure set's structures. */
+    static final Schema STRUCTURE_ENTRY =
+            Schema.of(
+                    "structure entry",
+                    WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
+                    Field.number(
+                            "weight",
+                            1,
+                            Double.MIN_VALUE,
+                            Double.MAX_VALUE,
+                            "How likely it is among the others; above 0"));
+
+    /** A group's pieces around its middle, fewest and most, when it doesn't say. */
+    public static final List<Double> DEFAULT_GROUP_COUNT = List.of(3.0, 6.0);
+
+    /** How far a group's pieces are from its middle, when it doesn't say. */
+    public static final List<Double> DEFAULT_GROUP_RADIUS = List.of(10.0, 30.0);
+
+    /** How far apart a group's pieces keep, when it doesn't say. */
+    public static final int DEFAULT_GROUP_GAP = 3;
+
+    /** How wide a group's paths are, when it doesn't say. */
+    public static final int DEFAULT_PATH_WIDTH = 2;
+
+    /** Several structures placed together. */
+    static final Schema GROUP =
+            Schema.of(
+                    "group",
+                    WorldgenFields.optional(
+                            WorldgenFields.id(
+                                    "center", Kind.STRUCTURE, "What stands in the middle")),
+                    Field.textList(
+                            "always",
+                            WorldgenFields.folder(Kind.STRUCTURE),
+                            "Pieces placed once each before the others"),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "pieces",
+                                    STRUCTURE_ENTRY,
+                                    "The pieces chosen by weight for the rest")),
+                    Field.numbers(
+                            "count",
+                            DEFAULT_GROUP_COUNT,
+                            "How many pieces around the middle, fewest and most, counting the"
+                                    + " ones always placed"),
+                    Field.numbers(
+                            "radius",
+                            DEFAULT_GROUP_RADIUS,
+                            "How far the pieces' middles are from the group's, nearest and"
+                                    + " farthest, in blocks"),
+                    Field.integer(
+                            "gap",
+                            DEFAULT_GROUP_GAP,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far apart the pieces keep, in blocks"),
+                    Field.text(
+                            "path",
+                            null,
+                            "What the paths from each door to the middle are made of; none for"
+                                    + " no paths"),
+                    Field.integer(
+                            "path_width",
+                            DEFAULT_PATH_WIDTH,
+                            1,
+                            StructureGroup.MAX_PATH_WIDTH,
+                            "How wide the paths are, in blocks"));
+
     /** A structure. */
     public static final Schema STRUCTURE =
             Schema.of(
@@ -587,13 +656,15 @@ public final class WorldgenSchemas {
                                     WorldgenCompiler.STRUCTURE_TEMPLATE,
                                     "What builds it",
                                     WorldgenCompiler.STRUCTURE_TEMPLATE,
-                                    WorldgenCompiler.STRUCTURE_BUILDING)
+                                    WorldgenCompiler.STRUCTURE_BUILDING,
+                                    WorldgenCompiler.STRUCTURE_GROUP)
                             .asRequired(),
                     WorldgenFields.optional(
                             WorldgenFields.id("template", Kind.TEMPLATE, "Its template")),
                     WorldgenFields.optional(
                             WorldgenFields.id(
                                     "building", Kind.BUILDING, "The building it puts together")),
+                    Field.object("group", GROUP, "The structures it places together"),
                     Field.choice(
                             "rotation",
                             WorldgenCompiler.ROTATION_RANDOM,
@@ -608,18 +679,6 @@ public final class WorldgenSchemas {
                             0,
                             Integer.MAX_VALUE,
                             "How far trees and plants keep from it, in blocks"));
-
-    /** One of a structure set's structures. */
-    static final Schema STRUCTURE_ENTRY =
-            Schema.of(
-                    "structure entry",
-                    WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
-                    Field.number(
-                            "weight",
-                            1,
-                            Double.MIN_VALUE,
-                            Double.MAX_VALUE,
-                            "How likely it is among the others; above 0"));
 
     /** A structure set. */
     public static final Schema STRUCTURE_SET =

@@ -1,0 +1,5 @@
+/* Houses around a post, with paths from their doors to it */
+{type:"group",
+ group:{center:"ham:post", pieces:[N;{id:"ham:house"}], count:[I;3,5], radius:[I;7,14], gap:2,
+        path:"test:path", path_width:2},
+ anchor:{max_step:6}, clearance:2}

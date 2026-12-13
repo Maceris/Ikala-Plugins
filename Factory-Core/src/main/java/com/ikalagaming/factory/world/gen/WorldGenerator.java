@@ -179,36 +179,57 @@ public final class WorldGenerator {
                         cx <= Math.floorDiv(maxX, spacing);
                         ++cx) {
                     final Structures.Placement placement = structures.placement(s, cx, cz);
-                    final Structures.Instance instance = placement.instance();
-                    final String what =
-                            instance == null
-                                    ? "none: " + placement.reason()
-                                    : String.format(
-                                            "%s at %d %d %d, %d by %d by %d, turned %d",
-                                            instance.structure().id(),
-                                            instance.x(),
-                                            instance.y(),
-                                            instance.z(),
-                                            instance.sizeX(),
-                                            instance.sizeY(),
-                                            instance.sizeZ(),
-                                            instance.turns());
-                    out.add(String.format("%s cell %d %d: %s", set.id(), cx, cz, what));
-                    if (instance != null) {
-                        for (Template.Anchor anchor : structures.shape(instance).anchors()) {
-                            out.add(
-                                    String.format(
-                                            "  %s at %d %d %d",
-                                            anchor.name(),
-                                            instance.x() + anchor.x(),
-                                            instance.y() + anchor.y(),
-                                            instance.z() + anchor.z()));
+                    final String prefix = String.format("%s cell %d %d: ", set.id(), cx, cz);
+                    if (placement.structure() == null) {
+                        out.add(prefix + "none: " + placement.reason());
+                    } else if (placement.structure().group() != null) {
+                        out.add(
+                                String.format(
+                                        "%s%s, %d pieces",
+                                        prefix,
+                                        placement.structure().id(),
+                                        placement.pieces().size()));
+                        for (Structures.Instance instance : placement.pieces()) {
+                            describe(out, "  ", instance);
                         }
+                    } else {
+                        describe(out, prefix, placement.instance());
                     }
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * Describe a structure fitted to the ground and its anchors, for the command line tools.
+     *
+     * @param out Where the lines go.
+     * @param prefix What goes before its line.
+     * @param instance The structure.
+     */
+    private void describe(List<String> out, String prefix, Structures.Instance instance) {
+        out.add(
+                String.format(
+                        "%s%s at %d %d %d, %d by %d by %d, turned %d",
+                        prefix,
+                        instance.structure().id(),
+                        instance.x(),
+                        instance.y(),
+                        instance.z(),
+                        instance.sizeX(),
+                        instance.sizeY(),
+                        instance.sizeZ(),
+                        instance.turns()));
+        for (Template.Anchor anchor : structures.shape(instance).anchors()) {
+            out.add(
+                    String.format(
+                            "  %s at %d %d %d",
+                            anchor.name(),
+                            instance.x() + anchor.x(),
+                            instance.y() + anchor.y(),
+                            instance.z() + anchor.z()));
+        }
     }
 
     /**

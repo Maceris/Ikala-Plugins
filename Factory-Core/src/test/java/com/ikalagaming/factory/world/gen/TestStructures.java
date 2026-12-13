@@ -68,6 +68,7 @@ class TestStructures {
         return switch (name) {
             case "structures" -> "Struct";
             case "features" -> "Feat";
+            case "hamlets" -> "Ham";
             default -> "Trees";
         };
     }
