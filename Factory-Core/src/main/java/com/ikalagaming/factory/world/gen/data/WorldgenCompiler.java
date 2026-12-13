@@ -115,6 +115,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** The structure type that places several structures together. */
     public static final String STRUCTURE_GROUP = "group";
 
+    /** The structure type that lays out a village. */
+    public static final String STRUCTURE_VILLAGE = "village";
+
     /** Furniture against a wall. */
     public static final String PLACE_WALL = "wall";
 
@@ -993,7 +996,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     .filter(set -> !Collections.disjoint(set.biomes(), biomeIds))
                     .ifPresent(structureSets::add);
         }
-        structureSets.sort(Comparator.comparing(StructureSet::id));
+        structureSets.sort(
+                Comparator.comparingInt(StructureSet::priority).thenComparing(StructureSet::id));
         return new WorldType(
                 id,
                 density,
@@ -1416,6 +1420,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         Optional<Template> template = Optional.empty();
         Optional<BuildingPlan> building = Optional.empty();
         StructureGroup group = null;
+        StructureVillage village = null;
         if (STRUCTURE_TEMPLATE.equals(type)) {
             final FieldReader templateField = root.get("template");
             template = template(templateField.string(), templateField);
@@ -1427,12 +1432,22 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             if (group == null) {
                 return null;
             }
+        } else if (STRUCTURE_VILLAGE.equals(type)) {
+            village = village(root.get(STRUCTURE_VILLAGE));
+            if (village == null) {
+                return null;
+            }
         } else {
             if (!type.isEmpty()) {
                 typeField.error(
                         "WORLDGEN_UNKNOWN_TYPE",
                         type,
-                        STRUCTURE_TEMPLATE + ", " + STRUCTURE_BUILDING + ", " + STRUCTURE_GROUP);
+                        String.join(
+                                ", ",
+                                STRUCTURE_TEMPLATE,
+                                STRUCTURE_BUILDING,
+                                STRUCTURE_GROUP,
+                                STRUCTURE_VILLAGE));
             }
             return null;
         }
@@ -1454,7 +1469,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         budget.warnUnknownFields(WorldgenSchemas.BUDGET);
         final Block foundationBlock =
                 foundation.has("block") ? stateBlock(foundation.get("block")) : null;
-        if (template.isEmpty() && building.isEmpty() && group == null) {
+        if (template.isEmpty() && building.isEmpty() && group == null && village == null) {
             return null;
         }
         try {
@@ -1463,6 +1478,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     template.orElse(null),
                     building.orElse(null),
                     group,
+                    village,
                     ROTATION_RANDOM.equals(rotation),
                     anchor.get("min_air").integer(WorldgenSchemas.DEFAULT_MIN_AIR),
                     anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
@@ -1649,6 +1665,129 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     }
 
     /**
+     * Read a village: its green, its lanes and what stands along them.
+     *
+     * @param field The village's field.
+     * @return The village, or null after an error.
+     */
+    private StructureVillage village(@NonNull FieldReader field) {
+        field.warnUnknownFields(WorldgenSchemas.VILLAGE);
+        final FieldReader centerField = field.get("center");
+        final Optional<Structure> center = structure(centerField.string(), centerField);
+        boolean good = center.isPresent();
+        final List<Structure> around = new ArrayList<>();
+        for (FieldReader entry :
+                field.has("around") ? field.get("around").list() : List.<FieldReader>of()) {
+            final Optional<Structure> found = structure(entry.string(), entry);
+            if (found.isEmpty()) {
+                good = false;
+            } else {
+                around.add(found.get());
+            }
+        }
+        final List<Structure> houses = new ArrayList<>();
+        final List<Double> houseWeights = new ArrayList<>();
+        good &= weighted(field, "houses", houses, houseWeights);
+        final List<Structure> outskirts = new ArrayList<>();
+        final List<Double> outskirtWeights = new ArrayList<>();
+        good &= weighted(field, "outskirts", outskirts, outskirtWeights);
+        final int[] houseCount = range(field, "count", WorldgenSchemas.DEFAULT_VILLAGE_COUNT);
+        final int[] outskirtCount =
+                range(field, "outskirts_count", WorldgenSchemas.DEFAULT_OUTSKIRTS_COUNT);
+        final int[] lanes = range(field, "lanes", WorldgenSchemas.DEFAULT_VILLAGE_LANES);
+        final int[] length = range(field, "length", WorldgenSchemas.DEFAULT_LANE_LENGTH);
+        final int[] branches = range(field, "branches", WorldgenSchemas.DEFAULT_VILLAGE_BRANCHES);
+        final int[] branchLength =
+                range(field, "branch_length", WorldgenSchemas.DEFAULT_BRANCH_LENGTH);
+        final Block lane = stateBlock(field.get("lane"));
+        final Block path = field.has("path") ? stateBlock(field.get("path")) : null;
+        if (!good
+                || houseCount == null
+                || outskirtCount == null
+                || lanes == null
+                || length == null
+                || branches == null
+                || branchLength == null) {
+            return null;
+        }
+        try {
+            return new StructureVillage(
+                    center.get(),
+                    around,
+                    field.get("green").integer(WorldgenSchemas.DEFAULT_VILLAGE_GREEN),
+                    houses,
+                    houseWeights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    houseCount[0],
+                    houseCount[1],
+                    outskirts,
+                    outskirtWeights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    outskirtCount[0],
+                    outskirtCount[1],
+                    lanes[0],
+                    lanes[1],
+                    length[0],
+                    length[1],
+                    branches[0],
+                    branches[1],
+                    branchLength[0],
+                    branchLength[1],
+                    lane,
+                    field.get("lane_width").integer(WorldgenSchemas.DEFAULT_LANE_WIDTH),
+                    path,
+                    field.get("path_width").integer(WorldgenSchemas.DEFAULT_VILLAGE_PATH_WIDTH),
+                    field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP),
+                    field.get("setback").integer(WorldgenSchemas.DEFAULT_SETBACK));
+        } catch (IllegalArgumentException e) {
+            field.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Read a list of structures chosen by weight, if it is there.
+     *
+     * @param field The field holding the list.
+     * @param name The list's name.
+     * @param structures Where the structures go.
+     * @param weights Where their weights go.
+     * @return False after an error.
+     */
+    private boolean weighted(
+            FieldReader field, String name, List<Structure> structures, List<Double> weights) {
+        boolean good = true;
+        for (FieldReader entry :
+                field.has(name) ? field.get(name).list() : List.<FieldReader>of()) {
+            entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
+            final FieldReader idField = entry.get("id");
+            final Optional<Structure> found = structure(idField.string(), idField);
+            final FieldReader weightField = entry.get("weight");
+            final double weight = weightField.number(1);
+            if (weight <= 0) {
+                weightField.error("WORLDGEN_NOT_POSITIVE");
+                good = false;
+            } else if (found.isEmpty()) {
+                good = false;
+            } else {
+                structures.add(found.get());
+                weights.add(weight);
+            }
+        }
+        return good;
+    }
+
+    /**
+     * Read a whole number range, with a default.
+     *
+     * @param field The field holding it.
+     * @param name Its name.
+     * @param defaults Its default, lowest first.
+     * @return The range, or null after an error.
+     */
+    private static int[] range(FieldReader field, String name, List<Double> defaults) {
+        return intRange(field.get(name), defaults.get(0).intValue(), defaults.get(1).intValue());
+    }
+
+    /**
      * A range of whole numbers, both ends included, or its default when not given.
      *
      * @param field The field.
@@ -1816,6 +1955,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     biomes,
                     (int) yRange[0],
                     (int) yRange[1],
+                    root.get("priority").integer(0),
                     WorldgenHash.seed(seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_STRUCTURE_SET", e.getMessage());

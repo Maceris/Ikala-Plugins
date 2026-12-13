@@ -182,7 +182,7 @@ public final class WorldGenerator {
                     final String prefix = String.format("%s cell %d %d: ", set.id(), cx, cz);
                     if (placement.structure() == null) {
                         out.add(prefix + "none: " + placement.reason());
-                    } else if (placement.structure().group() != null) {
+                    } else if (!placement.structure().members().isEmpty()) {
                         out.add(
                                 String.format(
                                         "%s%s, %d pieces",

@@ -8,12 +8,14 @@ import com.ikalagaming.factory.world.World;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.DoubleFunction;
 import java.util.function.Function;
 
 /**
@@ -38,6 +40,12 @@ import java.util.function.Function;
  * others are put in a ring around it, each turned to face the middle and fitted to its own ground
  * near the middle's height. Paths run from their doors to the middle.
  *
+ * <p>A village places its middle piece the same way, then walks lanes out from it over the ground,
+ * with side lanes off them, and lines both sides of every lane with houses facing it, nearest the
+ * middle first, then its outskirts past them. Each piece and each lane is laid out on its own, the
+ * first time a chunk it reaches needs it, and later layers keep out of each one's footprint rather
+ * than the whole village's.
+ *
  * <p>Its terrain edits are blocks in its own layout, inside its footprint. The layers after it keep
  * out of that footprint, so they never stand on ground a structure changed. Candidates look at the
  * ground as the terrain and block rules make it, through chunks generated to {@link
@@ -48,8 +56,8 @@ final class Structures {
     /** How many cells' placements to keep. */
     private static final int CELL_CAPACITY = 16_384;
 
-    /** How many layouts to keep. */
-    private static final int LAYOUT_CAPACITY = 1024;
+    /** How many pieces' and lanes' layouts to keep. */
+    private static final int LAYOUT_CAPACITY = 8192;
 
     /** Bits dropped to turn a hash into a fraction with a double's precision. */
     private static final int UNIT_SHIFT = 11;
@@ -89,6 +97,42 @@ final class Structures {
 
     /** The anchor a path starts from, at a piece's door. */
     static final String DOOR_ANCHOR = "door";
+
+    /** How far apart a village lane's points are, in blocks. */
+    private static final int LANE_STEP = 4;
+
+    /** How far a village lane may climb or fall from one point to the next, in blocks. */
+    private static final int LANE_CLIMB = 2;
+
+    /** How far past its points' heights a village lane looks for the ground, in blocks. */
+    private static final int LANE_SLACK = 3;
+
+    /** How far a village lane turns at most from one point to the next, in radians. */
+    private static final double LANE_TURN = 0.12;
+
+    /** How far a village lane turns at most to get around something in its way, in radians. */
+    private static final double LANE_DETOUR = 0.8;
+
+    /** The turns a village lane tries, in order, when the way ahead is blocked. */
+    private static final double[] DETOURS = {0, 0.4, -0.4, 0.8, -0.8};
+
+    /** How far a village lane bends at most from the way it set out, in radians. */
+    private static final double LANE_BEND = 0.6;
+
+    /** How far a village piece's anchor may be from its lane's height, past its own steps. */
+    private static final int PLOT_STEP = 4;
+
+    /** How many sites in its cell a village tries, keeping the first where it fits. */
+    private static final int VILLAGE_SITES = 6;
+
+    /** How far apart the salts of a village's sites' rolls are. */
+    private static final long SALT_SITE = 16;
+
+    /** How many times a village tries to fit each house or outskirt it wants, at most. */
+    private static final int FITS_PER_PIECE = 3;
+
+    /** How many more times a village may try to fit pieces, past that. */
+    private static final int EXTRA_FITS = 40;
 
     /**
      * A structure set's cell.
@@ -170,20 +214,58 @@ final class Structures {
             Footprint footprint) {}
 
     /**
+     * A path or lane laid over the top of the ground through some points, around the pieces of its
+     * structure.
+     *
+     * @param from The piece whose door it starts from, or -1 to start at its first point.
+     * @param to The piece it stops at when it reaches it, or -1 to run to its last point.
+     * @param xs Its points' x.
+     * @param zs Its points' z.
+     * @param ys The ground's height at each point, about which it looks for the ground.
+     * @param width How wide it is, in blocks.
+     * @param block What it is made of.
+     * @param slack How far above and below its points' heights it looks for the ground.
+     * @param bounds Every block it can change.
+     */
+    record Lane(
+            int from,
+            int to,
+            long[] xs,
+            long[] zs,
+            long[] ys,
+            int width,
+            Block block,
+            int slack,
+            Footprint bounds) {}
+
+    /**
+     * One piece or lane of a cell, laid out on its own.
+     *
+     * @param cell The cell.
+     * @param part The piece's index, or a lane's index plus one, negated.
+     */
+    record PartKey(CellKey cell, int part) {}
+
+    /**
      * What a cell holds: a structure, or why it has none.
      *
      * @param structure What it holds, or null.
-     * @param pieces The pieces fitted to the ground: the structure itself, or a group's middle
-     *     first and then the rest; empty when the cell holds nothing.
+     * @param pieces The pieces fitted to the ground: the structure itself, or a group's or
+     *     village's middle first and then the rest; empty when the cell holds nothing.
+     * @param lanes Its paths and lanes, laid over the ground.
      * @param bounds Every block it changes, or null.
-     * @param footprint Where later layers keep away: its bounds and clearance, or null.
+     * @param footprint Its bounds and clearance, which later sets' structures keep out of, or null.
+     * @param parts Where later layers keep away: its footprint, or each of a village's pieces' and
+     *     lanes' own.
      * @param reason Why there is none, or null.
      */
     record Placement(
             Structure structure,
             List<Instance> pieces,
+            List<Lane> lanes,
             Footprint bounds,
             Footprint footprint,
+            List<Footprint> parts,
             String reason) {
 
         /** A cell that doesn't try. */
@@ -196,7 +278,33 @@ final class Structures {
          * @return The placement.
          */
         static Placement rejected(String reason) {
-            return new Placement(null, List.of(), null, null, reason);
+            return new Placement(null, List.of(), List.of(), null, null, List.of(), reason);
+        }
+
+        /**
+         * A cell that holds one structure, its footprint whole.
+         *
+         * @param structure What it holds.
+         * @param pieces Its pieces.
+         * @param lanes Its paths.
+         * @param bounds Every block it changes.
+         * @param footprint Its bounds and clearance.
+         * @return The placement.
+         */
+        static Placement whole(
+                Structure structure,
+                List<Instance> pieces,
+                List<Lane> lanes,
+                Footprint bounds,
+                Footprint footprint) {
+            return new Placement(
+                    structure,
+                    List.copyOf(pieces),
+                    List.copyOf(lanes),
+                    bounds,
+                    footprint,
+                    List.of(footprint),
+                    null);
         }
 
         /**
@@ -244,8 +352,8 @@ final class Structures {
     private final ComputeCache<CellKey, Placement> placements =
             new ComputeCache<>(CELL_CAPACITY, this::place);
 
-    /** Each instance's blocks, by chunk. */
-    private final ComputeCache<CellKey, Map<ChunkPos, Part>> layouts =
+    /** Each piece's and lane's blocks, by chunk. */
+    private final ComputeCache<PartKey, Map<ChunkPos, Part>> layouts =
             new ComputeCache<>(LAYOUT_CAPACITY, this::layout);
 
     /**
@@ -268,9 +376,7 @@ final class Structures {
             int most = 0;
             for (Structure structure : set.structures()) {
                 turnTemplates(structure);
-                if (structure.group() != null) {
-                    structure.group().members().forEach(this::turnTemplates);
-                }
+                structure.members().forEach(this::turnTemplates);
                 most =
                         Math.max(
                                 most,
@@ -309,13 +415,34 @@ final class Structures {
                     s,
                     pos,
                     (key, placement) -> {
-                        if (placement.bounds().reaches(pos)) {
-                            final Part part = layouts.get(key).get(pos);
-                            if (part != null) {
-                                write(chunk, part);
+                        if (!placement.bounds().reaches(pos)) {
+                            return;
+                        }
+                        for (int l = 0; l < placement.lanes().size(); ++l) {
+                            if (placement.lanes().get(l).bounds().reaches(pos)) {
+                                stampPart(chunk, pos, new PartKey(key, -(l + 1)));
+                            }
+                        }
+                        for (int p = 0; p < placement.pieces().size(); ++p) {
+                            if (placement.pieces().get(p).bounds().reaches(pos)) {
+                                stampPart(chunk, pos, new PartKey(key, p));
                             }
                         }
                     });
+        }
+    }
+
+    /**
+     * Stamp one piece's or lane's blocks into a chunk.
+     *
+     * @param chunk The chunk.
+     * @param pos Where it is.
+     * @param key The piece or lane.
+     */
+    private void stampPart(Chunk chunk, ChunkPos pos, PartKey key) {
+        final Part part = layouts.get(key).get(pos);
+        if (part != null) {
+            write(chunk, part);
         }
     }
 
@@ -332,8 +459,13 @@ final class Structures {
                     s,
                     pos,
                     (key, placement) -> {
-                        if (placement.footprint().reaches(pos)) {
-                            out.add(placement.footprint());
+                        if (!placement.footprint().reaches(pos)) {
+                            return;
+                        }
+                        for (Footprint part : placement.parts()) {
+                            if (part.reaches(pos)) {
+                                out.add(part);
+                            }
                         }
                     });
         }
@@ -518,6 +650,13 @@ final class Structures {
      * @return The distance, in blocks.
      */
     private static int lowest(Structure structure) {
+        if (structure.village() != null) {
+            int most = 0;
+            for (Structure member : structure.members()) {
+                most = Math.max(most, lowest(member));
+            }
+            return structure.maxStep() + PLOT_STEP + LANE_SLACK + most + structure.clearance();
+        }
         if (structure.group() != null) {
             int most = PATH_SLACK + 1;
             for (Structure member : structure.group().members()) {
@@ -553,6 +692,13 @@ final class Structures {
      * @return The distance, in blocks.
      */
     private static int highest(Structure structure) {
+        if (structure.village() != null) {
+            int most = 0;
+            for (Structure member : structure.members()) {
+                most = Math.max(most, highest(member));
+            }
+            return structure.maxStep() + PLOT_STEP + LANE_SLACK + most + structure.clearance();
+        }
         if (structure.group() != null) {
             int most = PATH_SLACK;
             for (Structure member : structure.group().members()) {
@@ -632,6 +778,9 @@ final class Structures {
         if (structure.group() != null) {
             return placeGroup(set, key, hash, structure, seed);
         }
+        if (structure.village() != null) {
+            return placeVillage(set, key, hash, structure, seed);
+        }
         final int turns = structure.turns() ? (int) (unit(hash, SALT_TURN) * Template.TURNS) : 0;
         final int[] size = size(structure, turns, seed);
         final int room = set.spacing() - set.separation();
@@ -647,8 +796,8 @@ final class Structures {
             return Placement.rejected(fit.reason());
         }
         final Instance instance = fit.instance();
-        return new Placement(
-                structure, List.of(instance), instance.bounds(), instance.footprint(), null);
+        return Placement.whole(
+                structure, List.of(instance), List.of(), instance.bounds(), instance.footprint());
     }
 
     /**
@@ -776,16 +925,728 @@ final class Structures {
         final int wide = StructureGroup.MAX_PATH_WIDTH;
         final Footprint bounds =
                 new Footprint(minX - wide, minY, minZ - wide, maxX + wide, maxY, maxZ + wide);
-        final int clear = structure.clearance();
-        final Footprint footprint =
+
+        // Paths from every door to the middle
+        final List<Lane> lanes = new ArrayList<>();
+        if (group.path() != null && group.center() != null) {
+            final Instance middle = pieces.getFirst();
+            final long endX = middle.x() + middle.sizeX() / 2;
+            final long endZ = middle.z() + middle.sizeZ() / 2;
+            for (int p = 1; p < pieces.size(); ++p) {
+                lanes.add(
+                        doorPath(
+                                pieces.get(p),
+                                p,
+                                0,
+                                endX,
+                                endZ,
+                                anchor,
+                                group.pathWidth(),
+                                group.path(),
+                                structure.maxStep() + PATH_SLACK));
+            }
+        }
+        return Placement.whole(
+                structure, pieces, lanes, bounds, around(bounds, structure.clearance()));
+    }
+
+    /**
+     * A box and the room around it that later layers keep clear: its clearance across and above,
+     * and one block below.
+     *
+     * @param bounds The box.
+     * @param clear Its clearance.
+     * @return The footprint.
+     */
+    private static Footprint around(Footprint bounds, int clear) {
+        return new Footprint(
+                bounds.minX() - clear,
+                bounds.minY() - 1,
+                bounds.minZ() - clear,
+                bounds.maxX() + clear,
+                bounds.maxY() + clear,
+                bounds.maxZ() + clear);
+    }
+
+    /**
+     * A path from a piece's door, or its middle if it has none, to a point.
+     *
+     * @param piece The piece.
+     * @param index Its index among its structure's pieces.
+     * @param to The piece the path stops at when it reaches it, or -1 for none.
+     * @param endX Where it goes: x.
+     * @param endZ Where it goes: z.
+     * @param endY The ground's height there.
+     * @param width How wide it is.
+     * @param block What it is made of.
+     * @param slack How far above and below its ends' heights it looks for the ground.
+     * @return The path.
+     */
+    private static Lane doorPath(
+            Instance piece,
+            int index,
+            int to,
+            long endX,
+            long endZ,
+            long endY,
+            int width,
+            Block block,
+            int slack) {
+        final long low = Math.min(endY, piece.y()) - slack - 1;
+        final long high = Math.max(endY, piece.y() + piece.sizeY()) + slack;
+        final Footprint bounds =
                 new Footprint(
-                        bounds.minX() - clear,
-                        bounds.minY() - 1,
-                        bounds.minZ() - clear,
-                        bounds.maxX() + clear,
-                        bounds.maxY() + clear,
-                        bounds.maxZ() + clear);
-        return new Placement(structure, List.copyOf(pieces), bounds, footprint, null);
+                        Math.min(endX, piece.bounds().minX()) - width,
+                        low,
+                        Math.min(endZ, piece.bounds().minZ()) - width,
+                        Math.max(endX, piece.bounds().maxX()) + width,
+                        high,
+                        Math.max(endZ, piece.bounds().maxZ()) + width);
+        return new Lane(
+                index,
+                to,
+                new long[] {endX},
+                new long[] {endZ},
+                new long[] {endY},
+                width,
+                block,
+                slack,
+                bounds);
+    }
+
+    /**
+     * A lane being walked out over the ground while a village is placed.
+     *
+     * @param points Its points: x, z and the ground's height.
+     */
+    private record Walk(List<long[]> points) {}
+
+    /**
+     * A place beside a village lane where a piece may stand, facing the lane.
+     *
+     * @param point The lane's point it faces: x, z and the ground's height.
+     * @param nx Which way is out from the lane: x.
+     * @param nz Which way is out from the lane: z.
+     * @param distance How far the point is from the village's middle.
+     */
+    private record Plot(long[] point, double nx, double nz, double distance) {}
+
+    /**
+     * Work out what a village's cell holds: its middle piece fitted like any structure, lanes
+     * walked out from it over the ground, public places around its green, and houses and then
+     * outskirts beside the lanes, nearest the middle first, each facing its lane and fitted to its
+     * own ground.
+     *
+     * @param set The set.
+     * @param key The cell.
+     * @param hash The cell's hash.
+     * @param structure The village.
+     * @param seed Its own seed.
+     * @return Its placement.
+     */
+    private Placement placeVillage(
+            StructureSet set, CellKey key, long hash, Structure structure, long seed) {
+        final int across = structure.village().across();
+        final int room = set.spacing() - set.separation();
+        Placement best = null;
+        int bestHouses = -1;
+        for (int site = 0; site < VILLAGE_SITES; ++site) {
+            final long salt = (long) site * SALT_SITE;
+            final long x =
+                    key.x() * set.spacing()
+                            + (long) (unit(hash, SALT_X + salt) * Math.max(1, room - across + 1));
+            final long z =
+                    key.z() * set.spacing()
+                            + (long) (unit(hash, SALT_Z + salt) * Math.max(1, room - across + 1));
+            final int[] houses = new int[1];
+            final Placement placement =
+                    placeVillageAt(
+                            set,
+                            structure,
+                            x + across / 2,
+                            z + across / 2,
+                            WorldgenHash.mix64(seed + site),
+                            houses);
+            if (placement.structure() != null) {
+                return placement;
+            }
+            if (houses[0] > bestHouses) {
+                best = placement;
+                bestHouses = houses[0];
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Try a village at one site in its cell.
+     *
+     * @param set The set.
+     * @param structure The village.
+     * @param midX Where its middle is: x.
+     * @param midZ Where its middle is: z.
+     * @param seed Its own seed at this site.
+     * @param fitted Where to put how many houses fit, for choosing which site's reason to give.
+     * @return Its placement, or why it doesn't fit there.
+     */
+    private Placement placeVillageAt(
+            StructureSet set, Structure structure, long midX, long midZ, long seed, int[] fitted) {
+        final StructureVillage village = structure.village();
+        final Random random = new Random(seed);
+
+        // The middle of the green
+        final Structure center = village.center();
+        final int centerTurns = center.turns() ? random.nextInt(Template.TURNS) : 0;
+        final long centerSeed = random.nextLong();
+        final int[] centerSize = size(center, centerTurns, centerSeed);
+        final Fit middle =
+                fit(
+                        center,
+                        centerSize,
+                        centerTurns,
+                        midX - centerSize[0] / 2,
+                        midZ - centerSize[2] / 2,
+                        centerSeed,
+                        set.maxY(),
+                        set.minY(),
+                        set.biomes());
+        if (middle.instance() == null) {
+            return Placement.rejected("middle: " + middle.reason());
+        }
+        final List<Instance> pieces = new ArrayList<>();
+        pieces.add(middle.instance());
+        final long anchor = middle.instance().y() + center.ground();
+
+        // Public places around the green, facing its middle, a little further out each try
+        final List<long[]> targets = new ArrayList<>();
+        targets.add(null);
+        for (Structure piece : village.around()) {
+            final long pieceSeed = random.nextLong();
+            for (int tries = 0; tries < 2 * PIECE_TRIES; ++tries) {
+                final double angle = random.nextDouble() * 2 * Math.PI;
+                final double radius =
+                        village.green() * (0.5 + 0.5 * random.nextDouble())
+                                + village.largestPiece() / 2.0
+                                + tries;
+                final long pieceX = midX + Math.round(radius * Math.cos(angle));
+                final long pieceZ = midZ + Math.round(radius * Math.sin(angle));
+                final int turns = piece.turns() ? facing(midX - pieceX, midZ - pieceZ) : 0;
+                final int[] size = size(piece, turns, pieceSeed);
+                final long px = pieceX - size[0] / 2;
+                final long pz = pieceZ - size[2] / 2;
+                if (overlaps(pieces, px, pz, size, village.gap())) {
+                    continue;
+                }
+                final Fit fit =
+                        fit(
+                                piece,
+                                size,
+                                turns,
+                                px,
+                                pz,
+                                pieceSeed,
+                                anchor + piece.maxStep() + PLOT_STEP,
+                                anchor - piece.maxStep() - PLOT_STEP,
+                                null);
+                if (fit.instance() != null) {
+                    pieces.add(fit.instance());
+                    targets.add(new long[] {midX, midZ, anchor});
+                    break;
+                }
+            }
+        }
+        final int publicPlaces = pieces.size();
+
+        // Lanes out from the middle between the public places, then side lanes off them
+        final int spread = 2 * (village.largestPiece() + village.setback()) + village.laneWidth();
+        final List<Walk> walks = new ArrayList<>();
+        final int laneCount = roll(random, village.minLanes(), village.maxLanes());
+        final double first = random.nextDouble() * 2 * Math.PI;
+        for (int i = 0; i < laneCount; ++i) {
+            final double heading =
+                    first
+                            + i * 2 * Math.PI / laneCount
+                            + (random.nextDouble() - 0.5) * Math.PI / laneCount * 0.6;
+            final int length = roll(random, village.minLength(), village.maxLength());
+            walk(
+                    walks,
+                    new long[] {midX, midZ, anchor},
+                    heading,
+                    length,
+                    anchor,
+                    structure,
+                    spread + village.green(),
+                    pieces,
+                    random);
+        }
+        final int mains = walks.size();
+        final int branchCount =
+                mains == 0 ? 0 : roll(random, village.minBranches(), village.maxBranches());
+        final int skip = (village.green() + spread) / LANE_STEP + 1;
+        for (int b = 0; b < branchCount; ++b) {
+            final Walk parent = walks.get(random.nextInt(mains));
+            final int length = roll(random, village.minBranchLength(), village.maxBranchLength());
+            final double side = random.nextBoolean() ? 1 : -1;
+            final double jitter = (random.nextDouble() - 0.5) * 0.4;
+            if (parent.points().size() <= skip + 1) {
+                continue;
+            }
+            final int at = skip + random.nextInt(parent.points().size() - skip - 1);
+            final long[] from = parent.points().get(at);
+            final long[] next = parent.points().get(at + 1);
+            final double heading =
+                    Math.atan2(next[1] - from[1], next[0] - from[0]) + side * Math.PI / 2 + jitter;
+            walk(walks, from, heading, length, anchor, structure, spread, pieces, random);
+        }
+        if (walks.isEmpty()) {
+            return Placement.rejected("no lane fits");
+        }
+
+        // Outskirts at the lanes' far ends, then houses beside the lanes, nearest the middle first
+        final List<Plot> plots = plots(walks, midX, midZ, village.green());
+        final int houseTarget = roll(random, village.minHouses(), village.maxHouses());
+        final int outskirtTarget = roll(random, village.minOutskirts(), village.maxOutskirts());
+        linePlots(
+                plots.reversed(),
+                outskirtTarget,
+                village::pickOutskirt,
+                random,
+                village,
+                walks,
+                pieces,
+                targets);
+        final int houses =
+                linePlots(
+                        plots,
+                        houseTarget,
+                        village::pickHouse,
+                        random,
+                        village,
+                        walks,
+                        pieces,
+                        targets);
+        if (houses < village.minHouses()) {
+            fitted[0] = houses;
+            return Placement.rejected(
+                    houses == 1 ? "only 1 house fits" : "only " + houses + " houses fit");
+        }
+        return villagePlacement(structure, pieces, walks, targets, publicPlaces);
+    }
+
+    /**
+     * Stand pieces beside a village's lanes, each facing its lane and fitted to its own ground,
+     * going through the places in order until enough stand or too many tries have failed.
+     *
+     * @param plots The places beside the lanes, in the order to try them.
+     * @param target How many pieces to stand.
+     * @param pick Chooses a piece from a roll.
+     * @param random The village's numbers.
+     * @param village The village.
+     * @param walks Its lanes.
+     * @param pieces The pieces standing so far, which this adds to.
+     * @param targets Where each piece's door path goes, which this adds to.
+     * @return How many it stood.
+     */
+    private int linePlots(
+            List<Plot> plots,
+            int target,
+            DoubleFunction<Structure> pick,
+            Random random,
+            StructureVillage village,
+            List<Walk> walks,
+            List<Instance> pieces,
+            List<long[]> targets) {
+        if (target == 0) {
+            return 0;
+        }
+        int fitsLeft = FITS_PER_PIECE * target + EXTRA_FITS;
+        int placed = 0;
+        Structure next = pick.apply(random.nextDouble());
+        long nextSeed = random.nextLong();
+        for (Plot plot : plots) {
+            if (placed >= target || fitsLeft <= 0) {
+                break;
+            }
+            final long[] point = plot.point();
+            final int turns =
+                    next.turns()
+                            ? facing(-Math.round(plot.nx() * 100), -Math.round(plot.nz() * 100))
+                            : 0;
+            final int[] size = size(next, turns, nextSeed);
+            final double depth = Math.abs(plot.nx()) > Math.abs(plot.nz()) ? size[0] : size[2];
+            final double out = village.laneWidth() / 2.0 + village.setback() + depth / 2.0 + 0.5;
+            final long px = Math.round(point[0] + plot.nx() * out) - size[0] / 2;
+            final long pz = Math.round(point[1] + plot.nz() * out) - size[2] / 2;
+            if (overlaps(pieces, px, pz, size, village.gap())
+                    || nearLane(walks, px, pz, size, village.laneWidth())) {
+                continue;
+            }
+            --fitsLeft;
+            final Fit fit =
+                    fit(
+                            next,
+                            size,
+                            turns,
+                            px,
+                            pz,
+                            nextSeed,
+                            point[2] + next.maxStep() + PLOT_STEP,
+                            point[2] - next.maxStep() - PLOT_STEP,
+                            null);
+            if (fit.instance() == null) {
+                continue;
+            }
+            pieces.add(fit.instance());
+            targets.add(point);
+            ++placed;
+            next = pick.apply(random.nextDouble());
+            nextSeed = random.nextLong();
+        }
+        return placed;
+    }
+
+    /**
+     * Put a village's placement together once its pieces stand: its lanes and paths, its bounds,
+     * and each part's footprint.
+     *
+     * @param structure The village.
+     * @param pieces Its pieces, the middle first.
+     * @param walks Its lanes.
+     * @param targets Where each piece's door path goes: the middle for the public places, a lane's
+     *     point for the rest; null for the middle itself.
+     * @param publicPlaces How many pieces, the middle included, stand around the green.
+     * @return The placement.
+     */
+    private static Placement villagePlacement(
+            Structure structure,
+            List<Instance> pieces,
+            List<Walk> walks,
+            List<long[]> targets,
+            int publicPlaces) {
+        final StructureVillage village = structure.village();
+        final int clear = structure.clearance();
+        final List<Lane> lanes = new ArrayList<>();
+        final List<Footprint> parts = new ArrayList<>();
+        final int half = village.laneWidth() / 2 + 1;
+        for (Walk walk : walks) {
+            final int n = walk.points().size();
+            final long[] xs = new long[n];
+            final long[] zs = new long[n];
+            final long[] ys = new long[n];
+            long minX = Long.MAX_VALUE;
+            long minY = Long.MAX_VALUE;
+            long minZ = Long.MAX_VALUE;
+            long maxX = Long.MIN_VALUE;
+            long maxY = Long.MIN_VALUE;
+            long maxZ = Long.MIN_VALUE;
+            for (int i = 0; i < n; ++i) {
+                final long[] point = walk.points().get(i);
+                xs[i] = point[0];
+                zs[i] = point[1];
+                ys[i] = point[2];
+                minX = Math.min(minX, point[0]);
+                minY = Math.min(minY, point[2]);
+                minZ = Math.min(minZ, point[1]);
+                maxX = Math.max(maxX, point[0]);
+                maxY = Math.max(maxY, point[2]);
+                maxZ = Math.max(maxZ, point[1]);
+                if (i > 0) {
+                    final long[] last = walk.points().get(i - 1);
+                    parts.add(
+                            around(
+                                    new Footprint(
+                                            Math.min(last[0], point[0]) - half,
+                                            Math.min(last[2], point[2]) - LANE_SLACK - 1,
+                                            Math.min(last[1], point[1]) - half,
+                                            Math.max(last[0], point[0]) + half,
+                                            Math.max(last[2], point[2]) + LANE_SLACK,
+                                            Math.max(last[1], point[1]) + half),
+                                    clear));
+                }
+            }
+            lanes.add(
+                    new Lane(
+                            -1,
+                            -1,
+                            xs,
+                            zs,
+                            ys,
+                            village.laneWidth(),
+                            village.lane(),
+                            LANE_SLACK,
+                            new Footprint(
+                                    minX - half,
+                                    minY - LANE_SLACK - 1,
+                                    minZ - half,
+                                    maxX + half,
+                                    maxY + LANE_SLACK,
+                                    maxZ + half)));
+        }
+        if (village.path() != null) {
+            for (int p = 1; p < pieces.size(); ++p) {
+                final long[] target = targets.get(p);
+                final Lane path =
+                        doorPath(
+                                pieces.get(p),
+                                p,
+                                p < publicPlaces ? 0 : -1,
+                                target[0],
+                                target[1],
+                                target[2],
+                                village.pathWidth(),
+                                village.path(),
+                                pieces.get(p).structure().maxStep() + PLOT_STEP + LANE_SLACK);
+                lanes.add(path);
+                parts.add(around(path.bounds(), clear));
+            }
+        }
+        for (Instance piece : pieces) {
+            parts.add(piece.footprint());
+        }
+        long minX = Long.MAX_VALUE;
+        long minY = Long.MAX_VALUE;
+        long minZ = Long.MAX_VALUE;
+        long maxX = Long.MIN_VALUE;
+        long maxY = Long.MIN_VALUE;
+        long maxZ = Long.MIN_VALUE;
+        final List<Footprint> boxes = new ArrayList<>();
+        pieces.forEach(piece -> boxes.add(piece.bounds()));
+        lanes.forEach(lane -> boxes.add(lane.bounds()));
+        for (Footprint box : boxes) {
+            minX = Math.min(minX, box.minX());
+            minY = Math.min(minY, box.minY());
+            minZ = Math.min(minZ, box.minZ());
+            maxX = Math.max(maxX, box.maxX());
+            maxY = Math.max(maxY, box.maxY());
+            maxZ = Math.max(maxZ, box.maxZ());
+        }
+        final Footprint bounds = new Footprint(minX, minY, minZ, maxX, maxY, maxZ);
+        return new Placement(
+                structure,
+                List.copyOf(pieces),
+                List.copyOf(lanes),
+                bounds,
+                around(bounds, clear),
+                List.copyOf(parts),
+                null);
+    }
+
+    /**
+     * A whole number from a range, both ends included.
+     *
+     * @param random The numbers.
+     * @param least The low end.
+     * @param most The high end.
+     * @return The number.
+     */
+    private static int roll(Random random, int least, int most) {
+        return least + random.nextInt(most - least + 1);
+    }
+
+    /**
+     * Walk a village lane out over the ground, a point at a time, turning a little at each. It
+     * stops at its length, where the ground climbs or falls too fast or is under water, where it
+     * strays too far above or below the village's middle, or where it comes too near another lane
+     * to leave room for houses between them. A lane of one point is dropped.
+     *
+     * @param walks The lanes so far, which it joins.
+     * @param start Where it sets out: x, z and the ground's height.
+     * @param heading Which way it sets out, in radians from east toward south.
+     * @param length How far it goes, in blocks.
+     * @param anchor The height of the village's middle.
+     * @param structure The village.
+     * @param spread How near other lanes it may come, past where they set out.
+     * @param pieces The pieces standing so far, which it goes around; the first, where lanes meet,
+     *     it crosses.
+     * @param random The village's numbers.
+     */
+    private void walk(
+            List<Walk> walks,
+            long[] start,
+            double heading,
+            int length,
+            long anchor,
+            Structure structure,
+            int spread,
+            List<Instance> pieces,
+            Random random) {
+        final List<long[]> points = new ArrayList<>();
+        points.add(start);
+        double px = start[0];
+        double pz = start[1];
+        long y = start[2];
+        double h = heading;
+        final int steps = length / LANE_STEP;
+        final int near = 2 * structure.village().largestPiece() + structure.village().laneWidth();
+        for (int step = 1; step <= steps; ++step) {
+            h += (random.nextDouble() - 0.5) * 2 * LANE_TURN;
+            h = Math.clamp(h, heading - LANE_BEND, heading + LANE_BEND);
+            // Ahead, or turning further each way around water, a steep rise or another lane
+            long[] found = null;
+            for (double turn : DETOURS) {
+                final double way = h + turn;
+                if (Math.abs(way - heading) > LANE_BEND + LANE_DETOUR) {
+                    continue;
+                }
+                final long gx = Math.round(px + Math.cos(way) * LANE_STEP);
+                final long gz = Math.round(pz + Math.sin(way) * LANE_STEP);
+                final long here = ground(gx, gz, y + LANE_CLIMB, y - LANE_CLIMB);
+                if (here != NO_GROUND
+                        && here != UNDER_WATER
+                        && Math.abs(here - anchor) <= structure.maxStep()
+                        && !tooNear(walks, gx, gz, start, spread, near)
+                        && !blocks(pieces, gx, gz, structure.village().laneWidth())) {
+                    found = new long[] {gx, gz, here};
+                    h = way;
+                    break;
+                }
+            }
+            if (found == null) {
+                break;
+            }
+            px += Math.cos(h) * LANE_STEP;
+            pz += Math.sin(h) * LANE_STEP;
+            y = found[2];
+            points.add(found);
+        }
+        if (points.size() > 1) {
+            walks.add(new Walk(points));
+        }
+    }
+
+    /**
+     * Whether a point on a lane being walked is too near another lane to leave room for houses
+     * between them. Points of other lanes near where this one set out don't count, since lanes meet
+     * there.
+     *
+     * @param walks The other lanes.
+     * @param x The point's x.
+     * @param z The point's z.
+     * @param start Where this lane set out.
+     * @param spread How far around where it set out other lanes don't count.
+     * @param near How near other lanes may come.
+     * @return True if too near.
+     */
+    private static boolean tooNear(
+            List<Walk> walks, long x, long z, long[] start, int spread, int near) {
+        final long spread2 = (long) spread * spread;
+        final long near2 = (long) near * near;
+        for (Walk walk : walks) {
+            for (long[] point : walk.points()) {
+                final long sx = point[0] - start[0];
+                final long sz = point[1] - start[1];
+                if (sx * sx + sz * sz < spread2) {
+                    continue;
+                }
+                final long dx = point[0] - x;
+                final long dz = point[1] - z;
+                if (dx * dx + dz * dz < near2) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a village lane's point would come within its width of a piece other than the middle.
+     *
+     * @param pieces The pieces, the middle first.
+     * @param x The point's x.
+     * @param z The point's z.
+     * @param laneWidth How wide lanes are.
+     * @return True if a piece is in the way.
+     */
+    private static boolean blocks(List<Instance> pieces, long x, long z, int laneWidth) {
+        final int margin = laneWidth / 2 + 1;
+        for (int i = 1; i < pieces.size(); ++i) {
+            final Footprint in = pieces.get(i).bounds();
+            if (x >= in.minX() - margin
+                    && x <= in.maxX() + margin
+                    && z >= in.minZ() - margin
+                    && z <= in.maxZ() + margin) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every place beside a village's lanes a piece may stand, on both sides of every point past the
+     * green, nearest the middle first.
+     *
+     * @param walks The lanes.
+     * @param midX The middle's x.
+     * @param midZ The middle's z.
+     * @param green How far the green reaches.
+     * @return The places.
+     */
+    private static List<Plot> plots(List<Walk> walks, long midX, long midZ, int green) {
+        final List<Plot> out = new ArrayList<>();
+        for (Walk walk : walks) {
+            final List<long[]> points = walk.points();
+            for (int i = 1; i < points.size(); ++i) {
+                final long[] point = points.get(i);
+                final double distance = Math.hypot(point[0] - midX, point[1] - midZ);
+                if (distance < green) {
+                    continue;
+                }
+                final long[] back = points.get(i - 1);
+                final long[] ahead = points.get(Math.min(i + 1, points.size() - 1));
+                final double hx = ahead[0] - back[0];
+                final double hz = ahead[1] - back[1];
+                final double length = Math.hypot(hx, hz);
+                if (length == 0) {
+                    continue;
+                }
+                out.add(new Plot(point, -hz / length, hx / length, distance));
+                out.add(new Plot(point, hz / length, -hx / length, distance));
+            }
+        }
+        // A stable sort keeps the lanes' order between plots as far out
+        out.sort(Comparator.comparingDouble(Plot::distance));
+        return out;
+    }
+
+    /**
+     * Whether a box would cover any block of a village lane, along every block between its points.
+     *
+     * @param walks The lanes.
+     * @param x The box's west edge.
+     * @param z The box's north edge.
+     * @param size Its size.
+     * @param laneWidth How wide lanes are.
+     * @return True if it would.
+     */
+    private static boolean nearLane(List<Walk> walks, long x, long z, int[] size, int laneWidth) {
+        final long margin = laneWidth / 2;
+        final long minX = x - margin;
+        final long minZ = z - margin;
+        final long maxX = x + size[0] - 1 + margin;
+        final long maxZ = z + size[2] - 1 + margin;
+        for (Walk walk : walks) {
+            final List<long[]> points = walk.points();
+            for (int i = 1; i < points.size(); ++i) {
+                final long[] a = points.get(i - 1);
+                final long[] b = points.get(i);
+                if (Math.max(a[0], b[0]) < minX
+                        || Math.min(a[0], b[0]) > maxX
+                        || Math.max(a[1], b[1]) < minZ
+                        || Math.min(a[1], b[1]) > maxZ) {
+                    continue;
+                }
+                final long steps = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+                for (long step = 0; step <= steps; ++step) {
+                    final double t = steps == 0 ? 0 : (double) step / steps;
+                    final long px = a[0] + Math.round((b[0] - a[0]) * t);
+                    final long pz = a[1] + Math.round((b[1] - a[1]) * t);
+                    if (px >= minX && px <= maxX && pz >= minZ && pz <= maxZ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -1002,22 +1863,19 @@ final class Structures {
     }
 
     /**
-     * Lay out a cell's blocks, sorted by chunk: each piece's foundation, template and the ground
-     * cleared above it, and a group's paths.
+     * Lay out one piece's or lane's blocks, sorted by chunk.
      *
-     * @param key The instance's cell.
+     * @param key The piece or lane.
      * @return Its blocks in each chunk it reaches.
      */
-    private Map<ChunkPos, Part> layout(CellKey key) {
-        final Placement placement = placements.get(key);
+    private Map<ChunkPos, Part> layout(PartKey key) {
+        final Placement placement = placements.get(key.cell());
         final Map<ChunkPos, List<Integer>> indices = new HashMap<>();
         final Map<ChunkPos, List<Block>> blocks = new HashMap<>();
-        final StructureGroup group = placement.structure().group();
-        if (group != null && group.path() != null && group.center() != null) {
-            paths(placement, indices, blocks);
-        }
-        for (Instance instance : placement.pieces()) {
-            layPiece(instance, indices, blocks);
+        if (key.part() >= 0) {
+            layPiece(placement.pieces().get(key.part()), indices, blocks);
+        } else {
+            layLane(placement, placement.lanes().get(-key.part() - 1), indices, blocks);
         }
         final Map<ChunkPos, Part> out = new HashMap<>();
         for (Map.Entry<ChunkPos, List<Integer>> entry : indices.entrySet()) {
@@ -1069,56 +1927,68 @@ final class Structures {
     }
 
     /**
-     * Lay out a group's paths: from each piece's door, or its middle if it has none, straight to
-     * the middle piece, over the top of the ground and around the pieces.
+     * Lay out a path or lane: through its points, over the top of the ground and around its
+     * structure's pieces, replacing the ground's top block.
      *
-     * @param placement The group's placement.
+     * @param placement Its structure's placement.
+     * @param lane The lane.
      * @param indices Each chunk's indices.
      * @param blocks Each chunk's blocks.
      */
-    private void paths(
+    private void layLane(
             Placement placement,
+            Lane lane,
             Map<ChunkPos, List<Integer>> indices,
             Map<ChunkPos, List<Block>> blocks) {
-        final Structure structure = placement.structure();
-        final StructureGroup group = structure.group();
-        final Instance middle = placement.pieces().getFirst();
-        final long anchor = middle.y() + middle.structure().ground();
-        final long from = anchor + structure.maxStep() + PATH_SLACK;
-        final long to = anchor - structure.maxStep() - PATH_SLACK;
-        final long endX = middle.x() + middle.sizeX() / 2;
-        final long endZ = middle.z() + middle.sizeZ() / 2;
-        for (int p = 1; p < placement.pieces().size(); ++p) {
-            final Instance piece = placement.pieces().get(p);
-            long startX = piece.x() + piece.sizeX() / 2;
-            long startZ = piece.z() + piece.sizeZ() / 2;
+        final List<Instance> pieces = placement.pieces();
+        final int count = lane.xs().length + (lane.from() >= 0 ? 1 : 0);
+        final long[] xs = new long[count];
+        final long[] zs = new long[count];
+        final long[] ys = new long[count];
+        int n = 0;
+        if (lane.from() >= 0) {
+            final Instance piece = pieces.get(lane.from());
+            xs[0] = piece.x() + piece.sizeX() / 2;
+            zs[0] = piece.z() + piece.sizeZ() / 2;
             for (Template.Anchor door : shape(piece).anchors()) {
                 if (DOOR_ANCHOR.equals(door.name())) {
-                    startX = piece.x() + door.x();
-                    startZ = piece.z() + door.z();
+                    xs[0] = piece.x() + door.x();
+                    zs[0] = piece.z() + door.z();
                     break;
                 }
             }
-            final long dx = endX - startX;
-            final long dz = endZ - startZ;
+            ys[0] = lane.ys()[0];
+            n = 1;
+        }
+        System.arraycopy(lane.xs(), 0, xs, n, lane.xs().length);
+        System.arraycopy(lane.zs(), 0, zs, n, lane.zs().length);
+        System.arraycopy(lane.ys(), 0, ys, n, lane.ys().length);
+        final Instance stop = lane.to() >= 0 ? pieces.get(lane.to()) : null;
+        for (int i = 0; i + 1 < count || i == 0 && count == 1; ++i) {
+            final int j = Math.min(i + 1, count - 1);
+            final long dx = xs[j] - xs[i];
+            final long dz = zs[j] - zs[i];
             final long steps = Math.max(Math.abs(dx), Math.abs(dz));
             final boolean alongX = Math.abs(dx) >= Math.abs(dz);
-            for (long step = 0; step <= steps; ++step) {
-                final long x = startX + (steps == 0 ? 0 : Math.round((double) dx * step / steps));
-                final long z = startZ + (steps == 0 ? 0 : Math.round((double) dz * step / steps));
-                if (inside(middle, x, z)) {
-                    break;
+            // Each segment after the first starts where the last ended
+            for (long step = i == 0 ? 0 : 1; step <= steps; ++step) {
+                final double t = steps == 0 ? 0 : (double) step / steps;
+                final long x = xs[i] + Math.round(dx * t);
+                final long z = zs[i] + Math.round(dz * t);
+                final long y = ys[i] + Math.round((ys[j] - ys[i]) * t);
+                if (stop != null && inside(stop, x, z)) {
+                    return;
                 }
-                for (int w = 0; w < group.pathWidth(); ++w) {
-                    final int side = w - (group.pathWidth() - 1) / 2;
+                for (int w = 0; w < lane.width(); ++w) {
+                    final int side = w - (lane.width() - 1) / 2;
                     final long px = alongX ? x : x + side;
                     final long pz = alongX ? z + side : z;
-                    if (insideAny(placement.pieces(), px, pz)) {
+                    if (insideAny(pieces, px, pz)) {
                         continue;
                     }
-                    final long here = ground(px, pz, from, to);
+                    final long here = ground(px, pz, y + lane.slack(), y - lane.slack());
                     if (here != NO_GROUND && here != UNDER_WATER) {
-                        add(indices, blocks, px, here - 1, pz, group.path());
+                        add(indices, blocks, px, here - 1, pz, lane.block());
                     }
                 }
             }

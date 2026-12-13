@@ -4,6 +4,7 @@ import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -14,6 +15,7 @@ import java.util.Set;
  * @param template What it builds, or null when it is something else.
  * @param building The building it puts together, or null when it is something else.
  * @param group The structures it places together, or null when it is something else.
+ * @param village The village it lays out, or null when it is something else.
  * @param turns Whether it turns a random quarter turn, or always faces the way it was saved.
  * @param minAir How many open blocks it needs above its anchor.
  * @param maxStep The most the ground under its footprint may rise or fall from its anchor, in
@@ -31,6 +33,7 @@ public record Structure(
         Template template,
         BuildingPlan building,
         StructureGroup group,
+        StructureVillage village,
         boolean turns,
         int minAir,
         int maxStep,
@@ -49,6 +52,7 @@ public record Structure(
      * @param template What it builds.
      * @param building The building it puts together.
      * @param group The structures it places together.
+     * @param village The village it lays out.
      * @param turns Whether it turns.
      * @param minAir Open blocks it needs.
      * @param maxStep The most the ground may step.
@@ -71,11 +75,38 @@ public record Structure(
                 || clearance < 0) {
             throw new IllegalArgumentException("A structure's limits can't be below 0");
         }
-        if ((template != null ? 1 : 0) + (building != null ? 1 : 0) + (group != null ? 1 : 0)
+        if ((template != null ? 1 : 0)
+                        + (building != null ? 1 : 0)
+                        + (group != null ? 1 : 0)
+                        + (village != null ? 1 : 0)
                 != 1) {
             throw new IllegalArgumentException(
-                    "A structure is one of a template, a building or a group");
+                    "A structure is one of a template, a building, a group or a village");
         }
+    }
+
+    /**
+     * The structures it places, if it places several: a group's or a village's, the middle first.
+     *
+     * @return The structures, which may repeat; empty when it is a single structure.
+     */
+    public List<Structure> members() {
+        if (group != null) {
+            return group.members();
+        }
+        return village != null ? village.members() : List.of();
+    }
+
+    /**
+     * How far across it can be when it places several structures.
+     *
+     * @return The size, in blocks, or 0 for a single structure.
+     */
+    private int across() {
+        if (group != null) {
+            return group.across();
+        }
+        return village != null ? village.across() : 0;
     }
 
     /**
@@ -96,8 +127,8 @@ public record Structure(
      * @return Its largest x size.
      */
     public int largestX() {
-        if (group != null) {
-            return group.across();
+        if (group != null || village != null) {
+            return across();
         }
         return template != null ? template.sizeX() : Buildings.sizeX(Buildings.largest(building));
     }
@@ -108,9 +139,9 @@ public record Structure(
      * @return Its largest y size.
      */
     public int largestY() {
-        if (group != null) {
+        if (group != null || village != null) {
             int most = 0;
-            for (Structure member : group.members()) {
+            for (Structure member : members()) {
                 most = Math.max(most, member.largestY());
             }
             return most;
@@ -126,8 +157,8 @@ public record Structure(
      * @return Its largest z size.
      */
     public int largestZ() {
-        if (group != null) {
-            return group.across();
+        if (group != null || village != null) {
+            return across();
         }
         return template != null ? template.sizeZ() : Buildings.sizeZ(Buildings.largest(building));
     }

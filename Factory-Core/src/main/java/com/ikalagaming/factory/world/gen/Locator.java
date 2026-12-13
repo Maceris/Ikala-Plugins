@@ -105,7 +105,7 @@ public final class Locator {
     }
 
     /**
-     * Every structure the world type's sets can place, groups' pieces included, by ID.
+     * Every structure the world type's sets can place, groups' and villages' pieces included, by ID.
      *
      * @return The structures.
      */
@@ -114,10 +114,8 @@ public final class Locator {
         for (StructureSet set : generator.getWorldType().structureSets()) {
             for (Structure structure : set.structures()) {
                 out.put(structure.id(), structure);
-                if (structure.group() != null) {
-                    for (Structure member : structure.group().members()) {
-                        out.put(member.id(), member);
-                    }
+                for (Structure member : structure.members()) {
+                    out.put(member.id(), member);
                 }
             }
         }
@@ -447,7 +445,7 @@ public final class Locator {
     }
 
     /**
-     * Whether a structure is wanted, or is a group that could hold one that is.
+     * Whether a structure is wanted, or is a group or village that could hold one that is.
      *
      * @param structure The structure.
      * @param ids The structures wanted.
@@ -457,18 +455,16 @@ public final class Locator {
         if (ids.contains(structure.id())) {
             return true;
         }
-        if (structure.group() != null) {
-            for (Structure member : structure.group().members()) {
-                if (ids.contains(member.id())) {
-                    return true;
-                }
+        for (Structure member : structure.members()) {
+            if (ids.contains(member.id())) {
+                return true;
             }
         }
         return false;
     }
 
     /**
-     * The nearest wanted thing a cell holds: the structure itself, or a group's piece.
+     * The nearest wanted thing a cell holds: the structure itself, or a group's or village's piece.
      *
      * @param placement What the cell holds.
      * @param ids The structures wanted.

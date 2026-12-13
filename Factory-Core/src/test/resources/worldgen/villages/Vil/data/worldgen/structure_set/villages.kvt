@@ -1,0 +1,5 @@
+/* Placed before every other set, so they give way to it */
+{structures:[N;{id:"vil:village"}],
+ spacing:384, separation:96, chance:1.0, priority:-1,
+ biomes:[T;"test:plains"],
+ y_range:[I;-64,128]}

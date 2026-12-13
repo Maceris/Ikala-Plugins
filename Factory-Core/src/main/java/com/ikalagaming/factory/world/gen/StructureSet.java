@@ -19,6 +19,8 @@ import java.util.Set;
  * @param biomes The biomes its structures stand in.
  * @param minY The lowest an anchor may be.
  * @param maxY The highest an anchor may be; the search for the ground starts here.
+ * @param priority When it is placed among the other sets, low first; ties go by ID. A set placed
+ *     earlier keeps its places, and later sets' structures give way to its own.
  * @param salt Its seed, from the world seed and its ID.
  */
 public record StructureSet(
@@ -31,6 +33,7 @@ public record StructureSet(
         @NonNull Set<String> biomes,
         int minY,
         int maxY,
+        int priority,
         long salt) {
 
     /**
@@ -45,6 +48,7 @@ public record StructureSet(
      * @param biomes The biomes.
      * @param minY The lowest anchor.
      * @param maxY The highest anchor.
+     * @param priority When it is placed.
      * @param salt Its seed.
      */
     public StructureSet {

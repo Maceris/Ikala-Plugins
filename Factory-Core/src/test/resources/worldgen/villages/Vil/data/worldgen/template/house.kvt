@@ -1,0 +1,13 @@
+/* A small house with its door in the south wall, where the path starts */
+{ground:1,
+ palette:[N;
+  {key:"f", block:"test:deepstone"},
+  {key:"#", block:"test:basalt"},
+  {key:".", block:"air"},
+  {key:"r", block:"test:sand"}],
+ layers:[N;
+  {rows:[T;"fffff","fffff","fffff","fffff","fffff"]},
+  {rows:[T;"#####","#...#","#...#","#...#","##.##"]},
+  {rows:[T;"#####","#...#","#...#","#...#","##.##"]},
+  {rows:[T;"rrrrr","rrrrr","rrrrr","rrrrr","rrrrr"]}],
+ anchors:[N;{name:"door", at:[I;2,1,4]}, {name:"sleep", at:[I;1,1,1]}]}

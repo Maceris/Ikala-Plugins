@@ -1,0 +1,4 @@
+{type:"template", template:"vil:house", rotation:"random",
+ anchor:{min_air:4, max_step:3},
+ adapt:{foundation:{block:"test:stone", max_depth:4}, carve:{max_height:4}},
+ clearance:1}

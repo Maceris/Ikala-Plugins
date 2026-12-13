@@ -2,6 +2,7 @@ package com.ikalagaming.factory.world.gen.data;
 
 import com.ikalagaming.factory.world.gen.BuildingPlan;
 import com.ikalagaming.factory.world.gen.StructureGroup;
+import com.ikalagaming.factory.world.gen.StructureVillage;
 import com.ikalagaming.factory.world.gen.Template;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
@@ -647,6 +648,116 @@ public final class WorldgenSchemas {
                             StructureGroup.MAX_PATH_WIDTH,
                             "How wide the paths are, in blocks"));
 
+    /** A village's houses, fewest and most, when it doesn't say. */
+    public static final List<Double> DEFAULT_VILLAGE_COUNT = List.of(40.0, 80.0);
+
+    /** A village's outskirts, fewest and most, when it doesn't say. */
+    public static final List<Double> DEFAULT_OUTSKIRTS_COUNT = List.of(0.0, 0.0);
+
+    /** A village's lanes from its green, fewest and most, when it doesn't say. */
+    public static final List<Double> DEFAULT_VILLAGE_LANES = List.of(3.0, 5.0);
+
+    /** How long a village's lanes are, when it doesn't say. */
+    public static final List<Double> DEFAULT_LANE_LENGTH = List.of(80.0, 160.0);
+
+    /** A village's side lanes, fewest and most, when it doesn't say. */
+    public static final List<Double> DEFAULT_VILLAGE_BRANCHES = List.of(2.0, 6.0);
+
+    /** How long a village's side lanes are, when it doesn't say. */
+    public static final List<Double> DEFAULT_BRANCH_LENGTH = List.of(30.0, 80.0);
+
+    /** How far a village's green reaches from its middle, when it doesn't say. */
+    public static final int DEFAULT_VILLAGE_GREEN = 16;
+
+    /** How wide a village's lanes are, when it doesn't say. */
+    public static final int DEFAULT_LANE_WIDTH = 3;
+
+    /** How wide a village's door paths are, when it doesn't say. */
+    public static final int DEFAULT_VILLAGE_PATH_WIDTH = 1;
+
+    /** How far a village's houses keep from their lane, when it doesn't say. */
+    public static final int DEFAULT_SETBACK = 1;
+
+    /** A village laid out along lanes. */
+    static final Schema VILLAGE =
+            Schema.of(
+                    "village",
+                    WorldgenFields.id(
+                            "center", Kind.STRUCTURE, "What stands in the green's middle"),
+                    Field.textList(
+                            "around",
+                            WorldgenFields.folder(Kind.STRUCTURE),
+                            "Public places, placed once each around the green, facing its middle"),
+                    Field.integer(
+                            "green",
+                            DEFAULT_VILLAGE_GREEN,
+                            0,
+                            StructureVillage.MAX_LENGTH,
+                            "How far the green reaches from the middle, in blocks"),
+                    WorldgenFields.objects(
+                                    "houses",
+                                    STRUCTURE_ENTRY,
+                                    "The houses along the lanes, chosen by weight")
+                            .asRequired(),
+                    Field.numbers(
+                            "count", DEFAULT_VILLAGE_COUNT, "How many houses, fewest and most"),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "outskirts",
+                                    STRUCTURE_ENTRY,
+                                    "What comes past the houses along the lanes, such as"
+                                            + " fields, chosen by weight")),
+                    Field.numbers(
+                            "outskirts_count",
+                            DEFAULT_OUTSKIRTS_COUNT,
+                            "How many outskirts, fewest and most"),
+                    Field.numbers(
+                            "lanes",
+                            DEFAULT_VILLAGE_LANES,
+                            "How many lanes run out from the green, fewest and most"),
+                    Field.numbers(
+                            "length",
+                            DEFAULT_LANE_LENGTH,
+                            "How long those lanes are from the middle, in blocks"),
+                    Field.numbers(
+                            "branches",
+                            DEFAULT_VILLAGE_BRANCHES,
+                            "How many side lanes leave them, fewest and most"),
+                    Field.numbers(
+                            "branch_length",
+                            DEFAULT_BRANCH_LENGTH,
+                            "How long side lanes are, in blocks"),
+                    Field.text("lane", null, "What the lanes are made of").asRequired(),
+                    Field.integer(
+                            "lane_width",
+                            DEFAULT_LANE_WIDTH,
+                            1,
+                            StructureVillage.MAX_LANE_WIDTH,
+                            "How wide the lanes are, in blocks"),
+                    Field.text(
+                            "path",
+                            null,
+                            "What the paths from each door to its lane are made of; none for no"
+                                    + " paths"),
+                    Field.integer(
+                            "path_width",
+                            DEFAULT_VILLAGE_PATH_WIDTH,
+                            1,
+                            StructureGroup.MAX_PATH_WIDTH,
+                            "How wide those paths are, in blocks"),
+                    Field.integer(
+                            "gap",
+                            DEFAULT_GROUP_GAP,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far apart the pieces keep, in blocks"),
+                    Field.integer(
+                            "setback",
+                            DEFAULT_SETBACK,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far a house's front keeps from its lane's edge, in blocks"));
+
     /** A structure. */
     public static final Schema STRUCTURE =
             Schema.of(
@@ -657,7 +768,8 @@ public final class WorldgenSchemas {
                                     "What builds it",
                                     WorldgenCompiler.STRUCTURE_TEMPLATE,
                                     WorldgenCompiler.STRUCTURE_BUILDING,
-                                    WorldgenCompiler.STRUCTURE_GROUP)
+                                    WorldgenCompiler.STRUCTURE_GROUP,
+                                    WorldgenCompiler.STRUCTURE_VILLAGE)
                             .asRequired(),
                     WorldgenFields.optional(
                             WorldgenFields.id("template", Kind.TEMPLATE, "Its template")),
@@ -665,6 +777,7 @@ public final class WorldgenSchemas {
                             WorldgenFields.id(
                                     "building", Kind.BUILDING, "The building it puts together")),
                     Field.object("group", GROUP, "The structures it places together"),
+                    Field.object("village", VILLAGE, "The village it lays out"),
                     Field.choice(
                             "rotation",
                             WorldgenCompiler.ROTATION_RANDOM,
@@ -718,7 +831,14 @@ public final class WorldgenSchemas {
                                     (double) DEFAULT_STRUCTURE_MIN_Y,
                                     (double) DEFAULT_STRUCTURE_MAX_Y),
                             "The heights its anchors may be at, lowest first; the search for"
-                                    + " the ground starts at the top"));
+                                    + " the ground starts at the top"),
+                    Field.integer(
+                            "priority",
+                            0,
+                            Integer.MIN_VALUE,
+                            Integer.MAX_VALUE,
+                            "When it is placed among the other sets, low first, ties by ID; later"
+                                    + " sets' structures give way to it"));
 
     /**
      * A material set's fields: one block per role.

@@ -1,0 +1,4 @@
+/* A patch of sand past the houses, standing in for a field */
+{ground:1,
+ palette:[N;{key:"r", block:"test:sand"}],
+ layers:[N;{rows:[T;"rrrr","rrrr","rrrr","rrrr"]}, {rows:[T;"    ","    ","    ","    "]}]}

@@ -87,17 +87,17 @@ public record StructureGroup(
         if (pathWidth < 1 || pathWidth > MAX_PATH_WIDTH) {
             throw new IllegalArgumentException("path width must be from 1 to " + MAX_PATH_WIDTH);
         }
-        if (center != null && center.group() != null) {
-            throw new IllegalArgumentException("A group's pieces can't be groups");
+        if (center != null && (center.group() != null || center.village() != null)) {
+            throw new IllegalArgumentException("A group's pieces can't be groups or villages");
         }
         for (Structure piece : always) {
-            if (piece.group() != null) {
-                throw new IllegalArgumentException("A group's pieces can't be groups");
+            if (piece.group() != null || piece.village() != null) {
+                throw new IllegalArgumentException("A group's pieces can't be groups or villages");
             }
         }
         for (Structure piece : pieces) {
-            if (piece.group() != null) {
-                throw new IllegalArgumentException("A group's pieces can't be groups");
+            if (piece.group() != null || piece.village() != null) {
+                throw new IllegalArgumentException("A group's pieces can't be groups or villages");
             }
         }
     }
