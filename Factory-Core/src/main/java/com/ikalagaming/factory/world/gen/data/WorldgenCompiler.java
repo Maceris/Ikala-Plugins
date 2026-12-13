@@ -1471,7 +1471,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     carve.get("max_height").integer(WorldgenSchemas.DEFAULT_CARVE_HEIGHT),
                     budget.get("cut").integer(Integer.MAX_VALUE),
                     budget.get("fill").integer(Integer.MAX_VALUE),
-                    root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE));
+                    root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE),
+                    root.has("tags") ? new TreeSet<>(root.get("tags").strings()) : Set.of());
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
             return null;

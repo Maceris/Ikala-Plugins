@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.concurrent.TimeUnit;
 
 /** Tests for chat, commands and the permissions they need. */
 class TestChatCommands {
@@ -140,6 +141,52 @@ class TestChatCommands {
             world.post(() -> world.commands().dispatch(consoleSender(), "say Hello"));
             world.frame();
             assertEquals("[Server] Hello", bobClient.last().plain());
+        }
+    }
+
+    /** /locate answers once its search is done, and refuses what the world doesn't have. */
+    @Test
+    void testLocate() {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world =
+                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
+            final Accounts accounts = world.getAccess().accounts();
+            final Accounts.Account ownerAccount =
+                    accounts.register(
+                            "Owner", new byte[] {1}, Accounts.Role.OWNER, false, Clock.systemUTC());
+            final Accounts.Account bobAccount =
+                    accounts.register(
+                            "Bob", new byte[] {2}, Accounts.Role.PLAYER, false, Clock.systemUTC());
+            final Recorder ownerClient = new Recorder();
+            final Recorder bobClient = new Recorder();
+            final ServerPlayer[] players = new ServerPlayer[2];
+            world.post(
+                    () -> {
+                        players[0] = world.join(ownerAccount, ownerClient);
+                        players[1] = world.join(bobAccount, bobClient);
+                    });
+            world.frame();
+            final ServerPlayer owner = players[0];
+
+            say(world, players[1], "/locate biome plain", bobClient);
+            assertEquals("You don't have permission to do that.", bobClient.last().plain());
+            say(world, owner, "/locate biome", ownerClient);
+            assertTrue(ownerClient.last().plain().startsWith("Usage"), ownerClient.last().plain());
+            say(world, owner, "/locate structure hut", ownerClient);
+            assertEquals("No structure in this world is called hut.", ownerClient.last().plain());
+            say(world, owner, "/locate biome #t:nothing", ownerClient);
+            assertEquals(
+                    "No biome in this world has the tag #t:nothing.", ownerClient.last().plain());
+
+            // From a place given: the middle of the biome cell there
+            say(world, owner, "/locate biome plain 100 64 -40", ownerClient);
+            assertEquals("Looking for t:plain...", ownerClient.last().plain());
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (ownerClient.last().plain().startsWith("Looking") && System.nanoTime() < until) {
+                world.frame();
+            }
+            assertEquals(
+                    "Nearest t:plain is at 102 66 -38, 3 blocks away.", ownerClient.last().plain());
         }
     }
 

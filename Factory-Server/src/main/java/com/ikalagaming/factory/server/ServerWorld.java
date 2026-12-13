@@ -94,11 +94,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * One open world on the server: its generator, its spawn, the chunks loaded so far and the pool
@@ -193,6 +195,16 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Generates chunks at low priority, so the client's frames stay smooth. */
     private final ExecutorService generation;
+
+    /** Runs long searches, such as {@code /locate}, one at a time and off the tick thread. */
+    private final ExecutorService searches =
+            Executors.newSingleThreadExecutor(
+                    task -> {
+                        final Thread thread = new Thread(task, "World search");
+                        thread.setDaemon(true);
+                        thread.setPriority(Thread.MIN_PRIORITY);
+                        return thread;
+                    });
 
     /** Upkeeps run so far: the server's own work, {@value Server#TICKS_PER_SECOND} a second. */
     private final AtomicLong upkeeps = new AtomicLong();
@@ -1193,6 +1205,18 @@ public final class ServerWorld implements AutoCloseable {
         final Accounts.Account account = player.getAccount();
         return new Subject(
                 account.id(), account.role().isOperator(), List.of(Groups.of(account.role())));
+    }
+
+    /**
+     * Run a long search off the tick thread, after any searches already running. Post the answer
+     * back with {@link #post} to act on it.
+     *
+     * @param work The search.
+     * @param <T> What it finds.
+     * @return What it finds, once it is done.
+     */
+    public <T> CompletableFuture<T> search(@NonNull Supplier<T> work) {
+        return CompletableFuture.supplyAsync(work, searches);
     }
 
     /**
@@ -3082,9 +3106,13 @@ public final class ServerWorld implements AutoCloseable {
             }
         }
         generation.shutdownNow();
+        searches.shutdownNow();
         try {
             if (!generation.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
                 log.warn("World generation threads didn't stop within {} s", CLOSE_WAIT_SECONDS);
+            }
+            if (!searches.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                log.warn("The world search thread didn't stop within {} s", CLOSE_WAIT_SECONDS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

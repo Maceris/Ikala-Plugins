@@ -1,1 +1,1 @@
-{climate:{temperature:[D;-1.0,0.2]}, block_rules:"test:grassy"}
+{climate:{temperature:[D;-1.0,0.2]}, block_rules:"test:grassy", tags:[T;"test:green"]}

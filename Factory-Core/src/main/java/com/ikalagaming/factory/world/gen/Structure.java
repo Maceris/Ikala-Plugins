@@ -4,6 +4,8 @@ import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
 
+import java.util.Set;
+
 /**
  * Something built on the terrain, such as a cabin or a well: what it is made of, what ground it
  * needs, and how it fits itself to that ground. See the Features and Structures design doc.
@@ -22,6 +24,7 @@ import lombok.NonNull;
  * @param cutBudget The most ground it may clear away, in blocks.
  * @param fillBudget The most foundation it may add, in blocks.
  * @param clearance How far around it trees and plants keep away, in blocks.
+ * @param tags Its tags, such as {@code lotomation:settlements}, which {@code /locate} finds it by.
  */
 public record Structure(
         @NonNull String id,
@@ -36,7 +39,8 @@ public record Structure(
         int carveHeight,
         int cutBudget,
         int fillBudget,
-        int clearance) {
+        int clearance,
+        @NonNull Set<String> tags) {
 
     /**
      * Check the numbers.
@@ -54,8 +58,10 @@ public record Structure(
      * @param cutBudget The most ground it may clear.
      * @param fillBudget The most foundation it may add.
      * @param clearance How far around it others keep away.
+     * @param tags Its tags.
      */
     public Structure {
+        tags = Set.copyOf(tags);
         if (minAir < 0
                 || maxStep < 0
                 || foundationDepth < 0

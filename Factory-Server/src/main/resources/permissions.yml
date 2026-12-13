@@ -50,6 +50,9 @@ lotomation.command.tp:
 lotomation.command.tp.others:
   description: Send other players somewhere
   default: op
+lotomation.command.locate:
+  description: Find the nearest biome or structure
+  default: op
 lotomation.admin:
   description: Everything an operator can do
   default: op
@@ -69,3 +72,4 @@ lotomation.admin:
     lotomation.command.nav: true
     lotomation.command.tp: true
     lotomation.command.tp.others: true
+    lotomation.command.locate: true

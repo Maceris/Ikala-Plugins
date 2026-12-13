@@ -386,6 +386,47 @@ final class Structures {
     }
 
     /**
+     * Which structure a set's cell would try, from its rolls alone, without fitting it to the
+     * ground: cheap, for searches that only want to fit the cells that could hold what they look
+     * for.
+     *
+     * @param set The set's index.
+     * @param cellX The cell's x.
+     * @param cellZ The cell's z.
+     * @return The structure it tries, or null if it doesn't try one.
+     */
+    Structure rolled(int set, long cellX, long cellZ) {
+        final StructureSet structureSet = sets.get(set);
+        final long hash = cellHash(structureSet, cellX, cellZ);
+        if (unit(hash, SALT_CHANCE) >= structureSet.chance()) {
+            return null;
+        }
+        return structureSet.pick(unit(hash, SALT_PICK));
+    }
+
+    /**
+     * The farthest a set's structure reaches across from its cell's corner.
+     *
+     * @param set The set's index.
+     * @return The distance, in blocks.
+     */
+    int reach(int set) {
+        return reach[set];
+    }
+
+    /**
+     * A cell's hash, which all its rolls come from.
+     *
+     * @param set The set.
+     * @param cellX The cell's x.
+     * @param cellZ The cell's z.
+     * @return The hash.
+     */
+    private static long cellHash(StructureSet set, long cellX, long cellZ) {
+        return WorldgenHash.combine(set.salt(), WorldgenHash.combine(cellX, cellZ));
+    }
+
+    /**
      * An instance's blocks: its template turned, or its building put together and turned.
      *
      * @param instance The instance.
@@ -581,12 +622,12 @@ final class Structures {
      * @return Its placement.
      */
     private Placement placeAlone(CellKey key) {
-        final StructureSet set = sets.get(key.set());
-        final long hash = WorldgenHash.combine(set.salt(), WorldgenHash.combine(key.x(), key.z()));
-        if (unit(hash, SALT_CHANCE) >= set.chance()) {
+        final Structure structure = rolled(key.set(), key.x(), key.z());
+        if (structure == null) {
             return Placement.NONE;
         }
-        final Structure structure = set.pick(unit(hash, SALT_PICK));
+        final StructureSet set = sets.get(key.set());
+        final long hash = cellHash(set, key.x(), key.z());
         final long seed = WorldgenHash.mix64(hash ^ SALT_SEED);
         if (structure.group() != null) {
             return placeGroup(set, key, hash, structure, seed);

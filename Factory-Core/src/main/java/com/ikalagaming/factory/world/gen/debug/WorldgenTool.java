@@ -4,6 +4,7 @@ import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.gen.BiomeSelector;
+import com.ikalagaming.factory.world.gen.Locator;
 import com.ikalagaming.factory.world.gen.Stage;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
@@ -22,9 +23,9 @@ import javax.imageio.ImageIO;
 
 /**
  * The world generation command line tools: {@code check}, {@code render}, {@code hash}, {@code
- * trace}, {@code biome}, {@code bounds} and {@code structures}. Runs from the Gradle {@code
- * worldgen} task, and from the {@code worldgen} console command while the game or editor is
- * running. Both run the same code the game generates with.
+ * trace}, {@code biome}, {@code bounds}, {@code structures} and {@code locate}. Runs from the
+ * Gradle {@code worldgen} task, and from the {@code worldgen} console command while the game or
+ * editor is running. Both run the same code the game generates with.
  */
 public final class WorldgenTool {
 
@@ -51,7 +52,10 @@ public final class WorldgenTool {
                   Print every node's range over a box, to see why a region is or isn't skipped.
               structures --data <folder> --world <id> --area x0,z0,x1,z1 [--seed N]
                   Print what each structure set's cells over an area hold: the structure and
-                  where it stands, or why there is none.""";
+                  where it stands, or why there is none.
+              locate --data <folder> --world <id> (--biome <id|#tag> | --structure <id|#tag>)
+                  [--at x,y,z] [--radius blocks] [--seed N]
+                  Find the nearest biome or structure, as /locate does, and time the search.""";
 
     /** The default seed for tools. */
     private static final long DEFAULT_SEED = 0;
@@ -124,6 +128,7 @@ public final class WorldgenTool {
                 case "biome" -> biome(options, out);
                 case "bounds" -> bounds(options, out);
                 case "structures" -> structures(options, out);
+                case "locate" -> locate(options, out);
                 default -> {
                     out.println(USAGE);
                     yield 1;
@@ -401,6 +406,59 @@ public final class WorldgenTool {
             out.println("No structure sets in this world type");
         }
         lines.forEach(out::println);
+        return 0;
+    }
+
+    /**
+     * Find the nearest biome or structure and time the search.
+     *
+     * @param options The options.
+     * @param out Where to print.
+     * @return 0 if something was found, 1 if not.
+     * @throws IOException If a file can't be read.
+     */
+    private static int locate(@NonNull Options options, @NonNull PrintStream out)
+            throws IOException {
+        final WorldgenDebug debug = load(options, out);
+        final double[] at = options.numbers("at", DensityNode.AXIS_COUNT, DEFAULT_POINT);
+        final Locator locator = new Locator(debug.getGenerator());
+        final String biome = options.get("biome", "");
+        final boolean isBiome = !biome.isEmpty();
+        final String query = isBiome ? biome : options.get("structure", null);
+        final Set<String> ids = isBiome ? locator.biomeIds(query) : locator.structureIds(query);
+        if (ids.isEmpty()) {
+            out.println("Nothing in this world type matches " + query);
+            return 1;
+        }
+        final int radius =
+                Integer.parseInt(
+                        options.get(
+                                "radius",
+                                String.valueOf(
+                                        isBiome
+                                                ? Locator.DEFAULT_BIOME_RADIUS
+                                                : Locator.DEFAULT_STRUCTURE_RADIUS)));
+        final long start = System.nanoTime();
+        final Locator.Result result =
+                isBiome
+                        ? locator.biome(ids, (long) at[0], (long) at[1], (long) at[2], radius)
+                        : locator.structure(
+                                ids, (long) at[0], (long) at[2], radius, Locator.DEFAULT_MAX_FITS);
+        final double millis = (System.nanoTime() - start) / 1e6;
+        out.printf(
+                "Looked at %d %s in %.1f ms%s%n",
+                result.looked(),
+                isBiome ? "places" : "cells",
+                millis,
+                result.cutShort() ? ", then stopped at the limit" : "");
+        if (result.found().isEmpty()) {
+            out.println("Found none of " + ids + " within " + radius + " blocks");
+            return 1;
+        }
+        final Locator.Found found = result.found().get();
+        out.printf(
+                "%s at %d %d %d, %.0f blocks away%n",
+                found.id(), found.x(), found.y(), found.z(), found.distance());
         return 0;
     }
 

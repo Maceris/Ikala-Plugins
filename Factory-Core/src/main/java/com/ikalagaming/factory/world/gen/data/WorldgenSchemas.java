@@ -678,7 +678,8 @@ public final class WorldgenSchemas {
                             DEFAULT_CLEARANCE,
                             0,
                             Integer.MAX_VALUE,
-                            "How far trees and plants keep from it, in blocks"));
+                            "How far trees and plants keep from it, in blocks"),
+                    Field.textList("tags", null, "Its tags, for finding it with /locate"));
 
     /** A structure set. */
     public static final Schema STRUCTURE_SET =
