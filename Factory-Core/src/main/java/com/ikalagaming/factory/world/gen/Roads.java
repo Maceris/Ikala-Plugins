@@ -8,6 +8,7 @@ import com.ikalagaming.factory.world.World;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -815,13 +816,16 @@ final class Roads {
     }
 
     /**
-     * Stamp every road that reaches a chunk into it.
+     * Stamp every road that reaches a chunk into it. Where two cross, the earlier kind's blocks are
+     * laid last, so a road keeps its bed where a path crosses it.
      *
      * @param chunk The chunk, generated to the block rules stage.
      * @param pos Where it is.
      */
     void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos) {
-        for (Route route : routesNear(pos)) {
+        final List<Route> near = new ArrayList<>(routesNear(pos));
+        near.sort(Comparator.comparingInt((Route route) -> route.key().kind()).reversed());
+        for (Route route : near) {
             for (int s = 0; s < route.stretches().size(); ++s) {
                 if (route.stretches().get(s).reaches(pos)) {
                     final Part part = layouts.get(new StretchKey(route.key(), s)).get(pos);

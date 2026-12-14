@@ -138,7 +138,7 @@ public final class WorldGenerator {
                                 baseChunks::get,
                                 fluidBlocks(),
                                 worldType.roads(),
-                                worldType.roads().isEmpty() ? null : probe(worldType));
+                                probe(worldType));
         large =
                 largeFeatures.isEmpty()
                         ? null

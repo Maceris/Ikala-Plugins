@@ -92,6 +92,33 @@ final class Structures {
     /** How many places a group tries for each piece. */
     private static final int PIECE_TRIES = 12;
 
+    /**
+     * How far above and below the probe's answer the ground is looked for in chunks, in blocks: the
+     * probe and chunks rarely disagree by more than the terrain lattice's height.
+     */
+    private static final int PROBE_WINDOW = 16;
+
+    /** How many times wider the window is when the ground isn't in the first one. */
+    private static final int PROBE_WIDER = 4;
+
+    /** How many other spots in a cell are measured, when its first spot fails. */
+    private static final int SPOT_CANDIDATES = 12;
+
+    /** How many of the flattest other spots a lone structure or a group tries. */
+    private static final int OTHER_SPOTS = 3;
+
+    /** The least distance from a spot's middle at which its slope is measured, in blocks. */
+    private static final int SLOPE_RADIUS = 8;
+
+    /**
+     * The greatest distance from a spot's middle at which its slope is measured, in blocks: a
+     * town's middle is what must be flattish, and its edges may run into hills or water.
+     */
+    private static final int SLOPE_RADIUS_MAX = 48;
+
+    /** How many points around a spot its slope is measured at. */
+    private static final int SLOPE_POINTS = 8;
+
     /** How far past a group's steps its paths look for the ground, in blocks. */
     private static final int PATH_SLACK = 4;
 
@@ -377,6 +404,9 @@ final class Structures {
     /** The roads between the settlements, or null if there are none. */
     private final Roads roads;
 
+    /** Where the ground is roughly, so a cell can look for it over thousands of blocks; or null. */
+    private final TerrainProbe probe;
+
     /**
      * Set up the layer.
      *
@@ -398,7 +428,7 @@ final class Structures {
      * @param base Finds a chunk generated to the block rules stage.
      * @param fluidBlocks The names of blocks fluids fill with.
      * @param roadKinds The kinds of road, in order; empty for none.
-     * @param probe Where the ground is roughly, for the roads; null if there are none.
+     * @param probe Where the ground is roughly, for finding it quickly and for the roads; or null.
      */
     Structures(
             @NonNull List<StructureSet> sets,
@@ -424,6 +454,7 @@ final class Structures {
             }
             reach[s] = set.spacing() + most;
         }
+        this.probe = probe;
         roads =
                 roadKinds.isEmpty() || probe == null
                         ? null
@@ -912,6 +943,40 @@ final class Structures {
         final long z =
                 key.z() * set.spacing()
                         + (long) (unit(hash, SALT_Z) * Math.max(1, room - size[2] + 1));
+        final Placement first = placeAloneAt(set, structure, size, turns, x, z, seed);
+        if (first.structure() != null) {
+            return first;
+        }
+        for (long[] spot : otherSpots(set, key, hash, Math.max(size[0], size[2]), OTHER_SPOTS)) {
+            final Placement other =
+                    placeAloneAt(set, structure, size, turns, spot[0], spot[1], seed);
+            if (other.structure() != null) {
+                return other;
+            }
+        }
+        return first;
+    }
+
+    /**
+     * Fit a lone structure at one spot in its cell.
+     *
+     * @param set The set.
+     * @param structure The structure.
+     * @param size Its size once turned.
+     * @param turns How many quarter turns.
+     * @param x Its west edge.
+     * @param z Its north edge.
+     * @param seed Its own seed.
+     * @return Its placement, or why it doesn't fit there.
+     */
+    private Placement placeAloneAt(
+            StructureSet set,
+            Structure structure,
+            int[] size,
+            int turns,
+            long x,
+            long z,
+            long seed) {
         final Fit fit =
                 fit(structure, size, turns, x, z, seed, set.maxY(), set.minY(), set.biomes());
         if (fit.instance() == null) {
@@ -920,6 +985,78 @@ final class Structures {
         final Instance instance = fit.instance();
         return Placement.whole(
                 structure, List.of(instance), List.of(), instance.bounds(), instance.footprint());
+    }
+
+    /**
+     * Other spots in a cell for a structure whose first spot failed, flattest first by the terrain
+     * functions: the steepest rise from each spot's middle to points around it. Spots under water
+     * or with no ground are left out. Without a probe, they come in the order they are made.
+     *
+     * @param set The set.
+     * @param key The cell.
+     * @param hash The cell's hash.
+     * @param across How wide the structure is, in blocks.
+     * @param count The most spots to give.
+     * @return Each spot's west and north edges.
+     */
+    private List<long[]> otherSpots(
+            StructureSet set, CellKey key, long hash, int across, int count) {
+        final int room = set.spacing() - set.separation();
+        final int radius = Math.clamp(across / 4, SLOPE_RADIUS, SLOPE_RADIUS_MAX);
+        final List<long[]> spots = new ArrayList<>();
+        final List<Double> rises = new ArrayList<>();
+        for (int i = 1; i <= SPOT_CANDIDATES; ++i) {
+            final long salt = (long) i * SALT_SITE;
+            final long x =
+                    key.x() * set.spacing()
+                            + (long) (unit(hash, SALT_X + salt) * Math.max(1, room - across + 1));
+            final long z =
+                    key.z() * set.spacing()
+                            + (long) (unit(hash, SALT_Z + salt) * Math.max(1, room - across + 1));
+            final double rise =
+                    probe == null ? i : steepest(x + across / 2, z + across / 2, radius);
+            if (Double.isNaN(rise)) {
+                continue;
+            }
+            int at = 0;
+            while (at < rises.size() && rises.get(at) <= rise) {
+                ++at;
+            }
+            spots.add(at, new long[] {x, z});
+            rises.add(at, rise);
+        }
+        return spots.subList(0, Math.min(count, spots.size()));
+    }
+
+    /**
+     * How steep the ground around a spot is, by the terrain functions: the greatest rise or fall
+     * from its middle to the points around it that are on dry ground, over the distance.
+     *
+     * @param midX The middle's x.
+     * @param midZ The middle's z.
+     * @param radius How far out the points are.
+     * @return The slope, or NaN if the middle has no ground or is under water, or every point
+     *     around it is.
+     */
+    private double steepest(long midX, long midZ, int radius) {
+        final TerrainProbe.Column middle = probe.column((int) midX, (int) midZ);
+        if (middle.ground() == TerrainProbe.NONE || middle.wet()) {
+            return Double.NaN;
+        }
+        double most = Double.NaN;
+        for (int i = 0; i < SLOPE_POINTS; ++i) {
+            final double angle = i * 2 * Math.PI / SLOPE_POINTS;
+            final TerrainProbe.Column around =
+                    probe.column(
+                            (int) (midX + Math.round(radius * Math.cos(angle))),
+                            (int) (midZ + Math.round(radius * Math.sin(angle))));
+            if (around.ground() == TerrainProbe.NONE || around.wet()) {
+                continue;
+            }
+            final double slope = Math.abs(around.ground() - middle.ground()) / (double) radius;
+            most = Double.isNaN(most) ? slope : Math.max(most, slope);
+        }
+        return most;
     }
 
     /**
@@ -935,8 +1072,7 @@ final class Structures {
      */
     private Placement placeGroup(
             StructureSet set, CellKey key, long hash, Structure structure, long seed) {
-        final StructureGroup group = structure.group();
-        final int across = group.across();
+        final int across = structure.group().across();
         final int room = set.spacing() - set.separation();
         final long x =
                 key.x() * set.spacing()
@@ -944,6 +1080,33 @@ final class Structures {
         final long z =
                 key.z() * set.spacing()
                         + (long) (unit(hash, SALT_Z) * Math.max(1, room - across + 1));
+        final Placement first = placeGroupAt(set, structure, seed, x, z);
+        if (first.structure() != null) {
+            return first;
+        }
+        for (long[] spot : otherSpots(set, key, hash, across, OTHER_SPOTS)) {
+            final Placement other = placeGroupAt(set, structure, seed, spot[0], spot[1]);
+            if (other.structure() != null) {
+                return other;
+            }
+        }
+        return first;
+    }
+
+    /**
+     * Fit a group at one spot in its cell.
+     *
+     * @param set The set.
+     * @param structure The group.
+     * @param seed Its own seed.
+     * @param x Its west edge.
+     * @param z Its north edge.
+     * @return Its placement, or why it doesn't fit there.
+     */
+    private Placement placeGroupAt(
+            StructureSet set, Structure structure, long seed, long x, long z) {
+        final StructureGroup group = structure.group();
+        final int across = group.across();
         final long midX = x + across / 2;
         final long midZ = z + across / 2;
         final Random random = new Random(seed);
@@ -1174,14 +1337,18 @@ final class Structures {
         final int room = set.spacing() - set.separation();
         Placement best = null;
         int bestHouses = -1;
-        for (int site = 0; site < VILLAGE_SITES; ++site) {
-            final long salt = (long) site * SALT_SITE;
-            final long x =
+        final List<long[]> spots = new ArrayList<>();
+        spots.add(
+                new long[] {
                     key.x() * set.spacing()
-                            + (long) (unit(hash, SALT_X + salt) * Math.max(1, room - across + 1));
-            final long z =
+                            + (long) (unit(hash, SALT_X) * Math.max(1, room - across + 1)),
                     key.z() * set.spacing()
-                            + (long) (unit(hash, SALT_Z + salt) * Math.max(1, room - across + 1));
+                            + (long) (unit(hash, SALT_Z) * Math.max(1, room - across + 1))
+                });
+        spots.addAll(otherSpots(set, key, hash, across, VILLAGE_SITES - 1));
+        for (int site = 0; site < spots.size(); ++site) {
+            final long x = spots.get(site)[0];
+            final long z = spots.get(site)[1];
             final int[] houses = new int[1];
             final Placement placement =
                     placeVillageAt(
@@ -2181,7 +2348,9 @@ final class Structures {
 
     /**
      * Find the top of the ground in a column: looking down, the first open position with solid
-     * ground under it. Ground under water isn't ground.
+     * ground under it. Ground under water isn't ground. A tall search, such as a set's whole height
+     * range, looks only near where the terrain functions put the ground, so a high ceiling costs no
+     * more than a low one.
      *
      * @param x The column's x.
      * @param z The column's z.
@@ -2191,6 +2360,41 @@ final class Structures {
      *     covers it.
      */
     private long ground(long x, long z, long from, long to) {
+        if (probe == null || from - to <= 2L * PROBE_WIDER * PROBE_WINDOW) {
+            return scan(x, z, from, to);
+        }
+        // A tall search: look only near where the terrain functions put the ground
+        final TerrainProbe.Column column = probe.column((int) x, (int) z);
+        if (column.ground() == TerrainProbe.NONE) {
+            return column.wet() ? UNDER_WATER : NO_GROUND;
+        }
+        for (int window = PROBE_WINDOW;
+                window <= PROBE_WIDER * PROBE_WINDOW;
+                window *= PROBE_WIDER) {
+            final long top = Math.min(from, (long) column.ground() + column.depth() + window);
+            final long bottom = Math.max(to, (long) column.ground() - window);
+            if (top < bottom) {
+                return NO_GROUND;
+            }
+            final long found = scan(x, z, top, bottom);
+            if (found != NO_GROUND || top == from) {
+                return found;
+            }
+        }
+        return NO_GROUND;
+    }
+
+    /**
+     * Find the top of the ground in a column by looking at every block, as {@link #ground} does.
+     *
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param from The highest position to look at.
+     * @param to The lowest position to look at.
+     * @return The open position; {@link #NO_GROUND} if there is none, {@link #UNDER_WATER} if water
+     *     covers it.
+     */
+    private long scan(long x, long z, long from, long to) {
         boolean open = false;
         for (long y = from; y >= to; --y) {
             final Block here = block(x, y, z);

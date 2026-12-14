@@ -41,7 +41,8 @@ final class TerrainProbe {
      * The top of the ground in a column.
      *
      * @param ground The first open position above solid ground, or {@link #NONE}.
-     * @param depth How deep water stands over the ground there, 0 for none.
+     * @param depth How deep water stands over the ground there, 0 for none; with no ground, above 0
+     *     if water fills the column all the way down.
      */
     record Column(int ground, int depth) {
 
@@ -109,7 +110,11 @@ final class TerrainProbe {
         try {
             final int ground = ground(x, z, cache);
             if (ground == NONE) {
-                return new Column(NONE, 0);
+                // Open all the way down past the heights looked at, and water there: the deep sea.
+                // Ground above the top isn't.
+                final boolean open = !solid(x, Math.ceilDiv(top, STEP) * STEP, z, cache);
+                return new Column(
+                        NONE, open && fluids.fluidAt(x, bottom, z, cache) != null ? MAX_DEPTH : 0);
             }
             int depth = 0;
             while (depth < MAX_DEPTH && fluids.fluidAt(x, ground + depth, z, cache) != null) {
@@ -122,7 +127,9 @@ final class TerrainProbe {
     }
 
     /**
-     * Find the first open position above solid ground, looking down from the top.
+     * Find the first open position above solid ground, looking down from the top. The heights
+     * looked at lie on a lattice fixed in the world, not counted from the top, so a column's answer
+     * doesn't depend on how high the search starts.
      *
      * @param x The column's x.
      * @param z The column's z.
@@ -130,17 +137,21 @@ final class TerrainProbe {
      * @return The position, or {@link #NONE}.
      */
     private int ground(int x, int z, EvalCache cache) {
-        if (solid(x, top, z, cache)) {
+        final int start = Math.ceilDiv(top, STEP) * STEP;
+        if (solid(x, start, z, cache)) {
             return NONE;
         }
-        int open = top;
-        for (int high = top; high > bottom; high -= SLAB) {
-            final int low = Math.max(bottom, high - SLAB + 1);
+        int open = start;
+        int high = start - 1;
+        while (high >= bottom) {
+            final int low = Math.max(bottom, Math.floorDiv(high, SLAB) * SLAB);
             if (density.bounds(new Box(x, low, z, x, high, z)).max() <= 0) {
+                // Certainly open all the way down; the next position looked at is its bottom
                 open = low;
+                high = low - 1;
                 continue;
             }
-            for (int y = high; y >= low; y -= STEP) {
+            for (int y = Math.floorDiv(high, STEP) * STEP; y >= low; y -= STEP) {
                 if (solid(x, y, z, cache)) {
                     // Solid here, open at the last position looked at: find the edge between
                     int solidY = y;
@@ -156,6 +167,7 @@ final class TerrainProbe {
                 }
                 open = y;
             }
+            high = low - 1;
         }
         return NONE;
     }
