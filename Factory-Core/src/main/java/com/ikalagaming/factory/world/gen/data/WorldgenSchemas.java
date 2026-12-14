@@ -25,6 +25,78 @@ import java.util.TreeSet;
  */
 public final class WorldgenSchemas {
 
+    /** The field named {@code weight}. */
+    public static final String FIELD_WEIGHT = "weight";
+
+    /** The field named {@code block}. */
+    public static final String FIELD_BLOCK = "block";
+
+    /** The field named {@code priority}. */
+    public static final String FIELD_PRIORITY = "priority";
+
+    /** The field named {@code anchor}. */
+    public static final String FIELD_ANCHOR = "anchor";
+
+    /** The field named {@code density}. */
+    public static final String FIELD_DENSITY = "density";
+
+    /** The field named {@code carve}. */
+    public static final String FIELD_CARVE = "carve";
+
+    /** The field named {@code chance}. */
+    public static final String FIELD_CHANCE = "chance";
+
+    /** The field named {@code spacing}. */
+    public static final String FIELD_SPACING = "spacing";
+
+    /** The field named {@code biomes}. */
+    public static final String FIELD_BIOMES = "biomes";
+
+    /** The field named {@code template}. */
+    public static final String FIELD_TEMPLATE = "template";
+
+    /** The field named {@code count}. */
+    public static final String FIELD_COUNT = "count";
+
+    /** The field named {@code object}. */
+    public static final String FIELD_OBJECT = "object";
+
+    /** The field named {@code interpolation}. */
+    public static final String FIELD_INTERPOLATION = "interpolation";
+
+    /** The field named {@code y_range}. */
+    public static final String FIELD_Y_RANGE = "y_range";
+
+    /** The field named {@code rules}. */
+    public static final String FIELD_RULES = "rules";
+
+    /** The field named {@code feature}. */
+    public static final String FIELD_FEATURE = "feature";
+
+    /** The field named {@code placement}. */
+    public static final String FIELD_PLACEMENT = "placement";
+
+    /** The field named {@code min_air}. */
+    public static final String FIELD_MIN_AIR = "min_air";
+
+    /** The field named {@code center}. */
+    public static final String FIELD_CENTER = "center";
+
+    /** The field named {@code radius}. */
+    public static final String FIELD_RADIUS = "radius";
+
+    /** The overlay op that carves its terrain from what is under it. */
+    public static final String OP_CARVE = "carve";
+
+    /** The description of a field naming a file. */
+    private static final String DESC_FILE = "A file";
+
+    /** The description of a field naming a biome. */
+    private static final String DESC_BIOME = "A biome";
+
+    /** The description of a weight among choices. */
+    private static final String DESC_WEIGHT = "How likely it is among the others; above 0";
+
     /**
      * Types fixed in code, each with its schema.
      *
@@ -47,7 +119,7 @@ public final class WorldgenSchemas {
     public static final Schema PARAMETER =
             Schema.of(
                     "parameter",
-                    WorldgenFields.density("density", "Its value everywhere"),
+                    WorldgenFields.density(FIELD_DENSITY, "Its value everywhere"),
                     Field.numbers(
                             "display_range", 2, "The range to show it over; 0 to 1 by default"));
 
@@ -62,22 +134,22 @@ public final class WorldgenSchemas {
                                     "shape",
                                     "overlay")
                             .asRequired(),
-                    WorldgenFields.density("weight", "How much of it there is where, 0 to 1"),
-                    WorldgenFields.density("density", "Its terrain"),
+                    WorldgenFields.density(FIELD_WEIGHT, "How much of it there is where, 0 to 1"),
+                    WorldgenFields.density(FIELD_DENSITY, "Its terrain"),
                     Field.choice(
                             "op",
                             "union",
                             "An overlay's: added to, or carved from",
                             "union",
-                            "carve"),
+                            OP_CARVE),
                     Field.integer(
-                            "priority",
+                            FIELD_PRIORITY,
                             0,
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
                             "An overlay's order among overlays"),
                     Field.numbers(
-                            "interpolation",
+                            FIELD_INTERPOLATION,
                             3,
                             "An overlay's sampling cells, in blocks, at least 1; 4, 8, 4 by default"),
                     Field.textList("tags", null, "Its tags"));
@@ -86,17 +158,17 @@ public final class WorldgenSchemas {
     static final Schema THEN =
             Schema.of(
                     "then",
-                    WorldgenFields.optional(WorldgenFields.block("block", "The block placed")),
+                    WorldgenFields.optional(WorldgenFields.block(FIELD_BLOCK, "The block placed")),
                     Field.union(
-                            "rules",
+                            FIELD_RULES,
                             "Rules tried in its place: a list, a block rules file, or an object",
                             Field.list(
                                     "list",
                                     Field.object("rule", WorldgenSchemas::rule, "A rule"),
                                     "The rules"),
                             Field.reference(
-                                    "id", WorldgenFields.folder(Kind.BLOCK_RULES), null, "A file"),
-                            Field.object("object", WorldgenSchemas::rules, "Rules")));
+                                    "id", WorldgenFields.folder(Kind.BLOCK_RULES), null, DESC_FILE),
+                            Field.object(FIELD_OBJECT, WorldgenSchemas::rules, "Rules")));
 
     /** A block rule: a condition and what follows from it. */
     static final Schema RULE =
@@ -110,7 +182,10 @@ public final class WorldgenSchemas {
     public static final Schema BLOCK_RULES =
             Schema.of(
                     "block rules",
-                    Field.list("rules", Field.object("rule", RULE, "A rule"), "The rules, in order")
+                    Field.list(
+                                    FIELD_RULES,
+                                    Field.object("rule", RULE, "A rule"),
+                                    "The rules, in order")
                             .asRequired());
 
     /** A biome: where its climate is, and its block rules. */
@@ -122,7 +197,7 @@ public final class WorldgenSchemas {
                             Field.numbers("range", 2, "The range of the parameter, lowest first"),
                             "Each climate parameter's range, by name"),
                     Field.number(
-                            "weight",
+                            FIELD_WEIGHT,
                             1,
                             Double.MIN_VALUE,
                             Double.MAX_VALUE,
@@ -131,8 +206,8 @@ public final class WorldgenSchemas {
                             "block_rules",
                             "Its block rules: a file, or an object",
                             Field.reference(
-                                    "id", WorldgenFields.folder(Kind.BLOCK_RULES), null, "A file"),
-                            Field.object("object", BLOCK_RULES, "Rules")),
+                                    "id", WorldgenFields.folder(Kind.BLOCK_RULES), null, DESC_FILE),
+                            Field.object(FIELD_OBJECT, BLOCK_RULES, "Rules")),
                     Field.object("visual", Schema.of("visual"), "How it looks; not read yet"),
                     Field.textList("tags", null, "Its tags, for #tag biome sets"));
 
@@ -154,13 +229,8 @@ public final class WorldgenSchemas {
     static final Schema BLOCK_ENTRY =
             Schema.of(
                     "block entry",
-                    WorldgenFields.block("block", "The block"),
-                    Field.number(
-                            "weight",
-                            1,
-                            Double.MIN_VALUE,
-                            Double.MAX_VALUE,
-                            "How likely it is among the others; above 0"));
+                    WorldgenFields.block(FIELD_BLOCK, "The block"),
+                    Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT));
 
     /** The feature types: a tree, or one of some blocks. */
     public static final Variants FEATURE_TYPES =
@@ -199,7 +269,11 @@ public final class WorldgenSchemas {
                             Schema.of(
                                     "each floor",
                                     Field.number(
-                                            "chance", 1, 0, 1, "How likely on each floor block")),
+                                            FIELD_CHANCE,
+                                            1,
+                                            0,
+                                            1,
+                                            "How likely on each floor block")),
                             "cells",
                             Schema.of(
                                     "cells",
@@ -221,11 +295,15 @@ public final class WorldgenSchemas {
                                             1,
                                             Integer.MAX_VALUE,
                                             "Places tried in each cell"),
-                                    Field.object("spacing", SPACING, "How far apart they are")),
+                                    Field.object(FIELD_SPACING, SPACING, "How far apart they are")),
                             "attach",
                             Schema.of(
                                     "attach",
-                                    Field.choice("to", "floor", "What it stands on", "floor")),
+                                    Field.choice(
+                                            "to",
+                                            WorldgenCompiler.ATTACH_FLOOR,
+                                            "What it stands on",
+                                            WorldgenCompiler.ATTACH_FLOOR)),
                             "condition",
                             Schema.of(
                                     "condition",
@@ -236,23 +314,23 @@ public final class WorldgenSchemas {
             Schema.of(
                     "placed feature",
                     Field.union(
-                                    "feature",
+                                    FIELD_FEATURE,
                                     "The feature: a file, or an object",
                                     Field.reference(
                                             "id",
                                             WorldgenFields.folder(Kind.FEATURE),
                                             null,
-                                            "A file"),
-                                    Field.typed("object", FEATURE_TYPES, "A feature"))
+                                            DESC_FILE),
+                                    Field.typed(FIELD_OBJECT, FEATURE_TYPES, "A feature"))
                             .asRequired(),
                     Field.union(
-                                    "biomes",
+                                    FIELD_BIOMES,
                                     "The biomes it is in: an ID or #tag, or a list of them",
                                     Field.reference(
                                             "id",
                                             WorldgenFields.folder(Kind.BIOME),
                                             null,
-                                            "A biome"),
+                                            DESC_BIOME),
                                     Field.textList(
                                             "list", WorldgenFields.folder(Kind.BIOME), "Biomes"))
                             .asRequired(),
@@ -263,13 +341,13 @@ public final class WorldgenSchemas {
                             "small",
                             "large"),
                     Field.integer(
-                            "priority",
+                            FIELD_PRIORITY,
                             0,
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
                             "Its order among features"),
                     Field.list(
-                                    "placement",
+                                    FIELD_PLACEMENT,
                                     Field.typed("step", PLACEMENT_TYPES, "A step"),
                                     "How it is placed, step by step")
                             .asRequired());
@@ -290,19 +368,19 @@ public final class WorldgenSchemas {
     /** Where players appear. */
     static final Schema ANCHOR =
             Schema.of(
-                    "anchor",
+                    FIELD_ANCHOR,
                     Field.choice("type", "floor", "What they stand on", "floor"),
-                    Field.integer("min_air", 3, 1, Integer.MAX_VALUE, "Open blocks above it"));
+                    Field.integer(FIELD_MIN_AIR, 3, 1, Integer.MAX_VALUE, "Open blocks above it"));
 
     /** Where players appear. */
     static final Schema SPAWN =
             Schema.of(
                     "spawn",
-                    Field.object("anchor", ANCHOR, "What they stand on"),
+                    Field.object(FIELD_ANCHOR, ANCHOR, "What they stand on"),
                     Field.numbers("origin", List.of(0.0, 0.0, 0.0), "Where the search starts"),
-                    Field.integer("radius", 4096, 0, Integer.MAX_VALUE, "How far it searches"),
+                    Field.integer(FIELD_RADIUS, 4096, 0, Integer.MAX_VALUE, "How far it searches"),
                     Field.numbers(
-                            "y_range",
+                            FIELD_Y_RANGE,
                             List.of(-64.0, 320.0),
                             "The heights it searches, lowest first"));
 
@@ -312,15 +390,15 @@ public final class WorldgenSchemas {
                     "world type",
                     Field.object("border", BORDER, "Its edges; none by default"),
                     WorldgenFields.optional(
-                            WorldgenFields.density("density", "Its terrain, without styles")),
+                            WorldgenFields.density(FIELD_DENSITY, "Its terrain, without styles")),
                     Field.numbers(
-                            "interpolation",
+                            FIELD_INTERPOLATION,
                             3,
                             "Its sampling cells, in blocks, at least 1; 4, 8, 4 by default"),
                     WorldgenFields.block("default_block", "What solid ground is"),
                     Field.textList(
                             "parameters", WorldgenFields.folder(Kind.PARAMETER), "Its parameters"),
-                    Field.textList("biomes", WorldgenFields.folder(Kind.BIOME), "Its biomes"),
+                    Field.textList(FIELD_BIOMES, WorldgenFields.folder(Kind.BIOME), "Its biomes"),
                     WorldgenFields.id("fallback_biome", Kind.BIOME, "Where no biome fits"),
                     Field.textList(
                             "styles",
@@ -365,7 +443,7 @@ public final class WorldgenSchemas {
     /** A named point in a template. */
     static final Schema TEMPLATE_ANCHOR =
             Schema.of(
-                    "anchor",
+                    FIELD_ANCHOR,
                     Field.text("name", null, "What it is for, such as sleep or work").asRequired(),
                     Field.numbers("at", 3, "Its cell: x, y and z from the template's corner")
                             .asRequired());
@@ -390,7 +468,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "furnishing",
                     WorldgenFields.id(
-                            "template", Kind.TEMPLATE, "What it is, its back to the north"),
+                            FIELD_TEMPLATE, Kind.TEMPLATE, "What it is, its back to the north"),
                     Field.choice(
                             "place",
                             WorldgenCompiler.PLACE_WALL,
@@ -398,7 +476,8 @@ public final class WorldgenSchemas {
                             WorldgenCompiler.PLACE_WALL,
                             WorldgenCompiler.PLACE_CORNER,
                             WorldgenCompiler.PLACE_MIDDLE),
-                    Field.numbers("count", List.of(1.0, 1.0), "How many of it, fewest and most"));
+                    Field.numbers(
+                            FIELD_COUNT, List.of(1.0, 1.0), "How many of it, fewest and most"));
 
     /** A room kind. */
     public static final Schema ROOM =
@@ -416,12 +495,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "room entry",
                     WorldgenFields.id("id", Kind.ROOM, "The room kind"),
-                    Field.number(
-                            "weight",
-                            1,
-                            Double.MIN_VALUE,
-                            Double.MAX_VALUE,
-                            "How likely it is among the others; above 0"));
+                    Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT));
 
     /** How a building's storeys split into rooms. */
     static final Schema ROOMS =
@@ -492,7 +566,7 @@ public final class WorldgenSchemas {
                     "palette entry",
                     Field.text("key", null, "One character, not a space").asRequired(),
                     Field.text(
-                                    "block",
+                                    FIELD_BLOCK,
                                     null,
                                     "Its block, maybe with states: mod:name[key=value,...], or"
                                             + " air")
@@ -532,7 +606,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "structure anchor",
                     Field.integer(
-                            "min_air",
+                            FIELD_MIN_AIR,
                             DEFAULT_MIN_AIR,
                             0,
                             Integer.MAX_VALUE,
@@ -548,7 +622,7 @@ public final class WorldgenSchemas {
     static final Schema FOUNDATION =
             Schema.of(
                     "foundation",
-                    Field.text("block", null, "What it is made of; none leaves gaps open"),
+                    Field.text(FIELD_BLOCK, null, "What it is made of; none leaves gaps open"),
                     Field.integer(
                             "max_depth",
                             DEFAULT_FOUNDATION_DEPTH,
@@ -559,7 +633,7 @@ public final class WorldgenSchemas {
     /** How far above a structure the ground is cleared. */
     static final Schema CARVE =
             Schema.of(
-                    "carve",
+                    FIELD_CARVE,
                     Field.integer(
                             "max_height",
                             DEFAULT_CARVE_HEIGHT,
@@ -589,7 +663,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "adapt",
                     Field.object("foundation", FOUNDATION, "What fills under it"),
-                    Field.object("carve", CARVE, "How far above it is cleared"),
+                    Field.object(FIELD_CARVE, CARVE, "How far above it is cleared"),
                     Field.object("budget", BUDGET, "How much ground it may change"));
 
     /** One of a structure set's structures. */
@@ -597,12 +671,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "structure entry",
                     WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
-                    Field.number(
-                            "weight",
-                            1,
-                            Double.MIN_VALUE,
-                            Double.MAX_VALUE,
-                            "How likely it is among the others; above 0"));
+                    Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT));
 
     /** A group's pieces around its middle, fewest and most, when it doesn't say. */
     public static final List<Double> DEFAULT_GROUP_COUNT = List.of(3.0, 6.0);
@@ -622,7 +691,7 @@ public final class WorldgenSchemas {
                     "group",
                     WorldgenFields.optional(
                             WorldgenFields.id(
-                                    "center", Kind.STRUCTURE, "What stands in the middle")),
+                                    FIELD_CENTER, Kind.STRUCTURE, "What stands in the middle")),
                     Field.textList(
                             "always",
                             WorldgenFields.folder(Kind.STRUCTURE),
@@ -633,12 +702,12 @@ public final class WorldgenSchemas {
                                     STRUCTURE_ENTRY,
                                     "The pieces chosen by weight for the rest")),
                     Field.numbers(
-                            "count",
+                            FIELD_COUNT,
                             DEFAULT_GROUP_COUNT,
                             "How many pieces around the middle, fewest and most, counting the"
                                     + " ones always placed"),
                     Field.numbers(
-                            "radius",
+                            FIELD_RADIUS,
                             DEFAULT_GROUP_RADIUS,
                             "How far the pieces' middles are from the group's, nearest and"
                                     + " farthest, in blocks"),
@@ -695,7 +764,7 @@ public final class WorldgenSchemas {
             Schema.of(
                     "village",
                     WorldgenFields.id(
-                            "center", Kind.STRUCTURE, "What stands in the green's middle"),
+                            FIELD_CENTER, Kind.STRUCTURE, "What stands in the green's middle"),
                     Field.textList(
                             "around",
                             WorldgenFields.folder(Kind.STRUCTURE),
@@ -712,7 +781,7 @@ public final class WorldgenSchemas {
                                     "The houses along the lanes, chosen by weight")
                             .asRequired(),
                     Field.numbers(
-                            "count", DEFAULT_VILLAGE_COUNT, "How many houses, fewest and most"),
+                            FIELD_COUNT, DEFAULT_VILLAGE_COUNT, "How many houses, fewest and most"),
                     WorldgenFields.optional(
                             WorldgenFields.objects(
                                     "outskirts",
@@ -824,7 +893,7 @@ public final class WorldgenSchemas {
                                     WorldgenCompiler.STRUCTURE_VILLAGE)
                             .asRequired(),
                     WorldgenFields.optional(
-                            WorldgenFields.id("template", Kind.TEMPLATE, "Its template")),
+                            WorldgenFields.id(FIELD_TEMPLATE, Kind.TEMPLATE, "Its template")),
                     WorldgenFields.optional(
                             WorldgenFields.id(
                                     "building", Kind.BUILDING, "The building it puts together")),
@@ -836,7 +905,7 @@ public final class WorldgenSchemas {
                             "Whether it turns a random quarter turn",
                             WorldgenCompiler.ROTATION_RANDOM,
                             WorldgenCompiler.ROTATION_NONE),
-                    Field.object("anchor", STRUCTURE_ANCHOR, "The ground it needs"),
+                    Field.object(FIELD_ANCHOR, STRUCTURE_ANCHOR, "The ground it needs"),
                     Field.object("adapt", ADAPT, "How it fits itself to the ground"),
                     Field.integer(
                             "clearance",
@@ -928,7 +997,7 @@ public final class WorldgenSchemas {
                             BRIDGE,
                             "How it crosses water and deep valleys; none to go around them"),
                     Field.integer(
-                            "priority",
+                            FIELD_PRIORITY,
                             0,
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
@@ -942,7 +1011,7 @@ public final class WorldgenSchemas {
                     WorldgenFields.objects(
                             "structures", STRUCTURE_ENTRY, "The structures, chosen by weight"),
                     Field.integer(
-                                    "spacing",
+                                    FIELD_SPACING,
                                     256,
                                     1,
                                     Integer.MAX_VALUE,
@@ -954,27 +1023,27 @@ public final class WorldgenSchemas {
                             0,
                             Integer.MAX_VALUE,
                             "How far apart structures in neighboring cells keep, in blocks"),
-                    Field.number("chance", 1, 0, 1, "How likely each cell is to try one"),
+                    Field.number(FIELD_CHANCE, 1, 0, 1, "How likely each cell is to try one"),
                     Field.union(
-                                    "biomes",
+                                    FIELD_BIOMES,
                                     "The biomes it is in: an ID or #tag, or a list of them",
                                     Field.reference(
                                             "id",
                                             WorldgenFields.folder(Kind.BIOME),
                                             null,
-                                            "A biome"),
+                                            DESC_BIOME),
                                     Field.textList(
                                             "list", WorldgenFields.folder(Kind.BIOME), "Biomes"))
                             .asRequired(),
                     Field.numbers(
-                            "y_range",
+                            FIELD_Y_RANGE,
                             List.of(
                                     (double) DEFAULT_STRUCTURE_MIN_Y,
                                     (double) DEFAULT_STRUCTURE_MAX_Y),
                             "The heights its anchors may be at, lowest first; the search for"
                                     + " the ground starts at the top"),
                     Field.integer(
-                            "priority",
+                            FIELD_PRIORITY,
                             0,
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
@@ -1040,7 +1109,7 @@ public final class WorldgenSchemas {
             case DENSITY -> WorldgenFields.density(name, "A density value");
             case PARAMETER -> Field.object(name, PARAMETER, "A parameter");
             case TERRAIN_STYLE -> Field.object(name, TERRAIN_STYLE, "A terrain style");
-            case BIOME -> Field.object(name, BIOME, "A biome");
+            case BIOME -> Field.object(name, BIOME, DESC_BIOME);
             case BLOCK_RULES -> Field.object(name, BLOCK_RULES, "Block rules");
             case FLUIDS -> Field.typed(name, WorldgenTypes.FLUIDS, "Fluids");
             case TREE_SPECIES -> Field.object(name, TREE_SPECIES, "A tree species");

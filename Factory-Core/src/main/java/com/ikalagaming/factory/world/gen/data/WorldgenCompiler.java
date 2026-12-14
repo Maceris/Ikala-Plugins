@@ -1,5 +1,26 @@
 package com.ikalagaming.factory.world.gen.data;
 
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_ANCHOR;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_BIOMES;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_BLOCK;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_CARVE;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_CENTER;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_CHANCE;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_COUNT;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_DENSITY;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_FEATURE;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_INTERPOLATION;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_MIN_AIR;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_PLACEMENT;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_PRIORITY;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_RADIUS;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_RULES;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_SPACING;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_TEMPLATE;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_WEIGHT;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_Y_RANGE;
+import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.OP_CARVE;
+
 import com.ikalagaming.factory.FactoryStrings;
 import com.ikalagaming.factory.registry.RegistryConstants;
 import com.ikalagaming.factory.world.Block;
@@ -65,13 +86,31 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     private final Map<Kind, Map<String, Optional<?>>> compiled = new EnumMap<>(Kind.class);
 
     /** Compiled noise fields, by ID, salt and wavelength. */
-    private final Map<String, Noise> noises = new HashMap<>();
+    private final Map<String, Optional<Noise>> noises = new HashMap<>();
 
     /** The files being compiled, innermost last, to find reference cycles. */
     private final Deque<String> compiling = new ArrayDeque<>();
 
     /** The field naming an object's type. */
     private static final String KEY_TYPE = "type";
+
+    /** The message when a value must be above 0. */
+    private static final String ERROR_NOT_POSITIVE = "WORLDGEN_NOT_POSITIVE";
+
+    /** The message when a type isn't known. */
+    private static final String ERROR_UNKNOWN_TYPE = "WORLDGEN_UNKNOWN_TYPE";
+
+    /** The message when a required field is missing. */
+    private static final String ERROR_MISSING_FIELD = "WORLDGEN_MISSING_FIELD";
+
+    /** The message when a building can't be put together. */
+    private static final String ERROR_BAD_BUILDING = "WORLDGEN_BAD_BUILDING";
+
+    /** The message when a list must not be empty. */
+    private static final String ERROR_EMPTY_LIST = "WORLDGEN_EMPTY_LIST";
+
+    /** The message when a structure file is bad. */
+    private static final String ERROR_BAD_STRUCTURE = "WORLDGEN_BAD_STRUCTURE";
 
     /** The only feature type built so far: one block in its own cell. */
     public static final String FEATURE_BLOCK = "block";
@@ -387,7 +426,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 if (factory.isEmpty()) {
                     if (!type.isEmpty()) {
                         typeField.error(
-                                "WORLDGEN_UNKNOWN_TYPE",
+                                ERROR_UNKNOWN_TYPE,
                                 type,
                                 String.join(", ", WorldgenTypes.DENSITY.names()));
                     }
@@ -397,8 +436,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     node = factory.get().create(reader, this);
                 }
             } else {
-                reader.error(
-                        reader.exists() ? "WORLDGEN_EXPECTED_DENSITY" : "WORLDGEN_MISSING_FIELD");
+                reader.error(reader.exists() ? "WORLDGEN_EXPECTED_DENSITY" : ERROR_MISSING_FIELD);
                 node = new Sources.Constant(0);
             }
             origins.putIfAbsent(
@@ -457,7 +495,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     salt != null ? salt : reader.getFile() + "#" + reader.getPath();
             return Optional.ofNullable(buildNoise(reader, inlineSalt, wavelength));
         }
-        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_NOISE" : "WORLDGEN_MISSING_FIELD");
+        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_NOISE" : ERROR_MISSING_FIELD);
         return Optional.empty();
     }
 
@@ -478,16 +516,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             return plain;
         }
         final String key = id + "|" + salt + "|" + Arrays.toString(wavelength);
-        if (!noises.containsKey(key)) {
-            final WorldgenData.DataFile file = data.get(Kind.NOISE, id).orElseThrow();
-            noises.put(
-                    key,
-                    buildNoise(
-                            new FieldReader(label(Kind.NOISE, id), "", file.root(), this),
-                            salt,
-                            wavelength));
-        }
-        return Optional.ofNullable(noises.get(key));
+        return noises.computeIfAbsent(
+                key,
+                k -> {
+                    final WorldgenData.DataFile file = data.get(Kind.NOISE, id).orElseThrow();
+                    return Optional.ofNullable(
+                            buildNoise(
+                                    new FieldReader(label(Kind.NOISE, id), "", file.root(), this),
+                                    salt,
+                                    wavelength));
+                });
     }
 
     /**
@@ -505,9 +543,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (factory.isEmpty()) {
             if (!type.isEmpty()) {
                 typeField.error(
-                        "WORLDGEN_UNKNOWN_TYPE",
-                        type,
-                        String.join(", ", WorldgenTypes.NOISE.names()));
+                        ERROR_UNKNOWN_TYPE, type, String.join(", ", WorldgenTypes.NOISE.names()));
             }
             return null;
         }
@@ -532,7 +568,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 from,
                 root -> {
                     root.warnUnknownFields(WorldgenSchemas.PARAMETER);
-                    final DensityNode density = density(root.get("density"));
+                    final DensityNode density = density(root.get(FIELD_DENSITY));
                     Interval display = Interval.UNIT;
                     if (root.has("display_range")) {
                         final double[] range = root.get("display_range").numbers(RANGE_LENGTH);
@@ -583,14 +619,14 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             }
             return null;
         }
-        final DensityNode weight = density(root.get("weight"));
-        DensityNode density = density(root.get("density"));
+        final DensityNode weight = density(root.get(FIELD_WEIGHT));
+        DensityNode density = density(root.get(FIELD_DENSITY));
 
         Styles.Op op = null;
         int priority = 0;
         int[] cell = null;
         if (shape) {
-            for (String field : List.of("op", "priority", "interpolation")) {
+            for (String field : List.of("op", FIELD_PRIORITY, FIELD_INTERPOLATION)) {
                 if (root.has(field)) {
                     root.get(field).error("WORLDGEN_OVERLAY_ONLY", field);
                 }
@@ -599,15 +635,15 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             final FieldReader opField = root.get("op");
             switch (opField.string()) {
                 case "union" -> op = Styles.Op.UNION;
-                case "carve" -> op = Styles.Op.CARVE;
+                case OP_CARVE -> op = Styles.Op.CARVE;
                 case "" -> {
                     // Missing, already reported
                 }
                 default -> opField.error("WORLDGEN_BAD_STYLE_OP");
             }
-            priority = root.get("priority").integer(0);
-            if (root.has("interpolation")) {
-                cell = cells(root.get("interpolation"));
+            priority = root.get(FIELD_PRIORITY).integer(0);
+            if (root.has(FIELD_INTERPOLATION)) {
+                cell = cells(root.get(FIELD_INTERPOLATION));
                 final double[] size = Arrays.stream(cell).asDoubleStream().toArray();
                 density = new Interpolated(density, size, false, nextSlot());
             }
@@ -666,10 +702,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                         }
                         climate.put(name, new ParameterRange((float) bounds[0], (float) bounds[1]));
                     }
-                    final FieldReader weightField = root.get("weight");
+                    final FieldReader weightField = root.get(FIELD_WEIGHT);
                     final double weight = weightField.number(1);
                     if (weight <= 0) {
-                        weightField.error("WORLDGEN_NOT_POSITIVE");
+                        weightField.error(ERROR_NOT_POSITIVE);
                     }
                     BlockRules rules = null;
                     if (root.has("block_rules")) {
@@ -696,7 +732,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (reader.isNode()) {
             return Optional.of(buildRules(reader, reader.getFile() + "#" + reader.getPath()));
         }
-        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_RULES" : "WORLDGEN_MISSING_FIELD");
+        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_RULES" : ERROR_MISSING_FIELD);
         return Optional.empty();
     }
 
@@ -721,21 +757,21 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     private BlockRules buildRules(@NonNull FieldReader reader, @NonNull String id) {
         reader.warnUnknownFields(WorldgenSchemas.BLOCK_RULES);
         List<BlockRules.Rule> rules = new ArrayList<>();
-        for (FieldReader ruleField : reader.get("rules").list()) {
+        for (FieldReader ruleField : reader.get(FIELD_RULES).list()) {
             ruleField.warnUnknownFields(WorldgenSchemas.RULE);
             final BlockRules.Condition condition =
                     ruleField.has("if") ? condition(ruleField.get("if")) : null;
             final FieldReader then = ruleField.get("then");
             then.warnUnknownFields(WorldgenSchemas.THEN);
-            if (then.has("block") == then.has("rules")) {
+            if (then.has(FIELD_BLOCK) == then.has(FIELD_RULES)) {
                 then.error("WORLDGEN_RULE_NEEDS_ONE");
                 continue;
             }
-            if (then.has("block")) {
-                rules.add(new BlockRules.Rule(condition, block(then.get("block")), null));
+            if (then.has(FIELD_BLOCK)) {
+                rules.add(new BlockRules.Rule(condition, block(then.get(FIELD_BLOCK)), null));
                 continue;
             }
-            final FieldReader nested = then.get("rules");
+            final FieldReader nested = then.get(FIELD_RULES);
             final Optional<BlockRules> group =
                     nested.isList()
                             ? Optional.of(buildRules(then, id + "#" + then.getPath()))
@@ -758,7 +794,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (factory.isEmpty()) {
             if (!type.isEmpty()) {
                 typeField.error(
-                        "WORLDGEN_UNKNOWN_TYPE",
+                        ERROR_UNKNOWN_TYPE,
                         type,
                         String.join(", ", WorldgenTypes.CONDITION.names()));
             }
@@ -817,7 +853,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (reader.isNode()) {
             return Optional.ofNullable(buildFluids(reader));
         }
-        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_FLUIDS" : "WORLDGEN_MISSING_FIELD");
+        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_FLUIDS" : ERROR_MISSING_FIELD);
         return Optional.empty();
     }
 
@@ -845,9 +881,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (factory.isEmpty()) {
             if (!type.isEmpty()) {
                 typeField.error(
-                        "WORLDGEN_UNKNOWN_TYPE",
-                        type,
-                        String.join(", ", WorldgenTypes.FLUIDS.names()));
+                        ERROR_UNKNOWN_TYPE, type, String.join(", ", WorldgenTypes.FLUIDS.names()));
             }
             return null;
         }
@@ -877,16 +911,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         root.warnUnknownFields(WorldgenSchemas.WORLD_TYPE);
         final boolean styled = root.has("styles");
         DensityNode density = null;
-        if (!styled || root.has("density")) {
-            density = density(root.get("density"));
+        if (!styled || root.has(FIELD_DENSITY)) {
+            density = density(root.get(FIELD_DENSITY));
             if (styled) {
-                root.get("density").warn("WORLDGEN_DENSITY_IGNORED");
+                root.get(FIELD_DENSITY).warn("WORLDGEN_DENSITY_IGNORED");
             }
         }
 
         final int[] interpolation =
-                root.has("interpolation")
-                        ? cells(root.get("interpolation"))
+                root.has(FIELD_INTERPOLATION)
+                        ? cells(root.get(FIELD_INTERPOLATION))
                         : WorldType.DEFAULT_INTERPOLATION.stream()
                                 .mapToInt(Integer::intValue)
                                 .toArray();
@@ -918,7 +952,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             killDistance =
                     borderField.get("kill_distance").integer(WorldType.DEFAULT_KILL_DISTANCE);
             if (killDistance < 0) {
-                borderField.get("kill_distance").error("WORLDGEN_NOT_POSITIVE");
+                borderField.get("kill_distance").error(ERROR_NOT_POSITIVE);
             }
         }
 
@@ -934,7 +968,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         List<Biome> biomes = new ArrayList<>();
         List<FieldReader> biomeFields = new ArrayList<>();
-        for (FieldReader field : root.get("biomes").list()) {
+        for (FieldReader field : root.get(FIELD_BIOMES).list()) {
             final Optional<Biome> biome = biome(field.string(), field);
             if (biome.isPresent()) {
                 biomes.add(biome.get());
@@ -1051,7 +1085,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (reader.isNode()) {
             return Optional.ofNullable(buildFeature(reader));
         }
-        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_FEATURE" : "WORLDGEN_MISSING_FIELD");
+        reader.error(reader.exists() ? "WORLDGEN_EXPECTED_FEATURE" : ERROR_MISSING_FIELD);
         return Optional.empty();
     }
 
@@ -1074,7 +1108,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         if (!FEATURE_BLOCK.equals(type)) {
             if (!type.isEmpty()) {
-                typeField.error("WORLDGEN_UNKNOWN_TYPE", type, FEATURE_BLOCK + ", " + FEATURE_TREE);
+                typeField.error(ERROR_UNKNOWN_TYPE, type, FEATURE_BLOCK + ", " + FEATURE_TREE);
             }
             return null;
         }
@@ -1084,18 +1118,18 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final List<Double> weights = new ArrayList<>();
         for (FieldReader entry : reader.get("blocks").list()) {
             entry.warnUnknownFields(WorldgenSchemas.BLOCK_ENTRY);
-            final Block block = block(entry.get("block"));
-            final FieldReader weightField = entry.get("weight");
+            final Block block = block(entry.get(FIELD_BLOCK));
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
             final double weight = weightField.number(1);
             if (weight <= 0) {
-                weightField.error("WORLDGEN_NOT_POSITIVE");
+                weightField.error(ERROR_NOT_POSITIVE);
                 continue;
             }
             blocks.add(block);
             weights.add(weight);
         }
         if (blocks.isEmpty()) {
-            reader.get("blocks").error("WORLDGEN_EMPTY_LIST");
+            reader.get("blocks").error(ERROR_EMPTY_LIST);
             return null;
         }
         return new Feature.SingleBlock(
@@ -1126,7 +1160,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final String type = typeField.string();
         if (!SHAPE_BROADLEAF.equals(type)) {
             if (!type.isEmpty()) {
-                typeField.error("WORLDGEN_UNKNOWN_TYPE", type, SHAPE_BROADLEAF);
+                typeField.error(ERROR_UNKNOWN_TYPE, type, SHAPE_BROADLEAF);
             }
             return null;
         }
@@ -1170,8 +1204,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      */
     private PlacedFeature buildPlacedFeature(@NonNull String id, @NonNull FieldReader root) {
         root.warnUnknownFields(WorldgenSchemas.PLACED_FEATURE);
-        final Optional<Feature> feature = featureValue(root.get("feature"));
-        final Set<String> biomes = biomeSet(root.get("biomes"));
+        final Optional<Feature> feature = featureValue(root.get(FIELD_FEATURE));
+        final Set<String> biomes = biomeSet(root.get(FIELD_BIOMES));
         final FieldReader layerField = root.get("layer");
         final String layerName = layerField.string(LAYER_SMALL);
         final PlacedFeature.Layer layer;
@@ -1184,22 +1218,24 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     "WORLDGEN_LAYER_NOT_BUILT", layerName, LAYER_SMALL + ", " + LAYER_LARGE);
             return null;
         }
-        final int priority = root.get("priority").integer(0);
+        final int priority = root.get(FIELD_PRIORITY).integer(0);
         double chance = -1;
         PlacedFeature.Cells cells = null;
         final List<BlockRules.Condition> conditions = new ArrayList<>();
-        for (FieldReader step : root.get("placement").list()) {
+        for (FieldReader step : root.get(FIELD_PLACEMENT).list()) {
             final FieldReader typeField = step.get(KEY_TYPE);
             final String type = typeField.string();
             switch (type) {
                 case PLACEMENT_EACH_FLOOR -> {
                     step.warnUnknownFields(
-                            WorldgenSchemas.PLACEMENT_TYPES.schemaOf("each_floor").orElseThrow(),
+                            WorldgenSchemas.PLACEMENT_TYPES
+                                    .schemaOf(PLACEMENT_EACH_FLOOR)
+                                    .orElseThrow(),
                             KEY_TYPE);
                     if (chance >= 0) {
                         step.error("WORLDGEN_PLACEMENT_TWICE", type);
                     }
-                    final FieldReader chanceField = step.get("chance");
+                    final FieldReader chanceField = step.get(FIELD_CHANCE);
                     chance = chanceField.number(1);
                     if (!(chance >= 0 && chance <= 1)) {
                         chanceField.error("WORLDGEN_BAD_CHANCE");
@@ -1214,7 +1250,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 }
                 case PLACEMENT_ATTACH -> {
                     step.warnUnknownFields(
-                            WorldgenSchemas.PLACEMENT_TYPES.schemaOf("attach").orElseThrow(),
+                            WorldgenSchemas.PLACEMENT_TYPES
+                                    .schemaOf(PLACEMENT_ATTACH)
+                                    .orElseThrow(),
                             KEY_TYPE);
                     final FieldReader to = step.get("to");
                     if (!ATTACH_FLOOR.equals(to.string(ATTACH_FLOOR))) {
@@ -1223,14 +1261,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 }
                 case PLACEMENT_CONDITION -> {
                     step.warnUnknownFields(
-                            WorldgenSchemas.PLACEMENT_TYPES.schemaOf("condition").orElseThrow(),
+                            WorldgenSchemas.PLACEMENT_TYPES
+                                    .schemaOf(PLACEMENT_CONDITION)
+                                    .orElseThrow(),
                             KEY_TYPE);
                     conditions.add(condition(step.get("if")));
                 }
                 default -> {
                     if (!type.isEmpty()) {
                         typeField.error(
-                                "WORLDGEN_UNKNOWN_TYPE",
+                                ERROR_UNKNOWN_TYPE,
                                 type,
                                 String.join(
                                         ", ",
@@ -1243,22 +1283,22 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             }
         }
         if (layer == PlacedFeature.Layer.SMALL && chance < 0) {
-            root.get("placement").error("WORLDGEN_NEEDS_EACH_FLOOR");
+            root.get(FIELD_PLACEMENT).error("WORLDGEN_NEEDS_EACH_FLOOR");
             return null;
         }
         if (layer == PlacedFeature.Layer.LARGE && cells == null) {
-            root.get("placement").error("WORLDGEN_NEEDS_CELLS");
+            root.get(FIELD_PLACEMENT).error("WORLDGEN_NEEDS_CELLS");
             return null;
         }
         if (feature.isEmpty()) {
             return null;
         }
         if (layer == PlacedFeature.Layer.SMALL && !(feature.get() instanceof Feature.SingleBlock)) {
-            root.get("feature").error("WORLDGEN_EACH_FLOOR_SINGLE_BLOCK");
+            root.get(FIELD_FEATURE).error("WORLDGEN_EACH_FLOOR_SINGLE_BLOCK");
             return null;
         }
         if (layer == PlacedFeature.Layer.LARGE && !(feature.get() instanceof Feature.Tree)) {
-            root.get("feature").error("WORLDGEN_LARGE_NEEDS_TREE");
+            root.get(FIELD_FEATURE).error("WORLDGEN_LARGE_NEEDS_TREE");
             return null;
         }
         return new PlacedFeature(
@@ -1304,11 +1344,11 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 keyField.error("WORLDGEN_PALETTE_KEY");
                 continue;
             }
-            palette.put(key.charAt(0), stateBlock(entry.get("block")));
+            palette.put(key.charAt(0), stateBlock(entry.get(FIELD_BLOCK)));
         }
         final List<FieldReader> layers = root.get("layers").list();
         if (layers.isEmpty()) {
-            root.get("layers").error("WORLDGEN_EMPTY_LIST");
+            root.get("layers").error(ERROR_EMPTY_LIST);
             return null;
         }
         final List<List<String>> rows = new ArrayList<>();
@@ -1434,7 +1474,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         StructureGroup group = null;
         StructureVillage village = null;
         if (STRUCTURE_TEMPLATE.equals(type)) {
-            final FieldReader templateField = root.get("template");
+            final FieldReader templateField = root.get(FIELD_TEMPLATE);
             template = template(templateField.string(), templateField);
         } else if (STRUCTURE_BUILDING.equals(type)) {
             final FieldReader buildingField = root.get("building");
@@ -1452,7 +1492,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         } else {
             if (!type.isEmpty()) {
                 typeField.error(
-                        "WORLDGEN_UNKNOWN_TYPE",
+                        ERROR_UNKNOWN_TYPE,
                         type,
                         String.join(
                                 ", ",
@@ -1467,20 +1507,20 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final String rotation = rotationField.string(ROTATION_RANDOM);
         if (!ROTATION_RANDOM.equals(rotation) && !ROTATION_NONE.equals(rotation)) {
             rotationField.error(
-                    "WORLDGEN_UNKNOWN_TYPE", rotation, ROTATION_RANDOM + ", " + ROTATION_NONE);
+                    ERROR_UNKNOWN_TYPE, rotation, ROTATION_RANDOM + ", " + ROTATION_NONE);
         }
-        final FieldReader anchor = root.get("anchor");
+        final FieldReader anchor = root.get(FIELD_ANCHOR);
         anchor.warnUnknownFields(WorldgenSchemas.STRUCTURE_ANCHOR);
         final FieldReader adapt = root.get("adapt");
         adapt.warnUnknownFields(WorldgenSchemas.ADAPT);
         final FieldReader foundation = adapt.get("foundation");
         foundation.warnUnknownFields(WorldgenSchemas.FOUNDATION);
-        final FieldReader carve = adapt.get("carve");
+        final FieldReader carve = adapt.get(FIELD_CARVE);
         carve.warnUnknownFields(WorldgenSchemas.CARVE);
         final FieldReader budget = adapt.get("budget");
         budget.warnUnknownFields(WorldgenSchemas.BUDGET);
         final Block foundationBlock =
-                foundation.has("block") ? stateBlock(foundation.get("block")) : null;
+                foundation.has(FIELD_BLOCK) ? stateBlock(foundation.get(FIELD_BLOCK)) : null;
         if (template.isEmpty() && building.isEmpty() && group == null && village == null) {
             return null;
         }
@@ -1492,7 +1532,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     group,
                     village,
                     ROTATION_RANDOM.equals(rotation),
-                    anchor.get("min_air").integer(WorldgenSchemas.DEFAULT_MIN_AIR),
+                    anchor.get(FIELD_MIN_AIR).integer(WorldgenSchemas.DEFAULT_MIN_AIR),
                     anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
                     foundationBlock,
                     foundation.get("max_depth").integer(WorldgenSchemas.DEFAULT_FOUNDATION_DEPTH),
@@ -1502,7 +1542,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("clearance").integer(WorldgenSchemas.DEFAULT_CLEARANCE),
                     root.has("tags") ? new TreeSet<>(root.get("tags").strings()) : Set.of());
         } catch (IllegalArgumentException e) {
-            root.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            root.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
         }
     }
@@ -1517,8 +1557,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         field.warnUnknownFields(WorldgenSchemas.GROUP);
         boolean good = true;
         Structure center = null;
-        if (field.has("center")) {
-            final FieldReader centerField = field.get("center");
+        if (field.has(FIELD_CENTER)) {
+            final FieldReader centerField = field.get(FIELD_CENTER);
             final Optional<Structure> found = structure(centerField.string(), centerField);
             good = found.isPresent();
             center = found.orElse(null);
@@ -1540,10 +1580,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
             final FieldReader idField = entry.get("id");
             final Optional<Structure> found = structure(idField.string(), idField);
-            final FieldReader weightField = entry.get("weight");
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
             final double weight = weightField.number(1);
             if (weight <= 0) {
-                weightField.error("WORLDGEN_NOT_POSITIVE");
+                weightField.error(ERROR_NOT_POSITIVE);
                 good = false;
             } else if (found.isEmpty()) {
                 good = false;
@@ -1554,13 +1594,13 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         final int[] count =
                 intRange(
-                        field.get("count"),
-                        WorldgenSchemas.DEFAULT_GROUP_COUNT.get(0).intValue(),
+                        field.get(FIELD_COUNT),
+                        WorldgenSchemas.DEFAULT_GROUP_COUNT.getFirst().intValue(),
                         WorldgenSchemas.DEFAULT_GROUP_COUNT.get(1).intValue());
         final int[] radius =
                 intRange(
-                        field.get("radius"),
-                        WorldgenSchemas.DEFAULT_GROUP_RADIUS.get(0).intValue(),
+                        field.get(FIELD_RADIUS),
+                        WorldgenSchemas.DEFAULT_GROUP_RADIUS.getFirst().intValue(),
                         WorldgenSchemas.DEFAULT_GROUP_RADIUS.get(1).intValue());
         final Block path = field.has("path") ? stateBlock(field.get("path")) : null;
         if (!good || count == null || radius == null) {
@@ -1580,7 +1620,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     path,
                     field.get("path_width").integer(WorldgenSchemas.DEFAULT_PATH_WIDTH));
         } catch (IllegalArgumentException e) {
-            field.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            field.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
         }
     }
@@ -1615,7 +1655,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         try {
             return new BuildingPlan.MaterialSet(id, blocks);
         } catch (IllegalArgumentException e) {
-            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
         }
     }
@@ -1644,7 +1684,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         boolean good = true;
         for (FieldReader entry : root.get("items").list()) {
             entry.warnUnknownFields(WorldgenSchemas.FURNISHING);
-            final FieldReader templateField = entry.get("template");
+            final FieldReader templateField = entry.get(FIELD_TEMPLATE);
             final Optional<Template> template = template(templateField.string(), templateField);
             final BuildingPlan.Place place =
                     switch (entry.get("place").string(PLACE_WALL)) {
@@ -1652,7 +1692,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                         case PLACE_MIDDLE -> BuildingPlan.Place.MIDDLE;
                         default -> BuildingPlan.Place.WALL;
                     };
-            final int[] count = intRange(entry.get("count"), 1, 1);
+            final int[] count = intRange(entry.get(FIELD_COUNT), 1, 1);
             if (template.isEmpty() || count == null) {
                 good = false;
                 continue;
@@ -1660,7 +1700,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             try {
                 items.add(new BuildingPlan.Furnishing(template.get(), place, count[0], count[1]));
             } catch (IllegalArgumentException e) {
-                entry.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+                entry.error(ERROR_BAD_BUILDING, e.getMessage());
                 good = false;
             }
         }
@@ -1671,7 +1711,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         try {
             return new BuildingPlan.RoomKind(id, area[0], area[1], items);
         } catch (IllegalArgumentException e) {
-            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
         }
     }
@@ -1684,7 +1724,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      */
     private StructureVillage village(@NonNull FieldReader field) {
         field.warnUnknownFields(WorldgenSchemas.VILLAGE);
-        final FieldReader centerField = field.get("center");
+        final FieldReader centerField = field.get(FIELD_CENTER);
         final Optional<Structure> center = structure(centerField.string(), centerField);
         boolean good = center.isPresent();
         final List<Structure> around = new ArrayList<>();
@@ -1706,7 +1746,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final List<Structure> core = new ArrayList<>();
         final List<Double> coreWeights = new ArrayList<>();
         good &= weighted(field, "core", core, coreWeights);
-        final int[] houseCount = range(field, "count", WorldgenSchemas.DEFAULT_VILLAGE_COUNT);
+        final int[] houseCount = range(field, FIELD_COUNT, WorldgenSchemas.DEFAULT_VILLAGE_COUNT);
         final int[] outskirtCount =
                 range(field, "outskirts_count", WorldgenSchemas.DEFAULT_OUTSKIRTS_COUNT);
         final int[] lanes = range(field, "lanes", WorldgenSchemas.DEFAULT_VILLAGE_LANES);
@@ -1766,7 +1806,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                             .integer(field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP)),
                     squareSteps);
         } catch (IllegalArgumentException e) {
-            field.error("WORLDGEN_BAD_STRUCTURE", e.getMessage());
+            field.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
         }
     }
@@ -1788,10 +1828,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
             final FieldReader idField = entry.get("id");
             final Optional<Structure> found = structure(idField.string(), idField);
-            final FieldReader weightField = entry.get("weight");
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
             final double weight = weightField.number(1);
             if (weight <= 0) {
-                weightField.error("WORLDGEN_NOT_POSITIVE");
+                weightField.error(ERROR_NOT_POSITIVE);
                 good = false;
             } else if (found.isEmpty()) {
                 good = false;
@@ -1812,7 +1852,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      * @return The range, or null after an error.
      */
     private static int[] range(FieldReader field, String name, List<Double> defaults) {
-        return intRange(field.get(name), defaults.get(0).intValue(), defaults.get(1).intValue());
+        return intRange(
+                field.get(name), defaults.getFirst().intValue(), defaults.get(1).intValue());
     }
 
     /**
@@ -1870,10 +1911,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 entry.warnUnknownFields(WorldgenSchemas.ROOM_ENTRY);
                 final FieldReader idField = entry.get("id");
                 final Optional<BuildingPlan.RoomKind> kind = room(idField.string(), idField);
-                final FieldReader weightField = entry.get("weight");
+                final FieldReader weightField = entry.get(FIELD_WEIGHT);
                 final double weight = weightField.number(1);
                 if (weight <= 0) {
-                    weightField.error("WORLDGEN_NOT_POSITIVE");
+                    weightField.error(ERROR_NOT_POSITIVE);
                     good = false;
                     continue;
                 }
@@ -1913,7 +1954,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("households").integer(0),
                     root.get("households_per_storey").integer(0));
         } catch (IllegalArgumentException e) {
-            root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
         }
     }
@@ -1987,7 +2028,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     fill,
                     root.get("max_grade").number(WorldgenSchemas.DEFAULT_ROAD_GRADE),
                     bridge,
-                    root.get("priority").integer(0),
+                    root.get(FIELD_PRIORITY).integer(0),
                     WorldgenHash.seed(seed, Kind.ROAD.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_ROAD", e.getMessage());
@@ -2022,10 +2063,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
             final FieldReader idField = entry.get("id");
             final Optional<Structure> structure = structure(idField.string(), idField);
-            final FieldReader weightField = entry.get("weight");
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
             final double weight = weightField.number(1);
             if (weight <= 0) {
-                weightField.error("WORLDGEN_NOT_POSITIVE");
+                weightField.error(ERROR_NOT_POSITIVE);
                 good = false;
                 continue;
             }
@@ -2037,13 +2078,13 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             weights.add(weight);
         }
         if (good && structures.isEmpty()) {
-            root.get("structures").error("WORLDGEN_EMPTY_LIST");
+            root.get("structures").error(ERROR_EMPTY_LIST);
             return null;
         }
-        final Set<String> biomes = biomeSet(root.get("biomes"));
+        final Set<String> biomes = biomeSet(root.get(FIELD_BIOMES));
         final double[] yRange =
-                root.has("y_range")
-                        ? root.get("y_range").numbers(RANGE_LENGTH)
+                root.has(FIELD_Y_RANGE)
+                        ? root.get(FIELD_Y_RANGE).numbers(RANGE_LENGTH)
                         : new double[] {
                             WorldgenSchemas.DEFAULT_STRUCTURE_MIN_Y,
                             WorldgenSchemas.DEFAULT_STRUCTURE_MAX_Y
@@ -2056,13 +2097,13 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     id,
                     structures,
                     weights.stream().mapToDouble(Double::doubleValue).toArray(),
-                    root.get("spacing").integer(),
+                    root.get(FIELD_SPACING).integer(),
                     root.get("separation").integer(0),
-                    root.get("chance").number(1),
+                    root.get(FIELD_CHANCE).number(1),
                     biomes,
                     (int) yRange[0],
                     (int) yRange[1],
-                    root.get("priority").integer(0),
+                    root.get(FIELD_PRIORITY).integer(0),
                     WorldgenHash.seed(seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_STRUCTURE_SET", e.getMessage());
@@ -2078,7 +2119,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      */
     private PlacedFeature.Cells cellPlacement(@NonNull FieldReader step) {
         step.warnUnknownFields(
-                WorldgenSchemas.PLACEMENT_TYPES.schemaOf("cells").orElseThrow(), KEY_TYPE);
+                WorldgenSchemas.PLACEMENT_TYPES.schemaOf(PLACEMENT_CELLS).orElseThrow(), KEY_TYPE);
         final FieldReader sizeField = step.get("size");
         final int[] size;
         if (sizeField.isNumber()) {
@@ -2093,8 +2134,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         double min = 0;
         double max = 0;
         DensityNode by = null;
-        if (step.has("spacing")) {
-            final FieldReader spacing = step.get("spacing");
+        if (step.has(FIELD_SPACING)) {
+            final FieldReader spacing = step.get(FIELD_SPACING);
             spacing.warnUnknownFields(WorldgenSchemas.SPACING);
             min = spacing.get("min").number(0);
             max = spacing.get("max").number(min);
@@ -2155,16 +2196,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     private static SpawnRule spawnRule(@NonNull FieldReader field) {
         field.warnUnknownFields(WorldgenSchemas.SPAWN);
         int minAir = SpawnRule.DEFAULT_MIN_AIR;
-        if (field.has("anchor")) {
-            final FieldReader anchor = field.get("anchor");
+        if (field.has(FIELD_ANCHOR)) {
+            final FieldReader anchor = field.get(FIELD_ANCHOR);
             anchor.warnUnknownFields(WorldgenSchemas.ANCHOR);
             final String type = anchor.get("type").string(SpawnRule.FLOOR);
             if (!SpawnRule.FLOOR.equals(type)) {
                 anchor.get("type").warn("WORLDGEN_SPAWN_ANCHOR", type, SpawnRule.FLOOR);
             }
-            minAir = anchor.get("min_air").integer(SpawnRule.DEFAULT_MIN_AIR);
+            minAir = anchor.get(FIELD_MIN_AIR).integer(SpawnRule.DEFAULT_MIN_AIR);
             if (minAir <= 0) {
-                anchor.get("min_air").error("WORLDGEN_NOT_POSITIVE");
+                anchor.get(FIELD_MIN_AIR).error(ERROR_NOT_POSITIVE);
                 minAir = SpawnRule.DEFAULT_MIN_AIR;
             }
         }
@@ -2175,17 +2216,17 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 origin[axis] = (int) values[axis];
             }
         }
-        int radius = field.get("radius").integer(SpawnRule.DEFAULT_RADIUS);
+        int radius = field.get(FIELD_RADIUS).integer(SpawnRule.DEFAULT_RADIUS);
         if (radius < 0) {
-            field.get("radius").error("WORLDGEN_NOT_POSITIVE");
+            field.get(FIELD_RADIUS).error(ERROR_NOT_POSITIVE);
             radius = SpawnRule.DEFAULT_RADIUS;
         }
         int minY = SpawnRule.DEFAULT_MIN_Y;
         int maxY = SpawnRule.DEFAULT_MAX_Y;
-        if (field.has("y_range")) {
-            final double[] range = field.get("y_range").numbers(2);
+        if (field.has(FIELD_Y_RANGE)) {
+            final double[] range = field.get(FIELD_Y_RANGE).numbers(2);
             if (range[0] > range[1]) {
-                field.get("y_range").error("WORLDGEN_BAD_RANGE");
+                field.get(FIELD_Y_RANGE).error("WORLDGEN_BAD_RANGE");
             } else {
                 minY = (int) range[0];
                 maxY = (int) range[1];
@@ -2220,7 +2261,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final FieldReader fadeField = root.get("style_fade");
         final double fade = fadeField.number(DEFAULT_STYLE_FADE);
         if (fade <= 0) {
-            fadeField.error("WORLDGEN_NOT_POSITIVE");
+            fadeField.error(ERROR_NOT_POSITIVE);
         }
 
         // A weight that reads any style's terrain would make the terrain depend on itself
@@ -2277,7 +2318,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             if (at instanceof Sources.Ref ref) {
                 at = ref.target();
             } else if (at instanceof Interpolated) {
-                at = at.children().get(0);
+                at = at.children().getFirst();
             } else {
                 return;
             }
