@@ -7,7 +7,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from partgen_lib.rules import extension_of, is_armor, isolated, layer_of, rule_of
+from partgen_lib.rules import extension_of, hand_made, is_armor, isolated, layer_of, rule_of
 from partgen_lib.batch import (ENV, SDXL_CFG, SDXL_SAMPLER, SDXL_SCHEDULER, SDXL_SIZE, SDXL_STEPS,
     environment, file_hash, kept, ready)
 from partgen_lib.masks import GUIDE_MAP, MASKS, PAINTED_GUIDES, chain_input, guide_inputs, guide_key
@@ -267,7 +267,7 @@ def negative_for(brief):
 
 
 def command_images(config, batch, args):
-    briefs = ready(batch.load(), args, lambda b: kept(b, "brief", args)
+    briefs = ready(batch.load(), args, lambda b: kept(b, "brief", args) and not hand_made(b)
                    and (args.more or not b["images"]))
     if not briefs:
         return

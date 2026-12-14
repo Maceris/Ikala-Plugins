@@ -1,0 +1,6 @@
+[
+  {"id": "digitigrade_leg", "kind": "body", "material": "fur", "slots": ["lowerLeg.L", "foot.L"],
+   "unclothed": ["lowerLeg.L"], "source": "../hand/digitigrade_leg.glb",
+   "description": "a digitigrade beast leg with a raised heel and a clawed paw",
+   "tags": ["beast", "fur", "claws", "digitigrade"]}
+]

@@ -141,12 +141,16 @@ def orient_out(mesh, segments, bones):
             bmesh.ops.reverse_faces(mesh, faces=piece)
 
 
-def solidify(obj, segments, bones):
+def solidify(obj, segments, bones, outward=False):
     """Rebuild the part as a closed voxel solid, keeping its outer surface. Gives how many
-    triangles it has."""
+    triangles it has. Its faces are first turned to look away from the nearest bone, unless they
+    already look outward (a hand-made part's): a leg bent away from the human bones it fills,
+    like a digitigrade one, has faces looking toward them, and turning those over left grooves
+    in the solid along the lines where they met the rest."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
-    face_out(mesh, segments, bones)
+    if not outward:
+        face_out(mesh, segments, bones)
     boundary = [e for e in mesh.edges if e.is_boundary]
     bmesh.ops.holes_fill(mesh, edges=boundary, sides=0)
     mesh.to_mesh(obj.data)
@@ -658,6 +662,8 @@ def main():
     parser.add_argument("--unclothed", default="",
                         help="Comma-separated slots the part leaves unclothed, which clothing"
                              " leaves off, so it isn't held to a clothing form there.")
+    parser.add_argument("--outward", action="store_true",
+                        help="The part's faces already look outward, as a hand-made part's do.")
     parser.add_argument("--stand-in", help="The stand-in the part was painted and lined up on "
                                            "(see stand_ins.py), whose slots own its points.")
     parser.add_argument("--floor-whole", action="store_true",
@@ -699,7 +705,7 @@ def main():
     part.select_set(True)
     bpy.context.view_layer.objects.active = part
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    rebuilt = solidify(part, segments, bones)
+    rebuilt = solidify(part, segments, bones, args.outward)
     triangles = reduce(part, args.triangles, args.simplifier, args.java)
 
     inside = np.mean([np.mean(segments[b], axis=0) for b in bones], axis=0)

@@ -14,7 +14,7 @@ PLAN = TOOLS.parent.parent / "src/main/resources/characters/ikala/bodyPlan/biped
 BRIEF_KEYS = frozenset((
     "armor", "chain", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
     "layers", "length", "material", "oneSide", "seams", "size", "sketch", "sketchEnd",
-    "sketchStrength", "slots", "socket", "tags", "unclothed"))
+    "sketchStrength", "slots", "socket", "source", "tags", "unclothed"))
 BRIEF_KINDS = ("accessory", "layer", "body", "extension")
 # The material templates a brief's "material" may name, by that name; a part is "standard" unless
 # its brief says otherwise. Fur parts are drawn as their mesh's own surface (see "Fur is the mesh's
@@ -339,6 +339,8 @@ def check_brief(brief, whole=True):
         if brief.get("material", "standard") not in MATERIAL_TEMPLATES:
             raise SystemExit("%s's material is %s; materials are %s" % (
                 where, json.dumps(brief["material"]), ", ".join(MATERIAL_TEMPLATES)))
+    if whole and "source" in brief and brief.get("kind") != "body":
+        raise SystemExit("%s names a source mesh; only body parts are made by hand" % where)
     fit = brief.get("fit", {})
     if not isinstance(fit, dict):
         raise SystemExit("%s's \"fit\" is an object of rule keys" % where)
@@ -426,6 +428,12 @@ def thickest_form(names):
     order = [form["id"] for form in load_json_with_comments(PLAN).get("forms", [])]
     known = [n for n in names if n in order]
     return max(known, key=order.index) if known else None
+
+
+def hand_made(brief):
+    """Whether a brief's part is made by hand (or in a geometry graph) rather than generated: its
+    "source" names a mesh already in the body's space, so it has no pictures or TRELLIS mesh."""
+    return "source" in brief
 
 
 def templated(brief):

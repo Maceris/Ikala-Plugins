@@ -220,7 +220,7 @@ def saturation(linear):
 
 
 def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
-               split_share=TINT_SPLIT_SHARE):
+               split_share=TINT_SPLIT_SHARE, groups=None):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
@@ -229,13 +229,19 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     would take a color from (see texels.sources), given each texel's place and normal on the
     mesh (surface) where known. Gives the default colors, by mask channel, and the original
     pixels; adds to the list kept, if given, the channels that keep their lightness (see
-    TINT_SPLIT)."""
+    TINT_SPLIT). Given each texel's group already (groups, as for a hand-made part whose
+    materials are its groups), the colors aren't grouped at all."""
     size = image.size[0]
     pixels = texels.read(image)
     original = pixels.copy()
     linear = srgb_to_linear(pixels[:, :3])
     labels = np.zeros(len(linear), dtype=np.int64)
-    found, count, split = color_groups(linear[covered], split_share)
+    if groups is not None:
+        present = np.unique(groups[covered])
+        found = np.searchsorted(present, groups[covered])
+        count, split = len(present), False
+    else:
+        found, count, split = color_groups(linear[covered], split_share)
     if match:
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found

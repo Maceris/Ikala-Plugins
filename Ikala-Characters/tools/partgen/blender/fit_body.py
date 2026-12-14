@@ -21,6 +21,9 @@ seen edge on, and bridge the gap between the legs.
     blender -b --python fit_body.py -- --mesh <figure.glb> --body <male.blend> --out <folder>
         --slots upperArm.L,lowerArm.L,hand.L
 
+With --placed the mesh is a hand-made part already in the body's space (a brief's "source", see
+partgen_lib/fit.py): it is not moved or bent, only cut at its outer seams like a generated part.
+
 With --armor the mesh is a piece of armor worn over the slots, like a gauntlet: it is turned
 along them as an isolated part is, but sized and placed by its picture rather than fitted to
 their skin (see solve_armor), not slid to the seams, and nothing is cut off, so part.glb is the
@@ -736,6 +739,9 @@ def main():
     parser.add_argument("--isolated", action="store_true",
                         help="The mesh is the part on its own, from an image painted over its "
                              "slots alone (render_guides.py's --only), so its turn is unknown.")
+    parser.add_argument("--placed", action="store_true",
+                        help="The mesh is a hand-made part already in the body's space: cut at "
+                             "its seams, not lined up or bent.")
     parser.add_argument("--armor", action="store_true",
                         help="The mesh is armor worn over the slots: lined up, not slid to the "
                              "seams or cut.")
@@ -753,6 +759,9 @@ def main():
                                        "those slots onto these.")
     args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
+    if args.placed:
+        # Made where it goes, so nothing about its picture applies
+        args.isolated, args.stand_in, args.guide = False, None, None
     slots = slot_bones([s for s in args.slots.split(",") if s])
 
     (body, body_faces), chosen = load_body(args.body, list(slots), args.stand_in)
@@ -772,7 +781,9 @@ def main():
                            variant + "_seams.json"), encoding="utf-8") as file:
         seams = json.load(file)["seams"]
     candidates, slid, centered = None, None, None
-    if args.armor and args.like:
+    if args.placed:
+        m, rounds, residual = np.identity(4), 0, 0.0
+    elif args.armor and args.like:
         with open(args.like, encoding="utf-8") as file:
             like = json.load(file)
         m = carried(np.array(like["matrix"]), like["slotFrame"], slot_frame(chosen[0]))
@@ -816,9 +827,13 @@ def main():
 
     lined_up = points_of(figure)
     before = {name: slot_fit(lined_up, surface, segments, bones) for name, bones in slots.items()}
-    matched, turns = match_limbs(lined_up, surface_samples(body, body_faces), armature, surface,
-                                 [b for bones in slots.values() for b in bones]
-                                 if args.isolated else None)
+    if args.placed:
+        # Made where it goes: its limbs already lie on the mannequin's
+        matched, turns = lined_up, None
+    else:
+        matched, turns = match_limbs(lined_up, surface_samples(body, body_faces), armature,
+                                     surface, [b for bones in slots.values() for b in bones]
+                                     if args.isolated else None)
     set_points(figure, matched)
     after = {name: slot_fit(matched, surface, segments, bones) for name, bones in slots.items()}
 

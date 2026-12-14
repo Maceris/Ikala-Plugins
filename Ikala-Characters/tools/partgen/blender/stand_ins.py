@@ -189,11 +189,12 @@ def smooth_path(controls, steps):
     return path
 
 
-def dog_leg(armature):
+def dog_leg(armature, sharp=True):
     """A dog's hind leg from the knee down, standing on its toes: it runs back and down from
     the knee to the hock, its heel raised high behind, then forward and down to a round paw
     with four short clawed toes. Gives the mesh as a bmesh in world space, and the height the
-    ankle seam is at."""
+    ankle seam is at. The hock is a sharp bend, which reads clearly in a guide; sharp=False
+    rounds it, as a mesh to keep wants, since the tube folds over itself inside a sharp one."""
     bones = armature.data.bones
     world = armature.matrix_world
     knee = world @ bones["shin.L"].head_local
@@ -207,7 +208,8 @@ def dog_leg(armature):
     paw = Vector((ankle.x, ankle.y, DOG_PAW_HEIGHT)) + forward * DOG_PAW_AHEAD
     # Down along the shin from the knee first, so the leg leaves the knee as the shin does
     below_knee = knee + axis * 0.1
-    path = smooth_path([knee, below_knee, hock, hock, paw + Vector((0, 0, 0.03)), paw], 32)
+    hocks = [hock, hock] if sharp else [hock]
+    path = smooth_path([knee, below_knee, *hocks, paw + Vector((0, 0, 0.03)), paw], 32)
     lengths = [0.0]
     for a, b in zip(path, path[1:]):
         lengths.append(lengths[-1] + (b - a).length)

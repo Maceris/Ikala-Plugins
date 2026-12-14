@@ -6,8 +6,10 @@ and an ORM map), from the part fit_body.py cut out of TRELLIS.2's figure, which 
 solid does. Only that figure's faces looking the part's way bake, as TRELLIS's surfaces have an
 inner side. Unlike clothing, a body part is what the figure was made of, so TRELLIS's colors and
 metalness stand on its sides and back: a mechanical arm's steel stays metal. Only what faces the
-front camera takes the picked image's colors exactly. Given a back picture too (a hand or foot
-pictured from its palm or sole, see partgen_lib/backs.py), the part is colored from the two as
+front camera takes the picked image's colors exactly. A hand-made part (a brief's "source") has no
+picture: its own materials' colors are baked as they are, so each material becomes a tint group.
+Given a back picture too (a hand or foot pictured from its palm or sole, see
+partgen_lib/backs.py), the part is colored from the two as
 clothing is (bake_layer.paint_from_image): what faces either camera takes its picture exactly,
 and the sides blend the two pictures by which way they face, rather than keep TRELLIS's colors,
 which on a furry paw were gray beside the pictures' brown.
@@ -270,11 +272,45 @@ def dress_caps(low, caps):
                 uvs.data[loop].uv = corners[vertex]
 
 
+# The colors a hand-made part's materials are baked in, one each, to find which material each
+# texel shows; at most one material per tint mask channel
+MATERIAL_IDS = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 0.0))
+
+
+def material_groups(high, low, size):
+    """Which of the figure's materials each of the part's texels shows, by a bake of each
+    material in its own color (see MATERIAL_IDS): a hand-made part's materials are its tint
+    groups, where a generated one's are found from its colors."""
+    order = [slot.material for slot in high.material_slots]
+    if len(order) > len(MATERIAL_IDS):
+        raise SystemExit("A hand-made part has at most %d materials, one per tint group; this one "
+                         "has %d" % (len(MATERIAL_IDS), len(order)))
+
+    def id_color(tree, bsdf):
+        k = next(i for i, m in enumerate(order) if m is not None and m.node_tree == tree)
+        node = tree.nodes.new("ShaderNodeRGB")
+        node.outputs[0].default_value = (*MATERIAL_IDS[k], 1.0)
+        return node.outputs[0]
+
+    baking.emit(high, id_color)
+    image = blend.new_image("%s_materials" % low.name, size, "Non-Color")
+    tree = low.active_material.node_tree
+    tree.nodes.remove(baking.bake_into("EMIT", high, low, tree, image))
+    shown = texels.read(image)[:, :3]
+    bpy.data.images.remove(image)
+    gaps = ((shown[:, None, :] - np.array(MATERIAL_IDS[:len(order)])[None]) ** 2).sum(2)
+    return np.argmin(gaps, axis=1)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    for name in ("--weighted", "--figure", "--image", "--painted", "--guide", "--out", "--name"):
+    for name in ("--weighted", "--figure", "--out", "--name"):
         parser.add_argument(name, required=True)
+    for name in ("--image", "--painted", "--guide"):
+        parser.add_argument(name, help="The picked picture, where it shows the part, and the "
+                                       "guide it was painted over; left out for a hand-made "
+                                       "part, which keeps its own materials' colors.")
     parser.add_argument("--slots", required=True, help="Comma-separated slots the part fills.")
     parser.add_argument("--tint-split", type=float, default=tints.TINT_SPLIT_SHARE,
                         help="The share of a tint group its colorless texels must make to be "
@@ -317,7 +353,8 @@ def main():
         points = (floor_move(points, move) - world[:3, 3]) @ np.linalg.inv(world[:3, :3]).T
         high.data.vertices.foreach_set("co", points.ravel())
         high.data.update()
-    inner = outer_faces(high, low)
+    # TRELLIS's surfaces have an inner side to leave out; a hand-made part's faces are all its own
+    inner = outer_faces(high, low) if args.image else 0
     for cap in caps:
         cap.hide_render = True
     args.size = args.size or texels.texture_size(low)
@@ -327,13 +364,17 @@ def main():
     maps = [base_image, bpy.data.images["%s_normal" % args.name],
             bpy.data.images["%s_orm" % args.name]]
     filled = fill_missed(maps, covered, position, normal)
-    with open(args.guide, encoding="utf-8") as file:
-        guide = json.load(file)
-    picked = read_image(args.image)
-    painted = read_image(args.painted)[..., 0] > 0.5
-    # The pictures show the part as it was fitted, before it was moved to the floor
-    pictured = unmoved(position, move) if move else position
-    if args.back_image:
+    if args.image:
+        with open(args.guide, encoding="utf-8") as file:
+            guide = json.load(file)
+        picked = read_image(args.image)
+        painted = read_image(args.painted)[..., 0] > 0.5
+        # The pictures show the part as it was fitted, before it was moved to the floor
+        pictured = unmoved(position, move) if move else position
+    if not args.image:
+        # A hand-made part: its materials' colors, baked from the figure, are its colors
+        front = back = 0
+    elif args.back_image:
         with open(args.back_guide, encoding="utf-8") as file:
             back_guide = json.load(file)
         front, back = paint_both(base_image, covered, pictured, normal, picked, painted, guide,
@@ -345,9 +386,10 @@ def main():
         front = paint_front(base_image, covered, pictured, normal, picked, painted, guide)
         back = 0
     kept = []
+    materials = None if args.image else material_groups(high, low, args.size)
     defaults, original = tints.tint_masks(base_image, covered, out / (args.name + "_masks"),
                                         surface=(position, normal), kept=kept,
-                                        split_share=args.tint_split)
+                                        split_share=args.tint_split, groups=materials)
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
     skin = skin_channel(groups, kept)

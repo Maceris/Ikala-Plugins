@@ -151,6 +151,24 @@ were a shaggy mass from knee to hock over a thin pastern. A hand-made digitigrad
 unclothed (`unclothed`, see Unclothed slots in Clothing Fit.md), and a brief may still say so, so the size check
 skips that slot. The stand-ins and the fit steps built for them below stay, for a part they would help.
 
+## Hand-made parts join after the line-up
+
+A body part made by hand, or in a geometry graph, is a mesh already where it goes on the male reference body, its
+materials named for what they are (fur, pad, claw). Its brief names it as `source` in place of a picture, and the fit
+runs only the back half: `fit_body.py --placed` cuts it at its outer seams without moving or bending it, then it is
+shaped, weighted, baked, carried to the female body and mirrored like a generated part. `partgen.py mannequin <slots>`
+writes the slots, their seam rings and the bulkiest clothing form over them to model against.
+
+Its colors are its materials': no picture is projected, and each material is a tint group, found by baking every
+material in an ID color of its own. Grouping the baked colors, as for a generated part, put black claws and a dark
+pad in the gray fur's group, where they took the fur's tint. Every face of a hand-made mesh is its outer surface, so
+the bake keeps them all, where it drops a TRELLIS figure's faces that look the other way from the part.
+
+Shaping turns a generated part's faces to look away from the nearest bone before making it solid, since TRELLIS's
+faces look either way. A digitigrade leg bends away from the human shin it fills, so its hock and pastern have faces
+looking toward that bone; turned over, they thickened the wrong way and left grooves along the leg where they met the
+rest, which baked as black stripes of occlusion. A hand-made mesh is trusted to face outward and is not turned.
+
 Painted over the mannequin's lower leg and foot, a bird's leg still came out as a human shin and five-toed foot in
 yellow scales: any guide strong enough to place the leg held the human shape, and with the guide too weak to, naming a
 bird drew the whole bird. So a brief may name a stand-in (`standIn`, built in `stand_ins.py` from the mannequin's

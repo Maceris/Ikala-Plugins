@@ -31,6 +31,9 @@ between stages, so expensive steps only run on what was kept:
         <batch>/<id>/editor/ and shown on the review page under Parts. Needs the "editor"
         folder in config.json.
     python partgen.py status <batch>
+    python partgen.py mannequin <slots> [--out reference.glb] [--forms bulky]
+        The mannequin's slots, their seam rings and their clothing forms in one file, to make
+        a body part by hand against.
 
 Every stage takes --only <id,...> to limit it, and --all to skip waiting for reviews. Paths come
 from config.json beside this file, which isn't committed: copy config.example.json to it and fill
@@ -114,6 +117,12 @@ carries, as the part format writes them ({"fx": "test:fx/motes", "offset": [...]
 "accent", ...}), placed at its socket unless one names a bone or socket;
 the right side's copy of a sided accessory has them mirrored.
 
+A body part brief may name a "source" mesh in place of pictures, a part made by hand (or in a
+geometry graph) where it goes on the male mannequin, relative to the briefs file, such as
+"../hand/digitigrade_leg.glb": it skips the images and meshes stages and is fitted from its
+mesh, keeping its own materials' colors, one tint group per material (see briefs/hand_1.json and
+the mannequin command for a reference to model against).
+
 Accessories are fitted on the face, head_top, back, hip, shoulder and forearm sockets. Clothing
 is lined up on the mannequin, cut
 out of its figure, shaped over the body, weighted to the rig, baked, carried over to the female
@@ -127,7 +136,7 @@ import re
 import sys
 
 from partgen_lib.rules import check_brief, check_rules, rule_of
-from partgen_lib.batch import Batch, load_config
+from partgen_lib.batch import Batch, load_config, run_blender
 from partgen_lib.masks import zoom_boxes
 from partgen_lib.comfy import command_images
 from partgen_lib.backs import command_backs
@@ -163,6 +172,8 @@ def command_new(config, batch, args):
         entry = dict(brief)
         if "sketch" in brief:
             entry["sketch"] = str((briefs_file.parent / brief["sketch"]).resolve())
+        if "source" in brief:
+            entry["source"] = str((briefs_file.parent / brief["source"]).resolve())
         entry["review"] = {field: None for field in REVIEW_FIELDS}
         if args.keep:
             entry["review"]["brief"] = "keep"
@@ -185,6 +196,18 @@ def command_status(config, batch, args):
         print("%-28s %-6s %-7d %-6s %-6s %-6s %-6s" % (b["id"], review["brief"] or "-",
                                                        len(b["images"]), review["pick"] or "-",
                                                        mesh, part, shots))
+
+
+def command_mannequin(config, args):
+    """Write the reference to make a hand-made part against (see blender/mannequin_reference.py)."""
+    out = pathlib.Path(args.out or "%s.glb" % args.slots.replace(",", "_").replace(".", "_"))
+    log = out.with_suffix(".log")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not run_blender(config, "mannequin_reference.py", log,
+                       "--body", pathlib.Path(config["mannequin"]).with_suffix(".blend"),
+                       "--slots", args.slots, "--out", out.resolve(), "--forms", args.forms):
+        raise SystemExit("Writing the reference failed; see %s" % log)
+    print("reference", out)
 
 
 def command_review(config, batch, args):
@@ -235,9 +258,16 @@ def main():
     capture.add_argument("--redo", action="store_true", help="Capture briefs that have shots again.")
     status = commands.add_parser("status", help="What each brief has.")
     status.add_argument("batch")
+    mannequin = commands.add_parser("mannequin", help="A reference for making parts by hand.")
+    mannequin.add_argument("slots", help="Comma-separated slots, like lowerLeg.L,foot.L.")
+    mannequin.add_argument("--out", help="The file to write; by default named for the slots.")
+    mannequin.add_argument("--forms", default="bulky",
+                           help="Comma-separated clothing forms to include.")
     args = parser.parse_args()
 
     config = load_config()
+    if args.command == "mannequin":
+        return command_mannequin(config, args)
     batch = Batch(config, args.batch)
     {"new": command_new, "review": command_review, "images": command_images,
      "backs": command_backs, "meshes": command_meshes, "fit": command_fit,

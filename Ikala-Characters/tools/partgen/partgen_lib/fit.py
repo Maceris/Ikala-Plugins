@@ -6,8 +6,8 @@ import subprocess
 
 from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body_of, extension_of,
     is_armor, layer_forms, layer_limits, layer_of, layers_of, load_json_with_comments,
-    material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of, templated,
-    thickest_form)
+    hand_made, material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of,
+    templated, thickest_form)
 from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
     fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args)
 from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
@@ -464,10 +464,11 @@ def write_body_part(config, batch, brief, part, rule):
             definition["form"] = form
         path = content / "part" / ("%s.json" % name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        header = ("// %s, %s side, batch %s, image %d\n"
+        made = ("hand-made from %s" % pathlib.Path(brief["source"]).name if hand_made(brief)
+                else "image %d" % brief["mesh"]["image"])
+        header = ("// %s, %s side, batch %s, %s\n"
                   "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], "left" if side == "l" else "right", batch.name,
-                     brief["mesh"]["image"]))
+                  % (brief["description"], "left" if side == "l" else "right", batch.name, made))
         path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
     measure_standoffs(config, batch, brief)
     return ids
@@ -517,7 +518,10 @@ def fit_body_part(config, batch, brief):
     """Fit a body part's mesh to the mannequin: line it up and cut it out at its seams
     (blender/fit_body.py), shape it into a solid welded to its welded seams' rings
     (shape_body.py), weight it (weight_body.py) and bake its textures (bake_body.py), all in
-    the brief's fit folder. Gives the reports, or None if a step failed."""
+    the brief's fit folder. Gives the reports, or None if a step failed.
+
+    A hand-made part (a brief's "source") is already where it goes: it is only cut at its seams,
+    and baked from its own materials' colors, with no picture."""
     part, rule = body_of(brief)
     fit = dict(rule, **brief.get("fit", {}))
     folder = batch.brief_folder(brief["id"])
@@ -526,9 +530,17 @@ def fit_body_part(config, batch, brief):
     body = pathlib.Path(config["mannequin"]).with_suffix(".blend")
     slots = ",".join(part["covers"])
     left_open = ",".join(seam for seam, mode in part["seams"].items() if mode == "open")
-    painted = painted_area(config, brief, out)
+    if hand_made(brief):
+        mesh_args = ["--mesh", brief["source"], "--placed"]
+        picture_args = []
+    else:
+        mesh_args = ["--mesh", folder / brief["mesh"]["file"], "--guide",
+                     guides(config, part) / "guide.json", "--image", fit_image(folder, brief)]
+        picture_args = ["--image", fit_image(folder, brief),
+                        "--painted", painted_area(config, brief, out),
+                        "--guide", guides(config, part) / "guide.json"]
     # A picture of the part's other side colors it, when there is one (see backs.py)
-    back = back_image(folder, brief)
+    back = None if hand_made(brief) else back_image(folder, brief)
     back_args = []
     if back is not None:
         picture, back_painted, _ = back_area(config, brief, out, back)
@@ -540,9 +552,7 @@ def fit_body_part(config, batch, brief):
                      "--back-cut", cut_picture(config, picture, out / BACK_CUT)]
     steps = [
         ("fit_body.py", "fit.json",
-         ["--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
-          "--slots", slots, "--guide", guides(config, part) / "guide.json",
-          "--image", fit_image(folder, brief)]
+         [*mesh_args, "--body", body, "--out", out, "--slots", slots]
          + (["--isolated"] if part["isolated"] else [])
          # An animal's leg is lined up on the stand-in its picture was painted over
          + (["--stand-in", part["standIn"]] if part.get("standIn") else [])),
@@ -561,15 +571,14 @@ def fit_body_part(config, batch, brief):
          + (["--stand-in", part["standIn"]] if part.get("standIn") else [])
          + (["--open", left_open] if left_open else [])
          + (["--voxel", rule["voxel"]] if "voxel" in rule else [])
+         # A hand-made mesh faces outward already; turning faces toward the bones would undo that
+         + (["--outward"] if hand_made(brief) else [])
          + simplifier_args(config)),
         ("weight_body.py", "weights.json",
          ["--shaped", out / "shaped.blend", "--out", out, "--slots", slots]),
         ("bake_body.py", "bake.json",
-         ["--weighted", out / "weighted.blend", "--figure", out / "part.glb",
-          "--image", fit_image(folder, brief),
-          "--painted", painted, "--guide",
-          guides(config, part) / "guide.json", "--out", out, "--name", brief["id"],
-          "--slots", slots, *back_args]
+         ["--weighted", out / "weighted.blend", "--figure", out / "part.glb", *picture_args,
+          "--out", out, "--name", brief["id"], "--slots", slots, *back_args]
          # A part with a small colorless material, like a talon foot's black talons in its
          # yellow, may have it split off at a smaller share (see tints.TINT_SPLIT_SHARE)
          + (["--tint-split", fit["tintSplit"]] if "tintSplit" in fit else [])),
@@ -632,9 +641,9 @@ def command_fit(config, batch, args):
                            and b["part"] is not None):
             measure_standoffs(config, batch, brief)
         return
-    briefs = ready(batch.load(), args, lambda b: (b["review"]["pick"] is not None
-                                                  if templated(b) else
-                                                  b["mesh"] is not None and kept(b, "mesh", args))
+    briefs = ready(batch.load(), args, lambda b: (hand_made(b) or (
+        b["review"]["pick"] is not None if templated(b) else
+        b["mesh"] is not None and kept(b, "mesh", args)))
                    and (args.redo or b["part"] is None))
     # Clothing is colored from a back picture too; ones it lacks are made first, while ComfyUI
     # runs, and the briefs read again to name them
