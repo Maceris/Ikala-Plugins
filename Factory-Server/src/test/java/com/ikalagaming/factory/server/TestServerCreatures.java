@@ -144,9 +144,9 @@ class TestServerCreatures {
             final Movement settled = world.creatureMovement(rat);
             assertEquals(Fixed.ONE / 2, settled.x());
             assertEquals(Fixed.ofMeters(64), settled.y(), "stands on the spawn platform");
-            assertTrue(
-                    say(world, owner, "/creature list", ownerClient)
-                            .equals(rat + " test:rat at 0.50, 64.00, 0.50"));
+            assertEquals(
+                    rat + " test:rat at 0.50, 64.00, 0.50",
+                    say(world, owner, "/creature list", ownerClient));
 
             final CreatureUpdates first = updates(ownerClient).getFirst();
             assertEquals(List.of(rat), first.getIds());

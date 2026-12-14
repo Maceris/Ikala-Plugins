@@ -96,9 +96,13 @@ class TestSpecialMoves {
      * @return The profile.
      */
     private static MovementProfile profile(
-            String name, SizeClass size, double walk, double jump, double safeDrop, double maxDrop) {
-        return new MovementProfile(
-                name, size, walk, walk * 1.5, jump, 0, safeDrop, maxDrop, 500);
+            String name,
+            SizeClass size,
+            double walk,
+            double jump,
+            double safeDrop,
+            double maxDrop) {
+        return new MovementProfile(name, size, walk, walk * 1.5, jump, 0, safeDrop, maxDrop, 500);
     }
 
     /**
@@ -133,8 +137,8 @@ class TestSpecialMoves {
     }
 
     /**
-     * The frog's world: a stone floor at y 0, x 0 to 15 and z 0 to 3, with a pit three wide
-     * through it at x 4 to 6, and a ledge two blocks high from x 12 on.
+     * The frog's world: a stone floor at y 0, x 0 to 15 and z 0 to 3, with a pit three wide through
+     * it at x 4 to 6, and a ledge two blocks high from x 12 on.
      *
      * @return The world.
      */
@@ -160,8 +164,8 @@ class TestSpecialMoves {
     }
 
     /**
-     * The blinker's world: a stone floor at y 0, x and z 0 to 15, with a sealed room on it, walls
-     * x and z 5 to 9 three high under a roof, its inside x and z 6 to 8.
+     * The blinker's world: a stone floor at y 0, x and z 0 to 15, with a sealed room on it, walls x
+     * and z 5 to 9 three high under a roof, its inside x and z 6 to 8.
      *
      * @return The world.
      */
@@ -240,10 +244,11 @@ class TestSpecialMoves {
         assertTrue(endsAt(moves(view, FROG, 11, 1, 1, Move.Kind.LEAP), 12, 3, 1), "the ledge");
         assertTrue(moves(view, FROG, 11, 1, 1, Move.Kind.JUMP_UP).isEmpty());
         assertTrue(moves(view, TOAD, 3, 1, 1, Move.Kind.LEAP).isEmpty());
-        final Move over = moves(view, FROG, 3, 1, 1, Move.Kind.LEAP).stream()
-                .filter(m -> m.x() == 7)
-                .findFirst()
-                .orElseThrow();
+        final Move over =
+                moves(view, FROG, 3, 1, 1, Move.Kind.LEAP).stream()
+                        .filter(m -> m.x() == 7)
+                        .findFirst()
+                        .orElseThrow();
         assertEquals(
                 new Reach(0, 0, 0, 0, 0, false, false, false, false, 4, 3 * BlockShape.CELL, 0, 0),
                 Reach.of(over, 3, 1, BlockShape.CELL));
@@ -310,9 +315,9 @@ class TestSpecialMoves {
     }
 
     /**
-     * A blinker blinks through the vault's wall into it, and up through its roof onto it; the
-     * vault is reachable for it and not for a walker; it blinks in and arrives, while the walker
-     * gives up.
+     * A blinker blinks through the vault's wall into it, and up through its roof onto it; the vault
+     * is reachable for it and not for a walker; it blinks in and arrives, while the walker gives
+     * up.
      */
     @Test
     void testBlinksIn() {
@@ -384,8 +389,7 @@ class TestSpecialMoves {
                 if (best.reached()) {
                     ++found;
                     assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    special +=
-                            (int) best.moves().stream().filter(m -> m.kind().special()).count();
+                    special += (int) best.moves().stream().filter(m -> m.kind().special()).count();
                 }
             }
             assertTrue(found > 0, profile.name());
@@ -466,9 +470,7 @@ class TestSpecialMoves {
      * @param heights The heights to set the block at.
      */
     private static void assertEditsMatchFresh(
-            Supplier<Map<ChunkPos, Chunk>> worlds,
-            MovementProfile profile,
-            int[] heights) {
+            Supplier<Map<ChunkPos, Chunk>> worlds, MovementProfile profile, int[] heights) {
         final int mid = World.CHUNK_SIZE / 2;
         for (int in = 0; in < World.CHUNK_SIZE; ++in) {
             for (int y : heights) {
@@ -516,8 +518,8 @@ class TestSpecialMoves {
 
     /**
      * Replay every move of a kind out of every place in a world's middle chunk through the real
-     * movement code, each with the path follower from its start place, and check each lands at
-     * its end place.
+     * movement code, each with the path follower from its start place, and check each lands at its
+     * end place.
      *
      * @param world The world.
      * @param profile Who moves.

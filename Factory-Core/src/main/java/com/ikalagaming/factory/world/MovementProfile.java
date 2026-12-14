@@ -718,9 +718,7 @@ public record MovementProfile(
      * @return The time, in milliseconds; infinite for one that doesn't teleport.
      */
     public double teleportMillis() {
-        return specials.teleports()
-                ? specials.teleportTime() * MILLIS
-                : Double.POSITIVE_INFINITY;
+        return specials.teleports() ? specials.teleportTime() * MILLIS : Double.POSITIVE_INFINITY;
     }
 
     /**

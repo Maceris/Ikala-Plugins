@@ -62,8 +62,7 @@ class TestDefinitionLoader {
         final Path folder = base.resolve("Test/data");
         Files.createDirectories(folder);
         Files.writeString(
-                folder.resolve(TagFile.FILE_NAME),
-                "solid: # Solid things\n  aaa_rock:\nliquid:\n");
+                folder.resolve(TagFile.FILE_NAME), "solid: # Solid things\n  aaa_rock:\nliquid:\n");
         write(folder, DefinitionLoader.MATERIALS_FOLDER, "metal", "{tags:[T;\"solid\"]}");
         write(folder, DefinitionLoader.MATERIALS_FOLDER, "bronze", "{parent:\"metal\"}");
         write(

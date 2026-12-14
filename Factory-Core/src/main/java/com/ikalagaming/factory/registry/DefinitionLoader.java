@@ -68,6 +68,12 @@ public class DefinitionLoader {
      */
     public static final String TAGS_KIND = "tags";
 
+    /** Logs a problem as what, which file, and the problem. */
+    private static final String PROBLEM_LOG = "{} {}: {}";
+
+    /** Starts the message for a bad collision box. */
+    private static final String COLLISION_BOX = "Collision box ";
+
     /** The folder of material definitions. */
     public static final String MATERIALS_FOLDER = "materials";
 
@@ -441,7 +447,7 @@ public class DefinitionLoader {
                 }
             } catch (IllegalArgumentException e) {
                 log.warn(
-                        "{} {}: {}",
+                        PROBLEM_LOG,
                         FactoryStrings.format("BLOCK_INVALID_STRUCTURE"),
                         entry.getValue(),
                         e.getMessage());
@@ -479,7 +485,7 @@ public class DefinitionLoader {
                                 placesOf(values.get(KEY_USE))));
             } catch (IllegalArgumentException e) {
                 log.warn(
-                        "{} {}: {}",
+                        PROBLEM_LOG,
                         FactoryStrings.format("ITEM_INVALID_STRUCTURE"),
                         entry.getValue(),
                         e.getMessage());
@@ -516,7 +522,7 @@ public class DefinitionLoader {
                 materialRegistry.addMaterial(name, values.texts(KEY_TAGS), values.text(KEY_PARENT));
             } catch (IllegalArgumentException e) {
                 log.warn(
-                        "{} {}: {}",
+                        PROBLEM_LOG,
                         FactoryStrings.format("MAT_INVALID_STRUCTURE"),
                         name,
                         e.getMessage());
@@ -658,7 +664,7 @@ public class DefinitionLoader {
         final List<String> errors = new ArrayList<>();
         for (Schema.Problem problem : values.problems()) {
             if (!problem.error() || List.of(lenient).contains(problem.field())) {
-                log.warn("{} {}: {}", schema.name(), name, problem.message());
+                log.warn(PROBLEM_LOG, schema.name(), name, problem.message());
             } else {
                 errors.add(problem.message());
             }
@@ -776,7 +782,7 @@ public class DefinitionLoader {
         final int[] numbers = new int[boxes.size() * BlockShape.BOX_SIZE];
         for (int box = 0; box < boxes.size(); ++box) {
             if (!(boxes.get(box) instanceof Map<?, ?> corners)) {
-                throw new IllegalArgumentException("Collision box " + box + " isn't an object");
+                throw new IllegalArgumentException(COLLISION_BOX + box + " isn't an object");
             }
             final int at = box * BlockShape.BOX_SIZE;
             corner(corners.get(KEY_FROM), numbers, at, box);
@@ -797,13 +803,13 @@ public class DefinitionLoader {
     private static void corner(Object corner, int[] into, int at, int box) {
         if (!(corner instanceof List<?> xyz) || xyz.size() != 3) {
             throw new IllegalArgumentException(
-                    "Collision box " + box + " needs " + KEY_FROM + " and " + KEY_TO + " corners");
+                    COLLISION_BOX + box + " needs " + KEY_FROM + " and " + KEY_TO + " corners");
         }
         for (int axis = 0; axis < 3; ++axis) {
             if (!(xyz.get(axis) instanceof Number number)
                     || number.doubleValue() != number.intValue()) {
                 throw new IllegalArgumentException(
-                        "Collision box " + box + " must be in whole 1/16 m steps");
+                        COLLISION_BOX + box + " must be in whole 1/16 m steps");
             }
             into[at + axis] = number.intValue();
         }

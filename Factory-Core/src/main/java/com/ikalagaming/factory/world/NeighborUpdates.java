@@ -10,8 +10,9 @@ import java.util.function.Consumer;
 
 /**
  * What a block change does to the blocks around it: a block that loses its support breaks, half a
- * door without its other half goes too, and stairs take the corners their neighbors now give them. Each change it makes checks the blocks
- * around that one in turn, so a column of ladders falls with its wall.
+ * door without its other half goes too, and stairs take the corners their neighbors now give them.
+ * Each change it makes checks the blocks around that one in turn, so a column of ladders falls with
+ * its wall.
  *
  * <p>Checks run in rounds, each round in position order, so the same changes always come out in the
  * same order. A frame runs at most {@link #MAX_UPDATES} checks, and what is left waits for the

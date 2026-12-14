@@ -207,8 +207,7 @@ public final class Hierarchy {
         final int specialRise =
                 Math.max(Math.ceilDiv(reach.leapHeight(), BlockShape.CELL), reach.blink());
         final int specialDrop = Math.max(glide, reach.blink());
-        nearSide =
-                Math.max(Math.max(reach.gap(), special) + 1 + 2 * body + SLACK, air);
+        nearSide = Math.max(Math.max(reach.gap(), special) + 1 + 2 * body + SLACK, air);
         nearBelow = Math.max(Math.max(rise, specialRise) + tall + 1 + SLACK, air);
         nearAbove =
                 Math.max(
@@ -341,11 +340,12 @@ public final class Hierarchy {
                             }
                             return near[ChunkGroups.neighbor(dx, dy, dz)];
                         });
+        // Past the early return, a kept build always has dirty boxes
         final ChunkGroups built =
-                known != null && boxes != null
+                known != null
                         ? ChunkGroups.rebuild(known, boxes, view, size, reach, common)
                         : ChunkGroups.build(pos, view, size, reach, common);
-        if (known != null && boxes != null && boxes != ChunkGroups.ALL_BOXES) {
+        if (known != null && boxes != ChunkGroups.ALL_BOXES) {
             partial.incrementAndGet();
         }
         // What is kept above the chunk goes only if its groups changed; the neighbors' merged links

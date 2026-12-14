@@ -58,8 +58,8 @@ public final class TagFile {
      * more tags, is skipped with a warning, along with the tags under it.
      *
      * @param folder The content folder, a plugin's data folder.
-     * @return The declarations in the file's order, so each parent comes before its children;
-     *     empty if there is no file or it can't be read.
+     * @return The declarations in the file's order, so each parent comes before its children; empty
+     *     if there is no file or it can't be read.
      */
     public static List<Declaration> read(@NonNull Path folder) {
         final List<Declaration> out = new ArrayList<>();

@@ -11,9 +11,9 @@ import java.util.List;
 /**
  * The rules of doors, the same on the server and on clients, which predict them: which side a new
  * door hinges on, the half above a placed door, and what opening or closing one changes. A door is
- * a block of the {@link OrientKind#DOOR} kind, two cells tall, both halves holding the same
- * {@code facing}, {@code hinge} and {@code open}. Two doors side by side, facing the same way with
- * their hinges on the outside, are a double door, and open and close together. See the Block States
+ * a block of the {@link OrientKind#DOOR} kind, two cells tall, both halves holding the same {@code
+ * facing}, {@code hinge} and {@code open}. Two doors side by side, facing the same way with their
+ * hinges on the outside, are a double door, and open and close together. See the Block States
  * design doc, "Doors". Immutable.
  */
 public final class Doors {
@@ -24,7 +24,7 @@ public final class Doors {
     /** Each side's step in z, by its index in {@link OrientKind#SIDES}. */
     private static final int[] SIDE_Z = {-1, 0, 1, 0};
 
-    /** Every face of a cell, in the mask {@link StateTable#solidFaces} gives. */
+    /** Every face of a cell, in the mask {@link StateTable#solidFaces(int)} gives. */
     private static final int ALL_FACES = (1 << 6) - 1;
 
     /** The blocks' states. */
@@ -138,8 +138,8 @@ public final class Doors {
      * @param z Its z.
      * @param open Whether to open it, or close it.
      * @param blocks The blocks around.
-     * @return The changes, the lower half first; empty if the block isn't a door or already is
-     *     that way, along with its pair.
+     * @return The changes, the lower half first; empty if the block isn't a door or already is that
+     *     way, along with its pair.
      */
     public List<Placing.Change> opened(
             int x, int y, int z, boolean open, @NonNull Placing.BlockAt blocks) {
@@ -163,7 +163,8 @@ public final class Doors {
         if (isDoor(pair)) {
             final int pairId = states.id(pair);
             if (OrientKind.LOWER.equals(states.value(pairId, OrientKind.KEY_HALF))
-                    && OrientKind.SIDES.get(facing)
+                    && OrientKind.SIDES
+                            .get(facing)
                             .equals(states.value(pairId, OrientKind.KEY_FACING))
                     && !hinge.equals(states.value(pairId, OrientKind.KEY_HINGE))) {
                 setOpen(pairX, lowerY, pairZ, open, blocks, out);

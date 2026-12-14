@@ -169,18 +169,4 @@ public class RequestRegistry {
         }
         serverBound.put(serverBound.size(), type);
     }
-
-    /**
-     * Register a request that is headed towards both the server and client.
-     *
-     * @param type The type of request to register.
-     * @throws IllegalArgumentException If the request is already added to the collection.
-     */
-    private static void registerShared(@NonNull Class<? extends Request> type) {
-        if (clientBound.containsValue(type) || serverBound.containsValue(type)) {
-            logDuplicateException(type);
-        }
-        clientBound.put(clientBound.size(), type);
-        serverBound.put(serverBound.size(), type);
-    }
 }

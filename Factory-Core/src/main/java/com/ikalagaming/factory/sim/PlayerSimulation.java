@@ -491,7 +491,7 @@ public final class PlayerSimulation {
         if (shape.boxCount() == 0 || !blocks.holds(x, y, z)) {
             return false;
         }
-        final long[] origin = {(long) x * Fixed.ONE, (long) y * Fixed.ONE, (long) z * Fixed.ONE};
+        final long[] origin = {x * Fixed.ONE, y * Fixed.ONE, z * Fixed.ONE};
         final long[] from = new long[3];
         final long[] to = new long[3];
         for (int box = 0; box < shape.boxCount(); ++box) {
@@ -617,8 +617,8 @@ public final class PlayerSimulation {
 
     /**
      * A teleport: the body moved to its feet at a point, at rest, if its box fits there without
-     * overlapping any block's collision. What is in between doesn't matter. One that never leaves
-     * a fluid finds every other block solid, as it does when it moves.
+     * overlapping any block's collision. What is in between doesn't matter. One that never leaves a
+     * fluid finds every other block solid, as it does when it moves.
      *
      * @param before The movement before.
      * @param x The x of the feet, in {@link Fixed} units.

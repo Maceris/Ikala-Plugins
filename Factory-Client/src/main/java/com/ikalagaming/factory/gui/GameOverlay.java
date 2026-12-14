@@ -546,18 +546,6 @@ public final class GameOverlay {
     }
 
     /**
-     * Draw a line.
-     *
-     * @param draw Draws.
-     * @param x0 Start x.
-     * @param y0 Start y.
-     * @param z0 Start z.
-     * @param x1 End x.
-     * @param y1 End y.
-     * @param z1 End z.
-     * @param color The color.
-     */
-    /**
      * Draw lines the server sent.
      *
      * @param draw Draws.
@@ -583,6 +571,18 @@ public final class GameOverlay {
         }
     }
 
+    /**
+     * Draw a line.
+     *
+     * @param draw Draws.
+     * @param x0 Start x.
+     * @param y0 Start y.
+     * @param z0 Start z.
+     * @param x1 End x.
+     * @param y1 End y.
+     * @param z1 End z.
+     * @param color The color.
+     */
     private static void line(
             @NonNull DebugDraw draw,
             double x0,

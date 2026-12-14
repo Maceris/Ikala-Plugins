@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
@@ -174,13 +175,8 @@ public final class ModelGraphTool {
     /** Whether the panel has shown or a graph was opened, so the preview is kept up to date. */
     private boolean active;
 
-    /**
-     * How many meshes have been built for the 3D view. -- GETTER -- The meshes built, so a check
-     * can see a slot's look change without one.
-     *
-     * @return The count.
-     */
-    @Getter private volatile int meshBuilds;
+    /** How many meshes have been built for the 3D view; the builder may run on another thread. */
+    private final AtomicInteger meshBuilds = new AtomicInteger();
 
     /** The name of the model last shown, to keep the camera while it is edited. */
     private @Nullable String shownName;
@@ -281,6 +277,15 @@ public final class ModelGraphTool {
         graph.setParam(box.getId(), ModelLibrary.TO, "16, 16, 16");
         graph.link(box.getId(), ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
         return graph;
+    }
+
+    /**
+     * The meshes built for the 3D view, so a check can see a slot's look change without one.
+     *
+     * @return The count.
+     */
+    public int getMeshBuilds() {
+        return meshBuilds.get();
     }
 
     /**
@@ -421,7 +426,7 @@ public final class ModelGraphTool {
                 () -> {
                     final BuiltMesh built = ModelMesher.build(model.parts(), model.slots());
                     mesh = built;
-                    ++meshBuilds;
+                    meshBuilds.incrementAndGet();
                     return PreviewShapes.slotScene(model.name(), built.mesh(), built.slots());
                 },
                 same,

@@ -20,8 +20,8 @@ package com.ikalagaming.factory.sim;
  *     solid.
  * @param leapJumpSpeed The upward speed a leap starts with, in units per frame; 0 for something
  *     that doesn't leap.
- * @param leapSpeed The fastest it moves across in a leap, along the ground and in the air, in
- *     units per frame.
+ * @param leapSpeed The fastest it moves across in a leap, along the ground and in the air, in units
+ *     per frame.
  * @param glideSpeed How fast it moves across while gliding, in units per frame; 0 for something
  *     that doesn't glide.
  * @param glideSink The fastest it falls while gliding, in units per frame.

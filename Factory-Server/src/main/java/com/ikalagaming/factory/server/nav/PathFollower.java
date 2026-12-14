@@ -406,14 +406,14 @@ public final class PathFollower {
     private static TeleportRequest target(Move move) {
         return new TeleportRequest(
                 move.x() * Fixed.ONE + Fixed.ONE / 2,
-                (long) move.feet() * Fixed.ONE / BlockShape.CELL,
+                move.feet() * Fixed.ONE / BlockShape.CELL,
                 move.z() * Fixed.ONE + Fixed.ONE / 2);
     }
 
     /**
      * The move ahead whose end a teleport with a cooldown should go to: the one within the
-     * teleport's reach of the feet that saves the most time against following the path there, if
-     * it saves at least {@link #TELEPORT_SAVING}. Only standing places at the end of moves on the
+     * teleport's reach of the feet that saves the most time against following the path there, if it
+     * saves at least {@link #TELEPORT_SAVING}. Only standing places at the end of moves on the
      * ground count, not leaves or ladders.
      *
      * @param x The body's x, in meters.
@@ -475,24 +475,31 @@ public final class PathFollower {
                         : 0;
         if (self.onGround()) {
             // Its middle's distance past the middle of the cell it leaves, along the move
-            final double past = 0.5 - toFace(from, move, (double) self.x() / Fixed.ONE,
-                    (double) self.z() / Fixed.ONE);
+            final double past =
+                    0.5
+                            - toFace(
+                                    from,
+                                    move,
+                                    (double) self.x() / Fixed.ONE,
+                                    (double) self.z() / Fixed.ONE);
             if (past < -MovementProfile.LEAP_TAKEOFF) {
                 final int buttons = toward < CAREFUL_SPEED ? PlayerInput.FORWARD : 0;
                 return new PlayerInput(buttons, yaw, 0);
             }
-            if (past > LEAP_LATE && inColumn(from, (double) self.x() / Fixed.ONE,
-                    (double) self.z() / Fixed.ONE)) {
+            if (past > LEAP_LATE
+                    && inColumn(
+                            from, (double) self.x() / Fixed.ONE, (double) self.z() / Fixed.ONE)) {
                 // Too far on: back up first
                 return new PlayerInput(PlayerInput.BACK, yaw, 0);
             }
             return new PlayerInput(PlayerInput.ABILITY | PlayerInput.FORWARD, yaw, 0);
         }
-        final int frames =
-                landingFrames(self.vy(), self.y(), (long) move.feet() * Fixed.GRID);
+        final int frames = landingFrames(self.vy(), self.y(), move.feet() * Fixed.GRID);
         final double wanted =
                 frames > 0
-                        ? Math.min(profile.leapSpeed(), distance * 1000 / (frames * (double) Frames.FRAME_MILLIS))
+                        ? Math.min(
+                                profile.leapSpeed(),
+                                distance * 1000 / (frames * (double) Frames.FRAME_MILLIS))
                         : 0;
         int buttons = PlayerInput.ABILITY;
         if (toward < wanted) {
@@ -504,8 +511,7 @@ public final class PathFollower {
     }
 
     /**
-     * How many frames until a body in the air comes down to a height, stepped as movement steps
-     * it.
+     * How many frames until a body in the air comes down to a height, stepped as movement steps it.
      *
      * @param vy Its speed up, in {@link Fixed} units per frame.
      * @param feet Its feet, in units.
@@ -545,14 +551,21 @@ public final class PathFollower {
         if (self.onGround()) {
             final double toward =
                     distance > 1e-6
-                            ? (self.vx() * SPEED_UNIT * dx + self.vz() * SPEED_UNIT * dz)
-                                    / distance
+                            ? (self.vx() * SPEED_UNIT * dx + self.vz() * SPEED_UNIT * dz) / distance
                             : 0;
             final double face =
-                    toFace(from, move, (double) self.x() / Fixed.ONE, (double) self.z() / Fixed.ONE);
-            final double wanted = face < CAREFUL_DISTANCE ? CAREFUL_SPEED : walkSpeed(
-                    (double) self.x() / Fixed.ONE, (double) self.y() / Fixed.ONE,
-                    (double) self.z() / Fixed.ONE);
+                    toFace(
+                            from,
+                            move,
+                            (double) self.x() / Fixed.ONE,
+                            (double) self.z() / Fixed.ONE);
+            final double wanted =
+                    face < CAREFUL_DISTANCE
+                            ? CAREFUL_SPEED
+                            : walkSpeed(
+                                    (double) self.x() / Fixed.ONE,
+                                    (double) self.y() / Fixed.ONE,
+                                    (double) self.z() / Fixed.ONE);
             return new PlayerInput(toward < wanted ? PlayerInput.FORWARD : 0, yaw, 0);
         }
         final double step = profile.specials().glideSpeed() * Frames.FRAME_MILLIS / 1000;

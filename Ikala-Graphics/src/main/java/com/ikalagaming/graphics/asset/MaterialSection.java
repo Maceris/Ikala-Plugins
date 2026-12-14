@@ -19,12 +19,12 @@ import java.nio.charset.StandardCharsets;
  * <ol>
  *   <li>A fixed record: its own size in bytes (int), the transparency (int: 0 opaque, 1 cut out, 2
  *       translucent), flags (int, {@link #FLAG_NORMAL_GREEN_DOWN}, {@link #FLAG_PACKED_OCCLUSION},
- *       {@link #FLAG_TRIPLANAR}, {@link #FLAG_FIBER}), the base color (4 floats, sRGB, alpha), the emission (3 floats,
- *       linear), then anisotropic, clearcoat, clearcoat gloss, metallic, roughness, sheen, sheen
- *       tint, specular, specular tint and subsurface (10 floats), then the pressed tint (3 floats,
- *       linear), pressed smoothing, pressed depth, glint and glint density (4 floats). Records
- *       written before the pressed look and glints end after subsurface, and read with their
- *       defaults.
+ *       {@link #FLAG_TRIPLANAR}, {@link #FLAG_FIBER}), the base color (4 floats, sRGB, alpha), the
+ *       emission (3 floats, linear), then anisotropic, clearcoat, clearcoat gloss, metallic,
+ *       roughness, sheen, sheen tint, specular, specular tint and subsurface (10 floats), then the
+ *       pressed tint (3 floats, linear), pressed smoothing, pressed depth, glint and glint density
+ *       (4 floats). Records written before the pressed look and glints end after subsurface, and
+ *       read with their defaults.
  *   <li>The texture names, for base color, normal, packed occlusion/roughness/metal and emission in
  *       that order: each a byte length (int), 0 for none, then that many bytes of UTF-8.
  * </ol>

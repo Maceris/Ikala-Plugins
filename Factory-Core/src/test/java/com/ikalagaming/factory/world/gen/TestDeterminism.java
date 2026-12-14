@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.world.gen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.ChunkPos;
@@ -157,7 +158,7 @@ class TestDeterminism {
             return;
         }
         try (var stream = TestDeterminism.class.getResourceAsStream(GOLDEN_RESOURCE)) {
-            assertTrue(stream != null, "No golden hashes; run with -Dworldgen.updateGolden=true");
+            assertNotNull(stream, "No golden hashes; run with -Dworldgen.updateGolden=true");
             final List<String> expected =
                     new String(stream.readAllBytes(), StandardCharsets.UTF_8)
                             .lines()

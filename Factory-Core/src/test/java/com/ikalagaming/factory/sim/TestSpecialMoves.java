@@ -156,11 +156,8 @@ class TestSpecialMoves {
         assertTrue(gait.leaps());
         assertTrue(Gait.rise(gait.leapJumpSpeed()) >= Meters.units(1.5));
         final Movement start = at(0.5, 0, 0.5, true);
-        final Movement landed =
-                untilLanded(start, gait, PlayerInput.ABILITY | PlayerInput.FORWARD);
-        assertTrue(
-                x(landed) - 0.5 >= 4 + MovementProfile.LEAP_TAKEOFF,
-                "landed at " + x(landed));
+        final Movement landed = untilLanded(start, gait, PlayerInput.ABILITY | PlayerInput.FORWARD);
+        assertTrue(x(landed) - 0.5 >= 4 + MovementProfile.LEAP_TAKEOFF, "landed at " + x(landed));
         // Not wildly further either: the leap speed is only as fast as it needs to be
         assertTrue(x(landed) - 0.5 < 5.5, "landed at " + x(landed));
         double highest = 0;
@@ -338,13 +335,11 @@ class TestSpecialMoves {
         assertEquals(1000, walker.cheapestMillisPerMeter(), 1e-9);
         assertTrue(FROG.cheapestMillisPerMeter() < 1000 / FROG.leapSpeed() + 1e-9);
         assertEquals(250, GLIDER.cheapestMillisPerMeter(), 1e-9);
-        final MovementProfile blinker =
-                tiny(new MovementProfile.Specials(0, 0, 0, 0, 4, 0.4, 0));
+        final MovementProfile blinker = tiny(new MovementProfile.Specials(0, 0, 0, 0, 4, 0.4, 0));
         assertTrue(blinker.specials().blinks());
         assertEquals(100, blinker.cheapestMillisPerMeter(), 1e-9);
         assertEquals(25, blinker.teleportFrames());
-        final MovementProfile caster =
-                tiny(new MovementProfile.Specials(0, 0, 0, 0, 8, 0.5, 5));
+        final MovementProfile caster = tiny(new MovementProfile.Specials(0, 0, 0, 0, 8, 0.5, 5));
         assertFalse(caster.specials().blinks());
         assertEquals(1000, caster.cheapestMillisPerMeter(), 1e-9, "a cooldown isn't planned with");
         assertEquals(313, caster.teleportFrames());

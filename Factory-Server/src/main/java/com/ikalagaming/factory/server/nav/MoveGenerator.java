@@ -88,9 +88,6 @@ public final class MoveGenerator {
     private static final double LEAP_RAMP_FRAMES =
             MovementProfile.LEAP_RAMP * 1000 / Frames.FRAME_MILLIS;
 
-    /** Meters in a {@link Fixed} unit. */
-    private static final double UNIT_METERS = 1.0 / Fixed.ONE;
-
     /** How many of {@link #DIRECTIONS} are straight. */
     private static final int STRAIGHT = 4;
 
@@ -1206,7 +1203,7 @@ public final class MoveGenerator {
      */
     @SuppressWarnings("java:S107") // A start, a direction and a landing
     private int leapFrames(int x, int z, int h0, int dx, int dz, int k, int h1) {
-        final long rise = (long) (h1 - h0) * Fixed.GRID;
+        final long rise = (h1 - h0) * Fixed.GRID;
         final int frames = Gait.airFrames(leapJump, rise);
         if (frames <= LEAP_RAMP_FRAMES) {
             return 0;
@@ -1264,12 +1261,12 @@ public final class MoveGenerator {
     }
 
     /**
-     * Make the glides off the edge of a standing place one way: walking off with the ability
-     * button held, the body goes out at its glide speed and sinks no faster than its glide sink,
-     * stepped frame by frame as movement steps it, along a line a block lower for every glide
-     * ratio's worth of blocks out. It can stop going out over any column and sink straight down,
-     * so it lands on each floor at most a block under the line, two or more columns out, until
-     * the line runs into something, goes {@link #GLIDE_BLOCKS} out or sinks as far.
+     * Make the glides off the edge of a standing place one way: walking off with the ability button
+     * held, the body goes out at its glide speed and sinks no faster than its glide sink, stepped
+     * frame by frame as movement steps it, along a line a block lower for every glide ratio's worth
+     * of blocks out. It can stop going out over any column and sink straight down, so it lands on
+     * each floor at most a block under the line, two or more columns out, until the line runs into
+     * something, goes {@link #GLIDE_BLOCKS} out or sinks as far.
      *
      * @param x The place's x.
      * @param y The place's y.
@@ -1310,7 +1307,8 @@ public final class MoveGenerator {
             along = next;
         }
         // A body later off the edge than the line says is a little higher: allow for it above
-        final int slack = (int) Math.ceil(halfWidth * BlockShape.CELL * BlockShape.CELL / glide) + 1;
+        final int slack =
+                (int) Math.ceil(halfWidth * BlockShape.CELL * BlockShape.CELL / glide) + 1;
         final int walkOff = straightCost / 2;
         for (int k = 1; k <= columns && at[k] >= 0; ++k) {
             final int cx = x + k * dx;
@@ -1332,7 +1330,8 @@ public final class MoveGenerator {
                     }
                     if (view.clear(size, cx, cz, h1, to)) {
                         final double sink =
-                                (double) (line - h1) / BlockShape.CELL
+                                (double) (line - h1)
+                                        / BlockShape.CELL
                                         / profile.specials().glideSink()
                                         * 1000;
                         out.accept(
@@ -1342,10 +1341,7 @@ public final class MoveGenerator {
                                         ny,
                                         cz,
                                         h1,
-                                        millis(
-                                                walkOff
-                                                        + at[k] * Frames.FRAME_MILLIS
-                                                        + sink),
+                                        millis(walkOff + at[k] * Frames.FRAME_MILLIS + sink),
                                         1,
                                         glide));
                     }

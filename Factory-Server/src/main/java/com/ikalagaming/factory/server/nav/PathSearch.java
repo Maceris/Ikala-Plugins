@@ -424,7 +424,7 @@ public final class PathSearch {
      * @param expanded How many places were expanded.
      * @return The path.
      */
-    private static NavPath path(Node end, boolean reached, int expanded) {
+    private static NavPath path(@NonNull Node end, boolean reached, int expanded) {
         final List<Move> moves = new ArrayList<>();
         for (Node node = end; node != null; node = node.parent) {
             moves.add(node.move);

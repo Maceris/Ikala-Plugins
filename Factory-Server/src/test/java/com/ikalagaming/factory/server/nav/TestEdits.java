@@ -281,7 +281,7 @@ class TestEdits {
             final Optional<ChunkGroups> edited = hierarchy.groups(pos);
             final Optional<ChunkGroups> built = fresh.groups(pos);
             assertEquals(built.isPresent(), edited.isPresent(), where);
-            if (built.isPresent()) {
+            if (built.isPresent() && edited.isPresent()) {
                 assertTrue(edited.get().sameAs(built.get()), pos + " groups, " + where);
             }
             for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {

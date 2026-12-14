@@ -328,8 +328,7 @@ public record Reach(
      * @return The need.
      */
     private static Reach special(int leap, int leapHeight, int glide, int blink) {
-        return new Reach(
-                0, 0, 0, 0, 0, false, false, false, false, leap, leapHeight, glide, blink);
+        return new Reach(0, 0, 0, 0, 0, false, false, false, false, leap, leapHeight, glide, blink);
     }
 
     /**

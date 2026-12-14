@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.registry;
 
 import com.ikalagaming.factory.world.BreakRule;
+import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
@@ -49,6 +50,21 @@ public final class ContentSchemas {
      * model two cells tall draws.
      */
     public static final String NO_MODEL = "none";
+
+    /** The field naming a texture. */
+    public static final String KEY_TEXTURE = "texture";
+
+    /** The field naming a render material. */
+    public static final String KEY_MATERIAL = "material";
+
+    /** The folder textures are in. */
+    public static final String TEXTURES_FOLDER = "textures";
+
+    /** The folder render materials are in. */
+    public static final String RENDER_MATERIALS_FOLDER = "render_materials";
+
+    /** How a collision or selection box is described. */
+    private static final String DESC_BOX = "A box within the block's cell";
 
     /** A material: what blocks and items are made of. */
     public static final Schema MATERIAL =
@@ -112,8 +128,7 @@ public final class ContentSchemas {
                     collision("What of this form stops movement, as it faces north"),
                     Field.list(
                             DefinitionLoader.KEY_OUTLINE,
-                            Field.object(
-                                    "box", ContentSchemas.BOX, "A box within the block's cell"),
+                            Field.object("box", ContentSchemas.BOX, DESC_BOX),
                             "What of this form is aimed at, when that isn't its collision or the"
                                     + " block's outline"),
                     Field.choice(
@@ -141,8 +156,7 @@ public final class ContentSchemas {
                                     + " or boxes on the 1/16 m grid, as it faces north"),
                     Field.list(
                             DefinitionLoader.KEY_OUTLINE,
-                            Field.object(
-                                    "box", ContentSchemas.BOX, "A box within the block's cell"),
+                            Field.object("box", ContentSchemas.BOX, DESC_BOX),
                             "What of it is aimed at and outlined, when that isn't its collision:"
                                     + " boxes on the 1/16 m grid, as it faces north, for a block"
                                     + " without collision such as a grass tuft"),
@@ -183,12 +197,10 @@ public final class ContentSchemas {
                             placeNames()),
                     Field.choice(
                             DefinitionLoader.KEY_MEDIUM,
-                            "air",
+                            Medium.AIR.fileName(),
                             "What fills the rest of its cell: air, a fluid to swim in, or thick,"
                                     + " passable but slow like a cobweb",
-                            "air",
-                            "fluid",
-                            "thick"),
+                            mediumNames()),
                     Field.flag(
                             DefinitionLoader.KEY_ITEM,
                             true,
@@ -216,7 +228,7 @@ public final class ContentSchemas {
                         DefinitionLoader.COLLISION_NONE),
                 Field.list(
                         "boxes",
-                        Field.object("box", ContentSchemas.BOX, "A box within the block's cell"),
+                        Field.object("box", ContentSchemas.BOX, DESC_BOX),
                         "Boxes within the block's cell"));
     }
 
@@ -250,6 +262,15 @@ public final class ContentSchemas {
      */
     private static String[] placeNames() {
         return Arrays.stream(PlaceKind.values()).map(PlaceKind::fileName).toArray(String[]::new);
+    }
+
+    /**
+     * The names of the media.
+     *
+     * @return The names.
+     */
+    private static String[] mediumNames() {
+        return Arrays.stream(Medium.values()).map(Medium::fileName).toArray(String[]::new);
     }
 
     /** What using an item on a block does. */
@@ -318,7 +339,7 @@ public final class ContentSchemas {
     /** The light a look gives off: a point light in its cell. */
     public static final Schema LIGHT =
             Schema.of(
-                    "light",
+                    KEY_LIGHT,
                     Field.numbers(
                             KEY_COLOR,
                             List.of(1.0, 1.0, 1.0),
@@ -345,7 +366,7 @@ public final class ContentSchemas {
     /** A particle effect a look shows in its cell. */
     public static final Schema EFFECT =
             Schema.of(
-                    "effect",
+                    KEY_EFFECT,
                     Field.reference(KEY_EFFECT, EFFECTS_FOLDER, null, "The effect").asRequired(),
                     Field.numbers(
                             KEY_AT,
@@ -376,10 +397,10 @@ public final class ContentSchemas {
     public static final Schema SLOT =
             Schema.of(
                     "slot",
-                    Field.reference("texture", "textures", null, "The slot's texture"),
+                    Field.reference(KEY_TEXTURE, TEXTURES_FOLDER, null, "The slot's texture"),
                     Field.reference(
-                            "material",
-                            "render_materials",
+                            KEY_MATERIAL,
+                            RENDER_MATERIALS_FOLDER,
                             null,
                             "How the slot's surface reflects light; the default is matte"));
 
@@ -392,10 +413,10 @@ public final class ContentSchemas {
                             "models",
                             DEFAULT_MODEL,
                             "Its model, or fluid for a fluid, whose shape follows its level"),
-                    Field.reference("texture", "textures", null, "Its texture"),
+                    Field.reference(KEY_TEXTURE, TEXTURES_FOLDER, null, "Its texture"),
                     Field.reference(
-                            "material",
-                            "render_materials",
+                            KEY_MATERIAL,
+                            RENDER_MATERIALS_FOLDER,
                             null,
                             "How its surface reflects light; the default is matte"),
                     Field.map(
@@ -421,14 +442,14 @@ public final class ContentSchemas {
             Schema.of(
                     "item look",
                     Field.reference(
-                            "texture",
-                            "textures",
+                            KEY_TEXTURE,
+                            TEXTURES_FOLDER,
                             null,
                             "Its picture, 16 by 16 pixels: its icon, and lying in the world a"
                                     + " model one pixel thick with its clear pixels left out"),
                     Field.reference(
-                            "material",
-                            "render_materials",
+                            KEY_MATERIAL,
+                            RENDER_MATERIALS_FOLDER,
                             null,
                             "How its surface reflects light; the default is matte"));
 

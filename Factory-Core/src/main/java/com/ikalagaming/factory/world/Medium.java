@@ -26,10 +26,19 @@ public enum Medium {
     public static Optional<Medium> named(@NonNull String name) {
         final String wanted = name.trim().toLowerCase(Locale.ROOT);
         for (Medium medium : values()) {
-            if (medium.name().toLowerCase(Locale.ROOT).equals(wanted)) {
+            if (medium.fileName().equals(wanted)) {
                 return Optional.of(medium);
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * The name definition files use for it.
+     *
+     * @return The lowercase name, like {@code "fluid"}.
+     */
+    public String fileName() {
+        return name().toLowerCase(Locale.ROOT);
     }
 }

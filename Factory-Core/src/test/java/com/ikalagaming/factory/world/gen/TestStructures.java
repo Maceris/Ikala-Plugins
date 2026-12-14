@@ -32,9 +32,6 @@ class TestStructures {
     /** The hut's walls. */
     private static final Block WALL = new Block("test:basalt", null);
 
-    /** The hut's roof. */
-    private static final Block ROOF = new Block("test:sand", null);
-
     /** The hut's foundation. */
     private static final Block STONE = new Block("test:stone", null);
 
@@ -249,7 +246,8 @@ class TestStructures {
     /** A hut's blocks are the same whichever chunk is generated first. */
     @Test
     void testOrderFree() {
-        final Structures.Instance hut = instances(generator("structures").getStructures()).get(0);
+        final Structures.Instance hut =
+                instances(generator("structures").getStructures()).getFirst();
         final ChunkPos first = ChunkPos.containing(hut.x(), hut.y() + 1, hut.z());
         final ChunkPos last =
                 ChunkPos.containing(

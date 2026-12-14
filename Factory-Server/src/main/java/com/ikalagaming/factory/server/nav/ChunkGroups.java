@@ -344,7 +344,7 @@ public final class ChunkGroups {
         // A group kept whole takes its old links: every cell of it is in a box not built again
         final boolean[] kept = new boolean[count1];
         for (int i = 0; i < CELLS; ++i) {
-            if (isPlace[i] && !fresh[i] && !kept[level1[i]]) {
+            if (old != null && isPlace[i] && !fresh[i] && !kept[level1[i]]) {
                 kept[level1[i]] = true;
                 // What a link needs depends on where it lands, which may have changed
                 for (Link link : old.links1(old.level1[i])) {

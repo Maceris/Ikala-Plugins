@@ -1068,12 +1068,6 @@ public final class SinglePlayerGame {
     }
 
     /**
-     * An input with buttons, looking where the camera looks.
-     *
-     * @param buttons The buttons held.
-     * @return The input.
-     */
-    /**
      * The frame the input being sampled is for.
      *
      * @return The frame, or 0 before joining.
@@ -1083,15 +1077,20 @@ public final class SinglePlayerGame {
         return prediction == null ? 0 : prediction.getFrame() + 1;
     }
 
+    /**
+     * An input with buttons, looking where the camera looks.
+     *
+     * @param buttons The buttons held.
+     * @return The input.
+     */
     private static PlayerInput sampleLook(int buttons) {
         final Camera camera = GraphicsManager.getScene().getCamera();
         final int yaw = Angle.wrap(Math.round(camera.getRotation().y / TURN_RADIANS * Angle.TURN));
         final int pitch =
-                (int)
-                        Math.clamp(
-                                Math.round(camera.getRotation().x / TURN_RADIANS * Angle.TURN),
-                                -Angle.QUARTER,
-                                Angle.QUARTER);
+                Math.clamp(
+                        Math.round(camera.getRotation().x / TURN_RADIANS * Angle.TURN),
+                        -Angle.QUARTER,
+                        Angle.QUARTER);
         final ClientInventory inventory = session == null ? null : session.getInventory();
         final int slot =
                 inventory == null

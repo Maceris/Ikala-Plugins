@@ -62,6 +62,12 @@ public final class ServerCommands {
     /** The give command's name. */
     private static final String GIVE_COMMAND = "give";
 
+    /** The setblock command's name. */
+    private static final String SETBLOCK_COMMAND = "setblock";
+
+    /** Ends the reply naming someone who isn't online. */
+    private static final String NOT_PLAYING = " isn't playing.";
+
     public static final String BOT = "lotomation.command.bot";
 
     /** The permission to add and steer creatures. */
@@ -219,7 +225,7 @@ public final class ServerCommands {
                         this::tick));
         add(
                 new Command(
-                        "setblock",
+                        SETBLOCK_COMMAND,
                         SETBLOCK,
                         "/setblock <x> <y> <z> <block>[key=value,...]",
                         "Change one block, maybe in a state; ~ is relative to you",
@@ -304,7 +310,7 @@ public final class ServerCommands {
         if (words.isEmpty()) {
             return;
         }
-        final Command command = commands.get(words.get(0).toLowerCase(Locale.ROOT));
+        final Command command = commands.get(words.getFirst().toLowerCase(Locale.ROOT));
         if (command == null) {
             sender.reply(ChatText.of("Unknown command. Type /help for a list.", ChatText.RED));
             return;
@@ -342,7 +348,7 @@ public final class ServerCommands {
      */
     private void gameMode(@NonNull CommandSender sender, @NonNull List<String> args) {
         final Optional<GameMode> mode =
-                args.isEmpty() ? Optional.empty() : GameMode.named(args.get(0));
+                args.isEmpty() ? Optional.empty() : GameMode.named(args.getFirst());
         if (mode.isEmpty() || args.size() > 2) {
             usage(sender, "gamemode");
             return;
@@ -358,7 +364,7 @@ public final class ServerCommands {
             }
             target = online(args.get(1));
             if (target == null) {
-                sender.reply(ChatText.of(args.get(1) + " isn't playing.", ChatText.RED));
+                sender.reply(ChatText.of(args.get(1) + NOT_PLAYING, ChatText.RED));
                 return;
             }
         } else if (sender.player() != null) {
@@ -483,7 +489,7 @@ public final class ServerCommands {
             return;
         }
         final OptionalLong changed =
-                switch (args.get(0).toLowerCase(Locale.ROOT)) {
+                switch (args.getFirst().toLowerCase(Locale.ROOT)) {
                     case "set" ->
                             mapped(
                                     TimeArguments.timeOfDay(args.get(1)),
@@ -517,7 +523,7 @@ public final class ServerCommands {
             sender.reply(ChatText.of(describe(clock), ChatText.GREY));
             return;
         }
-        final String action = args.get(0).toLowerCase(Locale.ROOT);
+        final String action = args.getFirst().toLowerCase(Locale.ROOT);
         final String what;
         WorldClock changed;
         switch (action) {
@@ -628,19 +634,19 @@ public final class ServerCommands {
      */
     private void setBlock(@NonNull CommandSender sender, @NonNull List<String> args) {
         if (args.size() != 4) {
-            usage(sender, "setblock");
+            usage(sender, SETBLOCK_COMMAND);
             return;
         }
         final int[] cell = cell(sender, args.subList(0, 3));
         if (cell == null) {
-            usage(sender, "setblock");
+            usage(sender, SETBLOCK_COMMAND);
             return;
         }
         // The block, then maybe its state in brackets: oak_stairs[facing=east,half=top]
         final String typed = args.get(3);
         final int bracket = typed.indexOf('[');
         if (bracket >= 0 && !typed.endsWith("]")) {
-            usage(sender, "setblock");
+            usage(sender, SETBLOCK_COMMAND);
             return;
         }
         final String name = bracket < 0 ? typed : typed.substring(0, bracket);
@@ -685,9 +691,10 @@ public final class ServerCommands {
             usage(sender, GIVE_COMMAND);
             return;
         }
-        final Optional<String> item = world.itemNamed(args.get(0));
+        final Optional<String> item = world.itemNamed(args.getFirst());
         if (item.isEmpty()) {
-            sender.reply(ChatText.of("There's no item named " + args.get(0) + ".", ChatText.RED));
+            sender.reply(
+                    ChatText.of("There's no item named " + args.getFirst() + ".", ChatText.RED));
             return;
         }
         long count = 1;
@@ -708,7 +715,7 @@ public final class ServerCommands {
             sender.reply(
                     ChatText.of(
                             args.size() == 3
-                                    ? args.get(2) + " isn't playing."
+                                    ? args.get(2) + NOT_PLAYING
                                     : "Name a player: /give <item> <count> <player>",
                             ChatText.RED));
             return;
@@ -735,7 +742,7 @@ public final class ServerCommands {
      */
     private static int[] cell(@NonNull CommandSender sender, @NonNull List<String> args) {
         final ServerPlayer player = sender.player();
-        final OptionalLong x = coordinate(args.get(0), player == null ? null : player.getX());
+        final OptionalLong x = coordinate(args.getFirst(), player == null ? null : player.getX());
         final OptionalLong y = coordinate(args.get(1), player == null ? null : player.getY());
         final OptionalLong z = coordinate(args.get(2), player == null ? null : player.getZ());
         if (x.isEmpty() || y.isEmpty() || z.isEmpty()) {
@@ -779,7 +786,7 @@ public final class ServerCommands {
         if (navigation == null) {
             return;
         }
-        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
             case "path" -> navPath(sender, player, navigation, args.subList(1, args.size()));
             case "places" -> navPlaces(sender, player, navigation, args.subList(1, args.size()));
             case "clear" -> {
@@ -886,7 +893,7 @@ public final class ServerCommands {
             return;
         }
         final OptionalLong radius =
-                args.isEmpty() ? OptionalLong.of(PLACES_RADIUS) : whole(args.get(0));
+                args.isEmpty() ? OptionalLong.of(PLACES_RADIUS) : whole(args.getFirst());
         if (radius.isEmpty() || radius.getAsLong() < 0 || radius.getAsLong() > MAX_PLACES_RADIUS) {
             sender.reply(
                     ChatText.of(
@@ -923,12 +930,12 @@ public final class ServerCommands {
         }
         // One word or two are players; three are a place; four are a player and a place
         final boolean namesWho = args.size() == 2 || args.size() == 4;
-        final ServerPlayer who = namesWho ? online(args.get(0)) : sender.player();
+        final ServerPlayer who = namesWho ? online(args.getFirst()) : sender.player();
         if (who == null) {
             sender.reply(
                     ChatText.of(
                             namesWho
-                                    ? args.get(0) + " isn't playing."
+                                    ? args.getFirst() + NOT_PLAYING
                                     : "Name a player: /tp <player> <x> <y> <z>",
                             ChatText.RED));
             return;
@@ -941,10 +948,10 @@ public final class ServerCommands {
         final double[] to;
         final String where;
         if (args.size() == 1 || args.size() == 2) {
-            final String targetName = args.get(args.size() - 1);
+            final String targetName = args.getLast();
             final ServerPlayer target = online(targetName);
             if (target == null) {
-                sender.reply(ChatText.of(targetName + " isn't playing.", ChatText.RED));
+                sender.reply(ChatText.of(targetName + NOT_PLAYING, ChatText.RED));
                 return;
             }
             to = new double[] {target.getX(), target.getY(), target.getZ()};
@@ -1076,11 +1083,13 @@ public final class ServerCommands {
             usage(sender, command);
             return null;
         }
-        final Optional<Accounts.Account> account = world.getAccess().accounts().byName(args.get(0));
+        final Optional<Accounts.Account> account =
+                world.getAccess().accounts().byName(args.getFirst());
         if (account.isEmpty()) {
             sender.reply(
                     ChatText.of(
-                            "No player named " + args.get(0) + " has been here.", ChatText.RED));
+                            "No player named " + args.getFirst() + " has been here.",
+                            ChatText.RED));
             return null;
         }
         return account.get();
@@ -1128,7 +1137,7 @@ public final class ServerCommands {
             return;
         }
         final List<String> rest = args.subList(1, args.size());
-        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
             case "add" -> addCreature(sender, rest);
             case "remove" -> removeCreature(sender, rest);
             case "do" -> steerCreature(sender, rest);
@@ -1149,11 +1158,12 @@ public final class ServerCommands {
             usage(sender, CREATURE_COMMAND);
             return;
         }
-        final Optional<CreatureKind> kind = world.creatureKindNamed(args.get(0));
+        final Optional<CreatureKind> kind = world.creatureKindNamed(args.getFirst());
         if (kind.isEmpty()) {
             sender.reply(
                     ChatText.of(
-                            "There's no creature kind named " + args.get(0) + ".", ChatText.RED));
+                            "There's no creature kind named " + args.getFirst() + ".",
+                            ChatText.RED));
             return;
         }
         ServerPlayer near = sender.player();
@@ -1216,10 +1226,10 @@ public final class ServerCommands {
             return;
         }
         final List<Long> gone;
-        if (ALL.equalsIgnoreCase(args.get(0))) {
+        if (ALL.equalsIgnoreCase(args.getFirst())) {
             gone = world.creatures();
         } else {
-            final OptionalLong entity = creatureEntity(sender, args.get(0));
+            final OptionalLong entity = creatureEntity(sender, args.getFirst());
             if (entity.isEmpty()) {
                 return;
             }
@@ -1245,7 +1255,7 @@ public final class ServerCommands {
             usage(sender, CREATURE_COMMAND);
             return;
         }
-        final OptionalLong entity = creatureEntity(sender, args.get(0));
+        final OptionalLong entity = creatureEntity(sender, args.getFirst());
         if (entity.isEmpty()) {
             return;
         }
@@ -1335,7 +1345,7 @@ public final class ServerCommands {
             return;
         }
         final List<String> rest = args.subList(1, args.size());
-        switch (args.get(0).toLowerCase(Locale.ROOT)) {
+        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
             case "add" -> addBot(sender, rest);
             case "remove" -> removeBot(sender, rest);
             case "equip" -> equipBot(sender, rest);
@@ -1378,7 +1388,7 @@ public final class ServerCommands {
                 final Appearance copied = world.appearance(near);
                 appearance = Appearance.of(copied.design()).withLook(copied.look());
             }
-            final ServerPlayer bot = world.addBot(args.get(0), appearance, near);
+            final ServerPlayer bot = world.addBot(args.getFirst(), appearance, near);
             sender.reply(ChatText.of("Added " + bot.getName() + ".", ChatText.GREY));
         } catch (IllegalArgumentException e) {
             sender.reply(ChatText.of(e.getMessage() + ".", ChatText.RED));
@@ -1397,10 +1407,10 @@ public final class ServerCommands {
             return;
         }
         final List<ServerPlayer> gone;
-        if (ALL.equalsIgnoreCase(args.get(0))) {
+        if (ALL.equalsIgnoreCase(args.getFirst())) {
             gone = world.bots();
         } else {
-            final ServerPlayer bot = bot(sender, args.get(0));
+            final ServerPlayer bot = bot(sender, args.getFirst());
             if (bot == null) {
                 return;
             }
@@ -1424,7 +1434,7 @@ public final class ServerCommands {
             usage(sender, BOT_COMMAND);
             return;
         }
-        final ServerPlayer bot = bot(sender, args.get(0));
+        final ServerPlayer bot = bot(sender, args.getFirst());
         if (bot == null) {
             return;
         }
@@ -1451,7 +1461,7 @@ public final class ServerCommands {
             usage(sender, BOT_COMMAND);
             return;
         }
-        final ServerPlayer bot = bot(sender, args.get(0));
+        final ServerPlayer bot = bot(sender, args.getFirst());
         if (bot == null) {
             return;
         }
@@ -1491,7 +1501,7 @@ public final class ServerCommands {
             @NonNull MovementProfile profile,
             @NonNull Body body,
             @NonNull String command) {
-        final String what = args.get(0).toLowerCase(Locale.ROOT);
+        final String what = args.getFirst().toLowerCase(Locale.ROOT);
         switch (what) {
             case "idle" -> {
                 return args.size() == 1 ? BotBehavior.idle() : badBehavior(sender, command);
@@ -1592,7 +1602,7 @@ public final class ServerCommands {
             usage(sender, BOT_COMMAND);
             return;
         }
-        if (STOP.equalsIgnoreCase(args.get(0))) {
+        if (STOP.equalsIgnoreCase(args.getFirst())) {
             final int frames = world.stopRecording(player);
             sender.reply(
                     frames < 0
@@ -1600,10 +1610,12 @@ public final class ServerCommands {
                             : ChatText.of("Recorded " + frames + " frames.", ChatText.GREY));
             return;
         }
-        world.startRecording(player, args.get(0));
+        world.startRecording(player, args.getFirst());
         sender.reply(
                 ChatText.of(
-                        "Recording your inputs as " + args.get(0) + "; /bot record stop to end.",
+                        "Recording your inputs as "
+                                + args.getFirst()
+                                + "; /bot record stop to end.",
                         ChatText.GREY));
     }
 
@@ -1653,7 +1665,7 @@ public final class ServerCommands {
             usage(sender, LOCATE_COMMAND);
             return;
         }
-        final String kind = args.get(0).toLowerCase(Locale.ROOT);
+        final String kind = args.getFirst().toLowerCase(Locale.ROOT);
         final boolean biome = LOCATE_BIOME.equals(kind);
         if (!biome && !LOCATE_STRUCTURE.equals(kind)) {
             usage(sender, LOCATE_COMMAND);

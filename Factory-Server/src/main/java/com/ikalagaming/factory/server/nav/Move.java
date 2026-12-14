@@ -149,8 +149,8 @@ public record Move(
          */
         LEAP,
         /**
-         * Walking off an edge with the ability button held and gliding straight out, sinking as
-         * the profile's glide ratio says, to the first floor in the way.
+         * Walking off an edge with the ability button held and gliding straight out, sinking as the
+         * profile's glide ratio says, to the first floor in the way.
          */
         GLIDE,
         /** Teleporting from a standing place to one near it, through anything in between. */
