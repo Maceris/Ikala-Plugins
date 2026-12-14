@@ -127,6 +127,25 @@ Voxelize fills a part's voxels whose middles are inside a field, each with the s
 tidies and keeps voxels as a `field` part does: a rock or a root shaped smoothly still comes out on the grid at its
 part's resolution. Its box is the one set, or the field's own grown to whole voxels.
 
+### Meshing fields
+
+Mesh from Field (`model/surface`, `mesh/FieldMesher`) meshes a field off the grid, for character parts; a block output
+refuses its mesh, since blocks stay on the grid. It uses surface nets: a vertex in each grid cell the surface passes
+through, at the mean of the surface's crossings of the cell's edges, pulled onto the surface along the field's gradient
+but kept in its cell, and a quad across each grid edge the surface crosses, wound from inside to outside. The box is the
+field's own grown by two spacings, so its faces are always outside and the surface always closes. Boxes of cells are
+skipped when the field's distance at their middle is more than their half diagonal, which the distance bound makes
+safe, so the work goes as the surface's area.
+
+The spacing is 2 mm unless set. Finer boxes add grid lines through their span rather than meshing a second grid, so
+there is one grid and no cracks where the spacing changes; the extra lines cross the whole part, but only cells at the
+surface cost anything. A claw tip in a finer box keeps its point to within that box's spacing.
+
+The quads are then reduced by Ikala-Graphics' quadric simplifier (`lod/Simplifier`) up to the error, a quarter of the
+spacing unless set; vertices in finer boxes are locked, and borders between slots are seams that only slide along
+themselves. Each triangle takes the slot the field gives at its middle. Normals come from the field's gradient; texture
+coordinates are left at 0, as partgen unwraps character parts itself.
+
 ## Meshing
 
 Meshing is a node: Merge on grid takes the parts and gives a mesh, which the block output takes. Values on links are

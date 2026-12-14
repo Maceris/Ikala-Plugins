@@ -11,6 +11,7 @@ import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
 import com.ikalagaming.converter.modelgraph.grid.Voxels;
+import com.ikalagaming.converter.modelgraph.mesh.FieldMesher;
 import com.ikalagaming.converter.texgraph.Expression;
 import com.ikalagaming.converter.texgraph.TextureNode;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
@@ -167,6 +168,27 @@ public final class SdfNodes {
 
     /** A paint formula. */
     public static final String FORMULA = "paint";
+
+    /** Mesh from Field: a field's surface as triangles, off the grid. */
+    public static final String SURFACE = "model/surface";
+
+    /** Mesh from Field's grid spacing, in meters. */
+    public static final String SPACING = "spacing";
+
+    /** Mesh from Field's finer boxes, as 'from > to @ spacing', separated by ;. */
+    public static final String FINER = "finer";
+
+    /** How far, in meters, reducing a field's mesh may move its surface. */
+    public static final String ERROR = "error";
+
+    /** The default spacing for meshing a field, in meters. */
+    public static final double DEFAULT_SPACING = 0.002;
+
+    /** The default error, as a part of the spacing. */
+    public static final double DEFAULT_ERROR = 0.25;
+
+    /** What separates a finer box from its spacing. */
+    private static final String AT = "@";
 
     /** The places a paint formula reads, in meters. */
     private static final List<String> PLACE = List.of("x", "y", "z");
@@ -440,6 +462,58 @@ public final class SdfNodes {
                         ModelLibrary.RESOLUTION,
                         FieldNode.KEEP),
                 SdfNodes::voxelize);
+        library.registerGeometry(
+                SURFACE,
+                "Mesh from Field",
+                ModelLibrary.OUTPUTS,
+                field,
+                List.of(new NodeTypes.Pin(ModelLibrary.MESH, ModelLibrary.MESH)),
+                List.of(SPACING, FINER, ERROR),
+                SdfNodes::surface);
+    }
+
+    /**
+     * Mesh a field's surface.
+     *
+     * @param input The node's input.
+     * @return The mesh.
+     */
+    private static Geometry surface(NodeInput input) {
+        if (!input.linked(ModelLibrary.FIELD)) {
+            throw new GridException("nothing is linked into field");
+        }
+        final double spacing = input.real(SPACING, DEFAULT_SPACING);
+        final List<FieldMesher.Finer> finer = new ArrayList<>();
+        for (String box : input.text(FINER).split(";")) {
+            if (box.isBlank()) {
+                continue;
+            }
+            final int at = box.indexOf(AT);
+            if (at < 0) {
+                throw new GridException(
+                        "a finer box is 'from > to @ spacing', like '0, 0, 0 > 0.01, 0.01, 0.01"
+                                + " @ 0.0005'");
+            }
+            final String[] ends = box.substring(0, at).split(">");
+            if (ends.length != 2) {
+                throw new GridException("a finer box is 'from > to @ spacing'");
+            }
+            final double[] from = input.reals(FINER, ends[0], 3);
+            final double[] to = input.reals(FINER, ends[1], 3);
+            final double fine = input.reals(FINER, box.substring(at + 1), 1)[0];
+            finer.add(new FieldMesher.Finer(Aabb.of(from, to), fine));
+        }
+        final double error = input.real(ERROR, spacing * DEFAULT_ERROR);
+        try {
+            final FieldMesher.Result result =
+                    FieldMesher.mesh(
+                            input.field(ModelLibrary.FIELD),
+                            input.slots(),
+                            new FieldMesher.Settings(spacing, finer, error));
+            return new Geometry.Mesh(result.data(), result.slots(), Map.of(), null);
+        } catch (IllegalArgumentException e) {
+            throw new GridException(lowerFirst(e.getMessage()));
+        }
     }
 
     /**

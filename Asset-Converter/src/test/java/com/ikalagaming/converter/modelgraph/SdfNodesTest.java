@@ -190,6 +190,58 @@ class SdfNodesTest {
         assertClosed(model.mesh().mesh());
     }
 
+    /** Mesh from Field meshes off the grid, with finer boxes; a block output refuses it. */
+    @Test
+    void testMeshFromField() {
+        final Graph graph = library.newGraph();
+        final String claw =
+                node(
+                        graph,
+                        SdfNodes.CONE,
+                        SdfNodes.BASE,
+                        "0, 0, 0",
+                        SdfNodes.DIRECTION,
+                        "0, 1, 0",
+                        SdfNodes.LENGTH,
+                        "0.04",
+                        SdfNodes.RADIUS,
+                        "0.005",
+                        SdfNodes.CURL,
+                        "90",
+                        SdfNodes.TOWARD,
+                        "0, 0, 1",
+                        ModelLibrary.SLOT,
+                        "moss");
+        final String surface =
+                node(
+                        graph,
+                        SdfNodes.SURFACE,
+                        SdfNodes.SPACING,
+                        "0.002",
+                        SdfNodes.FINER,
+                        "-0.01, 0.01, 0.01 > 0.01, 0.04, 0.04 @ 0.0005");
+        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, 800, 0);
+        graph.setParam(output.getId(), ModelLibrary.SLOTS, SLOTS);
+        link(graph, claw, ModelLibrary.FIELD, surface, ModelLibrary.FIELD);
+        link(graph, surface, ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
+        final ModelEvaluator evaluator = new ModelEvaluator(library);
+        final ModelEvaluator.NodeFailure refused =
+                assertThrows(
+                        ModelEvaluator.NodeFailure.class, () -> evaluator.evaluate(graph, "x"));
+        assertEquals(output.getId(), refused.getNode());
+        final Geometry.Mesh mesh = assertInstanceOf(Geometry.Mesh.class, evaluator.value(surface));
+        assertEquals(null, mesh.grid());
+        assertEquals(0, mesh.slots().getFirst().triangleCount());
+        assertEquals(mesh.triangles(), mesh.slots().get(1).triangleCount());
+        assertTrue(mesh.triangles() > 100);
+        graph.setParam(surface, SdfNodes.FINER, "0, 0, 0 > 1, 1, 1");
+        final ModelEvaluator.NodeFailure finer =
+                assertThrows(
+                        ModelEvaluator.NodeFailure.class, () -> evaluator.evaluate(graph, "x"));
+        assertEquals(surface, finer.getNode());
+        assertTrue(finer.getMessage().contains("from > to @ spacing"), finer.getMessage());
+    }
+
     /** Settings that make no field, and slots the model lacks, fail on their node. */
     @Test
     void testErrors() {

@@ -303,6 +303,20 @@ public final class ModelHelp {
                 "Fills a part's voxels whose middles are inside a field, so a block can be shaped"
                         + " smoothly and still come out on the grid.");
 
+        describe(
+                SdfNodes.SURFACE,
+                "Meshes a field's surface off the grid, for character parts: surface nets, then"
+                        + " reduced where it can be without moving the surface past the error.");
+        describeParam(
+                SdfNodes.SPACING, "The grid spacing it is meshed at, in meters; 0.002 if empty.");
+        describeParam(
+                SdfNodes.FINER,
+                "Boxes meshed finer and kept whole, as 'from > to @ spacing' in meters, separated"
+                        + " by ;: for claw tips and other small detail.");
+        describeParam(
+                SdfNodes.ERROR,
+                "How far, in meters, reducing may move the surface; a quarter of the spacing if"
+                        + " empty, 0 not to reduce.");
         describeParam(SdfNodes.CENTER, "The middle, as x, y, z in meters.");
         describeParam(SdfNodes.RADIUS, "The radius, in meters.");
         describeParam(SdfNodes.RADII, "The radius along each axis, as x, y, z in meters.");
