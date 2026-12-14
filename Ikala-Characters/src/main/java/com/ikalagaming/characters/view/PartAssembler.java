@@ -6,6 +6,7 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.MaterialTemplate;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Rig;
+import com.ikalagaming.characters.design.WearRules;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.PoseSolver;
@@ -29,6 +30,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -347,7 +349,8 @@ public final class PartAssembler {
      * @param registry The loaded definitions, which find the parts' files.
      * @param files Files read before, on the plan's rig, added to.
      * @param allForms Whether to add each layer's meshes for every clothing form it has; if not,
-     *     the parts are all worn together, so accessories move out to rest on them.
+     *     the parts are all worn together, so accessories move out to rest on them, and clothing
+     *     leaves off the slots body parts leave unclothed.
      * @param forms The clothing form each layer is worn in, by part, when not adding every form.
      * @param slotStandoffs How far the body part in each slot stands out, which layers with form
      *     targets are pushed out by.
@@ -368,7 +371,8 @@ public final class PartAssembler {
                 new Merger(
                         PartForms.shares(plan, slotStandoffs),
                         plan,
-                        template -> registry.get(MaterialTemplate.class, template));
+                        template -> registry.get(MaterialTemplate.class, template),
+                        allForms ? Set.of() : WearRules.unclothedSlots(parts));
         // Placements turn about the sockets of the rig's rest skeleton, built when first needed
         Skeleton[] restSkeleton = {null};
         for (Part part : parts) {
@@ -558,20 +562,26 @@ public final class PartAssembler {
         /** Finds a material template by its ID, null for one that isn't loaded. */
         private final Function<Id, MaterialTemplate> templates;
 
+        /** The body slots worn body parts leave unclothed, which covering parts leave off. */
+        private final Set<String> unclothed;
+
         /**
          * A merger.
          *
          * @param amounts How far layers push out over each body slot.
          * @param plan The plan.
          * @param templates Finds a material template by its ID, null for one that isn't loaded.
+         * @param unclothed The body slots worn body parts leave unclothed.
          */
         Merger(
                 Map<String, Float> amounts,
                 BodyPlan plan,
-                Function<Id, MaterialTemplate> templates) {
+                Function<Id, MaterialTemplate> templates,
+                Set<String> unclothed) {
             this.amounts = amounts;
             this.plan = plan;
             this.templates = templates;
+            this.unclothed = unclothed;
         }
 
         /**
@@ -624,6 +634,11 @@ public final class PartAssembler {
                 }
                 if (part.covering() && !amounts.isEmpty()) {
                     piece = PartForms.displace(piece, amounts);
+                }
+                if (part.covering() && !unclothed.isEmpty()) {
+                    piece =
+                            UnclothedSlots.without(
+                                    piece, UnclothedSlots.bones(source.rig(), plan, unclothed));
                 }
                 int material = material(source, piece.material(), part);
                 parts.add(

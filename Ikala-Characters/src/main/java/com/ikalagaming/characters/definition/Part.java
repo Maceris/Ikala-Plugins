@@ -61,6 +61,8 @@ import java.util.Set;
  *     have, or null for any: in the editor, a body part of a thicker form locks it out.
  * @param ends For body parts, outer seams where it ends, like a stump's: the slots beyond them are
  *     left empty, and in the editor it locks out what would fill them.
+ * @param unclothed For body parts, slots it fills that take no clothing, like a digitigrade lower
+ *     leg: clothing over the rest of the body leaves them off, as pants end at the knee.
  * @param chainLength For parts on an extension chain, how much longer its bones are than the rig's:
  *     one scale for every bone, or one per bone from the root out; empty for the rig's lengths.
  * @param wing For a wing, its own poses in place of the plan's for its chain, or null.
@@ -193,6 +195,14 @@ public record Part(
                 @Optional
                 List<String> ends,
         @Doc(
+                        "For body parts: slots it fills that take no clothing, like \"lowerLeg.L\""
+                                + " for a digitigrade leg whose raised heel no garment's lower leg"
+                                + " fits over. Clothing worn over the rest of the body leaves those"
+                                + " slots off, as pants end at the knee; in the editor, clothing"
+                                + " covering only those slots is locked out.")
+                @Optional
+                List<String> unclothed,
+        @Doc(
                         "For parts on an extension chain: how much longer its bones are than the"
                                 + " rig's, one number for every bone or one per bone from the root"
                                 + " out, so a long tail's mesh fits its own chain. Its mesh is made"
@@ -297,6 +307,9 @@ public record Part(
 
     /** The field for the seams a body part ends at. */
     public static final String FIELD_ENDS = "ends";
+
+    /** The field for the slots a body part fills that take no clothing. */
+    public static final String FIELD_UNCLOTHED = "unclothed";
 
     /** The field for the stacking order of a body part that covers slots. */
     public static final String FIELD_ORDER = "order";
@@ -850,6 +863,7 @@ public record Part(
                 checks.error(JsonPath.at(FIELD_FITS_OVER), NO_FORM + fitsOver + "'");
             }
         }
+        checkUnclothed(checks, body);
         if (!ends.isEmpty() && kind != PartKind.BODY) {
             checks.error(JsonPath.at(FIELD_ENDS), "Only body parts end at a seam");
         } else if (!ends.isEmpty()) {
@@ -1096,8 +1110,31 @@ public record Part(
     }
 
     /**
+     * Checks the slots a body part leaves unclothed are slots it fills.
+     *
+     * @param checks Where problems go.
+     * @param body The plan.
+     */
+    private void checkUnclothed(Checks checks, BodyPlan body) {
+        if (!unclothed.isEmpty() && kind != PartKind.BODY) {
+            checks.error(JsonPath.at(FIELD_UNCLOTHED), "Only body parts leave slots unclothed");
+            return;
+        }
+        for (int i = 0; i < unclothed.size(); ++i) {
+            String slot = unclothed.get(i);
+            if (body.slot(slot) == null) {
+                checks.error(JsonPath.at(FIELD_UNCLOTHED, i), BodyPlan.NO_BODY_SLOT + slot + "'");
+            } else if (!fills.contains(slot)) {
+                checks.error(
+                        JsonPath.at(FIELD_UNCLOTHED, i),
+                        "It doesn't fill '" + slot + "', so it can't leave it unclothed");
+            }
+        }
+    }
+
+    /**
      * Check that the other side's part exists, is the same kind for the same plan, names this one
-     * back if it names any, and goes in the mirrored places.
+     * back if it names any, and goes in the mirrored places, leaving the mirrored slots unclothed.
      *
      * @param checks Where problems go.
      * @param body The plan.
@@ -1135,6 +1172,18 @@ public record Part(
                             + expected
                             + ", not "
                             + otherPlaces);
+        }
+        Set<String> expectedUnclothed = new LinkedHashSet<>();
+        unclothed.forEach(slot -> expectedUnclothed.add(mirrored(body, slot)));
+        if (!new LinkedHashSet<>(other.unclothed()).equals(expectedUnclothed)) {
+            checks.error(
+                    path,
+                    "'"
+                            + pair
+                            + "' should leave the other side's slots "
+                            + expectedUnclothed
+                            + " unclothed, not "
+                            + other.unclothed());
         }
     }
 

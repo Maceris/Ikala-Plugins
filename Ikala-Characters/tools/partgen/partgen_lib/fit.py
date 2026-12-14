@@ -409,6 +409,7 @@ def write_body_part(config, batch, brief, part, rule):
         name = "%s_%s" % (brief["id"], side)
         mirror = side == "r"
         slots = [other_side(s) if mirror else s for s in part["covers"]]
+        unclothed = [other_side(s) if mirror else s for s in brief.get("unclothed", [])]
         seams = {other_side(s) if mirror else s: mode for s, mode in part["seams"].items()}
         left_open = ",".join(s for s, mode in seams.items() if mode == "open")
         meshes = {}
@@ -425,7 +426,8 @@ def write_body_part(config, batch, brief, part, rule):
                                *(["--mirror"] if mirror else []),
                                "--slots", ",".join(slots), "--name", name, "--out", target,
                                "--preview", out / ("%s_%s" % (side, variant)),
-                               *(["--open", left_open] if left_open else [])):
+                               *(["--open", left_open] if left_open else []),
+                               *(["--unclothed", ",".join(unclothed)] if unclothed else [])):
                 print("The %s %s mesh failed for %s; see %s" % (variant, side, brief["id"], log))
                 return None
             variant_report = out / ("%s_%s" % (side, variant)) / "variant.json"
@@ -451,6 +453,8 @@ def write_body_part(config, batch, brief, part, rule):
         }
         if any(mode != "weld" for mode in seams.values()):
             definition["seams"] = {s: mode for s, mode in seams.items() if mode != "weld"}
+        if unclothed:
+            definition["unclothed"] = unclothed
         definitions.append((side, name, definition))
         ids.append(part_id)
     # One size for both sides and bodies: the brief's, else the thickest any of them needs
@@ -546,6 +550,9 @@ def fit_body_part(config, batch, brief):
          ["--part", out / "part.glb", "--body", body, "--out", out, "--slots", slots,
           "--triangles", rule["triangles"], "--beyond", beyond_of(brief, rule)]
          + (["--size", brief["size"]] if "size" in brief else [])
+         # A digitigrade leg's raised heel stands out far past any clothing form; clothing leaves
+         # its lower leg off instead
+         + (["--unclothed", ",".join(brief["unclothed"])] if brief.get("unclothed") else [])
          # A brief may let a part be reined in further, like a bulky robot leg made to fit pants
          + (["--rein-least", fit["reinLeast"]] if "reinLeast" in fit else [])
          # And a foot standing on talons curled below its sole be squashed further to stand

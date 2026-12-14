@@ -162,6 +162,29 @@ public record PartRegions(
             boolean @NonNull [] base,
             boolean @NonNull [] wearable,
             int[] order) {
+        return of(character, base, wearable, order, null);
+    }
+
+    /**
+     * Work out the regions for a character as {@link #of(ImportedCharacter, boolean[], boolean[],
+     * int[])} does, with some triangles never hidden whatever covers them, like a digitigrade lower
+     * leg's, which clothing over the rest of the body leaves off (see {@link UnclothedSlots}).
+     *
+     * @param character The character.
+     * @param base Whether each part is part of the body, which wearable parts hide.
+     * @param wearable Whether each part is worn over the body.
+     * @param order Where each wearable part stacks, higher over lower; null for wearable parts
+     *     never hiding each other.
+     * @param uncovered For each part, whether each of its triangles is never hidden; null, or null
+     *     for a part, for none.
+     * @return The regions.
+     */
+    public static PartRegions of(
+            @NonNull ImportedCharacter character,
+            boolean @NonNull [] base,
+            boolean @NonNull [] wearable,
+            int[] order,
+            boolean[][] uncovered) {
         List<ImportedCharacter.Part> parts = character.parts();
 
         // Which wearable parts cover each triangle that can be hidden, and how much area each
@@ -196,8 +219,9 @@ public record PartRegions(
             if (byTriangle == null) {
                 continue;
             }
+            boolean[] bare = uncovered == null ? null : uncovered[p];
             for (int t = 0; t < byTriangle.length; ++t) {
-                if (byTriangle[t] == null) {
+                if (byTriangle[t] == null || bare != null && bare[t]) {
                     byTriangle[t] = new BitSet();
                 }
                 areas.merge(byTriangle[t], area(parts.get(p), t), Float::sum);

@@ -660,6 +660,7 @@ public final class CharacterEditor {
                         session.lastWorn);
         session.shown.setHiddenRegions(session.regions.hidden(session.lastWorn));
         session.pushed.clear();
+        session.bared.clear();
         session.rested.clear();
         sync.pushForms(
                 session, session.lastWorn, session.look.slotStandoffs(CharacterLook.NO_PREVIEW, 0));

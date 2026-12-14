@@ -335,4 +335,32 @@ class TestWearRules {
         Assertions.assertEquals("shoulderPads.L", Part.mirrored(plan, "shoulderPads.R"));
         Assertions.assertEquals("helmet", Part.mirrored(plan, "helmet"));
     }
+
+    /**
+     * A body part leaving a slot unclothed locks out clothing for only that slot, wears clothing
+     * covering more, and neither sizes nor pushes out clothing over that slot.
+     */
+    @Test
+    void unclothed() {
+        Part paw = part(Id.parse("ikala:part/biped/paw_arm_l"));
+        Part wraps = part(Id.parse("ikala:part/biped/hand_wraps"));
+        Part wrapLeft = part(Id.parse("ikala:part/biped/wrap_left"));
+        Assertions.assertEquals(java.util.Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw)));
+        Assertions.assertEquals(
+                java.util.Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw, part(COAT))));
+
+        Assertions.assertTrue(WearRules.lockedOut(plan, paw, wrapLeft));
+        Assertions.assertFalse(WearRules.lockedOut(plan, paw, wraps));
+        // The right one's hand is clothed: only the paw's own side is left off
+        Assertions.assertFalse(
+                WearRules.lockedOut(plan, part(Id.parse("ikala:part/biped/paw_arm_r")), wrapLeft));
+
+        // Bulky, but only over the hand, which the wraps leave off
+        Assertions.assertNull(WearRules.formFor(plan, wraps, List.of(paw)));
+        Assertions.assertEquals(
+                Map.of("lowerArm.L", "bulky"), WearRules.slotForms(plan, List.of(paw)));
+        Map<String, Float> standoffs = WearRules.slotStandoffs(plan, List.of(paw));
+        Assertions.assertTrue(standoffs.containsKey("lowerArm.L"), standoffs.toString());
+        Assertions.assertFalse(standoffs.containsKey("hand.L"), standoffs.toString());
+    }
 }

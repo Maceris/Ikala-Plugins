@@ -43,6 +43,27 @@ items. Now, in the editor only, a part locks out clothing over its slots that on
 clothing or armor items: it fits them by form and standoffs and hides what is underneath. Layers list the slots they
 really cover (`covers`), so a tight t-shirt still goes over bulky forearms.
 
+## Unclothed slots
+
+Some body parts no form fits round. A digitigrade leg bends back from the knee to a heel raised 10-15 cm behind
+where a human shin is, two to three times the bulky form's limit, and reined in that far it is a human shin again. Such
+a part lists the slots it fills that take no clothing (`unclothed`, like `lowerLeg.L`), and the size check skips
+them. Clothing worn over the rest of the body leaves those slots off: pants end at the knee on that leg and stay whole
+on the other.
+
+A game still never refuses an item. When a look is put together, a covering part's triangles skinned mostly to an
+unclothed slot's own bones (more than half their corners' weight) are dropped, before what covers the body is worked
+out, so the leg isn't hidden under pants that are no longer there. Only the slot's own bones count, not those hanging
+from it, so leaving the lower leg unclothed doesn't take a boot's foot. The editor shows every candidate garment whole
+and works out what covers the body once, so a body part's triangles on its unclothed slots are never hidden, and the
+worn garments are trimmed the same way as they are shown. In the editor, clothing covering only unclothed slots, like
+greaves over that leg, is locked out, as clothing hanging past a stump is.
+
+Unclothed slots don't size the clothing over the rest of the body, and clothing isn't pushed out for them: the leg's
+form counts only over the slots it leaves clothed. The cut follows the garment's skinning, so it lands where the
+garment's weights pass from the thigh to the shin, a little below the knee, as an open hem; the garment isn't closed
+there.
+
 ## Per-slot targets, pushed by standoffs
 
 A garment pushed out whole for one bulky arm floated off the waist and neck, so a layer carries one morph target per

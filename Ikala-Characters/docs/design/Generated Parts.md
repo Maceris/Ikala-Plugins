@@ -143,9 +143,13 @@ lower leg, a bird's scaly shank or a horse's cannon, and pictured on their own t
 the ankle, joined to it by a flat plate, and too long to stand without being crushed. They are generated with the lower
 leg, from the knee down, so the part brings its own shank and its foot follows the leg's length.
 
-Talons are not generated. Over a bird stand-in the pictures came right, but TRELLIS gave their thin toes and hooked
-talons back as lumps, and fitted they were unrecognizable, so taloned and clawed feet are to be made by hand. The
-stand-in and the fit steps built for them below stay for other animal legs.
+Animal legs are not generated: taloned feet, digitigrade legs and other legs of an unhuman shape are to be made by
+hand. SDXL draws a lone leg of a strange shape only by luck. Over a bird stand-in the talon pictures came right, but
+TRELLIS gave their thin toes and hooked talons back as lumps, unrecognizable once fitted. Over a dog's hind leg, a
+digitigrade leg came out as often as not as a whole wolf with its head on the open knee, and the legs it did draw
+were a shaggy mass from knee to hock over a thin pastern. A hand-made digitigrade leg still needs its lower leg
+unclothed (`unclothed`, see Unclothed slots in Clothing Fit.md), and a brief may still say so, so the size check
+skips that slot. The stand-ins and the fit steps built for them below stay, for a part they would help.
 
 Painted over the mannequin's lower leg and foot, a bird's leg still came out as a human shin and five-toed foot in
 yellow scales: any guide strong enough to place the leg held the human shape, and with the guide too weak to, naming a

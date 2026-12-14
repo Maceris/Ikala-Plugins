@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bodies import load_body, merged, nearest, tree, world_vertices  # noqa: E402
-from fit_body import (clothed_slots, form_for, outer_seams, plan_forms, plan_slots,  # noqa: E402
+from fit_body import (clothed_slots, form_for, leave_unclothed, outer_seams, plan_forms, plan_slots,  # noqa: E402
                       seam_plane, slot_radii)
 from shape_layer import bone_segments, points_of, reduce, set_points  # noqa: E402
 from blend import import_figure, render  # noqa: E402
@@ -655,6 +655,9 @@ def main():
     parser.add_argument("--rein-least", type=float, default=REIN_LEAST,
                         help="The least share of how far it stands out that reining it in may"
                              " scale it to before it is rejected.")
+    parser.add_argument("--unclothed", default="",
+                        help="Comma-separated slots the part leaves unclothed, which clothing"
+                             " leaves off, so it isn't held to a clothing form there.")
     parser.add_argument("--stand-in", help="The stand-in the part was painted and lined up on "
                                            "(see stand_ins.py), whose slots own its points.")
     parser.add_argument("--floor-whole", action="store_true",
@@ -669,6 +672,7 @@ def main():
     parser.add_argument("--java", default="java", help="The java to run it with.")
     args = parser.parse_args(argv)
     VOXEL = args.voxel
+    leave_unclothed(args.unclothed)
     os.makedirs(args.out, exist_ok=True)
     names = [s for s in args.slots.split(",") if s]
     left_open = {s for s in args.open.split(",") if s}

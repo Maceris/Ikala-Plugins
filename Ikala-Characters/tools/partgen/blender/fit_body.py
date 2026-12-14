@@ -137,9 +137,22 @@ def slot_radii(variant):
             for slot in plan["slots"]}
 
 
+# Slots the part being fitted leaves unclothed, like a digitigrade lower leg: clothing leaves them
+# off, so the part needn't fit in a clothing form there (see leave_unclothed)
+UNCLOTHED = set()
+
+
+def leave_unclothed(slots):
+    """Take some slots the part being fitted fills as unclothed, given comma-separated: they are
+    no longer among clothed_slots(), so the part may stand out there as far as it likes."""
+    UNCLOTHED.clear()
+    UNCLOTHED.update(s for s in slots.split(",") if s)
+
+
 def clothed_slots():
-    """The body slots clothing goes over."""
-    return {slot["id"] for slot in read_plan()["slots"] if slot.get("clothed")}
+    """The body slots clothing goes over, but those the part being fitted leaves unclothed."""
+    return {slot["id"] for slot in read_plan()["slots"]
+            if slot.get("clothed") and slot["id"] not in UNCLOTHED}
 
 
 def form_for(shares, forms):

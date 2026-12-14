@@ -6,6 +6,7 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.design.WearRules;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.PoseSolver;
@@ -21,6 +22,7 @@ import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartForms;
 import com.ikalagaming.characters.view.PartSlots;
 import com.ikalagaming.characters.view.ShownCharacter;
+import com.ikalagaming.characters.view.UnclothedSlots;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -196,8 +198,9 @@ final class ShownSync {
     }
 
     /**
-     * Push the shown layers that have form targets out over the slots of bulky body parts, and move
-     * the shown accessories out to rest on what is worn under them, each only when how far it moves
+     * Push the shown layers that have form targets out over the slots of bulky body parts, leave
+     * shown clothing off the slots worn body parts leave unclothed (see {@link UnclothedSlots}),
+     * and move the shown accessories out to rest on what is worn under them, each only when that
      * changes.
      *
      * @param session The design shown.
@@ -209,15 +212,39 @@ final class ShownSync {
     void pushForms(EditorSession session, List<Integer> worn, Map<String, Float> slotStandoffs) {
         Map<String, Float> amounts = PartForms.shares(session.plan, slotStandoffs);
         ImportedCharacter character = session.prepared.character();
+        List<Part> definitions = session.prepared.partDefinitions();
+        List<Part> wornParts = new ArrayList<>();
+        for (int index : worn) {
+            Part definition = definitions.get(index);
+            if (definition != null) {
+                wornParts.add(definition);
+            }
+        }
+        Set<String> unclothed = WearRules.unclothedSlots(wornParts);
+        boolean[] bareBones =
+                unclothed.isEmpty()
+                        ? null
+                        : UnclothedSlots.bones(character.rig(), session.plan, unclothed);
         for (int index : worn) {
             ImportedCharacter.Part part = character.parts().get(index);
-            if (part.formTargets().isEmpty()) {
+            Part definition = definitions.get(index);
+            boolean covering = definition != null && definition.covering();
+            Set<String> bare = covering && bareBones != null ? unclothed : Set.of();
+            if (part.formTargets().isEmpty()
+                    && bare.isEmpty()
+                    && !session.bared.containsKey(index)) {
                 continue;
             }
-            Map<String, Float> own = PartForms.forPart(part, amounts);
-            if (!own.equals(session.pushed.getOrDefault(index, Map.of()))) {
+            Map<String, Float> own =
+                    part.formTargets().isEmpty() ? Map.of() : PartForms.forPart(part, amounts);
+            if (!own.equals(session.pushed.getOrDefault(index, Map.of()))
+                    || !bare.equals(session.bared.getOrDefault(index, Set.of()))) {
                 session.pushed.put(index, own);
-                session.shown.replaceVertices(index, PartForms.displace(part, own));
+                session.bared.put(index, bare);
+                ImportedCharacter.Part pushed =
+                        own.isEmpty() ? part : PartForms.displace(part, own);
+                session.shown.replaceVertices(
+                        index, bare.isEmpty() ? pushed : UnclothedSlots.without(pushed, bareBones));
             }
         }
         restAccessories(session, worn);

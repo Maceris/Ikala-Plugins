@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bake_body import dress_caps  # noqa: E402
 from bodies import body_meshes, merged, nearest, tree  # noqa: E402
-from fit_body import outer_seams, plan_forms, plan_slots, seam_plane, slot_radii  # noqa: E402
+from fit_body import (leave_unclothed, outer_seams, plan_forms, plan_slots, seam_plane,  # noqa: E402
+                      slot_radii)
 from shape_body import (bridge, close_strays, form_of, mannequin_ring, mark_rings,  # noqa: E402
                         orient_out, slot_owners, trim, vertex_areas)
 from shape_layer import bone_segments  # noqa: E402
@@ -88,7 +89,10 @@ def main():
     parser.add_argument("--mirror", action="store_true",
                         help="Mirror it onto the other side first.")
     parser.add_argument("--open", default="", help="Comma-separated seams left open.")
+    parser.add_argument("--unclothed", default="",
+                        help="Comma-separated slots the part leaves unclothed (on its own side).")
     args = parser.parse_args(argv)
+    leave_unclothed(args.unclothed)
     names = [s for s in args.slots.split(",") if s]
     left_open = {s for s in args.open.split(",") if s}
 

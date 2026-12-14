@@ -16,6 +16,7 @@ import org.joml.Vector3f;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the character editor keeps about the design it shows: the built design, the character on the
@@ -52,6 +53,13 @@ final class EditorSession {
      * index, to move one again only when that changes; see {@link PartForms}.
      */
     final Map<Integer, Map<String, Float>> pushed = new HashMap<>();
+
+    /**
+     * The body slots left unclothed that each shown covering part leaves off, by part index, to
+     * trim one again only when that changes; see {@link
+     * com.ikalagaming.characters.view.UnclothedSlots}.
+     */
+    final Map<Integer, Set<String>> bared = new HashMap<>();
 
     /**
      * How far each shown accessory is moved out to rest on what is worn under it, by part index, to
@@ -118,6 +126,7 @@ final class EditorSession {
         shown.close();
         shown = null;
         pushed.clear();
+        bared.clear();
         rested.clear();
     }
 }

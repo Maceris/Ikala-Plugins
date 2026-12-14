@@ -1,5 +1,6 @@
 // Parts for the wear rules: exclusive tags, requirements, pairs, what a full helm and a hat cover,
-// and editor locks: tape too thin for claws, and a forearm ending at the wrist
+// and editor locks: tape too thin for claws, a forearm ending at the wrist, and a wrap for only a
+// hand a paw arm leaves unclothed
 [
   {
     "id": "ikala:part/biped/coat_long",
@@ -100,5 +101,30 @@
     "fills": ["hand.R"],
     "form": "bulky",
     "pair": "ikala:part/biped/claw_l"
+  },
+  {
+    "id": "ikala:part/biped/paw_arm_l",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["lowerArm.L", "hand.L"],
+    "unclothed": ["hand.L"],
+    "form": "bulky",
+    "pair": "ikala:part/biped/paw_arm_r"
+  },
+  {
+    "id": "ikala:part/biped/paw_arm_r",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["lowerArm.R", "hand.R"],
+    "unclothed": ["hand.R"],
+    "form": "bulky",
+    "pair": "ikala:part/biped/paw_arm_l"
+  },
+  {
+    "id": "ikala:part/biped/wrap_left",
+    "plan": "ikala:biped",
+    "kind": "layer",
+    "fills": ["wraps"],
+    "covers": ["hand.L"]
   }
 ]

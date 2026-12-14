@@ -467,6 +467,9 @@ public final class CharacterBuilds {
         // Where each layer part stacks: the highest of the layers it fills, so an outfit
         // filling a shirt and pants layer goes under a jacket
         int[] order = new int[character.parts().size()];
+        // A body part's triangles on slots it leaves unclothed are never hidden: clothing leaves
+        // them off, and in the editor the candidates covering them are whole
+        boolean[][] uncovered = new boolean[base.length][];
         for (int p = 0; p < base.length; ++p) {
             Part part = registry.get(Part.class, assembled.partIds().get(p));
             base[p] = part.kind() == Part.PartKind.BODY;
@@ -474,8 +477,14 @@ public final class CharacterBuilds {
             // part covering slots, like a knee boot, is worn over the ones it covers
             wearable[p] = part.covering() && part.extension() == null;
             order[p] = part.coveringOrder(plan);
+            if (base[p] && !part.unclothed().isEmpty()) {
+                uncovered[p] =
+                        UnclothedSlots.bareTriangles(
+                                character.parts().get(p),
+                                UnclothedSlots.bones(character.rig(), plan, part.unclothed()));
+            }
         }
-        return PartRegions.of(character, base, wearable, order);
+        return PartRegions.of(character, base, wearable, order, uncovered);
     }
 
     /**

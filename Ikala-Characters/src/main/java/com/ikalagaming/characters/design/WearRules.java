@@ -29,8 +29,10 @@ import java.util.function.Function;
  * </ul>
  *
  * <p>In the editor a body part also locks out what can't go with it (see {@link #locksOut}): what
- * is too thin to go over it, and what would hang from a stump. Locks are the editor's only; a game
- * wears clothing and armor items over any body, fitting them by forms and standoffs.
+ * is too thin to go over it, what would hang from a stump, and clothing only for slots it leaves
+ * unclothed. Locks are the editor's only; a game wears clothing and armor items over any body,
+ * fitting them by forms and standoffs and leaving off what lies over unclothed slots (see {@link
+ * #unclothedSlots}).
  *
  * @author Ches Burks
  */
@@ -75,6 +77,8 @@ public final class WearRules {
      *       or giving no limit, goes over it.
      *   <li>As a stump: a body part filling a slot beyond a seam it ends at, like a hand past a
      *       forearm stump's wrist, or a layer covering only such slots.
+     *   <li>By slots it leaves unclothed: a layer covering only those, like greaves over a
+     *       digitigrade lower leg. A layer covering more, like pants, is worn and leaves them off.
      * </ul>
      *
      * @param plan The plan.
@@ -92,21 +96,50 @@ public final class WearRules {
                 && other.covering()
                 && plan.formIndex(body.form()) > plan.formIndex(other.fitsOver())) {
             Set<String> covered = other.coveredSlots(plan);
-            if (body.fills().stream().anyMatch(covered::contains)) {
+            if (clothedFills(body).stream().anyMatch(covered::contains)) {
                 return true;
             }
         }
         Set<String> cut = body.slotsCutOff(plan);
-        if (cut.isEmpty()) {
-            return false;
-        }
         if (other.kind() == Part.PartKind.BODY) {
             return other.fills().stream().anyMatch(cut::contains);
         }
+        // What clothing can't go over: slots past a stump and slots left unclothed
+        Set<String> bare = new LinkedHashSet<>(cut);
+        bare.addAll(body.unclothed());
         Set<String> covered = other.coveredSlots(plan);
         return other.kind() == Part.PartKind.LAYER
                 && !covered.isEmpty()
-                && cut.containsAll(covered);
+                && bare.containsAll(covered);
+    }
+
+    /**
+     * The slots a body part fills that take clothing: all it fills but those it leaves unclothed.
+     *
+     * @param body The body part.
+     * @return The slots.
+     */
+    private static Set<String> clothedFills(Part body) {
+        Set<String> slots = new LinkedHashSet<>(body.fills());
+        body.unclothed().forEach(slots::remove);
+        return slots;
+    }
+
+    /**
+     * The body slots worn body parts leave unclothed, which clothing over them leaves off, as pants
+     * end at the knee over a digitigrade leg.
+     *
+     * @param worn The parts worn.
+     * @return The slots.
+     */
+    public static Set<String> unclothedSlots(@NonNull Collection<Part> worn) {
+        Set<String> slots = new LinkedHashSet<>();
+        for (Part part : worn) {
+            if (part.kind() == Part.PartKind.BODY) {
+                slots.addAll(part.unclothed());
+            }
+        }
+        return slots;
     }
 
     /**
@@ -195,7 +228,7 @@ public final class WearRules {
 
     /**
      * The clothing form a layer is shown in: the thickest form among worn body parts that fill a
-     * slot the layer covers.
+     * slot the layer covers and don't leave it unclothed.
      *
      * @param plan The plan.
      * @param layer The layer part.
@@ -219,7 +252,7 @@ public final class WearRules {
         for (Part part : worn) {
             if (part.kind() == Part.PartKind.BODY
                     && part.form() != null
-                    && part.fills().stream().anyMatch(covered::contains)) {
+                    && clothedFills(part).stream().anyMatch(covered::contains)) {
                 thickest = Math.max(thickest, plan.formIndex(part.form()));
             }
         }
@@ -232,8 +265,8 @@ public final class WearRules {
      *
      * @param plan The body plan, with its forms.
      * @param worn The parts worn.
-     * @return The form by slot, the thickest where parts share one; slots with no body part or a
-     *     body part of the first form are left out.
+     * @return The form by slot, the thickest where parts share one; slots with no body part, a body
+     *     part of the first form, or one leaving the slot unclothed are left out.
      */
     public static Map<String, String> slotForms(
             @NonNull BodyPlan plan, @NonNull Collection<Part> worn) {
@@ -246,7 +279,7 @@ public final class WearRules {
             if (index <= 0) {
                 continue;
             }
-            for (String slot : part.fills()) {
+            for (String slot : clothedFills(part)) {
                 String held = forms.get(slot);
                 if (held == null || plan.formIndex(held) < index) {
                     forms.put(slot, part.form());
@@ -320,8 +353,10 @@ public final class WearRules {
             }
         }
         slots.addAll(part.standoffSides().keySet());
-        // On the slots it covers it is clothing over the body part there, not body
+        // On the slots it covers it is clothing over the body part there, not body; clothing
+        // leaves the slots it leaves unclothed off, so nothing is pushed out over them
         part.covers().forEach(slots::remove);
+        part.unclothed().forEach(slots::remove);
         return slots;
     }
 

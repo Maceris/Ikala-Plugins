@@ -302,6 +302,13 @@
           },
           "description": "For body parts: outer seams where it ends, like \"elbow.R\" for an upper arm stump. The slots beyond them are left empty: in the editor it locks out what would fill them, and its mesh closes the seam itself."
         },
+        "unclothed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For body parts: slots it fills that take no clothing, like \"lowerLeg.L\" for a digitigrade leg whose raised heel no garment's lower leg fits over. Clothing worn over the rest of the body leaves those slots off, as pants end at the knee; in the editor, clothing covering only those slots is locked out."
+        },
         "chainLength": {
           "type": "array",
           "items": {

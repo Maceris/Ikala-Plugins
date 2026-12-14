@@ -97,7 +97,7 @@ class TestCharacterLoader {
         CharacterRegistry registry = result.registry();
         Assertions.assertEquals(1, registry.all(Rig.class).size());
         Assertions.assertEquals(2, registry.all(Slider.class).size());
-        Assertions.assertEquals(24, registry.all(Part.class).size());
+        Assertions.assertEquals(27, registry.all(Part.class).size());
         BodyPlan biped = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
         Assertions.assertNotNull(biped);
         Assertions.assertEquals(2, biped.matchingSliders(registry.all(Slider.class)).size());
@@ -355,6 +355,54 @@ class TestCharacterLoader {
         // A scale can differ by axis, but must grow along each
         Assertions.assertTrue(problems.contains("placement.male.scale"), problems);
         Assertions.assertFalse(problems.contains("$[1].placement"), problems);
+    }
+
+    /**
+     * Only body parts leave slots unclothed, only slots they fill, and a pair leaves the mirrored
+     * slots unclothed.
+     */
+    @Test
+    void testUnclothedProblems() throws Exception {
+        Path root = copy();
+        write(
+                root.resolve("part/unclothed.json"),
+                """
+                [
+                  {
+                    "id": "ikala:part/biped/paw_l",
+                    "plan": "ikala:biped",
+                    "kind": "body",
+                    "fills": ["lowerArm.L", "hand.L"],
+                    "unclothed": ["hand.L", "lowerArm.R"],
+                    "pair": "ikala:part/biped/paw_r"
+                  },
+                  {
+                    "id": "ikala:part/biped/paw_r",
+                    "plan": "ikala:biped",
+                    "kind": "body",
+                    "fills": ["lowerArm.R", "hand.R"],
+                    "pair": "ikala:part/biped/paw_l"
+                  },
+                  {
+                    "id": "ikala:part/biped/bare_wrap",
+                    "plan": "ikala:biped",
+                    "kind": "layer",
+                    "fills": ["wraps"],
+                    "unclothed": ["hand.L"]
+                  }
+                ]
+                """);
+        CharacterLoader.Result result =
+                CharacterLoader.load(List.of(new ContentSource("ikala", root)));
+        String problems = text(result);
+        Assertions.assertTrue(
+                problems.contains("It doesn't fill 'lowerArm.R', so it can't leave it unclothed"),
+                problems);
+        Assertions.assertFalse(problems.contains("unclothed[0]"), problems);
+        Assertions.assertTrue(
+                problems.contains("should leave the other side's slots [hand.R, lowerArm.L]"),
+                problems);
+        Assertions.assertTrue(problems.contains("Only body parts leave slots unclothed"), problems);
     }
 
     /** Animation sets and styles are checked against their plan, and repeats are warned about. */

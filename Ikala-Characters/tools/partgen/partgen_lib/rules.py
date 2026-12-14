@@ -14,7 +14,7 @@ PLAN = TOOLS.parent.parent / "src/main/resources/characters/ikala/bodyPlan/biped
 BRIEF_KEYS = frozenset((
     "armor", "chain", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
     "layers", "length", "material", "oneSide", "seams", "size", "sketch", "sketchEnd",
-    "sketchStrength", "slots", "socket", "tags"))
+    "sketchStrength", "slots", "socket", "tags", "unclothed"))
 BRIEF_KINDS = ("accessory", "layer", "body", "extension")
 # The material templates a brief's "material" may name, by that name; a part is "standard" unless
 # its brief says otherwise. Fur parts are drawn as their mesh's own surface (see "Fur is the mesh's
