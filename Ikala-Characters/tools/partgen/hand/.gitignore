@@ -1,2 +1,6 @@
 reference_*.glb
 reference_*.log
+# Parts built from geometry graphs (*.modelgraph.yml) are written beside them on each fit;
+# only meshes made another way, like dog_leg.py's, are kept
+*.glb
+!digitigrade_leg.glb

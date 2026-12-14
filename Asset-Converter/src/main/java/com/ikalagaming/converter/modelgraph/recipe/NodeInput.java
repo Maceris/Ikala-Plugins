@@ -9,6 +9,7 @@ import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
 
 import lombok.NonNull;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,13 +23,30 @@ import java.util.Map;
  * @param slots The model's slots, in order.
  * @param footprint The model's cells.
  * @param inputs The values linked into each input, by pin; an input with no link has none.
+ * @param folder The folder files a node names are relative to: the graph's own.
  */
 public record NodeInput(
         @NonNull Map<String, String> params,
         @NonNull Map<String, Value> variables,
         @NonNull List<String> slots,
         @NonNull Footprint footprint,
-        @NonNull Map<String, Geometry> inputs) {
+        @NonNull Map<String, Geometry> inputs,
+        @NonNull Path folder) {
+    /**
+     * A file a parameter names, relative to the graph's folder.
+     *
+     * @param name The parameter.
+     * @return The file.
+     * @throws GridException If it is missing.
+     */
+    public Path file(@NonNull String name) {
+        final String text = text(name);
+        if (text.isEmpty()) {
+            throw new GridException(name + " is missing");
+        }
+        return folder.resolve(text).normalize();
+    }
+
     /**
      * A parameter's text.
      *

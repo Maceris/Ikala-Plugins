@@ -331,6 +331,48 @@ def run_blender(config, script, log, *arguments):
     return result.returncode == 0
 
 
+# What a geometry graph's file ends in; a brief naming one as its source is built first
+GRAPH_SUFFIX = ".modelgraph.yml"
+# The converter's command that builds a character part from a geometry graph
+BUILD_PARTS = "com.ikalagaming.converter.modelgraph.BuildParts"
+
+
+def newest(folder, pattern):
+    """The newest-versioned file in folder matching pattern, or None."""
+    found = sorted(pathlib.Path(folder).glob(pattern),
+                   key=lambda p: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", p.name)])
+    return found[-1] if found else None
+
+
+def run_converter(config, main, log, *arguments):
+    """Run one of the asset converter's commands from the asset editor's build (config.json's
+    "editorSource"), its output in a log. Gives whether it worked."""
+    source = pathlib.Path(config["editorSource"])
+    jars = [newest(source, "Ikala-Core-*.jar"), newest(source / "plugins", "Ikala-Graphics-*.jar"),
+            newest(source / "plugins", "Asset-Converter-*.jar")]
+    if None in jars:
+        raise SystemExit("No asset editor build in the editorSource folder " + str(source))
+    path = os.pathsep.join([str(j) for j in jars] + [str(source / "libs" / "*")])
+    with open(log, "w", encoding="utf8") as stream:
+        result = subprocess.run(
+            [config.get("java", "java"), "-Djava.awt.headless=true", "-cp", path, main]
+            + [str(a) for a in arguments], stdout=stream, stderr=subprocess.STDOUT)
+    return result.returncode == 0
+
+
+def source_mesh(config, brief, folder):
+    """A hand-made brief's source mesh: the glb it names, or the one its geometry graph builds
+    beside itself (the converter's BuildParts), built fresh each time. None if building failed;
+    the log is in folder."""
+    source = pathlib.Path(brief["source"])
+    if not source.name.endswith(GRAPH_SUFFIX):
+        return source
+    log = pathlib.Path(folder) / "build_parts.log"
+    if not run_converter(config, BUILD_PARTS, log, source):
+        return None
+    return source.with_name(source.name[:-len(GRAPH_SUFFIX)] + ".glb")
+
+
 def entry_env(batch, brief):
     """A brief's ENV as its manifest entry has it now."""
     entry = next((b for b in batch.load()["briefs"] if b["id"] == brief["id"]), brief)

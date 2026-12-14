@@ -11,7 +11,7 @@ import java.util.function.ToIntFunction;
  * What fields are combined and changed with. Each keeps its result a bound on the distance: smooth
  * blends and moves, turns, mirrors and repeats do so by their nature, a scale by multiplying by its
  * smallest factor, and a bend, twist, taper or displacement, which stretch space, by dividing by
- * how much they can stretch it ({@link #stretch}).
+ * how much they can stretch it ({@link Warped#stretch}).
  */
 public final class Operations {
     /** How fast the noise kernel changes, at most, per unit of its input: measured, with room. */

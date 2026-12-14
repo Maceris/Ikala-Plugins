@@ -9,7 +9,7 @@ from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body
     hand_made, material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of,
     templated, thickest_form)
 from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
-    fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args)
+    fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args, source_mesh)
 from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
     guide_key, guides, painted_area, painted_on)
 from partgen_lib.backs import make_backs
@@ -521,7 +521,8 @@ def fit_body_part(config, batch, brief):
     the brief's fit folder. Gives the reports, or None if a step failed.
 
     A hand-made part (a brief's "source") is already where it goes: it is only cut at its seams,
-    and baked from its own materials' colors, with no picture."""
+    and baked from its own materials' colors, with no picture. A source that is a geometry graph
+    is built into its glb first."""
     part, rule = body_of(brief)
     fit = dict(rule, **brief.get("fit", {}))
     folder = batch.brief_folder(brief["id"])
@@ -531,7 +532,11 @@ def fit_body_part(config, batch, brief):
     slots = ",".join(part["covers"])
     left_open = ",".join(seam for seam, mode in part["seams"].items() if mode == "open")
     if hand_made(brief):
-        mesh_args = ["--mesh", brief["source"], "--placed"]
+        source = source_mesh(config, brief, folder)
+        if source is None:
+            print("%s: building its graph failed; see %s" % (brief["id"], folder / "build_parts.log"))
+            return None
+        mesh_args = ["--mesh", source, "--placed"]
         picture_args = []
     else:
         mesh_args = ["--mesh", folder / brief["mesh"]["file"], "--guide",

@@ -114,8 +114,9 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     for obj in made:
         obj.select_set(True)
+    # Seam rings are edges with no faces, which the exporter leaves out unless told
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(args.out), export_format="GLB",
-                              use_selection=True)
+                              use_selection=True, use_mesh_edges=True)
     print("[mannequin_reference]", json.dumps({"objects": [o.name for o in made]}))
 
 

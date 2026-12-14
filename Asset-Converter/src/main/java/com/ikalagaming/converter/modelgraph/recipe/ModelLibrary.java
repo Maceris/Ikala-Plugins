@@ -293,6 +293,7 @@ public final class ModelLibrary {
         ShapeNodes.install(this);
         FieldNode.install(this);
         SdfNodes.install(this);
+        PartNodes.install(this);
         registerGeometry(
                 MERGE,
                 "Merge on Grid",

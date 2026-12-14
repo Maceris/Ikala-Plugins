@@ -117,11 +117,13 @@ carries, as the part format writes them ({"fx": "test:fx/motes", "offset": [...]
 "accent", ...}), placed at its socket unless one names a bone or socket;
 the right side's copy of a sided accessory has them mirrored.
 
-A body part brief may name a "source" mesh in place of pictures, a part made by hand (or in a
-geometry graph) where it goes on the male mannequin, relative to the briefs file, such as
-"../hand/digitigrade_leg.glb": it skips the images and meshes stages and is fitted from its
-mesh, keeping its own materials' colors, one tint group per material (see briefs/hand_1.json and
-the mannequin command for a reference to model against).
+A body part brief may name a "source" mesh in place of pictures, a part made by hand where it
+goes on the male mannequin, relative to the briefs file, such as "../hand/digitigrade_leg.glb":
+it skips the images and meshes stages and is fitted from its mesh, keeping its own materials'
+colors, one tint group per material (see briefs/hand_1.json and the mannequin command for a
+reference to model against). The source may be a geometry graph (*.modelgraph.yml) ending in a
+part output instead, which is built into its glb, beside it, each time the part is fitted, with
+the asset editor's build in config.json's "editorSource".
 
 Accessories are fitted on the face, head_top, back, hip, shoulder and forearm sockets. Clothing
 is lined up on the mannequin, cut

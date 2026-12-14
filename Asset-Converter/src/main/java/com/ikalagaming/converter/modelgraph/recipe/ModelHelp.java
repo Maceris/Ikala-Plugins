@@ -317,6 +317,33 @@ public final class ModelHelp {
                 SdfNodes.ERROR,
                 "How far, in meters, reducing may move the surface; a quarter of the spacing if"
                         + " empty, 0 not to reduce.");
+        describe(
+                PartNodes.BODY,
+                "The mannequin's slots as a field, closed across their open seams: to build a"
+                        + " part on, and to start it where the body's seams are.");
+        describe(
+                PartNodes.PART,
+                "A character part's mesh, which buildParts writes as a .glb beside the graph for"
+                        + " partgen to fit, a material for each slot.");
+        describeParam(
+                PartNodes.REFERENCE,
+                "A mannequin reference, as partgen's mannequin command writes, relative to the"
+                        + " graph.");
+        describeOn(
+                PartNodes.PART,
+                PartNodes.REFERENCE,
+                "A mannequin reference, relative to the graph, whose seam rings go in the part as"
+                        + " point groups; none if empty.");
+        describeParam(
+                PartNodes.BODY_SLOTS, "The mannequin's slots it gives, like 'lowerLeg.L, foot.L'.");
+        describeParam(
+                PartNodes.FORM,
+                "A clothing form, like 'bulky', to give the slots pushed out as far as it lets a"
+                        + " part stand out; the skin if empty.");
+        describeParam(
+                PartNodes.COLORS,
+                "Each slot's color as #rrggbb, separated by commas, which partgen bakes as its tint"
+                        + " groups; a default for each if empty.");
         describeParam(SdfNodes.CENTER, "The middle, as x, y, z in meters.");
         describeParam(SdfNodes.RADIUS, "The radius, in meters.");
         describeParam(SdfNodes.RADII, "The radius along each axis, as x, y, z in meters.");

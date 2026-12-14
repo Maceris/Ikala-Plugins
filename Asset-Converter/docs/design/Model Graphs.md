@@ -146,6 +146,21 @@ spacing unless set; vertices in finer boxes are locked, and borders between slot
 themselves. Each triangle takes the slot the field gives at its middle. Normals come from the field's gradient; texture
 coordinates are left at 0, as partgen unwraps character parts itself.
 
+### Character parts
+
+A graph ending in a Part Output makes a character part rather than a block (`ModelEvaluator.part`): its mesh, off the
+grid, with the part's slots and a color for each, which partgen bakes as the part's tint groups. `BuildParts` (and the
+asset editor's `bin/buildParts`) writes it as `<graph name>.glb` beside the graph (`export/PartExport`, through the
+small reader and writer in `export/Glb`): one mesh in the mannequin's space, glTF's y up, a material for each slot
+that has triangles, and the mannequin's seam rings as point groups in the scene's extras. Files a graph names are
+relative to the graph's folder, which the evaluator is given.
+
+The Body node gives the mannequin's slots as a field, from a reference partgen's `mannequin` command writes: each slot's
+skin, or the skin pushed out to a clothing form, is welded, capped across its open seams with a fan from each ring's
+middle, and becomes an exact distance (`field/MeshField`): the nearest triangle through a tree of boxes, signed by the
+angle-weighted pseudonormal of the nearest face, edge or corner. Slots are joined by a sharp union, as their skins are
+separate closed pieces. A part built on the body, like a leg grown from the knee, starts where the body's seam does.
+
 ## Meshing
 
 Meshing is a node: Merge on grid takes the parts and gives a mesh, which the block output takes. Values on links are

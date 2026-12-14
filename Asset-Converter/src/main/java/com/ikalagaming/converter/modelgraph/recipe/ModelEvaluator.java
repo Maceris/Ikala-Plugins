@@ -11,7 +11,9 @@ import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.Setter;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -47,6 +49,18 @@ public final class ModelEvaluator {
             @NonNull PartList parts,
             @NonNull BuiltMesh mesh,
             int budget) {}
+
+    /**
+     * A character part a graph makes.
+     *
+     * @param mesh Its mesh, off the grid, with the reference's seam rings as point groups.
+     * @param slots Its slots, in order.
+     * @param colors Each slot's color, linear red, green, blue and alpha.
+     */
+    public record PartModel(
+            @NonNull Geometry.Mesh mesh,
+            @NonNull List<String> slots,
+            @NonNull List<float[]> colors) {}
 
     /** A node that couldn't be evaluated, and why. */
     public static final class NodeFailure extends RuntimeException {
@@ -91,6 +105,9 @@ public final class ModelEvaluator {
      * @return The count.
      */
     @Getter private long runs;
+
+    /** The folder files nodes name are relative to: the graph's own, or the working folder. */
+    @Getter @Setter @NonNull private Path folder = Path.of("");
 
     /**
      * A node's cached value.
@@ -209,6 +226,64 @@ public final class ModelEvaluator {
             }
             return List.of(models);
         } catch (IntExpression.ExpressionException | ArithmeticException e) {
+            throw new NodeFailure(id, e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Whether a graph makes a character part rather than a block: it has a part output.
+     *
+     * @param graph The graph.
+     * @return Whether it does.
+     */
+    public static boolean makesPart(@NonNull Graph graph) {
+        for (Graph.Node node : graph.nodes()) {
+            if (PartNodes.PART.equals(node.getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Evaluate a graph that makes a character part.
+     *
+     * @param graph The graph.
+     * @return The part.
+     * @throws NodeFailure If a node can't be evaluated.
+     * @throws GridException If there isn't one part output, or its settings are bad.
+     */
+    public PartModel part(@NonNull Graph graph) {
+        Graph.Node output = null;
+        for (Graph.Node node : graph.nodes()) {
+            if (PartNodes.PART.equals(node.getType())) {
+                if (output != null) {
+                    throw new GridException("a part graph has one part output, not two");
+                }
+                output = node;
+            } else if (ModelLibrary.OUTPUT.equals(node.getType())) {
+                throw new GridException("a graph makes a block or a part, not both");
+            }
+        }
+        if (output == null) {
+            throw new GridException("a part graph needs a part output");
+        }
+        final String id = output.getId();
+        final Map<String, String> settings = output.getParams();
+        try {
+            final List<String> slots = slots(settings.getOrDefault(ModelLibrary.SLOTS, ""));
+            final List<float[]> colors =
+                    PartNodes.colors(settings.getOrDefault(PartNodes.COLORS, ""), slots);
+            final Map<String, Value> values = new LinkedHashMap<>();
+            parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
+            final Geometry value = run(graph, id, values, slots, Footprint.ONE).value();
+            if (!(value instanceof Geometry.Mesh mesh)) {
+                throw new NodeFailure(id, "a part output takes a mesh", null);
+            }
+            return new PartModel(mesh, slots, colors);
+        } catch (IntExpression.ExpressionException | ArithmeticException e) {
+            throw new NodeFailure(id, e.getMessage(), e);
+        } catch (GridException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
     }
@@ -397,7 +472,9 @@ public final class ModelEvaluator {
                 .append('|')
                 .append(slots)
                 .append('|')
-                .append(footprint);
+                .append(footprint)
+                .append('|')
+                .append(folder.toAbsolutePath());
         if (ModelLibrary.CONDITION.equals(node.getType())
                 && !passes(id, params, values, slots, footprint)) {
             // What a failed test would drop isn't evaluated, as it may only make sense when it
@@ -424,7 +501,7 @@ public final class ModelEvaluator {
         }
         final Geometry value;
         try {
-            value = work.evaluate(new NodeInput(params, values, slots, footprint, inputs));
+            value = work.evaluate(new NodeInput(params, values, slots, footprint, inputs, folder));
         } catch (GridException | IntExpression.ExpressionException | ArithmeticException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
@@ -450,7 +527,8 @@ public final class ModelEvaluator {
             @NonNull Map<String, Value> values,
             @NonNull List<String> slots,
             @NonNull Footprint footprint) {
-        final NodeInput input = new NodeInput(params, values, slots, footprint, Map.of());
+        final NodeInput input =
+                new NodeInput(params, values, slots, footprint, Map.of(), Path.of(""));
         try {
             return ModelLibrary.passes(input);
         } catch (GridException e) {

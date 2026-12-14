@@ -159,6 +159,14 @@ runs only the back half: `fit_body.py --placed` cuts it at its outer seams witho
 shaped, weighted, baked, carried to the female body and mirrored like a generated part. `partgen.py mannequin <slots>`
 writes the slots, their seam rings and the bulkiest clothing form over them to model against.
 
+A source may also be a geometry graph (`*.modelgraph.yml`, Asset-Converter's model graphs) ending in a part output.
+The fit builds it first with the converter's `BuildParts`, from the asset editor's build, into a glb beside the graph:
+the graph is the part's source, and nothing is edited by hand between it and the fit. Its Body node reads the
+reference `partgen.py mannequin` writes, so a part built on the body starts at the same seam rings the fit welds.
+The reference's seam rings are edges with no faces, which Blender's glTF export leaves out unless told to keep mesh
+edges. The graph's glb carries them as point groups in its scene's extras rather than as meshes, since the fit joins
+every mesh in a source into one figure.
+
 Its colors are its materials': no picture is projected, and each material is a tint group, found by baking every
 material in an ID color of its own. Grouping the baked colors, as for a generated part, put black claws and a dark
 pad in the gray fur's group, where they took the fur's tint. Every face of a hand-made mesh is its outer surface, so
