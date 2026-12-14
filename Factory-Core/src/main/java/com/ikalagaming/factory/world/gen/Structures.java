@@ -390,6 +390,29 @@ final class Structures {
     /** Chunks generated to the block rules stage. */
     private final Function<ChunkPos, Chunk> base;
 
+    /**
+     * Finds a chunk with where the air, fluid and solid ground are, which is all a fit needs: no
+     * block rules or biomes, which together cost about as much as the rest of the chunk.
+     */
+    private final Function<ChunkPos, Chunk> shape;
+
+    /** The biome at a position, as generating its chunk chooses it. */
+    private final BiomeAt biomeAt;
+
+    /** Finds the biome at a position. */
+    @FunctionalInterface
+    interface BiomeAt {
+        /**
+         * The biome at a position.
+         *
+         * @param x The x.
+         * @param y The y.
+         * @param z The z.
+         * @return The biome's ID.
+         */
+        String biome(long x, long y, long z);
+    }
+
     /** The blocks fluids fill with, which aren't ground. */
     private final Set<String> fluidBlocks;
 
@@ -436,8 +459,34 @@ final class Structures {
             @NonNull Set<String> fluidBlocks,
             @NonNull List<RoadKind> roadKinds,
             TerrainProbe probe) {
+        this(sets, base, base, null, fluidBlocks, roadKinds, probe);
+    }
+
+    /**
+     * Set up the layer, with roads between its settlements, fitting structures to cheaper chunks.
+     *
+     * @param sets The structure sets, in order.
+     * @param base Finds a chunk generated to the block rules stage, for the roads.
+     * @param shape Finds a chunk with the terrain and fluids, for fitting structures; its block
+     *     rules and biomes needn't be there.
+     * @param biomeAt Finds the biome at a position; null to read it from the chunks {@code base}
+     *     finds.
+     * @param fluidBlocks The names of blocks fluids fill with.
+     * @param roadKinds The kinds of road, in order; empty for none.
+     * @param probe Where the ground is roughly, for finding it quickly and for the roads; or null.
+     */
+    Structures(
+            @NonNull List<StructureSet> sets,
+            @NonNull Function<ChunkPos, Chunk> base,
+            @NonNull Function<ChunkPos, Chunk> shape,
+            BiomeAt biomeAt,
+            @NonNull Set<String> fluidBlocks,
+            @NonNull List<RoadKind> roadKinds,
+            TerrainProbe probe) {
         this.sets = List.copyOf(sets);
         this.base = base;
+        this.shape = shape;
+        this.biomeAt = biomeAt;
         this.fluidBlocks = Set.copyOf(fluidBlocks);
         reach = new int[sets.size()];
         for (int s = 0; s < sets.size(); ++s) {
@@ -2341,6 +2390,9 @@ final class Structures {
      * @return The biome's ID.
      */
     private String biome(long x, long y, long z) {
+        if (biomeAt != null) {
+            return biomeAt.biome(x, y, z);
+        }
         final int mask = World.CHUNK_SIZE - 1;
         return base.apply(ChunkPos.containing(x, y, z))
                 .getBiome((int) x & mask, (int) y & mask, (int) z & mask);
@@ -2729,7 +2781,8 @@ final class Structures {
     }
 
     /**
-     * The block at a position, as the terrain and block rules make it.
+     * The block at a position, as the terrain and fluids make it: air, a fluid's block, or some
+     * solid block, not necessarily the one the block rules choose.
      *
      * @param x The x.
      * @param y The y.
@@ -2738,7 +2791,7 @@ final class Structures {
      */
     private Block block(long x, long y, long z) {
         final int mask = World.CHUNK_SIZE - 1;
-        return base.apply(ChunkPos.containing(x, y, z))
+        return shape.apply(ChunkPos.containing(x, y, z))
                 .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }
 

@@ -94,12 +94,19 @@ public final class WorldGenerator {
     /** How far below the lowest settlement the road probe looks for the ground, in blocks. */
     private static final int PROBE_BELOW = 128;
 
-    /** How many block rule chunks to keep for the large layer to look at. */
+    /** How many chunks each of the caches the large layer and structures look at keeps. */
     private static final int BASE_CAPACITY = 8192;
 
-    /** Chunks generated to the block rules stage, which the large layer looks at. */
+    /** Chunks generated to the block rules stage, which the large layer and roads look at. */
     private final ComputeCache<ChunkPos, Chunk> baseChunks =
             new ComputeCache<>(BASE_CAPACITY, pos -> generate(pos, Stage.BLOCK_RULES));
+
+    /**
+     * Chunks with only the terrain and fluids, which structures are fitted to: they only need where
+     * the ground and water are, and the block rules and biomes cost about as much again.
+     */
+    private final ComputeCache<ChunkPos, Chunk> shapeChunks =
+            new ComputeCache<>(BASE_CAPACITY, this::shape);
 
     /** The structures layer, or null if the world type places no structures. */
     private final Structures structures;
@@ -136,6 +143,8 @@ public final class WorldGenerator {
                         : new Structures(
                                 worldType.structureSets(),
                                 baseChunks::get,
+                                shapeChunks::get,
+                                this::biomeId,
                                 fluidBlocks(),
                                 worldType.roads(),
                                 probe(worldType));
@@ -429,6 +438,42 @@ public final class WorldGenerator {
         final EvalCache cache = EvalCache.borrow();
         try {
             return generate(pos, until, cache);
+        } finally {
+            EvalCache.giveBack(cache);
+        }
+    }
+
+    /**
+     * Generate a chunk's terrain and fluids only, with every solid block the default one and no
+     * biomes chosen: where the air, fluid and ground are, for fitting structures.
+     *
+     * @param pos The chunk.
+     * @return The chunk.
+     */
+    private Chunk shape(@NonNull ChunkPos pos) {
+        final EvalCache cache = EvalCache.borrow();
+        try {
+            final Chunk chunk = new Chunk(World.AIR, worldType.fallbackBiome().id());
+            final boolean[] solid = terrain(pos, cache);
+            fill(chunk, pos, solid, fluids(pos, solid, cache), false, cache);
+            return chunk;
+        } finally {
+            EvalCache.giveBack(cache);
+        }
+    }
+
+    /**
+     * The biome at a position, as generating its chunk chooses it.
+     *
+     * @param x The x.
+     * @param y The y.
+     * @param z The z.
+     * @return The biome's ID.
+     */
+    private String biomeId(long x, long y, long z) {
+        final EvalCache cache = EvalCache.borrow();
+        try {
+            return biomeAt(x, y, z, cache).id();
         } finally {
             EvalCache.giveBack(cache);
         }
