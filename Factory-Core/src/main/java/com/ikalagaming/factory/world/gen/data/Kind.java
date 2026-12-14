@@ -42,6 +42,8 @@ public enum Kind {
     STRUCTURE("structure"),
     /** Structures placed over a grid of cells. */
     STRUCTURE_SET("structure_set"),
+    /** Kinds of road between settlements. */
+    ROAD("road"),
     /** What ties a world together. */
     WORLD_TYPE("world_type");
 

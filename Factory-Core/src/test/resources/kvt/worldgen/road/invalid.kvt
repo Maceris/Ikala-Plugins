@@ -1,0 +1,2 @@
+/* width is a whole number of blocks */
+{sites:[T;"test:hamlets"], link:"nearest", to:[T;"test:towns"], width:"wide", surface:"test:path"}

@@ -1,0 +1,4 @@
+/* Roads between neighboring posts, bridging water */
+{sites:[T;"rds:posts"], link:"neighbors", max_length:1200, width:3,
+ surface:"test:road", edge:"test:edge", fill:"test:dirt", max_grade:0.1,
+ bridge:{deck:"test:deck", pier:"test:pier", railing:"test:rail", max_span:64}}

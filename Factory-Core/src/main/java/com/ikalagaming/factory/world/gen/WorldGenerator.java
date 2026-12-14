@@ -88,6 +88,12 @@ public final class WorldGenerator {
     /** The world type's biomes by ID, including the fallback. */
     private final java.util.Map<String, Biome> biomesById = new java.util.HashMap<>();
 
+    /** How far above the highest settlement the road probe looks for the ground, in blocks. */
+    private static final int PROBE_ABOVE = 16;
+
+    /** How far below the lowest settlement the road probe looks for the ground, in blocks. */
+    private static final int PROBE_BELOW = 128;
+
     /** How many block rule chunks to keep for the large layer to look at. */
     private static final int BASE_CAPACITY = 8192;
 
@@ -127,12 +133,140 @@ public final class WorldGenerator {
         structures =
                 worldType.structureSets().isEmpty()
                         ? null
-                        : new Structures(worldType.structureSets(), baseChunks::get, fluidBlocks());
+                        : new Structures(
+                                worldType.structureSets(),
+                                baseChunks::get,
+                                fluidBlocks(),
+                                worldType.roads(),
+                                worldType.roads().isEmpty() ? null : probe(worldType));
         large =
                 largeFeatures.isEmpty()
                         ? null
                         : new LargeFeatures(
                                 largeFeatures, baseChunks::get, fluidBlocks(), structures);
+    }
+
+    /**
+     * A probe for the ground over the heights a world type's settlements stand at.
+     *
+     * @param worldType The world type.
+     * @return The probe.
+     */
+    private static TerrainProbe probe(WorldType worldType) {
+        int top = Integer.MIN_VALUE;
+        int bottom = Integer.MAX_VALUE;
+        for (StructureSet set : worldType.structureSets()) {
+            top = Math.max(top, set.maxY());
+            bottom = Math.min(bottom, set.minY());
+        }
+        return new TerrainProbe(
+                worldType.density(), worldType.fluids(), top + PROBE_ABOVE, bottom - PROBE_BELOW);
+    }
+
+    /**
+     * Describe the roads with an end in an area: their ends, and their lengths and steepest grades
+     * or why they aren't built. For the command line tools.
+     *
+     * @param minX The area's least x.
+     * @param minZ The area's least z.
+     * @param maxX The area's greatest x.
+     * @param maxZ The area's greatest z.
+     * @param every How far apart along each road to list its bed, in blocks.
+     * @return One line per road, then its bridges and the stretches its earthworks don't reach,
+     *     then one line per bed point.
+     */
+    public List<String> describeRoads(long minX, long minZ, long maxX, long maxZ, int every) {
+        final List<String> out = new ArrayList<>();
+        if (structures == null || structures.roads() == null) {
+            return out;
+        }
+        final Roads roads = structures.roads();
+        for (Roads.RoadKey key : roads.roadsFrom(minX, minZ, maxX, maxZ)) {
+            final long start = System.nanoTime();
+            final Roads.Route route = roads.routeOf(key);
+            final long millis = (System.nanoTime() - start) / 1_000_000;
+            if (!route.built()) {
+                out.add(
+                        String.format(
+                                "%s: none: %s (%.0f straight, %d points looked at, %d ms)",
+                                roads.describe(key),
+                                route.reason(),
+                                route.straight(),
+                                route.visits(),
+                                millis));
+                continue;
+            }
+            final int last = route.xs().length - 1;
+            out.add(
+                    String.format(
+                            "%s: %.0f long, %.0f straight, steepest %.3f, earthworks up to %d"
+                                    + " (%d points past them), from %d %d %d to %d %d %d (%d"
+                                    + " points looked at, %d ms)",
+                            roads.describe(key),
+                            route.length(),
+                            route.straight(),
+                            route.steepest(),
+                            route.deepest(),
+                            route.outside(),
+                            Math.round(route.xs()[0]),
+                            route.beds()[0],
+                            Math.round(route.zs()[0]),
+                            Math.round(route.xs()[last]),
+                            route.beds()[last],
+                            Math.round(route.zs()[last]),
+                            route.visits(),
+                            millis));
+            // Each bridge, and each run of points further from the ground than the earthworks
+            // reach
+            int run = -1;
+            int runKind = 0;
+            for (int i = 0; i <= last + 1; ++i) {
+                int here = 0;
+                if (i <= last) {
+                    final int off = route.beds()[i] - route.grounds()[i];
+                    if (route.bridges()[i]) {
+                        here = 2;
+                    } else if (off > Roads.FILL_LIMIT || -off > Roads.CUT_LIMIT) {
+                        here = 1;
+                    }
+                }
+                if (run >= 0 && here != runKind) {
+                    int most = 0;
+                    for (int j = run; j < i; ++j) {
+                        final int off = route.beds()[j] - route.grounds()[j];
+                        most = Math.abs(off) > Math.abs(most) ? off : most;
+                    }
+                    final String what;
+                    if (runKind == 2) {
+                        what = "bridge, deck up to " + most + " over the ground,";
+                    } else {
+                        what = (most > 0 ? "fill" : "cut") + " up to " + Math.abs(most);
+                    }
+                    out.add(
+                            String.format(
+                                    "  %s for %d blocks from %d %d %d",
+                                    what,
+                                    i - run,
+                                    Math.round(route.xs()[run]),
+                                    route.beds()[run],
+                                    Math.round(route.zs()[run])));
+                    run = -1;
+                }
+                if (here != 0 && run < 0) {
+                    run = i;
+                    runKind = here;
+                }
+            }
+            for (int i = every; i < last; i += every) {
+                out.add(
+                        String.format(
+                                "  at %d %d %d",
+                                Math.round(route.xs()[i]),
+                                route.beds()[i],
+                                Math.round(route.zs()[i])));
+            }
+        }
+        return out;
     }
 
     /**

@@ -1,0 +1,5 @@
+/* Smaller places, each joined by a path to the nearest post */
+{structures:[N;{id:"rds:post"}],
+ spacing:256, separation:64, chance:0.5,
+ biomes:[T;"test:plains"],
+ y_range:[I;-64,128]}

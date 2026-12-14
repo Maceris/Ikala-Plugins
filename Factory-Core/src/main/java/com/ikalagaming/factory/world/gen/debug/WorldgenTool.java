@@ -23,7 +23,7 @@ import javax.imageio.ImageIO;
 
 /**
  * The world generation command line tools: {@code check}, {@code render}, {@code hash}, {@code
- * trace}, {@code biome}, {@code bounds}, {@code structures} and {@code locate}. Runs from the
+ * trace}, {@code biome}, {@code bounds}, {@code structures}, {@code roads} and {@code locate}. Runs from the
  * Gradle {@code worldgen} task, and from the {@code worldgen} console command while the game or
  * editor is running. Both run the same code the game generates with.
  */
@@ -53,6 +53,9 @@ public final class WorldgenTool {
               structures --data <folder> --world <id> --area x0,z0,x1,z1 [--seed N]
                   Print what each structure set's cells over an area hold: the structure and
                   where it stands, or why there is none.
+              roads --data <folder> --world <id> --area x0,z0,x1,z1 [--seed N] [--every blocks]
+                  Print every road with an end in an area: its ends, length and steepest
+                  grade and points along it, or why it isn't built, and the time each took.
               locate --data <folder> --world <id> (--biome <id|#tag> | --structure <id|#tag>)
                   [--at x,y,z] [--radius blocks] [--seed N]
                   Find the nearest biome or structure, as /locate does, and time the search.""";
@@ -128,6 +131,7 @@ public final class WorldgenTool {
                 case "biome" -> biome(options, out);
                 case "bounds" -> bounds(options, out);
                 case "structures" -> structures(options, out);
+                case "roads" -> roads(options, out);
                 case "locate" -> locate(options, out);
                 default -> {
                     out.println(USAGE);
@@ -404,6 +408,33 @@ public final class WorldgenTool {
                                 (long) area[0], (long) area[1], (long) area[2], (long) area[3]);
         if (lines.isEmpty()) {
             out.println("No structure sets in this world type");
+        }
+        lines.forEach(out::println);
+        return 0;
+    }
+
+    /**
+     * Print the roads with an end in an area.
+     *
+     * @param options The options.
+     * @param out Where to print.
+     * @return 0.
+     * @throws IOException If a file can't be read.
+     */
+    private static int roads(@NonNull Options options, @NonNull PrintStream out)
+            throws IOException {
+        final WorldgenDebug debug = load(options, out);
+        final double[] area = options.numbers("area", AREA_NUMBERS, "0,0,512,512");
+        final List<String> lines =
+                debug.getGenerator()
+                        .describeRoads(
+                                (long) area[0],
+                                (long) area[1],
+                                (long) area[2],
+                                (long) area[3],
+                                Integer.parseInt(options.get("every", "256")));
+        if (lines.isEmpty()) {
+            out.println("No roads with an end in this area");
         }
         lines.forEach(out::println);
         return 0;

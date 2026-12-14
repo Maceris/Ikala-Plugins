@@ -374,6 +374,9 @@ final class Structures {
     private final ComputeCache<PartKey, Map<ChunkPos, Part>> layouts =
             new ComputeCache<>(LAYOUT_CAPACITY, this::layout);
 
+    /** The roads between the settlements, or null if there are none. */
+    private final Roads roads;
+
     /**
      * Set up the layer.
      *
@@ -385,6 +388,24 @@ final class Structures {
             @NonNull List<StructureSet> sets,
             @NonNull Function<ChunkPos, Chunk> base,
             @NonNull Set<String> fluidBlocks) {
+        this(sets, base, fluidBlocks, List.of(), null);
+    }
+
+    /**
+     * Set up the layer, with roads between its settlements.
+     *
+     * @param sets The structure sets, in order.
+     * @param base Finds a chunk generated to the block rules stage.
+     * @param fluidBlocks The names of blocks fluids fill with.
+     * @param roadKinds The kinds of road, in order; empty for none.
+     * @param probe Where the ground is roughly, for the roads; null if there are none.
+     */
+    Structures(
+            @NonNull List<StructureSet> sets,
+            @NonNull Function<ChunkPos, Chunk> base,
+            @NonNull Set<String> fluidBlocks,
+            @NonNull List<RoadKind> roadKinds,
+            TerrainProbe probe) {
         this.sets = List.copyOf(sets);
         this.base = base;
         this.fluidBlocks = Set.copyOf(fluidBlocks);
@@ -403,6 +424,19 @@ final class Structures {
             }
             reach[s] = set.spacing() + most;
         }
+        roads =
+                roadKinds.isEmpty() || probe == null
+                        ? null
+                        : new Roads(roadKinds, this, probe, base, fluidBlocks);
+    }
+
+    /**
+     * The roads between the settlements.
+     *
+     * @return The road layer, or null if there are none.
+     */
+    Roads roads() {
+        return roads;
     }
 
     /**
@@ -428,6 +462,10 @@ final class Structures {
      * @param pos Where it is.
      */
     void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos) {
+        // Roads first, so a settlement's own blocks win where they meet
+        if (roads != null) {
+            roads.stamp(chunk, pos);
+        }
         for (int s = 0; s < sets.size(); ++s) {
             forEachCell(
                     s,
@@ -486,6 +524,43 @@ final class Structures {
                             }
                         }
                     });
+        }
+        if (roads != null) {
+            roads.footprints(pos, out);
+        }
+        return out;
+    }
+
+    /**
+     * The boxes of every structure's pieces that reach across an area, for roads to keep out of.
+     *
+     * @param area The area; its heights are ignored.
+     * @return The pieces' bounds.
+     */
+    List<Footprint> pieceBounds(@NonNull Footprint area) {
+        final List<Footprint> out = new ArrayList<>();
+        for (int s = 0; s < sets.size(); ++s) {
+            final int spacing = sets.get(s).spacing();
+            for (long cz = Math.floorDiv(area.minZ() - reach[s], spacing);
+                    cz <= Math.floorDiv(area.maxZ(), spacing);
+                    ++cz) {
+                for (long cx = Math.floorDiv(area.minX() - reach[s], spacing);
+                        cx <= Math.floorDiv(area.maxX(), spacing);
+                        ++cx) {
+                    if (rolled(s, cx, cz) == null) {
+                        continue;
+                    }
+                    for (Instance piece : placements.get(new CellKey(s, cx, cz)).pieces()) {
+                        final Footprint box = piece.bounds();
+                        if (box.maxX() >= area.minX()
+                                && box.minX() <= area.maxX()
+                                && box.maxZ() >= area.minZ()
+                                && box.minZ() <= area.maxZ()) {
+                            out.add(box);
+                        }
+                    }
+                }
+            }
         }
         return out;
     }

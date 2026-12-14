@@ -1,0 +1,5 @@
+/* The places roads join: a post in most cells */
+{structures:[N;{id:"rds:post"}],
+ spacing:512, separation:128, chance:1.0, priority:-10,
+ biomes:[T;"test:plains"],
+ y_range:[I;-64,128]}

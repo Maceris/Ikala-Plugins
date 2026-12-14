@@ -1,0 +1,3 @@
+/* Paths from each smaller place to the nearest post */
+{sites:[T;"rds:smalls"], link:"nearest", to:[T;"rds:posts"], max_length:600, width:1,
+ surface:"test:path", fill:"test:dirt", max_grade:0.2, priority:10}

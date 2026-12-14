@@ -846,6 +846,95 @@ public final class WorldgenSchemas {
                             "How far trees and plants keep from it, in blocks"),
                     Field.textList("tags", null, "Its tags, for finding it with /locate"));
 
+    /** A road link joining every pair of sites with no third site between them. */
+    public static final String LINK_NEIGHBORS = "neighbors";
+
+    /** A road link joining each site to the nearest of some other sets. */
+    public static final String LINK_NEAREST = "nearest";
+
+    /** The longest a road runs when its file doesn't say, in blocks. */
+    public static final int DEFAULT_ROAD_LENGTH = 5000;
+
+    /** How wide a road is when its file doesn't say, in blocks. */
+    public static final int DEFAULT_ROAD_WIDTH = 3;
+
+    /** How steep a road climbs at most when its file doesn't say: rise over run. */
+    public static final double DEFAULT_ROAD_GRADE = 0.125;
+
+    /** The widest water a road's bridges cross when its file doesn't say, in blocks. */
+    public static final int DEFAULT_BRIDGE_SPAN = 96;
+
+    /** A road's bridges' fields. */
+    public static final Schema BRIDGE =
+            Schema.of(
+                    "bridge",
+                    Field.text("deck", null, "What its deck is made of").asRequired(),
+                    Field.text("pier", null, "What its piers are made of").asRequired(),
+                    Field.text(
+                            "railing",
+                            null,
+                            "What runs along its edges, maybe with states; none for nothing"),
+                    Field.integer(
+                            "max_span",
+                            DEFAULT_BRIDGE_SPAN,
+                            1,
+                            Integer.MAX_VALUE,
+                            "The widest water it crosses, in blocks"));
+
+    /** A kind of road's fields. */
+    public static final Schema ROAD =
+            Schema.of(
+                    "road",
+                    Field.textList(
+                                    "sites",
+                                    WorldgenFields.folder(Kind.STRUCTURE_SET),
+                                    "The structure sets whose settlements it joins")
+                            .asRequired(),
+                    Field.choice(
+                            "link",
+                            LINK_NEIGHBORS,
+                            "How it chooses which to join: every pair with no third between"
+                                    + " them, or each to the nearest of the to sets",
+                            LINK_NEIGHBORS,
+                            LINK_NEAREST),
+                    Field.textList(
+                            "to",
+                            WorldgenFields.folder(Kind.STRUCTURE_SET),
+                            "For nearest: the sets each settlement joins the nearest of"),
+                    Field.integer(
+                            "max_length",
+                            DEFAULT_ROAD_LENGTH,
+                            1,
+                            Integer.MAX_VALUE,
+                            "The farthest apart two settlements it joins are, in blocks"),
+                    Field.integer(
+                            "width", DEFAULT_ROAD_WIDTH, 1, 32, "How wide its bed is, in blocks"),
+                    Field.text("surface", null, "Its surface block, maybe with states")
+                            .asRequired(),
+                    Field.text(
+                            "edge",
+                            null,
+                            "The surface block at its edges; none for the same as the middle"),
+                    Field.text("fill", null, "What fills under it and its embankments")
+                            .asRequired(),
+                    Field.number(
+                            "max_grade",
+                            DEFAULT_ROAD_GRADE,
+                            0,
+                            1,
+                            "How steep it climbs at most: rise over run"),
+                    Field.object(
+                            "bridge",
+                            BRIDGE,
+                            "How it crosses water and deep valleys; none to go around them"),
+                    Field.integer(
+                            "priority",
+                            0,
+                            Integer.MIN_VALUE,
+                            Integer.MAX_VALUE,
+                            "When it is joined among the other kinds, low first, ties by ID; a"
+                                    + " pair an earlier kind joined isn't joined again"));
+
     /** A structure set. */
     public static final Schema STRUCTURE_SET =
             Schema.of(
@@ -964,6 +1053,7 @@ public final class WorldgenSchemas {
             case BUILDING -> Field.object(name, BUILDING, "A building");
             case STRUCTURE -> Field.object(name, STRUCTURE, "A structure");
             case STRUCTURE_SET -> Field.object(name, STRUCTURE_SET, "A structure set");
+            case ROAD -> Field.object(name, ROAD, "A kind of road");
         };
     }
 }

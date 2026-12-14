@@ -1,0 +1,7 @@
+/* A road.s end: a basalt post on a stone base */
+{ground:1,
+ palette:[N;{key:"s", block:"test:stone"}, {key:"#", block:"test:basalt"}],
+ layers:[N;
+  {rows:[T;"sss","sss","sss"]},
+  {rows:[T;"   "," # ","   "]},
+  {rows:[T;"   "," # ","   "]}]}

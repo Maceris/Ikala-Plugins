@@ -28,6 +28,8 @@ import java.util.List;
  * @param features The placed features whose biomes include any of this world type's, in the order
  *     they go: by priority, then by ID.
  * @param structureSets The structure sets whose biomes include any of this world type's, by ID.
+ * @param roads The kinds of road whose sets are all among its structure sets, in the order they are
+ *     joined: by priority, then by ID.
  */
 public record WorldType(
         @NonNull String id,
@@ -43,7 +45,8 @@ public record WorldType(
         @NonNull List<ParameterRange[]> climates,
         @NonNull SpawnRule spawn,
         @NonNull List<PlacedFeature> features,
-        @NonNull List<StructureSet> structureSets) {
+        @NonNull List<StructureSet> structureSets,
+        @NonNull List<RoadKind> roads) {
 
     /**
      * The largest border the engine allows on any axis, well inside the int range so chunk, cell

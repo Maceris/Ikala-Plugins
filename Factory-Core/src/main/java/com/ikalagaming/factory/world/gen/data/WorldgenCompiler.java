@@ -243,6 +243,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     case BUILDING -> building(file.id(), null);
                     case STRUCTURE -> structure(file.id(), null);
                     case STRUCTURE_SET -> structureSet(file.id(), null);
+                    case ROAD -> road(file.id(), null);
                 }
             }
         }
@@ -998,6 +999,16 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         structureSets.sort(
                 Comparator.comparingInt(StructureSet::priority).thenComparing(StructureSet::id));
+        // Roads join settlements, so it takes every kind whose sets it places
+        final Set<String> setIds = new HashSet<>();
+        structureSets.forEach(set -> setIds.add(set.id()));
+        final List<RoadKind> roads = new ArrayList<>();
+        for (WorldgenData.DataFile file : data.all(Kind.ROAD)) {
+            road(file.id(), null)
+                    .filter(road -> setIds.containsAll(road.allSets()))
+                    .ifPresent(roads::add);
+        }
+        roads.sort(Comparator.comparingInt(RoadKind::priority).thenComparing(RoadKind::id));
         return new WorldType(
                 id,
                 density,
@@ -1012,7 +1023,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 List.copyOf(climates),
                 root.has("spawn") ? spawnRule(root.get("spawn")) : SpawnRule.DEFAULT,
                 List.copyOf(features),
-                List.copyOf(structureSets));
+                List.copyOf(structureSets),
+                List.copyOf(roads));
     }
 
     /**
@@ -1902,6 +1914,83 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("households_per_storey").integer(0));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_BUILDING", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A road file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The kind of road, if the file is good.
+     */
+    public Optional<RoadKind> road(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.ROAD, id, from, root -> buildRoad(id, root));
+    }
+
+    /**
+     * Build a kind of road: which settlements it joins and what it is made of.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The kind, or null after an error.
+     */
+    private RoadKind buildRoad(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.ROAD);
+        boolean good = true;
+        final List<String> sites = new ArrayList<>();
+        final List<String> to = new ArrayList<>();
+        for (String field : List.of("sites", "to")) {
+            if (!root.has(field)) {
+                continue;
+            }
+            final FieldReader list = root.get(field);
+            for (String set : list.strings()) {
+                if (structureSet(set, list).isEmpty()) {
+                    good = false;
+                }
+                ("sites".equals(field) ? sites : to).add(set);
+            }
+        }
+        final Block surface = stateBlock(root.get("surface"));
+        final Block edge = root.has("edge") ? stateBlock(root.get("edge")) : null;
+        final Block fill = stateBlock(root.get("fill"));
+        RoadKind.Bridge bridge = null;
+        if (root.has("bridge")) {
+            final FieldReader field = root.get("bridge");
+            field.warnUnknownFields(WorldgenSchemas.BRIDGE);
+            bridge =
+                    new RoadKind.Bridge(
+                            stateBlock(field.get("deck")),
+                            stateBlock(field.get("pier")),
+                            field.has("railing") ? stateBlock(field.get("railing")) : null,
+                            field.get("max_span").integer(WorldgenSchemas.DEFAULT_BRIDGE_SPAN));
+        }
+        final RoadKind.Link link =
+                "nearest".equals(root.get("link").string(WorldgenSchemas.LINK_NEIGHBORS))
+                        ? RoadKind.Link.NEAREST
+                        : RoadKind.Link.NEIGHBORS;
+        if (!good) {
+            return null;
+        }
+        try {
+            return new RoadKind(
+                    id,
+                    sites,
+                    link,
+                    to,
+                    root.get("max_length").integer(WorldgenSchemas.DEFAULT_ROAD_LENGTH),
+                    root.get("width").integer(WorldgenSchemas.DEFAULT_ROAD_WIDTH),
+                    surface,
+                    edge,
+                    fill,
+                    root.get("max_grade").number(WorldgenSchemas.DEFAULT_ROAD_GRADE),
+                    bridge,
+                    root.get("priority").integer(0),
+                    WorldgenHash.seed(seed, Kind.ROAD.getFolder() + "/" + id));
+        } catch (IllegalArgumentException e) {
+            root.error("WORLDGEN_BAD_ROAD", e.getMessage());
             return null;
         }
     }
