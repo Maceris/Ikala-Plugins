@@ -149,4 +149,39 @@ class TestWorldgenDebug {
         assertTrue(printed.contains("0 errors, 0 warnings"), printed);
         assertTrue(printed.lines().anyMatch(l -> l.startsWith("1 -1 2 ")), printed);
     }
+
+    /**
+     * A batch runs each line as a command, with quoted paths, and stops at the first failure.
+     *
+     * @param folder A temporary folder, with a space in it, for the batch file and image.
+     * @throws java.io.IOException If the batch file can't be written.
+     */
+    @Test
+    void testBatch(@TempDir Path folder) throws java.io.IOException {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        final Path spaced = Files.createDirectories(folder.resolve("with space"));
+        final Path image = spaced.resolve("surface.png");
+        final Path batch = spaced.resolve("pictures.txt");
+        Files.writeString(
+                batch,
+                "# Pictures\n\ncheck \""
+                        + WorldgenFixtures.folder()
+                        + "\"\nrender --data \""
+                        + WorldgenFixtures.folder()
+                        + "\" --world "
+                        + WorldgenFixtures.WORLD
+                        + " --target surface --origin 0,200,0 --size 16,16 --out \""
+                        + image
+                        + "\"\n");
+        assertEquals(0, WorldgenTool.run(List.of("batch", batch.toString()), out));
+        assertTrue(Files.isRegularFile(image));
+        Files.writeString(batch, "nonsense\ncheck \"" + WorldgenFixtures.folder() + "\"\n");
+        assertEquals(1, WorldgenTool.run(List.of("batch", batch.toString()), out));
+        Files.writeString(batch, "check \"unclosed\n");
+        assertEquals(1, WorldgenTool.run(List.of("batch", batch.toString()), out));
+        final String printed = bytes.toString(StandardCharsets.UTF_8);
+        assertEquals(1, printed.split("0 errors, 0 warnings", -1).length - 1, printed);
+        assertTrue(printed.contains("A quote isn't closed"), printed);
+    }
 }

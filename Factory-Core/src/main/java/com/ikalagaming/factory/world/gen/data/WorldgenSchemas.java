@@ -211,11 +211,32 @@ public final class WorldgenSchemas {
                     Field.object("visual", Schema.of("visual"), "How it looks; not read yet"),
                     Field.textList("tags", null, "Its tags, for #tag biome sets"));
 
+    /** What hangs from under a tree's crown. */
+    public static final Schema TREE_HANG =
+            Schema.of(
+                    "tree hang",
+                    WorldgenFields.block(FIELD_BLOCK, "The hanging block, such as vines"),
+                    Field.number(
+                            FIELD_CHANCE,
+                            0.2,
+                            0,
+                            1,
+                            "The chance each leaf on the crown's underside has some, 0 to 1"),
+                    Field.numbers("length", 2, "How long they hang, in blocks: 1 to 32"));
+
     /** A tree species. */
     public static final Schema TREE_SPECIES =
             Schema.of(
                     "tree species",
-                    Field.choice("type", "broadleaf", "Its shape", "broadleaf").asRequired(),
+                    Field.choice(
+                                    "type",
+                                    "broadleaf",
+                                    "Its shape: a spreading crown, a cone of whorls, or a clump"
+                                            + " of stalks",
+                                    "broadleaf",
+                                    "conifer",
+                                    "stalks")
+                            .asRequired(),
                     WorldgenFields.block("trunk", "Its trunk's block"),
                     WorldgenFields.block("leaves", "Its leaves' block"),
                     WorldgenFields.range("height", "How tall, in blocks: 1 to 512"),
@@ -223,7 +244,33 @@ public final class WorldgenSchemas {
                             "crown_start", "Where its crown starts, 0 to 1 up the trunk"),
                     WorldgenFields.range("crown_radius", "Its crown's radius, 0.5 to 64 blocks"),
                     WorldgenFields.range(
-                            "leaf_radius", "Each leaf cluster's radius, 0 to 32 blocks"));
+                            "leaf_radius", "Each leaf cluster's radius, 0 to 32 blocks"),
+                    Field.choice(
+                            "crown",
+                            "round",
+                            "A broadleaf crown's envelope: round, a flat disc at the top, or a"
+                                    + " vase widening upward",
+                            "round",
+                            "flat",
+                            "vase"),
+                    Field.integer("trunk_width", 1, 1, 2, "1 for a thin trunk, 2 for a 2 x 2 one"),
+                    Field.numbers(
+                            "forks",
+                            2,
+                            "How many stems a broadleaf trunk splits into, 0 to 6; 0 or 1 for"
+                                    + " none"),
+                    Field.numbers(
+                            "roots", 2, "How far buttress roots reach from the trunk; 0 for none"),
+                    Field.object("hang", TREE_HANG, "Vines or leaves hanging from the crown"),
+                    Field.numbers(
+                            "tiers",
+                            2,
+                            "How far apart a conifer's whorls of branches are, in blocks"),
+                    Field.flag(
+                            "flat_tiers",
+                            false,
+                            "Whether a conifer's whorls are flat plates, like a cedar's"),
+                    Field.numbers("stalks", 2, "How many stalks a clump has: 1 to 64"));
 
     /** A block feature's choice of block. */
     static final Schema BLOCK_ENTRY =

@@ -1,0 +1,2 @@
+/* A clump of stalks, like bamboo */
+{type:"stalks", trunk:"test:log", leaves:"test:leaves", height:[D;8.0,12.0], crown_start:[D;0.5,0.7], crown_radius:[D;1.0,2.5], leaf_radius:[D;1.0,1.0], stalks:[D;5.0,9.0]}

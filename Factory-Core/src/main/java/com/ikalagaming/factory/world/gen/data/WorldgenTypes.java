@@ -4,9 +4,12 @@ import com.ikalagaming.factory.world.gen.BlockRules;
 import com.ikalagaming.factory.world.gen.BoxSubdivision;
 import com.ikalagaming.factory.world.gen.Fluids;
 import com.ikalagaming.factory.world.gen.density.*;
+import com.ikalagaming.factory.world.gen.noise.CellularNoise;
 import com.ikalagaming.factory.world.gen.noise.Noise;
 import com.ikalagaming.factory.world.gen.noise.SimplexNoise;
 import com.ikalagaming.factory.world.gen.noise.SubdivisionNoise;
+import com.ikalagaming.factory.world.gen.noise.WaveNoise;
+import com.ikalagaming.factory.world.gen.noise.WhiteNoise;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -121,6 +124,27 @@ public final class WorldgenTypes {
 
     /** A simplex noise's octaves. */
     public static final String FIELD_FRACTAL = "fractal";
+
+    /** Whether a noise is 2D or 3D. */
+    public static final String FIELD_DIMENSIONS = "dimensions";
+
+    /** How a cellular noise measures distances. */
+    public static final String FIELD_METRIC = "metric";
+
+    /** How far a cellular noise's points move off their cell's middle. */
+    public static final String FIELD_JITTER = "jitter";
+
+    /** The size of a white noise's or a sampling node's cells. */
+    public static final String FIELD_CELL = "cell";
+
+    /** A wave's shape. */
+    public static final String FIELD_SHAPE = "shape";
+
+    /** The direction across a wave's bands. */
+    public static final String FIELD_DIRECTION = "direction";
+
+    /** Where in its period a wave starts. */
+    public static final String FIELD_PHASE = "phase";
 
     /** How much finer each octave is. */
     public static final String FIELD_LACUNARITY = "lacunarity";
@@ -288,6 +312,7 @@ public final class WorldgenTypes {
         registerShapes();
         registerSampling();
         registerNoise();
+        registerPatternNoise();
         registerSubdivision();
         registerConditions();
         registerFluids();
@@ -778,12 +803,12 @@ public final class WorldgenTypes {
                         "interpolated",
                         WorldgenFields.density(ARG, DESC_ARG),
                         WorldgenFields.perAxis(
-                                "cell",
+                                FIELD_CELL,
                                 "The size of the cells it samples and blends between, at least 1")),
                 (r, c) ->
                         new Interpolated(
                                 c.density(r.get(ARG)),
-                                perAxis(r.get("cell"), 1, false),
+                                perAxis(r.get(FIELD_CELL), 1, false),
                                 false,
                                 c.nextSlot()));
         DENSITY.register(
@@ -814,7 +839,7 @@ public final class WorldgenTypes {
                 Schema.of(
                         "simplex",
                         Field.integer(
-                                "dimensions",
+                                FIELD_DIMENSIONS,
                                 DensityNode.AXIS_COUNT,
                                 FLAT_DIMENSIONS,
                                 DensityNode.AXIS_COUNT,
@@ -826,7 +851,7 @@ public final class WorldgenTypes {
                         Field.text("salt", null, "Changes the pattern; the file's ID by default"),
                         Field.object(FIELD_FRACTAL, FRACTAL, "Octaves of finer noise added on")),
                 (r, seed, wavelengthOverride, c) -> {
-                    final FieldReader dimensionsField = r.get("dimensions");
+                    final FieldReader dimensionsField = r.get(FIELD_DIMENSIONS);
                     final int dimensions = dimensionsField.integer(DensityNode.AXIS_COUNT);
                     if (dimensions != FLAT_DIMENSIONS && dimensions != DensityNode.AXIS_COUNT) {
                         dimensionsField.error("WORLDGEN_BAD_DIMENSIONS");
@@ -877,6 +902,180 @@ public final class WorldgenTypes {
                             octaves,
                             lacunarity,
                             gain);
+                });
+    }
+
+    /**
+     * The dimensions field every noise but subdivision has.
+     *
+     * @return The field.
+     */
+    private static Field dimensionsField() {
+        return Field.integer(
+                FIELD_DIMENSIONS,
+                DensityNode.AXIS_COUNT,
+                FLAT_DIMENSIONS,
+                DensityNode.AXIS_COUNT,
+                "2 to ignore y, or 3");
+    }
+
+    /**
+     * Read whether a noise is 2D.
+     *
+     * @param reader The noise's object.
+     * @return True for 2 dimensions.
+     */
+    private static boolean flat(@NonNull FieldReader reader) {
+        final FieldReader field = reader.get(FIELD_DIMENSIONS);
+        final int dimensions = field.integer(DensityNode.AXIS_COUNT);
+        if (dimensions != FLAT_DIMENSIONS && dimensions != DensityNode.AXIS_COUNT) {
+            field.error("WORLDGEN_BAD_DIMENSIONS");
+        }
+        return dimensions == FLAT_DIMENSIONS;
+    }
+
+    /**
+     * Read one of an enum's constants by its lower case name.
+     *
+     * @param reader The field.
+     * @param fallback The value when missing or after an error.
+     * @param <E> The enum.
+     * @return The constant.
+     */
+    private static <E extends Enum<E>> E choice(@NonNull FieldReader reader, @NonNull E fallback) {
+        final String name = reader.string(fallback.name().toLowerCase(Locale.ROOT));
+        for (E value : fallback.getDeclaringClass().getEnumConstants()) {
+            if (value.name().equalsIgnoreCase(name)) {
+                return value;
+            }
+        }
+        reader.error("WORLDGEN_BAD_CHOICE", names(fallback.getDeclaringClass()));
+        return fallback;
+    }
+
+    /**
+     * An enum's constants' names, lower case.
+     *
+     * @param type The enum.
+     * @return The names.
+     */
+    private static List<String> names(@NonNull Class<? extends Enum<?>> type) {
+        final List<String> names = new ArrayList<>();
+        for (Enum<?> value : type.getEnumConstants()) {
+            names.add(value.name().toLowerCase(Locale.ROOT));
+        }
+        return names;
+    }
+
+    /**
+     * Read a size per axis for a noise, or use the override.
+     *
+     * @param reader The noise's object.
+     * @param field The field's name.
+     * @param override The size to use instead, or null.
+     * @param fallback The size when the field is missing.
+     * @return The sizes, each above 0.
+     */
+    private static double[] sizes(
+            @NonNull FieldReader reader,
+            @NonNull String field,
+            double[] override,
+            double fallback) {
+        if (override != null) {
+            return override;
+        }
+        if (!reader.has(field)) {
+            return new double[] {fallback, fallback, fallback};
+        }
+        return perAxis(reader.get(field), Double.MIN_VALUE, false);
+    }
+
+    /** Register the cellular, white and wave noise. */
+    private static void registerPatternNoise() {
+        final String salt = "salt";
+        final String saltDescription = "Changes the pattern; the file's ID by default";
+        NOISE.register(
+                "cellular",
+                Schema.of(
+                        "cellular",
+                        dimensionsField(),
+                        WorldgenFields.optional(
+                                WorldgenFields.perAxis(
+                                        FIELD_WAVELENGTH,
+                                        "The size of its cells, in blocks; 64 by default")),
+                        WorldgenFields.choice(
+                                FIELD_METRIC,
+                                "euclidean",
+                                "How distances are measured",
+                                names(CellularNoise.Metric.class)),
+                        Field.number(
+                                FIELD_JITTER,
+                                1,
+                                0,
+                                1,
+                                "How far points move off their cell's middle: 0 for a grid"),
+                        Field.text(salt, null, saltDescription)),
+                (r, seed, wavelengthOverride, c) ->
+                        new CellularNoise(
+                                seed,
+                                flat(r),
+                                sizes(r, FIELD_WAVELENGTH, wavelengthOverride, DEFAULT_WAVELENGTH),
+                                choice(r.get(FIELD_METRIC), CellularNoise.Metric.EUCLIDEAN),
+                                r.has(FIELD_JITTER) ? chance(r.get(FIELD_JITTER)) : 1));
+        NOISE.register(
+                "white",
+                Schema.of(
+                        "white",
+                        dimensionsField(),
+                        WorldgenFields.optional(
+                                WorldgenFields.perAxis(
+                                        FIELD_CELL,
+                                        "The size of each cell, in blocks; 1 by default")),
+                        Field.text(salt, null, saltDescription)),
+                (r, seed, wavelengthOverride, c) ->
+                        new WhiteNoise(seed, flat(r), sizes(r, FIELD_CELL, wavelengthOverride, 1)));
+        NOISE.register(
+                "wave",
+                Schema.of(
+                        "wave",
+                        Field.number(
+                                FIELD_WAVELENGTH,
+                                DEFAULT_WAVELENGTH,
+                                Double.MIN_VALUE,
+                                Double.MAX_VALUE,
+                                "The length of one period, in blocks"),
+                        WorldgenFields.choice(
+                                FIELD_SHAPE,
+                                "sine",
+                                "The shape of one period",
+                                names(WaveNoise.Shape.class)),
+                        WorldgenFields.point(
+                                FIELD_DIRECTION, "The direction across the bands, x, y and z"),
+                        Field.number(
+                                FIELD_PHASE,
+                                0,
+                                -Double.MAX_VALUE,
+                                Double.MAX_VALUE,
+                                "Where in the period the origin is, in periods"),
+                        Field.text(salt, null, "Not used: waves take no seed")),
+                (r, seed, wavelengthOverride, c) -> {
+                    double wavelength = DEFAULT_WAVELENGTH;
+                    if (wavelengthOverride != null) {
+                        wavelength = wavelengthOverride[0];
+                    } else if (r.has(FIELD_WAVELENGTH)) {
+                        wavelength = positive(r.get(FIELD_WAVELENGTH));
+                    }
+                    final FieldReader directionField = r.get(FIELD_DIRECTION);
+                    final double[] direction = directionField.numbers(DensityNode.AXIS_COUNT);
+                    if (direction[0] == 0 && direction[1] == 0 && direction[2] == 0) {
+                        directionField.error("WORLDGEN_NOT_POSITIVE");
+                        direction[1] = 1;
+                    }
+                    return new WaveNoise(
+                            choice(r.get(FIELD_SHAPE), WaveNoise.Shape.SINE),
+                            direction,
+                            wavelength > 0 ? wavelength : DEFAULT_WAVELENGTH,
+                            r.get(FIELD_PHASE).number(0));
                 });
     }
 

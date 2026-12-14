@@ -6,6 +6,7 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.Stage;
 import com.ikalagaming.factory.world.gen.density.DensityNode;
+import com.ikalagaming.factory.world.gen.density.EvalCache;
 import com.ikalagaming.factory.world.gen.density.Interval;
 
 import lombok.NonNull;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 /**
  * Images of 2D slices through world generation, the one way both the {@code worldgen render} tool
@@ -27,6 +29,12 @@ public final class SliceImages {
 
     /** The target that shows each pixel's block, from generated chunks. */
     public static final String BLOCKS_TARGET = "blocks";
+
+    /**
+     * The target that shows the ground from above, looking down from the slice's height: relief
+     * shaded and colored by biome, with water over it. Only for the {@code xz} plane.
+     */
+    public static final String SURFACE_TARGET = "surface";
 
     /** How values become colors. */
     public enum Colormap {
@@ -50,8 +58,8 @@ public final class SliceImages {
     /**
      * What to draw.
      *
-     * @param target A noise, density or parameter ID, {@code id#path}, {@value #BIOME_TARGET} or
-     *     {@value #BLOCKS_TARGET}.
+     * @param target A noise, density or parameter ID, {@code id#path}, {@value #BIOME_TARGET},
+     *     {@value #BLOCKS_TARGET} or {@value #SURFACE_TARGET}.
      * @param channel The noise channel, or null for the first.
      * @param plane The plane.
      * @param origin The world position of the top-left pixel.
@@ -73,21 +81,41 @@ public final class SliceImages {
         /**
          * Whether the target gives IDs rather than numbers.
          *
-         * @return True for biomes and blocks.
+         * @return True for biomes, blocks and the surface.
          */
         public boolean isCategorical() {
-            return BIOME_TARGET.equals(target) || BLOCKS_TARGET.equals(target);
+            return BIOME_TARGET.equals(target) || BLOCKS_TARGET.equals(target) || isSurface();
+        }
+
+        /**
+         * Whether the target is the ground seen from above.
+         *
+         * @return True for {@value #SURFACE_TARGET}.
+         */
+        public boolean isSurface() {
+            return SURFACE_TARGET.equals(target);
         }
     }
 
     /**
      * Sampled values, row by row from the top. Numbers for density targets, IDs for categorical
-     * ones.
+     * ones; the surface has both, the ground's height and its biome, and the water's depth.
      *
-     * @param values The numbers, or null for categorical targets.
+     * @param values The numbers, or null for categorical targets other than the surface.
      * @param ids The IDs, or null for density targets.
+     * @param water How deep water stands at each pixel, for the surface; otherwise null.
      */
-    public record Samples(double[] values, String[] ids) {
+    public record Samples(double[] values, String[] ids, double[] water) {
+        /**
+         * Samples without water.
+         *
+         * @param values The numbers, or null for categorical targets.
+         * @param ids The IDs, or null for density targets.
+         */
+        public Samples(double[] values, String[] ids) {
+            this(values, ids, null);
+        }
+
         /**
          * Room for a whole request's samples.
          *
@@ -96,6 +124,9 @@ public final class SliceImages {
          */
         public static Samples allocate(@NonNull Request request) {
             final int count = request.width() * request.height();
+            if (request.isSurface()) {
+                return new Samples(new double[count], new String[count], new double[count]);
+            }
             return request.isCategorical()
                     ? new Samples(null, new String[count])
                     : new Samples(new double[count], null);
@@ -145,7 +176,15 @@ public final class SliceImages {
                         WorldgenDebug.pixelPosition(
                                 request.plane(), request.origin(), request.scale(), column, row);
                 final int index = row * width + column;
-                if (BIOME_TARGET.equals(request.target())) {
+                if (request.isSurface()) {
+                    final EvalCache cache = EvalCache.borrow();
+                    final SurfaceImages.Pixel pixel =
+                            SurfaceImages.sample(debug, p[0], p[1], p[2], cache);
+                    EvalCache.giveBack(cache);
+                    into.values()[index] = pixel.ground();
+                    into.ids()[index] = pixel.biome();
+                    into.water()[index] = pixel.water();
+                } else if (BIOME_TARGET.equals(request.target())) {
                     into.ids()[index] = debug.biomeAt(p[0], p[1], p[2]).chosen();
                 } else if (BLOCKS_TARGET.equals(request.target())) {
                     into.ids()[index] = blockAt(debug, p, request.stage(), chunks).getName();
@@ -207,14 +246,51 @@ public final class SliceImages {
             @NonNull Samples samples,
             @NonNull Colormap colormap,
             double range) {
+        return colorize(request, samples, colormap, range, Map.of());
+    }
+
+    /**
+     * Color sampled values, with chosen colors for some IDs.
+     *
+     * @param request What was drawn.
+     * @param samples The whole image's samples.
+     * @param colormap How numbers become colors; ignored for categorical targets.
+     * @param range The diverging colormap's range, the magnitude drawn fully saturated.
+     * @param palette Packed RGB colors for IDs of categorical targets; others get hashed colors.
+     * @return The image.
+     */
+    public static Image colorize(
+            @NonNull Request request,
+            @NonNull Samples samples,
+            @NonNull Colormap colormap,
+            double range,
+            @NonNull Map<String, Integer> palette) {
         final int width = request.width();
         final int height = request.height();
         int[] rgb = new int[width * height];
         Map<String, Integer> legend = new TreeMap<>();
+        if (samples.water() != null) {
+            rgb =
+                    SurfaceImages.colorize(
+                            width,
+                            height,
+                            samples.values(),
+                            samples.water(),
+                            samples.ids(),
+                            request.scale(),
+                            palette);
+            for (String id : samples.ids()) {
+                legend.put(id, palette.getOrDefault(id, Colormaps.categorical(id)));
+            }
+            return new Image(width, height, rgb, legend, null);
+        }
         if (samples.ids() != null) {
             for (int i = 0; i < rgb.length; ++i) {
                 final String id = samples.ids()[i];
-                rgb[i] = World.AIR_NAME.equals(id) ? Colormaps.AIR : Colormaps.categorical(id);
+                rgb[i] =
+                        World.AIR_NAME.equals(id)
+                                ? Colormaps.AIR
+                                : palette.getOrDefault(id, Colormaps.categorical(id));
                 legend.put(id, rgb[i]);
             }
             return new Image(width, height, rgb, legend, null);
@@ -256,13 +332,39 @@ public final class SliceImages {
             @NonNull Request request,
             @NonNull Colormap colormap,
             double range) {
+        return render(debug, request, colormap, range, Map.of());
+    }
+
+    /**
+     * Draw a whole image, sampling rows on every core, with chosen colors for some IDs.
+     *
+     * @param debug The world generation to sample.
+     * @param request What to draw.
+     * @param colormap How numbers become colors.
+     * @param range The diverging colormap's range, or 0 or less to fit the values.
+     * @param palette Packed RGB colors for IDs of categorical targets; others get hashed colors.
+     * @return The image.
+     */
+    public static Image render(
+            @NonNull WorldgenDebug debug,
+            @NonNull Request request,
+            @NonNull Colormap colormap,
+            double range,
+            @NonNull Map<String, Integer> palette) {
         final DensityNode node =
                 request.isCategorical() ? null : debug.resolve(request.target(), request.channel());
+        if (request.isSurface() && request.plane() != WorldgenDebug.Plane.XZ) {
+            throw new IllegalArgumentException("The surface is only drawn on the xz plane");
+        }
         final Samples samples = Samples.allocate(request);
-        sampleRows(debug, request, node, 0, request.height(), new ConcurrentHashMap<>(), samples);
+        final Map<ChunkPos, Chunk> chunks = new ConcurrentHashMap<>();
+        // Rows are independent, so they're sampled on every core
+        IntStream.range(0, request.height())
+                .parallel()
+                .forEach(row -> sampleRows(debug, request, node, row, 1, chunks, samples));
         final double fitted =
                 range > 0 || samples.values() == null ? range : autoRange(samples.values());
-        return colorize(request, samples, colormap, fitted);
+        return colorize(request, samples, colormap, fitted, palette);
     }
 
     private SliceImages() {

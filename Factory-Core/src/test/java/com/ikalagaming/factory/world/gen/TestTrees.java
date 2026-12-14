@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
@@ -29,6 +30,9 @@ class TestTrees {
 
     /** The leaves block. */
     private static final String LEAVES = "test:leaves";
+
+    /** The block hanging from some fixture trees. */
+    private static final String VINES = "test:vines";
 
     /** The spacing the test oaks keep. */
     private static final double SPACING = 4;
@@ -207,5 +211,180 @@ class TestTrees {
                         tree + " and " + other + " are too close");
             }
         }
+    }
+
+    /**
+     * Compile a species from the trees fixture.
+     *
+     * @param name Its name in the fixture.
+     * @return The species.
+     */
+    private static TreeSpecies species(String name) {
+        final Path trees;
+        try {
+            trees = Path.of(TestTrees.class.getResource("/worldgen/trees/Trees/data").toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+        final Set<String> blocks = new HashSet<>(WorldgenFixtures.BLOCKS);
+        blocks.add(LOG);
+        blocks.add(LEAVES);
+        blocks.add(VINES);
+        final WorldgenCompiler compiler =
+                new WorldgenCompiler(
+                        WorldgenData.load(List.of(WorldgenFixtures.folder(), trees)),
+                        WorldgenFixtures.SEED,
+                        blocks);
+        final TreeSpecies species =
+                compiler.treeSpecies("trees:" + name, null)
+                        .orElseThrow(
+                                () ->
+                                        new IllegalStateException(
+                                                compiler.getDiagnostics().toString()));
+        assertFalse(compiler.hasErrors(), () -> compiler.getDiagnostics().toString());
+        return species;
+    }
+
+    /**
+     * Count a grown tree's blocks of one kind, checking it grows the same twice and stays in its
+     * bounds.
+     *
+     * @param species The species.
+     * @param seed The tree's seed.
+     * @param name The block to count.
+     * @return How many it has.
+     */
+    private static int grownCount(TreeSpecies species, long seed, String name) {
+        final TreeSpecies.Grown a = species.grow(seed);
+        final TreeSpecies.Grown b = species.grow(seed);
+        assertArrayEquals(a.xs(), b.xs());
+        assertArrayEquals(a.ys(), b.ys());
+        assertArrayEquals(a.zs(), b.zs());
+        assertArrayEquals(a.blocks(), b.blocks());
+        int count = 0;
+        for (int i = 0; i < a.size(); ++i) {
+            assertTrue(Math.abs(a.xs()[i]) <= species.maxRadius());
+            assertTrue(Math.abs(a.zs()[i]) <= species.maxRadius());
+            assertTrue(a.ys()[i] >= 0 && a.ys()[i] <= species.maxHeight());
+            if (name.equals(a.blocks()[i].getName())) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * The block a grown tree has at an offset.
+     *
+     * @param grown The tree.
+     * @param x The x offset.
+     * @param y The y offset.
+     * @param z The z offset.
+     * @return The block's name, or null.
+     */
+    private static String at(TreeSpecies.Grown grown, int x, int y, int z) {
+        for (int i = 0; i < grown.size(); ++i) {
+            if (grown.xs()[i] == x && grown.ys()[i] == y && grown.zs()[i] == z) {
+                return grown.blocks()[i].getName();
+            }
+        }
+        return null;
+    }
+
+    /** A conifer is a straight trunk up to its top with needles around it, widest low down. */
+    @Test
+    void testConifer() {
+        final TreeSpecies pine = species("pine");
+        assertEquals(TreeSpecies.Shape.CONIFER, pine.shape());
+        for (long seed = 0; seed < 10; ++seed) {
+            assertTrue(grownCount(pine, seed, LEAVES) > 30);
+            final TreeSpecies.Grown grown = pine.grow(seed);
+            int top = 0;
+            for (int y = 0; at(grown, 0, y, 0) != null; ++y) {
+                top = y;
+            }
+            assertTrue(top >= 13, "seed " + seed + " trunk stops at " + top);
+            // Wider in its lower half than its upper
+            int lowReach = 0;
+            int highReach = 0;
+            for (int i = 0; i < grown.size(); ++i) {
+                final int reach = Math.max(Math.abs(grown.xs()[i]), Math.abs(grown.zs()[i]));
+                if (grown.ys()[i] < top / 2 + 2) {
+                    lowReach = Math.max(lowReach, reach);
+                } else if (grown.ys()[i] > top * 3 / 4) {
+                    highReach = Math.max(highReach, reach);
+                }
+            }
+            assertTrue(lowReach > highReach, "seed " + seed + ": " + lowReach + " <= " + highReach);
+        }
+    }
+
+    /** A clump has several stalks standing on the ground, with leaves only up high. */
+    @Test
+    void testStalks() {
+        final TreeSpecies bamboo = species("bamboo");
+        for (long seed = 0; seed < 10; ++seed) {
+            assertTrue(grownCount(bamboo, seed, LEAVES) > 0);
+            final TreeSpecies.Grown grown = bamboo.grow(seed);
+            int feet = 0;
+            for (int i = 0; i < grown.size(); ++i) {
+                if (grown.ys()[i] == 0) {
+                    assertEquals(LOG, grown.blocks()[i].getName());
+                    ++feet;
+                }
+            }
+            assertTrue(feet >= 3, "seed " + seed + " has " + feet + " stalks");
+        }
+    }
+
+    /** A thick trunk is 2 x 2 at its foot, with roots out from it and vines hanging down. */
+    @Test
+    void testForm() {
+        final TreeSpecies kapok = species("kapok");
+        assertEquals(TreeSpecies.Crown.FLAT, kapok.form().crown());
+        int vines = 0;
+        for (long seed = 0; seed < 10; ++seed) {
+            vines += grownCount(kapok, seed, VINES);
+            final TreeSpecies.Grown grown = kapok.grow(seed);
+            for (int z = 0; z <= 1; ++z) {
+                for (int x = 0; x <= 1; ++x) {
+                    assertEquals(LOG, at(grown, x, 1, z), "seed " + seed);
+                }
+            }
+            int roots = 0;
+            for (int i = 0; i < grown.size(); ++i) {
+                final int x = grown.xs()[i];
+                final int z = grown.zs()[i];
+                if (grown.ys()[i] == 0 && (x < -1 || x > 2 || z < -1 || z > 2)) {
+                    ++roots;
+                }
+            }
+            assertTrue(roots > 0, "seed " + seed + " has no roots");
+        }
+        assertTrue(vines > 0);
+    }
+
+    /** Bad form values are refused. */
+    @Test
+    void testFormErrors() {
+        final Block log = new Block(LOG, null);
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new TreeSpecies.Form(
+                                TreeSpecies.Crown.ROUND,
+                                3,
+                                new int[] {0, 0},
+                                new double[] {0, 0},
+                                null,
+                                new double[] {2, 3},
+                                false,
+                                new int[] {1, 1}));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new TreeSpecies.Hang(log, 2, new int[] {1, 2}));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new TreeSpecies.Hang(log, 0.5, new int[] {3, 2}));
     }
 }

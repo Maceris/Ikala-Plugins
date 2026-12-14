@@ -2,12 +2,17 @@ package com.ikalagaming.factory.world.gen;
 
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
+import com.ikalagaming.factory.world.gen.density.DensityNode;
 import com.ikalagaming.factory.world.gen.density.EvalCache;
+import com.ikalagaming.factory.world.gen.density.Interpolated;
+import com.ikalagaming.factory.world.gen.density.Interval;
 
 import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,11 +29,16 @@ import java.util.TreeSet;
  *   <li><b>Biomes</b> come from the parameters alone, so the search only samples noise. It looks at
  *       columns {@value #BIOME_STEP} blocks apart, ring by ring out from the place, at the place's
  *       height and {@value #BIOME_LAYERS} layers {@value #BIOME_LAYER} blocks apart above and below
- *       it, since biomes such as caverns depend on height. Each sample stops at the first parameter
- *       that no wanted biome accepts, so most cost one or two noise lookups.
+ *       it, since biomes such as caverns depend on height. Parameters that don't change with height
+ *       are worked out once a column, and one of them that no wanted biome accepts rules the whole
+ *       column out. Each sample stops at the first parameter that no wanted biome accepts, and the
+ *       parameters expected to rule the most places out for their cost are tried first, so most
+ *       places cost one or two noise lookups.
  *   <li><b>Structures</b> are rolled from each cell's hash, which is cheap. Only cells that would
  *       try a wanted structure, or a group that could hold one, are fitted to the ground, which
- *       generates chunks; at most {@code maxFits} of them per search.
+ *       generates chunks; at most {@code maxFits} of them per search. A ring's cells are fitted in
+ *       parallel, after the earlier sets' cells they give way to, which gives the same answer as
+ *       one at a time.
  * </ul>
  *
  * <p>Distances are across, ignoring height. A search finishes the rings that could still hold
@@ -234,11 +244,10 @@ public final class Locator {
                 wanted.add(type.climates().get(b));
             }
         }
-        final boolean[] alive = new boolean[wanted.size()];
-        final double[] values = new double[parameters.size()];
         final long startX = Math.floorDiv(x, Chunk.BIOME_CELL_SIZE) * Chunk.BIOME_CELL_SIZE;
         final long startZ = Math.floorDiv(z, Chunk.BIOME_CELL_SIZE) * Chunk.BIOME_CELL_SIZE;
         final long startY = Math.floorDiv(y, Chunk.BIOME_CELL_SIZE) * Chunk.BIOME_CELL_SIZE;
+        final Sampler sampler = new Sampler(parameters, wanted, prune);
         final int rings = radius / BIOME_STEP;
         Found best = null;
         int looked = 0;
@@ -260,6 +269,11 @@ public final class Locator {
                     if (best != null && distance >= best.distance()) {
                         continue;
                     }
+                    // What doesn't change with height rules the whole column out at once
+                    if (!sampler.column(cx, startY, cz, cache)) {
+                        ++looked;
+                        continue;
+                    }
                     for (int layer = 0; layer <= BIOME_LAYERS * 2; ++layer) {
                         // 0, +1, -1, +2, -2...: nearest heights first
                         final int step = (layer + 1) / 2 * (layer % 2 == 1 ? 1 : -1);
@@ -268,7 +282,7 @@ public final class Locator {
                             continue;
                         }
                         ++looked;
-                        final Biome biome = sample(cx, cy, cz, cache, prune, wanted, alive, values);
+                        final Biome biome = sampler.sample(cx, cy, cz, cache);
                         if (biome != null && ids.contains(biome.id())) {
                             best =
                                     new Found(
@@ -289,43 +303,227 @@ public final class Locator {
     }
 
     /**
-     * The biome of the cell at a position, or null once no wanted biome can win there.
-     *
-     * @param x The cell's least x.
-     * @param y The cell's least y.
-     * @param z The cell's least z.
-     * @param cache The ring's cache.
-     * @param prune Whether to stop early when no wanted biome's ranges hold a value.
-     * @param wanted The wanted biomes' ranges.
-     * @param alive Scratch: which wanted biomes still hold every value so far.
-     * @param values Scratch: the parameter values.
-     * @return The biome, or null if none wanted can win.
+     * Works out biomes for one search, cheaply. The parameters that don't change with height are
+     * worked out once a column, and the rest once a height. Within each, the ones expected to rule
+     * the most places out for their cost come first, so a place that holds no wanted biome usually
+     * costs only a cheap lookup or two. The order never changes what is found, only how fast: every
+     * value is worked out before a biome is chosen.
      */
-    private Biome sample(
-            long x,
-            long y,
-            long z,
-            EvalCache cache,
-            boolean prune,
-            List<ParameterRange[]> wanted,
-            boolean[] alive,
-            double[] values) {
-        final List<Parameter> parameters = generator.getWorldType().parameters();
-        Arrays.fill(alive, true);
-        for (int p = 0; p < values.length; ++p) {
-            values[p] =
-                    parameters
-                            .get(p)
-                            .density()
-                            .value(x + CELL_CENTER, y + CELL_CENTER, z + CELL_CENTER, cache);
-            if (prune && !stillAlive(wanted, alive, p, values[p])) {
-                return null;
+    private final class Sampler {
+
+        /** What a noise lookup is guessed to cost, next to an arithmetic node's 1. */
+        private static final double NOISE_COST = 8;
+
+        /** The most a parameter is guessed to pass, so none rank as costing nothing. */
+        private static final double MAX_PASS = 0.99;
+
+        /** The world type's parameters. */
+        private final List<Parameter> parameters;
+
+        /** The wanted biomes' ranges. */
+        private final List<ParameterRange[]> wanted;
+
+        /** Whether to stop early when no wanted biome's ranges hold a value. */
+        private final boolean prune;
+
+        /** The parameters that don't change with height, in the order to work them out. */
+        private final int[] flat;
+
+        /** The parameters that do, in the order to work them out. */
+        private final int[] tall;
+
+        /** Which wanted biomes still hold every value so far. */
+        private final boolean[] alive;
+
+        /** Which wanted biomes hold every value of the current column. */
+        private final boolean[] columnAlive;
+
+        /** The parameter values. */
+        private final double[] values;
+
+        /**
+         * A sampler for one search.
+         *
+         * @param parameters The world type's parameters.
+         * @param wanted The wanted biomes' ranges.
+         * @param prune Whether to stop early when no wanted biome's ranges hold a value.
+         */
+        Sampler(List<Parameter> parameters, List<ParameterRange[]> wanted, boolean prune) {
+            this.parameters = parameters;
+            this.wanted = wanted;
+            this.prune = prune;
+            final int count = parameters.size();
+            alive = new boolean[wanted.size()];
+            columnAlive = new boolean[wanted.size()];
+            values = new double[count];
+            final double[] rank = new double[count];
+            final Map<DensityNode, Double> costs = new IdentityHashMap<>();
+            int flatCount = 0;
+            for (int p = 0; p < count; ++p) {
+                final double pass = prune ? passes(p) : 1;
+                rank[p] =
+                        pass >= 1
+                                ? Double.POSITIVE_INFINITY
+                                : cost(parameters.get(p).density(), costs)
+                                        / (1 - Math.min(pass, MAX_PASS));
+                if (isFlat(p)) {
+                    ++flatCount;
+                }
+            }
+            final Integer[] order = new Integer[count];
+            for (int p = 0; p < count; ++p) {
+                order[p] = p;
+            }
+            Arrays.sort(order, Comparator.comparingDouble(p -> rank[p]));
+            flat = new int[flatCount];
+            tall = new int[count - flatCount];
+            int f = 0;
+            int t = 0;
+            for (int p : order) {
+                if (isFlat(p)) {
+                    flat[f++] = p;
+                } else {
+                    tall[t++] = p;
+                }
             }
         }
-        final long cellX = Math.floorDiv(x, Chunk.BIOME_CELL_SIZE);
-        final long cellY = Math.floorDiv(y, Chunk.BIOME_CELL_SIZE);
-        final long cellZ = Math.floorDiv(z, Chunk.BIOME_CELL_SIZE);
-        return generator.getBiomes().choose(values, cellX, cellY, cellZ);
+
+        /**
+         * Whether a parameter doesn't change with height.
+         *
+         * @param p The parameter's index.
+         * @return True if it doesn't.
+         */
+        private boolean isFlat(int p) {
+            return (parameters.get(p).density().axes() & DensityNode.Y) == 0;
+        }
+
+        /**
+         * A guess at the share of places a parameter lets some wanted biome through: how much of
+         * its display range the wanted biomes' ranges cover.
+         *
+         * @param p The parameter's index.
+         * @return The share, 1 if any wanted biome takes every value.
+         */
+        private double passes(int p) {
+            final Interval display = parameters.get(p).displayRange();
+            final double width = display.max() - display.min();
+            if (width <= 0) {
+                return 1;
+            }
+            double covered = 0;
+            for (ParameterRange[] ranges : wanted) {
+                final ParameterRange range = ranges[p];
+                if (range == null) {
+                    return 1;
+                }
+                covered +=
+                        Math.max(
+                                0,
+                                Math.min(range.max(), display.max())
+                                        - Math.max(range.min(), display.min()));
+            }
+            return Math.min(1, covered / width);
+        }
+
+        /**
+         * A guess at what a density costs to work out: a node for each node, a little more for
+         * noise, and a lattice's child once for each corner and blur sample it reads.
+         *
+         * @param node The density.
+         * @param costs Guesses already made, for nodes shared by several parents.
+         * @return The guess.
+         */
+        private static double cost(DensityNode node, Map<DensityNode, Double> costs) {
+            final Double known = costs.get(node);
+            if (known != null) {
+                return known;
+            }
+            double total =
+                    node.children().isEmpty() && "noise".equals(node.type()) ? NOISE_COST : 1;
+            for (DensityNode child : node.children()) {
+                total += cost(child, costs) * reads(node, child);
+            }
+            costs.put(node, total);
+            return total;
+        }
+
+        /**
+         * How many times a node reads a child for each value it gives.
+         *
+         * @param node The node.
+         * @param child The child.
+         * @return The count.
+         */
+        private static int reads(DensityNode node, DensityNode child) {
+            if (!(node instanceof Interpolated)) {
+                return 1;
+            }
+            final int axes = Integer.bitCount(child.axes());
+            final int corners = 1 << axes;
+            return "blur".equals(node.type()) ? corners * (1 + 2 * axes) : corners;
+        }
+
+        /**
+         * Work out a column's parameters that don't change with height.
+         *
+         * @param x The column's cells' least x.
+         * @param y Any cell's least y.
+         * @param z Their least z.
+         * @param cache The ring's cache.
+         * @return False if no wanted biome can win anywhere in the column.
+         */
+        boolean column(long x, long y, long z, EvalCache cache) {
+            Arrays.fill(columnAlive, true);
+            for (int p : flat) {
+                values[p] = value(p, x, y, z, cache);
+                if (prune && !stillAlive(wanted, columnAlive, p, values[p])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * The biome of a cell in the column {@link #column} last worked out, or null once no wanted
+         * biome can win there.
+         *
+         * @param x The cell's least x.
+         * @param y The cell's least y.
+         * @param z The cell's least z.
+         * @param cache The ring's cache.
+         * @return The biome, or null if none wanted can win.
+         */
+        Biome sample(long x, long y, long z, EvalCache cache) {
+            System.arraycopy(columnAlive, 0, alive, 0, alive.length);
+            for (int p : tall) {
+                values[p] = value(p, x, y, z, cache);
+                if (prune && !stillAlive(wanted, alive, p, values[p])) {
+                    return null;
+                }
+            }
+            final long cellX = Math.floorDiv(x, Chunk.BIOME_CELL_SIZE);
+            final long cellY = Math.floorDiv(y, Chunk.BIOME_CELL_SIZE);
+            final long cellZ = Math.floorDiv(z, Chunk.BIOME_CELL_SIZE);
+            return generator.getBiomes().choose(values, cellX, cellY, cellZ);
+        }
+
+        /**
+         * A parameter's value at a cell's middle.
+         *
+         * @param p The parameter's index.
+         * @param x The cell's least x.
+         * @param y The cell's least y.
+         * @param z The cell's least z.
+         * @param cache The ring's cache.
+         * @return The value.
+         */
+        private double value(int p, long x, long y, long z, EvalCache cache) {
+            return parameters
+                    .get(p)
+                    .density()
+                    .value(x + CELL_CENTER, y + CELL_CENTER, z + CELL_CENTER, cache);
+        }
     }
 
     /**
@@ -405,6 +603,8 @@ public final class Locator {
                 if (best != null && (double) (ring - 1) * spacing - overhang > best.distance()) {
                     break;
                 }
+                // The ring's cells that would try a wanted structure, up to the fit limit
+                final List<long[]> cells = new ArrayList<>();
                 final int side = Math.max(1, ring * 2);
                 for (int i = 0; i < side * 4 && (ring > 0 || i == 0); ++i) {
                     final long[] offset = ringOffset(ring, side, i);
@@ -419,14 +619,85 @@ public final class Locator {
                         break;
                     }
                     ++fits;
-                    final Found found = nearestIn(layer.placement(s, cx, cz), ids, x, z);
-                    if (found != null && (best == null || found.distance() < best.distance())) {
-                        best = found;
+                    cells.add(new long[] {cx, cz});
+                }
+                // Fitting is what costs, and each cell's fit is a pure function of the seed, so
+                // the ring's cells are fitted at once; taken in order, the result is the same
+                final int setIndex = s;
+                warmEarlier(layer, setIndex, cells);
+                final List<Found> found =
+                        cells.parallelStream()
+                                .map(
+                                        c ->
+                                                nearestIn(
+                                                        layer.placement(setIndex, c[0], c[1]),
+                                                        ids,
+                                                        x,
+                                                        z))
+                                .toList();
+                for (Found each : found) {
+                    if (each != null && (best == null || each.distance() < best.distance())) {
+                        best = each;
                     }
                 }
             }
         }
         return new Result(Optional.ofNullable(best), fits, cutShort);
+    }
+
+    /**
+     * Fit, in parallel, the cells of earlier sets that fitting some cells will look at, since a
+     * later set's structure gives way to an earlier set's, and fitting those one at a time is most
+     * of what a search costs. Earliest set first, so each set's cells find the ones they look at
+     * already fitted. Fits are cached and pure, so this changes only how fast the search goes.
+     *
+     * @param layer The structure layer.
+     * @param set The later set's index.
+     * @param cells The later set's cells about to be fitted, x then z.
+     */
+    private static void warmEarlier(Structures layer, int set, List<long[]> cells) {
+        if (set == 0 || cells.isEmpty()) {
+            return;
+        }
+        final List<StructureSet> sets = layer.sets();
+        // Where the structures that will look at earlier sets can be: each cell's from its corner
+        final long spacing = sets.get(set).spacing();
+        long minX = Long.MAX_VALUE;
+        long maxX = Long.MIN_VALUE;
+        long minZ = Long.MAX_VALUE;
+        long maxZ = Long.MIN_VALUE;
+        for (long[] cell : cells) {
+            minX = Math.min(minX, cell[0] * spacing);
+            maxX = Math.max(maxX, cell[0] * spacing + layer.reach(set));
+            minZ = Math.min(minZ, cell[1] * spacing);
+            maxZ = Math.max(maxZ, cell[1] * spacing + layer.reach(set));
+        }
+        // Each earlier set's cells that those can reach, latest set first, widening as it goes
+        final List<List<long[]>> warm = new ArrayList<>();
+        for (int e = set - 1; e >= 0; --e) {
+            final long each = sets.get(e).spacing();
+            final long fromX = Math.floorDiv(minX - layer.reach(e), each);
+            final long toX = Math.floorDiv(maxX, each);
+            final long fromZ = Math.floorDiv(minZ - layer.reach(e), each);
+            final long toZ = Math.floorDiv(maxZ, each);
+            final List<long[]> theirs = new ArrayList<>();
+            for (long cz = fromZ; cz <= toZ; ++cz) {
+                for (long cx = fromX; cx <= toX; ++cx) {
+                    if (layer.rolled(e, cx, cz) != null) {
+                        theirs.add(new long[] {cx, cz});
+                    }
+                }
+            }
+            warm.add(theirs);
+            minX = Math.min(minX, fromX * each);
+            maxX = Math.max(maxX, toX * each + layer.reach(e));
+            minZ = Math.min(minZ, fromZ * each);
+            maxZ = Math.max(maxZ, toZ * each + layer.reach(e));
+        }
+        for (int e = 0; e < set; ++e) {
+            final int index = e;
+            warm.get(set - 1 - e).parallelStream().forEach(c -> layer.placement(index, c[0], c[1]));
+        }
     }
 
     /**

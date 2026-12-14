@@ -60,6 +60,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** How many numbers a range is written with: its min and max. */
     private static final int RANGE_LENGTH = 2;
 
+    /** The chance each leaf on a crown's underside has something hanging, when not given. */
+    private static final double DEFAULT_HANG_CHANCE = 0.2;
+
     /** How far out of range a faded-out overlay sits, when a world type doesn't say. */
     public static final double DEFAULT_STYLE_FADE = 64;
 
@@ -120,6 +123,12 @@ public final class WorldgenCompiler implements FieldReader.Problems {
 
     /** The tree shape grown by space colonization. */
     public static final String SHAPE_BROADLEAF = "broadleaf";
+
+    /** The tree shape of whorls of branches up a straight trunk. */
+    public static final String SHAPE_CONIFER = "conifer";
+
+    /** The tree shape of a clump of thin stalks. */
+    public static final String SHAPE_STALKS = "stalks";
 
     /** The layer of single blocks. */
     public static final String LAYER_SMALL = "small";
@@ -1158,9 +1167,19 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         root.warnUnknownFields(WorldgenSchemas.TREE_SPECIES);
         final FieldReader typeField = root.get(KEY_TYPE);
         final String type = typeField.string();
-        if (!SHAPE_BROADLEAF.equals(type)) {
+        final TreeSpecies.Shape shape =
+                switch (type) {
+                    case SHAPE_BROADLEAF -> TreeSpecies.Shape.BROADLEAF;
+                    case SHAPE_CONIFER -> TreeSpecies.Shape.CONIFER;
+                    case SHAPE_STALKS -> TreeSpecies.Shape.STALKS;
+                    default -> null;
+                };
+        if (shape == null) {
             if (!type.isEmpty()) {
-                typeField.error(ERROR_UNKNOWN_TYPE, type, SHAPE_BROADLEAF);
+                typeField.error(
+                        ERROR_UNKNOWN_TYPE,
+                        type,
+                        String.join(", ", SHAPE_BROADLEAF, SHAPE_CONIFER, SHAPE_STALKS));
             }
             return null;
         }
@@ -1169,17 +1188,88 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         try {
             return new TreeSpecies(
                     id,
-                    TreeSpecies.Shape.BROADLEAF,
+                    shape,
                     trunk,
                     leaves,
                     root.get("height").numbers(RANGE_LENGTH),
                     root.get("crown_start").numbers(RANGE_LENGTH),
                     root.get("crown_radius").numbers(RANGE_LENGTH),
-                    root.get("leaf_radius").numbers(RANGE_LENGTH));
+                    root.get("leaf_radius").numbers(RANGE_LENGTH),
+                    treeForm(root));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_TREE", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Read what only some tree species have, each field defaulting to a plain broadleaf's.
+     *
+     * @param root The species file.
+     * @return The form.
+     * @throws IllegalArgumentException If a value is out of range.
+     */
+    private TreeSpecies.Form treeForm(@NonNull FieldReader root) {
+        final TreeSpecies.Form plain = TreeSpecies.Form.DEFAULT;
+        final FieldReader crownField = root.get("crown");
+        final String crownName = crownField.string("round");
+        TreeSpecies.Crown crown = TreeSpecies.Crown.ROUND;
+        boolean known = false;
+        for (TreeSpecies.Crown value : TreeSpecies.Crown.values()) {
+            if (value.name().toLowerCase(Locale.ROOT).equals(crownName)) {
+                crown = value;
+                known = true;
+            }
+        }
+        if (!known) {
+            crownField.error("WORLDGEN_BAD_CHOICE", "round, flat, vase");
+        }
+        TreeSpecies.Hang hang = null;
+        final FieldReader hangField = root.get("hang");
+        if (hangField.exists()) {
+            hangField.warnUnknownFields(WorldgenSchemas.TREE_HANG);
+            final double[] length = hangField.get("length").numbers(RANGE_LENGTH);
+            hang =
+                    new TreeSpecies.Hang(
+                            block(hangField.get(FIELD_BLOCK)),
+                            hangField.get(FIELD_CHANCE).number(DEFAULT_HANG_CHANCE),
+                            new int[] {(int) length[0], (int) length[1]});
+        }
+        return new TreeSpecies.Form(
+                crown,
+                root.get("trunk_width").integer(plain.trunkWidth()),
+                wholeRange(root.get("forks"), plain.forks()),
+                optionalRange(root.get("roots"), plain.roots()),
+                hang,
+                optionalRange(root.get("tiers"), plain.tiers()),
+                root.get("flat_tiers").bool(plain.flatTiers()),
+                wholeRange(root.get("stalks"), plain.stalks()));
+    }
+
+    /**
+     * Read a range that may be left out.
+     *
+     * @param field The field.
+     * @param fallback Its value when left out.
+     * @return The range.
+     */
+    private static double[] optionalRange(@NonNull FieldReader field, double @NonNull [] fallback) {
+        return field.exists() ? field.numbers(RANGE_LENGTH) : fallback;
+    }
+
+    /**
+     * Read a range of whole numbers that may be left out.
+     *
+     * @param field The field.
+     * @param fallback Its value when left out.
+     * @return The range.
+     */
+    private static int[] wholeRange(@NonNull FieldReader field, int @NonNull [] fallback) {
+        if (!field.exists()) {
+            return fallback;
+        }
+        final double[] range = field.numbers(RANGE_LENGTH);
+        return new int[] {(int) range[0], (int) range[1]};
     }
 
     /**

@@ -17,15 +17,16 @@ import lombok.NonNull;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import javax.imageio.ImageIO;
 
 /**
  * The world generation command line tools: {@code check}, {@code render}, {@code hash}, {@code
- * trace}, {@code biome}, {@code bounds}, {@code structures}, {@code roads} and {@code locate}. Runs from the
- * Gradle {@code worldgen} task, and from the {@code worldgen} console command while the game or
- * editor is running. Both run the same code the game generates with.
+ * trace}, {@code biome}, {@code bounds}, {@code structures}, {@code roads} and {@code locate}. Runs
+ * from the Gradle {@code worldgen} task, and from the {@code worldgen} console command while the
+ * game or editor is running. Both run the same code the game generates with.
  */
 public final class WorldgenTool {
 
@@ -39,9 +40,10 @@ public final class WorldgenTool {
               render --data <folder> [--data ...] --world <id> --target <target> --out <file.png>
                   [--seed N] [--plane xz|xy|zy] [--origin x,y,z] [--size w,h] [--scale blocks]
                   [--colormap diverging|sequential|categorical] [--channel name] [--range r]
-                  [--stage stage]
+                  [--stage stage] [--palette file]
                   Write an image of a slice. The target is a noise, density or parameter ID,
-                  id#path for a node in a file, "biome" for the biome map or "blocks" for blocks.
+                  id#path for a node in a file, "biome" for the biome map, "blocks" for blocks
+                  or "surface" for the ground seen from above, looking down from the origin's y.
               hash --data <folder> --world <id> --chunks x,y,z;x,y,z [--seed N] [--stage stage]
                   Print each chunk's content hash.
               trace --data <folder> --world <id> --target <target> --at x,y,z [--seed N]
@@ -58,7 +60,14 @@ public final class WorldgenTool {
                   grade and points along it, or why it isn't built, and the time each took.
               locate --data <folder> --world <id> (--biome <id|#tag> | --structure <id|#tag>)
                   [--at x,y,z] [--radius blocks] [--seed N]
-                  Find the nearest biome or structure, as /locate does, and time the search.""";
+                  Find the nearest biome or structure, as /locate does, and time the search.
+              batch <file>
+                  Run each line of a file as a command, in one run so the start-up cost is paid
+                  once. Blank lines and lines starting with # are skipped; quote arguments with
+                  spaces in double quotes. Stops at the first command that fails.""";
+
+    /** The radix of palette colors. */
+    private static final int HEX = 16;
 
     /** The default seed for tools. */
     private static final long DEFAULT_SEED = 0;
@@ -113,6 +122,9 @@ public final class WorldgenTool {
         if (args.isEmpty()) {
             out.println(USAGE);
             return 1;
+        }
+        if ("batch".equals(args.getFirst())) {
+            return batch(args, out, defaultFolders);
         }
         final Options options;
         try {
@@ -349,7 +361,8 @@ public final class WorldgenTool {
                         debug,
                         request,
                         SliceImages.Colormap.of(options.get("colormap", "diverging")),
-                        Double.parseDouble(options.get("range", "0")));
+                        Double.parseDouble(options.get("range", "0")),
+                        palette(options.get("palette", "")));
         if (drawn.range() != null) {
             out.println("Values from " + drawn.range().min() + " to " + drawn.range().max());
         }
@@ -361,6 +374,118 @@ public final class WorldgenTool {
         legend.forEach((id, color) -> out.printf("%06x %s%n", color, id));
         out.println("Wrote " + file.toAbsolutePath());
         return 0;
+    }
+
+    /**
+     * Run each line of a file as a command.
+     *
+     * @param args The command, then the file.
+     * @param out Where to print.
+     * @param defaultFolders The content folders used when a command names none.
+     * @return The exit code: 0 when every command succeeds, else the first failure's.
+     */
+    private static int batch(
+            @NonNull List<String> args,
+            @NonNull PrintStream out,
+            @NonNull List<Path> defaultFolders) {
+        if (args.size() != 2) {
+            out.println(USAGE);
+            return 1;
+        }
+        final List<String> lines;
+        try {
+            lines = Files.readAllLines(Path.of(args.get(1)));
+        } catch (IOException e) {
+            out.println(e.getMessage());
+            return 1;
+        }
+        for (String line : lines) {
+            final String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.charAt(0) == '#') {
+                continue;
+            }
+            final List<String> words;
+            try {
+                words = words(trimmed);
+            } catch (IllegalArgumentException e) {
+                out.println(e.getMessage());
+                return 1;
+            }
+            if ("batch".equals(words.getFirst())) {
+                out.println("A batch can't run another batch: " + line);
+                return 1;
+            }
+            out.println("> " + trimmed);
+            final int code = run(words, out, defaultFolders);
+            if (code != 0) {
+                return code;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Split a line into words at spaces, keeping text in double quotes together.
+     *
+     * @param line The line.
+     * @return The words, without their quotes.
+     */
+    static List<String> words(@NonNull String line) {
+        final List<String> words = new ArrayList<>();
+        final StringBuilder word = new StringBuilder();
+        boolean quoted = false;
+        boolean started = false;
+        for (int i = 0; i < line.length(); ++i) {
+            final char c = line.charAt(i);
+            if (c == '"') {
+                quoted = !quoted;
+                started = true;
+            } else if (Character.isWhitespace(c) && !quoted) {
+                if (started) {
+                    words.add(word.toString());
+                    word.setLength(0);
+                    started = false;
+                }
+            } else {
+                word.append(c);
+                started = true;
+            }
+        }
+        if (quoted) {
+            throw new IllegalArgumentException("A quote isn't closed: " + line);
+        }
+        if (started) {
+            words.add(word.toString());
+        }
+        return words;
+    }
+
+    /**
+     * Read colors for IDs: lines of a hex color and an ID, as {@code render} prints its legend.
+     * Blank lines and lines starting with {@code #} are skipped.
+     *
+     * @param file The file, or empty for none.
+     * @return The colors by ID.
+     * @throws IOException If the file can't be read.
+     */
+    private static Map<String, Integer> palette(@NonNull String file) throws IOException {
+        final Map<String, Integer> colors = new HashMap<>();
+        if (file.isEmpty()) {
+            return colors;
+        }
+        for (String line : Files.readAllLines(Path.of(file))) {
+            final String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.charAt(0) == '#') {
+                continue;
+            }
+            final String[] parts = trimmed.split("\\s+", 2);
+            if (parts.length != 2) {
+                throw new IllegalArgumentException(
+                        "A palette line is a hex color and an ID: " + line);
+            }
+            colors.put(parts[1], Integer.parseInt(parts[0], HEX));
+        }
+        return colors;
     }
 
     /**
