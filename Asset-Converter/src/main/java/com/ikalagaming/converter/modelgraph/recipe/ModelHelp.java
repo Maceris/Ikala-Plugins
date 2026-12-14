@@ -85,9 +85,13 @@ public final class ModelHelp {
                 "Passes its parts on only when a test of the parameters passes, as for growth"
                         + " stages or variant shapes.");
         describe(
+                ModelLibrary.MERGE,
+                "Meshes grid parts as a block's are: faces hidden where parts touch, merged where"
+                        + " they lie flat together, and split where an edge meets a corner.");
+        describe(
                 ModelLibrary.OUTPUT,
-                "The model: every part linked in, with its slots, footprint, parameters and"
-                        + " variants.");
+                "The block model: a mesh merged on the grid, with its slots, footprint,"
+                        + " parameters and variants.");
 
         describeParam(
                 ModelLibrary.NAME,

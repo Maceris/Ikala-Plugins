@@ -135,6 +135,58 @@ class ModelGraphFileTest {
         }
     }
 
+    /**
+     * A format 1 file, whose output took parts, is read with Merge on grid before a block output,
+     * builds as it did, and is saved as format 2.
+     */
+    @Test
+    void testFormatOneUpgrades() {
+        final String old =
+                """
+                model graph: 1
+                nodes:
+                  box1:
+                    type: model/box
+                    version: 1
+                    at: [0, 0]
+                    set:
+                      from: '0, 0, 0'
+                      name: slab
+                      to: '16, 8, 16'
+                  merge:
+                    type: model/join
+                    version: 1
+                    at: [160, 0]
+                  output1:
+                    type: model/output
+                    version: 1
+                    at: [320, 0]
+                    set:
+                      name: slab
+                links:
+                  - box1.parts > merge.first
+                  - merge.parts > output1.parts
+                """;
+        final ModelGraphFile.Read read = ModelGraphFile.read(library, old);
+        assertTrue(read.problems().isEmpty(), read.problems().toString());
+        final Graph graph = read.graph();
+        final Graph.Node output = graph.node("output1");
+        assertEquals(ModelLibrary.OUTPUT, output.getType());
+        // The join already holds the ID merge, so the new node takes the next
+        assertEquals(ModelLibrary.MERGE, graph.node("merge1").getType());
+        assertEquals("merge1", graph.linkInto("output1", ModelLibrary.MESH).fromNode());
+        assertEquals("merge", graph.linkInto("merge1", ModelLibrary.PARTS).fromNode());
+        final List<ModelEvaluator.Model> models = new ModelEvaluator(library).evaluate(graph, "x");
+        assertEquals(1, models.size());
+        assertEquals("slab", models.getFirst().name());
+        assertEquals(12, models.getFirst().mesh().triangles());
+        final String saved = ModelGraphFile.write(graph, Map.of());
+        assertTrue(saved.startsWith(ModelGraphFile.FORMAT_KEY + ": 2\n"), saved);
+        final ModelGraphFile.Read again = ModelGraphFile.read(library, saved);
+        assertTrue(again.problems().isEmpty(), again.problems().toString());
+        assertEquals(saved, ModelGraphFile.write(again.graph(), Map.of()));
+    }
+
     /** The preview picks are kept, quotes and all, in order. */
     @Test
     void testPreviewRoundTrip() {

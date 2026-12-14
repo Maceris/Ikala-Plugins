@@ -27,8 +27,8 @@ import java.util.function.Function;
  * Compiles a text recipe ({@code <name>.model.yml}) into a model graph, the same graph the node
  * editor edits, so the two can't build differently. Each part becomes a shape node; its copies
  * become repeat, mirror and turn nodes after it, in that order; its {@code if} becomes a condition
- * node; groups join their children; and every part joins, in order, into the model output. Problems
- * are reported with the line they are on.
+ * node; groups join their children; and every part joins, in order, into a Merge on grid node,
+ * whose mesh the block output takes. Problems are reported with the line they are on.
  */
 public final class RecipeCompiler {
     /** The suffix of text recipes. */
@@ -545,7 +545,9 @@ public final class RecipeCompiler {
         if (entries.containsKey(FieldNode.FIELDS)) {
             fieldText = fields(entries.get(FieldNode.FIELDS));
         }
-        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, COLUMN * 3, 0);
+        final Graph.Node merge = graph.add(ModelLibrary.MERGE, COLUMN * 3, 0);
+        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, COLUMN * 4, 0);
+        link(merge.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
         if (entries.containsKey(ModelLibrary.BUDGET)) {
             graph.setParam(
                     output.getId(),
@@ -618,7 +620,7 @@ public final class RecipeCompiler {
         }
         final List<String> all = new ArrayList<>(baseParts(list.getValue()));
         all.addAll(extraParts);
-        link(joinAll(all), ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
+        link(joinAll(all), ModelLibrary.PARTS, merge.getId(), ModelLibrary.PARTS);
         checkVariantNames();
     }
 

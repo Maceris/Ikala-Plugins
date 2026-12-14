@@ -4,11 +4,13 @@ import com.ikalagaming.converter.modelgraph.grid.Box;
 import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
+import com.ikalagaming.converter.modelgraph.grid.PartList;
 import com.ikalagaming.converter.modelgraph.grid.Plane;
 import com.ikalagaming.converter.modelgraph.grid.Primitive;
 import com.ikalagaming.converter.modelgraph.grid.Transform;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
+import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
 import com.ikalagaming.graphics.bake.Face;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
@@ -30,9 +32,10 @@ import java.util.function.Supplier;
 
 /**
  * The node types model graphs use, each with what it does. A recipe compiles into these; the node
- * editor will show the same types. Every node passes a list of parts along its {@value #PARTS}
- * pins: shape nodes make one part, copy nodes copy what is linked in, a join puts two lists one
- * after the other, and the model output takes the whole list.
+ * editor shows the same types. Block nodes pass a list of parts along their {@value #PARTS} pins:
+ * shape nodes make one part, copy nodes copy what is linked in, and a join puts two lists one after
+ * the other. Merge on grid meshes the whole list as the block mesher does, and the block output
+ * takes that {@value #MESH} (see {@link Geometry}).
  *
  * <p>Parameters are text. Numbers are whole recipe steps or formulas of the recipe's parameters
  * ({@link IntExpression}); points are numbers separated by commas; lists of points are separated by
@@ -41,6 +44,9 @@ import java.util.function.Supplier;
 public final class ModelLibrary {
     /** The pin type, and the name of every pin, that carries parts. */
     public static final String PARTS = "parts";
+
+    /** The pin type and pin name of a mesh. */
+    public static final String MESH = "mesh";
 
     /** A join's first input. */
     public static final String FIRST = "first";
@@ -89,7 +95,16 @@ public final class ModelLibrary {
     public static final String CONDITION = "model/condition";
 
     /** The model: its parts, slots, cells, parameters and variants. */
-    public static final String OUTPUT = "model/output";
+    public static final String OUTPUT = "model/block";
+
+    /**
+     * The type ID older graph files gave the output, which took parts and meshed them itself; such
+     * a file is read as Merge on grid and the block output (see {@code ModelGraphFile}).
+     */
+    public static final String LEGACY_OUTPUT = "model/output";
+
+    /** The type ID of a node meshing grid parts as the block mesher does. */
+    public static final String MERGE = "model/merge";
 
     /** A part's name. */
     public static final String NAME = "name";
@@ -232,11 +247,12 @@ public final class ModelLibrary {
     @Getter private final PinTypes pinTypes = new PinTypes();
 
     /** What each node type does, by type ID. */
-    private final Map<String, ModelNode> nodes = new HashMap<>();
+    private final Map<String, GeometryNode> nodes = new HashMap<>();
 
     /** Make the library with every node type. */
     public ModelLibrary() {
         pinTypes.register(new PinTypes.PinType(PARTS, "Parts", Color.rgba(0.55f, 0.7f, 0.95f, 1)));
+        pinTypes.register(new PinTypes.PinType(MESH, "Mesh", Color.rgba(0.95f, 0.75f, 0.4f, 1)));
         final List<NodeTypes.Pin> in = List.of(new NodeTypes.Pin(PARTS, PARTS));
         final List<NodeTypes.Pin> out = List.of(new NodeTypes.Pin(PARTS, PARTS));
         shape(BOX, "Box", List.of(FROM, TO), this::box);
@@ -272,14 +288,37 @@ public final class ModelLibrary {
                 input -> passes(input) ? input.parts(PARTS) : List.of());
         ShapeNodes.install(this);
         FieldNode.install(this);
-        register(
-                OUTPUT,
-                "Model",
+        registerGeometry(
+                MERGE,
+                "Merge on Grid",
                 OUTPUTS,
                 in,
+                List.of(new NodeTypes.Pin(MESH, MESH)),
+                List.of(),
+                ModelLibrary::merge);
+        registerGeometry(
+                OUTPUT,
+                "Block Output",
+                OUTPUTS,
+                List.of(new NodeTypes.Pin(MESH, MESH)),
                 List.of(),
                 List.of(SLOTS, CELLS, PARAMETERS, VARIANTS, MESH_NAME, BUDGET),
-                input -> input.parts(PARTS));
+                input -> input.mesh(MESH));
+    }
+
+    /**
+     * Mesh grid parts as a block's are meshed: faces hidden where parts touch, merged where they
+     * lie flat together, and split where a merged edge meets a corner.
+     *
+     * @param input The parts, with the model's footprint and slots.
+     * @return The mesh, which remembers the parts it was made from.
+     */
+    private static Geometry merge(@NonNull NodeInput input) {
+        final PartList list = new PartList(input.footprint());
+        for (Part part : input.parts(PARTS)) {
+            list.add(part);
+        }
+        return Geometry.Mesh.onGrid(ModelMesher.build(list, input.slots()), list);
     }
 
     /**
@@ -301,6 +340,35 @@ public final class ModelLibrary {
             @NonNull List<NodeTypes.Pin> outputs,
             @NonNull List<String> params,
             @NonNull ModelNode node) {
+        registerGeometry(
+                id,
+                title,
+                category,
+                inputs,
+                outputs,
+                params,
+                input -> new Geometry.Parts(node.evaluate(input)));
+    }
+
+    /**
+     * Register a node type that gives something other than grid parts.
+     *
+     * @param id Its ID.
+     * @param title Its title.
+     * @param category Where it is listed in the editor's search.
+     * @param inputs Its inputs.
+     * @param outputs Its outputs.
+     * @param params Its parameters, all defaulting to empty.
+     * @param node What it does.
+     */
+    void registerGeometry(
+            @NonNull String id,
+            @NonNull String title,
+            @NonNull String category,
+            @NonNull List<NodeTypes.Pin> inputs,
+            @NonNull List<NodeTypes.Pin> outputs,
+            @NonNull List<String> params,
+            @NonNull GeometryNode node) {
         final List<NodeTypes.Param> list = new ArrayList<>();
         for (String param : params) {
             list.add(new NodeTypes.Param(param, ""));
@@ -354,7 +422,7 @@ public final class ModelLibrary {
      * @param type The type's ID.
      * @return What it does, or null for a type with no evaluation, like the editor's reroutes.
      */
-    public ModelNode get(@NonNull String type) {
+    public GeometryNode get(@NonNull String type) {
         return nodes.get(type);
     }
 

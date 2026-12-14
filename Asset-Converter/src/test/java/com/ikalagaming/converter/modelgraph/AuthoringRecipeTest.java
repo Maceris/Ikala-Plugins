@@ -394,8 +394,8 @@ class AuthoringRecipeTest {
                   - name: b
                     lathe: {center: [8, 8], sides: 8, layers: [{from: 4, to: 16, radius: 3}]}
                 """;
-        final GridException overlap =
-                assertThrows(GridException.class, () -> mesh(model(overlapping)));
+        final ModelEvaluator.NodeFailure overlap =
+                assertThrows(ModelEvaluator.NodeFailure.class, () -> model(overlapping));
         assertTrue(overlap.getMessage().contains("overlaps round part a"), overlap.getMessage());
         final String combined =
                 """

@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
+import com.ikalagaming.converter.modelgraph.grid.Footprint;
 import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
@@ -12,18 +13,20 @@ import java.util.Map;
 
 /**
  * What a node is evaluated with: its parameters with defaults filled in, the recipe's parameters
- * and variant, the model's slots, and the parts linked into its inputs.
+ * and variant, the model's slots and footprint, and the values linked into its inputs.
  *
  * @param params The node's parameters, as text.
  * @param variables The recipe's parameters and variant values, by name.
  * @param slots The model's slots, in order.
- * @param inputs The parts linked into each input, by pin; an input with no link has none.
+ * @param footprint The model's cells.
+ * @param inputs The values linked into each input, by pin; an input with no link has none.
  */
 public record NodeInput(
         @NonNull Map<String, String> params,
         @NonNull Map<String, Value> variables,
         @NonNull List<String> slots,
-        @NonNull Map<String, List<Part>> inputs) {
+        @NonNull Footprint footprint,
+        @NonNull Map<String, Geometry> inputs) {
     /**
      * A parameter's text.
      *
@@ -185,6 +188,31 @@ public record NodeInput(
      * @return The parts, empty if nothing is linked.
      */
     public List<Part> parts(@NonNull String pin) {
-        return inputs.getOrDefault(pin, List.of());
+        final Geometry value = inputs.get(pin);
+        if (value == null) {
+            return List.of();
+        }
+        if (value instanceof Geometry.Parts parts) {
+            return parts.parts();
+        }
+        throw new GridException(pin + " takes parts, not a " + value.kind());
+    }
+
+    /**
+     * The mesh linked into an input.
+     *
+     * @param pin The input.
+     * @return The mesh.
+     * @throws GridException If nothing is linked, or what is isn't a mesh.
+     */
+    public Geometry.Mesh mesh(@NonNull String pin) {
+        final Geometry value = inputs.get(pin);
+        if (value instanceof Geometry.Mesh mesh) {
+            return mesh;
+        }
+        throw new GridException(
+                value == null
+                        ? pin + " needs a mesh linked in"
+                        : pin + " takes a mesh, not " + value.kind());
     }
 }

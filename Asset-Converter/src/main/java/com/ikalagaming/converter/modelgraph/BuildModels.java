@@ -9,7 +9,6 @@ import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
-import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
@@ -343,12 +342,7 @@ public final class BuildModels {
             out.println(where + ": preview " + problem);
         }
         for (ModelEvaluator.Model model : models) {
-            final BuiltMesh mesh;
-            try {
-                mesh = ModelMesher.build(model.parts(), model.slots());
-            } catch (GridException e) {
-                throw new Failure(locate(where, compiled, null, e));
-            }
+            final BuiltMesh mesh = model.mesh();
             final Path target = folder.resolve(model.name() + MESH_SUFFIX);
             final Path other = madeBy.putIfAbsent(target, file);
             if (other != null) {

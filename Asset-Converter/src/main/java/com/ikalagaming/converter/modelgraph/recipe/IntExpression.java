@@ -34,20 +34,39 @@ public final class IntExpression {
     }
 
     /**
-     * A value: a whole number or a name.
+     * A value: a whole number, a real number that isn't whole, or a name. Grid formulas take only
+     * whole numbers; a real one comes from a {@link RealExpression}, as for a field's sizes.
      *
-     * @param number The number, when not a name.
+     * @param number The number, when a whole number.
      * @param name The name, or null for a number.
+     * @param real The number, when a real number that isn't whole; else null.
      */
-    public record Value(long number, String name) {
+    public record Value(long number, String name, Double real) {
         /**
-         * A number.
+         * A whole number.
          *
          * @param number The number.
          * @return The value.
          */
         public static Value of(long number) {
-            return new Value(number, null);
+            return new Value(number, null, null);
+        }
+
+        /**
+         * A real number, kept as a whole number when it is one.
+         *
+         * @param number The number.
+         * @return The value.
+         * @throws ExpressionException If it is infinite or not a number.
+         */
+        public static Value real(double number) {
+            if (!Double.isFinite(number)) {
+                throw new ExpressionException("a formula came to " + number);
+            }
+            if (number == Math.rint(number) && Math.abs(number) < 0x1p53) {
+                return of((long) number);
+            }
+            return new Value(0, null, number);
         }
 
         /**
@@ -57,7 +76,7 @@ public final class IntExpression {
          * @return The value.
          */
         public static Value name(@NonNull String name) {
-            return new Value(0, name);
+            return new Value(0, name, null);
         }
 
         /**
@@ -70,7 +89,30 @@ public final class IntExpression {
         }
 
         /**
-         * The number, which must fit an int.
+         * Whether it is a real number that isn't whole.
+         *
+         * @return True for one.
+         */
+        public boolean isReal() {
+            return real != null;
+        }
+
+        /**
+         * The number, whole or not.
+         *
+         * @param text The formula, for errors.
+         * @return The number.
+         */
+        public double asDouble(@NonNull String text) {
+            if (isName()) {
+                throw new ExpressionException(
+                        "\"" + text + "\" is the name " + name + ", not a number");
+            }
+            return isReal() ? real : number;
+        }
+
+        /**
+         * The number, which must be whole and fit an int.
          *
          * @param text The formula, for errors.
          * @return The number.
@@ -80,6 +122,10 @@ public final class IntExpression {
                 throw new ExpressionException(
                         "\"" + text + "\" is the name " + name + ", not a number");
             }
+            if (isReal()) {
+                throw new ExpressionException(
+                        "\"" + text + "\" is " + this + ", not a whole number");
+            }
             if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
                 throw new ExpressionException("\"" + text + "\" is too large");
             }
@@ -88,7 +134,12 @@ public final class IntExpression {
 
         @Override
         public String toString() {
-            return isName() ? name : Long.toString(number);
+            if (isName()) {
+                return name;
+            }
+            return isReal()
+                    ? BigDecimal.valueOf(real).stripTrailingZeros().toPlainString()
+                    : Long.toString(number);
         }
     }
 
@@ -292,6 +343,10 @@ public final class IntExpression {
             throw new ExpressionException(
                     "\"" + text + "\" uses " + value.name() + ", which is not a parameter");
         }
+        if (value.isReal()) {
+            throw new ExpressionException(
+                    "\"" + text + "\" uses " + value + ", which isn't a whole number");
+        }
         return value.number();
     }
 
@@ -381,8 +436,8 @@ public final class IntExpression {
                                     "\"" + text + "\" can only compare names with == and !=");
                 };
             }
-            final long x = a.number();
-            final long y = b.number();
+            final long x = number(a);
+            final long y = number(b);
             final boolean result =
                     switch (op) {
                         case "<" -> x < y;
@@ -527,9 +582,13 @@ public final class IntExpression {
                 if (bound == null) {
                     return Value.name(token);
                 }
-                return bound.isName()
-                        ? bound
-                        : Value.of(Math.multiplyExact(bound.number(), (long) scale));
+                if (bound.isName()) {
+                    return bound;
+                }
+                if (bound.isReal()) {
+                    return scaled(token, bound.real());
+                }
+                return Value.of(Math.multiplyExact(bound.number(), (long) scale));
             };
         }
         throw new ExpressionException("\"" + text + "\" has an unexpected " + token);
@@ -541,6 +600,32 @@ public final class IntExpression {
      * @param function The function's name.
      * @return The term.
      */
+    /**
+     * A parameter that isn't a whole number, in this formula's parts of one: a half step is whole
+     * in a part of resolution 2.
+     *
+     * @param name The parameter.
+     * @param value Its value.
+     * @return The value in parts of one.
+     * @throws ExpressionException If it is finer than those parts.
+     */
+    private Value scaled(@NonNull String name, double value) {
+        final double parts = value * scale;
+        if (parts != Math.rint(parts)) {
+            throw new ExpressionException(
+                    "\""
+                            + text
+                            + "\" uses "
+                            + name
+                            + ", which is "
+                            + Value.real(value)
+                            + (scale == 1
+                                    ? " and not a whole number"
+                                    : ", finer than this part's grid"));
+        }
+        return Value.of((long) parts);
+    }
+
     private Term call(@NonNull String function) {
         if (!"min".equals(function) && !"max".equals(function)) {
             throw new ExpressionException(

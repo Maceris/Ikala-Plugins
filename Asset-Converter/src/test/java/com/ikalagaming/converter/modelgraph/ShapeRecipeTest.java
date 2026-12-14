@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.modelgraph.grid.Box;
-import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
 import com.ikalagaming.converter.modelgraph.grid.Voxels;
@@ -18,6 +17,7 @@ import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.graphics.graph.MeshData;
+import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -123,9 +123,48 @@ class ShapeRecipeTest {
      * @return Its voxel grid.
      */
     private static VoxelGrid voxels(ModelEvaluator.Model model, String name) {
-        final Part part = model.parts().get(name);
+        return voxels(model.parts().parts(), name);
+    }
+
+    /**
+     * A part's voxels.
+     *
+     * @param parts The parts.
+     * @param name The part.
+     * @return Its voxel grid.
+     */
+    private static VoxelGrid voxels(List<Part> parts, String name) {
+        final Part part =
+                parts.stream().filter(p -> p.name().equals(name)).findFirst().orElse(null);
         assertNotNull(part, name);
         return assertInstanceOf(VoxelGrid.class, part.shape(), "not voxels: " + part.shape());
+    }
+
+    /**
+     * The parts a recipe merges on the grid, even when they make no mesh, like a field that keeps
+     * nothing.
+     *
+     * @param text The recipe.
+     * @return The parts going into its Merge on grid node.
+     */
+    private List<Part> parts(String text) {
+        final RecipeCompiler.Compiled compiled =
+                RecipeCompiler.compile(library, text, "test.model.yml", ShapeRecipeTest::shared);
+        final ModelEvaluator evaluator = new ModelEvaluator(library);
+        try {
+            evaluator.evaluate(compiled.graph(), compiled.defaultName());
+        } catch (ModelEvaluator.NodeFailure e) {
+            // Merging nothing fails, but the parts were made first
+        }
+        for (Graph.Node node : compiled.graph().nodes()) {
+            if (ModelLibrary.MERGE.equals(node.getType())) {
+                final Graph.Link link = compiled.graph().linkInto(node.getId(), ModelLibrary.PARTS);
+                final List<Part> parts = evaluator.cached(link.fromNode());
+                assertNotNull(parts, "the parts weren't made");
+                return parts;
+            }
+        }
+        throw new AssertionError("no merge node");
     }
 
     /**
@@ -275,18 +314,18 @@ class ShapeRecipeTest {
         assertWatertight(mesh.mesh());
         // The cube, less the hole's top, plus its four walls and floor
         assertEquals(6 - 0.25 + 4 * 0.25 + 0.25, area(mesh.mesh()), 1e-6);
-        final ModelEvaluator.Model none =
-                model(
-                        """
-                        block model: 1
-                        parts:
-                          - name: gone
-                            subtract:
-                              - box: {from: [2, 0, 2], to: [14, 8, 14]}
-                              - box: {from: [2, 0, 2], to: [14, 8, 14]}
-                        """);
-        assertEquals(0, voxels(none, "gone").filledCount());
-        final GridException empty = assertThrows(GridException.class, () -> mesh(none));
+        final String none =
+                """
+                block model: 1
+                parts:
+                  - name: gone
+                    subtract:
+                      - box: {from: [2, 0, 2], to: [14, 8, 14]}
+                      - box: {from: [2, 0, 2], to: [14, 8, 14]}
+                """;
+        assertEquals(0, voxels(parts(none), "gone").filledCount());
+        final ModelEvaluator.NodeFailure empty =
+                assertThrows(ModelEvaluator.NodeFailure.class, () -> model(none));
         assertTrue(empty.getMessage().contains("no faces"), empty.getMessage());
     }
 
@@ -451,9 +490,9 @@ parts:
                 value: "rock - py / 24"
                 threshold: 0.3
                 """;
-        final VoxelGrid first = voxels(model(fieldRecipe(settings + "seed: 1")), "rock");
-        final VoxelGrid again = voxels(model(fieldRecipe(settings + "seed: 1")), "rock");
-        final VoxelGrid other = voxels(model(fieldRecipe(settings + "seed: 2")), "rock");
+        final VoxelGrid first = voxels(parts(fieldRecipe(settings + "seed: 1")), "rock");
+        final VoxelGrid again = voxels(parts(fieldRecipe(settings + "seed: 1")), "rock");
+        final VoxelGrid other = voxels(parts(fieldRecipe(settings + "seed: 2")), "rock");
         assertEquals(first, again);
         assertNotEquals(first, other);
         assertTrue(first.filledCount() > 0);
@@ -496,31 +535,31 @@ parts:
                 in: {from: [0, 0, 0], to: [16, 16, 16]}
                 value: "max(py < 2, (py > 8) * (py < 9))"
                 """;
-        assertEquals(768, voxels(model(fieldRecipe(layers)), "rock").filledCount());
+        assertEquals(768, voxels(parts(fieldRecipe(layers)), "rock").filledCount());
         assertEquals(
-                512, voxels(model(fieldRecipe(layers + "keep: grounded")), "rock").filledCount());
+                512, voxels(parts(fieldRecipe(layers + "keep: grounded")), "rock").filledCount());
         assertEquals(
-                512, voxels(model(fieldRecipe(layers + "keep: largest")), "rock").filledCount());
+                512, voxels(parts(fieldRecipe(layers + "keep: largest")), "rock").filledCount());
         final String raised =
                 """
                 in: {from: [0, 0, 0], to: [16, 16, 16]}
                 value: "(py > 8) * (py < 9)"
                 keep: grounded
                 """;
-        assertEquals(0, voxels(model(fieldRecipe(raised)), "rock").filledCount());
+        assertEquals(0, voxels(parts(fieldRecipe(raised)), "rock").filledCount());
         // Two voxels touching only at a corner both go
         final String corner =
                 """
 in: {from: [0, 0, 0], to: [4, 4, 4]}
 value: "(px < 1) * (py < 1) * (pz < 1) + (px > 1) * (px < 2) * (py > 1) * (py < 2) * (pz > 1) * (pz < 2)"
 """;
-        assertEquals(0, voxels(model(fieldRecipe(corner)), "rock").filledCount());
+        assertEquals(0, voxels(parts(fieldRecipe(corner)), "rock").filledCount());
         final String hole =
                 """
                 in: {from: [0, 0, 0], to: [8, 8, 8]}
                 value: "1 - (px > 4) * (px < 5) * (py > 4) * (py < 5) * (pz > 4) * (pz < 5)"
                 """;
-        assertEquals(512, voxels(model(fieldRecipe(hole)), "rock").filledCount());
+        assertEquals(512, voxels(parts(fieldRecipe(hole)), "rock").filledCount());
     }
 
     /** Two overlapping spheres in one field are one closed piece. */

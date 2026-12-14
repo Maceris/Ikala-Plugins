@@ -21,6 +21,9 @@ import java.util.Map;
  * A model graph saved by the node editor, {@code *.modelgraph.yml}: the graph itself, as {@link
  * GraphFile} writes it, and what the editor previews each slot with. The build reads these beside
  * text recipes; a graph made from a recipe builds the same meshes.
+ *
+ * <p>Format 1 ended in a model output that took parts and meshed them itself. Such a file is read
+ * as format 2 has it: the parts go into a Merge on grid node, and its mesh into the block output.
  */
 public final class ModelGraphFile {
     /** The suffix of model graph files. */
@@ -30,10 +33,34 @@ public final class ModelGraphFile {
     public static final String FORMAT_KEY = "model graph";
 
     /** The format version written. */
-    public static final int FORMAT = 1;
+    public static final int FORMAT = 2;
+
+    /** The format whose model output took parts and meshed them itself. */
+    private static final int MESHING_OUTPUT_FORMAT = 1;
+
+    /** How far right of where the old output was its block output is put. */
+    private static final int OUTPUT_SHIFT = 224;
 
     /** The key of the preview picks: each slot's texture graph or material, by slot name. */
     public static final String PREVIEW = "preview";
+
+    /** The graph's nodes, as {@link GraphFile} writes them. */
+    private static final String NODES = "nodes";
+
+    /** The graph's links. */
+    private static final String LINKS = "links";
+
+    /** A node's type. */
+    private static final String TYPE = "type";
+
+    /** A node's type version. */
+    private static final String VERSION = "version";
+
+    /** Where a node is. */
+    private static final String AT = "at";
+
+    /** The ID given a Merge on grid node put before an old output. */
+    private static final String MERGE_ID = "merge";
 
     /** Not made. */
     private ModelGraphFile() {}
@@ -120,8 +147,13 @@ public final class ModelGraphFile {
         } else if (root.containsKey(PREVIEW)) {
             problems.add("preview is a map of slot names to files");
         }
+        String graphText = text;
+        if (!(root.get(FORMAT_KEY) instanceof Number version)
+                || version.intValue() <= MESHING_OUTPUT_FORMAT) {
+            graphText = mergeBeforeOutput(root);
+        }
         final Graph graph = library.newGraph();
-        problems.addAll(GraphFile.read(text, graph, (type, from, params) -> {}));
+        problems.addAll(GraphFile.read(graphText, graph, (type, from, params) -> {}));
         return new Read(graph, preview, problems);
     }
 
@@ -159,6 +191,78 @@ public final class ModelGraphFile {
      * @param text The text.
      * @return It in single quotes.
      */
+    /**
+     * Bring a format 1 file up to format 2: each model output becomes a block output, and a Merge
+     * on grid node is put where it was, taking the parts that went into it.
+     *
+     * @param root The file as read.
+     * @return The file's text as format 2 has it.
+     */
+    private static String mergeBeforeOutput(@NonNull Map<?, ?> root) {
+        final Map<Object, Object> upgraded = new LinkedHashMap<>(root);
+        if (!(root.get(NODES) instanceof Map<?, ?> nodes)) {
+            return new Yaml().dump(upgraded);
+        }
+        final Map<Object, Object> newNodes = new LinkedHashMap<>();
+        final Map<String, String> merges = new HashMap<>();
+        for (Map.Entry<?, ?> entry : nodes.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?> node)
+                    || !ModelLibrary.LEGACY_OUTPUT.equals(String.valueOf(node.get(TYPE)))) {
+                newNodes.put(entry.getKey(), entry.getValue());
+                continue;
+            }
+            final String id = String.valueOf(entry.getKey());
+            String merge = MERGE_ID;
+            for (int n = 1; nodes.containsKey(merge) || merges.containsValue(merge); ++n) {
+                merge = MERGE_ID + n;
+            }
+            merges.put(id, merge);
+            final Map<Object, Object> output = new LinkedHashMap<>(node);
+            output.put(TYPE, ModelLibrary.OUTPUT);
+            final Map<Object, Object> merged = new LinkedHashMap<>();
+            merged.put(TYPE, ModelLibrary.MERGE);
+            merged.put(VERSION, 1);
+            if (node.get(AT) instanceof List<?> at && at.size() == 2) {
+                merged.put(AT, at);
+                if (at.get(0) instanceof Number x) {
+                    output.put(AT, List.of(x.intValue() + OUTPUT_SHIFT, at.get(1)));
+                }
+            }
+            newNodes.put(merge, merged);
+            newNodes.put(id, output);
+        }
+        upgraded.put(NODES, newNodes);
+        final List<Object> links = new ArrayList<>();
+        if (root.get(LINKS) instanceof List<?> old) {
+            for (Object link : old) {
+                String text = String.valueOf(link);
+                for (Map.Entry<String, String> merge : merges.entrySet()) {
+                    final String into = merge.getKey() + "." + ModelLibrary.PARTS;
+                    if (text.strip().endsWith(" " + into)) {
+                        text =
+                                text.substring(0, text.lastIndexOf(into))
+                                        + merge.getValue()
+                                        + "."
+                                        + ModelLibrary.PARTS;
+                    }
+                }
+                links.add(text);
+            }
+        }
+        merges.forEach(
+                (output, merge) ->
+                        links.add(
+                                merge
+                                        + "."
+                                        + ModelLibrary.MESH
+                                        + " > "
+                                        + output
+                                        + "."
+                                        + ModelLibrary.MESH));
+        upgraded.put(LINKS, links);
+        return new Yaml().dump(upgraded);
+    }
+
     private static String quote(String text) {
         return "'" + text.replace("'", "''") + "'";
     }

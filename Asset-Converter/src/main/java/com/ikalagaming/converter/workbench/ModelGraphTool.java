@@ -7,6 +7,7 @@ import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.PartList;
 import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
 import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
+import com.ikalagaming.converter.modelgraph.recipe.Geometry;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelHelp;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
@@ -136,8 +137,8 @@ public final class ModelGraphTool {
     /** The pictures on the nodes. */
     private final SwatchAtlas atlas;
 
-    /** The parts each node's picture was drawn from, to know when to draw it again. */
-    private final Map<String, List<Part>> sketched = new HashMap<>();
+    /** What each node's picture was drawn from, to know when to draw it again. */
+    private final Map<String, Geometry> sketched = new HashMap<>();
 
     /** Each slot's look in the 3D view. */
     @Getter private final SlotLooks looks;
@@ -263,19 +264,21 @@ public final class ModelGraphTool {
     }
 
     /**
-     * The graph a new model starts as: an output with one box feeding it.
+     * The graph a new model starts as: one box, merged on the grid into the block output.
      *
      * @param library The node types.
      * @return The graph.
      */
     static Graph starter(@NonNull ModelLibrary library) {
         final Graph graph = library.newGraph();
-        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, 320, 0);
+        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, 544, 0);
+        final Graph.Node merge = graph.add(ModelLibrary.MERGE, 320, 0);
         final Graph.Node box = graph.add(ModelLibrary.BOX, 0, 0);
         graph.setParam(box.getId(), ModelLibrary.NAME, "body");
         graph.setParam(box.getId(), ModelLibrary.FROM, "0, 0, 0");
         graph.setParam(box.getId(), ModelLibrary.TO, "16, 16, 16");
-        graph.link(box.getId(), ModelLibrary.PARTS, output.getId(), ModelLibrary.PARTS);
+        graph.link(box.getId(), ModelLibrary.PARTS, merge.getId(), ModelLibrary.PARTS);
+        graph.link(merge.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
         return graph;
     }
 
@@ -424,7 +427,7 @@ public final class ModelGraphTool {
         final Footprint footprint = model.parts().getFootprint();
         host.showModel(
                 () -> {
-                    final BuiltMesh built = ModelMesher.build(model.parts(), model.slots());
+                    final BuiltMesh built = model.mesh();
                     mesh = built;
                     meshBuilds.incrementAndGet();
                     return PreviewShapes.slotScene(model.name(), built.mesh(), built.slots());
@@ -440,7 +443,29 @@ public final class ModelGraphTool {
                 });
     }
 
-    /** Draw a few nodes' pictures whose parts changed. */
+    /**
+     * A node's value as a mesh to draw.
+     *
+     * @param value What the node gave.
+     * @param footprint The model's cells.
+     * @param slots The model's slots.
+     * @return The mesh, merged on the grid if the node gave parts.
+     */
+    private static Geometry.Mesh meshOf(
+            @NonNull Geometry value, @NonNull Footprint footprint, @NonNull List<String> slots) {
+        return switch (value) {
+            case Geometry.Mesh mesh -> mesh;
+            case Geometry.Parts parts -> {
+                final PartList list = new PartList(footprint);
+                for (Part part : parts.parts()) {
+                    list.add(part);
+                }
+                yield Geometry.Mesh.onGrid(ModelMesher.build(list, slots), list);
+            }
+        };
+    }
+
+    /** Draw a few nodes' pictures whose values changed. */
     private void drawSketches() {
         if (models.isEmpty()) {
             return;
@@ -450,24 +475,20 @@ public final class ModelGraphTool {
         int drawn = 0;
         for (Graph.Node node : history.getGraph().nodes()) {
             final String id = node.getId();
-            final List<Part> parts = evaluator.cached(id);
-            if (parts == null || parts == sketched.get(id)) {
+            final Geometry value = evaluator.value(id);
+            if (value == null || value == sketched.get(id)) {
                 continue;
             }
             if (drawn++ >= SKETCHES_PER_FRAME) {
                 break;
             }
-            sketched.put(id, parts);
+            sketched.put(id, value);
             try {
-                final PartList list = new PartList(footprint);
-                for (Part part : parts) {
-                    list.add(part);
-                }
-                final BuiltMesh built = ModelMesher.build(list, model.slots());
+                final Geometry.Mesh built = meshOf(value, footprint, model.slots());
                 atlas.put(
                         id,
                         ModelSketch.draw(
-                                built.mesh(),
+                                built.data(),
                                 built.slots(),
                                 new int[] {footprint.x(), footprint.y(), footprint.z()},
                                 SwatchAtlas.CELL),
@@ -622,9 +643,14 @@ public final class ModelGraphTool {
         if (error != null) {
             IkGui.textWrapped(error);
         }
-        final List<Part> parts = evaluator.cached(id);
-        if (parts != null) {
-            IkGui.textDisabled(parts.size() == 1 ? "1 part" : parts.size() + " parts");
+        switch (evaluator.value(id)) {
+            case Geometry.Parts parts ->
+                    IkGui.textDisabled(
+                            parts.parts().size() == 1 ? "1 part" : parts.parts().size() + " parts");
+            case Geometry.Mesh mesh -> IkGui.textDisabled(mesh.triangles() + " triangles");
+            case null -> {
+                // Not evaluated yet
+            }
         }
         if (type.params().isEmpty()) {
             IkGui.textDisabled("No parameters");

@@ -4,6 +4,7 @@ import com.ikalagaming.converter.modelgraph.grid.Footprint;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.PartList;
+import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
 import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
@@ -22,20 +23,21 @@ import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 
 /**
- * Evaluates model graphs: finds the model output, works out each variant's values, and evaluates
- * the nodes linked into it. Each node's parts are cached by a key made from its type, parameters,
+ * Evaluates model graphs: finds the block output, works out each variant's values, and evaluates
+ * the nodes linked into it. Each node's value is cached by a key made from its type, parameters,
  * the recipe's values and the keys of what is linked into it, so after an edit only the nodes that
  * changed, or lie downstream, run again. A text recipe compiles into the same graph, so this is the
  * only way a model is ever built. Not thread safe; one evaluator per graph being edited.
  */
 public final class ModelEvaluator {
     /**
-     * One model a graph makes: a variant's mesh name, slots and parts.
+     * One model a graph makes: a variant's mesh name, slots, parts and mesh.
      *
      * @param name The mesh's name.
      * @param variant The variant's values, by key, in the order the variants are listed.
      * @param slots The model's slots, in order.
-     * @param parts The parts, checked against the footprint.
+     * @param parts The parts the mesh was merged from, checked against the footprint.
+     * @param mesh The mesh the block output took.
      * @param budget The triangles the mesh may have before the build warns, 0 for the build's own.
      */
     public record Model(
@@ -43,6 +45,7 @@ public final class ModelEvaluator {
             @NonNull Map<String, Value> variant,
             @NonNull List<String> slots,
             @NonNull PartList parts,
+            @NonNull BuiltMesh mesh,
             int budget) {}
 
     /** A node that couldn't be evaluated, and why. */
@@ -78,7 +81,7 @@ public final class ModelEvaluator {
     /** The library the nodes come from. */
     private final ModelLibrary library;
 
-    /** Each node's last parts, by node ID. */
+    /** Each node's last value, by node ID. */
     private final Map<String, Cached> cache = new HashMap<>();
 
     /**
@@ -90,12 +93,12 @@ public final class ModelEvaluator {
     @Getter private long runs;
 
     /**
-     * A node's cached parts.
+     * A node's cached value.
      *
-     * @param key The key they were made with.
-     * @param parts The parts.
+     * @param key The key it was made with.
+     * @param value The value.
      */
-    private record Cached(@NonNull String key, @NonNull List<Part> parts) {}
+    private record Cached(@NonNull String key, @NonNull Geometry value) {}
 
     /**
      * Make an evaluator.
@@ -188,12 +191,21 @@ public final class ModelEvaluator {
                 final Map<String, Value> variant = variants.get(i);
                 final Map<String, Value> values = new LinkedHashMap<>(variant);
                 parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
-                final List<Part> parts = run(graph, id, values, slots).parts();
-                final PartList list = new PartList(footprint);
-                for (Part part : parts) {
-                    list.add(part);
+                final Geometry value = run(graph, id, values, slots, footprint).value();
+                if (!(value instanceof Geometry.Mesh mesh) || mesh.grid() == null) {
+                    throw new NodeFailure(
+                            id,
+                            "a block output takes a mesh on the grid, as Merge on grid makes",
+                            null);
                 }
-                models[i] = new Model(made.get(i), Map.copyOf(variant), slots, list, budget);
+                models[i] =
+                        new Model(
+                                made.get(i),
+                                Map.copyOf(variant),
+                                slots,
+                                mesh.grid().parts(),
+                                mesh.grid().built(),
+                                budget);
             }
             return List.of(models);
         } catch (IntExpression.ExpressionException | ArithmeticException e) {
@@ -205,11 +217,22 @@ public final class ModelEvaluator {
      * The parts a node made the last time it was evaluated, for the node editor's previews.
      *
      * @param node The node's ID.
-     * @return Its parts, or null if it hasn't been evaluated. A node that failed keeps its last.
+     * @return Its parts, or null if it hasn't been evaluated or doesn't make parts. A node that
+     *     failed keeps its last.
      */
     public @Nullable List<Part> cached(@NonNull String node) {
+        return value(node) instanceof Geometry.Parts parts ? parts.parts() : null;
+    }
+
+    /**
+     * What a node gave the last time it was evaluated.
+     *
+     * @param node The node's ID.
+     * @return Its value, or null if it hasn't been evaluated. A node that failed keeps its last.
+     */
+    public @Nullable Geometry value(@NonNull String node) {
         final Cached cached = cache.get(node);
-        return cached == null ? null : cached.parts();
+        return cached == null ? null : cached.value();
     }
 
     /** Forget every node's parts, as when another graph is opened. */
@@ -276,7 +299,7 @@ public final class ModelEvaluator {
             }
             final List<Value> values = new ArrayList<>();
             for (String value : IntExpression.split(matcher.group(2))) {
-                values.add(IntExpression.evaluate(value, Map.of()));
+                values.add(RealExpression.evaluateEither(value, Map.of()));
             }
             if (values.isEmpty()) {
                 throw new GridException("variant " + matcher.group(1) + " has no values");
@@ -312,7 +335,7 @@ public final class ModelEvaluator {
             if (values.containsKey(matcher.group(1))) {
                 throw new GridException(matcher.group(1) + " is set twice");
             }
-            values.put(matcher.group(1), IntExpression.evaluate(matcher.group(2), values));
+            values.put(matcher.group(1), RealExpression.evaluateEither(matcher.group(2), values));
         }
     }
 
@@ -345,16 +368,18 @@ public final class ModelEvaluator {
      * @param id The node's ID.
      * @param values The recipe's values.
      * @param slots The model's slots.
-     * @return The node's parts, with the key they were made with.
+     * @param footprint The model's cells.
+     * @return The node's value, with the key it was made with.
      */
     private Cached run(
             @NonNull Graph graph,
             @NonNull String id,
             @NonNull Map<String, Value> values,
-            @NonNull List<String> slots) {
+            @NonNull List<String> slots,
+            @NonNull Footprint footprint) {
         final Graph.Node node = graph.node(id);
         final NodeTypes.NodeType type = graph.typeOf(id);
-        final ModelNode work = library.get(node.getType());
+        final GeometryNode work = library.get(node.getType());
         if (type == null || work == null) {
             throw new NodeFailure(id, "node " + id + " is of a type models don't have", null);
         }
@@ -363,18 +388,22 @@ public final class ModelEvaluator {
             params.put(param.name(), param.defaultValue());
         }
         params.putAll(node.getParams());
-        final Map<String, List<Part>> inputs = new LinkedHashMap<>();
+        final Map<String, Geometry> inputs = new LinkedHashMap<>();
         final StringBuilder key = new StringBuilder(node.getType());
         key.append('|')
                 .append(params)
                 .append('|')
                 .append(new TreeMap<>(values))
                 .append('|')
-                .append(slots);
-        if (ModelLibrary.CONDITION.equals(node.getType()) && !passes(id, params, values, slots)) {
+                .append(slots)
+                .append('|')
+                .append(footprint);
+        if (ModelLibrary.CONDITION.equals(node.getType())
+                && !passes(id, params, values, slots, footprint)) {
             // What a failed test would drop isn't evaluated, as it may only make sense when it
             // passes
-            final Cached skipped = new Cached(key.append("|skipped").toString(), List.of());
+            final Cached skipped =
+                    new Cached(key.append("|skipped").toString(), Geometry.Parts.NONE);
             cache.put(id, skipped);
             return skipped;
         }
@@ -384,8 +413,8 @@ public final class ModelEvaluator {
                 key.append("|-");
                 continue;
             }
-            final Cached from = run(graph, link.fromNode(), values, slots);
-            inputs.put(pin.name(), from.parts());
+            final Cached from = run(graph, link.fromNode(), values, slots, footprint);
+            inputs.put(pin.name(), from.value());
             key.append("|(").append(from.key()).append(')');
         }
         final String made = key.toString();
@@ -393,14 +422,14 @@ public final class ModelEvaluator {
         if (cached != null && cached.key().equals(made)) {
             return cached;
         }
-        final List<Part> parts;
+        final Geometry value;
         try {
-            parts = List.copyOf(work.evaluate(new NodeInput(params, values, slots, inputs)));
+            value = work.evaluate(new NodeInput(params, values, slots, footprint, inputs));
         } catch (GridException | IntExpression.ExpressionException | ArithmeticException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
         ++runs;
-        final Cached result = new Cached(made, parts);
+        final Cached result = new Cached(made, value);
         cache.put(id, result);
         return result;
     }
@@ -412,14 +441,16 @@ public final class ModelEvaluator {
      * @param params Its parameters.
      * @param values The recipe's values.
      * @param slots The model's slots.
+     * @param footprint The model's cells.
      * @return True if its parts are kept.
      */
     private static boolean passes(
             @NonNull String id,
             @NonNull Map<String, String> params,
             @NonNull Map<String, Value> values,
-            @NonNull List<String> slots) {
-        final NodeInput input = new NodeInput(params, values, slots, Map.of());
+            @NonNull List<String> slots,
+            @NonNull Footprint footprint) {
+        final NodeInput input = new NodeInput(params, values, slots, footprint, Map.of());
         try {
             return ModelLibrary.passes(input);
         } catch (GridException e) {

@@ -42,7 +42,10 @@ parts:
 
 - **Numbers** are whole numbers or quoted expressions of parameters: `+ - * /`, `min`, `max`, comparisons, `and`,
   `or`, `not` and `test ? a : b`, which can also pick a slot name. Division that isn't exact is an error rather than
-  a silent step off the grid.
+  a silent step off the grid. A parameter or variant value may be a real number (`0.012`, `7 / 2`), for nodes that
+  take sizes in meters; a grid number that uses one is an error unless it lands on the part's grid, so a part of
+  resolution 2 can take `7.5`. Real formulas (`RealExpression`) also have `abs`, `sqrt`, `floor`, `ceil`,
+  `clamp`, `mix`, and `sin` and `cos` of degrees.
 - **Variants** are a list of values, each set as a parameter, or a map from a value's name to the top-level keys it
   overrides (`shape: {straight: {}, inner: {parts: [...]}}`). Several keys give every combination, and `{key}` in
   `name` is replaced by the value. Variants are for shapes; which one a placed block shows is the game's choice.
@@ -104,7 +107,9 @@ every run; fields don't wrap, since a rock doesn't tile.
 
 ## Meshing
 
-The mesher emits every face as a rectangle in its plane, hides the parts of faces that touch a part that hides,
+Meshing is a node: Merge on grid takes the parts and gives a mesh, which the block output takes. Values on links are
+parts or a mesh (`recipe/Geometry`), each pin taking one kind, so a mesh made another way can't reach a block's
+output without passing for the grid. The mesher emits every face as a rectangle in its plane, hides the parts of faces that touch a part that hides,
 merges what is left per plane, direction and cell into as few rectangles as it can among faces of the same slot and
 UV origin, and splits edges where another rectangle's corner meets them so no T-junction is left. Meshes come out
 closed where the parts are closed, which the tests check edge by edge. Triangles are sorted by slot, and the `SLOT`
@@ -141,11 +146,15 @@ Built meshes are committed (in LFS) like every `.ika`; the game's build doesn't 
 ## The node editor
 
 A recipe compiles into the same graph the node editor edits: each part is a shape node, copies are mirror, repeat
-and turn nodes, `if` is a condition node, and every part feeds one Model output through join nodes of up to eight
-inputs. The evaluator only ever runs
+and turn nodes, `if` is a condition node, and every part feeds one Merge on grid node through join nodes of up to
+eight inputs, whose mesh goes to the Block output. The evaluator only ever runs
 graphs, so a text recipe and a graph saved from the editor can't build differently; each example recipe, opened as
 a graph and saved, builds byte for byte the meshes its text did. The evaluator caches each node's parts by its type,
 settings and inputs, so a change runs again only the nodes below it.
+
+Graph files of format 1 ended in a Model output that took parts and meshed them itself. They are read as format 2
+has them, with a Merge on grid node where the output was and the output moved right, and saved as format 2; the
+committed meshes they build don't change.
 
 The workbench's Model Graph panel opens either kind of file from the file browser. A recipe opens as a graph to be
 saved as `<name>.modelgraph.yml` beside it; the panel doesn't write recipes back, since a graph can hold what no
