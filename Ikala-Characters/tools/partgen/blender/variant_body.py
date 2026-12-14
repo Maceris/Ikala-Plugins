@@ -38,7 +38,7 @@ from bake_body import dress_caps  # noqa: E402
 from bodies import body_meshes, merged, nearest, tree  # noqa: E402
 from fit_body import outer_seams, plan_forms, plan_slots, seam_plane, slot_radii  # noqa: E402
 from shape_body import (bridge, close_strays, form_of, mannequin_ring, mark_rings,  # noqa: E402
-                        orient_out, slot_owners, trim)
+                        orient_out, slot_owners, trim, vertex_areas)
 from shape_layer import bone_segments  # noqa: E402
 from variant_layer import carry, import_garment, untangle  # noqa: E402
 from weight_body import PREFIX, skin_part  # noqa: E402
@@ -178,7 +178,8 @@ def main():
     owner = slot_owners(points, segments, names, slots)
     report = {"welded": sorted(welded), "open": sorted(left_open), "folded_faces": folded,
               "bridge_failed_faces": {s: n for s, n in bridge_failed.items() if n},
-              "form": form_of(signed, plan_forms(), owner, names, slot_radii(variant)),
+              "form": form_of(signed, plan_forms(), owner, names, slot_radii(variant),
+                              vertex_areas(part)),
               "stands_out_mm": {"p95": round(float(np.percentile(signed, 95)) * 1000, 1)},
               "ring_error_mm": round(ring_error * 1000, 3),
               "open_edges": sorted(len(lp) for lp in open_loops(part.data)),

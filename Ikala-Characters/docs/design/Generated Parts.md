@@ -137,12 +137,37 @@ and over a human sole's outline SDXL drew yellow human feet for talons and gray 
 view in its fit, as it may any rule key: the talons from the front three quarters. A hoof is still unsolved: from the
 side a human foot's outline is a shoe's, and turned toes down it is too long for a hoof, so SDXL drew gray lumps.
 
-A talon foot stands on talons curled below its sole, so it is shrunk further than a leg's fit may be to meet the floor
-(its brief's `floorLeast`), and shrunk whole about the ankle rather than along the up axis (`floorWhole`): squashed,
+Human feet and animal feet are different parts. A human foot part is nearly always some manner of shoe, and fits the
+foot slot under the human ankle. Hooves, talons and lizard feet hang from no human ankle: an animal's foot ends a long
+lower leg, a bird's scaly shank or a horse's cannon, and pictured on their own they came out as a slab with a hole for
+the ankle, joined to it by a flat plate, and too long to stand without being crushed. They are generated with the lower
+leg, from the knee down, so the part brings its own shank and its foot follows the leg's length.
+
+Talons are not generated. Over a bird stand-in the pictures came right, but TRELLIS gave their thin toes and hooked
+talons back as lumps, and fitted they were unrecognizable, so taloned and clawed feet are to be made by hand. The
+stand-in and the fit steps built for them below stay for other animal legs.
+
+Painted over the mannequin's lower leg and foot, a bird's leg still came out as a human shin and five-toed foot in
+yellow scales: any guide strong enough to place the leg held the human shape, and with the guide too weak to, naming a
+bird drew the whole bird. So a brief may name a stand-in (`standIn`, built in `stand_ins.py` from the mannequin's
+bones): a mesh of the shape the part should have, like a bird's thin shank and four toes, that takes the slots' place
+in the guides the part is painted over and in the slots its figure is lined up on. It meets the knee as wide as the
+mannequin is there, so the weld is the usual one. Seen from above, its open top was painted as a bird's head in half
+the pictures, so the talon leg is seen from a little above the front three quarters, not more.
+
+TRELLIS left thin rods 5-11 cm off the talon leg, joined to it, which crossed the floor beside its foot. Its picture
+never drew them, so a part lined up on a stand-in keeps only what falls on its picture's outline, a little grown, seen
+from the guide's view. Keeping what lay near the stand-in instead cut the rods too, but it also cut the toes of a foot
+drawn hanging down rather than spread like the stand-in's, and the stumps were rebuilt as a webbed slab. Toes TRELLIS
+added that the picture didn't draw are cut as well. Its points are owned by the stand-in's slots, not by the
+nearest human bone, since a bird's back toe and talons sit behind and beside the ankle, nearer the shin's bone.
+
+A foot standing on talons curled below its sole may be shrunk further than a leg's fit may be to meet the floor
+(a brief's `floorLeast`), and shrunk whole about the ankle rather than along the up axis (`floorWhole`): squashed,
 its talons came out blunt stubs. The bake makes the same move on TRELLIS's mesh it bakes from and undoes it to find
 each point in the pictures; a moved foot otherwise took its colors from beside itself and lost its black talons to the
-yellow. Its talons are too small a share of it to split off as their own colorless group at the usual share, so its
-brief lowers it (`tintSplit`); lowered for every part, it split six more, a golem arm and a knit beanie among them.
+yellow. Its talons were too small a share of it to split off as their own colorless group at the usual share, so a
+brief may lower it (`tintSplit`); lowered for every part, it split six more, a golem arm and a knit beanie among them.
 Shrunk, its bulk sat forward of the female ankle's axis from 10 mm below it, so a weld may
 cut as near as 5 mm when no deeper cut goes round the limb. The faces that close a cut's other openings take one texel
 each: the fill gave each corner the coordinates of the edge beside it, and a cut across several UV islands stretched

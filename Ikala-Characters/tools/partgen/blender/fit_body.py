@@ -87,6 +87,12 @@ SHADE_SAMPLES = 20000
 # Armor turns overlapping their picture within this of the best are told apart by which way they
 # stick out
 SIDED_SLACK = 0.1
+# A part painted over a stand-in (see stand_ins.py) keeps only what falls on its picture, seen
+# from the guide's view, the picture's outline grown this many OUTLINE_GRID cells: TRELLIS left
+# thin rods 5-11 cm off a talon leg that its picture never drew, crossing the floor beside its
+# foot. Keeping what lay near the stand-in cut them too, but also cut the toes of a foot drawn
+# hanging down rather than spread like the stand-in's
+PICTURE_GROW = 2
 # How far past each outer seam's plane an isolated part must reach, in meters, so the part has
 # its whole edge there to join the ring by
 SEAM_REACH = 0.005
@@ -177,8 +183,9 @@ def seam_plane(ring, inside):
     return middle, normal, float(np.linalg.norm(ring - middle, axis=1).mean())
 
 
-def cut_part(figure, names, seams, segments):
-    """Cut a part filling some slots out of the lined-up figure at its outer seams. Gives the
+def cut_part(figure, names, seams, segments, drawn=None):
+    """Cut a part filling some slots out of the lined-up figure at its outer seams, and, given
+    which of its vertices its picture drew (see on_picture), leaving out the rest. Gives the
     part, how many faces it has, and its seams' planes."""
     slots = plan_slots()
     own_bones = {b for name in names for b in slots[name]["bones"] if b in segments}
@@ -200,6 +207,8 @@ def cut_part(figure, names, seams, segments):
         near_ring |= (np.isin(nearest_bone, list(neighbor_bones))
                       & (np.linalg.norm(points - middle, axis=1) < radius * RING_REACH))
     keep = on_side & (np.isin(nearest_bone, list(own_bones)) | near_ring)
+    if drawn is not None:
+        keep &= drawn
     part, faces = cut_garment(figure, keep)
     part.name = "part"
     return part, faces, planes
@@ -280,6 +289,24 @@ def image_outline(image_path):
     step = shown.shape[0] // OUTLINE_GRID
     return shown[:step * OUTLINE_GRID, :step * OUTLINE_GRID] \
         .reshape(OUTLINE_GRID, step, OUTLINE_GRID, step).any((1, 3))
+
+
+def on_picture(points, guide, image_path, grow=PICTURE_GROW):
+    """Whether each point, seen from the guide's view, falls on its picture's outline grown some
+    OUTLINE_GRID cells."""
+    picture = image_outline(image_path)
+    for _ in range(grow):
+        grown = picture.copy()
+        grown[1:] |= picture[:-1]
+        grown[:-1] |= picture[1:]
+        grown[:, 1:] |= picture[:, :-1]
+        grown[:, :-1] |= picture[:, 1:]
+        picture = grown
+    column, row = (np.floor(v).astype(int) for v in guide_pixels(points, guide, OUTLINE_GRID))
+    inside = (column >= 0) & (column < OUTLINE_GRID) & (row >= 0) & (row < OUTLINE_GRID)
+    found = np.zeros(len(points), dtype=bool)
+    found[inside] = picture[row[inside], column[inside]]
+    return found
 
 
 def shown_turn(guide):
@@ -699,6 +726,9 @@ def main():
     parser.add_argument("--armor", action="store_true",
                         help="The mesh is armor worn over the slots: lined up, not slid to the "
                              "seams or cut.")
+    parser.add_argument("--stand-in", help="Line an isolated part up on this stand-in for its "
+                                           "slots, the shape its guides showed (see "
+                                           "stand_ins.py).")
     parser.add_argument("--open-end", default="toward", choices=["toward", "away"],
                         help="Armor: whether its open end goes toward the body (a glove's cuff) "
                              "or away (a pauldron's).")
@@ -712,7 +742,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     slots = slot_bones([s for s in args.slots.split(",") if s])
 
-    (body, body_faces), chosen = load_body(args.body, list(slots))
+    (body, body_faces), chosen = load_body(args.body, list(slots), args.stand_in)
     surface = tree(body, body_faces)
     armature = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     segments = bone_segments(armature)
@@ -763,6 +793,8 @@ def main():
         outline = front_outline(apply(shown_turn(guide) @ m, points), guide)
         picture = image_outline(args.image)
         outline_overlap = float((outline & picture).sum() / max((outline | picture).sum(), 1))
+    drawn = (on_picture(apply(shown_turn(guide) @ m, points), guide, args.image)
+             if args.isolated and args.stand_in else None)
     figure.matrix_world = Matrix(m.tolist()) @ figure.matrix_world
     bpy.ops.object.select_all(action="DESELECT")
     figure.select_set(True)
@@ -785,7 +817,8 @@ def main():
         part.name = "part"
         faces, planes = len(part.data.polygons), {}
     else:
-        part, faces, planes = cut_part(figure, list(slots), seams, segments)
+        part, faces, planes = cut_part(figure, list(slots), seams, segments,
+                                       drawn)
 
     report = {
         "rounds": rounds,
@@ -804,6 +837,7 @@ def main():
         "slots": after,
         "part_faces": faces,
         "part_pct": round(faces / max(1, len(figure.data.polygons)) * 100, 1),
+        "off_picture": None if drawn is None else int((~drawn).sum()),
         "seams": planes,
         "matrix": m.tolist(),
         "slotFrame": slot_frame(chosen[0]),

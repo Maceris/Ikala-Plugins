@@ -38,7 +38,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
-from bodies import load_body, merged, nearest, tree  # noqa: E402
+from bodies import load_body, merged, nearest, tree, world_vertices  # noqa: E402
 from fit_body import (clothed_slots, form_for, outer_seams, plan_forms, plan_slots,  # noqa: E402
                       seam_plane, slot_radii)
 from shape_layer import bone_segments, points_of, reduce, set_points  # noqa: E402
@@ -388,9 +388,28 @@ def mark_rings(part, welded):
     part.data.normals_split_custom_set_from_vertices(normals)
 
 
-def slot_owners(points, segments, names, slots):
+def slot_owners(points, segments, names, slots, stand_in=None):
     """Which of some slots each point belongs to, by the nearest of the slots' bones: indices
-    into names."""
+    into names. With a stand-in for some of them (see stand_ins.py), those slots' points go by
+    the nearest of its meshes instead: a bird's back toe and talons, behind and beside the
+    ankle, are nearer the shin's bone than the foot's, and counted as shin they stood out past
+    any form clothing over it could take, though pants end above them."""
+    if stand_in:
+        import stand_ins
+        built = stand_ins.build(stand_in, replace=False)
+        owner = slot_owners(points, segments, names, slots)
+        best = np.full(len(points), np.inf)
+        for slot, obj in built.items():
+            if slot not in names:
+                continue
+            co, tris = world_vertices(obj)
+            found = tree(co, tris)
+            distance = np.array([found.find_nearest(Vector(p))[3] for p in points])
+            closer = distance < best
+            best[closer] = distance[closer]
+            owner[closer] = names.index(slot)
+            bpy.data.objects.remove(obj, do_unlink=True)
+        return owner
     best = np.full(len(points), np.inf)
     owner = np.zeros(len(points), dtype=int)
     for i, name in enumerate(names):
@@ -405,24 +424,57 @@ def slot_owners(points, segments, names, slots):
     return owner
 
 
-def slot_standing(signed, owner, names, radii, share=FORM_SHARE):
+def vertex_areas(obj):
+    """How much of a mesh's surface each vertex stands for: a third of each triangle round it."""
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    tris = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
+    mesh.loop_triangles.foreach_get("vertices", tris)
+    tris = tris.reshape(-1, 3)
+    co = np.empty(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    area = np.linalg.norm(np.cross(co[tris[:, 1]] - co[tris[:, 0]],
+                                   co[tris[:, 2]] - co[tris[:, 0]]), axis=1) / 2
+    areas = np.zeros(len(co))
+    for k in range(3):
+        np.add.at(areas, tris[:, k], area / 3)
+    return areas
+
+
+def weighted_percentile(values, weights, share):
+    """The value that share of the weight lies at or below."""
+    order = np.argsort(values)
+    cumulative = np.cumsum(weights[order])
+    return float(values[order][min(np.searchsorted(cumulative, share * cumulative[-1]),
+                                   len(values) - 1)])
+
+
+def slot_standing(signed, owner, names, radii, share=FORM_SHARE, weights=None):
     """How far out each slot's points stand, as that share of them do (FORM_SHARE unless given),
-    as a share of the slot's radius; slots with too few points left out."""
+    as a share of the slot's radius; slots with too few points left out. Weighted by how much
+    surface each point stands for, if given (see vertex_areas): a share of the points let thin
+    rods TRELLIS left on a talon leg decide its standoff, as reducing the part kept many
+    vertices on them and few on the smooth shank."""
     standing = {}
     for i, name in enumerate(names):
-        mine = signed[owner == i]
-        if len(mine) >= 10 and radii.get(name, 0) > 0:
-            standing[name] = float(np.percentile(mine, share * 100)) / radii[name]
+        mine = owner == i
+        if mine.sum() >= 10 and radii.get(name, 0) > 0:
+            if weights is None:
+                out = float(np.percentile(signed[mine], share * 100))
+            else:
+                out = weighted_percentile(signed[mine], weights[mine], share)
+            standing[name] = out / radii[name]
     return standing
 
 
-def form_of(signed, forms, owner=None, names=None, radii=None):
+def form_of(signed, forms, owner=None, names=None, radii=None, weights=None):
     """The thinnest clothing form a surface fits in over its slots: the first whose share of
     each slot's radius is at least as far out as all but FORM_SHARE of the slot's points, over
     the clothed slots if it has any, else all of them."""
     if owner is None:
         raise ValueError("form_of needs the points' slots")
-    standing = slot_standing(signed, owner, names, radii)
+    standing = slot_standing(signed, owner, names, radii, weights=weights)
     clothed = {s: v for s, v in standing.items() if s in clothed_slots()}
     return form_for(clothed or standing, [(n, s + FORM_TOLERANCE) for n, s in forms])
 
@@ -442,7 +494,7 @@ def rein_in(part, surface, owner, names, radii, limit_share):
     clothed = clothed_slots()
     points = points_of(part)
     closest, signed = nearest(points, surface)
-    standing = slot_standing(signed, owner, names, radii, REIN_SHARE)
+    standing = slot_standing(signed, owner, names, radii, REIN_SHARE, vertex_areas(part))
     scales = {name: min(1.0, limit_share / standing[name]) if standing.get(name, 0) > 0 else 1.0
               for name in names if name in clothed}
     if all(scale >= 1.0 for scale in scales.values()):
@@ -603,6 +655,8 @@ def main():
     parser.add_argument("--rein-least", type=float, default=REIN_LEAST,
                         help="The least share of how far it stands out that reining it in may"
                              " scale it to before it is rejected.")
+    parser.add_argument("--stand-in", help="The stand-in the part was painted and lined up on "
+                                           "(see stand_ins.py), whose slots own its points.")
     parser.add_argument("--floor-whole", action="store_true",
                         help="Shrink a leg's part to meet the floor whole, keeping its shape,"
                              " rather than along the up axis (see reach_floor).")
@@ -689,13 +743,13 @@ def main():
     # that would take more than halving how far it stands out
     forms = plan_forms()
     radii = slot_radii("male")
-    owner = slot_owners(points_of(part), segments, names, slots)
+    owner = slot_owners(points_of(part), segments, names, slots, args.stand_in)
     _, signed = nearest(points_of(part), surface)
     sized = [f for f in forms if f[0] == args.size] if args.size else forms[-1:]
     if args.size and not sized:
         raise SystemExit("The plan has no clothing form '%s'" % args.size)
     limit = sized[0][1] if sized else None
-    standing = slot_standing(signed, owner, names, radii, REIN_SHARE)
+    standing = slot_standing(signed, owner, names, radii, REIN_SHARE, vertex_areas(part))
     extents["standing"] = {s: round(v, 3) for s, v in standing.items()}
     clothed = {s: v for s, v in standing.items() if s in clothed_slots()}
     over = {s: v for s, v in clothed.items() if limit is not None and v > limit}
@@ -721,7 +775,8 @@ def main():
                                     else np.inf for i in owner])
             extents["clamped"] = clamp_to(part, surface, point_limit)
             _, signed = nearest(points_of(part), surface)
-    extents["form"] = args.size or form_of(signed, forms, owner, names, radii)
+    extents["form"] = args.size or form_of(signed, forms, owner, names, radii,
+                                           vertex_areas(part))
 
     caps = []
     for seam, (indices, _) in welded.items():

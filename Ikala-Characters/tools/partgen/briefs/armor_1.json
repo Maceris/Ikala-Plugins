@@ -9,7 +9,7 @@
   {"id": "plate_leg", "kind": "body", "slots": ["upperLeg.L", "lowerLeg.L", "foot.L"],
    "seams": {"hip.L": "open"},
    "description": "a bulky armored cyborg leg of thick riveted dark steel plates over hydraulic pistons, with a heavy armored foot",
-   "tags": ["armor", "mechanical"]},
+   "tags": ["armor", "mechanical"], "fit": {"reinLeast": 0.45}},
   {"id": "chainmail_shirt", "kind": "layer", "layer": "shirt",
    "description": "a long-sleeved shirt of fine gray steel chainmail rings",
    "tags": ["armor", "chainmail", "medieval"]},

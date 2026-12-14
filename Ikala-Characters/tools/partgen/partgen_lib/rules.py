@@ -28,7 +28,7 @@ RULE_KEYS = frozenset((
     "guideEnd", "guideStrength", "hangs", "hides", "isolated", "keepThin", "legGap", "length",
     "line", "maskDown", "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece",
     "open", "openEnd", "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root",
-    "scale", "shell", "show", "side", "size", "slots", "socket", "template", "texture",
+    "scale", "shell", "show", "side", "size", "slots", "socket", "standIn", "template", "texture",
     "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
@@ -255,7 +255,7 @@ def body_of(brief):
     part = {"id": "body_" + brief["id"], "group": group, "covers": named, "seams": seams,
             "keepsOut": [s["id"] for s in plan["slots"] if s["id"] not in named],
             "isolated": bool(rule.get("isolated")), "roll": rule.get("roll", 0),
-            "show": rule.get("show"), "up": rule.get("up")}
+            "show": rule.get("show"), "up": rule.get("up"), "standIn": rule.get("standIn")}
     return part, rule
 
 

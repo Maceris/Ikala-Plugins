@@ -16,6 +16,9 @@ the hanging hand shows the camera its edge. --up then turns them about the view 
 at rest, like the way the fingers point, points up the image. guide.json's "turn" is that turn, a 4x4 matrix from
 the slots at rest to where they are shown, which fit_body.py and bake_body.py undo.
 
+--stand-in swaps some slots' meshes for a shape nothing like a human's there, like a bird's leg
+from the knee down (see stand_ins.py), so a part shaped like it is painted over its shape.
+
 --chain renders a stand-in for a part on one of the body plan's extension chains instead of the
 body: a plain tail, wing or cape along the chain's bones at rest (the hand-made test shapes from
 tools/blender/test_extensions.py), --chain-scale times the rig's length, so a generated tail or
@@ -24,7 +27,7 @@ wing comes out in the chain's pose and proportions.
     blender -b --python render_guides.py -- --body <male.blend> --out <folder> [--size 1024]
         [--frame x,z,view] [--only <slot>,<slot> [--show x,y,z [--up x,y,z]]] [--roll degrees]
         [--view front|back|left]
-        [--chain tail|wing.L [--chain-scale 1]]
+        [--chain tail|wing.L [--chain-scale 1]] [--stand-in birdLeg]
 
 writes gray.png, depth.png (near is white), normal.png (ControlNet's colors), slots.png (which
 body slot each pixel shows: the red channel is its place in guide.json's "slots" list plus one,
@@ -235,6 +238,8 @@ def main():
                         help="Where the camera looks from.")
     parser.add_argument("--chain", help="An extension chain, like tail or wing.L, to render a "
                                         "stand-in for instead of the body.")
+    parser.add_argument("--stand-in", help="Swap some slots' meshes for this stand-in, like "
+                                           "birdLeg (see stand_ins.py).")
     parser.add_argument("--chain-scale", type=float, default=1.0,
                         help="How much longer than the rig's the stand-in's chain is.")
     args = parser.parse_args(argv)
@@ -246,6 +251,12 @@ def main():
     LOOK, RIGHT = VIEWS[args.view]
     os.makedirs(args.out, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(args.body))
+    if args.stand_in:
+        for armature in bpy.data.armatures:
+            armature.pose_position = "REST"
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import stand_ins
+        stand_ins.build(args.stand_in)
     if args.chain:
         only = {slot_of(stand_in(args.chain, args.chain_scale))}
 
@@ -285,6 +296,7 @@ def main():
             "size": args.size, "view": VIEW, "middleHeight": MIDDLE_HEIGHT,
             "middleX": MIDDLE_X, "roll": ROLL, "from": args.view, "right": list(RIGHT),
             "look": list(LOOK), "chain": args.chain, "chainScale": args.chain_scale,
+            "standIn": args.stand_in,
             "pixel": "across = ((column + 0.5) / size - 0.5) * view; up = (0.5 - (row + 0.5) / "
                      "size) * view; along right = middleX + across * cos(roll) + up * "
                      "sin(roll) (world x from the front); z = middleHeight - across * sin(roll) "

@@ -30,6 +30,11 @@ legs) is checked after it is shaped: most of its surface must lie within 0.45 of
 reined in (how far it stands out scaled down per slot, eased across seams) rather than rejected, down to a floor a
 brief can lower; past that it is rejected and regenerated slimmer.
 
+"Most of its surface" is weighed by area, each vertex counting for a third of the triangles round it. Counting
+vertices let thin rods TRELLIS left on a talon leg decide its standoff: reducing the part kept many vertices on them
+and few on the smooth shank, so they were a twentieth of its points and a sliver of its surface. Weighed by area, the
+armored plate leg needed reining in a little further, and its brief lowers the floor.
+
 A part's size is one of those forms, set by its brief (`"size"`) before it is made, and the limit it is reined in to;
 left out, it is the bulkiest form and the part's size is the thinnest it fits in. Sizes replace a `bare` flag that kept
 all clothing off a part too bulky for it: that refused clothing made for such parts too, and in a game it refused

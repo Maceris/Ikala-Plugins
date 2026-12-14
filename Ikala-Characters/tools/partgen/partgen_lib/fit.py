@@ -539,7 +539,9 @@ def fit_body_part(config, batch, brief):
          ["--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
           "--slots", slots, "--guide", guides(config, part) / "guide.json",
           "--image", fit_image(folder, brief)]
-         + (["--isolated"] if part["isolated"] else [])),
+         + (["--isolated"] if part["isolated"] else [])
+         # An animal's leg is lined up on the stand-in its picture was painted over
+         + (["--stand-in", part["standIn"]] if part.get("standIn") else [])),
         ("shape_body.py", "shape.json",
          ["--part", out / "part.glb", "--body", body, "--out", out, "--slots", slots,
           "--triangles", rule["triangles"], "--beyond", beyond_of(brief, rule)]
@@ -549,6 +551,7 @@ def fit_body_part(config, batch, brief):
          # And a foot standing on talons curled below its sole be squashed further to stand
          + (["--floor-least", fit["floorLeast"]] if "floorLeast" in fit else [])
          + (["--floor-whole"] if fit.get("floorWhole") else [])
+         + (["--stand-in", part["standIn"]] if part.get("standIn") else [])
          + (["--open", left_open] if left_open else [])
          + (["--voxel", rule["voxel"]] if "voxel" in rule else [])
          + simplifier_args(config)),

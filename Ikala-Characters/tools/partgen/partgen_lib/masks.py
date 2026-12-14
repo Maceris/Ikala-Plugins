@@ -165,6 +165,8 @@ def guides(config, part=None, view="front"):
         common = [config["blender"], *BLENDER_FLAGS, "--python",
                   str(TOOLS / "blender" / "render_guides.py"), "--", "--body", str(body)]
         shown = ["--only", ",".join(only)] if only else []
+        stand_in = part.get("standIn") if part is not None else None
+        shown += ["--stand-in", stand_in] if stand_in else []
         if show:
             # Joined, since a direction starting with a minus would read as an option
             shown += ["--show=" + ",".join("%g" % v for v in show)]
@@ -184,11 +186,12 @@ def guides(config, part=None, view="front"):
 
 def part_guide_name(part, framed, roll, show, up=None):
     """The name of a body part's guides folder, from what they show."""
-    return "%s_%s%s%s%s%s" % (GUIDE_VARIANT, "only_" if part.get("isolated") else "",
-                              re.sub(r"[^a-z0-9]+", "_", "_".join(framed).lower()),
-                              "_roll%g" % roll if roll else "",
-                              "_show%s" % "_".join("%g" % v for v in show) if show else "",
-                              "_up%s" % "_".join("%g" % v for v in up) if up else "")
+    return "%s_%s%s%s%s%s%s" % (GUIDE_VARIANT, "only_" if part.get("isolated") else "",
+                                re.sub(r"[^a-z0-9]+", "_", "_".join(framed).lower()),
+                                "_roll%g" % roll if roll else "",
+                                "_show%s" % "_".join("%g" % v for v in show) if show else "",
+                                "_up%s" % "_".join("%g" % v for v in up) if up else "",
+                                "_" + part["standIn"] if part.get("standIn") else "")
 
 
 def render(command):
@@ -212,7 +215,7 @@ def guide_key(config):
         return painted_key
     mannequin = pathlib.Path(config["mannequin"])
     sources = [mannequin.with_suffix(".blend"), mannequin.parent / (SEAMS % GUIDE_VARIANT),
-               TOOLS / "blender" / "render_guides.py",
+               TOOLS / "blender" / "render_guides.py", TOOLS / "blender" / "stand_ins.py",
                TOOLS.parent / "blender" / "test_extensions.py"]
     sources = [p for p in sources if p.exists()]
     stamp = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in sources)

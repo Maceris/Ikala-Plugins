@@ -50,13 +50,17 @@ def merged(objects):
     return np.concatenate(points), np.concatenate(faces)
 
 
-def load_body(path, slots=()):
-    """A mannequin's skin at rest, from its .blend file, and the part of it in some slots.
+def load_body(path, slots=(), stand_in=None):
+    """A mannequin's skin at rest, from its .blend file, and the part of it in some slots, with
+    some of its slots swapped for a stand-in if one is named (see stand_ins.py).
 
     The files are saved with a clip playing; clothing is fitted to the rest A pose."""
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path))
     for armature in bpy.data.armatures:
         armature.pose_position = "REST"
+    if stand_in:
+        import stand_ins
+        stand_ins.build(stand_in)
     bodies = body_meshes()
     chosen = [o for o in bodies if any(s.lower() in o.name.lower() for s in slots)]
     return merged(bodies), (merged(chosen) if chosen else None)
