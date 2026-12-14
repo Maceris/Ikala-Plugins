@@ -105,6 +105,28 @@ ridged or white noise, or `cells` (Worley) noise. `paint` may pick a slot per vo
 or corner are dropped. Values come from hashing lattice points with the seed, so a field gives the same voxels
 every run; fields don't wrap, since a rock doesn't tile.
 
+### Distance fields
+
+Field nodes, in the node editor only, make signed distance fields in meters (`modelgraph/field`): shapes (sphere,
+ellipsoid, rounded box, capsule with a radius at each end, sweep along a smooth curve through points, and a cone
+curled into a hook by its `curl`), smooth union, subtract and intersect with a blend radius, moves, turns, scales,
+mirrors and repeats, bend, twist and taper along an axis, displacement by the noise kernel, and paint, which picks
+slots by a formula of x, y and z. Each shape has a slot, and a blend's surface takes the slot of the shape that
+decides it there. Organic shapes are built this way: toes, claws, hocks, horns, tails.
+
+Every field is a bound on the distance to its surface: it changes by at most a meter per meter, so a box whose
+middle is further from the surface than half its diagonal holds none of it, and meshing can skip it. Shapes and
+blends are like that by nature (an ellipsoid's distance is scaled down to be), a scale multiplies by its smallest
+factor, and a bend, twist, taper or displacement divides by the most it stretches space within the field's box and
+a margin past it (`Operations.READ_MARGIN`). Bends follow true arcs from their start, so a bent capsule keeps its
+thickness; one curling round a center its shape reaches past, or through half a turn, is refused. Each field also
+has a box holding its surface. The method is that of worldgen's density shapes in Factory-Core, not their code, so
+worldgen's golden hashes never move.
+
+Voxelize fills a part's voxels whose middles are inside a field, each with the slot the field gives there, then
+tidies and keeps voxels as a `field` part does: a rock or a root shaped smoothly still comes out on the grid at its
+part's resolution. Its box is the one set, or the field's own grown to whole voxels.
+
 ## Meshing
 
 Meshing is a node: Merge on grid takes the parts and gives a mesh, which the block output takes. Values on links are

@@ -4,6 +4,7 @@ import lombok.NonNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -244,6 +245,134 @@ public final class ModelHelp {
                 ModelLibrary.OUTPUT,
                 ModelLibrary.MESH_NAME,
                 "The mesh's name; {key} is replaced by a variant's value, like 'bush_{stage}'.");
+        describeFields();
+    }
+
+    /** Describe the signed distance field nodes, whose sizes are in meters. */
+    private static void describeFields() {
+        describe(SdfNodes.SPHERE, "A ball, as a field.");
+        describe(
+                SdfNodes.ELLIPSOID,
+                "A ball stretched along the axes; its distance is a bound rather than exact.");
+        describe(SdfNodes.BOX, "A box with its edges rounded, as a field.");
+        describe(
+                SdfNodes.CAPSULE,
+                "A segment with a radius at each end: a capsule, or a tapered one, as for a toe"
+                        + " bone.");
+        describe(
+                SdfNodes.SWEEP,
+                "A tube along a smooth curve through its points, its radius changing from point"
+                        + " to point: legs, tails, horns and toes.");
+        describe(
+                SdfNodes.CONE,
+                "A pointed cone, curled along an arc when curl isn't 0: claws, spikes and"
+                        + " talons.");
+        describe(
+                SdfNodes.UNION,
+                "Joins fields, rounding the seams by the blend radius; the nearer shape's slot"
+                        + " wins.");
+        describe(SdfNodes.SUBTRACT, "Cuts the second field out of the first, rounding the edge.");
+        describe(SdfNodes.INTERSECT, "Keeps where two fields overlap, rounding the edge.");
+        describe(SdfNodes.MOVE, "Moves a field.");
+        describe(SdfNodes.TURN, "Turns a field about a point, about x, then y, then z.");
+        describe(SdfNodes.SCALE, "Scales a field about a point, the same along each axis or not.");
+        describe(
+                SdfNodes.MIRROR,
+                "Mirrors a field across planes through a point: the high side is copied over the"
+                        + " low.");
+        describe(SdfNodes.REPEAT, "Copies of a field in a row, each a step from the one before.");
+        describe(
+                SdfNodes.BEND,
+                "Curls a field along an arc from a point: its length along the axis bends toward"
+                        + " another.");
+        describe(
+                SdfNodes.TWIST,
+                "Turns a field's cross sections about an axis, more further along.");
+        describe(
+                SdfNodes.TAPER,
+                "Scales a field's cross sections across an axis, from 1 at the start to the"
+                        + " factor at the end.");
+        describe(
+                SdfNodes.DISPLACE,
+                "Roughens a field's surface with noise, for clumps, scales and bark.");
+        describe(
+                SdfNodes.PAINT,
+                "Picks slots by a formula of the place, like 'y < 0.03 ? pad : 0'.");
+        describe(
+                SdfNodes.VOXELIZE,
+                "Fills a part's voxels whose middles are inside a field, so a block can be shaped"
+                        + " smoothly and still come out on the grid.");
+
+        describeParam(SdfNodes.CENTER, "The middle, as x, y, z in meters.");
+        describeParam(SdfNodes.RADIUS, "The radius, in meters.");
+        describeParam(SdfNodes.RADII, "The radius along each axis, as x, y, z in meters.");
+        describeParam(SdfNodes.ROUND, "How far the edges are rounded, in meters; 0 if empty.");
+        describeParam(
+                SdfNodes.POINTS,
+                "The points the curve passes through, x, y, z in meters, separated by ;.");
+        describeParam(SdfNodes.BASE, "Where the wide end is, as x, y, z in meters.");
+        describeParam(SdfNodes.DIRECTION, "Which way it points, as x, y, z of any length.");
+        describeParam(SdfNodes.LENGTH, "Its length along its middle, in meters.");
+        describeParam(SdfNodes.TIP, "The radius at the tip, in meters; 0 if empty, for a point.");
+        describeParam(SdfNodes.CURL, "How far it curls from base to tip, in degrees; 0 if empty.");
+        describeParam(SdfNodes.TOWARD, "Which way it curls, as x, y, z.");
+        describeParam(
+                SdfNodes.BLEND, "How wide the rounded seam is, in meters; 0 for a sharp one.");
+        describeParam(SdfNodes.BY, "The move, as x, y, z in meters.");
+        describeParam(SdfNodes.ANGLES, "The turn about x, y and z, in degrees.");
+        describeParam(
+                SdfNodes.ABOUT, "The point it is about, as x, y, z in meters; 0, 0, 0 if empty.");
+        describeParam(
+                SdfNodes.FACTOR, "The scale: one number for every axis, or one each as x, y, z.");
+        describeParam(SdfNodes.RATE, "How fast it turns, in degrees a meter along the axis.");
+        describeParam(SdfNodes.AMOUNT, "How far the surface moves at most, in meters.");
+        describeParam(SdfNodes.OCTAVES, "Layers of finer noise, 1 to 8; 1 if empty.");
+        describeOn(
+                SdfNodes.BOX,
+                SdfNodes.SIZE,
+                "The full size along each axis, as x, y, z in meters.");
+        describeOn(SdfNodes.DISPLACE, SdfNodes.SIZE, "The size of the bumps, in meters.");
+        describeOn(
+                SdfNodes.CAPSULE,
+                SdfNodes.RADIUS,
+                "The radius in meters: one, or one for each end, like '0.02, 0.01'.");
+        describeOn(
+                SdfNodes.SWEEP,
+                SdfNodes.RADIUS,
+                "The radius in meters: one for the whole tube, or one for each point.");
+        describeOn(SdfNodes.CONE, SdfNodes.RADIUS, "The radius at the base, in meters.");
+        describeOn(SdfNodes.CAPSULE, ModelLibrary.FROM, "One end, as x, y, z in meters.");
+        describeOn(SdfNodes.CAPSULE, ModelLibrary.TO, "The other end, as x, y, z in meters.");
+        describeOn(SdfNodes.BEND, SdfNodes.TOWARD, "The axis it curls toward, x, y or z.");
+        describeOn(
+                SdfNodes.BEND,
+                SdfNodes.RATE,
+                "How fast it curls, in degrees a meter along the arc; negative curls away.");
+        describeOn(SdfNodes.TAPER, SdfNodes.FACTOR, "The scale at the end.");
+        describeOn(
+                SdfNodes.TAPER, SdfNodes.START, "Where along the axis the scale is 1, in meters.");
+        describeOn(SdfNodes.TAPER, SdfNodes.END, "Where along the axis the scale is the factor.");
+        for (String warp : List.of(SdfNodes.BEND, SdfNodes.TWIST, SdfNodes.TAPER)) {
+            describeOn(warp, ModelLibrary.AXIS, "The axis along the shape's length, x, y or z.");
+        }
+        describeOn(
+                SdfNodes.REPEAT,
+                ModelLibrary.STEP,
+                "How far each copy moves from the one before, as x, y, z in meters.");
+        describeOn(SdfNodes.MIRROR, ModelLibrary.AXES, "The axes to mirror across, like 'x, z'.");
+        describeOn(
+                SdfNodes.PAINT,
+                SdfNodes.FORMULA,
+                "A formula of x, y and z in meters and the parameters, giving a slot (by name or"
+                        + " number from 1), or 0 to keep the field's own.");
+        describeOn(
+                SdfNodes.VOXELIZE,
+                ShapeNodes.IN,
+                "The box to fill, as 'from > to' in steps; the field's own box if empty.");
+        describeOn(
+                SdfNodes.VOXELIZE,
+                ModelLibrary.SLOT,
+                "The slot for voxels whose field has none; the model's first if empty.");
     }
 
     /** Not made. */

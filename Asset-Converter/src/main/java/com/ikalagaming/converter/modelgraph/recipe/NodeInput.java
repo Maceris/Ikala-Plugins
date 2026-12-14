@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
+import com.ikalagaming.converter.modelgraph.field.Sdf;
 import com.ikalagaming.converter.modelgraph.grid.Footprint;
 import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
@@ -8,6 +9,7 @@ import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -196,6 +198,127 @@ public record NodeInput(
             return parts.parts();
         }
         throw new GridException(pin + " takes parts, not a " + value.kind());
+    }
+
+    /**
+     * The field linked into an input.
+     *
+     * @param pin The input.
+     * @return The field.
+     * @throws GridException If nothing is linked, or what is isn't a field.
+     */
+    public Sdf field(@NonNull String pin) {
+        final Geometry value = inputs.get(pin);
+        if (value instanceof Geometry.Field field) {
+            return field.sdf();
+        }
+        throw new GridException(
+                value == null
+                        ? pin + " needs a field linked in"
+                        : pin + " takes a field, not " + value.kind());
+    }
+
+    /**
+     * Whether something is linked into an input.
+     *
+     * @param pin The input.
+     * @return True if it is.
+     */
+    public boolean linked(@NonNull String pin) {
+        return inputs.containsKey(pin);
+    }
+
+    /**
+     * A real number parameter, as a field's sizes in meters are.
+     *
+     * @param name The parameter.
+     * @return Its value.
+     * @throws GridException If it is missing or isn't a number.
+     */
+    public double real(@NonNull String name) {
+        final String text = text(name);
+        if (text.isEmpty()) {
+            throw new GridException(name + " is missing");
+        }
+        return reals(name, text, 1)[0];
+    }
+
+    /**
+     * A real number parameter that may be left empty.
+     *
+     * @param name The parameter.
+     * @param otherwise Its value when empty.
+     * @return Its value.
+     */
+    public double real(@NonNull String name, double otherwise) {
+        return text(name).isEmpty() ? otherwise : real(name);
+    }
+
+    /**
+     * A point parameter: three real numbers, x, y, z.
+     *
+     * @param name The parameter.
+     * @return The point.
+     */
+    public double[] point(@NonNull String name) {
+        return reals(name, text(name), 3);
+    }
+
+    /**
+     * A point parameter that may be left empty.
+     *
+     * @param name The parameter.
+     * @param otherwise Its value when empty.
+     * @return The point.
+     */
+    public double[] point(@NonNull String name, double @NonNull [] otherwise) {
+        return text(name).isEmpty() ? otherwise.clone() : point(name);
+    }
+
+    /**
+     * A list of real numbers, separated by commas.
+     *
+     * @param name What it is, for errors.
+     * @param text The list.
+     * @param count How many it must have, or -1 for any number from 1.
+     * @return The numbers.
+     */
+    public double[] reals(@NonNull String name, @NonNull String text, int count) {
+        final List<String> parts = IntExpression.split(text);
+        if (count >= 0 ? parts.size() != count : parts.isEmpty()) {
+            throw new GridException(
+                    name
+                            + " needs "
+                            + (count >= 0 ? count + " numbers" : "numbers")
+                            + ", not ["
+                            + text.strip()
+                            + "]");
+        }
+        final double[] values = new double[parts.size()];
+        for (int i = 0; i < values.length; ++i) {
+            try {
+                values[i] = RealExpression.evaluate(parts.get(i), variables).asDouble(parts.get(i));
+            } catch (IntExpression.ExpressionException e) {
+                throw new GridException(name + ": " + e.getMessage());
+            }
+        }
+        return values;
+    }
+
+    /**
+     * A list of points, separated by semicolons.
+     *
+     * @param name The parameter.
+     * @return The points.
+     */
+    public List<double[]> points(@NonNull String name) {
+        final List<double[]> points = new ArrayList<>();
+        for (String point : text(name).split(";")) {
+            if (!point.isBlank()) {
+                points.add(reals(name, point, 3));
+            }
+        }
+        return points;
     }
 
     /**

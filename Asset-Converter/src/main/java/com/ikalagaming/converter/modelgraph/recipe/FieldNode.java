@@ -351,7 +351,7 @@ final class FieldNode {
                                     (variable, value) -> {
                                         if (!value.isName() && !slots.containsKey(variable)) {
                                             slots.put(variable, slots.size());
-                                            constants.add((double) value.number());
+                                            constants.add(value.asDouble(variable));
                                         }
                                     });
                     for (int i = 0; i < input.slots().size(); ++i) {

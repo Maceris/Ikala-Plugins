@@ -27,7 +27,7 @@ class ModelHelpTest {
      */
     private List<NodeTypes.NodeType> types() {
         return library.getNodeTypes().all().stream()
-                .filter(type -> type.id().startsWith("model/"))
+                .filter(type -> type.id().startsWith("model/") || type.id().startsWith("field/"))
                 .toList();
     }
 
@@ -79,11 +79,12 @@ class ModelHelpTest {
                     library.getNodeTypes().get(entry.getKey()).category(),
                     entry.getKey());
         }
-        // Every node without inputs makes parts, so it is a shape
+        // Every node without inputs makes parts or a field, so it is a shape
         for (NodeTypes.NodeType type : types()) {
             assertEquals(
                     type.inputs().isEmpty(),
-                    ModelLibrary.SHAPES.equals(type.category()),
+                    ModelLibrary.SHAPES.equals(type.category())
+                            || SdfNodes.FIELDS.equals(type.category()),
                     type.id() + " in " + type.category());
         }
     }

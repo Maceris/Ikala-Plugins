@@ -48,6 +48,9 @@ public final class ModelLibrary {
     /** The pin type and pin name of a mesh. */
     public static final String MESH = "mesh";
 
+    /** The pin type and pin name of a signed distance field. */
+    public static final String FIELD = "field";
+
     /** A join's first input. */
     public static final String FIRST = "first";
 
@@ -253,6 +256,7 @@ public final class ModelLibrary {
     public ModelLibrary() {
         pinTypes.register(new PinTypes.PinType(PARTS, "Parts", Color.rgba(0.55f, 0.7f, 0.95f, 1)));
         pinTypes.register(new PinTypes.PinType(MESH, "Mesh", Color.rgba(0.95f, 0.75f, 0.4f, 1)));
+        pinTypes.register(new PinTypes.PinType(FIELD, "Field", Color.rgba(0.6f, 0.9f, 0.6f, 1)));
         final List<NodeTypes.Pin> in = List.of(new NodeTypes.Pin(PARTS, PARTS));
         final List<NodeTypes.Pin> out = List.of(new NodeTypes.Pin(PARTS, PARTS));
         shape(BOX, "Box", List.of(FROM, TO), this::box);
@@ -288,6 +292,7 @@ public final class ModelLibrary {
                 input -> passes(input) ? input.parts(PARTS) : List.of());
         ShapeNodes.install(this);
         FieldNode.install(this);
+        SdfNodes.install(this);
         registerGeometry(
                 MERGE,
                 "Merge on Grid",

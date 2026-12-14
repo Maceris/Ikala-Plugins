@@ -455,6 +455,8 @@ public final class ModelGraphTool {
             @NonNull Geometry value, @NonNull Footprint footprint, @NonNull List<String> slots) {
         return switch (value) {
             case Geometry.Mesh mesh -> mesh;
+            case Geometry.Field field ->
+                    throw new GridException("field pictures aren't drawn yet: " + field.sdf());
             case Geometry.Parts parts -> {
                 final PartList list = new PartList(footprint);
                 for (Part part : parts.parts()) {
@@ -648,6 +650,7 @@ public final class ModelGraphTool {
                     IkGui.textDisabled(
                             parts.parts().size() == 1 ? "1 part" : parts.parts().size() + " parts");
             case Geometry.Mesh mesh -> IkGui.textDisabled(mesh.triangles() + " triangles");
+            case Geometry.Field field -> IkGui.textDisabled("Field in " + field.sdf().bounds());
             case null -> {
                 // Not evaluated yet
             }

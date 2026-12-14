@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
+import com.ikalagaming.converter.modelgraph.field.Sdf;
 import com.ikalagaming.converter.modelgraph.grid.Part;
 import com.ikalagaming.converter.modelgraph.grid.PartList;
 import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
@@ -16,9 +17,10 @@ import javax.annotation.Nullable;
 
 /**
  * What flows along a model graph's links. Each pin takes one kind, which its pin type names: grid
- * parts, which block nodes make and change, or a mesh, which Merge on grid makes from parts.
+ * parts, which block nodes make and change; a signed distance field, which field nodes make and
+ * combine; or a mesh, which Merge on grid makes from parts.
  */
-public sealed interface Geometry permits Geometry.Parts, Geometry.Mesh {
+public sealed interface Geometry permits Geometry.Parts, Geometry.Field, Geometry.Mesh {
     /**
      * What kind of value it is, as its pin type names it.
      *
@@ -47,6 +49,18 @@ public sealed interface Geometry permits Geometry.Parts, Geometry.Mesh {
         @Override
         public String kind() {
             return ModelLibrary.PARTS;
+        }
+    }
+
+    /**
+     * A signed distance field in meters (see {@link Sdf}).
+     *
+     * @param sdf The field.
+     */
+    record Field(@NonNull Sdf sdf) implements Geometry {
+        @Override
+        public String kind() {
+            return ModelLibrary.FIELD;
         }
     }
 
