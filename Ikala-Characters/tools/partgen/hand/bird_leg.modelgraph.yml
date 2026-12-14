@@ -1,0 +1,194 @@
+model graph: 2
+nodes:
+  body1:
+    type: field/body
+    version: 1
+    at: [0, 0]
+    set:
+      body: lowerLeg.L
+      reference: reference_lower_leg_l.glb
+      slot: scales
+  box1:
+    type: field/box
+    version: 1
+    at: [0, 160]
+    set:
+      center: '0.128, 0.6, -0.022'
+      size: '0.3, 0.04, 0.3'
+      slot: scales
+  capsule1:
+    type: field/capsule
+    version: 1
+    at: [224, 400]
+    set:
+      from: '0.133, 0.02, 0.002'
+      radius: '0.016, 0.011'
+      slot: scales
+      to: '0.083, 0.013, 0.105'
+  capsule2:
+    type: field/capsule
+    version: 1
+    at: [224, 560]
+    set:
+      from: '0.133, 0.02, 0.002'
+      radius: '0.016, 0.011'
+      slot: scales
+      to: '0.133, 0.013, 0.135'
+  capsule3:
+    type: field/capsule
+    version: 1
+    at: [224, 720]
+    set:
+      from: '0.133, 0.02, 0.002'
+      radius: '0.016, 0.011'
+      slot: scales
+      to: '0.183, 0.013, 0.105'
+  capsule4:
+    type: field/capsule
+    version: 1
+    at: [224, 880]
+    set:
+      from: '0.133, 0.02, 0.002'
+      radius: '0.013, 0.009'
+      slot: scales
+      to: '0.124, 0.012, -0.068'
+  cone1:
+    type: field/cone
+    version: 1
+    at: [448, 400]
+    set:
+      base: '0.0847, 0.014, 0.1014'
+      curl: '80'
+      direction: '-0.4367, -0.25, 0.8996'
+      length: '0.052'
+      radius: '0.0116'
+      slot: talon
+      toward: '0, -1, 0'
+  cone2:
+    type: field/cone
+    version: 1
+    at: [448, 560]
+    set:
+      base: '0.133, 0.014, 0.131'
+      curl: '80'
+      direction: '0, -0.25, 1'
+      length: '0.052'
+      radius: '0.0116'
+      slot: talon
+      toward: '0, -1, 0'
+  cone3:
+    type: field/cone
+    version: 1
+    at: [448, 720]
+    set:
+      base: '0.1813, 0.014, 0.1014'
+      curl: '80'
+      direction: '0.4367, -0.25, 0.8996'
+      length: '0.052'
+      radius: '0.0116'
+      slot: talon
+      toward: '0, -1, 0'
+  cone4:
+    type: field/cone
+    version: 1
+    at: [448, 880]
+    set:
+      base: '0.1245, 0.013, -0.064'
+      curl: '80'
+      direction: '-0.1275, -0.25, -0.9918'
+      length: '0.042'
+      radius: '0.0095'
+      slot: talon
+      toward: '0, -1, 0'
+  ellipsoid1:
+    type: field/ellipsoid
+    version: 1
+    at: [0, 480]
+    set:
+      center: '0.133, 0.03, 0.002'
+      radii: '0.03, 0.026, 0.032'
+      slot: scales
+  intersect1:
+    type: field/intersect
+    version: 1
+    at: [224, 64]
+    set:
+      blend: '0.015'
+  part1:
+    type: model/part
+    version: 1
+    at: [1344, 304]
+    set:
+      colors: '#c09a4c, #2a2421'
+      covers: 'lowerLeg.L, foot.L'
+      description: 'a bird''s scaled lower leg and foot, three toes forward and one back, each with a curved talon'
+      material: standard
+      reference: reference_lower_leg_l.glb
+      slots: 'scales, talon'
+      tags: 'bird, scales, talons'
+      unclothed: lowerLeg.L
+  surface1:
+    type: model/surface
+    version: 1
+    at: [1120, 304]
+    set:
+      finer: '0.05, -0.01, 0.07 > 0.23, 0.04, 0.2 @ 0.0008; 0.09, -0.02, -0.13 > 0.16, 0.035, -0.05 @ 0.0008'
+      spacing: '0.002'
+  sweep1:
+    type: field/sweep
+    version: 1
+    at: [0, 320]
+    set:
+      points: '0.128, 0.59, -0.022; 0.129, 0.5, -0.03; 0.131, 0.36, -0.036; 0.133, 0.2, -0.03; 0.133, 0.05, -0.006'
+      radius: '0.062, 0.042, 0.028, 0.024, 0.024'
+      slot: scales
+  union1:
+    type: field/union
+    version: 1
+    at: [448, 200]
+    set:
+      blend: '0.04'
+  union2:
+    type: field/union
+    version: 1
+    at: [448, 360]
+    set:
+      blend: '0.014'
+  union3:
+    type: field/union
+    version: 1
+    at: [672, 600]
+    set:
+      blend: '0'
+  union4:
+    type: field/union
+    version: 1
+    at: [672, 280]
+    set:
+      blend: '0.016'
+  union5:
+    type: field/union
+    version: 1
+    at: [896, 304]
+    set:
+      blend: '0.003'
+links:
+  - body1.field > intersect1.first
+  - box1.field > intersect1.second
+  - capsule1.field > union2.first
+  - capsule2.field > union2.second
+  - capsule3.field > union2.third
+  - capsule4.field > union2.fourth
+  - cone1.field > union3.first
+  - cone2.field > union3.second
+  - cone3.field > union3.third
+  - cone4.field > union3.fourth
+  - ellipsoid1.field > union1.third
+  - intersect1.field > union1.first
+  - surface1.mesh > part1.mesh
+  - sweep1.field > union1.second
+  - union1.field > union4.first
+  - union2.field > union4.second
+  - union3.field > union5.second
+  - union4.field > union5.first
+  - union5.field > surface1.field

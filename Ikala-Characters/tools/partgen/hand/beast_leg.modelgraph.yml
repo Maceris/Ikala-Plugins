@@ -1,0 +1,215 @@
+model graph: 2
+nodes:
+  body1:
+    type: field/body
+    version: 1
+    at: [0, 0]
+    set:
+      body: lowerLeg.L
+      reference: reference_lower_leg_l.glb
+      slot: fur
+  box1:
+    type: field/box
+    version: 1
+    at: [0, 160]
+    set:
+      center: '0.128, 0.6, -0.022'
+      size: '0.3, 0.04, 0.3'
+      slot: fur
+  cone1:
+    type: field/cone
+    version: 1
+    at: [448, 400]
+    set:
+      base: '0.1, 0.024, 0.132'
+      curl: '75'
+      direction: '-0.07, -0.2, 1'
+      length: '0.04'
+      radius: '0.009'
+      slot: claw
+      toward: '0, -1, 0'
+  cone2:
+    type: field/cone
+    version: 1
+    at: [448, 560]
+    set:
+      base: '0.122, 0.024, 0.146'
+      curl: '75'
+      direction: '-0.026, -0.2, 1'
+      length: '0.04'
+      radius: '0.009'
+      slot: claw
+      toward: '0, -1, 0'
+  cone3:
+    type: field/cone
+    version: 1
+    at: [448, 720]
+    set:
+      base: '0.148, 0.024, 0.146'
+      curl: '75'
+      direction: '0.026, -0.2, 1'
+      length: '0.04'
+      radius: '0.009'
+      slot: claw
+      toward: '0, -1, 0'
+  cone4:
+    type: field/cone
+    version: 1
+    at: [448, 880]
+    set:
+      base: '0.17, 0.024, 0.132'
+      curl: '75'
+      direction: '0.07, -0.2, 1'
+      length: '0.04'
+      radius: '0.009'
+      slot: claw
+      toward: '0, -1, 0'
+  ellipsoid1:
+    type: field/ellipsoid
+    version: 1
+    at: [0, 480]
+    set:
+      center: '0.129, 0.46, -0.075'
+      radii: '0.048, 0.085, 0.05'
+      slot: fur
+  ellipsoid2:
+    type: field/ellipsoid
+    version: 1
+    at: [0, 640]
+    set:
+      center: '0.131, 0.285, -0.125'
+      radii: '0.02, 0.03, 0.02'
+      slot: fur
+  ellipsoid3:
+    type: field/ellipsoid
+    version: 1
+    at: [0, 800]
+    set:
+      center: '0.135, 0.032, 0.08'
+      radii: '0.05, 0.032, 0.06'
+      slot: fur
+  intersect1:
+    type: field/intersect
+    version: 1
+    at: [224, 64]
+    set:
+      blend: '0.015'
+  paint1:
+    type: field/paint
+    version: 1
+    at: [1120, 304]
+    set:
+      paint: '(y < 0.009) * (z > 0.03) ? pad : 0'
+  part1:
+    type: model/part
+    version: 1
+    at: [1568, 304]
+    set:
+      colors: '#8a7560, #3b3230, #1e1b1a'
+      covers: 'lowerLeg.L, foot.L'
+      description: 'a furred digitigrade beast leg, the heel raised high, on a four-toed clawed paw'
+      material: fur
+      reference: reference_lower_leg_l.glb
+      slots: 'fur, pad, claw'
+      tags: 'beast, fur, claws, digitigrade'
+      unclothed: lowerLeg.L
+  sphere1:
+    type: field/sphere
+    version: 1
+    at: [224, 400]
+    set:
+      center: '0.1, 0.021, 0.118'
+      radius: '0.02'
+      slot: fur
+  sphere2:
+    type: field/sphere
+    version: 1
+    at: [224, 560]
+    set:
+      center: '0.122, 0.021, 0.132'
+      radius: '0.02'
+      slot: fur
+  sphere3:
+    type: field/sphere
+    version: 1
+    at: [224, 720]
+    set:
+      center: '0.148, 0.021, 0.132'
+      radius: '0.02'
+      slot: fur
+  sphere4:
+    type: field/sphere
+    version: 1
+    at: [224, 880]
+    set:
+      center: '0.17, 0.021, 0.118'
+      radius: '0.02'
+      slot: fur
+  surface1:
+    type: model/surface
+    version: 1
+    at: [1344, 304]
+    set:
+      finer: '0.07, -0.01, 0.12 > 0.2, 0.045, 0.2 @ 0.0008'
+      spacing: '0.002'
+  sweep1:
+    type: field/sweep
+    version: 1
+    at: [0, 320]
+    set:
+      points: '0.128, 0.59, -0.022; 0.129, 0.45, -0.06; 0.131, 0.29, -0.105; 0.133, 0.15, -0.045; 0.135, 0.05, 0.045'
+      radius: '0.062, 0.05, 0.031, 0.026, 0.03'
+      slot: fur
+  union1:
+    type: field/union
+    version: 1
+    at: [448, 200]
+    set:
+      blend: '0.04'
+  union2:
+    type: field/union
+    version: 1
+    at: [448, 360]
+    set:
+      blend: '0.012'
+  union3:
+    type: field/union
+    version: 1
+    at: [672, 600]
+    set:
+      blend: '0'
+  union4:
+    type: field/union
+    version: 1
+    at: [672, 280]
+    set:
+      blend: '0.014'
+  union5:
+    type: field/union
+    version: 1
+    at: [896, 304]
+    set:
+      blend: '0.004'
+links:
+  - body1.field > intersect1.first
+  - box1.field > intersect1.second
+  - cone1.field > union3.first
+  - cone2.field > union3.second
+  - cone3.field > union3.third
+  - cone4.field > union3.fourth
+  - ellipsoid1.field > union1.third
+  - ellipsoid2.field > union1.fourth
+  - ellipsoid3.field > union1.fifth
+  - intersect1.field > union1.first
+  - paint1.field > surface1.field
+  - sphere1.field > union2.first
+  - sphere2.field > union2.second
+  - sphere3.field > union2.third
+  - sphere4.field > union2.fourth
+  - surface1.mesh > part1.mesh
+  - sweep1.field > union1.second
+  - union1.field > union4.first
+  - union2.field > union4.second
+  - union3.field > union5.second
+  - union4.field > union5.first
+  - union5.field > paint1.field
