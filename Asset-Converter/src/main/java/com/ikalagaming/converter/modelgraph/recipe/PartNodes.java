@@ -46,6 +46,21 @@ public final class PartNodes {
     /** Each slot's color, as #rrggbb in sRGB. */
     public static final String COLORS = "colors";
 
+    /** The mannequin's slots a part fills, for partgen's brief. */
+    public static final String COVERS = "covers";
+
+    /** The slots a part leaves unclothed, for partgen's brief. */
+    public static final String UNCLOTHED = "unclothed";
+
+    /** The part's material template in partgen, like fur. */
+    public static final String MATERIAL = "material";
+
+    /** What the part is, for partgen's brief. */
+    public static final String DESCRIPTION = "description";
+
+    /** The part's tags, separated by commas. */
+    public static final String TAGS = "tags";
+
     /** What a reference's slot skins are named after. */
     public static final String SLOT_PREFIX = "slot_";
 
@@ -88,7 +103,16 @@ public final class PartNodes {
                 ModelLibrary.OUTPUTS,
                 List.of(new NodeTypes.Pin(ModelLibrary.MESH, ModelLibrary.MESH)),
                 List.of(),
-                List.of(ModelLibrary.SLOTS, COLORS, REFERENCE, ModelLibrary.PARAMETERS),
+                List.of(
+                        ModelLibrary.SLOTS,
+                        COLORS,
+                        REFERENCE,
+                        ModelLibrary.PARAMETERS,
+                        COVERS,
+                        UNCLOTHED,
+                        MATERIAL,
+                        DESCRIPTION,
+                        TAGS),
                 PartNodes::part);
     }
 
@@ -229,6 +253,92 @@ public final class PartNodes {
             System.arraycopy(piece.positions(), order.get(i) * 3, out, i * 3, 3);
         }
         return out;
+    }
+
+    /**
+     * A partgen brief for a graph's part, as JSON: a body part whose source is the graph, filling
+     * the slots its part output covers.
+     *
+     * @param settings The part output's settings.
+     * @param id The brief's ID.
+     * @param graph The graph's file.
+     * @return The brief, a list of one as partgen reads briefs.
+     * @throws GridException If it covers no slots or the ID isn't one partgen takes.
+     */
+    public static String brief(
+            @NonNull Map<String, String> settings, @NonNull String id, @NonNull Path graph) {
+        if (!id.matches("[a-z0-9_]+")) {
+            throw new GridException(
+                    "a part's name is lowercase letters, digits and underscores for partgen, not "
+                            + id);
+        }
+        final List<String> covers = names(settings.getOrDefault(COVERS, ""));
+        if (covers.isEmpty()) {
+            throw new GridException(
+                    "covers is missing: the mannequin's slots the part fills, like 'lowerLeg.L,"
+                            + " foot.L'");
+        }
+        final StringBuilder out = new StringBuilder("[{");
+        out.append(json("id")).append(':').append(json(id));
+        out.append(',').append(json("kind")).append(':').append(json("body"));
+        final String material = settings.getOrDefault(MATERIAL, "").strip();
+        if (!material.isEmpty()) {
+            out.append(',').append(json("material")).append(':').append(json(material));
+        }
+        out.append(',').append(json("slots")).append(':').append(jsonList(covers));
+        final List<String> unclothed = names(settings.getOrDefault(UNCLOTHED, ""));
+        if (!unclothed.isEmpty()) {
+            out.append(',').append(json("unclothed")).append(':').append(jsonList(unclothed));
+        }
+        out.append(',')
+                .append(json("source"))
+                .append(':')
+                .append(json(graph.toAbsolutePath().normalize().toString().replace('\\', '/')));
+        final String description = settings.getOrDefault(DESCRIPTION, "").strip();
+        out.append(',')
+                .append(json("description"))
+                .append(':')
+                .append(
+                        json(
+                                description.isEmpty()
+                                        ? "a part made by a geometry graph"
+                                        : description));
+        out.append(',')
+                .append(json("tags"))
+                .append(':')
+                .append(jsonList(names(settings.getOrDefault(TAGS, ""))));
+        return out.append("}]").toString();
+    }
+
+    /**
+     * A JSON string.
+     *
+     * @param text The text.
+     * @return It quoted.
+     */
+    private static String json(String text) {
+        final StringBuilder out = new StringBuilder("\"");
+        for (char c : text.toCharArray()) {
+            if (c == '"' || c == '\\') {
+                out.append('\\');
+            }
+            if (c < 0x20) {
+                out.append(String.format("\\u%04x", (int) c));
+            } else {
+                out.append(c);
+            }
+        }
+        return out.append('"').toString();
+    }
+
+    /**
+     * A JSON list of strings.
+     *
+     * @param texts The strings.
+     * @return The list.
+     */
+    private static String jsonList(List<String> texts) {
+        return "[" + String.join(",", texts.stream().map(PartNodes::json).toList()) + "]";
     }
 
     /**

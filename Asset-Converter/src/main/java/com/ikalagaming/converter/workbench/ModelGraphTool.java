@@ -12,6 +12,7 @@ import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelHelp;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
+import com.ikalagaming.converter.modelgraph.recipe.SdfNodes;
 import com.ikalagaming.converter.scene.ImportedScene;
 import com.ikalagaming.converter.scene.PreviewShapes;
 import com.ikalagaming.graphics.TextureHandle;
@@ -228,6 +229,27 @@ public final class ModelGraphTool {
     /** The field being typed in. */
     private @Nullable String activeField;
 
+    /** Evaluates graphs that make character parts, in the background. */
+    private final PartPreview partPreview;
+
+    /** Sends saved part graphs to partgen. */
+    private final PartgenSender sender;
+
+    /** Whether the graph makes a character part rather than a block model. */
+    @Getter private boolean partGraph;
+
+    /** Whether a part is meshed at full detail rather than the quick preview. */
+    @Getter @Setter private boolean fullDetail;
+
+    /** The last part evaluation, or null before one finishes. */
+    @Getter private volatile @Nullable PartPreview.Result partResult;
+
+    /** What happened when the part was last sent to partgen, from the background, or null. */
+    private volatile @Nullable String sendNews;
+
+    /** The node whose points can be dragged in the 3D view, and its points' text, or null. */
+    private @Nullable String handlesFor;
+
     /** Runs a replacing open, first asking about unsaved edits. */
     @Setter private Consumer<Runnable> beforeReplacing = Runnable::run;
 
@@ -251,6 +273,8 @@ public final class ModelGraphTool {
         this.host = host;
         atlas = new SwatchAtlas(textures);
         looks = new SlotLooks(textures, background);
+        partPreview = new PartPreview(library, background);
+        sender = new PartgenSender(background);
         library.getNodeTypes()
                 .bindKey('B', ModelLibrary.BOX)
                 .bindKey('M', ModelLibrary.MIRROR)
@@ -312,12 +336,31 @@ public final class ModelGraphTool {
     }
 
     /**
+     * The folder files are relative to, the working folder for a graph not saved.
+     *
+     * @return The folder.
+     */
+    private Path folderOrHere() {
+        final Path folder = folder();
+        return folder == null ? Path.of("").toAbsolutePath() : folder;
+    }
+
+    /**
      * Check and evaluate the graph, as the editor asks after each change.
      *
      * @param graph The graph.
      * @return Each node's problem.
      */
     Map<String, String> validate(@NonNull Graph graph) {
+        partGraph = ModelEvaluator.makesPart(graph);
+        if (partGraph) {
+            // Meshing a field takes seconds, so parts are made in the background; update() shows
+            // them, with the errors of the last one finished
+            models = List.of();
+            partPreview.request(graph, history.getChanges(), folderOrHere(), fullDetail);
+            final PartPreview.Result last = partResult;
+            return last == null ? Map.of() : last.errors();
+        }
         final Map<String, String> errors = new LinkedHashMap<>();
         try {
             models = evaluator.evaluate(graph, defaultName(), variant);
@@ -397,7 +440,25 @@ public final class ModelGraphTool {
             validate(history.getGraph());
             showMesh();
         }
-        if (sketches) {
+        if (partGraph) {
+            partPreview.request(
+                    history.getGraph(), history.getChanges(), folderOrHere(), fullDetail);
+            final PartPreview.Result made = partPreview.take();
+            if (made != null) {
+                showPart(made);
+            }
+            updateHandles();
+        } else if (handlesFor != null) {
+            handlesFor = null;
+            host.sceneView().setHandles(null);
+        }
+        final String news = sendNews;
+        if (news != null) {
+            sendNews = null;
+            status = news;
+            report.accept(news);
+        }
+        if (sketches && !partGraph) {
             drawSketches();
         }
         if (looks.update(folder()) && mesh != null && host.showsModel()) {
@@ -444,6 +505,105 @@ public final class ModelGraphTool {
     }
 
     /**
+     * Show a part evaluation: its errors on the nodes, its pictures, and the part in the 3D view
+     * with its reference's slots, forms and seam rings.
+     *
+     * @param made The evaluation.
+     */
+    private void showPart(PartPreview.Result made) {
+        partResult = made;
+        problem = made.problem();
+        for (Map.Entry<String, float[]> picture : made.pictures().entrySet()) {
+            if (picture.getValue() == null) {
+                atlas.remove(picture.getKey());
+            } else {
+                atlas.put(picture.getKey(), picture.getValue(), SwatchAtlas.CELL, SwatchAtlas.CELL);
+            }
+        }
+        for (String key : atlas.keys().toArray(String[]::new)) {
+            if (history.getGraph().node(key) == null) {
+                atlas.remove(key);
+            }
+        }
+        editor.revalidate();
+        final ModelEvaluator.PartModel part = made.part();
+        if (part == null) {
+            return;
+        }
+        final String name = defaultName();
+        final boolean same = name.equals(shownName);
+        shownName = name;
+        shown = null;
+        final PartPreview.Guides guides = made.guides();
+        host.showModel(
+                () -> {
+                    meshBuilds.incrementAndGet();
+                    return PreviewShapes.partScene(name, part.mesh().data(), part.mesh().slots());
+                },
+                same,
+                () -> {
+                    final SceneView view = host.sceneView();
+                    view.getOverlays().setFootprint(view.getPlacement(), null);
+                    if (guides != null) {
+                        view.getOverlays()
+                                .setGuides(view.getPlacement(), guides.lines(), guides.colors());
+                    }
+                    looks.wear(view, folder());
+                });
+    }
+
+    /**
+     * Let the selected node's points, like a sweep's, be dragged in the 3D view; each drag sets the
+     * node's points when let go.
+     */
+    private void updateHandles() {
+        String node = null;
+        String text = null;
+        if (editor.getSelection().size() == 1 && host.showsModel()) {
+            node = editor.getSelection().iterator().next();
+            text = history.getGraph().param(node, SdfNodes.POINTS);
+        }
+        final String key = text == null ? null : node + "|" + text;
+        if (java.util.Objects.equals(key, handlesFor)) {
+            return;
+        }
+        handlesFor = key;
+        final List<double[]> points = text == null ? null : PointHandles.parse(text);
+        final String target = node;
+        host.sceneView()
+                .setHandles(
+                        points == null || points.isEmpty()
+                                ? null
+                                : new PointHandles(
+                                        points,
+                                        moved -> editor.setParam(target, SdfNodes.POINTS, moved)));
+    }
+
+    /** Send the saved graph to partgen to be fitted, saving it first. */
+    public void sendToPartgen() {
+        if (file == null) {
+            status = "Save the part graph before sending it to partgen";
+            askToSave();
+            return;
+        }
+        if (history.isDirty() && !saveInPlace()) {
+            return;
+        }
+        if (!sender.send(file, news -> sendNews = news)) {
+            status = sender.busy() ? "partgen is still fitting the last part" : status;
+        }
+    }
+
+    /**
+     * Whether a part is being sent to partgen.
+     *
+     * @return True while partgen runs.
+     */
+    public boolean sending() {
+        return sender.busy();
+    }
+
+    /**
      * A node's value as a mesh to draw.
      *
      * @param value What the node gave.
@@ -455,8 +615,10 @@ public final class ModelGraphTool {
             @NonNull Geometry value, @NonNull Footprint footprint, @NonNull List<String> slots) {
         return switch (value) {
             case Geometry.Mesh mesh -> mesh;
-            case Geometry.Field field ->
-                    throw new GridException("field pictures aren't drawn yet: " + field.sdf());
+            case Geometry.Field field -> {
+                final var coarse = PartPreview.coarse(field, slots);
+                yield new Geometry.Mesh(coarse.data(), coarse.slots(), Map.of(), null);
+            }
             case Geometry.Parts parts -> {
                 final PartList list = new PartList(footprint);
                 for (Part part : parts.parts()) {
@@ -555,6 +717,32 @@ public final class ModelGraphTool {
             IkGui.endCombo();
         }
         IkGui.sameLine();
+        if (partGraph) {
+            if (IkGui.checkbox("Full detail", fullDetail)) {
+                frame.fire(() -> fullDetail = !fullDetail);
+            }
+            GraphEditor.itemTooltip(
+                    "Mesh fields at each node's own spacing, with finer boxes, as partgen gets"
+                            + " them; otherwise no finer than "
+                            + Math.round(PartPreview.PREVIEW_SPACING * 1000)
+                            + " mm, to see edits quickly");
+            IkGui.sameLine();
+            final boolean sending = sender.busy();
+            if (sending) {
+                IkGui.beginDisabled();
+            }
+            if (IkGui.button(sending ? "Fitting..." : "Send to partgen")) {
+                frame.fire(this::sendToPartgen);
+            }
+            if (sending) {
+                IkGui.endDisabled();
+            }
+            GraphEditor.itemTooltip(
+                    "Save the graph and have partgen fit the part to the mannequin, with the"
+                            + " brief from the part output: covers, unclothed, material,"
+                            + " description and tags");
+            IkGui.sameLine();
+        }
         if (IkGui.checkbox("Pictures", sketches)) {
             frame.fire(() -> sketches = !sketches);
         }
@@ -601,6 +789,32 @@ public final class ModelGraphTool {
         if (!problem.isEmpty()) {
             IkGui.textWrapped(problem);
         }
+        final PartPreview.Result made = partResult;
+        if (partGraph && made != null && made.part() != null) {
+            final ModelEvaluator.PartModel part = made.part();
+            IkGui.textUnformatted(
+                    defaultName()
+                            + ": "
+                            + part.mesh().triangles()
+                            + " triangles in "
+                            + part.slots().size()
+                            + " slots, "
+                            + (made.full() ? "full detail" : "quick preview")
+                            + ", "
+                            + made.millis()
+                            + " ms"
+                            + (partPreview.busy() ? " (updating)" : ""));
+            IkGui.pushTextWrapPos();
+            IkGui.textDisabled(
+                    "Seam rings orange, mannequin slots blue, clothing forms green. Select a"
+                            + " sweep to drag its points in the 3D view.");
+            IkGui.popTextWrapPos();
+            drawLooks(frame, part.slots());
+            return;
+        }
+        if (partGraph && partPreview.busy()) {
+            IkGui.textDisabled("Making the part...");
+        }
         final BuiltMesh built = mesh;
         if (!models.isEmpty()) {
             final ModelEvaluator.Model model = models.get(variant);
@@ -645,7 +859,7 @@ public final class ModelGraphTool {
         if (error != null) {
             IkGui.textWrapped(error);
         }
-        switch (evaluator.value(id)) {
+        switch (valueOf(id)) {
             case Geometry.Parts parts ->
                     IkGui.textDisabled(
                             parts.parts().size() == 1 ? "1 part" : parts.parts().size() + " parts");
@@ -672,6 +886,20 @@ public final class ModelGraphTool {
             }
             IkGui.endTable();
         }
+    }
+
+    /**
+     * What a node gave the last time it was evaluated.
+     *
+     * @param id The node.
+     * @return Its value, or null if not evaluated.
+     */
+    private @Nullable Geometry valueOf(String id) {
+        if (partGraph) {
+            final PartPreview.Result made = partResult;
+            return made == null ? null : made.values().get(id);
+        }
+        return evaluator.value(id);
     }
 
     /**
@@ -811,6 +1039,9 @@ public final class ModelGraphTool {
         editor.getCanvas().forgetPanned();
         editor.select(List.of());
         evaluator.clear();
+        partPreview.forget();
+        partResult = null;
+        handlesFor = null;
         sketched.clear();
         for (String key : atlas.keys().toArray(String[]::new)) {
             atlas.remove(key);

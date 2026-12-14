@@ -38,6 +38,7 @@ import com.ikalagaming.plugins.PluginInfo;
 import com.ikalagaming.plugins.PluginManager;
 
 import lombok.extern.slf4j.Slf4j;
+import org.joml.Vector3d;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -944,9 +945,11 @@ public final class ConverterScripts {
      * "new"; "add type x y"; "delete id..."; "view", bringing the 3D view to the front; "open
      * path"; "set node param value", where the value is the rest; "variant n", the variant shown,
      * from 0; "look slot file|none", a slot's preview, relative to the graph's file; "sketches
-     * on|off"; "save path"; "undo"; "redo"; "log", which draws every node's picture and logs the
-     * graph, its errors, the models, the mesh shown and how many were built, the pictures and the
-     * looks.
+     * on|off"; "save path"; "undo"; "redo"; "select id..."; "full on|off", whether a part graph is
+     * meshed at full detail; "drag n x y z", dragging the selected node's nth point in the 3D view
+     * there and letting go; "send", sending the part to partgen; "log", which draws every node's
+     * picture and logs the graph, its errors, the models, the mesh shown and how many were built,
+     * the pictures and the looks, and for a part graph the part.
      *
      * @param command The command and its words, separated by spaces.
      */
@@ -996,9 +999,47 @@ public final class ConverterScripts {
                                         tool.save(inFolder(folder, rest(words, 1))));
                         case "undo" -> workbench.undo();
                         case "redo" -> workbench.redo();
+                        case "select" -> editor.select(List.of(words).subList(1, words.length));
+                        case "full" -> tool.setFullDetail("on".equals(words[1]));
+                        case "send" -> tool.sendToPartgen();
+                        case "drag" -> {
+                            final var handles = workbench.getSceneView().getHandles();
+                            if (handles == null) {
+                                log.warn("Script: Model graph has no points to drag");
+                            } else {
+                                handles.moved(
+                                        Integer.parseInt(words[1]),
+                                        new Vector3d(
+                                                Double.parseDouble(words[2]),
+                                                Double.parseDouble(words[3]),
+                                                Double.parseDouble(words[4])),
+                                        true);
+                            }
+                        }
                         case "log" -> {
                             final var graph = tool.getHistory().getGraph();
                             final BuiltMesh mesh = tool.getMesh();
+                            final var made = tool.getPartResult();
+                            if (tool.isPartGraph()) {
+                                log.info(
+                                        "Script: Model graph part {} triangles, slots {}, full {},"
+                                                + " {} ms, guides {}, problem '{}', handles {}",
+                                        made == null || made.part() == null
+                                                ? -1
+                                                : made.part().mesh().triangles(),
+                                        made == null || made.part() == null
+                                                ? List.of()
+                                                : made.part().slots(),
+                                        made != null && made.full(),
+                                        made == null ? -1 : made.millis(),
+                                        made == null || made.guides() == null
+                                                ? 0
+                                                : made.guides().colors().length,
+                                        tool.getProblem(),
+                                        workbench.getSceneView().getHandles() == null
+                                                ? 0
+                                                : workbench.getSceneView().getHandles().count());
+                            }
                             log.info(
                                     "Script: Model graph has nodes {}, {} links, errors {}, models"
                                             + " {}, variant {}, mesh {} triangles, {} built,"

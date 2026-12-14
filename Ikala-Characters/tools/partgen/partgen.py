@@ -34,6 +34,11 @@ between stages, so expensive steps only run on what was kept:
     python partgen.py mannequin <slots> [--out reference.glb] [--forms bulky]
         The mannequin's slots, their seam rings and their clothing forms in one file, to make
         a body part by hand against.
+    python partgen.py graph <graph.modelgraph.yml> [--batch graphs]
+        Fit a body part made in a geometry graph at once, as the asset editor's Send to partgen
+        does: its brief comes from the graph's part output (slots it covers, unclothed slots,
+        material, description and tags), replaces any brief of its name in the batch, and is
+        kept and fitted without waiting for a review.
 
 Every stage takes --only <id,...> to limit it, and --all to skip waiting for reviews. Paths come
 from config.json beside this file, which isn't committed: copy config.example.json to it and fill
@@ -138,7 +143,8 @@ import re
 import sys
 
 from partgen_lib.rules import check_brief, check_rules, rule_of
-from partgen_lib.batch import Batch, load_config, run_blender
+from partgen_lib.batch import (BUILD_PARTS, GRAPH_SUFFIX, Batch, load_config, run_blender,
+    run_converter)
 from partgen_lib.masks import zoom_boxes
 from partgen_lib.comfy import command_images
 from partgen_lib.backs import command_backs
@@ -148,6 +154,28 @@ from partgen_lib.capture import command_capture
 
 
 REVIEW_FIELDS = ("brief", "pick", "mesh", "part")
+
+
+def command_graph(config, args):
+    """Fit a geometry graph's part at once: its brief from the graph (the converter's BuildParts
+    --brief) replaces any of its name in the batch, kept, and the part is fitted again."""
+    graph = pathlib.Path(args.graph).resolve()
+    if not graph.name.endswith(GRAPH_SUFFIX):
+        raise SystemExit("%s isn't a geometry graph (%s)" % (graph, GRAPH_SUFFIX))
+    batch = Batch(config, args.batch)
+    batch.folder.mkdir(parents=True, exist_ok=True)
+    brief_file = batch.folder / (graph.name[:-len(GRAPH_SUFFIX)] + ".brief.json")
+    log = batch.folder / "build_brief.log"
+    if not run_converter(config, BUILD_PARTS, log, "--brief", brief_file, graph):
+        raise SystemExit("Building %s failed; see %s" % (graph.name, log))
+    brief = json.loads(brief_file.read_text(encoding="utf8"))[0]
+    if batch.path.exists():
+        manifest = batch.load()
+        manifest["briefs"] = [b for b in manifest["briefs"] if b["id"] != brief["id"]]
+        batch.save(manifest)
+    command_new(config, batch, argparse.Namespace(briefs=str(brief_file), keep=True))
+    command_fit(config, batch, argparse.Namespace(only=brief["id"], all=True, redo=True,
+                                                  forms=False, standoff=False))
 
 
 def command_new(config, batch, args):
@@ -265,11 +293,16 @@ def main():
     mannequin.add_argument("--out", help="The file to write; by default named for the slots.")
     mannequin.add_argument("--forms", default="bulky",
                            help="Comma-separated clothing forms to include.")
+    graph = commands.add_parser("graph", help="Fit a geometry graph's part at once.")
+    graph.add_argument("graph", help="A model graph ending in a part output.")
+    graph.add_argument("--batch", default="graphs", help="The batch it goes in.")
     args = parser.parse_args()
 
     config = load_config()
     if args.command == "mannequin":
         return command_mannequin(config, args)
+    if args.command == "graph":
+        return command_graph(config, args)
     batch = Batch(config, args.batch)
     {"new": command_new, "review": command_review, "images": command_images,
      "backs": command_backs, "meshes": command_meshes, "fit": command_fit,

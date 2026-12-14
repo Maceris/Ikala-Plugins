@@ -4,3 +4,5 @@ reference_*.log
 # only meshes made another way, like dog_leg.py's, are kept
 *.glb
 !digitigrade_leg.glb
+# What partgen printed when the editor last sent a graph
+*.partgen.log

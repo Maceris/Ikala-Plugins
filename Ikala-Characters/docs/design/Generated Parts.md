@@ -167,6 +167,12 @@ The reference's seam rings are edges with no faces, which Blender's glTF export 
 edges. The graph's glb carries them as point groups in its scene's extras rather than as meshes, since the fit joins
 every mesh in a source into one figure.
 
+A graph's brief can come from the graph itself: its part output says what it covers, what stays unclothed, its
+material, description and tags, and `partgen.py graph <graph>` writes that brief into a batch (`graphs` unless set),
+replacing any of the same name, keeps it and fits it at once, with no review between. The asset editor's Send to
+partgen runs it, so a part is shaped in the editor and fitted without leaving it; a graph's part is the reviewed
+thing, seen in the editor before it is sent.
+
 Its colors are its materials': no picture is projected, and each material is a tint group, found by baking every
 material in an ID color of its own. Grouping the baked colors, as for a generated part, put black claws and a dark
 pad in the gray fur's group, where they took the fur's tint. Every face of a hand-made mesh is its outer surface, so

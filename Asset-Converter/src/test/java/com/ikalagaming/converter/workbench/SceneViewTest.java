@@ -27,6 +27,25 @@ class SceneViewTest {
         assertTrue(SceneView.rayDirection(1, 0.5, 1, 0, 0).x > 0);
     }
 
+    /** Projecting a point finds where the ray through that spot on the screen goes. */
+    @Test
+    void testProjectUndoesTheRay() {
+        final double pitch = 0.4;
+        final double yaw = 2.2;
+        final double aspect = 4 / 3.0;
+        final Vector3d camera = new Vector3d(1, 2, 3);
+        final Vector3d point =
+                SceneView.rayDirection(0.3, 0.7, aspect, pitch, yaw).mul(5).add(camera);
+        final double[] at = new double[2];
+        assertTrue(SceneView.project(point, camera, pitch, yaw, aspect, at));
+        assertEquals(0.3, at[0], 1e-9);
+        assertEquals(0.7, at[1], 1e-9);
+        // Behind the camera isn't on the screen
+        final Vector3d behind =
+                SceneView.rayDirection(0.5, 0.5, aspect, pitch, yaw).mul(-2).add(camera);
+        assertTrue(!SceneView.project(behind, camera, pitch, yaw, aspect, at));
+    }
+
     @Test
     void testCopyKeepsEverything() {
         Material source = new Material();

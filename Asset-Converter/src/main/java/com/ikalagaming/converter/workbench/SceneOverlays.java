@@ -79,6 +79,15 @@ public class SceneOverlays {
     /** The scene the footprint belongs to, so another scene doesn't show it. */
     private ScenePlacement footprintFor;
 
+    /** Guide lines over a scene, start and end x, y, z each, or null for none. */
+    private float[] guides;
+
+    /** Each guide line's color. */
+    private int[] guideColors;
+
+    /** The scene the guides belong to, so another scene doesn't show them. */
+    private ScenePlacement guidesFor;
+
     /** The shapes drawn now. */
     private final List<DebugShapeHandle> shapes = new ArrayList<>();
 
@@ -215,6 +224,21 @@ public class SceneOverlays {
      * @param shown The scene, or null if none is shown.
      * @param view The preview it is shown in, or null.
      */
+    /**
+     * Draw guide lines over a scene, in its space, like a character part's mannequin, seam rings
+     * and clothing forms; only while that scene shows.
+     *
+     * @param scene The scene they go with, or null for none.
+     * @param lines The lines, start and end x, y, z each.
+     * @param colors Each line's color.
+     */
+    public void setGuides(ScenePlacement scene, float[] lines, int[] colors) {
+        guidesFor = scene;
+        guides = lines;
+        guideColors = colors;
+        dirty = true;
+    }
+
     public void update(ScenePlacement shown, PreviewView view) {
         if (!dirty && shown == drawnFor && view == drawnIn) {
             return;
@@ -242,6 +266,15 @@ public class SceneOverlays {
         }
         if (cells && footprint != null && footprintFor == shown) {
             cellLines(footprint, made);
+        }
+        if (guides != null && guidesFor == shown) {
+            for (int i = 0; i + 5 < guides.length; i += 6) {
+                made.add(
+                        new DebugLine(
+                                new Vector3d(guides[i], guides[i + 1], guides[i + 2]),
+                                new Vector3d(guides[i + 3], guides[i + 4], guides[i + 5]),
+                                guideColors[i / 6]));
+            }
         }
         if (offGrid) {
             final List<Vector3d> off = new ArrayList<>();

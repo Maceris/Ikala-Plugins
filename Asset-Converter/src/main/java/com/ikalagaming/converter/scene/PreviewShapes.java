@@ -52,6 +52,9 @@ public final class PreviewShapes {
     /** Half the floor's width. */
     private static final float FLOOR_HALF = 3;
 
+    /** What a character part's floor's half width is rounded up to, in meters. */
+    private static final double PART_FLOOR_STEP = 0.05;
+
     /** What the particle stage's scene is called, which tells the workbench to run the viewer. */
     public static final Path PARTICLE_STAGE = Path.of("Particle stage");
 
@@ -231,6 +234,50 @@ public final class PreviewShapes {
      */
     public static ImportedScene slotScene(
             @NonNull String name, @NonNull MeshData data, @NonNull List<SlotSection.Slot> slots) {
+        // The origin cell's middle over the origin, so the model stays put as it is edited
+        return slotScene(name, data, slots, new Matrix4d().translation(-0.5, 0, -0.5), FLOOR_HALF);
+    }
+
+    /**
+     * Make a scene of a character part with material slots, standing where it is made, in the
+     * mannequin's space, on a floor: as {@link #slotScene}, but not moved, so guides drawn in the
+     * part's space line up with it, and on a floor only a little wider than the part, so the view
+     * frames the part rather than the floor.
+     *
+     * @param name What the part is called.
+     * @param data The whole mesh, its triangles in slot order.
+     * @param slots Each slot's run of triangles.
+     * @return The scene, named after the part.
+     */
+    public static ImportedScene partScene(
+            @NonNull String name, @NonNull MeshData data, @NonNull List<SlotSection.Slot> slots) {
+        final float[] v = data.getVertexData();
+        double reach = 0;
+        for (int i = 0; i + 2 < v.length; i += MeshData.VERTEX_SIZE_IN_FLOATS) {
+            reach = Math.max(reach, Math.max(Math.abs(v[i]), Math.abs(v[i + 2])));
+        }
+        // Rounded up to 5 cm, so small edits don't resize it
+        final double half = Math.ceil(reach * 1.5 / PART_FLOOR_STEP) * PART_FLOOR_STEP;
+        return slotScene(
+                name, data, slots, new Matrix4d(), (float) Math.max(PART_FLOOR_STEP, half));
+    }
+
+    /**
+     * Make a scene of a model with material slots on a floor.
+     *
+     * @param name What the model is called.
+     * @param data The whole mesh, its triangles in slot order.
+     * @param slots Each slot's run of triangles.
+     * @param place Where the model goes.
+     * @param floorHalf Half the floor's width.
+     * @return The scene.
+     */
+    private static ImportedScene slotScene(
+            String name,
+            MeshData data,
+            List<SlotSection.Slot> slots,
+            Matrix4d place,
+            float floorHalf) {
         final List<Mesh> meshes = new ArrayList<>();
         final List<ImportedMaterial> materials = new ArrayList<>();
         final List<Integer> modelMeshes = new ArrayList<>();
@@ -255,7 +302,7 @@ public final class PreviewShapes {
                             triangles(data, slot.firstTriangle(), slot.triangleCount()),
                             materials.size() - 1));
         }
-        meshes.add(new Mesh(FLOOR, plane(FLOOR_HALF, 0), materials.size()));
+        meshes.add(new Mesh(FLOOR, plane(floorHalf, 0), materials.size()));
         materials.add(
                 new ImportedMaterial(
                         FLOOR,
@@ -266,8 +313,6 @@ public final class PreviewShapes {
                         Map.of()));
         final Matrix4d identity = new Matrix4d();
         final Node root = new Node(name, identity, null, identity, new int[0]);
-        // The origin cell's middle over the origin, so the model stays put as it is edited
-        final Matrix4d place = new Matrix4d().translation(-0.5, 0, -0.5);
         root.addChild(
                 new Node(
                         name,

@@ -239,6 +239,70 @@ class PartNodesTest {
         assertTrue(failure.getMessage().contains("form_bulky_lowerLeg.L"), failure.getMessage());
     }
 
+    /** A quick preview meshes no finer than it says, leaving out finer boxes. */
+    @Test
+    void testPreviewSpacing(@TempDir Path folder) throws IOException {
+        reference(folder);
+        final ModelEvaluator evaluator = new ModelEvaluator(library);
+        evaluator.setFolder(folder);
+        final int full = evaluator.part(legGraph()).mesh().triangles();
+        evaluator.setCoarsest(0.012);
+        final int quick = evaluator.part(legGraph()).mesh().triangles();
+        assertTrue(quick < full, quick + " < " + full);
+        evaluator.setCoarsest(0);
+        assertEquals(full, evaluator.part(legGraph()).mesh().triangles());
+    }
+
+    /** buildParts --brief writes partgen's brief from the part output's settings. */
+    @Test
+    void testBrief(@TempDir Path folder) throws IOException {
+        reference(folder);
+        final Graph graph = legGraph();
+        String part = null;
+        for (Graph.Node node : graph.nodes()) {
+            if (PartNodes.PART.equals(node.getType())) {
+                part = node.getId();
+            }
+        }
+        graph.setParam(part, PartNodes.COVERS, "lowerLeg.L, foot.L");
+        graph.setParam(part, PartNodes.UNCLOTHED, "lowerLeg.L");
+        graph.setParam(part, PartNodes.MATERIAL, "fur");
+        graph.setParam(part, PartNodes.DESCRIPTION, "a \"bird\" leg");
+        graph.setParam(part, PartNodes.TAGS, "bird, leg");
+        final Path file = folder.resolve("bird_leg" + ModelGraphFile.SUFFIX);
+        Files.writeString(file, ModelGraphFile.write(graph, Map.of()));
+        final Path brief = folder.resolve("brief.json");
+        final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        final java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+        assertEquals(
+                0,
+                BuildParts.run(
+                        List.of(BuildParts.BRIEF, brief.toString(), file.toString()),
+                        new java.io.PrintStream(out, true, StandardCharsets.UTF_8),
+                        new java.io.PrintStream(err, true, StandardCharsets.UTF_8)),
+                err.toString());
+        final String json = Files.readString(brief, StandardCharsets.UTF_8);
+        assertTrue(json.startsWith("[{\"id\":\"bird_leg\",\"kind\":\"body\""), json);
+        assertTrue(json.contains("\"material\":\"fur\""), json);
+        assertTrue(json.contains("\"slots\":[\"lowerLeg.L\",\"foot.L\"]"), json);
+        assertTrue(json.contains("\"unclothed\":[\"lowerLeg.L\"]"), json);
+        assertTrue(json.contains("\"description\":\"a \\\"bird\\\" leg\""), json);
+        assertTrue(json.contains("\"tags\":[\"bird\",\"leg\"]"), json);
+        final String source = file.toAbsolutePath().normalize().toString().replace('\\', '/');
+        assertTrue(json.contains("\"source\":\"" + source + "\""), json);
+        // A part must say what it covers, and be named as partgen names briefs
+        graph.setParam(part, PartNodes.COVERS, "");
+        final Map<String, String> settings = graph.node(part).getParams();
+        assertThrows(
+                com.ikalagaming.converter.modelgraph.grid.GridException.class,
+                () -> PartNodes.brief(settings, "leg", file));
+        graph.setParam(part, PartNodes.COVERS, "lowerLeg.L");
+        final Map<String, String> covered = graph.node(part).getParams();
+        assertThrows(
+                com.ikalagaming.converter.modelgraph.grid.GridException.class,
+                () -> PartNodes.brief(covered, "Bird Leg", file));
+    }
+
     /** A part output refuses meshes on the grid, and bad colors. */
     @Test
     void testRefused(@TempDir Path folder) throws IOException {

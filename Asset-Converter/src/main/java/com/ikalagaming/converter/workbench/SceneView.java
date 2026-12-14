@@ -100,6 +100,60 @@ public class SceneView implements Viewer {
     /** How far the mouse may move between press and release for it to count as a click. */
     private static final float CLICK_SLOP = 4;
 
+    /** A drag handle's radius on screen, in pixels. */
+    private static final float HANDLE_RADIUS = 5;
+
+    /** How near a press must be to a handle to grab it, in pixels. */
+    private static final float HANDLE_GRAB = 9;
+
+    /** A drag handle's color. */
+    private static final int HANDLE_COLOR = Color.rgba(1.0f, 0.85f, 0.2f, 0.95f);
+
+    /** A drag handle's color while dragged. */
+    private static final int HANDLE_DRAGGED_COLOR = Color.rgba(1.0f, 0.45f, 0.15f, 1.0f);
+
+    /** A drag handle's outline. */
+    private static final int HANDLE_OUTLINE = Color.rgba(0.05f, 0.05f, 0.05f, 0.9f);
+
+    /**
+     * Points in the 3D view that can be dragged, like a curve's control points: drawn over the
+     * scene, and moved in the plane facing the camera through where the drag started.
+     */
+    public interface Handles {
+        /**
+         * How many there are.
+         *
+         * @return The count.
+         */
+        int count();
+
+        /**
+         * Where one is, in the world.
+         *
+         * @param index Which.
+         * @param out Receives its position.
+         */
+        void position(int index, @NonNull Vector3d out);
+
+        /**
+         * One was dragged.
+         *
+         * @param index Which.
+         * @param to Where to, in the world.
+         * @param done Whether the drag ended, as the button was let go.
+         */
+        void moved(int index, @NonNull Vector3d to, boolean done);
+    }
+
+    /** What can be dragged in the view, or null for nothing. */
+    @Getter @Setter private @Nullable Handles handles;
+
+    /** The handle being dragged, or -1. */
+    private int draggedHandle = -1;
+
+    /** Where the dragged handle started, which its plane passes through. */
+    private final Vector3d handleStart = new Vector3d();
+
     /** The strongest sun the slider offers, in lux: beyond noon on a mountain. */
     private static final float MAX_SUN = 200_000;
 
@@ -1673,6 +1727,7 @@ public class SceneView implements Viewer {
                     mouse.x,
                     splitDragging);
         }
+        drawHandles(drawList, view);
         // Catches the mouse, so dragging turns the camera instead of moving the window
         IkGui.invisibleButton(
                 "scene",
@@ -1729,6 +1784,9 @@ public class SceneView implements Viewer {
         final IkIO io = IkGui.getIO();
         final var camera = view.getScene().getCamera();
         orbit.follow(camera);
+        if (dragHandle(view, hovered)) {
+            return;
+        }
         if (hovered && IkGui.isMouseClicked(MouseButton.LEFT)) {
             leftPressed = true;
             // A press on the split line moves it rather than turning or picking
@@ -1768,6 +1826,148 @@ public class SceneView implements Viewer {
         if (hovered && io.mouseWheel != 0) {
             orbit.zoom(camera, io.mouseWheel);
         }
+    }
+
+    /**
+     * Draw the drag handles over the preview.
+     *
+     * @param drawList Where to draw.
+     * @param view The preview.
+     */
+    private void drawHandles(DrawList drawList, PreviewView view) {
+        final Handles shown = handles;
+        if (shown == null) {
+            return;
+        }
+        final Vector3d at = new Vector3d();
+        final float[] screen = new float[2];
+        for (int i = 0; i < shown.count(); ++i) {
+            shown.position(i, at);
+            if (!onScreen(view, at, screen)) {
+                continue;
+            }
+            drawList.addCircleFilled(screen[0], screen[1], HANDLE_RADIUS + 1.5f, HANDLE_OUTLINE);
+            drawList.addCircleFilled(
+                    screen[0],
+                    screen[1],
+                    HANDLE_RADIUS,
+                    i == draggedHandle ? HANDLE_DRAGGED_COLOR : HANDLE_COLOR);
+        }
+    }
+
+    /**
+     * Where a point in the world shows on screen.
+     *
+     * @param view The preview.
+     * @param world The point.
+     * @param out Receives its x and y in the window, in pixels.
+     * @return Whether it is in front of the camera.
+     */
+    private boolean onScreen(PreviewView view, Vector3d world, float[] out) {
+        final var camera = view.getScene().getCamera();
+        final double[] fraction = new double[2];
+        if (!project(
+                world,
+                new Vector3d(camera.getPosition()),
+                camera.getRotation().x,
+                camera.getRotation().y,
+                viewSize.x / Math.max(1, viewSize.y),
+                fraction)) {
+            return false;
+        }
+        out[0] = (float) (viewOrigin.x + fraction[0] * viewSize.x);
+        out[1] = (float) (viewOrigin.y + fraction[1] * viewSize.y);
+        return true;
+    }
+
+    /**
+     * Where a point in the world shows on the screen: the inverse of {@link #rayDirection}.
+     *
+     * @param world The point.
+     * @param camera The camera's position.
+     * @param pitch The camera's pitch, positive looking down.
+     * @param yaw The camera's yaw.
+     * @param aspect The screen's width over its height.
+     * @param out Receives the point across the screen, 0 at the left to 1 at the right, and down
+     *     it, 0 at the top to 1 at the bottom.
+     * @return Whether it is in front of the camera.
+     */
+    static boolean project(
+            Vector3d world,
+            Vector3d camera,
+            double pitch,
+            double yaw,
+            double aspect,
+            double[] out) {
+        final Vector3d v =
+                new Matrix3d()
+                        .rotateX(pitch)
+                        .rotateY(yaw)
+                        .transform(new Vector3d(world).sub(camera));
+        if (v.z > -1e-9) {
+            return false;
+        }
+        final double tan = Math.tan(OrbitCamera.FIELD_OF_VIEW / 2);
+        out[0] = (v.x / -v.z / (tan * aspect) + 1) / 2;
+        out[1] = (1 - v.y / -v.z / tan) / 2;
+        return true;
+    }
+
+    /**
+     * Grab, drag and let go of a handle with the left button.
+     *
+     * @param view The preview.
+     * @param hovered Whether the mouse is over the preview.
+     * @return Whether the mouse went to a handle, so it doesn't turn the camera or pick.
+     */
+    private boolean dragHandle(PreviewView view, boolean hovered) {
+        final Handles shown = handles;
+        if (shown == null) {
+            draggedHandle = -1;
+            return false;
+        }
+        if (draggedHandle < 0) {
+            if (!hovered || !IkGui.isMouseClicked(MouseButton.LEFT)) {
+                return false;
+            }
+            final Vector3d at = new Vector3d();
+            final float[] screen = new float[2];
+            float best = HANDLE_GRAB;
+            for (int i = 0; i < shown.count(); ++i) {
+                shown.position(i, at);
+                if (onScreen(view, at, screen)) {
+                    final float d = (float) Math.hypot(screen[0] - mouse.x, screen[1] - mouse.y);
+                    if (d <= best) {
+                        best = d;
+                        draggedHandle = i;
+                        handleStart.set(at);
+                    }
+                }
+            }
+            return draggedHandle >= 0;
+        }
+        final var camera = view.getScene().getCamera();
+        final double aspect = viewSize.x / Math.max(1, viewSize.y);
+        final Vector3d eye = new Vector3d(camera.getPosition());
+        final Vector3d facing =
+                rayDirection(0.5, 0.5, aspect, camera.getRotation().x, camera.getRotation().y);
+        final Vector3d ray =
+                rayDirection(
+                        (mouse.x - viewOrigin.x) / viewSize.x,
+                        (mouse.y - viewOrigin.y) / viewSize.y,
+                        aspect,
+                        camera.getRotation().x,
+                        camera.getRotation().y);
+        final boolean done = !IkGui.isMouseDown(MouseButton.LEFT);
+        final double across = ray.dot(facing);
+        if (across > 1e-6 && draggedHandle < shown.count()) {
+            final double t = new Vector3d(handleStart).sub(eye).dot(facing) / across;
+            shown.moved(draggedHandle, ray.mul(t).add(eye), done);
+        }
+        if (done) {
+            draggedHandle = -1;
+        }
+        return true;
     }
 
     /**

@@ -110,6 +110,12 @@ public final class ModelEvaluator {
     @Getter @Setter @NonNull private Path folder = Path.of("");
 
     /**
+     * The finest spacing, in meters, fields are meshed at, for a quick preview: meshes from fields
+     * are made no finer and without their finer boxes. 0 for each node's own.
+     */
+    @Getter @Setter private double coarsest;
+
+    /**
      * A node's cached value.
      *
      * @param key The key it was made with.
@@ -474,7 +480,9 @@ public final class ModelEvaluator {
                 .append('|')
                 .append(footprint)
                 .append('|')
-                .append(folder.toAbsolutePath());
+                .append(folder.toAbsolutePath())
+                .append('|')
+                .append(coarsest);
         if (ModelLibrary.CONDITION.equals(node.getType())
                 && !passes(id, params, values, slots, footprint)) {
             // What a failed test would drop isn't evaluated, as it may only make sense when it
@@ -501,7 +509,10 @@ public final class ModelEvaluator {
         }
         final Geometry value;
         try {
-            value = work.evaluate(new NodeInput(params, values, slots, footprint, inputs, folder));
+            value =
+                    work.evaluate(
+                            new NodeInput(
+                                    params, values, slots, footprint, inputs, folder, coarsest));
         } catch (GridException | IntExpression.ExpressionException | ArithmeticException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
@@ -528,7 +539,7 @@ public final class ModelEvaluator {
             @NonNull List<String> slots,
             @NonNull Footprint footprint) {
         final NodeInput input =
-                new NodeInput(params, values, slots, footprint, Map.of(), Path.of(""));
+                new NodeInput(params, values, slots, footprint, Map.of(), Path.of(""), 0);
         try {
             return ModelLibrary.passes(input);
         } catch (GridException e) {

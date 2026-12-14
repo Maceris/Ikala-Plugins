@@ -3,6 +3,8 @@ package com.ikalagaming.converter.modelgraph;
 import com.ikalagaming.converter.modelgraph.export.PartExport;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
+import com.ikalagaming.converter.modelgraph.recipe.PartNodes;
+import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import lombok.NonNull;
 
@@ -20,12 +22,19 @@ import java.util.List;
  * relative to the graph.
  *
  * <pre>
- * buildParts &lt;graph&gt;...
+ * buildParts [--brief file] &lt;graph&gt;...
  * </pre>
+ *
+ * <p>With {@code --brief}, the part's partgen brief is written to the file too, from its part
+ * output's settings (see {@link PartNodes#brief}): a body part whose source is the graph, named for
+ * it. Only one graph is built then.
  *
  * <p>Exits with 0 when every part built, 1 if any failed, and 2 for bad arguments.
  */
 public final class BuildParts {
+    /** The option writing the part's partgen brief. */
+    public static final String BRIEF = "--brief";
+
     /** What a built part's file ends in. */
     public static final String GLB = ".glb";
 
@@ -51,17 +60,37 @@ public final class BuildParts {
      */
     public static int run(
             @NonNull List<String> args, @NonNull PrintStream out, @NonNull PrintStream err) {
-        if (args.isEmpty()) {
-            err.println("Usage: buildParts <graph.modelgraph.yml>...");
+        Path briefFile = null;
+        final List<String> graphs = new java.util.ArrayList<>(args);
+        final int at = graphs.indexOf(BRIEF);
+        if (at >= 0) {
+            if (at + 1 >= graphs.size()) {
+                err.println(BRIEF + " needs a file");
+                return 2;
+            }
+            briefFile = Path.of(graphs.get(at + 1));
+            graphs.remove(at + 1);
+            graphs.remove(at);
+            if (graphs.size() != 1) {
+                err.println(BRIEF + " writes one part's brief, so it takes one graph");
+                return 2;
+            }
+        }
+        if (graphs.isEmpty()) {
+            err.println("Usage: buildParts [--brief file] <graph.modelgraph.yml>...");
             return 2;
         }
         final ModelLibrary library = new ModelLibrary();
         boolean failed = false;
-        for (String arg : args) {
+        for (String arg : graphs) {
             final Path graph = Path.of(arg).toAbsolutePath().normalize();
             try {
                 final Path made = build(library, graph);
                 out.println("Built " + made);
+                if (briefFile != null) {
+                    Files.writeString(briefFile, brief(library, graph), StandardCharsets.UTF_8);
+                    out.println("Wrote the brief " + briefFile);
+                }
             } catch (IOException | IllegalArgumentException e) {
                 err.println(graph + ": " + e.getMessage());
                 failed = true;
@@ -92,6 +121,27 @@ public final class BuildParts {
         final Path file = graph.resolveSibling(name + GLB);
         Files.write(file, PartExport.glb(part, name));
         return file;
+    }
+
+    /**
+     * A graph's partgen brief, from its part output's settings.
+     *
+     * @param library The node types.
+     * @param graph The graph's file.
+     * @return The brief, as JSON.
+     * @throws IOException If the graph can't be read.
+     */
+    public static String brief(@NonNull ModelLibrary library, @NonNull Path graph)
+            throws IOException {
+        final Graph read =
+                ModelGraphFile.read(library, Files.readString(graph, StandardCharsets.UTF_8))
+                        .graph();
+        for (Graph.Node node : read.nodes()) {
+            if (PartNodes.PART.equals(node.getType())) {
+                return PartNodes.brief(node.getParams(), name(graph), graph);
+            }
+        }
+        throw new IllegalArgumentException("the graph has no part output");
     }
 
     /**

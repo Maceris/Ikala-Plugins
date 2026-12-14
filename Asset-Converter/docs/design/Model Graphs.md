@@ -161,6 +161,11 @@ middle, and becomes an exact distance (`field/MeshField`): the nearest triangle 
 angle-weighted pseudonormal of the nearest face, edge or corner. Slots are joined by a sharp union, as their skins are
 separate closed pieces. A part built on the body, like a leg grown from the knee, starts where the body's seam does.
 
+The Part Output also holds what partgen's brief needs: `covers`, the mannequin's slots the part fills; `unclothed`,
+those of them clothing never covers; `material` (`fur` or `standard`); a description; and tags. `buildParts --brief
+<file> <graph>` writes the brief, a body part whose `source` is the graph, named for it, and `partgen.py graph
+<graph>` builds and fits it at once, replacing any brief of its name in its batch.
+
 ## Meshing
 
 Meshing is a node: Merge on grid takes the parts and gives a mesh, which the block output takes. Values on links are
@@ -234,3 +239,18 @@ node and each of its settings say what they do in a tooltip or under the node's 
   new pixels going into the same textures: editing the texture in the Texture Graph panel and saving it updates the model
   without building the mesh again. The picks are saved in the graph file under `preview:`, as paths relative to it;
   the build ignores them. Saving them as a game look waits on per-slot looks in the game.
+- **Character parts.** A graph with a Part Output is made on a background thread (`workbench/PartPreview`), since
+  meshing a field takes seconds; edits made while one runs are made after it, the newest only, and the panel shows
+  the last finished part and errors meanwhile. Fields mesh no finer than 4 mm and without finer boxes unless Full
+  detail is on, so a leg updates in about a second rather than thirteen. The part stands where it is made, in the
+  mannequin's space, on a floor sized to it, with its reference drawn over it as lines: each slot's edges, each
+  clothing form's and the seam rings, so a part can be lined up with where it joins. Node pictures are drawn on the
+  same thread, framed by each node's own bounds, a field meshed about 24 cells across its longest side.
+- **Dragging points.** With a node selected whose points are plain numbers, like a sweep's, the 3D view draws a
+  handle at each, dragged in the plane facing the camera through where it started (`workbench/PointHandles`); the
+  node's points are set once, when the drag ends, as one edit. Points don't follow transforms after the node, so
+  they line up only with nodes whose output reaches the part unmoved.
+- **Send to partgen.** Saves the graph and runs `partgen.py graph` on it (`workbench/PartgenSender`), found as the
+  first folder up from the graph holding `partgen.py`, with the Python of the ComfyUI folder partgen's config names;
+  `-Dikala.partgen.dir` and `-Dikala.partgen.python` override them. What partgen printed is kept beside the graph in
+  `<name>.partgen.log`, and its last line shows in the status line.

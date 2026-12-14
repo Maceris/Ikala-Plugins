@@ -24,6 +24,8 @@ import java.util.Map;
  * @param footprint The model's cells.
  * @param inputs The values linked into each input, by pin; an input with no link has none.
  * @param folder The folder files a node names are relative to: the graph's own.
+ * @param coarsest The finest spacing, in meters, a field may be meshed at, as the editor's quick
+ *     preview sets; 0 for each node's own.
  */
 public record NodeInput(
         @NonNull Map<String, String> params,
@@ -31,7 +33,8 @@ public record NodeInput(
         @NonNull List<String> slots,
         @NonNull Footprint footprint,
         @NonNull Map<String, Geometry> inputs,
-        @NonNull Path folder) {
+        @NonNull Path folder,
+        double coarsest) {
     /**
      * A file a parameter names, relative to the graph's folder.
      *

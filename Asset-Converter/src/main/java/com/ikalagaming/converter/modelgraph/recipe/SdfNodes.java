@@ -482,7 +482,8 @@ public final class SdfNodes {
         if (!input.linked(ModelLibrary.FIELD)) {
             throw new GridException("nothing is linked into field");
         }
-        final double spacing = input.real(SPACING, DEFAULT_SPACING);
+        final double own = input.real(SPACING, DEFAULT_SPACING);
+        final double spacing = Math.max(own, input.coarsest());
         final List<FieldMesher.Finer> finer = new ArrayList<>();
         for (String box : input.text(FINER).split(";")) {
             if (box.isBlank()) {
@@ -501,9 +502,14 @@ public final class SdfNodes {
             final double[] from = input.reals(FINER, ends[0], 3);
             final double[] to = input.reals(FINER, ends[1], 3);
             final double fine = input.reals(FINER, box.substring(at + 1), 1)[0];
-            finer.add(new FieldMesher.Finer(Aabb.of(from, to), fine));
+            if (input.coarsest() <= 0) {
+                finer.add(new FieldMesher.Finer(Aabb.of(from, to), fine));
+            }
         }
-        final double error = input.real(ERROR, spacing * DEFAULT_ERROR);
+        final double error =
+                spacing > own
+                        ? spacing * DEFAULT_ERROR
+                        : input.real(ERROR, spacing * DEFAULT_ERROR);
         try {
             final FieldMesher.Result result =
                     FieldMesher.mesh(

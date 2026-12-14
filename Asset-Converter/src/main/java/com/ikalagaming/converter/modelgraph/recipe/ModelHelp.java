@@ -344,6 +344,18 @@ public final class ModelHelp {
                 PartNodes.COLORS,
                 "Each slot's color as #rrggbb, separated by commas, which partgen bakes as its tint"
                         + " groups; a default for each if empty.");
+        describeParam(
+                PartNodes.COVERS,
+                "The mannequin's slots the part fills, like 'lowerLeg.L, foot.L', for partgen's"
+                        + " brief; needed to send it to partgen.");
+        describeParam(
+                PartNodes.UNCLOTHED,
+                "Those of its slots clothing never covers, like a bird's scaled lower leg.");
+        describeParam(
+                PartNodes.MATERIAL,
+                "partgen's material for the part: fur or standard; standard if empty.");
+        describeParam(PartNodes.DESCRIPTION, "What the part is, for partgen's brief.");
+        describeParam(PartNodes.TAGS, "The part's tags, separated by commas.");
         describeParam(SdfNodes.CENTER, "The middle, as x, y, z in meters.");
         describeParam(SdfNodes.RADIUS, "The radius, in meters.");
         describeParam(SdfNodes.RADII, "The radius along each axis, as x, y, z in meters.");

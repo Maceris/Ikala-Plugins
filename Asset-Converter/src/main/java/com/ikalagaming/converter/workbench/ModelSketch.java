@@ -47,12 +47,36 @@ public final class ModelSketch {
             @NonNull List<SlotSection.Slot> slots,
             int @NonNull [] footprint,
             int size) {
+        return draw(
+                mesh,
+                slots,
+                new float[3],
+                new float[] {footprint[0], footprint[1], footprint[2]},
+                size);
+    }
+
+    /**
+     * Draw a mesh fitting a box rather than a footprint, as for a part off the grid.
+     *
+     * @param mesh The mesh, in meters.
+     * @param slots Each slot's run of triangles.
+     * @param low The box's low corner, which the picture fits.
+     * @param high Its high corner.
+     * @param size The picture's width and height in pixels.
+     * @return Linear red, green, blue and alpha per pixel, rows from the top.
+     */
+    public static float[] draw(
+            @NonNull MeshData mesh,
+            @NonNull List<SlotSection.Slot> slots,
+            float @NonNull [] low,
+            float @NonNull [] high,
+            int size) {
         final int big = size * 2;
         final float[] color = new float[big * big * 3];
         final float[] depth = new float[big * big];
         java.util.Arrays.fill(depth, Float.NEGATIVE_INFINITY);
         java.util.Arrays.fill(color, BACKGROUND);
-        // Fit the footprint's eight corners
+        // Fit the box's eight corners
         float minX = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
@@ -60,9 +84,9 @@ public final class ModelSketch {
         for (int c = 0; c < 8; ++c) {
             final float[] p =
                     project(
-                            (c & 1) * footprint[0],
-                            (c >> 1 & 1) * footprint[1],
-                            (c >> 2) * footprint[2]);
+                            (c & 1) == 0 ? low[0] : high[0],
+                            (c >> 1 & 1) == 0 ? low[1] : high[1],
+                            (c >> 2) == 0 ? low[2] : high[2]);
             minX = Math.min(minX, p[0]);
             maxX = Math.max(maxX, p[0]);
             minY = Math.min(minY, p[1]);
