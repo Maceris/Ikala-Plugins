@@ -1057,6 +1057,16 @@ public class GraphicsDebug extends GuiWindow {
             visualizers.setUltraDiffuseView(!visualizers.isUltraDiffuseView());
         }
         IkGui.setItemTooltip("With Ultra, show the traced diffuse light alone, on white.");
+        if (IkGui.checkbox("Ultra reflections", settings.ultraReflections)) {
+            settings.ultraReflections = !settings.ultraReflections;
+        }
+        IkGui.setItemTooltip(
+                "With Ultra, trace what smooth surfaces reflect, not just the sky map.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Reflections view", visualizers.isUltraSpecularView())) {
+            visualizers.setUltraSpecularView(!visualizers.isUltraSpecularView());
+        }
+        IkGui.setItemTooltip("With Ultra, show the traced reflections alone, as a mirror would.");
         IkGui.sameLine();
         if (IkGui.checkbox("Sampling", settings.visibilitySampling)) {
             settings.visibilitySampling = !settings.visibilitySampling;

@@ -15,6 +15,7 @@ import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
@@ -40,24 +41,38 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 
 /**
- * Ultra quality's traced diffuse light: one ray a pixel at half the resolution ({@code
- * ultra/gi_trace.comp}), blended over time ({@code ultra/gi_temporal.comp}) and smoothed across the
- * screen by edge-avoiding passes ({@code ultra/gi_atrous.comp}), for the lighting pass to upsample
- * and light surfaces with. Recorded by {@link UltraRenderer} inside the light stage, with the light
- * stage's sets, so the light uniforms are this frame's.
+ * Ultra quality's traced diffuse light or reflections: one ray a pixel at half the resolution
+ * ({@code ultra/gi_trace.comp} or {@code ultra/gi_reflect.comp}), blended over time ({@code
+ * ultra/gi_temporal.comp}) and smoothed across the screen by edge-avoiding passes ({@code
+ * ultra/gi_atrous.comp}), for the lighting pass to upsample and light surfaces with. The two kinds
+ * share the temporal and smoothing shaders, which smooth reflections less the smoother the surface.
+ * Recorded by {@link UltraRenderer} inside the light stage, with the light stage's sets, so the
+ * light uniforms are this frame's.
  *
  * <p>Its images stay in the general layout. The history and moments are kept twice, this frame's
  * and last frame's, swapped by frame slot, so with two frames in flight the history a frame reads
  * is the one the frame before wrote.
  */
 @Slf4j
-public class UltraGi {
+public class TracedLight {
 
-    /** The frame timing names of the passes, see {@link FrameTimings}. */
-    public static final String TRACE_TIMING = "UltraDiffuseTrace";
+    /** What is traced. */
+    @RequiredArgsConstructor
+    public enum Kind {
+        /** The light from everything around, over the hemisphere. */
+        DIFFUSE(0, "UltraDiffuseTrace", "UltraDiffuseTemporal", "UltraDiffuseSmooth"),
+        /** The light the specular lobe gathers, for smooth surfaces. */
+        SPECULAR(1, "UltraSpecularTrace", "UltraSpecularTemporal", "UltraSpecularSmooth");
 
-    public static final String TEMPORAL_TIMING = "UltraDiffuseTemporal";
-    public static final String ATROUS_TIMING = "UltraDiffuseSmooth";
+        /** The shaders' mode, MODE_DIFFUSE or MODE_SPECULAR. */
+        private final int mode;
+
+        /** The frame timing names of the passes, see {@link FrameTimings}. */
+        private final String traceTiming;
+
+        private final String temporalTiming;
+        private final String smoothTiming;
+    }
 
     /** Threads a side of a group. */
     private static final int GROUP = 8;
@@ -143,17 +158,23 @@ public class UltraGi {
     private final Matrix4f reprojectionFloat = new Matrix4f();
     private final long[] boundSets = new long[6];
 
+    /** What is traced. */
+    private final Kind kind;
+
     /**
      * Set up.
      *
+     * @param kind What is traced.
      * @param traceShader The trace pass.
      * @param temporalShader The temporal pass.
      * @param atrousShader The smoothing passes.
      */
-    public UltraGi(
+    public TracedLight(
+            @NonNull Kind kind,
             @NonNull ShaderVulkan traceShader,
             @NonNull ShaderVulkan temporalShader,
             @NonNull ShaderVulkan atrousShader) {
+        this.kind = kind;
         this.traceShader = traceShader;
         this.temporalShader = temporalShader;
         this.atrousShader = atrousShader;
@@ -362,7 +383,7 @@ public class UltraGi {
         guide = createImage(state, VK_FORMAT_R32G32B32A32_SFLOAT);
         fresh = true;
         historyValid = false;
-        log.debug("Ultra diffuse light images at {} x {}", width, height);
+        log.debug("Ultra {} light images at {} x {}", kind, width, height);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkWriteDescriptorSet.Buffer writes =
@@ -446,7 +467,7 @@ public class UltraGi {
     }
 
     /**
-     * Trace, blend and smooth this frame's diffuse light, after {@link #prepare}.
+     * Trace, blend and smooth this frame's light, after {@link #prepare}.
      *
      * @param commandBuffer The frame's command buffer.
      * @param state The Vulkan state.
@@ -506,7 +527,7 @@ public class UltraGi {
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
             computeToCompute(commandBuffer);
-            mark(commandBuffer, state, TRACE_TIMING);
+            mark(commandBuffer, state, kind.traceTiming);
 
             // Blend over time
             Commands.cleared(constants);
@@ -533,12 +554,13 @@ public class UltraGi {
                     TEMPORAL_SIZE_OFFSET + 24,
                     (readHistory ? FLAG_HISTORY : 0)
                             | (GraphicsManager.getSettings().motionVectors ? FLAG_MOTION : 0));
+            constants.putInt(TEMPORAL_SIZE_OFFSET + 28, kind.mode);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, temporalPipeline);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
             computeToCompute(commandBuffer);
-            mark(commandBuffer, state, TEMPORAL_TIMING);
+            mark(commandBuffer, state, kind.temporalTiming);
 
             // Smooth
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, atrousPipeline);
@@ -548,12 +570,13 @@ public class UltraGi {
                 constants.putInt(8, halfWidth);
                 constants.putInt(12, halfHeight);
                 constants.putInt(16, pass);
+                constants.putInt(20, kind.mode);
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
                 vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
                 computeToCompute(commandBuffer);
             }
-            mark(commandBuffer, state, ATROUS_TIMING);
+            mark(commandBuffer, state, kind.smoothTiming);
         }
 
         historyValid = true;

@@ -260,6 +260,14 @@ final class GateOptions {
         if (ultraDiffuse != null) {
             settings.ultraDiffuse = Boolean.parseBoolean(ultraDiffuse);
         }
+        // With ultra, the traced reflections alone, or none traced
+        if (Boolean.getBoolean(prefix + "specularView")) {
+            debug.setUltraSpecularView(true);
+        }
+        final String ultraReflections = System.getProperty(prefix + "ultraReflections");
+        if (ultraReflections != null) {
+            settings.ultraReflections = Boolean.parseBoolean(ultraReflections);
+        }
         // Off, the strongest lights march rays and the rest shine through
         final String visibilitySampling = System.getProperty(prefix + "visibilitySampling");
         if (visibilitySampling != null) {

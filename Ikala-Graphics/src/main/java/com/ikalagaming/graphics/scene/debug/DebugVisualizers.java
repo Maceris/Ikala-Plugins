@@ -179,6 +179,16 @@ public class DebugVisualizers {
     private volatile boolean ultraDiffuseView;
 
     /**
+     * With Ultra quality, show the reflections traced for each pixel smooth enough to trace them,
+     * filtered, as a mirror would show them, instead of the lit color. Drawn by the light stage, so
+     * {@link #anyEnabled()} ignores it.
+     *
+     * @param ultraSpecularView Whether to show it.
+     * @return Whether it is shown.
+     */
+    private volatile boolean ultraSpecularView;
+
+    /**
      * Show how many frames of history temporal anti-aliasing holds at each pixel, in gray, red
      * where it started over this frame, instead of the lit color. Drawn by the anti-aliasing stage,
      * so {@link #anyEnabled()} ignores it.

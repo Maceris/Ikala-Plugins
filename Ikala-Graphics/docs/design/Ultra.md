@@ -104,6 +104,30 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
 - **Closed rooms are dark:** a sealed hut in daylight (`.leakTest`) comes out nearly black, as it should,
   where the other qualities' estimate lets in warm light.
 - Not yet traced: light from lights bounced, and more than one bounce; a radiance cache is the next step.
+- A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
+  reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
+  dots without it.
+
+## Reflections traced the same way, for smooth surfaces
+
+Surfaces smoother than roughness 0.6 send one ray a half size pixel along a direction their GGX lobe reflects
+the view into, picked from the normals the view sees (Heitz 2018, by Dupuy and Benyoub's spherical caps), so
+the rays' mean is what the lobe gathers: what the other qualities read from the sky map. Rays bring back what
+the diffuse light's do, and the same temporal and a-trous passes filter them, in a specular mode:
+
+- **Less history the smoother the surface:** from 2 frames for a mirror to all 32 by roughness 0.4. A smooth
+  surface's reflection slides across it as the view moves, which reprojecting by the surface would smear, and
+  a narrow lobe leaves little noise to average.
+- **Less spread the smoother the surface:** the a-trous taps reach at most 16 half size pixels per unit of
+  roughness, so a mirror isn't blurred, and count less across differences in roughness and, more sharply than
+  for diffuse light, in normals.
+- Traced reflections fade in below roughness 0.6, from 0.45. Rougher surfaces keep the sky map's reflection,
+  hidden by Lagarde's specular occlusion as much as the traced diffuse light finds the sky hidden: no light
+  in a closed room's rough walls from a sky they can't see.
+- Most blocks are rough, so in a block world reflections cost little: 0.07 ms over forest, 0.09 ms with the
+  shading test's steel and paint tori in view.
+- `.shadingTest` places rows of steel and red paint tori from a mirror to roughness 0.5; `.specularView=true`
+  shows the reflections alone, and `.ultraReflections=false` turns them off.
 - `.diffuseView=true` shows the filtered light alone, as it lights white; `.ultraDiffuse=false` turns it off
   to compare.
 

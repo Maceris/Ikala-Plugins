@@ -800,6 +800,13 @@ float rtSunVisible = -1.0;
 // The diffuse light reaching the pixel being lit, over pi, traced and filtered by Ultra quality,
 // see gi_trace.comp; below 0 for the sky and occupancy volume's estimate to stand
 vec3 rtDiffuseLight = vec3(-1.0);
+// The light the pixel's specular lobe gathers, traced and filtered, see gi_reflect.comp; below 0
+// where it isn't traced
+vec3 rtSpecularLight = vec3(-1.0);
+// Smoother than this, reflections are traced, fading in from RT_SPECULAR_FADE; must match
+// gi_reflect.comp's SPECULAR_ROUGHNESS
+const float RT_SPECULAR_ROUGHNESS = 0.6;
+const float RT_SPECULAR_FADE = 0.45;
 #endif
 #ifdef RT_LIGHTS
 // Ultra quality traces the light rays through the scene's acceleration structures instead of
@@ -1206,10 +1213,27 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             diffuseLight = rtDiffuseLight * material.occlusion;
         }
 #endif
-        ambient = spread * diffuseLight
-            + mix(skyLightFloor, 1.0, sky) * mirrored
-                * (scale * environmentSpecular(reflected, material.roughness)
-                    + glowSpecular(reflected)) * specularVisible * reflectionVisible;
+        vec3 skyReflected = scale * environmentSpecular(reflected, material.roughness)
+            + glowSpecular(reflected);
+        vec3 reflectedLight = mix(skyLightFloor, 1.0, sky) * skyReflected * specularVisible
+            * reflectionVisible;
+#ifdef RT_GI
+        if (rtDiffuseLight.r >= 0.0) {
+            // The sky's reflection, hidden as much as the traced diffuse light finds the sky hidden
+            // from the surface, by Lagarde's specular occlusion
+            vec3 skyDiffuse = scale * environmentDiffuse(worldNormal) + glowDiffuse(worldNormal);
+            float seen = clamp(dot(rtDiffuseLight, ENVIRONMENT_LUMINANCE)
+                / max(dot(skyDiffuse, ENVIRONMENT_LUMINANCE), 1e-6), 0.0, 1.0) * material.occlusion;
+            reflectedLight = skyReflected * clamp(pow(nDotV + seen,
+                exp2(-16.0 * material.roughness - 1.0)) - 1.0 + seen, 0.0, 1.0);
+        }
+        if (rtSpecularLight.r >= 0.0) {
+            float traced = 1.0 - smoothstep(RT_SPECULAR_FADE, RT_SPECULAR_ROUGHNESS,
+                material.roughness);
+            reflectedLight = mix(reflectedLight, rtSpecularLight * material.occlusion, traced);
+        }
+#endif
+        ambient = spread * diffuseLight + mirrored * reflectedLight;
     } else
 #endif
     {

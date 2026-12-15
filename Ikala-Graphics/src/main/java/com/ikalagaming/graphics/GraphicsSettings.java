@@ -81,6 +81,12 @@ public class GraphicsSettings {
      */
     public boolean ultraDiffuse = true;
 
+    /**
+     * With {@link Quality#ULTRA}, whether smooth surfaces' reflections are traced, a ray a pixel at
+     * half the resolution, filtered, in place of the sky map's reflection.
+     */
+    public boolean ultraReflections = true;
+
     /** The height of the window in pixels. Only respected if greater than 0. */
     public int requestedWindowHeight = 0;
 

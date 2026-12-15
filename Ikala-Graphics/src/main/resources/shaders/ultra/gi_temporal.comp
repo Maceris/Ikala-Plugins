@@ -8,8 +8,12 @@
 // history of where its surface was last frame, as visibility_temporal.frag does for shadows: found
 // through last frame's depth (and the motion vectors), kept only from texels showing the same
 // surface by depth, each frame blended in by its share of the frames held but never less than
-// MIN_BLEND. The luminance's mean and mean square go along, for gi_atrous.comp to know how noisy
+// one over MAX_SAMPLES. The luminance's mean and mean square go along, for gi_atrous.comp to know how noisy
 // it still is.
+//
+// Reflections (MODE_SPECULAR, see gi_reflect.comp) keep fewer frames the smoother the surface: a
+// smooth surface's reflection moves across it as the view does, which this reprojection by the
+// surface would smear, and the narrow lobe leaves little noise to average.
 
 #include "lighting.glsl"
 #include "ultra/ultra_gbuffer.glsl"
@@ -35,15 +39,21 @@ layout(push_constant) uniform Constants {
     int motionIndex;
     // FLAG_HISTORY, FLAG_MOTION
     int flags;
+    // MODE_DIFFUSE or MODE_SPECULAR
+    int mode;
 };
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 const int FLAG_HISTORY = 1;
 const int FLAG_MOTION = 2;
-// The most frames history counts, and the least share a new frame gets
+const int MODE_DIFFUSE = 0;
+const int MODE_SPECULAR = 1;
+// The fewest frames a mirror's reflection keeps, and the roughness from which it keeps them all
+const float SPECULAR_MIN_SAMPLES = 2.0;
+const float SPECULAR_FULL_ROUGHNESS = 0.4;
+// The most frames history counts, so the least share a new frame gets is one over it
 const float MAX_SAMPLES = 32.0;
-const float MIN_BLEND = 1.0 / 32.0;
 // How far a texel's depth may be from where the point should be, as a share of its distance,
 // before it counts as another surface
 const float DEPTH_TOLERANCE = 0.03;
@@ -119,8 +129,11 @@ void main()
             kept = vec4(0.0);
         }
     }
-    float samples = min(floor(kept.a + 0.5) + 1.0, MAX_SAMPLES);
-    float blend = samples > 1.0 ? max(1.0 / samples, MIN_BLEND) : 1.0;
+    float maxSamples = mode == MODE_SPECULAR
+        ? mix(SPECULAR_MIN_SAMPLES, MAX_SAMPLES, min(sampled.a / SPECULAR_FULL_ROUGHNESS, 1.0))
+        : MAX_SAMPLES;
+    float samples = min(floor(kept.a + 0.5) + 1.0, maxSamples);
+    float blend = samples > 1.0 ? max(1.0 / samples, 1.0 / maxSamples) : 1.0;
     vec3 mean = mix(kept.rgb, sampled.rgb, blend);
     vec2 newMoments = mix(keptMoments, vec2(luminance, luminance * luminance), blend);
     imageStore(history, cell, vec4(mean, samples));

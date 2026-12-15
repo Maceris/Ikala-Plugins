@@ -11,12 +11,18 @@
 // noise left explains: the variance, from the temporal pass's moments at first and carried along
 // after.
 //
+// Reflections (MODE_SPECULAR) are smoothed over less the smoother the surface, by the roughness
+// gi_reflect.comp keeps with its light, and only among surfaces about as rough facing about the
+// same way.
+//
 // The first pass reads the history and moments and writes the first ping-pong image; the rest go
 // back and forth between the two, ending in the second.
 
 #include "lighting.glsl"
 #include "ultra/ultra_gbuffer.glsl"
 
+// The traced light, for a reflection's roughness (a)
+layout(set = 5, binding = 0, rgba16f) uniform readonly image2D traced;
 layout(set = 5, binding = 2, rgba16f) uniform readonly image2D history;
 layout(set = 5, binding = 4, rg16f) uniform readonly image2D moments;
 // The light (rgb) and its variance (a), or -1 where there is no surface
@@ -30,6 +36,8 @@ layout(push_constant) uniform Constants {
     ivec2 halfSize;
     // Which pass this is, from 0: the step between taps is 2 to its power
     int pass;
+    // MODE_DIFFUSE or MODE_SPECULAR
+    int mode;
 };
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -45,6 +53,13 @@ const float PLANE_TOLERANCE = 0.01;
 const float NORMAL_POWER = 16.0;
 // How many standard deviations of luminance a neighbor may differ by before it counts much less
 const float LUMINANCE_SIGMA = 4.0;
+const int MODE_DIFFUSE = 0;
+const int MODE_SPECULAR = 1;
+// A reflection's taps reach no farther apart than this many half size pixels per unit roughness
+const float SPECULAR_REACH = 16.0;
+// For reflections, the normal's power, and how sharply a difference in roughness counts less
+const float SPECULAR_NORMAL_POWER = 64.0;
+const float SPECULAR_ROUGHNESS_SHARPNESS = 16.0;
 // Fewer frames than this, and the variance is taken as the luminance squared, to smooth more
 const float MIN_VARIANCE_SAMPLES = 4.0;
 
@@ -81,10 +96,17 @@ void main()
         float sigma = LUMINANCE_SIGMA * sqrt(center.a) + 1e-4;
         float tolerance = PLANE_TOLERANCE * length(position) + 0.01;
         int step = 1 << pass;
+        bool specular = mode == MODE_SPECULAR;
+        float roughness = specular ? imageLoad(traced, cell).a : 1.0;
+        float normalPower = specular ? SPECULAR_NORMAL_POWER : NORMAL_POWER;
+        if (specular && float(step) > roughness * SPECULAR_REACH) {
+            // Too smooth to spread this far: carried as it is
+            step = 0;
+        }
         vec3 sum = vec3(0.0);
         float variance = 0.0;
         float weights = 0.0;
-        for (int y = -1; y <= 1; ++y) {
+        for (int y = -1; y <= 1 && step > 0; ++y) {
             for (int x = -1; x <= 1; ++x) {
                 ivec2 tap = cell + ivec2(x, y) * step;
                 if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, halfSize))) {
@@ -98,7 +120,11 @@ void main()
                 vec3 tapPosition = tapGuide.xyz;
                 vec3 tapNormal = unpackNormal(floatBitsToUint(tapGuide.w));
                 float plane = abs(dot(normal, tapPosition - position)) / tolerance;
-                float facing = pow(max(dot(normal, tapNormal), 0.0), NORMAL_POWER);
+                float facing = pow(max(dot(normal, tapNormal), 0.0), normalPower);
+                if (specular) {
+                    facing *= exp(-SPECULAR_ROUGHNESS_SHARPNESS
+                        * abs(imageLoad(traced, tap).a - roughness));
+                }
                 float apart = abs(dot(value.rgb, LUMINANCE) - luminance) / sigma;
                 float weight = KERNEL[abs(x)] * KERNEL[abs(y)] * facing * exp(-plane - apart);
                 sum += value.rgb * weight;

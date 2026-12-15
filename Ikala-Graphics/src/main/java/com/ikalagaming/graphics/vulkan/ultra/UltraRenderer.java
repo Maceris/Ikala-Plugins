@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.vulkan.ultra;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.scene.debug.DebugVisualizers;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.VulkanState;
@@ -45,7 +46,10 @@ public class UltraRenderer {
     private final UltraLighting lighting;
 
     /** The traced diffuse light. */
-    private final UltraGi diffuse;
+    private final TracedLight diffuse;
+
+    /** The traced reflections. */
+    private final TracedLight specular;
 
     /** Every shader made, to free. */
     private final List<ShaderVulkan> shaders = new ArrayList<>();
@@ -64,12 +68,22 @@ public class UltraRenderer {
         topLevel.initialize(state);
         lighting = new UltraLighting(compute(state, "shaders/ultra/ultra_light.comp"));
         lighting.initialize(state, lightSetLayout);
+        final ShaderVulkan temporal = compute(state, "shaders/ultra/gi_temporal.comp");
+        final ShaderVulkan atrous = compute(state, "shaders/ultra/gi_atrous.comp");
         diffuse =
-                new UltraGi(
+                new TracedLight(
+                        TracedLight.Kind.DIFFUSE,
                         compute(state, "shaders/ultra/gi_trace.comp"),
-                        compute(state, "shaders/ultra/gi_temporal.comp"),
-                        compute(state, "shaders/ultra/gi_atrous.comp"));
+                        temporal,
+                        atrous);
         diffuse.initialize(state, lightSetLayout);
+        specular =
+                new TracedLight(
+                        TracedLight.Kind.SPECULAR,
+                        compute(state, "shaders/ultra/gi_reflect.comp"),
+                        temporal,
+                        atrous);
+        specular.initialize(state, lightSetLayout);
         log.info("Ultra quality on in {} ms", (System.nanoTime() - start) / 1_000_000);
     }
 
@@ -123,11 +137,27 @@ public class UltraRenderer {
             boolean split) {
         final long structure = topLevel.address(state.frameIndex);
         final boolean traceDiffuse = GraphicsManager.getSettings().ultraDiffuse;
+        final boolean traceSpecular = GraphicsManager.getSettings().ultraReflections;
         diffuse.prepare(commandBuffer, state);
+        specular.prepare(commandBuffer, state);
         if (traceDiffuse) {
             diffuse.record(commandBuffer, state, scene, lightSets, structure, width, height);
         } else {
             diffuse.forget();
+        }
+        if (traceSpecular) {
+            specular.record(commandBuffer, state, scene, lightSets, structure, width, height);
+        } else {
+            specular.forget();
+        }
+        final DebugVisualizers debug = scene.getDebugVisualizers();
+        final int view;
+        if (traceSpecular && debug.isUltraSpecularView()) {
+            view = UltraLighting.VIEW_SPECULAR;
+        } else if (traceDiffuse && debug.isUltraDiffuseView()) {
+            view = UltraLighting.VIEW_DIFFUSE;
+        } else {
+            view = 0;
         }
         lighting.record(
                 commandBuffer,
@@ -137,10 +167,14 @@ public class UltraRenderer {
                 width,
                 height,
                 split,
-                diffuse.resultView(),
-                traceDiffuse ? UltraGi.halfOf(width) : 0,
-                traceDiffuse ? UltraGi.halfOf(height) : 0,
-                traceDiffuse && scene.getDebugVisualizers().isUltraDiffuseView());
+                new UltraLighting.Traced(
+                        diffuse.resultView(),
+                        specular.resultView(),
+                        TracedLight.halfOf(width),
+                        TracedLight.halfOf(height),
+                        traceDiffuse,
+                        traceSpecular,
+                        view));
     }
 
     /**
@@ -151,6 +185,7 @@ public class UltraRenderer {
     public void cleanup(@NonNull VulkanState state) {
         lighting.cleanup(state);
         diffuse.cleanup(state);
+        specular.cleanup(state);
         topLevel.cleanup(state);
         geometry.cleanup(state);
         for (ShaderVulkan shader : shaders) {

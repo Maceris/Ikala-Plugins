@@ -70,7 +70,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.particles=<x>,<y>,<z>` | not set | Places test particle emitters: a fountain there, sparks 6 m along x, smoke puffs 6 m along -x, thick smoke drawn in the fog volume 8 m along -z and a fire 6 m along z. |
 | `-Dikala.benchmark.fxTest=<x>,<y>,<z>` | not set | Places emitters moving as a character's effects do, round a point 1.5 m over that one: a blade swung at about 20 m/s at its tip leaving a trail swept along its line, sparks thrown off its tip with its velocity, an aura whose motes go along with it, and a bar of particles spinning in place. |
 | `-Dikala.benchmark.movers=<x>,<y>,<z>` | not set | Places boxes moving on their own 1 m over that point: 8 crates circling it at 5 m/s, 5 m out, and a row of 5 spinning boxes, to check motion vectors and ghosting. `.taaView=true` shows the history each pixel keeps. |
-| `-Dikala.benchmark.shadingTest=<x>,<y>,<z>` | not set | Places two rows of 5 upright tori along x from that point, 3.6 m apart, to look at materials on a curved surface: dark blue velvet from no sheen to full sheen, and 4 m behind it along z, brown fibers wound around each torus from none to all of their light scattered between fibers. |
+| `-Dikala.benchmark.shadingTest=<x>,<y>,<z>` | not set | Places four rows of 5 upright tori along x from that point, 3.6 m apart, to look at materials on a curved surface: dark blue velvet from no sheen to full sheen; 4 m behind it along z, brown fibers wound around each torus from none to all of their light scattered between fibers; 4 m in front of the velvet, polished steel, and 4 m behind the fibers, glossy red paint, each from a mirror to roughness 0.5, for reflections. |
 | `-Dikala.benchmark.motionVectors=false` | `true` | Turns motion vectors off, so TAA and the visibility filter follow the camera alone. |
 | `-Dikala.benchmark.weather=<rain or snow>` | not set | Makes it rain or snow around the camera, stopped by roofs and the ground. |
 | `-Dikala.benchmark.waterBody=<ocean, green or muddy>` | `ocean` | What the `ISLAND` recipe's sea holds: clear ocean, a green lake's phytoplankton, or a muddy river's sediment, each with its own wind. |
@@ -107,6 +107,8 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.switchQuality=<quality>` | not set | Switches to that quality halfway through measuring, to test switching while drawing, as turning Ultra off. |
 | `-Dikala.benchmark.diffuseView=true` | `false` | With `ultra`, shows the traced diffuse light alone, filtered, as it lights a white surface. |
 | `-Dikala.benchmark.ultraDiffuse=false` | `true` | With `ultra`, lights surfaces from the sky's estimate, as `high` does, instead of tracing the diffuse light. |
+| `-Dikala.benchmark.specularView=true` | `false` | With `ultra`, shows the traced reflections alone, filtered, as a mirror would show them; black where the surface is too rough to trace them. |
+| `-Dikala.benchmark.ultraReflections=false` | `true` | With `ultra`, reflects the sky map, dimmed by the traced diffuse light, instead of tracing reflections. |
 | `-Dikala.vulkan.rayTracing=false` | `true` | Not a benchmark option: leaves ray tracing off on a device that has it, so Ultra isn't offered. |
 | `-Dikala.vulkan.validation=false` | `true` | Not a benchmark option: runs without the Vulkan validation layers. Their checks can cost milliseconds of CPU a frame, so time the CPU without them, and keep them for correctness runs. |
 

@@ -20,7 +20,9 @@ import javax.annotation.Nullable;
  * Rows of tori for the gate's {@code .shadingTest=x,y,z} option, to look at how materials shade on
  * a curved surface: a row of dark blue velvet going from no sheen to full sheen, along x from the
  * point, and behind it, along z, a row of brown fibers wound around each torus going from none to
- * all of the light scattered between fibers. Each torus stands upright, facing along z.
+ * all of the light scattered between fibers. In front of the velvet, polished steel, and behind the
+ * fibers, glossy red paint, each going from a mirror to as rough as Ultra quality traces
+ * reflections for, to look at reflections. Each torus stands upright, facing along z.
  */
 public final class GateShading {
 
@@ -44,6 +46,15 @@ public final class GateShading {
 
     /** The fibers' roughness. */
     private static final float FIBER_ROUGHNESS = 0.35f;
+
+    /** The steel's base color, in sRGB. */
+    private static final float[] STEEL = {0.85f, 0.85f, 0.88f};
+
+    /** The paint's base color, in sRGB. */
+    private static final float[] PAINT = {0.6f, 0.06f, 0.05f};
+
+    /** The roughest of the steel and paint, the first being a mirror. */
+    private static final float GLOSS_ROUGHNESS = 0.5f;
 
     /** The context everything is made under. */
     @NonNull private final GraphicsContext graphics;
@@ -92,6 +103,23 @@ public final class GateShading {
                     fiber,
                     "gate-shading-fiber-" + i,
                     at.set(point).add(i * SPACING, 0, FIBER_ROW));
+            final Material steel = TestMeshes.material();
+            steel.getBaseColor().set(STEEL[0], STEEL[1], STEEL[2], 1);
+            steel.setRoughness(share * GLOSS_ROUGHNESS);
+            steel.setMetallic(1);
+            add(
+                    scene,
+                    steel,
+                    "gate-shading-steel-" + i,
+                    at.set(point).add(i * SPACING, 0, -FIBER_ROW));
+            final Material paint = TestMeshes.material();
+            paint.getBaseColor().set(PAINT[0], PAINT[1], PAINT[2], 1);
+            paint.setRoughness(share * GLOSS_ROUGHNESS);
+            add(
+                    scene,
+                    paint,
+                    "gate-shading-paint-" + i,
+                    at.set(point).add(i * SPACING, 0, 2 * FIBER_ROW));
         }
     }
 

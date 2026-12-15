@@ -40,7 +40,7 @@ public class UltraLighting {
     private static final int GROUP = 8;
 
     /** The push constants' size: the geometry's eight addresses, the size and the sun's radius. */
-    static final int PUSH_CONSTANTS_SIZE = 8 * Long.BYTES + 7 * Integer.BYTES;
+    static final int PUSH_CONSTANTS_SIZE = 8 * Long.BYTES + 9 * Integer.BYTES;
 
     /** Where the size starts in the push constants. */
     private static final int SIZE_OFFSET = 8 * Long.BYTES;
@@ -51,14 +51,43 @@ public class UltraLighting {
     /** Where the count of light rays a pixel is in the push constants. */
     private static final int LIGHT_RAYS_OFFSET = SUN_RADIUS_OFFSET + Float.BYTES;
 
-    /** Where the traced diffuse light's size is in the push constants. */
-    private static final int DIFFUSE_SIZE_OFFSET = LIGHT_RAYS_OFFSET + Integer.BYTES;
+    /**
+     * Where the traced light's size is in the push constants, then whether the diffuse light and
+     * reflections are traced and which is shown alone.
+     */
+    private static final int TRACED_OFFSET = LIGHT_RAYS_OFFSET + Integer.BYTES;
+
+    /** Show the traced diffuse light alone, see ultra_light.comp. */
+    public static final int VIEW_DIFFUSE = 1;
+
+    /** Show the traced reflections alone. */
+    public static final int VIEW_SPECULAR = 2;
 
     /**
      * The bindings of the image set: the scene color and the visibility filter's input, written,
-     * and the traced diffuse light, read.
+     * and the traced diffuse light and reflections, read.
      */
-    private static final int OUTPUT_BINDINGS = 3;
+    private static final int OUTPUT_BINDINGS = 4;
+
+    /**
+     * What was traced for the lighting pass to light with.
+     *
+     * @param diffuseView The traced diffuse light's image view, in the general layout.
+     * @param specularView The traced reflections' image view, in the general layout.
+     * @param width Their width.
+     * @param height Their height.
+     * @param diffuse Whether the diffuse light was traced this frame.
+     * @param specular Whether the reflections were traced this frame.
+     * @param view 0, or {@link #VIEW_DIFFUSE} or {@link #VIEW_SPECULAR} to show one alone.
+     */
+    public record Traced(
+            long diffuseView,
+            long specularView,
+            int width,
+            int height,
+            boolean diffuse,
+            boolean specular,
+            int view) {}
 
     /** The sun's angular radius as seen from the ground, in radians. */
     public static final float SUN_RADIUS = 0.004_65f;
@@ -211,10 +240,7 @@ public class UltraLighting {
      * @param width The width lit.
      * @param height The height lit.
      * @param split Whether the traced light is left out for the visibility filter, into its input.
-     * @param diffuseView The traced diffuse light's image view, in the general layout.
-     * @param diffuseWidth The traced diffuse light's width, 0 when it isn't traced this frame.
-     * @param diffuseHeight The traced diffuse light's height.
-     * @param showDiffuse Whether to show the traced diffuse light alone.
+     * @param traced What was traced to light with.
      */
     public void record(
             @NonNull VkCommandBuffer commandBuffer,
@@ -224,10 +250,7 @@ public class UltraLighting {
             int width,
             int height,
             boolean split,
-            long diffuseView,
-            int diffuseWidth,
-            int diffuseHeight,
-            boolean showDiffuse) {
+            @NonNull Traced traced) {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         final TextureInfoVulkan target = frameData.sceneColor;
         final TextureInfoVulkan visibility = frameData.visibilityInput;
@@ -235,7 +258,9 @@ public class UltraLighting {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkWriteDescriptorSet.Buffer writes =
                     VkWriteDescriptorSet.calloc(OUTPUT_BINDINGS, stack);
-            final long[] views = {target.view, visibility.view, diffuseView};
+            final long[] views = {
+                target.view, visibility.view, traced.diffuseView(), traced.specularView()
+            };
             for (int i = 0; i < OUTPUT_BINDINGS; ++i) {
                 VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
                 image.get(0).imageView(views[i]).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
@@ -285,9 +310,11 @@ public class UltraLighting {
             constants.putFloat(SUN_RADIUS_OFFSET, SUN_RADIUS);
             constants.putInt(
                     LIGHT_RAYS_OFFSET, Math.max(1, GraphicsManager.getSettings().ultraLightRays));
-            constants.putInt(DIFFUSE_SIZE_OFFSET, diffuseWidth);
-            constants.putInt(DIFFUSE_SIZE_OFFSET + Integer.BYTES, diffuseHeight);
-            constants.putInt(DIFFUSE_SIZE_OFFSET + 2 * Integer.BYTES, showDiffuse ? 1 : 0);
+            constants.putInt(TRACED_OFFSET, traced.width());
+            constants.putInt(TRACED_OFFSET + Integer.BYTES, traced.height());
+            constants.putInt(TRACED_OFFSET + 2 * Integer.BYTES, traced.diffuse() ? 1 : 0);
+            constants.putInt(TRACED_OFFSET + 3 * Integer.BYTES, traced.specular() ? 1 : 0);
+            constants.putInt(TRACED_OFFSET + 4 * Integer.BYTES, traced.view());
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(
