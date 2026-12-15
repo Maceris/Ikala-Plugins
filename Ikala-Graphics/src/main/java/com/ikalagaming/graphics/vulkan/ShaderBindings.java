@@ -660,6 +660,17 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANTS_SIZE =
                 PUSH_CONSTANT_UNDER_WATER_OFFSET + Integer.BYTES;
 
+        /**
+         * Where Ultra quality's surface shader keeps the scene's geometry for its reflections, the
+         * {@code RtGeometry} struct, 8 byte aligned.
+         */
+        public static final int TRACED_GEOMETRY_OFFSET =
+                (PUSH_CONSTANTS_SIZE + Long.BYTES - 1) / Long.BYTES * Long.BYTES;
+
+        /** Ultra quality's surface shader's push constants, with the geometry. */
+        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+                TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+
         /** The grid's step: the last grid's address, then the next's, the mask's, disturbances'. */
         public static final int WAVELETS_LAST_OFFSET = 0;
 

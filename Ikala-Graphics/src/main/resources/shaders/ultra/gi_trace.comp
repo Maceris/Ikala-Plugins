@@ -83,7 +83,7 @@ void main()
             lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN),
             cacheEnabled != 0,
             vec2(blueNoise(cell + ivec2(13, 37)), fract(blueNoise(cell + ivec2(61, 17))
-                + 4.0 * GOLDEN)));
+                + 4.0 * GOLDEN)), -1.0);
     radiance = rtClampRadiance(radiance);
     if (hit.t >= 0.0 && cacheEnabled != 0) {
         // Add this sample to the cache where it hit. The pixel keeps its own sample: reading the

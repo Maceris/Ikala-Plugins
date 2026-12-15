@@ -59,6 +59,19 @@ void basisAround(vec3 axis, out vec3 tangent, out vec3 bitangent)
     bitangent = cross(axis, tangent);
 }
 
+// A normal of a GGX surface as rough as alpha, picked from those a view along a tangent space
+// direction sees, by u in [0, 1)
+// (Heitz 2018, by Dupuy and Benyoub's spherical caps)
+vec3 visibleNormal(vec3 view, float alpha, vec2 u)
+{
+    vec3 stretched = normalize(vec3(alpha * view.xy, view.z));
+    float phi = TAU * u.x;
+    float z = (1.0 - u.y) * (1.0 + stretched.z) - stretched.z;
+    float sinTheta = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+    vec3 hemisphere = vec3(sinTheta * cos(phi), sinTheta * sin(phi), z) + stretched;
+    return normalize(vec3(alpha * hemisphere.xy, max(hemisphere.z, 0.0)));
+}
+
 // A direction within a cone around an axis, from two numbers in [0, 1), uniform over the cone's cap
 vec3 coneDirection(vec3 axis, float radius, vec2 u)
 {

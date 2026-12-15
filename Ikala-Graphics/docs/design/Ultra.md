@@ -147,6 +147,25 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
 - `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
   one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
   pays for it. Its cost hardly differs: 0.16 ms in fog at night, 0.14 ms over terrain.
+
+### Water mirrors what is around it
+
+- The water reflected the sky map alone, so lakes under trees and the sea by an island showed gray sky.
+  Ultra's water traces a ray along the mirror direction of the waves' normal from every water pixel,
+  in the surface's own draw (`ultra/water_traced.frag`, sharing `water_main.glsl` with `water.frag`,
+  built the first time Ultra is on). Where it hits nothing, the sky map, with no guess at how open
+  the sky is; the reflection fades back to the old sky reflection only for very rough water.
+- Hits are shaded as the traced diffuse light's are, through `rtHitRadiance`, but with no random
+  numbers: the sun's middle, the sky as open as the sky map says, and glow. Their color is the
+  texture's at the hit (`RtHit` carries texture coordinates now), at a level of detail from the ray's
+  footprint, so reflections show blocks, not average colors. Lights at the hits are left out for
+  now: torches show in reflections by their own glow.
+- Picking the ray from the GGX normals the view sees, a different one each frame, blurred as
+  waves too fine to see do, but left speckle TAA didn't settle where bright sky and dark trees meet;
+  the waves' own normals already vary the mirror ray from pixel to pixel.
+- 1.0 ms over a lake in the hills against 0.54 ms in High; 1.0 ms over the island's sea.
+- The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
+  ran LWJGL's stack out.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.

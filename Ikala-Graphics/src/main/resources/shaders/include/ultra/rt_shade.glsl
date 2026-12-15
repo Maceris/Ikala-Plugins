@@ -45,7 +45,9 @@ const float RT_LIGHT_CLEARANCE = 0.12;
 // The irradiance at a render space point facing a render space normal from one light, picked down
 // the light tree from root by u in proportion to each group's power over its squared distance, as
 // stochastic lightcuts do, through a shadow ray from origin, over the chance of picking it: on
-// average, the light from every light
+// average, the light from every light. Needs the light tree's helpers, which lighting.glsl has
+// with the occupancy set.
+#ifdef OCCUPANCY_SET
 vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, uint root, float u)
 {
     mat3 toView = transpose(mat3(invViewMatrix));
@@ -101,18 +103,27 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
         max(distance - RT_LIGHT_CLEARANCE, 0.0), RT_MASK_SHADOW);
     return light.color * intensity * facing * visible / chance;
 }
+#endif
 
 // The light a surface the ray hit gives off back along it: its average color, as far stand-ins
 // draw it, lit by the sun through a shadow ray toward a point on its disk picked by u, by one of
 // the lights picked by w when there is a light tree, and by the light from everything else: with
 // the radiance cache, along a bounce ray picked by b, what the cache holds where that ray hits (all
 // the bounces it has gathered), else the sky as open as the sky map says; the sky it mirrors, as
-// open, by its reflectance head on, so metals seen in reflections aren't black; plus its own glow
+// open, by its reflectance head on, so metals seen in reflections aren't black; plus its own glow.
+// With textureLevel 0 or more, its color is its texture's at the hit, at that level of detail, for
+// sharp reflections; below 0, its average.
 vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, float sunRadius,
-    vec2 u, bool lightTreeBuilt, uint lightRoot, float w, bool useCache, vec2 b)
+    vec2 u, bool lightTreeBuilt, uint lightRoot, float w, bool useCache, vec2 b, float textureLevel)
 {
     Material material = materials[hit.material];
-    vec3 albedo = material.average.rgb * (1.0 - material.averageMetallic);
+    vec3 color = material.average.rgb;
+    if (textureLevel >= 0.0 && material.textureIndex > 0) {
+        // Sampled in linear light
+        color = textureLod(bindlessTextures[nonuniformEXT(material.textureIndex)], hit.uv,
+            textureLevel).rgb;
+    }
+    vec3 albedo = color * (1.0 - material.averageMetallic);
     vec3 at = origin + direction * hit.t;
     vec3 hitOrigin = at + hit.normal * rtOffset(length(at));
     vec3 irradiance = vec3(0.0);
@@ -123,9 +134,11 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
         float visible = rtVisibility(geometry, hitOrigin, sunDirection, 10000.0, RT_MASK_SHADOW);
         irradiance += directionalLight.color * directionalLight.intensity * facing * visible;
     }
+#ifdef OCCUPANCY_SET
     if (lightTreeBuilt) {
         irradiance += rtLightIrradiance(geometry, at, hit.normal, hitOrigin, lightRoot, w);
     }
+#endif
     float open = skyVisibility(at, hit.normal);
     vec3 bounced = rtSkyIrradiance(hit.normal) * open;
 #ifdef RC_SET
@@ -162,7 +175,7 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
     }
 #endif
     irradiance += PI * bounced;
-    vec3 f0 = mix(vec3(0.04), material.average.rgb, material.averageMetallic);
+    vec3 f0 = mix(vec3(0.04), color, material.averageMetallic);
     vec3 mirrored = f0 * rtSkyRadiance(reflect(direction, hit.normal), material.average.a) * open;
     return albedo / PI * irradiance + mirrored + material.emissive;
 }

@@ -29,6 +29,7 @@ import com.ikalagaming.graphics.vulkan.WaterVolume;
 import com.ikalagaming.graphics.vulkan.WaveGrid;
 import com.ikalagaming.graphics.vulkan.WaveMath;
 import com.ikalagaming.graphics.vulkan.WaveletMath;
+import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -296,6 +297,20 @@ public class WaterRender implements RenderStage {
      */
     private final long[] pipelines = new long[VARIANTS];
 
+    /**
+     * Ultra quality's pipelines, which trace what the surface mirrors, by variant; VK_NULL_HANDLE
+     * until Ultra is first on, then kept until cleanup.
+     */
+    private final long[] tracedPipelines = new long[VARIANTS];
+
+    /** Whether Ultra quality's pipelines failed to build, so they aren't tried every frame. */
+    private boolean tracedFailed;
+
+    /** Ultra quality's surface shaders. */
+    private static final String TRACED_VERTEX_SHADER = "shaders/water.vert";
+
+    private static final String TRACED_FRAGMENT_SHADER = "shaders/ultra/water_traced.frag";
+
     private final long[] gatePipelines = new long[VARIANTS];
 
     /** A variant's bit: a climate drawn has a swell. */
@@ -512,7 +527,7 @@ public class WaterRender implements RenderStage {
             ranges.get(0)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
                     .offset(0)
-                    .size(ShaderBindings.Water.PUSH_CONSTANTS_SIZE);
+                    .size(pushSize(state));
             final long[] setLayouts = {
                 lightRender.getDescriptorSetLayout(),
                 state.bindlessTextures.getDescriptorSetLayout(),
@@ -531,8 +546,8 @@ public class WaterRender implements RenderStage {
                             longOutput));
             pipelineLayout = longOutput.get(0);
             for (int variant = 0; variant < VARIANTS; ++variant) {
-                pipelines[variant] = createPipeline(state, stack, false, variant);
-                gatePipelines[variant] = createPipeline(state, stack, true, variant);
+                pipelines[variant] = createPipeline(state, stack, shader, false, variant);
+                gatePipelines[variant] = createPipeline(state, stack, shader, true, variant);
             }
 
             VkPushConstantRange.Buffer wavesRanges = VkPushConstantRange.calloc(1, stack);
@@ -592,6 +607,8 @@ public class WaterRender implements RenderStage {
             pipelines[variant] = VK_NULL_HANDLE;
             vkDestroyPipeline(state.device.logical, gatePipelines[variant], null);
             gatePipelines[variant] = VK_NULL_HANDLE;
+            vkDestroyPipeline(state.device.logical, tracedPipelines[variant], null);
+            tracedPipelines[variant] = VK_NULL_HANDLE;
         }
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
@@ -777,17 +794,76 @@ public class WaterRender implements RenderStage {
     }
 
     /**
+     * How big the surface's push constants are: with room for Ultra quality's geometry on devices
+     * that can trace rays, which all allow that much.
+     *
+     * @param state The Vulkan state.
+     * @return The size in bytes.
+     */
+    private static int pushSize(@NonNull VulkanState state) {
+        return state.device.physical != null && state.device.physical.rayTracing
+                ? ShaderBindings.Water.TRACED_PUSH_CONSTANTS_SIZE
+                : ShaderBindings.Water.PUSH_CONSTANTS_SIZE;
+    }
+
+    /**
+     * Make Ultra quality's pipelines the first time they are wanted: their shaders compile then, a
+     * hitch on turning Ultra on rather than a cost for every start.
+     *
+     * @param state The Vulkan state.
+     * @param stack The stack to allocate on.
+     * @return Whether they are ready, false if they failed to build.
+     */
+    private boolean ensureTraced(@NonNull VulkanState state, @NonNull MemoryStack stack) {
+        if (tracedPipelines[0] != VK_NULL_HANDLE) {
+            return true;
+        }
+        if (tracedFailed) {
+            return false;
+        }
+        ShaderVulkan traced = null;
+        try {
+            traced =
+                    new ShaderVulkan(
+                            List.of(
+                                    new ShaderVulkan.ShaderModuleData(
+                                            TRACED_VERTEX_SHADER,
+                                            ShaderVulkan.Type.VERTEX,
+                                            ShaderVulkan.Location.BUNDLED),
+                                    new ShaderVulkan.ShaderModuleData(
+                                            TRACED_FRAGMENT_SHADER,
+                                            ShaderVulkan.Type.FRAGMENT,
+                                            ShaderVulkan.Location.BUNDLED)),
+                            state);
+            for (int variant = 0; variant < VARIANTS; ++variant) {
+                tracedPipelines[variant] = createPipeline(state, stack, traced, false, variant);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Could not build the traced water, it reflects the sky map alone", e);
+            tracedFailed = true;
+            for (int variant = 0; variant < VARIANTS; ++variant) {
+                vkDestroyPipeline(state.device.logical, tracedPipelines[variant], null);
+                tracedPipelines[variant] = VK_NULL_HANDLE;
+            }
+            return false;
+        } finally {
+            if (traced != null) {
+                traced.free();
+            }
+        }
+    }
+
+    /**
      * The push constants the surface's shaders share, for this frame.
      *
      * @param state The Vulkan state.
      * @param frameData The frame's images.
-     * @param stack The stack to allocate on.
+     * @param topLevel This frame's top level structure for Ultra quality's reflections, 0 for none.
      * @return The constants.
      */
     private ByteBuffer constants(
-            @NonNull VulkanState state,
-            @NonNull PerFrameData frameData,
-            @NonNull MemoryStack stack) {
+            @NonNull VulkanState state, @NonNull PerFrameData frameData, long topLevel) {
         final int frame = state.frameIndex;
         final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_2);
         constants.putLong(
@@ -847,7 +923,16 @@ public class WaterRender implements RenderStage {
                 ShaderBindings.Water.PUSH_CONSTANT_BEHIND_DEPTH_OFFSET,
                 frameData.waterBehindDepth.bindlessIndex);
         constants.putFloat(ShaderBindings.Water.PUSH_CONSTANT_ROUGHNESS_OFFSET, CALM_ROUGHNESS);
-        return constants;
+        if (topLevel != 0) {
+            UltraLighting.putGeometry(
+                    state,
+                    topLevel,
+                    MemoryUtil.memSlice(
+                            constants,
+                            ShaderBindings.Water.TRACED_GEOMETRY_OFFSET,
+                            8 * Long.BYTES));
+        }
+        return MemoryUtil.memSlice(constants, 0, pushSize(state));
     }
 
     /**
@@ -866,7 +951,17 @@ public class WaterRender implements RenderStage {
             long layerPipeline,
             @NonNull MemoryStack stack) {
         final int frame = state.frameIndex;
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layerPipeline);
+        // With Ultra, the pipeline that traces what the surface mirrors, for the colored draws;
+        // the gate draws depth alone
+        final long topLevel =
+                state.ultra == null || layerPipeline != pipelines[variant()]
+                        ? 0
+                        : state.ultra.getTopLevel().address(state.frameIndex);
+        final boolean traced = topLevel != 0 && ensureTraced(state, stack);
+        vkCmdBindPipeline(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                traced ? tracedPipelines[variant()] : layerPipeline);
         KEPT_SETS[0] = lightRender.getDescriptorSet(frame);
         KEPT_SETS[1] = state.bindlessTextures.getDescriptorSet();
         KEPT_SETS[2] = sceneRender.getDescriptorSet(frame);
@@ -879,7 +974,7 @@ public class WaterRender implements RenderStage {
                 pipelineLayout,
                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                 0,
-                constants(state, frameData, stack));
+                constants(state, frameData, traced ? topLevel : 0));
         Commands.bindVertexBuffer(commandBuffer, 0, vertexBuffers[frame].buffer, 0);
         vkCmdBindIndexBuffer(commandBuffer, indexBuffers[frame].buffer, 0, VK_INDEX_TYPE_UINT32);
     }
@@ -1775,6 +1870,7 @@ public class WaterRender implements RenderStage {
      *
      * @param state The Vulkan state.
      * @param stack The stack to allocate on.
+     * @param shader The shaders, {@link #shader} or Ultra quality's.
      * @param depthOnly Whether for the gate: the vertex shader alone, writing only depth.
      * @param variant Which code to compile in, {@link #VARIANT_SWELL} and {@link
      *     #VARIANT_WIND_BLEND}.
@@ -1783,6 +1879,7 @@ public class WaterRender implements RenderStage {
     private long createPipeline(
             @NonNull VulkanState state,
             @NonNull MemoryStack stack,
+            @NonNull ShaderVulkan shader,
             boolean depthOnly,
             int variant) {
         int count = 0;
@@ -1927,7 +2024,7 @@ public class WaterRender implements RenderStage {
 
     /** Kept for constants: recording copies it, so one buffer serves every frame. */
     private static final ByteBuffer KEPT_CONSTANTS_2 =
-            Commands.keptBuffer(ShaderBindings.Water.PUSH_CONSTANTS_SIZE);
+            Commands.keptBuffer(ShaderBindings.Water.TRACED_PUSH_CONSTANTS_SIZE);
 
     /** Each tile's level this frame, kept. Render thread. */
     private int[] tileLevelScratch = new int[0];

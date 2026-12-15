@@ -2,7 +2,7 @@
 #define WATER_CONSTANTS_GLSL
 
 // The water stage's push constants, which its vertex and fragment shaders share, see WaterRender
-// and ShaderBindings.Water. Include after water.glsl.
+// and ShaderBindings.Water. Include after water.glsl, and with WATER_TRACED after rt_scene.glsl.
 
 layout(push_constant) uniform Constants {
     WaterTileList tileList;
@@ -35,6 +35,10 @@ layout(push_constant) uniform Constants {
     vec2 cameraWrap;
     // Nonzero if the camera is under water, which then sees surfaces and sides from inside
     int underWater;
+#ifdef WATER_TRACED
+    // The scene, for Ultra quality's reflections, see rt_scene.glsl
+    RtGeometry geometry;
+#endif
 };
 
 #endif

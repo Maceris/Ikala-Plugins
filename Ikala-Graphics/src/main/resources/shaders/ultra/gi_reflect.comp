@@ -47,18 +47,6 @@ const float SPECULAR_ROUGHNESS = 0.6;
 // How far a reflection ray reaches, in meters: past it, the sky
 const float RAY_REACH = 512.0;
 
-// A normal of a GGX surface as rough as alpha, picked from those a view along a tangent space
-// direction sees, by u in [0, 1)
-vec3 visibleNormal(vec3 view, float alpha, vec2 u)
-{
-    vec3 stretched = normalize(vec3(alpha * view.xy, view.z));
-    float phi = TAU * u.x;
-    float z = (1.0 - u.y) * (1.0 + stretched.z) - stretched.z;
-    float sinTheta = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
-    vec3 hemisphere = vec3(sinTheta * cos(phi), sinTheta * sin(phi), z) + stretched;
-    return normalize(vec3(alpha * hemisphere.xy, max(hemisphere.z, 0.0)));
-}
-
 void main()
 {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
@@ -118,6 +106,6 @@ void main()
             lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN),
             cacheEnabled != 0,
             vec2(blueNoise(cell + ivec2(13, 37)), fract(blueNoise(cell + ivec2(61, 17))
-                + 4.0 * GOLDEN)));
+                + 4.0 * GOLDEN)), -1.0);
     imageStore(traced, cell, vec4(rtClampRadiance(radiance), roughness));
 }

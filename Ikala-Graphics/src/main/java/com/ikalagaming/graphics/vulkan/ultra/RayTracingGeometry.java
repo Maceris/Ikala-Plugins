@@ -440,80 +440,83 @@ public class RayTracingGeometry {
         long scratchBytes = 0;
         try {
             for (int i = 0; i < n; ++i) {
-                final Build b = builds.get(i);
-                final Arena arena = b.arena();
-                final Change change = b.change();
-                final GeometryArena geometry = arena.geometry;
-                final int triangleCount = change.indexCount() / 3;
-                final VkAccelerationStructureGeometryKHR g = geometries.get(i);
-                g.sType$Default()
-                        .geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
-                        // Instances say whether they are opaque, see rt_instances.comp
-                        .flags(0);
-                g.geometry()
-                        .triangles()
-                        .sType$Default()
-                        .vertexFormat(arena.vertexFormat)
-                        .vertexStride(geometry.getVertexStride())
-                        .maxVertex(b.vertexCount() - 1)
-                        .indexType(VK_INDEX_TYPE_UINT32);
-                g.geometry()
-                        .triangles()
-                        .vertexData()
-                        .deviceAddress(
-                                geometry.getVertices().deviceAddress
-                                        + (long) change.vertexOffset()
-                                                * geometry.getVertexStride());
-                g.geometry()
-                        .triangles()
-                        .indexData()
-                        .deviceAddress(
-                                geometry.getIndices().deviceAddress
-                                        + (long) change.firstIndex() * Integer.BYTES);
-                final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(i);
-                info.sType$Default()
-                        .type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
-                        .flags(
-                                VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
-                                        | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
-                        .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
-                        .geometryCount(1)
-                        .pGeometries(VkAccelerationStructureGeometryKHR.create(g.address(), 1));
-                vkGetAccelerationStructureBuildSizesKHR(
-                        state.device.logical,
-                        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                        info,
-                        stack.ints(triangleCount),
-                        sizes);
+                // Each build its own frame on the stack: hundreds can build in one frame
+                try (MemoryStack each = stack.push()) {
+                    final Build b = builds.get(i);
+                    final Arena arena = b.arena();
+                    final Change change = b.change();
+                    final GeometryArena geometry = arena.geometry;
+                    final int triangleCount = change.indexCount() / 3;
+                    final VkAccelerationStructureGeometryKHR g = geometries.get(i);
+                    g.sType$Default()
+                            .geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
+                            // Instances say whether they are opaque, see rt_instances.comp
+                            .flags(0);
+                    g.geometry()
+                            .triangles()
+                            .sType$Default()
+                            .vertexFormat(arena.vertexFormat)
+                            .vertexStride(geometry.getVertexStride())
+                            .maxVertex(b.vertexCount() - 1)
+                            .indexType(VK_INDEX_TYPE_UINT32);
+                    g.geometry()
+                            .triangles()
+                            .vertexData()
+                            .deviceAddress(
+                                    geometry.getVertices().deviceAddress
+                                            + (long) change.vertexOffset()
+                                                    * geometry.getVertexStride());
+                    g.geometry()
+                            .triangles()
+                            .indexData()
+                            .deviceAddress(
+                                    geometry.getIndices().deviceAddress
+                                            + (long) change.firstIndex() * Integer.BYTES);
+                    final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(i);
+                    info.sType$Default()
+                            .type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
+                            .flags(
+                                    VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+                                            | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
+                            .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
+                            .geometryCount(1)
+                            .pGeometries(VkAccelerationStructureGeometryKHR.create(g.address(), 1));
+                    vkGetAccelerationStructureBuildSizesKHR(
+                            state.device.logical,
+                            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                            info,
+                            each.ints(triangleCount),
+                            sizes);
 
-                release(state, arena, b.slot());
-                final SharedBuffer memory =
-                        SharedBuffer.allocateDeviceLocal(
-                                sizes.accelerationStructureSize(),
-                                state,
-                                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-                final long handle =
-                        createStructure(
-                                state,
-                                memory,
-                                sizes.accelerationStructureSize(),
-                                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                handleOut,
-                                stack);
-                final int slot = b.slot();
-                arena.handles[slot] = handle;
-                arena.storage[slot] = memory;
-                arena.addresses[slot] = structureAddress(state, handle, stack);
-                arena.generations[slot] = change.generation();
-                arena.triangles[slot] = triangleCount;
-                arena.writeEntry(slot);
+                    release(state, arena, b.slot());
+                    final SharedBuffer memory =
+                            SharedBuffer.allocateDeviceLocal(
+                                    sizes.accelerationStructureSize(),
+                                    state,
+                                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+                    final long handle =
+                            createStructure(
+                                    state,
+                                    memory,
+                                    sizes.accelerationStructureSize(),
+                                    VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                    handleOut,
+                                    each);
+                    final int slot = b.slot();
+                    arena.handles[slot] = handle;
+                    arena.storage[slot] = memory;
+                    arena.addresses[slot] = structureAddress(state, handle, each);
+                    arena.generations[slot] = change.generation();
+                    arena.triangles[slot] = triangleCount;
+                    arena.writeEntry(slot);
 
-                info.dstAccelerationStructure(handle);
-                scratchOffsets[i] = scratchBytes;
-                scratchBytes =
-                        SharedBuffer.align(scratchBytes + sizes.buildScratchSize(), alignment);
-                ranges.get(i).primitiveCount(triangleCount);
-                rangePointers.put(i, ranges.get(i).address());
+                    info.dstAccelerationStructure(handle);
+                    scratchOffsets[i] = scratchBytes;
+                    scratchBytes =
+                            SharedBuffer.align(scratchBytes + sizes.buildScratchSize(), alignment);
+                    ranges.get(i).primitiveCount(triangleCount);
+                    rangePointers.put(i, ranges.get(i).address());
+                }
             }
 
             final SharedBuffer buffer = scratchFor(state, scratchBytes + alignment);
@@ -600,37 +603,40 @@ public class RayTracingGeometry {
             if (compactBytes <= 0 || compactBytes >= old.allocationInfo.size()) {
                 continue;
             }
-            final SharedBuffer memory =
-                    SharedBuffer.allocateDeviceLocal(
-                            compactBytes,
-                            state,
-                            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-            final long handle =
-                    createStructure(
-                            state,
-                            memory,
-                            compactBytes,
-                            VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                            handleOut,
-                            stack);
-            vkCmdCopyAccelerationStructureKHR(
-                    commandBuffer,
-                    VkCopyAccelerationStructureInfoKHR.calloc(stack)
-                            .sType$Default()
-                            .src(wait.handle())
-                            .dst(handle)
-                            .mode(VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR));
-            final int slot = wait.slot();
-            final int generation = arena.generations[slot];
-            final int triangleCount = arena.triangles[slot];
-            release(state, arena, slot);
-            arena.handles[slot] = handle;
-            arena.storage[slot] = memory;
-            arena.addresses[slot] = structureAddress(state, handle, stack);
-            arena.generations[slot] = generation;
-            arena.triangles[slot] = triangleCount;
-            arena.writeEntry(slot);
-            ++copies;
+            // Each copy its own frame on the stack: many can wait at once
+            try (MemoryStack each = stack.push()) {
+                final SharedBuffer memory =
+                        SharedBuffer.allocateDeviceLocal(
+                                compactBytes,
+                                state,
+                                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+                final long handle =
+                        createStructure(
+                                state,
+                                memory,
+                                compactBytes,
+                                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                handleOut,
+                                each);
+                vkCmdCopyAccelerationStructureKHR(
+                        commandBuffer,
+                        VkCopyAccelerationStructureInfoKHR.calloc(each)
+                                .sType$Default()
+                                .src(wait.handle())
+                                .dst(handle)
+                                .mode(VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR));
+                final int slot = wait.slot();
+                final int generation = arena.generations[slot];
+                final int triangleCount = arena.triangles[slot];
+                release(state, arena, slot);
+                arena.handles[slot] = handle;
+                arena.storage[slot] = memory;
+                arena.addresses[slot] = structureAddress(state, handle, each);
+                arena.generations[slot] = generation;
+                arena.triangles[slot] = triangleCount;
+                arena.writeEntry(slot);
+                ++copies;
+            }
         }
         if (copies > 0) {
             log.trace("Compacted {} acceleration structures", copies);
