@@ -896,6 +896,17 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
 
         /**
+         * Where Ultra quality's translucent shader keeps the scene's geometry for its reflections,
+         * the {@code RtGeometry} struct, 8 byte aligned.
+         */
+        public static final int TRACED_GEOMETRY_OFFSET =
+                (PUSH_CONSTANTS_SIZE + Long.BYTES - 1) / Long.BYTES * Long.BYTES;
+
+        /** Ultra quality's translucent shader's push constants, with the geometry. */
+        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+                TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+
+        /**
          * The constant_id of {@code VOLUME_FADE} in {@code translucent.frag} and {@code
          * oit_splat.frag}: whether they draw sections' baked blocks, which hand over to bricks.
          */

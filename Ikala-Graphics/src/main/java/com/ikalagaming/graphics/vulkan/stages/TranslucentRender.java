@@ -20,14 +20,17 @@ import com.ikalagaming.graphics.vulkan.ShaderBindings;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.VoxelOitMath;
 import com.ikalagaming.graphics.vulkan.VulkanState;
+import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.List;
 
 /**
  * Draws translucent meshes, the ones culling put in {@link InstanceDrawUpdate#LIST_TRANSLUCENT}, in
@@ -48,7 +51,13 @@ public class TranslucentRender implements RenderStage {
 
     /** Kept for constants: recording copies it, so one buffer serves every frame. */
     private static final ByteBuffer KEPT_CONSTANTS =
-            Commands.keptBuffer(ShaderBindings.Translucent.PUSH_CONSTANTS_SIZE);
+            Commands.keptBuffer(ShaderBindings.Translucent.TRACED_PUSH_CONSTANTS_SIZE);
+
+    /** Ultra quality's shaders, which trace what smooth panes mirror. */
+    private static final String TRACED_VERTEX_SHADER = "shaders/translucent.vert";
+
+    private static final String TRACED_BAKED_VERTEX_SHADER = "shaders/translucent_baked.vert";
+    private static final String TRACED_FRAGMENT_SHADER = "shaders/ultra/translucent_traced.frag";
 
     /** Kept for sets, filled each frame; only read while recording. */
     private static final long[] KEPT_SETS = new long[7];
@@ -76,6 +85,17 @@ public class TranslucentRender implements RenderStage {
 
     /** VkPipeline for baked sections, will be VK_NULL_HANDLE if not set up. */
     private long bakedPipeline;
+
+    /**
+     * Ultra quality's pipelines, which trace what smooth panes mirror; VK_NULL_HANDLE until Ultra
+     * is first on, then kept until cleanup.
+     */
+    private long tracedPipeline = VK_NULL_HANDLE;
+
+    private long tracedBakedPipeline = VK_NULL_HANDLE;
+
+    /** Whether Ultra quality's pipelines failed to build, so they aren't tried every frame. */
+    private boolean tracedFailed;
 
     /** Draws the particles' billboards into the same targets. */
     @NonNull private final ParticleDraw particles;
@@ -115,7 +135,8 @@ public class TranslucentRender implements RenderStage {
                     .get(0)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
                     .offset(0)
-                    .size(ShaderBindings.Translucent.PUSH_CONSTANTS_SIZE);
+                    // Room for Ultra quality's geometry, within the 128 bytes every device allows
+                    .size(ShaderBindings.Translucent.TRACED_PUSH_CONSTANTS_SIZE);
             final long[] setLayouts = {
                 lightRender.getDescriptorSetLayout(),
                 state.bindlessTextures.getDescriptorSetLayout(),
@@ -143,6 +164,10 @@ public class TranslucentRender implements RenderStage {
         particles.cleanup(state);
         vkDestroyPipeline(state.device.logical, bakedPipeline, null);
         bakedPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(state.device.logical, tracedPipeline, null);
+        tracedPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(state.device.logical, tracedBakedPipeline, null);
+        tracedBakedPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(state.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
@@ -258,9 +283,30 @@ public class TranslucentRender implements RenderStage {
                 constants.putInt(
                         ShaderBindings.Translucent.PUSH_CONSTANT_FRAME_OFFSET,
                         (int) state.frameNumber);
+                // With Ultra, the pipelines that trace what smooth panes mirror
+                final long topLevel =
+                        state.ultra == null
+                                ? 0
+                                : state.ultra.getTopLevel().address(state.frameIndex);
+                final boolean traced = topLevel != 0 && ensureTraced(state);
+                if (traced) {
+                    UltraLighting.putGeometry(
+                            state,
+                            topLevel,
+                            MemoryUtil.memSlice(
+                                    constants,
+                                    ShaderBindings.Translucent.TRACED_GEOMETRY_OFFSET,
+                                    8 * Long.BYTES));
+                }
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
-                drawList(commandBuffer, state, frameData, pipeline, bakedPipeline, stack);
+                drawList(
+                        commandBuffer,
+                        state,
+                        frameData,
+                        traced ? tracedPipeline : pipeline,
+                        traced ? tracedBakedPipeline : bakedPipeline,
+                        stack);
                 particles.record(
                         commandBuffer,
                         state,
@@ -342,6 +388,65 @@ public class TranslucentRender implements RenderStage {
                     slots,
                     InstanceDrawUpdate.DRAW_COMMAND_SIZE);
         }
+    }
+
+    /**
+     * Make Ultra quality's pipelines the first time they are wanted: their shaders compile then, a
+     * hitch on turning Ultra on rather than a cost for every start.
+     *
+     * @param state The Vulkan state.
+     * @return Whether they are ready, false if they failed to build.
+     */
+    private boolean ensureTraced(@NonNull VulkanState state) {
+        if (tracedPipeline != VK_NULL_HANDLE) {
+            return true;
+        }
+        if (tracedFailed) {
+            return false;
+        }
+        ShaderVulkan full = null;
+        ShaderVulkan baked = null;
+        try {
+            full = tracedShader(state, TRACED_VERTEX_SHADER);
+            baked = tracedShader(state, TRACED_BAKED_VERTEX_SHADER);
+            tracedPipeline = createPipeline(state, full, pipelineLayout, false, true);
+            tracedBakedPipeline = createPipeline(state, baked, pipelineLayout, true, true);
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Could not build the traced glass, it reflects the sky map alone", e);
+            tracedFailed = true;
+            vkDestroyPipeline(state.device.logical, tracedPipeline, null);
+            tracedPipeline = VK_NULL_HANDLE;
+            vkDestroyPipeline(state.device.logical, tracedBakedPipeline, null);
+            tracedBakedPipeline = VK_NULL_HANDLE;
+            return false;
+        } finally {
+            if (full != null) {
+                full.free();
+            }
+            if (baked != null) {
+                baked.free();
+            }
+        }
+    }
+
+    /**
+     * Compile Ultra quality's shaders for one vertex format.
+     *
+     * @param state The Vulkan state.
+     * @param vertex The vertex shader.
+     * @return The shaders.
+     */
+    private static ShaderVulkan tracedShader(@NonNull VulkanState state, @NonNull String vertex) {
+        return new ShaderVulkan(
+                List.of(
+                        new ShaderVulkan.ShaderModuleData(
+                                vertex, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED),
+                        new ShaderVulkan.ShaderModuleData(
+                                TRACED_FRAGMENT_SHADER,
+                                ShaderVulkan.Type.FRAGMENT,
+                                ShaderVulkan.Location.BUNDLED)),
+                state);
     }
 
     /**

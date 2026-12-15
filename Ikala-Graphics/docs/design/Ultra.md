@@ -166,6 +166,18 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
 - 1.0 ms over a lake in the hills against 0.54 ms in High; 1.0 ms over the island's sea.
 - The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
   ran LWJGL's stack out.
+
+### Glass mirrors what is around it
+
+- Smooth translucent surfaces trace the same mirror ray as water, in their own draw
+  (`ultra/translucent_traced.frag`, sharing `translucent_main.glsl`), shaded the same way, and hand it
+  to `lightSurface` as `rtSpecularLight`, which already fades it in by roughness as the traced
+  reflections of opaque surfaces do. Only the panes in front, where enough light gets through for
+  them to show (`occupancyDetail`), trace.
+- Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
+  surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
+- Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
+  need the path behind each pane traced, which a block world's flat panes hardly show.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.
