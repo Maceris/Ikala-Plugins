@@ -208,6 +208,26 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
   ran LWJGL's stack out.
 
+## Caustics under water
+
+- Sunlit pool floors and shallow lake beds show the bright, moving network of lines real water
+  throws, in Ultra's light pass only (`WATER_CAUSTICS` in `lighting.glsl`, defined by
+  `ultra_light.comp`): `waterAbove` multiplies the sun that reaches a point under water by them.
+- Tracing them, sending rays from the sun through the waves and gathering where they land, is what
+  offline renderers do and still too costly here, and the real waves (spectra, profiles, the wave
+  grid) are too costly to read per lit pixel. So ten stand-in ripples, 0.44 to 0.62 m long, repeating
+  over a 16 m tile and a 32 s period, bend the sun instead.
+- The brightness is physical for those ripples: a ray entering where the surface slopes lands
+  shifted by about (1 - 1 / n) of the slope per meter of depth, and the light at a point is 1 over
+  the determinant of the map from entry to landing (the area the rays crowd into, as Evan Wallace's
+  WebGL water has it). Each lit point walks back to where its ray entered, two fixed-point steps,
+  before measuring it. Measuring at the straight-down entry point instead brightened the floor on
+  average and showed soft blobs; walking back only moves light about and draws the lines.
+- The pattern fades with depth (by e every 6 m, as the sun's disc and the many wave lengths blur it
+  in real water) and between 30 and 90 m away, before its lines are finer than the pixels. At most
+  5 times brighter. About 0.03 ms over the lake view.
+- The clock is Ultra's light pass's own push constant, not the light uniforms, so High is untouched.
+
 ## Glass mirrors what is around it
 
 - Smooth translucent surfaces trace the same mirror ray as water, in their own draw

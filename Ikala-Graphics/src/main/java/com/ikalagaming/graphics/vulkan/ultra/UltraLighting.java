@@ -43,7 +43,7 @@ public class UltraLighting {
     public static final int GEOMETRY_SIZE = 9 * Long.BYTES;
 
     /** The push constants' size: the geometry, the size, the sun's radius and the rest. */
-    static final int PUSH_CONSTANTS_SIZE = GEOMETRY_SIZE + 9 * Integer.BYTES;
+    static final int PUSH_CONSTANTS_SIZE = GEOMETRY_SIZE + 10 * Integer.BYTES;
 
     /** Where the size starts in the push constants. */
     private static final int SIZE_OFFSET = GEOMETRY_SIZE;
@@ -59,6 +59,18 @@ public class UltraLighting {
      * reflections are traced and which is shown alone.
      */
     private static final int TRACED_OFFSET = LIGHT_RAYS_OFFSET + Integer.BYTES;
+
+    /** Where the water caustics' clock is in the push constants, after the traced light's. */
+    private static final int CAUSTIC_CLOCK_OFFSET = TRACED_OFFSET + 5 * Integer.BYTES;
+
+    /**
+     * How often the water caustics' pattern repeats, in seconds, CAUSTIC_PERIOD in {@code
+     * lighting.glsl}: the clock wraps at it so it keeps its precision.
+     */
+    private static final double CAUSTIC_PERIOD = 32;
+
+    /** Nanoseconds in a second. */
+    private static final double NANOS_PER_SECOND = 1e9;
 
     /** Show the traced diffuse light alone, see ultra_light.comp. */
     public static final int VIEW_DIFFUSE = 1;
@@ -115,6 +127,9 @@ public class UltraLighting {
 
     /** The sets bound each frame, kept. */
     private final long[] boundSets = new long[6];
+
+    /** When the caustics' clock started, from System.nanoTime. */
+    private final long startNanos = System.nanoTime();
 
     /**
      * Set up.
@@ -319,6 +334,9 @@ public class UltraLighting {
             constants.putInt(TRACED_OFFSET + 2 * Integer.BYTES, traced.diffuse() ? 1 : 0);
             constants.putInt(TRACED_OFFSET + 3 * Integer.BYTES, traced.specular() ? 1 : 0);
             constants.putInt(TRACED_OFFSET + 4 * Integer.BYTES, traced.view());
+            constants.putFloat(
+                    CAUSTIC_CLOCK_OFFSET,
+                    (float) ((System.nanoTime() - startNanos) / NANOS_PER_SECOND % CAUSTIC_PERIOD));
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(

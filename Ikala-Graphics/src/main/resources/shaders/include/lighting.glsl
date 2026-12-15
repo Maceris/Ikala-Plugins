@@ -639,6 +639,80 @@ vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal,
 // since a cell's bottom is the lowest of its corners
 const float WATER_BOTTOM_SLACK = 0.25;
 
+#ifdef WATER_CAUSTICS
+// Caustics: the sun's light under water bunched into bright lines and thinned between them by the
+// waves above, for Ultra quality. The real waves are too costly to read here, so a few stand-in
+// ripples bend the sun instead. A ray entering where the surface slopes lands shifted by about
+// (1 - 1 / n) of the slope per meter of depth; where the shifted rays crowd together the light is
+// brighter by how much the area they cover shrinks, 1 over the determinant of the map from where
+// they enter to where they land (as Evan Wallace's WebGL water has it). Each lit point walks back
+// to where its ray entered, so the light is moved about, not added. Deeper, the pattern fades, as
+// the sun's disc and the waves' many lengths blur it in real water.
+
+// The caustics' clock, in seconds, wrapping at CAUSTIC_PERIOD; the shader sets it
+float causticTime = 0.0;
+// The stand-in ripples repeat over this many meters, and their pattern over this many seconds
+const float CAUSTIC_TILE = 16.0;
+const float CAUSTIC_PERIOD = 32.0;
+const int CAUSTIC_WAVES = 10;
+// Each ripple: its whole number of crests across the tile along x and z, 0.44 to 0.62 m apart, and
+// its steepest slope
+const vec3 CAUSTIC_WAVE[CAUSTIC_WAVES] = vec3[](vec3(24.0, 10.0, 0.07), vec3(-12.0, 25.0, 0.07),
+    vec3(7.0, -30.0, 0.06), vec3(-27.0, -14.0, 0.06), vec3(33.0, -9.0, 0.05),
+    vec3(-5.0, -36.0, 0.05), vec3(18.0, 22.0, 0.07), vec3(-31.0, 6.0, 0.06),
+    vec3(14.0, -27.0, 0.06), vec3(-20.0, -25.0, 0.05));
+// The depth over which the pattern fades by e, in meters, and the most a spot is brightened
+const float CAUSTIC_FADE_DEPTH = 6.0;
+const float CAUSTIC_BRIGHTEST = 5.0;
+// From how far away to how far the pattern fades out, in meters, before its ripples are finer
+// than the pixels
+const float CAUSTIC_FAR_START = 30.0;
+const float CAUSTIC_FAR_END = 90.0;
+// Standard gravity, for how fast ripples of a length run
+const float CAUSTIC_GRAVITY = 9.81;
+
+// The stand-in ripples' slope at a world place along x and z, and their curvature there
+vec2 causticSlope(vec2 at, out mat2 curvature)
+{
+    vec2 slope = vec2(0.0);
+    curvature = mat2(0.0);
+    for (int i = 0; i < CAUSTIC_WAVES; ++i) {
+        vec2 k = CAUSTIC_WAVE[i].xy * (2.0 * PI / CAUSTIC_TILE);
+        float wavenumber = length(k);
+        // Deep water's speed for the length, rounded so the pattern repeats over the period
+        float turns = round(sqrt(CAUSTIC_GRAVITY * wavenumber) * CAUSTIC_PERIOD / (2.0 * PI));
+        float phase = dot(k, at) - turns * 2.0 * PI / CAUSTIC_PERIOD * causticTime;
+        float amplitude = CAUSTIC_WAVE[i].z / wavenumber;
+        slope += amplitude * cos(phase) * k;
+        curvature -= amplitude * sin(phase) * outerProduct(k, k);
+    }
+    return slope;
+}
+
+// How much brighter the sun is on a point a depth under the surface, whose sun ray, were the
+// surface flat, would have entered the water at a world place along x and z kept within
+// CAUSTIC_TILE of the origin, seen from a distance
+float waterCaustics(vec2 straight, float depth, float distance)
+{
+    float shown = exp(-depth / CAUSTIC_FADE_DEPTH)
+        * (1.0 - smoothstep(CAUSTIC_FAR_START, CAUSTIC_FAR_END, distance));
+    if (shown <= 0.0) {
+        return 1.0;
+    }
+    float spread = depth * (1.0 - 1.0 / WATER_INDEX);
+    // Where the ray that lands here entered: entry + spread * slope(entry) = straight
+    mat2 curvature;
+    vec2 entry = straight;
+    for (int step = 0; step < 2; ++step) {
+        entry = straight - spread * causticSlope(entry, curvature);
+    }
+    causticSlope(entry, curvature);
+    mat2 landing = mat2(1.0) + spread * curvature;
+    float bunched = 1.0 / max(abs(determinant(landing)), 1.0 / CAUSTIC_BRIGHTEST);
+    return mix(1.0, bunched, shown);
+}
+#endif
+
 // What of the sun (rgb of the first) and of the sky (rgb of the second) the water above a point
 // lets down to it, 1 for a point out of the water or past the water map: the sun's beam fades by the
 // water's extinction along its refracted way down, and the sky's diffuse light as it does through
@@ -667,6 +741,15 @@ void waterAbove(vec3 renderPosition, out vec3 sunThrough, out vec3 skyThrough) {
     vec3 toSun = normalize(mat3(invViewMatrix) * -directionalLight.direction);
     float muSun = waterRefractedCosine(max(toSun.y, 0.0));
     sunThrough = exp(-extinction * depth / max(muSun, 1e-3));
+#ifdef WATER_CAUSTICS
+    // Where the sun's ray down to it entered the water, along its bent way, in world meters kept
+    // within the caustics' tile
+    vec2 bent = toSun.xz / WATER_INDEX;
+    ivec2 wrapped = ((cameraCell.xz % int(CAUSTIC_TILE)) + int(CAUSTIC_TILE)) % int(CAUSTIC_TILE);
+    vec2 entry = vec2(wrapped) + cameraFraction.xz + renderPosition.xz
+        + bent * depth / max(muSun, 0.05);
+    sunThrough *= waterCaustics(entry, depth, length(renderPosition));
+#endif
     skyThrough = exp(-(body.absorption.rgb + body.backscattering.rgb) / WATER_DOWNWELLING_COSINE
         * depth);
 }

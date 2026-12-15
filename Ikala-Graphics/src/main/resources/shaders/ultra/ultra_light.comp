@@ -20,6 +20,7 @@
 #define RT_SUN
 #define RT_LIGHTS
 #define RT_GI
+#define WATER_CAUSTICS
 #include "lighting.glsl"
 #define FOG_SET 4
 #include "fog.glsl"
@@ -52,6 +53,8 @@ layout(push_constant) uniform Constants {
     // VIEW_DIFFUSE to show the traced diffuse light alone, as it lights a white surface,
     // VIEW_SPECULAR the traced reflections alone, as a mirror shows them; 0 for neither
     int tracedView;
+    // The water caustics' clock, in seconds, see waterCaustics
+    float causticClock;
 };
 
 const int VIEW_DIFFUSE = 1;
@@ -204,6 +207,7 @@ void main()
     if (any(greaterThanEqual(pixel, size))) {
         return;
     }
+    causticTime = causticClock;
     float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
     if (depth == 1) {
         // The sky, which the skybox stage draws after; nothing sampled there
