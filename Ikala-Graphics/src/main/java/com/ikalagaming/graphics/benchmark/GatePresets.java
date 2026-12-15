@@ -276,6 +276,31 @@ public final class GatePresets {
                                     "8"),
                             List.of()),
                     new Preset(
+                            "rt-smoke",
+                            "Traced: dense smoke",
+                            "Ultra. A square of thick smoke emitters among the huts under a low"
+                                    + " sun, thousands of overlapping balls of smoke for rays to"
+                                    + " cross",
+                            SyntheticTerrain.Recipe.HUTS,
+                            6,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    "sunUp",
+                                    "20",
+                                    "denseSmoke",
+                                    "0,1,-12",
+                                    TURN_AT,
+                                    "0,9,4",
+                                    HEADING,
+                                    "0",
+                                    PITCH,
+                                    "35"),
+                            List.of()),
+                    new Preset(
                             "rt-mirrors",
                             "Traced: reflections",
                             "Ultra. Rows of tori from mirror smooth to rough metal and plastic,"

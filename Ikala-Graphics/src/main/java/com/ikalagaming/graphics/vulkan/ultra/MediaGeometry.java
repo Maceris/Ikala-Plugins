@@ -53,6 +53,10 @@ import java.util.List;
  * the boxes of slots without a volumetric particle empty. Rebuilt from scratch every frame, built
  * for speed, as smoke moves every frame. With no media, there is no structure, and rays pay
  * nothing.
+ *
+ * <p>With many balls of smoke, the particle shader splats them into the {@link MediaGrid} instead,
+ * leaving their boxes empty, as a ray testing thousands of overlapping boxes costs far more than
+ * marching a grid.
  */
 @Slf4j
 public class MediaGeometry {
@@ -66,7 +70,10 @@ public class MediaGeometry {
     /** Threads in a group of the particle shader. */
     private static final int WORKGROUP_SIZE = 64;
 
-    /** Where the push constants keep the anchor, after five addresses and padding. */
+    /** Where the push constants keep the media grid's address, after five addresses. */
+    private static final int GRID_OFFSET = 5 * Long.BYTES;
+
+    /** Where the push constants keep the anchor, after six addresses. */
     private static final int ANCHOR_OFFSET = 6 * Long.BYTES;
 
     /** Where they keep the first particle slot, after the anchor. */
@@ -123,6 +130,9 @@ public class MediaGeometry {
     /** The particle shader. */
     private final ShaderVulkan shader;
 
+    /** The media grid, for many balls of smoke. */
+    private final MediaGrid grid;
+
     /** Each frame in flight's media. */
     private final Frame[] frames;
 
@@ -152,9 +162,12 @@ public class MediaGeometry {
      *
      * @param state The Vulkan state.
      * @param shader The particle shader, {@code ultra/rt_media.comp}.
+     * @param grid The media grid, which this owns from here on.
      */
-    public MediaGeometry(@NonNull VulkanState state, @NonNull ShaderVulkan shader) {
+    public MediaGeometry(
+            @NonNull VulkanState state, @NonNull ShaderVulkan shader, @NonNull MediaGrid grid) {
         this.shader = shader;
+        this.grid = grid;
         frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
@@ -195,6 +208,16 @@ public class MediaGeometry {
      */
     public long tableAddress(int frameIndex) {
         return frames[frameIndex].tableAddress;
+    }
+
+    /**
+     * Where a frame in flight's media grid is, for rays.
+     *
+     * @param frameIndex The frame in flight.
+     * @return Its device address, 0 if that frame has no grid.
+     */
+    public long gridAddress(int frameIndex) {
+        return grid.address(frameIndex);
     }
 
     /**
@@ -244,6 +267,9 @@ public class MediaGeometry {
         final int slots = particleSlots(pool);
         final int volumes = media.size();
         final int count = volumes + slots;
+        final long gridAddress =
+                grid.begin(
+                        state, commandBuffer, slots > 0 ? pool.readVolumetricCount() : 0, camera);
         if (count == 0) {
             return 0;
         }
@@ -267,7 +293,17 @@ public class MediaGeometry {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             if (slots > 0) {
-                writeParticles(state, commandBuffer, frame, pool, volumes, slots, scene, stack);
+                writeParticles(
+                        state,
+                        commandBuffer,
+                        frame,
+                        pool,
+                        volumes,
+                        slots,
+                        gridAddress,
+                        scene,
+                        stack);
+                grid.finish(state, commandBuffer);
             }
             build(state, commandBuffer, frame, count, stack);
             frame.tableAddress = frame.table.deviceAddress;
@@ -337,6 +373,7 @@ public class MediaGeometry {
      * @param pool The particles.
      * @param first The first particle slot.
      * @param slots How many particle slots.
+     * @param gridAddress The media grid to splat balls into, 0 for none.
      * @param scene The scene, for the camera.
      * @param stack The stack.
      */
@@ -347,6 +384,7 @@ public class MediaGeometry {
             @NonNull ParticlePool pool,
             int first,
             int slots,
+            long gridAddress,
             @NonNull Scene scene,
             @NonNull MemoryStack stack) {
         anchor.set(pool.getAnchor()).sub(scene.getCamera().getPosition());
@@ -364,6 +402,7 @@ public class MediaGeometry {
         constants.putLong(2 * Long.BYTES, pool.getControl().deviceAddress);
         constants.putLong(3 * Long.BYTES, frame.table.deviceAddress);
         constants.putLong(4 * Long.BYTES, frame.boxes.deviceAddress);
+        constants.putLong(GRID_OFFSET, gridAddress);
         constants.putFloat(ANCHOR_OFFSET, (float) anchor.x);
         constants.putFloat(ANCHOR_OFFSET + Float.BYTES, (float) anchor.y);
         constants.putFloat(ANCHOR_OFFSET + 2 * Float.BYTES, (float) anchor.z);
@@ -586,6 +625,7 @@ public class MediaGeometry {
             frame.scratch = null;
             frame.tableAddress = 0;
         }
+        grid.cleanup(state);
         vkDestroyPipeline(state.device.logical, pipeline, null);
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
         pipeline = VK_NULL_HANDLE;

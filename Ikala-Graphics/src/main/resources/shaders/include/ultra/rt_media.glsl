@@ -39,6 +39,8 @@ const vec3 RT_MEDIA_UP = vec3(0.0, 1.0, 0.0);
 // A ball's optical depth through its middle over its middle density and radius,
 // ParticleMath.SPHERE_PROFILE_LENGTH
 const float RT_BALL_ACROSS = 16.0 / 15.0;
+// How far toward the sun the media grid's smoke is marched for its own shade, in meters
+const float RT_GRID_SUN_REACH = 32.0;
 
 // How far a ray that hits nothing crosses media: the fog volume's far end, the view distance
 float rtMediaReach()
@@ -208,6 +210,29 @@ RtMediaSeen rtMediaAlong(RtGeometry geometry, vec3 origin, vec3 direction, float
             }
             vec3 point = origin + direction * (0.5 * (span.x + span.y));
             weighted += rtMediumSource(medium, point, toSun, cosTheta, sun, ambient) * crossed;
+            depth += crossed;
+        }
+    }
+
+    // The media grid's smoke, lit as one medium at the middle of what the ray crosses by depth,
+    // shaded toward the sun by the grid's smoke from there
+    uvec2 gridAddress = RtExtras(geometry.extras).grid;
+    if (any(notEqual(gridAddress, uvec2(0)))) {
+        vec3 gathered;
+        float crossed = rtGridMarch(RtGrid(gridAddress), origin, direction, tMax, u, true,
+            gathered);
+        if (crossed > 0.0) {
+            vec3 point = origin + direction * (gathered.z / crossed);
+            float albedo = gathered.x / crossed;
+            float anisotropy = 2.0 * gathered.y / crossed - 1.0;
+            float towardSun = rtGridDepth(geometry, point, toSun, RT_GRID_SUN_REACH, u);
+            float thickness = 0.5 * (crossed + towardSun);
+            float sheltered = 0.5 * min(crossed, towardSun);
+            vec3 sunAt = sun * rtMediaSunVisible(point);
+            vec3 ambientAt = ambient * mix(skyLightFloor, 1.0, skyVisibility(point, RT_MEDIA_UP));
+            weighted += albedo * (sunAt * multipleScattering(towardSun, thickness, cosTheta,
+                anisotropy, albedo) + ambientAt * ambientScattering(sheltered, thickness, albedo))
+                * crossed;
             depth += crossed;
         }
     }

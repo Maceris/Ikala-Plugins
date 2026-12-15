@@ -194,10 +194,11 @@ void main() {
     if (depth >= shadowDistance) {
 #ifdef FOG_TRACED
         // Past the cascades, a shadow ray, from the sun's middle: the fog averages its edge away.
-        // It is dimmed by the media it crosses, but not those this is in, which shade it below.
+        // It is dimmed by the media it crosses, but not those this is in, which shade it below,
+        // nor the media grid's smoke, see gridSunward.
         sunVisible = renderSun.y > -SUN_BELOW
             ? rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH, RT_MASK_SHADOW,
-                true)
+                true, false)
             : 0.0;
 #else
         // Past the cascades, the sky map stands in for the sun's shadow
@@ -209,8 +210,16 @@ void main() {
         // Within them the maps shade it, and a ray through the media alone dims it, as above:
         // Ultra leaves smoke out of the maps, see MediaGeometry
         sunVisible *= rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH,
-            RT_MASK_MEDIA, true);
+            RT_MASK_MEDIA, true, false);
     }
+    // The media grid's smoke toward the sun, this froxel's own included: it shades the light as
+    // the balls this is in do, scattered onward through it, in place of those balls' own depth
+    float gridSunward = sunVisible > 0.0
+        ? rtGridDepth(geometry, renderPosition, renderSun, TRACED_SUN_REACH,
+            float(fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
+                + fogHash(floatBitsToUint(jitter.x)))))) * (1.0 / 4294967296.0))
+        : 0.0;
+    bool gridSmoke = any(notEqual(RtExtras(geometry.extras).grid, uvec2(0)));
 #endif
 
     vec3 sun = directionalLight.color * directionalLight.intensity * sunVisible;
@@ -290,7 +299,12 @@ void main() {
             scattering += particleScattering;
             // The sky's light comes in from the nearest edge of the balls and from the far side
             // through their middles, the sun's through them toward it
+#ifdef FOG_TRACED
+            // With the grid, its march has the balls' depth toward the sun instead
+            towardSun += gridSmoke ? 0.0 : sunward;
+#else
             towardSun += sunward;
+#endif
             ownSunward += sunward;
             sheltered += shade;
             behind += max(0.0, across - 2.0 * shade);
@@ -301,6 +315,8 @@ void main() {
 #ifdef FOG_TRACED
     // The maps hold no smoke in Ultra; the ray saw the other media
     sun *= sunThrough;
+    towardSun += gridSunward;
+    thickness = max(thickness, gridSunward);
     if (any(greaterThan(scattering, vec3(0.0)))) {
         // The light from all around, from two rays a froxel a frame, one any way and one the
         // opposite way (so the ground and the sky each get one), which the frames average: the

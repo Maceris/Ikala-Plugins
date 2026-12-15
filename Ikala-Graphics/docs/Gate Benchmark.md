@@ -41,6 +41,9 @@ instead, to compare.
   shadowed by rays where it is sampled.
 - *Traced: fog and smoke* (`rt-media`): huts in fog under a low sun, with the test smoke, glowing
   sphere and fog bank (`.smoke`).
+- *Traced: dense smoke* (`rt-smoke`): a square of thick smoke emitters among the huts under a low
+  sun (`.denseSmoke`), thousands of overlapping balls of smoke, which rays cross through the media
+  grid.
 - *Traced: reflections* (`rt-mirrors`): the shading test's tori, mirror smooth to rough, with the
   test water tiles behind them.
 - *Traced: far level of detail* (`rt-far`): the hills out to 512 m with level of detail under a low
@@ -90,6 +93,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |
 | `-Dikala.benchmark.particles=<x>,<y>,<z>` | not set | Places test particle emitters: a fountain there, sparks 6 m along x, smoke puffs 6 m along -x, thick smoke drawn in the fog volume 8 m along -z and a fire 6 m along z. |
+| `-Dikala.benchmark.denseSmoke=<x>,<y>,<z>` | not set | Places a square of 25 thick smoke emitters 2 m apart around that point, each making 40 puffs a second: thousands of overlapping smoke balls, the worst case for rays through smoke. |
 | `-Dikala.benchmark.fxTest=<x>,<y>,<z>` | not set | Places emitters moving as a character's effects do, round a point 1.5 m over that one: a blade swung at about 20 m/s at its tip leaving a trail swept along its line, sparks thrown off its tip with its velocity, an aura whose motes go along with it, and a bar of particles spinning in place. |
 | `-Dikala.benchmark.movers=<x>,<y>,<z>` | not set | Places boxes moving on their own 1 m over that point: 8 crates circling it at 5 m/s, 5 m out, and a row of 5 spinning boxes, to check motion vectors and ghosting. `.taaView=true` shows the history each pixel keeps. |
 | `-Dikala.benchmark.shadingTest=<x>,<y>,<z>` | not set | Places four rows of 5 upright tori along x from that point, 3.6 m apart, to look at materials on a curved surface: dark blue velvet from no sheen to full sheen; 4 m behind it along z, brown fibers wound around each torus from none to all of their light scattered between fibers; 4 m in front of the velvet, polished steel, and 4 m behind the fibers, glossy red paint, each from a mirror to roughness 0.5, for reflections. |

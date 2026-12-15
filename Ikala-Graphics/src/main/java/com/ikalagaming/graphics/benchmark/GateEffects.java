@@ -49,6 +49,15 @@ public final class GateEffects {
     /** How far in front of the camera effects are placed, in meters. */
     private static final double EFFECTS_AHEAD = 8;
 
+    /** How many thick smoke emitters the dense smoke test puts along each side of its square. */
+    private static final int DENSE_SMOKE_SIDE = 5;
+
+    /** How far apart the dense smoke test's emitters are, in meters. */
+    private static final double DENSE_SMOKE_SPACING = 2;
+
+    /** How many puffs a second each of the dense smoke test's emitters makes. */
+    private static final float DENSE_SMOKE_RATE = 40;
+
     /** Where the test sparks are from the fountain, in meters. */
     private static final Vector3d SPARKS_OFFSET = new Vector3d(6, 0, 0);
 
@@ -272,6 +281,10 @@ public final class GateEffects {
             fxTest = new FxTest(graphics.particles(), fx);
             testEmitters.addAll(fxTest.handles());
         }
+        final Vector3d dense = options.point("denseSmoke");
+        if (dense != null) {
+            placeDenseSmoke(dense);
+        }
         final String startWeather = options.get("weather");
         if (startWeather != null) {
             setWeather(startWeather);
@@ -303,6 +316,35 @@ public final class GateEffects {
                     .spawn(ParticleSamples.THICK_SMOKE, new Vector3d(at).add(THICK_SMOKE_OFFSET)),
             graphics.particles().spawn(ParticleSamples.FIRE, new Vector3d(at).add(FIRE_OFFSET))
         };
+    }
+
+    /**
+     * Place a square of thick smoke emitters around a point, {@value #DENSE_SMOKE_SIDE} a side,
+     * each making {@value #DENSE_SMOKE_RATE} puffs a second: thousands of overlapping smoke balls,
+     * the worst case for rays through smoke.
+     *
+     * @param at The square's middle, on the ground.
+     */
+    private void placeDenseSmoke(@NonNull Vector3dc at) {
+        final ParticleEffect effect =
+                ParticleSamples.THICK_SMOKE.toBuilder().rate(DENSE_SMOKE_RATE).build();
+        final double start = -0.5 * (DENSE_SMOKE_SIDE - 1) * DENSE_SMOKE_SPACING;
+        for (int i = 0; i < DENSE_SMOKE_SIDE; ++i) {
+            for (int j = 0; j < DENSE_SMOKE_SIDE; ++j) {
+                final EmitterHandle handle =
+                        graphics.particles()
+                                .spawn(
+                                        effect,
+                                        new Vector3d(at)
+                                                .add(
+                                                        start + i * DENSE_SMOKE_SPACING,
+                                                        0,
+                                                        start + j * DENSE_SMOKE_SPACING));
+                if (handle != null) {
+                    testEmitters.add(handle);
+                }
+            }
+        }
     }
 
     /** Move the {@code .fxTest} emitters along, once a frame while the world is up. */

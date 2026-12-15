@@ -181,7 +181,8 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
   back, and in a sealed cave it goes dark. One ray a froxel showed the cache's bright patches as speckle.
 - `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
   one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
-  pays for it. Fog with smoke under a low sun (`rt-media`): 0.39 ms; a torch grid at night: 0.29 ms.
+  pays for it. Fog with smoke under a low sun (`rt-media`): 0.4 to 1.1 ms between runs; a torch grid at
+  night: 0.29 ms.
 
 ## Media in rays
 
@@ -215,6 +216,37 @@ Camera rays stay with the froxels, as shipped games keep them; everything else s
   reflections keep it.
 - **Cost:** the media structure's build added 0.05 ms in the `rt-media` scene; the rest is within the
   noise of runs.
+
+### A grid for dense smoke
+
+A box per ball stops paying off once balls overlap: a ray through a cloud of thick smoke meets every
+box in it as a candidate. In `rt-smoke` (25 thick smoke emitters, thousands of balls) Ultra took 31 ms a
+frame, the diffuse light alone 21 ms, against High's 6. Shipped games march grids for dense media, so
+past a few hundred balls Ultra does too.
+
+- **The grid:** `MediaGrid`, three levels of 64^3 voxels at 0.5, 1 and 2 m around the camera, snapped to
+  the world so still smoke stays still as the camera moves. A voxel holds the density, the density times
+  the albedo's average and times the anisotropy, in fixed point so balls add with atomics. Made afresh
+  each frame, as smoke moves each frame: a fill, the splat, then `ultra/rt_media_bricks.comp`, one
+  thread a brick of 4^3 voxels, keeps each brick's most density with the voxels around it.
+- **One home a ball:** `ultra/rt_media.comp` splats a ball the coarsest level holds into the grid and
+  leaves its box empty; balls past it stay boxes. A ball goes to the finest level that holds all of it
+  and the finer ones it reaches into, as rays read the finest level holding a point. Each voxel takes
+  the ball's density at its middle, scaled so the voxels sum to the ball's mass; a ball smaller than a
+  voxel goes to the voxels around its middle by trilinear weights, so small puffs don't vanish.
+- **Rays:** clipped to the box that holds every ball, then a voxel a step, finest level first,
+  trilinear, jittered within the step, skipping bricks with nothing in them; at most 128 steps, stopping
+  at optical depth 7. Shadow rays march it only once the ray query found nothing solid. Segments light
+  it as one medium at the depth weighted middle of what they crossed, shaded toward the sun by a march
+  from there.
+- **Froxels:** the fog's sun ray leaves the grid out, and a march toward the sun from the froxel goes
+  into the depth its multiple scattering terms use, in place of the balls' own depth: light diffuses
+  through a cloud instead of being cut off at its edge.
+- **When:** past 384 volumetric particles alive, off again below 256, so the look doesn't flicker near
+  the line. A puff or two stays exact as boxes.
+- **Look:** gray to rays (the albedo is kept as its average), and close to the boxes: the side away from
+  the sun reads a little lighter. `rt-smoke`: 4.8 ms a frame against 31 with boxes; the ray tracing
+  build, which now holds the grid's fill, splat and bricks, takes 0.34 ms either way.
 
 ## Water mirrors what is around it
 

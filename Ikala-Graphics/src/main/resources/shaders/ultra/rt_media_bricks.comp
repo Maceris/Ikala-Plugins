@@ -1,0 +1,41 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// The media grid's bricks' most density, see MediaGrid and media_grid.glsl: one thread a brick,
+// over its voxels and the voxels around it, as a trilinear sample in it reads those too, after
+// ultra/rt_media.comp splatted this frame's balls.
+
+#include "ultra/media_grid.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Constants {
+    RtGrid grid;
+};
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= RT_GRID_LEVELS * RT_GRID_BRICKS) {
+        return;
+    }
+    uint level = index / RT_GRID_BRICKS;
+    uint within = index % RT_GRID_BRICKS;
+    ivec3 brick = ivec3(within % uint(RT_GRID_BRICKS_PER_SIDE),
+        (within / uint(RT_GRID_BRICKS_PER_SIDE)) % uint(RT_GRID_BRICKS_PER_SIDE),
+        within / uint(RT_GRID_BRICKS_PER_SIDE * RT_GRID_BRICKS_PER_SIDE));
+    ivec3 first = max(brick * RT_GRID_BRICK - 1, ivec3(0));
+    ivec3 last = min(brick * RT_GRID_BRICK + RT_GRID_BRICK, ivec3(RT_GRID_SIZE - 1));
+    uint most = 0u;
+    if (grid.occupied[3] != 0) {
+        for (int z = first.z; z <= last.z; ++z) {
+            for (int y = first.y; y <= last.y; ++y) {
+                for (int x = first.x; x <= last.x; ++x) {
+                    most = max(most, grid.voxels[rtGridVoxel(level, ivec3(x, y, z))]);
+                }
+            }
+        }
+    }
+    grid.brickMax[index] = float(most) / RT_GRID_SCALE;
+}

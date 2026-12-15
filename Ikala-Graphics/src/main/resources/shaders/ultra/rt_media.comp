@@ -9,9 +9,17 @@
 // box, its least x not a number, which the structure leaves out. Each ball is as the froxel splat
 // has it (particle_froxel.comp): its density in its middle from its opacity across, its albedo
 // from its color, and its anisotropy.
+//
+// With a media grid this frame (many balls, see MediaGrid), a ball inside it is splatted into the
+// grid instead, keeping its slot's box empty: into the finest level that holds all of it, and into
+// each finer level it reaches into, as rays read the finest level that holds a point. Each voxel
+// gets the ball's density at its middle, scaled so the voxels sum to the ball's whole mass of
+// smoke; a ball too small for any voxel's middle to fall in it goes to the voxels around its
+// middle by their trilinear weights.
 
 #include "media_shapes.glsl"
 #include "particles.glsl"
+#include "ultra/media_grid.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -32,6 +40,8 @@ layout(push_constant) uniform Constants {
     Control control;
     MediaTable table;
     MediaBoxes boxes;
+    // The media grid, 0 for none this frame
+    RtGrid grid;
     // The pool's anchor in render space: the anchor minus the camera
     vec3 anchor;
     // The slot of the first particle, after the medium volumes
@@ -48,6 +58,119 @@ void emptyBox(uint slot) {
     for (uint i = 1u; i < BOX_FLOATS; ++i) {
         boxes.values[at + i] = 0.0;
     }
+}
+
+// A ball's whole mass of smoke over its middle density and radius cubed: its profile, one minus
+// its distance from the middle over its radius squared, squared, over the ball, 32 pi / 105
+const float BALL_MASS = 32.0 * 3.14159265 / 105.0;
+
+// A ball's density profile at a distance from its middle, squared, over its radius squared
+float ballProfile(float distanceSquared, float radiusSquared)
+{
+    float s = 1.0 - distanceSquared / radiusSquared;
+    return s > 0.0 ? s * s : 0.0;
+}
+
+void addVoxel(uint level, ivec3 voxel, float density, float albedo, float lean)
+{
+    if (any(lessThan(voxel, ivec3(0))) || any(greaterThanEqual(voxel, ivec3(RT_GRID_SIZE)))) {
+        return;
+    }
+    uint count = uint(density * RT_GRID_SCALE + 0.5);
+    if (count == 0u) {
+        return;
+    }
+    uint index = rtGridVoxel(level, voxel);
+    atomicAdd(grid.voxels[index], count);
+    atomicAdd(grid.voxels[index + 1u], uint(density * albedo * RT_GRID_SCALE + 0.5));
+    atomicAdd(grid.voxels[index + 2u], uint(density * lean * RT_GRID_SCALE + 0.5));
+}
+
+// Splat a ball into one level; mass is its whole optical depth times area, in m^2
+void splatLevel(uint level, vec4 at, vec3 middle, float radius, float mass, float albedo,
+    float lean)
+{
+    float size = at.w;
+    vec3 local = (middle - at.xyz) / size;
+    float reach = radius / size;
+    ivec3 low = ivec3(floor(local - reach));
+    ivec3 high = ivec3(floor(local + reach));
+    float radiusSquared = reach * reach;
+    float total = 0.0;
+    for (int z = low.z; z <= high.z; ++z) {
+        for (int y = low.y; y <= high.y; ++y) {
+            for (int x = low.x; x <= high.x; ++x) {
+                vec3 d = vec3(x, y, z) + 0.5 - local;
+                total += ballProfile(dot(d, d), radiusSquared);
+            }
+        }
+    }
+    float volume = size * size * size;
+    if (total <= 0.0) {
+        // Too small for any voxel's middle: the voxels around its middle, trilinear
+        vec3 p = local - 0.5;
+        ivec3 base = ivec3(floor(p));
+        vec3 f = p - vec3(base);
+        for (int i = 0; i < 8; ++i) {
+            ivec3 corner = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+            vec3 weights = mix(1.0 - f, f, vec3(corner));
+            addVoxel(level, base + corner, mass * weights.x * weights.y * weights.z / volume,
+                albedo, lean);
+        }
+        return;
+    }
+    float scale = mass / (total * volume);
+    ivec3 first = max(low, ivec3(0));
+    ivec3 last = min(high, ivec3(RT_GRID_SIZE - 1));
+    for (int z = first.z; z <= last.z; ++z) {
+        for (int y = first.y; y <= last.y; ++y) {
+            for (int x = first.x; x <= last.x; ++x) {
+                vec3 d = vec3(x, y, z) + 0.5 - local;
+                float weight = ballProfile(dot(d, d), radiusSquared);
+                if (weight > 0.0) {
+                    addVoxel(level, ivec3(x, y, z), scale * weight, albedo, lean);
+                }
+            }
+        }
+    }
+}
+
+// Splat a ball into the grid, if the grid holds it with a voxel to spare all around
+bool splat(vec3 middle, float radius, float density, vec3 color, float anisotropy)
+{
+    vec4 coarse = grid.levels[RT_GRID_LEVELS - 1u];
+    vec3 low = (middle - radius - coarse.xyz) / coarse.w;
+    vec3 high = (middle + radius - coarse.xyz) / coarse.w;
+    if (any(lessThan(low, vec3(1.0))) || any(greaterThan(high, vec3(RT_GRID_SIZE - 1)))) {
+        return false;
+    }
+    float mass = density * BALL_MASS * radius * radius * radius;
+    float albedo = dot(color, vec3(1.0 / 3.0));
+    float lean = 0.5 * (anisotropy + 1.0);
+    for (uint level = 0u; level < RT_GRID_LEVELS; ++level) {
+        vec4 at = grid.levels[level];
+        vec3 lo = (middle - radius - at.xyz) / at.w;
+        vec3 hi = (middle + radius - at.xyz) / at.w;
+        if (any(greaterThanEqual(lo, vec3(RT_GRID_SIZE))) || any(lessThan(hi, vec3(0.0)))) {
+            continue;
+        }
+        bool holds = all(greaterThanEqual(lo, vec3(1.0)))
+            && all(lessThanEqual(hi, vec3(RT_GRID_SIZE - 1)));
+        splatLevel(level, at, middle, radius, mass, albedo, lean);
+        if (holds) {
+            break;
+        }
+    }
+    ivec3 cell = ivec3(floor(low));
+    ivec3 top = ivec3(floor(high));
+    atomicMin(grid.occupied[0], cell.x);
+    atomicMin(grid.occupied[1], cell.y);
+    atomicMin(grid.occupied[2], cell.z);
+    atomicMax(grid.occupied[4], top.x);
+    atomicMax(grid.occupied[5], top.y);
+    atomicMax(grid.occupied[6], top.z);
+    atomicMax(grid.occupied[3], 1);
+    return true;
 }
 
 void main() {
@@ -71,6 +194,11 @@ void main() {
         return;
     }
     vec3 middle = particle.position + anchor;
+    if (any(notEqual(uvec2(grid), uvec2(0))) && splat(middle, radius, density, clamp(color.rgb, 0.0, 1.0),
+            behaviorAnisotropy(particle.behavior))) {
+        emptyBox(slot);
+        return;
+    }
     MediumVolume ball;
     ball.centerShape = vec4(middle, float(SHAPE_BALL));
     ball.toLocal = vec4(0.0, 0.0, 0.0, 1.0);

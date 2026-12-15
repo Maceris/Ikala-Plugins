@@ -99,7 +99,11 @@ public class UltraRenderer {
         geometry = new RayTracingGeometry(state);
         skinned = new SkinnedGeometry(state, compute(state, "shaders/ultra/rt_skin.comp"));
         lods = new LodRayGeometry(state, compute(state, "shaders/ultra/lod_ray_convert.comp"));
-        media = new MediaGeometry(state, compute(state, "shaders/ultra/rt_media.comp"));
+        media =
+                new MediaGeometry(
+                        state,
+                        compute(state, "shaders/ultra/rt_media.comp"),
+                        new MediaGrid(state, compute(state, "shaders/ultra/rt_media_bricks.comp")));
         topLevel =
                 new TopLevel(
                         compute(state, "shaders/ultra/rt_instances.comp"),

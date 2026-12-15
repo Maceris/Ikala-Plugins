@@ -13,6 +13,7 @@
 #include "baked_mesh.glsl"
 #include "ultra/rt_masks.glsl"
 #include "media_shapes.glsl"
+#include "ultra/media_grid.glsl"
 #define SKINNING_NO_VERTEX_INPUTS
 #include "skinning.glsl"
 
@@ -32,13 +33,14 @@ struct RtGeometry {
 };
 
 // The tables rays read past the push constants, see TopLevel: this frame's posed skinned parts,
-// see RtSkinnedHits, level of detail cells, see RtLodCells, media, see RtMedia, and the radiance
-// cache's cells, see radiance_cache.glsl, 0 for none
+// see RtSkinnedHits, level of detail cells, see RtLodCells, media, see RtMedia, the radiance
+// cache's cells, see radiance_cache.glsl, and the media grid, see RtGrid, 0 for none
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtExtras {
     uvec2 skinned;
     uvec2 lodCells;
     uvec2 media;
     uvec2 radianceCache;
+    uvec2 grid;
 };
 
 // The custom index of the one top level instance that holds this frame's media, boxes around them
@@ -253,13 +255,26 @@ bool rtCutoutCovers(RtGeometry geometry, uint customIndex, uint primitive, vec2 
     return alpha >= 0.5;
 }
 
+// The optical depth of the media grid's smoke along a ray, 0 with no grid this frame
+float rtGridDepth(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, float u)
+{
+    uvec2 address = RtExtras(geometry.extras).grid;
+    if (all(equal(address, uvec2(0)))) {
+        return 0.0;
+    }
+    vec3 unused;
+    return rtGridMarch(RtGrid(address), origin, direction, tMax, u, false, unused);
+}
+
 // How much light gets through along a ray, 0 if something solid stops it. Cut out blocks are
 // tested against their textures; translucent ones are left out unless the mask names them. Where
 // the mask names media, each medium the ray crosses dims it by its optical depth along the ray, in
 // any order, as multiplying doesn't care; with outside, media the ray starts in are left out, for
-// a point that shades itself by them already, as the fog's froxels do.
+// a point that shades itself by them already, as the fog's froxels do; withGrid adds the
+// media grid's smoke, which a point that works its own depth toward the light out from the grid
+// leaves out.
 float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask,
-    bool outside)
+    bool outside, bool withGrid)
 {
     if (all(equal(geometry.topLevel, uvec2(0)))) {
         return 1.0;
@@ -290,8 +305,22 @@ float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
             rayQueryConfirmIntersectionEXT(query);
         }
     }
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT
-        && through >= RT_MEDIA_OPAQUE ? through : 0.0;
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT
+            || through < RT_MEDIA_OPAQUE) {
+        return 0.0;
+    }
+    // The grid's smoke, marched once the ray is known to get through
+    if (withGrid && (mask & RT_MASK_MEDIA) != 0u) {
+        through *= exp(-rtGridDepth(geometry, origin, direction, tMax, u));
+    }
+    return through >= RT_MEDIA_OPAQUE ? through : 0.0;
+}
+
+// How much light gets through along a ray, the media grid's smoke included
+float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask,
+    bool outside)
+{
+    return rtVisibility(geometry, origin, direction, tMax, mask, outside, true);
 }
 
 // How much light gets through along a ray, media the ray starts in included, see above
