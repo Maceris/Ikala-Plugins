@@ -197,6 +197,14 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
   waves too fine to see do, but left speckle TAA didn't settle where bright sky and dark trees meet;
   the waves' own normals already vary the mirror ray from pixel to pixel.
 - 1.0 ms over a lake in the hills against 0.54 ms in High; 1.0 ms over the island's sea.
+- The view into the water is traced too: from above, the view bent by the waves' normal (Snell's
+  law) is followed by ray to what it reaches, up to 64 m, and the path's length through the water
+  is the ray's, replacing High's screen color shifted by the tilt and depth over the cosine. Where
+  the screen saw the point the ray reached (its depth there agrees within 2% or 5 cm), the screen's
+  color stands, already lit as everything on screen is, its fog taken back off; where it didn't,
+  off the screen or behind something in front of the water, the hit is shaded by ray, dimmed by the
+  water above it. Pool floors look raised and fill out to the near wall, as real water shows them.
+  Seen through a side or from under the water, the older ways stand. 0.24 ms more over the lake.
 - The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
   ran LWJGL's stack out.
 
@@ -209,8 +217,10 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
   them to show (`occupancyDetail`), trace.
 - Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
   surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
-- Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
-  need the path behind each pane traced, which a block world's flat panes hardly show.
+- Through the glass, the scene behind is still the raster's, bent by nothing. A pane is a flat slab:
+  a view through one leaves parallel to how it entered, only shifted sideways by a little of the
+  pane's thickness, so tracing it would cost a ray a pixel to show almost nothing. Water's surface
+  is curved by its waves, which is why its view in is traced.
 
 ## Skinned meshes in rays
 
@@ -233,7 +243,11 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - `RtGeometry` grew a ninth address for the table (`UltraLighting.GEOMETRY_SIZE`); 0 when no part is
   in the frame's structure.
 - In first person the player's own body, drawn for shadows only, casts a traced shadow with legs and
-  arms as sharp as the sun's disc allows, and shows in water and glass. 1 Mi vertices a frame at most; past that, the rest
+  arms as sharp as the sun's disc allows, and shows in water and glass.
+- Models animated by `AnimationRender`'s pose copies have no model mesh entry (culling can't draw
+  them), so they aren't in the top level structure at all: no traced shadows or hits. Nothing uses
+  that path now (characters are skinned, creatures move rigid models), so it waits until something
+  does; it would take their pose copies as one more fast-built structure, as skinned parts do. 1 Mi vertices a frame at most; past that, the rest
   cast no traced shadow.
 
 ## In the game

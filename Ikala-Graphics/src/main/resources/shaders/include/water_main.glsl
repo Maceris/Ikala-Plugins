@@ -59,6 +59,12 @@ const float TRACED_LOWEST = 0.02;
 const float TRACED_REACH = 1024.0;
 // Texels a meter of the textures seen in reflections, for their level of detail
 const float TRACED_TEXELS_PER_METER = 16.0;
+// How far a view bent into the water is followed, in meters: past it, the water is deep
+const float TRACED_DEPTH_REACH = 64.0;
+// How near the point the screen saw must be to the bent view's hit, along the view, for the screen's
+// color to stand for it: a share of the distance, and at least this many meters
+const float TRACED_SEEN_SHARE = 0.02;
+const float TRACED_SEEN_LEAST = 0.05;
 
 #endif
 
@@ -247,6 +253,25 @@ vec3 behindPoint(ivec2 pixel, float behindDepth) {
     vec4 view = invProjectionMatrix * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, behindDepth, 1.0);
     return mat3(invViewMatrix) * (view.xyz / view.w);
 }
+
+#ifdef WATER_TRACED
+// The pixel a point relative to the camera lands on, false where it is off the screen or behind
+bool screenPixel(vec3 render, out ivec2 pixel) {
+    vec3 view = transpose(mat3(invViewMatrix)) * render;
+    pixel = ivec2(0);
+    if (view.z >= 0.0) {
+        return false;
+    }
+    vec4 clip = inverse(invProjectionMatrix) * vec4(view, 1.0);
+    vec2 ndc = clip.xy / clip.w;
+    if (any(greaterThan(abs(ndc), vec2(1.0)))) {
+        return false;
+    }
+    pixel = clamp(ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * screenSize), ivec2(0),
+        ivec2(screenSize) - 1);
+    return true;
+}
+#endif
 
 void main() {
     WaterTileData tile = tileList.waterTiles[outTile];
@@ -591,6 +616,61 @@ void main() {
             pixel = clamp(ivec2(uv * screenSize), ivec2(0), ivec2(screenSize) - 1);
         }
     }
+#ifdef WATER_TRACED
+    // Ultra quality: the view bent into the water by the waves' normal, followed by ray to what it
+    // reaches, instead of the screen's color shifted by the tilt. Where the screen saw that same
+    // point, its color stands, lit as everything on screen is; where it didn't, off the screen or
+    // hidden behind something in front of the water, the hit is shaded by ray, its light dimmed by
+    // the water above it. The path's length through the water is the ray's.
+    bool bentTraced = false;
+    vec3 bentBottom = vec3(0.0);
+    float bentLength = DEEP;
+    float bentBelow = DEEP;
+    if (!side && underWater == 0 && any(notEqual(geometry.topLevel, uvec2(0)))) {
+        vec3 bent = refract(normalize(outRenderPosition), normal, 1.0 / WATER_INDEX);
+        if (dot(bent, bent) > 0.0) {
+            bentTraced = true;
+            vec3 origin = outRenderPosition - up * rtOffset(length(outRenderPosition));
+            RtHit hit = rtClosestHit(geometry, origin, bent, TRACED_DEPTH_REACH, RT_MASK_SHADED);
+            if (hit.t >= 0.0) {
+                vec3 at = origin + bent * hit.t;
+                bentLength = hit.t;
+                bentBelow = max(outRenderPosition.y - at.y, 0.0);
+                ivec2 seenPixel;
+                bool seen = false;
+                if (screenPixel(at, seenPixel)) {
+                    float seenDepth =
+                        texelFetch(bindlessTextures[nonuniformEXT(behindDepthIndex)], seenPixel, 0)
+                            .x;
+                    float away = length(at);
+                    seen = seenDepth < 1.0 && abs(length(behindPoint(seenPixel, seenDepth)) - away)
+                        < max(TRACED_SEEN_LEAST, away * TRACED_SEEN_SHARE);
+                }
+                if (seen) {
+                    bentBottom =
+                        texelFetch(bindlessTextures[nonuniformEXT(behindColorIndex)], seenPixel, 0)
+                            .rgb;
+                    if ((fog.enabled & FOG_ENABLED) != 0) {
+                        vec3 seenView = transpose(mat3(invViewMatrix)) * at;
+                        FogSeen fogged = fogInFront(vec2(seenPixel) + 0.5, -seenView.z,
+                            fog.logScale);
+                        bentBottom = max(bentBottom - fogged.light, vec3(0.0))
+                            / max(fogged.through, vec3(1e-3));
+                    }
+                } else {
+                    float footprint = (length(outRenderPosition) + hit.t) * pixelAngle
+                        * TRACED_TEXELS_PER_METER;
+                    // Its light came down through the water above it
+                    bentBottom = rtClampRadiance(rtHitRadiance(geometry, hit, origin, bent, 0.0,
+                        vec2(0.5), tracedLightRoot != TRACED_NO_TREE, tracedLightRoot,
+                        blueNoise(ivec2(gl_FragCoord.xy)), false, vec2(0.5),
+                        max(log2(footprint), 0.0)))
+                        * exp(-extinction * bentBelow / max(muSun, 0.05));
+                }
+            }
+        }
+    }
+#endif
     float behindDepth = texelFetch(bindlessTextures[nonuniformEXT(behindDepthIndex)], pixel, 0).x;
     vec3 bottom = vec3(0.0);
     float depthBelow = DEEP;
@@ -612,6 +692,13 @@ void main() {
         bottom = texelFetch(bindlessTextures[nonuniformEXT(behindColorIndex)], pixel, 0).rgb;
     }
     float distance = depthBelow / muView;
+#ifdef WATER_TRACED
+    if (bentTraced) {
+        bottom = bentBottom;
+        depthBelow = bentBelow;
+        distance = bentLength;
+    }
+#endif
     // The light's way down to what is seen: through a side, what is behind is about as deep as
     // the side's point, lit from the surface just above
     float down = depthBelow / muSun;
