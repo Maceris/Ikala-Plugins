@@ -780,6 +780,35 @@ bool usesShadowMap(Light light)
 #endif
 }
 
+// The blue noise threshold at a pixel this frame, from 0 to 1: the tile's value shifted by the
+// golden ratio a frame, in fixed point so it keeps its precision however many frames pass
+float blueNoise(ivec2 pixel)
+{
+    if (blueNoiseIndex < 0 || pixel.x < 0) {
+        return 0.5;
+    }
+    ivec2 size = textureSize(bindlessTextures[nonuniformEXT(blueNoiseIndex)], 0);
+    float threshold = texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], pixel % size, 0).r;
+    float shift = float(frameNumber * 2654435769u) * (1.0 / 4294967296.0);
+    return fract(threshold + shift);
+}
+
+// How much a light or group of the light tree could light a point, for picking among them: power
+// over the squared distance, no nearer than the group's radius or NEAREST_STRENGTH_DISTANCE
+float treeWeight(uint child, vec3 viewPosition)
+{
+    if ((child & LIGHT_TREE_LEAF) != 0) {
+        Light light = lights[child & ~LIGHT_TREE_LEAF];
+        vec3 apart = light.position - viewPosition;
+        float squared = max(dot(apart, apart), NEAREST_STRENGTH_DISTANCE * NEAREST_STRENGTH_DISTANCE);
+        return light.intensity * dot(light.color, STRENGTH_LUMINANCE) / squared;
+    }
+    LightTreeNode node = lightTree[child];
+    vec3 apart = node.center - viewPosition;
+    float near = max(node.radius, NEAREST_STRENGTH_DISTANCE);
+    return node.power / max(dot(apart, apart), near * near);
+}
+
 #ifdef OCCUPANCY_SET
 #include "occupancy.glsl"
 // How much of the light from the lights the last lit surface marched rays for got through, from 0
@@ -851,35 +880,6 @@ bool crossesChange(vec3 from, vec3 to)
         }
     }
     return false;
-}
-
-// The blue noise threshold at a pixel this frame, from 0 to 1: the tile's value shifted by the
-// golden ratio a frame, in fixed point so it keeps its precision however many frames pass
-float blueNoise(ivec2 pixel)
-{
-    if (blueNoiseIndex < 0 || pixel.x < 0) {
-        return 0.5;
-    }
-    ivec2 size = textureSize(bindlessTextures[nonuniformEXT(blueNoiseIndex)], 0);
-    float threshold = texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], pixel % size, 0).r;
-    float shift = float(frameNumber * 2654435769u) * (1.0 / 4294967296.0);
-    return fract(threshold + shift);
-}
-
-// How much a light or group of the light tree could light a point, for picking among them: power
-// over the squared distance, no nearer than the group's radius or NEAREST_STRENGTH_DISTANCE
-float treeWeight(uint child, vec3 viewPosition)
-{
-    if ((child & LIGHT_TREE_LEAF) != 0) {
-        Light light = lights[child & ~LIGHT_TREE_LEAF];
-        vec3 apart = light.position - viewPosition;
-        float squared = max(dot(apart, apart), NEAREST_STRENGTH_DISTANCE * NEAREST_STRENGTH_DISTANCE);
-        return light.intensity * dot(light.color, STRENGTH_LUMINANCE) / squared;
-    }
-    LightTreeNode node = lightTree[child];
-    vec3 apart = node.center - viewPosition;
-    float near = max(node.radius, NEAREST_STRENGTH_DISTANCE);
-    return node.power / max(dot(apart, apart), near * near);
 }
 
 // How much of a light at renderLight reaches a point, by ray: traced in Ultra quality, else

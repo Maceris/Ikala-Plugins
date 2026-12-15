@@ -931,6 +931,9 @@ public class WaterRender implements RenderStage {
                             constants,
                             ShaderBindings.Water.TRACED_GEOMETRY_OFFSET,
                             UltraLighting.GEOMETRY_SIZE));
+            constants.putInt(
+                    ShaderBindings.Water.TRACED_LIGHT_ROOT_OFFSET,
+                    state.perFrameData[state.frameIndex].lightTreeRoot);
         }
         return MemoryUtil.memSlice(constants, 0, pushSize(state));
     }

@@ -38,6 +38,9 @@ vec3 rtSkyIrradiance(vec3 normal)
     return ambientLight.intensity * ambientLight.color;
 }
 
+// The light tree top a traced surface shader is given when no tree was built this frame
+const uint TRACED_NO_TREE = 0xFFFFFFFFu;
+
 // How far short of a light a shadow ray stops, so a torch's own stick doesn't shadow it; as
 // ultra_light.comp's LIGHT_FIXTURE_CLEARANCE
 const float RT_LIGHT_CLEARANCE = 0.12;
@@ -45,9 +48,7 @@ const float RT_LIGHT_CLEARANCE = 0.12;
 // The irradiance at a render space point facing a render space normal from one light, picked down
 // the light tree from root by u in proportion to each group's power over its squared distance, as
 // stochastic lightcuts do, through a shadow ray from origin, over the chance of picking it: on
-// average, the light from every light. Needs the light tree's helpers, which lighting.glsl has
-// with the occupancy set.
-#ifdef OCCUPANCY_SET
+// average, the light from every light
 vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, uint root, float u)
 {
     mat3 toView = transpose(mat3(invViewMatrix));
@@ -103,7 +104,6 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
         max(distance - RT_LIGHT_CLEARANCE, 0.0), RT_MASK_SHADOW);
     return light.color * intensity * facing * visible / chance;
 }
-#endif
 
 // The light a surface the ray hit gives off back along it: its average color, as far stand-ins
 // draw it, lit by the sun through a shadow ray toward a point on its disk picked by u, by one of
@@ -135,11 +135,9 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
         float visible = rtVisibility(geometry, hitOrigin, sunDirection, 10000.0, RT_MASK_SHADOW);
         irradiance += directionalLight.color * directionalLight.intensity * facing * visible;
     }
-#ifdef OCCUPANCY_SET
     if (lightTreeBuilt) {
         irradiance += rtLightIrradiance(geometry, at, hit.normal, hitOrigin, lightRoot, w);
     }
-#endif
     float open = skyVisibility(at, hit.normal);
     vec3 bounced = rtSkyIrradiance(hit.normal) * open;
 #ifdef RC_SET

@@ -36,8 +36,10 @@ layout(push_constant) uniform Constants {
     // Nonzero if the camera is under water, which then sees surfaces and sides from inside
     int underWater;
 #ifdef WATER_TRACED
-    // The scene, for Ultra quality's reflections, see rt_scene.glsl
+    // The scene, for Ultra quality's reflections, see rt_scene.glsl, and the light tree's top
+    // for lights at their hits, TRACED_NO_TREE for none
     RtGeometry geometry;
+    uint tracedLightRoot;
 #endif
 };
 

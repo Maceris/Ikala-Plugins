@@ -56,8 +56,10 @@ layout(push_constant) uniform Constants {
     // The frame number, for the hand over's dither
     uint frame;
 #ifdef TRANSLUCENT_TRACED
-    // The scene, for Ultra quality's reflections, see rt_scene.glsl
+    // The scene, for Ultra quality's reflections, see rt_scene.glsl, and the light tree's top
+    // for lights at their hits, TRACED_NO_TREE for none
     RtGeometry geometry;
+    uint tracedLightRoot;
 #endif
 };
 
@@ -163,8 +165,10 @@ void main() {
             rtSpecularLight = rtSkyRadiance(mirrored, material.roughness);
         } else {
             float footprint = (distance + hit.t) * TRACED_PIXEL_ANGLE * TRACED_TEXELS_PER_METER;
+            // One light picked down the tree a pixel, which the frames average
             rtSpecularLight = rtClampRadiance(rtHitRadiance(geometry, hit, origin, mirrored, 0.0,
-                vec2(0.5), false, 0u, 0.0, false, vec2(0.5), max(log2(footprint), 0.0)));
+                vec2(0.5), tracedLightRoot != TRACED_NO_TREE, tracedLightRoot,
+                blueNoise(ivec2(gl_FragCoord.xy)), false, vec2(0.5), max(log2(footprint), 0.0)));
         }
     }
 #endif

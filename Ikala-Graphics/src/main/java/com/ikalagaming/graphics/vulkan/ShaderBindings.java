@@ -668,9 +668,16 @@ public class ShaderBindings {
         public static final int TRACED_GEOMETRY_OFFSET =
                 (PUSH_CONSTANTS_SIZE + Long.BYTES - 1) / Long.BYTES * Long.BYTES;
 
-        /** Ultra quality's surface shader's push constants, with the geometry. */
-        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+        /**
+         * Where Ultra quality's surface shader keeps the light tree's top, for lights at its
+         * reflections' hits, -1 for no tree.
+         */
+        public static final int TRACED_LIGHT_ROOT_OFFSET =
                 TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
+
+        /** Ultra quality's push constants: the geometry, then the light tree's top. */
+        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+                TRACED_LIGHT_ROOT_OFFSET + Integer.BYTES;
 
         /** The grid's step: the last grid's address, then the next's, the mask's, disturbances'. */
         public static final int WAVELETS_LAST_OFFSET = 0;
@@ -903,9 +910,16 @@ public class ShaderBindings {
         public static final int TRACED_GEOMETRY_OFFSET =
                 (PUSH_CONSTANTS_SIZE + Long.BYTES - 1) / Long.BYTES * Long.BYTES;
 
-        /** Ultra quality's translucent shader's push constants, with the geometry. */
-        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+        /**
+         * Where Ultra quality's translucent shader keeps the light tree's top, for lights at its
+         * reflections' hits, -1 for no tree.
+         */
+        public static final int TRACED_LIGHT_ROOT_OFFSET =
                 TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
+
+        /** Ultra quality's push constants: the geometry, then the light tree's top. */
+        public static final int TRACED_PUSH_CONSTANTS_SIZE =
+                TRACED_LIGHT_ROOT_OFFSET + Integer.BYTES;
 
         /**
          * The constant_id of {@code VOLUME_FADE} in {@code translucent.frag} and {@code

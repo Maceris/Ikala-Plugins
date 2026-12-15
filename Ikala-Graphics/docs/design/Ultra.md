@@ -181,11 +181,18 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
   in the surface's own draw (`ultra/water_traced.frag`, sharing `water_main.glsl` with `water.frag`,
   built the first time Ultra is on). Where it hits nothing, the sky map, with no guess at how open
   the sky is; the reflection fades back to the old sky reflection only for very rough water.
-- Hits are shaded as the traced diffuse light's are, through `rtHitRadiance`, but with no random
-  numbers: the sun's middle, the sky as open as the sky map says, and glow. Their color is the
-  texture's at the hit (`RtHit` carries texture coordinates now), at a level of detail from the ray's
-  footprint, so reflections show blocks, not average colors. Lights at the hits are left out for
-  now: torches show in reflections by their own glow.
+- Hits are shaded as the traced diffuse light's are, through `rtHitRadiance`: the sun's middle, the
+  sky as open as the sky map says, glow, and one light picked down the light tree by the pixel's
+  blue noise, through a shadow ray, which the frames average. Their color is the texture's at the
+  hit (`RtHit` carries texture coordinates now), at a level of detail from the ray's footprint, so
+  reflections show blocks, not average colors.
+- The light tree's top goes in the push constants after the geometry (`TRACED_LIGHT_ROOT_OFFSET`),
+  `TRACED_NO_TREE` for none. Picking down the tree needed only `treeWeight` and `blueNoise`, which
+  moved out of `lighting.glsl`'s occupancy block so shaders without the occupancy set have them.
+- The radiance cache was the other choice for lighting hits, as Lumen's surface cache is: smoother,
+  but its cells are as big as a block a few meters away and hold the sun too, so sharp reflections
+  would show cell edges and lose the sun's crisp shadows. A torch-lit wall is small enough that one
+  pick a pixel among a few lights settles under TAA.
 - Picking the ray from the GGX normals the view sees, a different one each frame, blurred as
   waves too fine to see do, but left speckle TAA didn't settle where bright sky and dark trees meet;
   the waves' own normals already vary the mirror ray from pixel to pixel.
@@ -198,7 +205,7 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - Smooth translucent surfaces trace the same mirror ray as water, in their own draw
   (`ultra/translucent_traced.frag`, sharing `translucent_main.glsl`), shaded the same way, and hand it
   to `lightSurface` as `rtSpecularLight`, which already fades it in by roughness as the traced
-  reflections of opaque surfaces do. Only the panes in front, where enough light gets through for
+  reflections of opaque surfaces do. Lights reach its hits as they do water's. Only the panes in front, where enough light gets through for
   them to show (`occupancyDetail`), trace.
 - Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
   surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.

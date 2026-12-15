@@ -510,8 +510,10 @@ void main() {
         } else {
             // Textures sharp as the ray's footprint where it lands allows, at 16 texels a meter
             float footprint = (distance + hit.t) * pixelAngle * TRACED_TEXELS_PER_METER;
+            // One light picked down the tree a pixel, which the frames average
             seen = rtClampRadiance(rtHitRadiance(geometry, hit, origin, mirrored, 0.0, vec2(0.5),
-                false, 0u, 0.0, false, vec2(0.5), max(log2(footprint), 0.0)));
+                tracedLightRoot != TRACED_NO_TREE, tracedLightRoot,
+                blueNoise(ivec2(gl_FragCoord.xy)), false, vec2(0.5), max(log2(footprint), 0.0)));
         }
         skyReflected = mix(skyReflected, seen, traced);
     }

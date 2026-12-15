@@ -297,6 +297,9 @@ public class TranslucentRender implements RenderStage {
                                     constants,
                                     ShaderBindings.Translucent.TRACED_GEOMETRY_OFFSET,
                                     UltraLighting.GEOMETRY_SIZE));
+                    constants.putInt(
+                            ShaderBindings.Translucent.TRACED_LIGHT_ROOT_OFFSET,
+                            state.perFrameData[state.frameIndex].lightTreeRoot);
                 }
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
