@@ -113,6 +113,9 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
   pixels it stands for; weighing it as at the first of them copied its noise onto every even pixel and
   averaged it on the odd ones, another grid. The a-trous luminance test reads a 3 by 3 blur of the variance,
   as SVGF does.
+- A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
+  reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
+  dots without it.
 
 ### Radiance cache, for light that bounced more than once
 
@@ -135,63 +138,6 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
 - The bounce ray doubles the diffuse trace: 0.34 to 0.69 ms over terrain at radius 8, whole frame about
   5.3 ms. `.ultraRadianceCache=false` turns the cache off.
 - Not yet: steadier light from lights; one sample a hit still leaves faint blotches near torches.
-
-### Fog shadowed by rays where it had no shadow maps
-
-- The fog's froxels kept their shadow cascades for the sun, which are cheap and as sharp as a froxel
-  needs; past the last cascade, where the sky map stood in, a shadow ray toward the sun's middle.
-- Lights without shadow maps lit the fog through walls: at night every torch in a hamlet hazed the whole
-  view. Ultra sums those lights unshadowed, picks one by its share of the sum, and traces one shadow ray
-  toward it, the sum times what it sees, as the ratio estimator lights surfaces. The fog's own blending of
-  frames averages the pick. Light now leaves huts by their doorways, in shafts.
-- `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
-  one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
-  pays for it. Its cost hardly differs: 0.16 ms in fog at night, 0.14 ms over terrain.
-
-### Water mirrors what is around it
-
-- The water reflected the sky map alone, so lakes under trees and the sea by an island showed gray sky.
-  Ultra's water traces a ray along the mirror direction of the waves' normal from every water pixel,
-  in the surface's own draw (`ultra/water_traced.frag`, sharing `water_main.glsl` with `water.frag`,
-  built the first time Ultra is on). Where it hits nothing, the sky map, with no guess at how open
-  the sky is; the reflection fades back to the old sky reflection only for very rough water.
-- Hits are shaded as the traced diffuse light's are, through `rtHitRadiance`, but with no random
-  numbers: the sun's middle, the sky as open as the sky map says, and glow. Their color is the
-  texture's at the hit (`RtHit` carries texture coordinates now), at a level of detail from the ray's
-  footprint, so reflections show blocks, not average colors. Lights at the hits are left out for
-  now: torches show in reflections by their own glow.
-- Picking the ray from the GGX normals the view sees, a different one each frame, blurred as
-  waves too fine to see do, but left speckle TAA didn't settle where bright sky and dark trees meet;
-  the waves' own normals already vary the mirror ray from pixel to pixel.
-- 1.0 ms over a lake in the hills against 0.54 ms in High; 1.0 ms over the island's sea.
-- The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
-  ran LWJGL's stack out.
-
-### Glass mirrors what is around it
-
-- Smooth translucent surfaces trace the same mirror ray as water, in their own draw
-  (`ultra/translucent_traced.frag`, sharing `translucent_main.glsl`), shaded the same way, and hand it
-  to `lightSurface` as `rtSpecularLight`, which already fades it in by roughness as the traced
-  reflections of opaque surfaces do. Only the panes in front, where enough light gets through for
-  them to show (`occupancyDetail`), trace.
-- Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
-  surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
-- Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
-  need the path behind each pane traced, which a block world's flat panes hardly show.
-
-### In the game
-
-- `-Dikala.graphics.quality=ultra` starts the game in a quality over the player's choice, for checks
-  and measurements: headless runs otherwise keep the defaults. Ultra falls back to High without ray
-  tracing.
-- Lotomation's seed 1 world around its spawn, 1920x1080, headless: Ultra's GPU frame is 2.6 to 4.3 ms
-  at the 95th percentile at noon over hills and trees, 3.6 ms at night, 3 ms over freshly
-  generated ground after a 400 m flight (a single 15.6 ms frame while it loaded). 60 fps leaves
-  room to spare at full resolution, so Ultra renders at the output's size, without a lower render
-  scale and upscaling.
-- A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
-  reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
-  dots without it.
 
 ## Reflections traced the same way, for smooth surfaces
 
@@ -216,3 +162,56 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - `.diffuseView=true` shows the filtered light alone, as it lights white; `.ultraDiffuse=false` turns it off
   to compare.
 
+## Fog shadowed by rays where it had no shadow maps
+
+- The fog's froxels kept their shadow cascades for the sun, which are cheap and as sharp as a froxel
+  needs; past the last cascade, where the sky map stood in, a shadow ray toward the sun's middle.
+- Lights without shadow maps lit the fog through walls: at night every torch in a hamlet hazed the whole
+  view. Ultra sums those lights unshadowed, picks one by its share of the sum, and traces one shadow ray
+  toward it, the sum times what it sees, as the ratio estimator lights surfaces. The fog's own blending of
+  frames averages the pick. Light now leaves huts by their doorways, in shafts.
+- `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
+  one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
+  pays for it. Its cost hardly differs: 0.16 ms in fog at night, 0.14 ms over terrain.
+
+## Water mirrors what is around it
+
+- The water reflected the sky map alone, so lakes under trees and the sea by an island showed gray sky.
+  Ultra's water traces a ray along the mirror direction of the waves' normal from every water pixel,
+  in the surface's own draw (`ultra/water_traced.frag`, sharing `water_main.glsl` with `water.frag`,
+  built the first time Ultra is on). Where it hits nothing, the sky map, with no guess at how open
+  the sky is; the reflection fades back to the old sky reflection only for very rough water.
+- Hits are shaded as the traced diffuse light's are, through `rtHitRadiance`, but with no random
+  numbers: the sun's middle, the sky as open as the sky map says, and glow. Their color is the
+  texture's at the hit (`RtHit` carries texture coordinates now), at a level of detail from the ray's
+  footprint, so reflections show blocks, not average colors. Lights at the hits are left out for
+  now: torches show in reflections by their own glow.
+- Picking the ray from the GGX normals the view sees, a different one each frame, blurred as
+  waves too fine to see do, but left speckle TAA didn't settle where bright sky and dark trees meet;
+  the waves' own normals already vary the mirror ray from pixel to pixel.
+- 1.0 ms over a lake in the hills against 0.54 ms in High; 1.0 ms over the island's sea.
+- The bottom level structures' builds and compactions take a stack frame each: hundreds in one frame
+  ran LWJGL's stack out.
+
+## Glass mirrors what is around it
+
+- Smooth translucent surfaces trace the same mirror ray as water, in their own draw
+  (`ultra/translucent_traced.frag`, sharing `translucent_main.glsl`), shaded the same way, and hand it
+  to `lightSurface` as `rtSpecularLight`, which already fades it in by roughness as the traced
+  reflections of opaque surfaces do. Only the panes in front, where enough light gets through for
+  them to show (`occupancyDetail`), trace.
+- Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
+  surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
+- Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
+  need the path behind each pane traced, which a block world's flat panes hardly show.
+
+## In the game
+
+- `-Dikala.graphics.quality=ultra` starts the game in a quality over the player's choice, for checks
+  and measurements: headless runs otherwise keep the defaults. Ultra falls back to High without ray
+  tracing.
+- Lotomation's seed 1 world around its spawn, 1920x1080, headless: Ultra's GPU frame is 2.6 to 4.3 ms
+  at the 95th percentile at noon over hills and trees, 3.6 ms at night, 3 ms over freshly
+  generated ground after a 400 m flight (a single 15.6 ms frame while it loaded). 60 fps leaves
+  room to spare at full resolution, so Ultra renders at the output's size, without a lower render
+  scale and upscaling.
