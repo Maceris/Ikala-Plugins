@@ -75,6 +75,12 @@ public final class GateBenchmark {
     /** How many frames to let settle once everything is resident, before measuring. */
     public static final int SETTLE_FRAMES = 60;
 
+    /**
+     * How many frames past {@link #SETTLE_FRAMES} to wait at most for Ultra's rays to see the level
+     * of detail drawn, as building their structures costs time on the GPU.
+     */
+    private static final int RAY_SETTLE_FRAMES = 6000;
+
     /** The sun's color. */
     private static final Vector3f SUN_COLOR = new Vector3f(1, 1, 1);
 
@@ -86,6 +92,12 @@ public final class GateBenchmark {
 
     /** The property that starts a run at startup. */
     public static final String PROPERTY = "ikala.benchmark";
+
+    /**
+     * After {@link #PROPERTY}, the startup property naming a ready-made run to start, by its id in
+     * {@link GatePresets}, when no recipe is named.
+     */
+    public static final String PRESET_SUFFIX = ".preset";
 
     /** Where a run is. */
     public enum Phase {
@@ -130,6 +142,9 @@ public final class GateBenchmark {
 
     /** The scene's view distance before the run set its own. */
     private double previousViewDistance = Double.NaN;
+
+    /** The quality before the run set its own, or null if it kept it. */
+    private GraphicsSettings.Quality previousQuality;
 
     /** The context everything is made under. */
     private final GraphicsContext graphics;
@@ -396,12 +411,63 @@ public final class GateBenchmark {
      * @param preset The run.
      */
     public static void start(GatePresets.@NonNull Preset preset) {
+        start(preset, true);
+    }
+
+    /**
+     * Start a ready-made run, stopping any in progress and removing a kept world. Render thread
+     * only.
+     *
+     * @param preset The run.
+     * @param keepWorld Whether to leave the world in place when the run finishes, to look around
+     *     in.
+     */
+    public static void start(GatePresets.@NonNull Preset preset, boolean keepWorld) {
         stop();
         removeWorld();
-        current = new GateBenchmark(preset.recipe(), preset.radius(), 0, true, preset.lod(), false);
+        current =
+                new GateBenchmark(
+                        preset.recipe(), preset.radius(), 0, keepWorld, preset.lod(), false);
         current.options.putAll(preset.options());
         current.views.addAll(preset.views());
+        current.useQuality();
         current.begin();
+    }
+
+    /**
+     * Draw at the quality the startup property or else the run's options name, if any, remembering
+     * the one before to put back when the world goes. The property comes first so a ready-made run
+     * can be compared at another quality. A device that can't ray trace draws Ultra runs at High.
+     */
+    private void useQuality() {
+        final String property = System.getProperty(PROPERTY + "." + GateOptions.QUALITY);
+        final String quality = property != null ? property : options.get(GateOptions.QUALITY);
+        if (quality == null) {
+            return;
+        }
+        final GraphicsSettings.Quality chosen =
+                GraphicsSettings.Quality.valueOf(quality.trim().toUpperCase(Locale.ROOT));
+        final GraphicsSettings.Quality before = GraphicsManager.getRequestedQuality();
+        if (chosen != before) {
+            previousQuality = before;
+            GraphicsManager.setQuality(chosen);
+        }
+    }
+
+    /**
+     * The ready-made run with an id.
+     *
+     * @param id The id.
+     * @return The run.
+     * @throws IllegalArgumentException If there is none with that id.
+     */
+    static GatePresets.Preset preset(@NonNull String id) {
+        for (GatePresets.Preset preset : GatePresets.PRESETS) {
+            if (preset.id().equals(id.trim())) {
+                return preset;
+            }
+        }
+        throw new IllegalArgumentException("No benchmark preset " + id);
     }
 
     /**
@@ -587,7 +653,14 @@ public final class GateBenchmark {
         if (!checkedProperty) {
             checkedProperty = true;
             final String recipe = System.getProperty(PROPERTY);
-            if (recipe != null) {
+            final String presetId = System.getProperty(PROPERTY + PRESET_SUFFIX);
+            if (presetId != null && recipe == null) {
+                final boolean keep = Boolean.getBoolean(PROPERTY + ".keep");
+                unattended = !keep;
+                GraphicsManager.getUiManager().setSurfacesHidden(true);
+                GateOptions.applyStartupSettings(scene);
+                start(preset(presetId), keep);
+            } else if (recipe != null) {
                 final boolean keep = Boolean.getBoolean(PROPERTY + ".keep");
                 // Close the app when done, unless the world stays to look around in, which plugin
                 // menus would cover
@@ -661,6 +734,7 @@ public final class GateBenchmark {
             GateStamps.addRoof(options, terrain);
             GateLeakTest.addRoof(options, terrain);
             thinWalls = GateThinWalls.lay(options, terrain);
+            GateRoom.lay(options, terrain);
             terrain.setWaterTiles(terrain.hasLakes());
             this.terrain = terrain;
             water.layOutLakes(terrain);
@@ -798,7 +872,7 @@ public final class GateBenchmark {
             }
             case SETTLING -> {
                 placeCamera(scene, 0);
-                if (--settleLeft <= 0) {
+                if (--settleLeft <= 0 && raysSettled()) {
                     phase = Phase.MEASURING;
                     measureStart = System.nanoTime();
                     shadowCacheAtStart = renderer().getState().sunShadows.stats();
@@ -1331,6 +1405,10 @@ public final class GateBenchmark {
         if (scene != null && !Double.isNaN(previousViewDistance)) {
             scene.setViewDistance(previousViewDistance);
         }
+        if (previousQuality != null) {
+            GraphicsManager.setQuality(previousQuality);
+            previousQuality = null;
+        }
         gateWorld.release();
         digs.clear();
     }
@@ -1351,6 +1429,24 @@ public final class GateBenchmark {
      */
     private boolean isBuilding() {
         return phase == Phase.BUILDING;
+    }
+
+    /**
+     * Whether Ultra's rays see what is drawn, if Ultra is on, else true; logs and gives up waiting
+     * after {@link #RAY_SETTLE_FRAMES}. Render thread only, while settling.
+     *
+     * @return True if measuring may start.
+     */
+    private boolean raysSettled() {
+        final var state = renderer().getState();
+        if (state.ultra == null || state.ultra.isSettled(state)) {
+            return true;
+        }
+        if (settleLeft < -RAY_SETTLE_FRAMES) {
+            log.warn("Gate benchmark measuring before rays see all the level of detail");
+            return true;
+        }
+        return false;
     }
 
     /**

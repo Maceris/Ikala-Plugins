@@ -50,6 +50,27 @@ public final class GatePresets {
                     "stream",
                     "true");
 
+    /** The quality option's value for path tracing. */
+    private static final String ULTRA = "ultra";
+
+    /** The option placing the camera, held still with {@link #HEADING} and {@link #PITCH}. */
+    private static final String TURN_AT = "turnAt";
+
+    /** The option for which way the camera faces, in degrees: 0 faces -z, 90 faces +x. */
+    private static final String HEADING = "heading";
+
+    /** The option for how far the camera looks down, in degrees. */
+    private static final String PITCH = "pitch";
+
+    /** The option fixing the exposure, as EV100, so dim scenes aren't black. */
+    private static final String EXPOSURE = "exposure";
+
+    /** The option turning the sun off, leaving the world to its lights. */
+    private static final String NIGHT = "night";
+
+    /** Where the camera stands in {@link GateRoom}: a corner, looking toward the middle. */
+    private static final String IN_ROOM = "-5,3,5";
+
     /** The ready-made runs, in the order menus show them. */
     public static final List<Preset> PRESETS =
             List.of(
@@ -154,6 +175,152 @@ public final class GatePresets {
                             16,
                             true,
                             Map.of(),
+                            List.of()),
+                    new Preset(
+                            "rt-bounce",
+                            "Traced: bounce light",
+                            "Ultra. A closed stone room lit only by the sun through a hole in its"
+                                    + " roof: all but one patch of floor is lit by light bouncing"
+                                    + " off it, the far corners by two bounces or more",
+                            SyntheticTerrain.Recipe.HUTS,
+                            4,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateRoom.OPTION,
+                                    "bounce",
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    TURN_AT,
+                                    IN_ROOM,
+                                    HEADING,
+                                    "40",
+                                    PITCH,
+                                    "12",
+                                    EXPOSURE,
+                                    "11"),
+                            List.of()),
+                    new Preset(
+                            "rt-lamps",
+                            "Traced: glowing blocks",
+                            "Ultra. The same room closed, at night, lit only by two glowing"
+                                    + " blocks and no lights: light from emissive surfaces alone",
+                            SyntheticTerrain.Recipe.HUTS,
+                            4,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateRoom.OPTION,
+                                    "lamps",
+                                    NIGHT,
+                                    "true",
+                                    TURN_AT,
+                                    IN_ROOM,
+                                    HEADING,
+                                    "40",
+                                    PITCH,
+                                    "12",
+                                    EXPOSURE,
+                                    "7"),
+                            List.of()),
+                    new Preset(
+                            "rt-lights",
+                            "Traced: many lights",
+                            "Ultra. Huts at night under a torch every 6 blocks, thousands of"
+                                    + " lights, each shadowed by rays where it is sampled",
+                            SyntheticTerrain.Recipe.HUTS,
+                            8,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    NIGHT,
+                                    "true",
+                                    "torchGrid",
+                                    "6",
+                                    TURN_AT,
+                                    "0,14,24",
+                                    HEADING,
+                                    "0",
+                                    PITCH,
+                                    "35",
+                                    EXPOSURE,
+                                    "9"),
+                            List.of()),
+                    new Preset(
+                            "rt-media",
+                            "Traced: fog and smoke",
+                            "Ultra. Huts in fog under a low sun, shafts of light between them,"
+                                    + " with a column of smoke, a glowing sphere and a fog bank",
+                            SyntheticTerrain.Recipe.HUTS,
+                            8,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    "sunUp",
+                                    "20",
+                                    "fog",
+                                    "0.02,0.05,0",
+                                    "smoke",
+                                    "0,1,-12",
+                                    TURN_AT,
+                                    "0,5,20",
+                                    HEADING,
+                                    "-15",
+                                    PITCH,
+                                    "8"),
+                            List.of()),
+                    new Preset(
+                            "rt-mirrors",
+                            "Traced: reflections",
+                            "Ultra. Rows of tori from mirror smooth to rough metal and plastic,"
+                                    + " with pools of water behind them reflecting the huts",
+                            SyntheticTerrain.Recipe.HUTS,
+                            8,
+                            false,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    "shadingTest",
+                                    "2,1,-6",
+                                    "water",
+                                    "9,1,9",
+                                    TURN_AT,
+                                    "12,3,-22",
+                                    HEADING,
+                                    "180",
+                                    PITCH,
+                                    "10"),
+                            List.of()),
+                    new Preset(
+                            "rt-far",
+                            "Traced: far level of detail",
+                            "Ultra. The hills out to 512 m drawn with level of detail under a low"
+                                    + " sun, far hills shading each other by rays through level"
+                                    + " of detail",
+                            SyntheticTerrain.Recipe.HILLS,
+                            32,
+                            true,
+                            Map.of(
+                                    GateOptions.QUALITY,
+                                    ULTRA,
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    "sunUp",
+                                    "12",
+                                    TURN_AT,
+                                    "0,70,0",
+                                    HEADING,
+                                    "45",
+                                    PITCH,
+                                    "8"),
                             List.of()));
 
     /** Constants only. */

@@ -10,7 +10,7 @@ level of detail cache.
 
 It can be run from the Benchmark section of the Graphics Debug window, or from the command line.
 
-Ready-made runs, `GateBenchmark.PRESETS`, pair a world with its scene options and places to look
+Ready-made runs, `GatePresets.PRESETS`, pair a world with its scene options and places to look
 from, and keep the world to look around in once measured; the asset editor's main menu lists them
 under Benchmarks, and `GateBenchmark.start(preset)` opens one. There is one per landscape, with
 every feature in it, and two worst cases:
@@ -28,6 +28,26 @@ every feature in it, and two worst cases:
 - *Caves*, and the worst cases *Glass* (transparency) and *Jumble* (culling and level of detail on
   real shapes).
 
+The *Traced* runs measure Ultra's path tracing one effect at a time, each with the camera held still
+so runs compare frame for frame, and a fixed exposure where the light is dim. They draw at Ultra,
+and put the quality back when their world goes; `-Dikala.benchmark.quality=high` runs one at High
+instead, to compare.
+- *Traced: bounce light* (`rt-bounce`): a closed stone room lit only by the sun through a hole in
+  its roof (`.room=bounce`). All but one patch of floor is lit by light bouncing off it, the far
+  corners by two bounces or more, so it measures the traced diffuse light and the radiance cache.
+- *Traced: glowing blocks* (`rt-lamps`): the same room closed, at night, lit only by two glowing
+  lamp blocks and no lights (`.room=lamps`): light from emissive surfaces alone.
+- *Traced: many lights* (`rt-lights`): huts at night under a torch every 6 blocks, each light
+  shadowed by rays where it is sampled.
+- *Traced: fog and smoke* (`rt-media`): huts in fog under a low sun, with the test smoke, glowing
+  sphere and fog bank (`.smoke`).
+- *Traced: reflections* (`rt-mirrors`): the shading test's tori, mirror smooth to rough, with the
+  test water tiles behind them.
+- *Traced: far level of detail* (`rt-far`): the hills out to 512 m with level of detail under a low
+  sun, so far hills shade each other by rays through their level of detail.
+
+Skinned characters have no traced run yet: the gate's worlds hold none.
+
 Weather, particle effects, the water body, fog, haze and the sky are changed from the debug window
 while the world is kept, see below, or as startup properties for timing: for every water feature at
 once, run the island with `.wind=12,30`, `.loopWaves=6`, `.ripples=0,40,1,0.05,1` and
@@ -40,6 +60,8 @@ These are Java system properties, given before `-jar`:
 | Option | Default | What it does |
 | --- | --- | --- |
 | `-Dikala.benchmark=<recipe>` | not set | Runs the benchmark at startup. `<recipe>` is the world: `TERRAIN` (hills, caves, plants and trees, tuned to the expected load), `CHECKERBOARD` (a block in every other cell, the worst case for face culling), `CAVES` (rock full of caves under a solid roof, the worst case for occlusion) `GLASS` (walls of clear and tinted glass every few blocks, the worst case for transparency), `ISLAND` (a small hilly island in a wide sea, its water drawn as water tiles; see `.waterBody`) or `JUMBLE` (the hills, their top six blocks an even mix of cubes, slabs, stairs of every shape and facing, glass panes, lecterns and chests, the worst case for face culling and level of detail on real shapes). |
+| `-Dikala.benchmark.preset=<id>` | not set | Runs a ready-made run at startup, by its id (`island`, `rt-bounce` and so on), when no recipe is named. Other options still apply; `.keep=true` keeps its world. |
+| `-Dikala.benchmark.room=<bounce or lamps>` | not set | In the `HUTS` recipe, clears the huts near the origin and lays a closed stone room 13 blocks square inside and 5 high, with a plank floor and roof: `bounce` opens a hole 3 blocks square in its roof, so the sun lights a patch of floor in the middle; `lamps` puts glowing lamp blocks in the middle of its ceiling and in a corner of its floor. The camera's corner is `.turnAt=-5,3,5 .heading=40 .pitch=12`. |
 | `-Dikala.benchmark.radius=<sections>` | `12` | The view distance, in 16-block sections. |
 | `-Dikala.benchmark.lights=<count>` | `0` | Scatters this many torches (point lights reaching 10 m) over the ground, the same ones every run, to measure many lights. |
 | `-Dikala.benchmark.lod=true` | `false` | Draws far sections through level of detail, built live from the sections, and frees their own opaque meshes on the GPU. Without it every section's meshes stay on the GPU, which dense worlds like `JUMBLE` outgrow past a small radius (the run fails with sections that didn't fit in the baked geometry buffers). |

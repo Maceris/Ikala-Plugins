@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.benchmark;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.ikalagaming.graphics.lod.CrackCheck;
 import com.ikalagaming.graphics.vulkan.FrameTimings;
@@ -238,8 +239,31 @@ class GateReportTest {
                         + " haze=true, physicalSky=true, stream=true}\n"
                         + "caves Caves CAVES 8 false {}\n"
                         + "glass Glass GLASS 8 false {}\n"
-                        + "jumble Jumble JUMBLE 16 true {}\n",
+                        + "jumble Jumble JUMBLE 16 true {}\n"
+                        + "rt-bounce Traced: bounce light HUTS 4 false {exposure=11, heading=40,"
+                        + " physicalSky=true, pitch=12, quality=ultra, room=bounce,"
+                        + " turnAt=-5,3,5}\n"
+                        + "rt-lamps Traced: glowing blocks HUTS 4 false {exposure=7, heading=40,"
+                        + " night=true, pitch=12, quality=ultra, room=lamps, turnAt=-5,3,5}\n"
+                        + "rt-lights Traced: many lights HUTS 8 false {exposure=9, heading=0,"
+                        + " night=true, pitch=35, quality=ultra, torchGrid=6, turnAt=0,14,24}\n"
+                        + "rt-media Traced: fog and smoke HUTS 8 false {fog=0.02,0.05,0,"
+                        + " heading=-15, physicalSky=true, pitch=8, quality=ultra,"
+                        + " smoke=0,1,-12, sunUp=20, turnAt=0,5,20}\n"
+                        + "rt-mirrors Traced: reflections HUTS 8 false {heading=180,"
+                        + " physicalSky=true, pitch=10, quality=ultra, shadingTest=2,1,-6,"
+                        + " turnAt=12,3,-22, water=9,1,9}\n"
+                        + "rt-far Traced: far level of detail HILLS 32 true {heading=45,"
+                        + " physicalSky=true, pitch=8, quality=ultra, sunUp=12,"
+                        + " turnAt=0,70,0}\n",
                 out.toString());
         assertEquals(Map.of(), GatePresets.PRESETS.get(4).options());
+    }
+
+    /** The startup property finds a ready-made run by its id. */
+    @Test
+    void testPresetById() {
+        assertEquals("rt-far", GateBenchmark.preset(" rt-far ").id());
+        assertThrows(IllegalArgumentException.class, () -> GateBenchmark.preset("nowhere"));
     }
 }

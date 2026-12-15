@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.graph.MeshData;
 
 import lombok.NonNull;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -89,6 +90,15 @@ public final class BlockMeshes {
     /** How far a lectern's desk tilts toward its front, in degrees. */
     private static final double DESK_TILT = 22.5;
 
+    /** The lamp's glow's color, a warm white of luminance 1. */
+    private static final Vector3fc LAMP_GLOW = new Vector3f(1.25f, 0.95f, 0.65f);
+
+    /**
+     * How bright the lamp glows, in cd/m^2: a frosted bulb's glass is tens of thousands, a lit
+     * paper shade about a thousand.
+     */
+    private static final float LAMP_LUMINANCE = 2000;
+
     /**
      * Blocks with textures, and what to release when done with them.
      *
@@ -135,6 +145,9 @@ public final class BlockMeshes {
         meshes[SyntheticTerrain.STAIRS] =
                 stairs(material(0.62f, 0.45f, 0.26f, Material.Transparency.OPAQUE));
         meshes[SyntheticTerrain.WATER] = box(zero, one, water());
+        final Material lamp = material(1, 0.85f, 0.65f, Material.Transparency.OPAQUE);
+        lamp.getEmissive().set(LAMP_GLOW).mul(LAMP_LUMINANCE);
+        meshes[SyntheticTerrain.LAMP] = box(zero, one, lamp);
         jumble(meshes);
         return meshes;
     }

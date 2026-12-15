@@ -260,15 +260,49 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - A hit takes its corners from the posed positions, its texture coordinates from the skinned
   vertices, its material from the draw record and its tint colors through the part's tint mask, as
   `scene.frag` does. Decals are left out of hits.
-- `RtGeometry` grew a ninth address for the table (`UltraLighting.GEOMETRY_SIZE`); 0 when no part is
-  in the frame's structure.
+- `RtGeometry` grew a ninth address (`UltraLighting.GEOMETRY_SIZE`), now the frame's `RtExtras`
+  buffer, which lists the skinned part table (0 when no part is in the frame's structure) and the
+  level of detail cell table. `TracedLight`'s push constants are full at 128 bytes, so further
+  tables go in that buffer rather than in `RtGeometry`.
+- Skinned parts take 1 Mi vertices a frame at most; past that, the rest cast no traced shadow.
 - In first person the player's own body, drawn for shadows only, casts a traced shadow with legs and
   arms as sharp as the sun's disc allows, and shows in water and glass.
 - Models animated by `AnimationRender`'s pose copies have no model mesh entry (culling can't draw
   them), so they aren't in the top level structure at all: no traced shadows or hits. Nothing uses
   that path now (characters are skinned, creatures move rigid models), so it waits until something
-  does; it would take their pose copies as one more fast-built structure, as skinned parts do. 1 Mi vertices a frame at most; past that, the rest
-  cast no traced shadow.
+  does; it would take their pose copies as one more fast-built structure, as skinned parts do.
+
+## Level of detail in rays
+
+- A world drawn by live level of detail keeps its opaque section meshes only near edits, while the
+  level of detail catches up, so without its clusters the rays would see no opaque ground at all:
+  sun shadows, bounces and reflections would pass through hills.
+- `LodRenderer.rayCut` works out the cut the raster draws, from the camera, a few thousand clusters
+  a frame so it never costs a hitch. It reads unit slots without handing new ones out: handing them
+  out changed what the raster streamed, and a far hill vanished.
+- The cut's clusters go into one bottom level structure per 32 m of space (`LodRayGeometry`), placed
+  as instances at the bucket's corner. Buckets rather than level of detail cells: one coarse cell
+  held 571 thousand triangles over the whole world, and any change rebuilt all of it. A bucket is
+  built again only when the fingerprint of its clusters changes, within a budget of triangles a
+  frame.
+- A compute pass copies each bucket's clusters out of the arena into its own buffer: float
+  positions for the build, the raw vertices and the indices for hits. Hits decode level of detail
+  vertices as `scene_lod.vert` does (projected texture coordinates, averaged looks for far groups),
+  and clusters may stream out from under a built structure without breaking it. The copy costs
+  about 40 bytes a vertex beside the arena's.
+- Cut-out clusters (far leaves) and coverage volumes stay out of rays.
+
+## Measuring
+
+- The gate benchmark's *Traced* presets each hold the camera still on one effect: bounce light in a
+  closed room lit through a hole in its roof, the same room lit by glowing blocks only, many lights
+  at night, fog and smoke under a low sun, reflections on tori and water, and far level of detail.
+  Ultra and High compare on the same frames with `-Dikala.benchmark.quality`.
+- Measuring waits until rays see the level of detail drawn: building its structures costs GPU time
+  that is not the steady frame's.
+- Timings of the lighting pass varied 0.8, 1.45 or 2.0 ms between runs of one scene. The slow runs
+  loaded their pipelines from the driver's disk shader cache, the fast ones compiled them fresh, so
+  one run is not enough to believe a cost.
 
 ## In the game
 

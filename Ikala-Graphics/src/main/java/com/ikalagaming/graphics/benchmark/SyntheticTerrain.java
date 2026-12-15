@@ -115,8 +115,11 @@ public final class SyntheticTerrain {
      */
     public static final byte PANEL_FIRST = (byte) (CHEST_FIRST + FACINGS);
 
+    /** A cube that glows warm white, for light from emissive surfaces alone. */
+    public static final byte LAMP = (byte) (PANEL_FIRST + FACINGS);
+
     /** How many block types there are, air included. */
-    public static final int BLOCK_TYPES = PANEL_FIRST + FACINGS;
+    public static final int BLOCK_TYPES = LAMP + 1;
 
     /** How many blocks of dirt lie under the grass. */
     private static final int DIRT_DEPTH = 3;
@@ -520,6 +523,9 @@ public final class SyntheticTerrain {
         }
         if (block >= PANEL_FIRST && block < PANEL_FIRST + FACINGS) {
             return "panel " + (block - PANEL_FIRST);
+        }
+        if (block == LAMP) {
+            return "lamp";
         }
         return "block " + block;
     }

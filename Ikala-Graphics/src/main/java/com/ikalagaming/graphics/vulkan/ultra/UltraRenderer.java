@@ -59,6 +59,16 @@ public class UltraRenderer {
         return topLevel.extrasAddress(frameIndex);
     }
 
+    /**
+     * Whether rays see all that is drawn, with no level of detail cells left to build for them.
+     *
+     * @param state The Vulkan state.
+     * @return True if settled.
+     */
+    public boolean isSettled(@NonNull VulkanState state) {
+        return lods.isSettled(state);
+    }
+
     /** The lighting pass. */
     private final UltraLighting lighting;
 

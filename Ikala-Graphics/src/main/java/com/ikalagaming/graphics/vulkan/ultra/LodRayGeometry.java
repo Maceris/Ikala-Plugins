@@ -239,6 +239,12 @@ public class LodRayGeometry {
     private boolean limitReported;
 
     /**
+     * Whether the last cut taken asked for cells to be built, so the structures may not match it
+     * yet. True until a cut is taken.
+     */
+    private boolean cutChanged = true;
+
+    /**
      * Set up the copying pipeline.
      *
      * @param state The Vulkan state.
@@ -390,6 +396,7 @@ public class LodRayGeometry {
                         });
         queue.clear();
         queue.addAll(wanted.keySet());
+        cutChanged = !queue.isEmpty();
         if (!queue.isEmpty() && log.isDebugEnabled()) {
             log.debug(
                     "Level of detail rays: {} cells in the cut, {} built, {} to build",
@@ -851,6 +858,20 @@ public class LodRayGeometry {
         queue.clear();
         freeSlots.clear();
         nextSlot = 0;
+        cutChanged = true;
+    }
+
+    /**
+     * Whether rays see what level of detail draws: a whole cut has been taken that needed nothing
+     * built, or there is no level of detail world. Measurements wait for it, as building cells
+     * costs time on the GPU.
+     *
+     * @param state The Vulkan state.
+     * @return True if settled.
+     */
+    public boolean isSettled(@NonNull VulkanState state) {
+        final LodRenderer lods = state.lods;
+        return lods == null || !lods.hasWorlds() || !cutChanged && queue.isEmpty();
     }
 
     /**

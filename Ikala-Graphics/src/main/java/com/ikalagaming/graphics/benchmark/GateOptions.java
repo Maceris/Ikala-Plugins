@@ -26,6 +26,12 @@ final class GateOptions {
     /** The option that lights the scene with the physical sky. */
     static final String PHYSICAL_SKY = "physicalSky";
 
+    /**
+     * The option naming the quality a run draws at, such as {@code ultra} for path tracing: set
+     * when the run starts and put back when its world goes.
+     */
+    static final String QUALITY = "quality";
+
     /** Values in a point option: x, y and z. */
     private static final int POINT_VALUES = 3;
 
@@ -148,7 +154,7 @@ final class GateOptions {
         final var settings = GraphicsManager.getSettings();
         final DebugVisualizers debug = scene.getDebugVisualizers();
         // Another quality, such as ultra for path tracing
-        final String quality = System.getProperty(prefix + "quality");
+        final String quality = System.getProperty(prefix + QUALITY);
         if (quality != null) {
             final GraphicsSettings.Quality chosen =
                     GraphicsSettings.Quality.valueOf(quality.trim().toUpperCase(Locale.ROOT));
