@@ -103,7 +103,18 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
   forest, whose leaves are alpha tested in the ray query's candidate loop.
 - **Closed rooms are dark:** a sealed hut in daylight (`.leakTest`) comes out nearly black, as it should,
   where the other qualities' estimate lets in warm light.
-- Not yet traced: light from lights bounced, and more than one bounce; a radiance cache is the next step.
+- **Light from lights bounces too:** a hit is lit by one light, picked down the light tree in proportion to
+  each group's power over its squared distance, as stochastic lightcuts pick a ray's light, through a shadow
+  ray, over the chance of picking it. Ultra builds the tree over any number of lights for this; culling still
+  uses it only from 1,024 lights, where it starts to pay. At night, walls facing away from torches get the
+  light the lit grass throws back, where they were black.
+- **Noise:** each half size pixel reads its own blue noise texel. Reading the full size pixel's, every other
+  texel, wasn't blue noise and left a grid. The upsample weighs a half size texel as centered on the two full
+  pixels it stands for; weighing it as at the first of them copied its noise onto every even pixel and
+  averaged it on the odd ones, another grid. The a-trous luminance test reads a 3 by 3 blur of the variance,
+  as SVGF does.
+- Not yet: more than one bounce, and steadier light from lights, which one sample a hit leaves blotchy near
+  torches; a radiance cache is the next step.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.

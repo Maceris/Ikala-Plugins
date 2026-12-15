@@ -30,6 +30,9 @@ layout(push_constant) uniform Constants {
     ivec2 halfSize;
     // The sun's angular radius, in radians
     float sunRadius;
+    // Nonzero when the light cull stage built a light tree this frame, and its top
+    int lightTreeBuilt;
+    uint lightRoot;
 };
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -46,6 +49,8 @@ void main()
     if (any(greaterThanEqual(cell, halfSize))) {
         return;
     }
+    // The g-buffer's pixel; the noise is read by half size pixel, so neighbors get neighboring
+    // blue noise values rather than every other one, which isn't blue
     ivec2 pixel = min(cell * 2, size - 1);
     float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
     if (depth == 1) {
@@ -60,16 +65,17 @@ void main()
     vec3 renderPosition = (invViewMatrix * vec4(viewPosition, 1.0)).xyz;
     vec3 renderGeometric = normalize(mat3(invViewMatrix) * geometric);
 
-    vec2 u = vec2(blueNoise(pixel + ivec2(5, 11)), fract(blueNoise(pixel + ivec2(37, 23)) + GOLDEN));
+    vec2 u = vec2(blueNoise(cell + ivec2(5, 11)), fract(blueNoise(cell + ivec2(37, 23)) + GOLDEN));
     vec3 direction = cosineDirection(renderGeometric, u);
     float distance = length(renderPosition);
     vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
     RtHit hit = rtClosestHit(geometry, origin, direction, GI_REACH, RT_MASK_SHADOW);
 
-    vec2 v = vec2(blueNoise(pixel + ivec2(53, 7)), fract(blueNoise(pixel + ivec2(3, 61))
+    vec2 v = vec2(blueNoise(cell + ivec2(53, 7)), fract(blueNoise(cell + ivec2(3, 61))
         + 2.0 * GOLDEN));
     vec3 radiance = hit.t < 0.0 ? rtSkyRadiance(direction, SKY_ROUGHNESS)
-        : rtHitRadiance(geometry, hit, origin, direction, sunRadius, v);
+        : rtHitRadiance(geometry, hit, origin, direction, sunRadius, v, lightTreeBuilt != 0,
+            lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN));
     radiance = rtClampRadiance(radiance);
     imageStore(traced, cell, vec4(radiance, hit.t < 0.0 ? GI_REACH : hit.t));
 }

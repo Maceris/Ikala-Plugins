@@ -132,8 +132,11 @@ const float UPSAMPLE_NORMAL_POWER = 8.0;
 // Below 0 where none match.
 vec3 upsampled(bool specular, ivec2 pixel, vec3 viewPosition, vec3 normal)
 {
-    // Half size texel i holds full pixel 2i
-    vec2 at = vec2(pixel) * 0.5;
+    // Half size texel i stands for full pixels 2i and 2i + 1, so it is centered between them: each
+    // full pixel weighs its texels alike whichever of the pair it is. Weighing them as if texel i
+    // were at pixel 2i copied a texel's noise onto every even pixel and averaged it on the odd ones,
+    // a grid.
+    vec2 at = vec2(pixel) * 0.5 - 0.25;
     ivec2 corner = ivec2(floor(at));
     vec2 f = at - vec2(corner);
     float tolerance = UPSAMPLE_PLANE * length(viewPosition) + 0.01;

@@ -80,6 +80,30 @@ vec4 inputAt(ivec2 cell)
     return (pass & 1) != 0 ? imageLoad(ping, cell) : imageLoad(pong, cell);
 }
 
+// The variance around a half size pixel, blurred over the 3 by 3 around it by the same binomial kernel, as SVGF does, so the
+// luminance test isn't as noisy as what it tests
+float blurredVariance(ivec2 cell, float centerVariance)
+{
+    float sum = centerVariance * KERNEL[0] * KERNEL[0];
+    float weights = KERNEL[0] * KERNEL[0];
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 tap = cell + ivec2(x, y);
+            if ((x == 0 && y == 0) || any(lessThan(tap, ivec2(0)))
+                || any(greaterThanEqual(tap, halfSize))) {
+                continue;
+            }
+            vec4 value = inputAt(tap);
+            if (value.a >= 0.0) {
+                float weight = KERNEL[abs(x)] * KERNEL[abs(y)];
+                sum += value.a * weight;
+                weights += weight;
+            }
+        }
+    }
+    return sum / weights;
+}
+
 void main()
 {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
@@ -93,7 +117,7 @@ void main()
         vec3 position = centerGuide.xyz;
         vec3 normal = unpackNormal(floatBitsToUint(centerGuide.w));
         float luminance = dot(center.rgb, LUMINANCE);
-        float sigma = LUMINANCE_SIGMA * sqrt(center.a) + 1e-4;
+        float sigma = LUMINANCE_SIGMA * sqrt(blurredVariance(cell, center.a)) + 1e-4;
         float tolerance = PLANE_TOLERANCE * length(position) + 0.01;
         int step = 1 << pass;
         bool specular = mode == MODE_SPECULAR;

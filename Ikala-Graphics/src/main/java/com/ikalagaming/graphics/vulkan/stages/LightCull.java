@@ -155,8 +155,9 @@ public class LightCull implements RenderStage {
             constants.putFloat(
                     ShaderBindings.LightCull.PUSH_CONSTANT_FAR_PLANE_OFFSET, Projection.Z_FAR);
             final GraphicsSettings settings = GraphicsManager.getSettings();
-            // Only built with lightcuts on and enough lights, see LightHierarchy.MIN_LIGHTS
-            final boolean useTree = settings.lightCuts && hierarchy.getLightCount() > 0;
+            // Only with lightcuts on and enough lights, see LightHierarchy.MIN_LIGHTS
+            final boolean useTree =
+                    settings.lightCuts && hierarchy.getLightCount() >= LightHierarchy.MIN_LIGHTS;
             constants.putLong(
                     ShaderBindings.LightCull.PUSH_CONSTANT_TREE_OFFSET,
                     frameData.lightTree.deviceAddress);
@@ -240,8 +241,12 @@ public class LightCull implements RenderStage {
         // Lights added after this are left for the next frame, so the buffer can't overflow
         final int capacity = registry.getLightCount();
         hierarchy.clear();
+        frameData.lightTreeRoot = -1;
+        // Culling only gains from the tree past LightHierarchy.MIN_LIGHTS; Ultra's rays need one to
+        // pick lights from wherever they hit
         final boolean buildTree =
-                GraphicsManager.getSettings().lightCuts && capacity >= LightHierarchy.MIN_LIGHTS;
+                GraphicsManager.getSettings().lightCuts && capacity >= LightHierarchy.MIN_LIGHTS
+                        || state.ultra != null;
         // Room for the merged lights, one fewer than the lights
         final int slots = Math.max(2 * capacity - 1, 1);
         frameData.lights.ensureCapacity(
@@ -295,6 +300,7 @@ public class LightCull implements RenderStage {
                 });
         if (buildTree) {
             hierarchy.build();
+            frameData.lightTreeRoot = hierarchy.getRoot();
             hierarchy.writeMergedLights(buffer);
             hierarchy.writeNodes(
                     frameData.lightTree.mapped(

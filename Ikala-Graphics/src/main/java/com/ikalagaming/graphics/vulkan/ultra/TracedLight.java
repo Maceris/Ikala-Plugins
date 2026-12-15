@@ -522,6 +522,9 @@ public class TracedLight {
             constants.putInt(TRACE_SIZE_OFFSET + 8, halfWidth);
             constants.putInt(TRACE_SIZE_OFFSET + 12, halfHeight);
             constants.putFloat(TRACE_SIZE_OFFSET + 16, UltraLighting.SUN_RADIUS);
+            // Lights lit what rays hit only through the light tree
+            constants.putInt(TRACE_SIZE_OFFSET + 20, frameData.lightTreeRoot != -1 ? 1 : 0);
+            constants.putInt(TRACE_SIZE_OFFSET + 24, frameData.lightTreeRoot);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, tracePipeline);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);

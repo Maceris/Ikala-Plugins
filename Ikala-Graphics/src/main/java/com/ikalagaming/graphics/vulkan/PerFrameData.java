@@ -54,6 +54,14 @@ public class PerFrameData {
     public int lightCount;
 
     /**
+     * The top of {@link #lightTree} this frame, a group or a light marked as a leaf, see
+     * LightHierarchy, or -1 when no tree was built: a leaf has its top bit set but is never -1.
+     * Ultra quality builds one over any number of lights, for rays to pick a light at what they
+     * hit.
+     */
+    public int lightTreeRoot = -1;
+
+    /**
      * Each cluster's light count and light indices, written by the light cull stage and read by the
      * light stage. See {@link ShaderBindings.LightCull#CLUSTERS_BUFFER_SIZE}.
      */

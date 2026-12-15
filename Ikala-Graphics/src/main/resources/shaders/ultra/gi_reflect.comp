@@ -29,6 +29,9 @@ layout(push_constant) uniform Constants {
     ivec2 halfSize;
     // The sun's angular radius, in radians
     float sunRadius;
+    // Nonzero when the light cull stage built a light tree this frame, and its top
+    int lightTreeBuilt;
+    uint lightRoot;
 };
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -57,6 +60,8 @@ void main()
     if (any(greaterThanEqual(cell, halfSize))) {
         return;
     }
+    // The g-buffer's pixel; the noise is read by half size pixel, so neighbors get neighboring
+    // blue noise values rather than every other one, which isn't blue
     ivec2 pixel = min(cell * 2, size - 1);
     float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
     if (depth == 1) {
@@ -86,7 +91,7 @@ void main()
     vec3 view = vec3(dot(toView, tangent), dot(toView, bitangent), max(dot(toView, renderNormal),
         1e-4));
     float alpha = max(roughness * roughness, 1e-4);
-    vec2 u = vec2(blueNoise(pixel + ivec2(29, 3)), fract(blueNoise(pixel + ivec2(11, 47)) + GOLDEN));
+    vec2 u = vec2(blueNoise(cell + ivec2(29, 3)), fract(blueNoise(cell + ivec2(11, 47)) + GOLDEN));
     vec3 facet = visibleNormal(view, alpha, u);
     vec3 halfway = facet.x * tangent + facet.y * bitangent + facet.z * renderNormal;
     vec3 direction = reflect(-toView, halfway);
@@ -100,10 +105,11 @@ void main()
     vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
     RtHit hit = rtClosestHit(geometry, origin, direction, RAY_REACH, RT_MASK_SHADOW);
 
-    vec2 v = vec2(blueNoise(pixel + ivec2(41, 19)), fract(blueNoise(pixel + ivec2(7, 31))
+    vec2 v = vec2(blueNoise(cell + ivec2(41, 19)), fract(blueNoise(cell + ivec2(7, 31))
         + 2.0 * GOLDEN));
     // A missed ray reads the sky a little blurred, so smooth surfaces need few frames to settle
     vec3 radiance = hit.t < 0.0 ? rtSkyRadiance(direction, roughness * 0.5)
-        : rtHitRadiance(geometry, hit, origin, direction, sunRadius, v);
+        : rtHitRadiance(geometry, hit, origin, direction, sunRadius, v, lightTreeBuilt != 0,
+            lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN));
     imageStore(traced, cell, vec4(rtClampRadiance(radiance), roughness));
 }
