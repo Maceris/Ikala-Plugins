@@ -269,7 +269,13 @@ public class LightRender implements RenderStage {
             System.arraycopy(sets, 0, lighting, 0, sets.length);
             lighting[sets.length] = vulkanState.fogVolume.getReadSet();
             vulkanState.ultra.light(
-                    commandBuffer, vulkanState, lighting, width, height, frameData.visibilitySplit);
+                    commandBuffer,
+                    vulkanState,
+                    scene,
+                    lighting,
+                    width,
+                    height,
+                    frameData.visibilitySplit);
             return;
         }
 

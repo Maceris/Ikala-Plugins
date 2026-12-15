@@ -1046,6 +1046,17 @@ public class GraphicsDebug extends GuiWindow {
         IkGui.setItemTooltip(
                 "Gray for how much of the rayed lights' light gets through, blue where none"
                         + " reaches.");
+        if (IkGui.checkbox("Ultra diffuse", settings.ultraDiffuse)) {
+            settings.ultraDiffuse = !settings.ultraDiffuse;
+        }
+        IkGui.setItemTooltip(
+                "With Ultra, trace the light surfaces get from everything around them, not just"
+                        + " the sky.");
+        IkGui.sameLine();
+        if (IkGui.checkbox("Diffuse view", visualizers.isUltraDiffuseView())) {
+            visualizers.setUltraDiffuseView(!visualizers.isUltraDiffuseView());
+        }
+        IkGui.setItemTooltip("With Ultra, show the traced diffuse light alone, on white.");
         IkGui.sameLine();
         if (IkGui.checkbox("Sampling", settings.visibilitySampling)) {
             settings.visibilitySampling = !settings.visibilitySampling;

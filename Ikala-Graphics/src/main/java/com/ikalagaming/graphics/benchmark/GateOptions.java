@@ -252,6 +252,14 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "rayView")) {
             debug.setOccupancyRayView(true);
         }
+        // With ultra, the traced diffuse light alone, or none traced
+        if (Boolean.getBoolean(prefix + "diffuseView")) {
+            debug.setUltraDiffuseView(true);
+        }
+        final String ultraDiffuse = System.getProperty(prefix + "ultraDiffuse");
+        if (ultraDiffuse != null) {
+            settings.ultraDiffuse = Boolean.parseBoolean(ultraDiffuse);
+        }
         // Off, the strongest lights march rays and the rest shine through
         final String visibilitySampling = System.getProperty(prefix + "visibilitySampling");
         if (visibilitySampling != null) {

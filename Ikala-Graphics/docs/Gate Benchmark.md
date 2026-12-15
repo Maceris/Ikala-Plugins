@@ -105,6 +105,8 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.water=<x>,<y>,<z>` | not set | Places test water tiles with a corner there, on the ground at y: a 3 by 3 grid of 6 m tiles 12 m apart (between the `HUTS` recipe's huts at 9,1,9), clear ocean, green and muddy water along z, 0.5, 2 and 6 m deep along x. |
 | `-Dikala.benchmark.quality=<low, medium, high or ultra>` | the saved quality | Draws at that quality; `ultra` traces rays, and falls back to `high` on a device without ray tracing. |
 | `-Dikala.benchmark.switchQuality=<quality>` | not set | Switches to that quality halfway through measuring, to test switching while drawing, as turning Ultra off. |
+| `-Dikala.benchmark.diffuseView=true` | `false` | With `ultra`, shows the traced diffuse light alone, filtered, as it lights a white surface. |
+| `-Dikala.benchmark.ultraDiffuse=false` | `true` | With `ultra`, lights surfaces from the sky's estimate, as `high` does, instead of tracing the diffuse light. |
 | `-Dikala.vulkan.rayTracing=false` | `true` | Not a benchmark option: leaves ray tracing off on a device that has it, so Ultra isn't offered. |
 | `-Dikala.vulkan.validation=false` | `true` | Not a benchmark option: runs without the Vulkan validation layers. Their checks can cost milliseconds of CPU a frame, so time the CPU without them, and keep them for correctness runs. |
 

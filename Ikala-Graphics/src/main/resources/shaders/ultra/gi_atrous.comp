@@ -1,0 +1,118 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_GOOGLE_include_directive : require
+
+// Ultra quality's diffuse light, smoothed across the screen: an edge-avoiding a-trous wavelet pass
+// (Dammertz et al. 2010) as SVGF uses it (Schied et al. 2017), run several times at growing steps
+// over the half size light. A neighbor counts less the farther it is from the pixel's plane, the
+// more its normal turns away, and the more its luminance differs from the pixel's beyond what the
+// noise left explains: the variance, from the temporal pass's moments at first and carried along
+// after.
+//
+// The first pass reads the history and moments and writes the first ping-pong image; the rest go
+// back and forth between the two, ending in the second.
+
+#include "lighting.glsl"
+#include "ultra/ultra_gbuffer.glsl"
+
+layout(set = 5, binding = 2, rgba16f) uniform readonly image2D history;
+layout(set = 5, binding = 4, rg16f) uniform readonly image2D moments;
+// The light (rgb) and its variance (a), or -1 where there is no surface
+layout(set = 5, binding = 5, rgba16f) uniform image2D ping;
+layout(set = 5, binding = 6, rgba16f) uniform image2D pong;
+// Each half size pixel's view space position and packed normal, see gi_temporal.comp
+layout(set = 5, binding = 7, rgba32f) uniform readonly image2D guide;
+
+layout(push_constant) uniform Constants {
+    ivec2 size;
+    ivec2 halfSize;
+    // Which pass this is, from 0: the step between taps is 2 to its power
+    int pass;
+};
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+// A 3 by 3 binomial kernel's weights, from the middle out: cheaper than SVGF's 5 by 5 spline, and
+// with the steps doubling each pass it still reaches as far
+const float KERNEL[2] = float[](1.0 / 2.0, 1.0 / 4.0);
+// How far off the pixel's plane a neighbor may be, as a share of the pixel's distance, before it
+// counts much less
+const float PLANE_TOLERANCE = 0.01;
+// How sharply normals turning away count less, as a power of the cosine between them
+const float NORMAL_POWER = 16.0;
+// How many standard deviations of luminance a neighbor may differ by before it counts much less
+const float LUMINANCE_SIGMA = 4.0;
+// Fewer frames than this, and the variance is taken as the luminance squared, to smooth more
+const float MIN_VARIANCE_SAMPLES = 4.0;
+
+// The light and variance of a half size pixel, from the pass before
+vec4 inputAt(ivec2 cell)
+{
+    if (pass == 0) {
+        vec4 kept = imageLoad(history, cell);
+        if (kept.a <= 0.0) {
+            return vec4(0.0, 0.0, 0.0, -1.0);
+        }
+        vec2 m = imageLoad(moments, cell).xy;
+        float luminance = dot(kept.rgb, LUMINANCE);
+        float variance = kept.a < MIN_VARIANCE_SAMPLES
+            ? luminance * luminance : max(m.y - m.x * m.x, 0.0);
+        return vec4(kept.rgb, variance);
+    }
+    return (pass & 1) != 0 ? imageLoad(ping, cell) : imageLoad(pong, cell);
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, halfSize))) {
+        return;
+    }
+    vec4 center = inputAt(cell);
+    vec4 result = center;
+    if (center.a >= 0.0) {
+        vec4 centerGuide = imageLoad(guide, cell);
+        vec3 position = centerGuide.xyz;
+        vec3 normal = unpackNormal(floatBitsToUint(centerGuide.w));
+        float luminance = dot(center.rgb, LUMINANCE);
+        float sigma = LUMINANCE_SIGMA * sqrt(center.a) + 1e-4;
+        float tolerance = PLANE_TOLERANCE * length(position) + 0.01;
+        int step = 1 << pass;
+        vec3 sum = vec3(0.0);
+        float variance = 0.0;
+        float weights = 0.0;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                ivec2 tap = cell + ivec2(x, y) * step;
+                if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, halfSize))) {
+                    continue;
+                }
+                vec4 value = (x == 0 && y == 0) ? center : inputAt(tap);
+                if (value.a < 0.0) {
+                    continue;
+                }
+                vec4 tapGuide = imageLoad(guide, tap);
+                vec3 tapPosition = tapGuide.xyz;
+                vec3 tapNormal = unpackNormal(floatBitsToUint(tapGuide.w));
+                float plane = abs(dot(normal, tapPosition - position)) / tolerance;
+                float facing = pow(max(dot(normal, tapNormal), 0.0), NORMAL_POWER);
+                float apart = abs(dot(value.rgb, LUMINANCE) - luminance) / sigma;
+                float weight = KERNEL[abs(x)] * KERNEL[abs(y)] * facing * exp(-plane - apart);
+                sum += value.rgb * weight;
+                variance += value.a * weight * weight;
+                weights += weight;
+            }
+        }
+        if (weights > 0.0) {
+            result = vec4(sum / weights, variance / (weights * weights));
+        }
+    }
+    if (pass == 0 || (pass & 1) == 0) {
+        imageStore(ping, cell, result);
+    } else {
+        imageStore(pong, cell, result);
+    }
+}

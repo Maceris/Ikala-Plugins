@@ -1,0 +1,127 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+// Ultra quality's diffuse light, traced: one ray a pixel at half the resolution, from the surface
+// the g-buffer holds at each half size pixel's first full pixel, over the hemisphere in proportion
+// to the cosine, so the mean of what the rays bring back is the irradiance over pi. A ray that hits nothing
+// brings the sky's light; one that hits a surface brings the light it gives off toward the ray:
+// its average color (as far stand-ins draw it) times the sun through a shadow ray and the sky as
+// much as the sky map shows it there, plus its own glow. gi_temporal.comp and gi_atrous.comp
+// smooth it, and ultra_light.comp lights the full pixels from it.
+
+#define OCCUPANCY_SET 2
+#define ENVIRONMENT_SET 3
+#include "lighting.glsl"
+#include "ultra/rt_scene.glsl"
+#include "ultra/ultra_gbuffer.glsl"
+
+// The traced light (rgb) and how far the ray went (a), negative where there is no surface
+layout(set = 5, binding = 0, rgba16f) uniform writeonly image2D traced;
+
+layout(push_constant) uniform Constants {
+    RtGeometry geometry;
+    // The full and the half size, in pixels
+    ivec2 size;
+    ivec2 halfSize;
+    // The sun's angular radius, in radians
+    float sunRadius;
+};
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+// How far a diffuse ray reaches, in meters: past it, the sky
+const float GI_REACH = 256.0;
+// The most luminance one ray brings back, so a ray that finds a small bright spot doesn't leave a
+// speck the filters can't spread
+const float MAX_LUMINANCE = 64.0;
+// The roughness the sky is read at for a missed ray: a blurred sky, as the many rays a pixel's
+// history averages over would see it
+const float SKY_ROUGHNESS = 0.5;
+
+// The light the sky sends along a world direction
+vec3 skyRadiance(vec3 direction)
+{
+    vec3 ambientColor = ambientLight.intensity * ambientLight.color;
+    if (environmentEnabled != 0) {
+        vec3 scale = environmentScale.w > 0.5
+            ? environmentScale.rgb
+            : ambientColor / max(dot(environmentAverage(), ENVIRONMENT_LUMINANCE), 1e-4);
+        return scale * environmentSpecular(direction, SKY_ROUGHNESS) + glowSpecular(direction);
+    }
+    return ambientColor;
+}
+
+// The irradiance over pi the sky gives a surface facing a world direction, unblocked
+vec3 skyIrradiance(vec3 normal)
+{
+    vec3 ambientColor = ambientLight.intensity * ambientLight.color;
+    if (environmentEnabled != 0) {
+        vec3 scale = environmentScale.w > 0.5
+            ? environmentScale.rgb
+            : ambientColor / max(dot(environmentAverage(), ENVIRONMENT_LUMINANCE), 1e-4);
+        return scale * environmentDiffuse(normal) + glowDiffuse(normal);
+    }
+    return ambientColor;
+}
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, halfSize))) {
+        return;
+    }
+    ivec2 pixel = min(cell * 2, size - 1);
+    float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
+    if (depth == 1) {
+        imageStore(traced, cell, vec4(0.0, 0.0, 0.0, -1.0));
+        return;
+    }
+    vec3 normal = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0).rgb;
+    bool ownShape =
+        texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0).w > 1.5;
+    vec3 viewPosition = viewPositionAt(pixel, size);
+    vec3 geometric = geometricNormalAt(pixel, size, viewPosition, normal, ownShape);
+    vec3 renderPosition = (invViewMatrix * vec4(viewPosition, 1.0)).xyz;
+    vec3 renderGeometric = normalize(mat3(invViewMatrix) * geometric);
+
+    vec2 u = vec2(blueNoise(pixel + ivec2(5, 11)), fract(blueNoise(pixel + ivec2(37, 23)) + GOLDEN));
+    vec3 direction = cosineDirection(renderGeometric, u);
+    float distance = length(renderPosition);
+    vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
+    RtHit hit = rtClosestHit(geometry, origin, direction, GI_REACH, RT_MASK_SHADOW);
+
+    vec3 radiance;
+    if (hit.t < 0.0) {
+        radiance = skyRadiance(direction);
+    } else {
+        Material material = materials[hit.material];
+        vec3 albedo = material.average.rgb * (1.0 - material.averageMetallic);
+        vec3 at = origin + direction * hit.t;
+        float hitDistance = length(at);
+        vec3 hitOrigin = at + hit.normal * rtOffset(hitDistance);
+        // The sun, through a shadow ray toward a point on its disk
+        vec3 irradiance = vec3(0.0);
+        vec3 toSun = normalize(mat3(invViewMatrix) * -directionalLight.direction);
+        float facing = dot(hit.normal, toSun);
+        if (facing > 0.0 && directionalLight.intensity > 0.0) {
+            vec2 v = vec2(blueNoise(pixel + ivec2(53, 7)), fract(blueNoise(pixel + ivec2(3, 61))
+                + 2.0 * GOLDEN));
+            vec3 sunDirection = coneDirection(toSun, sunRadius, v);
+            float visible = rtVisibility(geometry, hitOrigin, sunDirection, 10000.0,
+                RT_MASK_SHADOW);
+            irradiance += directionalLight.color * directionalLight.intensity * facing * visible;
+        }
+        // The sky, as open as the sky map says, for light that bounced more than once
+        irradiance += PI * skyIrradiance(hit.normal) * skyVisibility(at, hit.normal);
+        radiance = albedo / PI * irradiance + material.emissive;
+    }
+    float luminance = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
+    if (luminance > MAX_LUMINANCE) {
+        radiance *= MAX_LUMINANCE / luminance;
+    }
+    imageStore(traced, cell, vec4(radiance, hit.t < 0.0 ? GI_REACH : hit.t));
+}

@@ -169,6 +169,16 @@ public class DebugVisualizers {
     private volatile boolean contactAoView;
 
     /**
+     * With Ultra quality, show the diffuse light traced for each pixel, filtered, as it lights a
+     * white surface, instead of the lit color. Drawn by the light stage, so {@link #anyEnabled()}
+     * ignores it.
+     *
+     * @param ultraDiffuseView Whether to show it.
+     * @return Whether it is shown.
+     */
+    private volatile boolean ultraDiffuseView;
+
+    /**
      * Show how many frames of history temporal anti-aliasing holds at each pixel, in gray, red
      * where it started over this frame, instead of the lit color. Drawn by the anti-aliasing stage,
      * so {@link #anyEnabled()} ignores it.

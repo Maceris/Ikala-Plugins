@@ -1,5 +1,7 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.VulkanState;
@@ -42,6 +44,9 @@ public class UltraRenderer {
     /** The lighting pass. */
     private final UltraLighting lighting;
 
+    /** The traced diffuse light. */
+    private final UltraGi diffuse;
+
     /** Every shader made, to free. */
     private final List<ShaderVulkan> shaders = new ArrayList<>();
 
@@ -59,6 +64,12 @@ public class UltraRenderer {
         topLevel.initialize(state);
         lighting = new UltraLighting(compute(state, "shaders/ultra/ultra_light.comp"));
         lighting.initialize(state, lightSetLayout);
+        diffuse =
+                new UltraGi(
+                        compute(state, "shaders/ultra/gi_trace.comp"),
+                        compute(state, "shaders/ultra/gi_temporal.comp"),
+                        compute(state, "shaders/ultra/gi_atrous.comp"));
+        diffuse.initialize(state, lightSetLayout);
         log.info("Ultra quality on in {} ms", (System.nanoTime() - start) / 1_000_000);
     }
 
@@ -100,22 +111,36 @@ public class UltraRenderer {
      * @param width The width lit.
      * @param height The height lit.
      * @param split Whether the traced light is left out for the visibility filter.
+     * @param scene The scene drawn.
      */
     public void light(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
+            @NonNull Scene scene,
             long @NonNull [] lightSets,
             int width,
             int height,
             boolean split) {
+        final long structure = topLevel.address(state.frameIndex);
+        final boolean traceDiffuse = GraphicsManager.getSettings().ultraDiffuse;
+        diffuse.prepare(commandBuffer, state);
+        if (traceDiffuse) {
+            diffuse.record(commandBuffer, state, scene, lightSets, structure, width, height);
+        } else {
+            diffuse.forget();
+        }
         lighting.record(
                 commandBuffer,
                 state,
                 lightSets,
-                topLevel.address(state.frameIndex),
+                structure,
                 width,
                 height,
-                split);
+                split,
+                diffuse.resultView(),
+                traceDiffuse ? UltraGi.halfOf(width) : 0,
+                traceDiffuse ? UltraGi.halfOf(height) : 0,
+                traceDiffuse && scene.getDebugVisualizers().isUltraDiffuseView());
     }
 
     /**
@@ -125,6 +150,7 @@ public class UltraRenderer {
      */
     public void cleanup(@NonNull VulkanState state) {
         lighting.cleanup(state);
+        diffuse.cleanup(state);
         topLevel.cleanup(state);
         geometry.cleanup(state);
         for (ShaderVulkan shader : shaders) {

@@ -79,3 +79,31 @@ with the rest.
   34 m with the 1 cm near plane. Starting rays 0.2% of the distance off the surface, as the occupancy rays do,
   is the least that left no rows of grazing rays to the ground wrongly shadowed.
 
+## Diffuse light traced at half resolution, filtered as in SVGF
+
+The light surfaces get from everything around them, which the other qualities estimate from the sky map,
+the occupancy volume and ambient occlusion, is traced. Each pixel of a half size image sends one ray over the
+hemisphere in proportion to the cosine, so the rays' mean is the irradiance over pi.
+
+- **What a ray brings back:** where it hits nothing, the sky map blurred to about half roughness. Where it hits
+  a surface, that surface's light toward the ray: its average color (the color far stand-ins draw with) times
+  the sun through a shadow ray, plus the sky as far as the occupancy volume shows it there, plus its own glow.
+  One bounce, then, with the sky standing in for the rest. A ray brings back no more than a set luminance, so
+  a rare bright hit doesn't leave a speck the filters can't spread.
+- **Half resolution:** a quarter of the rays, and the light changes slowly over a surface. The lighting pass
+  upsamples it per pixel from the four half size pixels around it, weighted by distance from the pixel's
+  plane and agreement of normals, so edges don't bleed.
+- **Filtering:** as SVGF (Schied et al. 2017). A temporal pass keeps each pixel's history where its surface
+  was last frame, found through last frame's depth and the motion vectors, with luminance moments for a
+  variance. Then four edge-avoiding a-trous passes at steps of 1, 2, 4 and 8, each stopping at plane
+  distance, normal and luminance beyond what the variance explains.
+- **Cost:** the a-trous passes first read full size depth and normals at every tap and took 0.9 ms (2.9 ms at
+  the 95th percentile); the temporal pass now writes each half size pixel's position and packed normal to a
+  guide image, and with a 3 by 3 kernel they take 0.2 ms. Tracing takes 0.1 ms in a closed hut and 0.35 ms over
+  forest, whose leaves are alpha tested in the ray query's candidate loop.
+- **Closed rooms are dark:** a sealed hut in daylight (`.leakTest`) comes out nearly black, as it should,
+  where the other qualities' estimate lets in warm light.
+- Not yet traced: light from lights bounced, and more than one bounce; a radiance cache is the next step.
+- `.diffuseView=true` shows the filtered light alone, as it lights white; `.ultraDiffuse=false` turns it off
+  to compare.
+

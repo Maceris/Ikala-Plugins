@@ -40,7 +40,7 @@ public class UltraLighting {
     private static final int GROUP = 8;
 
     /** The push constants' size: the geometry's eight addresses, the size and the sun's radius. */
-    static final int PUSH_CONSTANTS_SIZE = 8 * Long.BYTES + 4 * Integer.BYTES;
+    static final int PUSH_CONSTANTS_SIZE = 8 * Long.BYTES + 7 * Integer.BYTES;
 
     /** Where the size starts in the push constants. */
     private static final int SIZE_OFFSET = 8 * Long.BYTES;
@@ -51,8 +51,14 @@ public class UltraLighting {
     /** Where the count of light rays a pixel is in the push constants. */
     private static final int LIGHT_RAYS_OFFSET = SUN_RADIUS_OFFSET + Float.BYTES;
 
-    /** The bindings of the output set: the scene color and the visibility filter's input. */
-    private static final int OUTPUT_BINDINGS = 2;
+    /** Where the traced diffuse light's size is in the push constants. */
+    private static final int DIFFUSE_SIZE_OFFSET = LIGHT_RAYS_OFFSET + Integer.BYTES;
+
+    /**
+     * The bindings of the image set: the scene color and the visibility filter's input, written,
+     * and the traced diffuse light, read.
+     */
+    private static final int OUTPUT_BINDINGS = 3;
 
     /** The sun's angular radius as seen from the ground, in radians. */
     public static final float SUN_RADIUS = 0.004_65f;
@@ -205,6 +211,10 @@ public class UltraLighting {
      * @param width The width lit.
      * @param height The height lit.
      * @param split Whether the traced light is left out for the visibility filter, into its input.
+     * @param diffuseView The traced diffuse light's image view, in the general layout.
+     * @param diffuseWidth The traced diffuse light's width, 0 when it isn't traced this frame.
+     * @param diffuseHeight The traced diffuse light's height.
+     * @param showDiffuse Whether to show the traced diffuse light alone.
      */
     public void record(
             @NonNull VkCommandBuffer commandBuffer,
@@ -213,7 +223,11 @@ public class UltraLighting {
             long topLevel,
             int width,
             int height,
-            boolean split) {
+            boolean split,
+            long diffuseView,
+            int diffuseWidth,
+            int diffuseHeight,
+            boolean showDiffuse) {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         final TextureInfoVulkan target = frameData.sceneColor;
         final TextureInfoVulkan visibility = frameData.visibilityInput;
@@ -221,10 +235,10 @@ public class UltraLighting {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkWriteDescriptorSet.Buffer writes =
                     VkWriteDescriptorSet.calloc(OUTPUT_BINDINGS, stack);
-            final TextureInfoVulkan[] outputs = {target, visibility};
+            final long[] views = {target.view, visibility.view, diffuseView};
             for (int i = 0; i < OUTPUT_BINDINGS; ++i) {
                 VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
-                image.get(0).imageView(outputs[i].view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+                image.get(0).imageView(views[i]).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
                 writes.get(i)
                         .sType$Default()
                         .dstSet(imageSet)
@@ -271,6 +285,9 @@ public class UltraLighting {
             constants.putFloat(SUN_RADIUS_OFFSET, SUN_RADIUS);
             constants.putInt(
                     LIGHT_RAYS_OFFSET, Math.max(1, GraphicsManager.getSettings().ultraLightRays));
+            constants.putInt(DIFFUSE_SIZE_OFFSET, diffuseWidth);
+            constants.putInt(DIFFUSE_SIZE_OFFSET + Integer.BYTES, diffuseHeight);
+            constants.putInt(DIFFUSE_SIZE_OFFSET + 2 * Integer.BYTES, showDiffuse ? 1 : 0);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(

@@ -74,6 +74,13 @@ public class GraphicsSettings {
      */
     public int ultraLightRays = 1;
 
+    /**
+     * With {@link Quality#ULTRA}, whether the diffuse light surfaces take from everything around
+     * them is traced, a ray a pixel at half the resolution, filtered, in place of the sky's light
+     * as the sky map and occupancy volume let it through.
+     */
+    public boolean ultraDiffuse = true;
+
     /** The height of the window in pixels. Only respected if greater than 0. */
     public int requestedWindowHeight = 0;
 

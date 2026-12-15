@@ -796,6 +796,11 @@ bool occupancyDetail = true;
 // cascades' to stand
 float rtSunVisible = -1.0;
 #endif
+#ifdef RT_GI
+// The diffuse light reaching the pixel being lit, over pi, traced and filtered by Ultra quality,
+// see gi_trace.comp; below 0 for the sky and occupancy volume's estimate to stand
+vec3 rtDiffuseLight = vec3(-1.0);
+#endif
 #ifdef RT_LIGHTS
 // Ultra quality traces the light rays through the scene's acceleration structures instead of
 // marching the occupancy volume, for every light, point shadow map or not: how many rays a pixel,
@@ -1192,14 +1197,29 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         float specularVisible = clamp(
             pow(nDotV + ao, exp2(-16.0 * material.roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
         // The sky's own glow, which does not follow the sun, adds to it
-        ambient = mix(skyLightFloor, 1.0, sky)
-            * (spread * (scale * environmentDiffuse(diffuseNormal) + glowDiffuse(diffuseNormal)) * ao
-                + mirrored * (scale * environmentSpecular(reflected, material.roughness)
-                    + glowSpecular(reflected)) * specularVisible * reflectionVisible);
+        vec3 diffuseLight = mix(skyLightFloor, 1.0, sky)
+            * (scale * environmentDiffuse(diffuseNormal) + glowDiffuse(diffuseNormal)) * ao;
+#ifdef RT_GI
+        // Traced, it holds what the sky map and occupancy volume stand in for; the material's own
+        // occlusion and the contact occlusion still darken the small creases it is too coarse for
+        if (rtDiffuseLight.r >= 0.0) {
+            diffuseLight = rtDiffuseLight * material.occlusion;
+        }
+#endif
+        ambient = spread * diffuseLight
+            + mix(skyLightFloor, 1.0, sky) * mirrored
+                * (scale * environmentSpecular(reflected, material.roughness)
+                    + glowSpecular(reflected)) * specularVisible * reflectionVisible;
     } else
 #endif
     {
-        ambient = ambientColor * ambientVisible
+        vec3 ambientArriving = ambientColor * ambientVisible;
+#ifdef RT_GI
+        if (rtDiffuseLight.r >= 0.0) {
+            ambientArriving = rtDiffuseLight * material.occlusion;
+        }
+#endif
+        ambient = ambientArriving
             * (isFiber(material, tangent)
                 ? fiberAmbient(sRGBToLinear(baseColor.rgb), material)
                 : ambientReflectance(sRGBToLinear(baseColor.rgb), material, nDotV));
