@@ -42,9 +42,10 @@ import java.nio.LongBuffer;
  * structure takes as one more instance with no transform (see {@link TopLevel}).
  *
  * <p>Rebuilt from scratch every frame, built for speed rather than tracing: parts come and go and
- * bend every frame, which a refit would follow badly. Only rays that test visibility see them,
- * {@code RT_MASK_SKINNED} in {@code rt_masks.glsl}: their hits have no mesh entry to shade from, so
- * shadows and fog's shadows have characters in them, and the diffuse light and reflections don't.
+ * bend every frame, which a refit would follow badly. The part table the posing shader reads also
+ * tells rays what they hit, the {@code RtSkinnedHits} buffer in {@code rt_scene.glsl}: a header of
+ * addresses, then each part's vertices, draw record, posed vertices and indices, in the order of
+ * the structure's geometries.
  */
 @Slf4j
 public class SkinnedGeometry {
@@ -54,8 +55,14 @@ public class SkinnedGeometry {
     /** Threads in a group of the posing shader, along a part's vertices. */
     private static final int WORKGROUP_SIZE = 64;
 
-    /** The size of one part in the part table, a uvec4. */
-    private static final int PART_SIZE = 4 * Integer.BYTES;
+    /**
+     * The size of the part table's header: the skinned instances', draw records', vertices',
+     * indices' and posed vertices' addresses, padded to a uvec4.
+     */
+    private static final int HEADER_SIZE = 6 * Long.BYTES;
+
+    /** The size of one part in the part table, two uvec4s. */
+    private static final int PART_SIZE = 8 * Integer.BYTES;
 
     /** The size of one posed vertex, a vec4 whose w the structure ignores. */
     private static final int POSED_SIZE = 4 * Float.BYTES;
@@ -88,6 +95,9 @@ public class SkinnedGeometry {
 
         /** Build scratch. */
         private SharedBuffer scratch;
+
+        /** The part table's address for rays' hits, 0 when no part is in the structure. */
+        private long hits;
 
         /** How many bytes {@link #scratch} holds. */
         private long scratchCapacity;
@@ -155,6 +165,16 @@ public class SkinnedGeometry {
     }
 
     /**
+     * Where a frame in flight's part table is, for rays' hits.
+     *
+     * @param frameIndex The frame in flight.
+     * @return Its device address, 0 if no part is in that frame's structure.
+     */
+    public long hitsAddress(int frameIndex) {
+        return frames[frameIndex].hits;
+    }
+
+    /**
      * Pose this frame's shadow casting skinned parts and build their structure. Call once a frame,
      * after the skinned instances were packed and before the top level build, which must wait for
      * this one's.
@@ -167,10 +187,11 @@ public class SkinnedGeometry {
         final SkinnedRenderer skins = state.skins;
         final int frameIndex = state.frameIndex;
         final int count = skins.shadowParts(frameIndex);
+        final Frame frame = frames[frameIndex];
+        frame.hits = 0;
         if (count == 0) {
             return 0;
         }
-        final Frame frame = frames[frameIndex];
         final GeometryArena arena = skins.getArena();
         final VkAccelerationStructureGeometryKHR.Buffer geometries =
                 VkAccelerationStructureGeometryKHR.calloc(count);
@@ -179,16 +200,14 @@ public class SkinnedGeometry {
         final IntBuffer triangleCounts = MemoryUtil.memAllocInt(count);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Which parts fit, and where their posed vertices go
+            final int tableSize = HEADER_SIZE + count * PART_SIZE;
             frame.parts =
                     frame.parts == null
                             ? SharedBuffer.allocate(
-                                    (long) count * PART_SIZE,
-                                    state,
-                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
+                                    tableSize, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
                             : frame.parts;
-            frame.parts.ensureCapacity((long) count * PART_SIZE, state);
-            final ByteBuffer table =
-                    frame.parts.mapped(count * PART_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+            frame.parts.ensureCapacity(tableSize, state);
+            final ByteBuffer table = frame.parts.mapped(tableSize).order(ByteOrder.LITTLE_ENDIAN);
             if (firsts.length < count) {
                 firsts = new int[count * 2];
             }
@@ -212,11 +231,12 @@ public class SkinnedGeometry {
                     }
                     break;
                 }
-                final int at = parts * PART_SIZE;
+                final int at = HEADER_SIZE + parts * PART_SIZE;
                 table.putInt(at, part[2]);
                 table.putInt(at + Integer.BYTES, vertexCount);
                 table.putInt(at + 2 * Integer.BYTES, part[3]);
                 table.putInt(at + 3 * Integer.BYTES, vertices);
+                table.putInt(at + 4 * Integer.BYTES, part[1]);
                 firsts[parts] = vertices;
                 describePart(
                         geometries.get(parts),
@@ -233,6 +253,11 @@ public class SkinnedGeometry {
                 return 0;
             }
             ensurePosed(state, frame, vertices);
+            table.putLong(0, skins.dataAddress(frameIndex));
+            table.putLong(Long.BYTES, skins.drawsAddress(frameIndex));
+            table.putLong(2 * Long.BYTES, arena.getVertices().deviceAddress);
+            table.putLong(3 * Long.BYTES, arena.getIndices().deviceAddress);
+            table.putLong(4 * Long.BYTES, frame.posed.deviceAddress);
             // The posed addresses are known only now the buffer is
             for (int i = 0; i < parts; ++i) {
                 geometries
@@ -278,6 +303,7 @@ public class SkinnedGeometry {
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                     VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+            frame.hits = frame.parts.deviceAddress;
             return RayTracingGeometry.structureAddress(state, frame.handle, stack);
         } finally {
             geometries.free();
@@ -332,7 +358,7 @@ public class SkinnedGeometry {
         constants.putLong(0, skins.dataAddress(state.frameIndex));
         constants.putLong(Long.BYTES, skins.drawsAddress(state.frameIndex));
         constants.putLong(2 * Long.BYTES, skins.getArena().getVertices().deviceAddress);
-        constants.putLong(3 * Long.BYTES, frame.parts.deviceAddress);
+        constants.putLong(3 * Long.BYTES, frame.parts.deviceAddress + HEADER_SIZE);
         constants.putLong(4 * Long.BYTES, frame.posed.deviceAddress);
         constants.putInt(5 * Long.BYTES, parts);
         vkCmdPushConstants(

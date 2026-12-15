@@ -45,6 +45,17 @@ public class UltraRenderer {
     /** Skinned meshes' structure, posed and built each frame. */
     private final SkinnedGeometry skinned;
 
+    /**
+     * Where a frame in flight's posed skinned parts are described for rays' hits, the {@code
+     * RtSkinnedHits} buffer in {@code rt_scene.glsl}.
+     *
+     * @param frameIndex The frame in flight.
+     * @return Its device address, 0 if no skinned parts are in this frame's structure.
+     */
+    public long skinnedHits(int frameIndex) {
+        return skinned.hitsAddress(frameIndex);
+    }
+
     /** The lighting pass. */
     private final UltraLighting lighting;
 

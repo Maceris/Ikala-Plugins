@@ -54,6 +54,9 @@ public class TopLevel implements RenderStage {
     /** The skinned meshes' instance mask, RT_MASK_SKINNED in {@code rt_masks.glsl}. */
     private static final int SKINNED_MASK = 0x10;
 
+    /** The skinned meshes' instance's custom index, RT_SKINNED_INDEX in {@code rt_scene.glsl}. */
+    private static final int SKINNED_INDEX = 0xFFFFFF;
+
     /** Threads in a group of the instance shader. */
     private static final int WORKGROUP_SIZE = 64;
 
@@ -255,8 +258,8 @@ public class TopLevel implements RenderStage {
     }
 
     /**
-     * The skinned meshes' top level instance: no transform, as they are posed in render space, seen
-     * only by rays that test visibility (see {@code rt_masks.glsl}), opaque, both sides.
+     * The skinned meshes' top level instance: no transform, as they are posed in render space, a
+     * custom index that tells rays' hits to look in the skinned part table, opaque, both sides.
      *
      * @param structure The skinned meshes' structure's address.
      * @param stack The stack.
@@ -268,7 +271,7 @@ public class TopLevel implements RenderStage {
         instance.putFloat(0, 1);
         instance.putFloat(5 * Float.BYTES, 1);
         instance.putFloat(10 * Float.BYTES, 1);
-        instance.putInt(12 * Float.BYTES, SKINNED_MASK << 24);
+        instance.putInt(12 * Float.BYTES, SKINNED_MASK << 24 | SKINNED_INDEX);
         instance.putInt(
                 12 * Float.BYTES + Integer.BYTES,
                 (VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR

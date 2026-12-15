@@ -123,6 +123,7 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
         color = textureLod(bindlessTextures[nonuniformEXT(material.textureIndex)], hit.uv,
             textureLevel).rgb;
     }
+    color *= hit.tint;
     vec3 albedo = color * (1.0 - material.averageMetallic);
     vec3 at = origin + direction * hit.t;
     vec3 hitOrigin = at + hit.normal * rtOffset(length(at));
@@ -167,7 +168,8 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
             } else {
                 // Not lit yet: its color under the sky as open as the sky map says, its own glow
                 Material nextMaterial = materials[next.material];
-                bounced = nextMaterial.average.rgb * (1.0 - nextMaterial.averageMetallic)
+                bounced = nextMaterial.average.rgb * next.tint
+                    * (1.0 - nextMaterial.averageMetallic)
                     * rtSkyIrradiance(next.normal) * skyVisibility(nextAt, next.normal)
                     + nextMaterial.emissive;
             }

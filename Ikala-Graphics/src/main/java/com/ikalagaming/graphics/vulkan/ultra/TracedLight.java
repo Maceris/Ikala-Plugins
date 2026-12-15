@@ -88,7 +88,7 @@ public class TracedLight {
     private static final int PUSH_CONSTANTS_SIZE = 128;
 
     /** The trace pass's push constants: where the size starts, after the geometry's addresses. */
-    private static final int TRACE_SIZE_OFFSET = 8 * Long.BYTES;
+    private static final int TRACE_SIZE_OFFSET = UltraLighting.GEOMETRY_SIZE;
 
     /** The temporal pass's push constants: where the sizes start, after the reprojection. */
     private static final int TEMPORAL_SIZE_OFFSET = 16 * Float.BYTES;

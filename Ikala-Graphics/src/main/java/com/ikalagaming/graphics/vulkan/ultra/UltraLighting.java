@@ -39,11 +39,14 @@ public class UltraLighting {
     /** Threads a side of a group. */
     private static final int GROUP = 8;
 
-    /** The push constants' size: the geometry's eight addresses, the size and the sun's radius. */
-    static final int PUSH_CONSTANTS_SIZE = 8 * Long.BYTES + 9 * Integer.BYTES;
+    /** The size of the {@code RtGeometry} struct in {@code rt_scene.glsl}: nine addresses. */
+    public static final int GEOMETRY_SIZE = 9 * Long.BYTES;
+
+    /** The push constants' size: the geometry, the size, the sun's radius and the rest. */
+    static final int PUSH_CONSTANTS_SIZE = GEOMETRY_SIZE + 9 * Integer.BYTES;
 
     /** Where the size starts in the push constants. */
-    private static final int SIZE_OFFSET = 8 * Long.BYTES;
+    private static final int SIZE_OFFSET = GEOMETRY_SIZE;
 
     /** Where the sun's angular radius is in the push constants. */
     private static final int SUN_RADIUS_OFFSET = SIZE_OFFSET + 2 * Integer.BYTES;
@@ -228,6 +231,7 @@ public class UltraLighting {
         out.putLong(40, standard.getMeshTable().getBuffer().deviceAddress);
         out.putLong(48, standard.getVertices().deviceAddress);
         out.putLong(56, standard.getIndices().deviceAddress);
+        out.putLong(64, state.ultra == null ? 0 : state.ultra.skinnedHits(state.frameIndex));
     }
 
     /**

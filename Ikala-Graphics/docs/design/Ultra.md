@@ -205,7 +205,7 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
   need the path behind each pane traced, which a block world's flat panes hardly show.
 
-## Skinned meshes cast traced shadows
+## Skinned meshes in rays
 
 - Characters and other skinned meshes are posed for rays every frame: `ultra/rt_skin.comp` skins the
   shadow casting parts `SkinnedRenderer` packed into render space, and one bottom level structure
@@ -214,11 +214,19 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
   level structure as one instance with no transform.
 - Vertices of regions an instance hides get a NaN position, which leaves their triangles out, as
   the raster moves them outside the clip volume.
-- Only visibility rays see them (`RT_MASK_SKINNED`): the sun's, lights' and fog's shadows. Rays that
-  shade what they hit (`RT_MASK_SHADED`: diffuse light, reflections, water and glass) pass through
-  them, as their hits have no mesh entry to shade from.
-- In first person the player's own body, drawn for shadows only, now casts a traced shadow with legs
-  and arms as sharp as the sun's disc allows. 1 Mi vertices a frame at most; past that, the rest
+- Every ray sees them: shadows, diffuse light, reflections, water and glass. The instance's custom
+  index is a sentinel (`RT_SKINNED_INDEX`) that sends a hit to the frame's skinned part table instead
+  of the model mesh list. The table the posing shader reads doubles as that: a header of addresses
+  (instances, draw records, vertices, indices, posed positions), then per part its vertices, draw
+  record, posed vertices and first index, in the order of the structure's geometries, so the hit's
+  geometry index finds its part.
+- A hit takes its corners from the posed positions, its texture coordinates from the skinned
+  vertices, its material from the draw record and its tint colors through the part's tint mask, as
+  `scene.frag` does. Decals are left out of hits.
+- `RtGeometry` grew a ninth address for the table (`UltraLighting.GEOMETRY_SIZE`); 0 when no part is
+  in the frame's structure.
+- In first person the player's own body, drawn for shadows only, casts a traced shadow with legs and
+  arms as sharp as the sun's disc allows, and shows in water and glass. 1 Mi vertices a frame at most; past that, the rest
   cast no traced shadow.
 
 ## In the game

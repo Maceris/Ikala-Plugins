@@ -11,8 +11,9 @@
 #define SKINNING_NO_VERTEX_INPUTS
 #include "skinning.glsl"
 
-// Each part: where its vertices start in the skinned vertex buffer, how many it has, its draw
-// record, and where its posed vertices start in the output
+// Two uvec4s a part, past RtSkinnedHits' header (see rt_scene.glsl): where its vertices start in
+// the skinned vertex buffer, how many it has, its draw record, and where its posed vertices start
+// in the output; then where its indices start, which only rays read
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Parts {
     uvec4 parts[];
 };
@@ -52,7 +53,7 @@ void main()
     if (partIndex >= partCount) {
         return;
     }
-    uvec4 part = partTable.parts[partIndex];
+    uvec4 part = partTable.parts[2u * partIndex];
     uint v = gl_GlobalInvocationID.x;
     if (v >= part.y) {
         return;

@@ -930,7 +930,7 @@ public class WaterRender implements RenderStage {
                     MemoryUtil.memSlice(
                             constants,
                             ShaderBindings.Water.TRACED_GEOMETRY_OFFSET,
-                            8 * Long.BYTES));
+                            UltraLighting.GEOMETRY_SIZE));
         }
         return MemoryUtil.memSlice(constants, 0, pushSize(state));
     }

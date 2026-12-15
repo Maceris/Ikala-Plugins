@@ -84,7 +84,8 @@ public class FogRender {
     private static final int TRACED_GEOMETRY_OFFSET = INJECT_CONSTANTS_SIZE;
 
     /** Ultra quality's injection's push constants. */
-    private static final int TRACED_INJECT_CONSTANTS_SIZE = TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+    private static final int TRACED_INJECT_CONSTANTS_SIZE =
+            TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
 
     /** Ultra quality's injection's shader, see {@code ultra/fog_inject_traced.comp}. */
     private static final String TRACED_INJECT_SHADER = "shaders/ultra/fog_inject_traced.comp";
@@ -535,7 +536,8 @@ public class FogRender {
                 UltraLighting.putGeometry(
                         state,
                         topLevel,
-                        MemoryUtil.memSlice(inject, TRACED_GEOMETRY_OFFSET, 8 * Long.BYTES));
+                        MemoryUtil.memSlice(
+                                inject, TRACED_GEOMETRY_OFFSET, UltraLighting.GEOMETRY_SIZE));
             }
             vkCmdPushConstants(
                     commandBuffer,

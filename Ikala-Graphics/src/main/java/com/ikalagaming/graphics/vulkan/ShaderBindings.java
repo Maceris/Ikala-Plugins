@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.vulkan;
 import com.ikalagaming.graphics.ShaderUniforms;
 import com.ikalagaming.graphics.graph.CascadeShadowSplit;
 import com.ikalagaming.graphics.graph.OccupancyClipmap;
+import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
 
 /** Bindings and buffer positions for Vulkan shaders. */
 public class ShaderBindings {
@@ -669,7 +670,7 @@ public class ShaderBindings {
 
         /** Ultra quality's surface shader's push constants, with the geometry. */
         public static final int TRACED_PUSH_CONSTANTS_SIZE =
-                TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+                TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
 
         /** The grid's step: the last grid's address, then the next's, the mask's, disturbances'. */
         public static final int WAVELETS_LAST_OFFSET = 0;
@@ -904,7 +905,7 @@ public class ShaderBindings {
 
         /** Ultra quality's translucent shader's push constants, with the geometry. */
         public static final int TRACED_PUSH_CONSTANTS_SIZE =
-                TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+                TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
 
         /**
          * The constant_id of {@code VOLUME_FADE} in {@code translucent.frag} and {@code
