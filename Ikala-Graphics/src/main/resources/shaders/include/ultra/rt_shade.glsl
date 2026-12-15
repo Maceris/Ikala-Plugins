@@ -1,6 +1,11 @@
 // The light a traced ray brings back, for Ultra quality's diffuse light and reflections: the sky's
 // where it hits nothing, else the light the surface it hits gives off toward it. Include after
-// lighting.glsl (with the occupancy and environment sets), rt_scene.glsl and ultra_gbuffer.glsl.
+// lighting.glsl (with the occupancy and environment sets), rt_scene.glsl, ultra_gbuffer.glsl and
+// radiance_cache.glsl (with RC_SET for the cache).
+
+
+// How far a bounce ray reaches, in meters: past it, the sky
+const float RT_BOUNCE_REACH = 256.0;
 
 // The most luminance one ray brings back, so a ray that finds a small bright spot doesn't leave a
 // speck the filters can't spread
@@ -99,11 +104,12 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
 
 // The light a surface the ray hit gives off back along it: its average color, as far stand-ins
 // draw it, lit by the sun through a shadow ray toward a point on its disk picked by u, by one of
-// the lights picked by w when there is a light tree, and by the sky as open as the sky map says,
-// for light that bounced more than once; the sky it mirrors, as
+// the lights picked by w when there is a light tree, and by the light from everything else: with
+// the radiance cache, along a bounce ray picked by b, what the cache holds where that ray hits (all
+// the bounces it has gathered), else the sky as open as the sky map says; the sky it mirrors, as
 // open, by its reflectance head on, so metals seen in reflections aren't black; plus its own glow
 vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, float sunRadius,
-    vec2 u, bool lightTreeBuilt, uint lightRoot, float w)
+    vec2 u, bool lightTreeBuilt, uint lightRoot, float w, bool useCache, vec2 b)
 {
     Material material = materials[hit.material];
     vec3 albedo = material.average.rgb * (1.0 - material.averageMetallic);
@@ -121,7 +127,41 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
         irradiance += rtLightIrradiance(geometry, at, hit.normal, hitOrigin, lightRoot, w);
     }
     float open = skyVisibility(at, hit.normal);
-    irradiance += PI * rtSkyIrradiance(hit.normal) * open;
+    vec3 bounced = rtSkyIrradiance(hit.normal) * open;
+#ifdef RC_SET
+    if (useCache) {
+        vec3 bounceDirection = cosineDirection(hit.normal, b);
+        RtHit next = rtClosestHit(geometry, hitOrigin, bounceDirection, RT_BOUNCE_REACH,
+            RT_MASK_SHADOW);
+        if (next.t < 0.0) {
+            bounced = rtSkyRadiance(bounceDirection, 0.5);
+        } else {
+            vec3 nextAt = hitOrigin + bounceDirection * next.t;
+            // Read from a point jittered across the surface within about a cell, so the cells'
+            // edges blur into noise the filters smooth rather than show as steps
+            vec3 tangent;
+            vec3 bitangent;
+            basisAround(next.normal, tangent, bitangent);
+            vec2 jitter = vec2(fract(w * 7.0 + b.y), fract(u.x + b.x * 3.0)) - 0.5;
+            vec3 lookup = nextAt + rcCellSize(nextAt) * (tangent * jitter.x + bitangent * jitter.y);
+            uint slot;
+            uint key;
+            rcCell(lookup, next.normal, cameraCell.xyz, cameraFraction.xyz, slot, key);
+            int index = rcFind(slot, key);
+            vec4 held = index >= 0 ? rcRead(index) : vec4(0.0);
+            if (held.a > 0.0) {
+                bounced = held.rgb;
+            } else {
+                // Not lit yet: its color under the sky as open as the sky map says, its own glow
+                Material nextMaterial = materials[next.material];
+                bounced = nextMaterial.average.rgb * (1.0 - nextMaterial.averageMetallic)
+                    * rtSkyIrradiance(next.normal) * skyVisibility(nextAt, next.normal)
+                    + nextMaterial.emissive;
+            }
+        }
+    }
+#endif
+    irradiance += PI * bounced;
     vec3 f0 = mix(vec3(0.04), material.average.rgb, material.averageMetallic);
     vec3 mirrored = f0 * rtSkyRadiance(reflect(direction, hit.normal), material.average.a) * open;
     return albedo / PI * irradiance + mirrored + material.emissive;

@@ -1,0 +1,46 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_GOOGLE_include_directive : require
+
+// Fold each radiance cache cell's samples from the frame before into its running mean, a frame
+// counting as one sample so a cell many rays reach doesn't settle faster than one few do; forget
+// cells no ray has added to for MAX_AGE frames. See radiance_cache.glsl.
+
+#include "ultra/radiance_cache.glsl"
+
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer RadianceCells {
+    RadianceCell cells[];
+};
+
+layout(push_constant) uniform Constants {
+    RadianceCells table;
+};
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// The most frames a mean holds, so the light a cell gives off keeps up as lights move
+const float MAX_FRAMES = 32.0;
+// Frames a cell is kept without samples
+const uint MAX_AGE = 120u;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= RC_CAPACITY || table.cells[index].key == 0u) {
+        return;
+    }
+    uvec4 sums = table.cells[index].accumulated;
+    if (sums.w > 0u) {
+        vec3 mean = vec3(sums.xyz) / (RC_SCALE * float(sums.w));
+        vec4 resolved = table.cells[index].resolved;
+        float frames = min(resolved.a + 1.0, MAX_FRAMES);
+        table.cells[index].resolved = vec4(mix(resolved.rgb, mean, 1.0 / frames), frames);
+        table.cells[index].accumulated = uvec4(0u);
+        table.cells[index].age = 0u;
+    } else if (++table.cells[index].age > MAX_AGE) {
+        table.cells[index].resolved = vec4(0.0);
+        table.cells[index].age = 0u;
+        table.cells[index].key = 0u;
+    }
+}

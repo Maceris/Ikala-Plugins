@@ -1057,6 +1057,12 @@ public class GraphicsDebug extends GuiWindow {
             visualizers.setUltraDiffuseView(!visualizers.isUltraDiffuseView());
         }
         IkGui.setItemTooltip("With Ultra, show the traced diffuse light alone, on white.");
+        if (IkGui.checkbox("Radiance cache", settings.ultraRadianceCache)) {
+            settings.ultraRadianceCache = !settings.ultraRadianceCache;
+        }
+        IkGui.setItemTooltip(
+                "With Ultra, keep the light surfaces give off in world space cells, so traced"
+                        + " light bounces more than once and is steadier.");
         if (IkGui.checkbox("Ultra reflections", settings.ultraReflections)) {
             settings.ultraReflections = !settings.ultraReflections;
         }

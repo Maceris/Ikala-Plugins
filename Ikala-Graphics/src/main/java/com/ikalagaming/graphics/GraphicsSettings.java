@@ -87,6 +87,12 @@ public class GraphicsSettings {
      */
     public boolean ultraReflections = true;
 
+    /**
+     * With {@link Quality#ULTRA} and {@link #ultraDiffuse}, whether a world space radiance cache
+     * keeps the light surfaces give off, so traced light bounces more than once and is steadier.
+     */
+    public boolean ultraRadianceCache = true;
+
     /** The height of the window in pixels. Only respected if greater than 0. */
     public int requestedWindowHeight = 0;
 

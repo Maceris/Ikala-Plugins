@@ -25,6 +25,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
+import org.lwjgl.vulkan.VkDescriptorBufferInfo;
 import org.lwjgl.vulkan.VkDescriptorImageInfo;
 import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
 import org.lwjgl.vulkan.VkDescriptorPoolSize;
@@ -110,6 +111,9 @@ public class TracedLight {
     private static final int BINDING_GUIDE = 7;
     private static final int BINDINGS = 8;
 
+    /** The binding of the radiance cache's table, after the images. */
+    private static final int BINDING_CACHE = BINDINGS;
+
     /** A storage image of the pass, with its memory. */
     private record Image(long image, long allocation, long view) {}
 
@@ -185,16 +189,20 @@ public class TracedLight {
      *
      * @param state The Vulkan state.
      * @param lightSetLayout The light stage's per-frame set layout.
+     * @param cacheTable The radiance cache's table, see {@link RadianceCache#buffer()}.
      */
-    public void initialize(@NonNull VulkanState state, long lightSetLayout) {
+    public void initialize(@NonNull VulkanState state, long lightSetLayout, long cacheTable) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer out = stack.callocLong(1);
             VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(BINDINGS, stack);
-            for (int i = 0; i < BINDINGS; ++i) {
+                    VkDescriptorSetLayoutBinding.calloc(BINDINGS + 1, stack);
+            for (int i = 0; i <= BINDINGS; ++i) {
                 bindings.get(i)
                         .binding(i)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                        .descriptorType(
+                                i == BINDING_CACHE
+                                        ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                        : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                         .descriptorCount(1)
                         .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
             }
@@ -208,10 +216,11 @@ public class TracedLight {
                             out));
             setLayout = out.get(0);
 
-            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
+            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(2, stack);
             sizes.get(0)
                     .type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                     .descriptorCount(sets.length * BINDINGS);
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(sets.length);
             checkError(
                     vkCreateDescriptorPool(
                             state.device.logical,
@@ -236,6 +245,21 @@ public class TracedLight {
                                     .pSetLayouts(layouts),
                             allocated));
             allocated.get(sets);
+            VkWriteDescriptorSet.Buffer cacheWrites =
+                    VkWriteDescriptorSet.calloc(sets.length, stack);
+            for (int frame = 0; frame < sets.length; ++frame) {
+                VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
+                info.get(0).buffer(cacheTable).offset(0).range(VK_WHOLE_SIZE);
+                cacheWrites
+                        .get(frame)
+                        .sType$Default()
+                        .dstSet(sets[frame])
+                        .dstBinding(BINDING_CACHE)
+                        .descriptorCount(1)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                        .pBufferInfo(info);
+            }
+            vkUpdateDescriptorSets(state.device.logical, cacheWrites, null);
 
             VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
             ranges.get(0)
@@ -476,6 +500,7 @@ public class TracedLight {
      * @param topLevel This frame's top level structure.
      * @param width The width drawn.
      * @param height The height drawn.
+     * @param useCache Whether to read and add to the radiance cache, which must be resolved.
      */
     public void record(
             @NonNull VkCommandBuffer commandBuffer,
@@ -484,7 +509,8 @@ public class TracedLight {
             long @NonNull [] lightSets,
             long topLevel,
             int width,
-            int height) {
+            int height,
+            boolean useCache) {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         final PerFrameData previousData =
                 state.perFrameData[
@@ -525,6 +551,7 @@ public class TracedLight {
             // Lights lit what rays hit only through the light tree
             constants.putInt(TRACE_SIZE_OFFSET + 20, frameData.lightTreeRoot != -1 ? 1 : 0);
             constants.putInt(TRACE_SIZE_OFFSET + 24, frameData.lightTreeRoot);
+            constants.putInt(TRACE_SIZE_OFFSET + 28, useCache ? 1 : 0);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, tracePipeline);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);

@@ -113,8 +113,28 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
   pixels it stands for; weighing it as at the first of them copied its noise onto every even pixel and
   averaged it on the odd ones, another grid. The a-trous luminance test reads a 3 by 3 blur of the variance,
   as SVGF does.
-- Not yet: more than one bounce, and steadier light from lights, which one sample a hit leaves blotchy near
-  torches; a radiance cache is the next step.
+
+### Radiance cache, for light that bounced more than once
+
+- A hash table of world space cells holds the light surfaces give off (`RadianceCache`,
+  `radiance_cache.glsl`), as NVIDIA's SHaRC and other hash grid caches do. A cell is a quarter meter near
+  the camera and grows with distance to about a sixteenth of it, up to 64 m, so each covers about as much
+  of the screen. Each holds one face direction, so the two sides of a thin wall never share light: the
+  sealed hut stays black.
+- Cells are hashed from whole cells counted from the world's origin, built from the camera's whole meters
+  and the fraction, never a large float, so they stay put as the camera moves anywhere in the world.
+- Every diffuse ray adds the light it found at its hit to the hit's cell, with fixed point atomics. A pass
+  before tracing folds each cell's frame of samples into a running mean over up to 32 frames, one frame
+  one sample, and frees cells no ray touched for 120 frames. 2^19 cells, 24 MiB; 0.04 ms.
+- At a hit, the light from everything but the sun and the picked light is one more cosine ray, lit by
+  the cache where it lands: every bounce the cache has gathered, where before it was the sky map. Where
+  the cell is empty, its average color under the sky map.
+- The pixel keeps its own first hit's sample. Taking the cell's mean instead where rays went far enough,
+  as SHaRC does, left blocks where neighbors disagreed about it, which the filters kept. The cache lookup
+  is jittered across the surface within about a cell, so cell edges turn into noise the filters smooth.
+- The bounce ray doubles the diffuse trace: 0.34 to 0.69 ms over terrain at radius 8, whole frame about
+  5.3 ms. `.ultraRadianceCache=false` turns the cache off.
+- Not yet: steadier light from lights; one sample a hit still leaves faint blotches near torches.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.

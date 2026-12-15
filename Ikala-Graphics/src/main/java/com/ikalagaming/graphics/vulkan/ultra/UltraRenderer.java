@@ -45,6 +45,9 @@ public class UltraRenderer {
     /** The lighting pass. */
     private final UltraLighting lighting;
 
+    /** The light surfaces give off, for the traced light's bounces. */
+    private final RadianceCache cache;
+
     /** The traced diffuse light. */
     private final TracedLight diffuse;
 
@@ -70,20 +73,22 @@ public class UltraRenderer {
         lighting.initialize(state, lightSetLayout);
         final ShaderVulkan temporal = compute(state, "shaders/ultra/gi_temporal.comp");
         final ShaderVulkan atrous = compute(state, "shaders/ultra/gi_atrous.comp");
+        cache = new RadianceCache(compute(state, "shaders/ultra/radiance_cache_resolve.comp"));
+        cache.initialize(state);
         diffuse =
                 new TracedLight(
                         TracedLight.Kind.DIFFUSE,
                         compute(state, "shaders/ultra/gi_trace.comp"),
                         temporal,
                         atrous);
-        diffuse.initialize(state, lightSetLayout);
+        diffuse.initialize(state, lightSetLayout, cache.buffer());
         specular =
                 new TracedLight(
                         TracedLight.Kind.SPECULAR,
                         compute(state, "shaders/ultra/gi_reflect.comp"),
                         temporal,
                         atrous);
-        specular.initialize(state, lightSetLayout);
+        specular.initialize(state, lightSetLayout, cache.buffer());
         log.info("Ultra quality on in {} ms", (System.nanoTime() - start) / 1_000_000);
     }
 
@@ -140,13 +145,22 @@ public class UltraRenderer {
         final boolean traceSpecular = GraphicsManager.getSettings().ultraReflections;
         diffuse.prepare(commandBuffer, state);
         specular.prepare(commandBuffer, state);
+        // Only the diffuse rays add to the cache, so without them it would never change
+        final boolean useCache = traceDiffuse && GraphicsManager.getSettings().ultraRadianceCache;
+        if (useCache) {
+            cache.resolve(commandBuffer, state);
+        } else {
+            cache.forget();
+        }
         if (traceDiffuse) {
-            diffuse.record(commandBuffer, state, scene, lightSets, structure, width, height);
+            diffuse.record(
+                    commandBuffer, state, scene, lightSets, structure, width, height, useCache);
         } else {
             diffuse.forget();
         }
         if (traceSpecular) {
-            specular.record(commandBuffer, state, scene, lightSets, structure, width, height);
+            specular.record(
+                    commandBuffer, state, scene, lightSets, structure, width, height, useCache);
         } else {
             specular.forget();
         }
@@ -186,6 +200,7 @@ public class UltraRenderer {
         lighting.cleanup(state);
         diffuse.cleanup(state);
         specular.cleanup(state);
+        cache.cleanup(state);
         topLevel.cleanup(state);
         geometry.cleanup(state);
         for (ShaderVulkan shader : shaders) {

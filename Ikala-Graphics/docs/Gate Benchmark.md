@@ -109,6 +109,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.ultraDiffuse=false` | `true` | With `ultra`, lights surfaces from the sky's estimate, as `high` does, instead of tracing the diffuse light. |
 | `-Dikala.benchmark.specularView=true` | `false` | With `ultra`, shows the traced reflections alone, filtered, as a mirror would show them; black where the surface is too rough to trace them. |
 | `-Dikala.benchmark.ultraReflections=false` | `true` | With `ultra`, reflects the sky map, dimmed by the traced diffuse light, instead of tracing reflections. |
+| `-Dikala.benchmark.ultraRadianceCache=false` | `true` | With `ultra`, traced light bounces once, lit beyond by the sky map, without the radiance cache. |
 | `-Dikala.vulkan.rayTracing=false` | `true` | Not a benchmark option: leaves ray tracing off on a device that has it, so Ultra isn't offered. |
 | `-Dikala.vulkan.validation=false` | `true` | Not a benchmark option: runs without the Vulkan validation layers. Their checks can cost milliseconds of CPU a frame, so time the CPU without them, and keep them for correctness runs. |
 

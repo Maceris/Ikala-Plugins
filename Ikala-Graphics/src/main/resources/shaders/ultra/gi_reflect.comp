@@ -17,6 +17,9 @@
 #include "lighting.glsl"
 #include "ultra/rt_scene.glsl"
 #include "ultra/ultra_gbuffer.glsl"
+#define RC_SET 5
+#define RC_BINDING 8
+#include "ultra/radiance_cache.glsl"
 #include "ultra/rt_shade.glsl"
 
 // The reflected light (rgb) and the surface's roughness (a), negative where nothing is traced
@@ -32,6 +35,8 @@ layout(push_constant) uniform Constants {
     // Nonzero when the light cull stage built a light tree this frame, and its top
     int lightTreeBuilt;
     uint lightRoot;
+    // Nonzero to use the radiance cache
+    int cacheEnabled;
 };
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -110,6 +115,9 @@ void main()
     // A missed ray reads the sky a little blurred, so smooth surfaces need few frames to settle
     vec3 radiance = hit.t < 0.0 ? rtSkyRadiance(direction, roughness * 0.5)
         : rtHitRadiance(geometry, hit, origin, direction, sunRadius, v, lightTreeBuilt != 0,
-            lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN));
+            lightRoot, fract(blueNoise(cell + ivec2(23, 59)) + 3.0 * GOLDEN),
+            cacheEnabled != 0,
+            vec2(blueNoise(cell + ivec2(13, 37)), fract(blueNoise(cell + ivec2(61, 17))
+                + 4.0 * GOLDEN)));
     imageStore(traced, cell, vec4(rtClampRadiance(radiance), roughness));
 }

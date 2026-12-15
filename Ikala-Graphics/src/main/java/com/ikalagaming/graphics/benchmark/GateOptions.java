@@ -268,6 +268,11 @@ final class GateOptions {
         if (ultraReflections != null) {
             settings.ultraReflections = Boolean.parseBoolean(ultraReflections);
         }
+        // With ultra, light bounced once only, without the radiance cache
+        final String ultraRadianceCache = System.getProperty(prefix + "ultraRadianceCache");
+        if (ultraRadianceCache != null) {
+            settings.ultraRadianceCache = Boolean.parseBoolean(ultraRadianceCache);
+        }
         // Off, the strongest lights march rays and the rest shine through
         final String visibilitySampling = System.getProperty(prefix + "visibilitySampling");
         if (visibilitySampling != null) {
