@@ -22,6 +22,9 @@
 #define RC_BINDING 8
 #include "ultra/radiance_cache.glsl"
 #include "ultra/rt_shade.glsl"
+// Glowing media light surfaces through their stand-in lights, which rt_shade.glsl samples
+#define RT_MEDIA_NO_EMISSION
+#include "ultra/rt_media.glsl"
 
 // The traced light (rgb) and how far the ray went (a), negative where there is no surface
 layout(set = 5, binding = 0, rgba16f) uniform writeonly image2D traced;
@@ -84,7 +87,8 @@ void main()
             cacheEnabled != 0,
             vec2(blueNoise(cell + ivec2(13, 37)), fract(blueNoise(cell + ivec2(61, 17))
                 + 4.0 * GOLDEN)), -1.0);
-    radiance = rtClampRadiance(radiance);
+    // Seen through the fog and smoke on the way
+    radiance = rtClampRadiance(rtThroughMedia(geometry, radiance, origin, direction, hit.t));
     if (hit.t >= 0.0 && cacheEnabled != 0) {
         // Add this sample to the cache where it hit. The pixel keeps its own sample: reading the
         // cell's mean instead, where rays went far enough, made pixels that did and neighbors that

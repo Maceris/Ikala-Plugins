@@ -12,6 +12,7 @@
 
 #include "baked_mesh.glsl"
 #include "ultra/rt_masks.glsl"
+#include "media_shapes.glsl"
 #define SKINNING_NO_VERTEX_INPUTS
 #include "skinning.glsl"
 
@@ -30,12 +31,130 @@ struct RtGeometry {
     uvec2 extras;
 };
 
-// The tables hits read past the push constants, see TopLevel: this frame's posed skinned parts,
-// see RtSkinnedHits, and level of detail cells, see RtLodCells, 0 for none
+// The tables rays read past the push constants, see TopLevel: this frame's posed skinned parts,
+// see RtSkinnedHits, level of detail cells, see RtLodCells, media, see RtMedia, and the radiance
+// cache's cells, see radiance_cache.glsl, 0 for none
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtExtras {
     uvec2 skinned;
     uvec2 lodCells;
+    uvec2 media;
+    uvec2 radianceCache;
 };
+
+// The custom index of the one top level instance that holds this frame's media, boxes around them
+// that rays test themselves, see MediaGeometry
+const uint RT_MEDIA_INDEX = 0xFFFFFEu;
+
+// This frame's media, in the order of the media structure's boxes: medium volumes, then
+// volumetric particles' balls, see MediaGeometry
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtMedia {
+    uint count;
+    uint unused0;
+    uint unused1;
+    uint unused2;
+    MediumVolume media[];
+};
+
+// How little light a shadow ray may carry through media before it counts as stopped
+const float RT_MEDIA_OPAQUE = 1e-3;
+// The fewest and most points a ray samples a noisy medium volume at, about one per noise feature
+const int RT_MEDIA_MIN_STEPS = 2;
+const int RT_MEDIA_MAX_STEPS = 8;
+
+// The optical depth a line through a ball of smoke crosses between two distances along it: its
+// density in its middle, its radius, from the line's start to its middle, and the line's unit
+// direction. The (1 - (d / r)^2)^2 profile integrates in closed form along any chord, see
+// ParticleMath.sphereDepthBetween.
+float rtBallDepth(float middleDensity, float radius, vec3 toMiddle, vec3 direction, float t0,
+    float t1)
+{
+    float m = dot(toMiddle, direction);
+    float r2 = radius * radius;
+    float h2 = r2 - (dot(toMiddle, toMiddle) - m * m);
+    if (h2 <= 0.0 || radius <= 0.0) {
+        return 0.0;
+    }
+    float h = sqrt(h2);
+    float s0 = clamp(t0 - m, -h, h);
+    float s1 = clamp(t1 - m, -h, h);
+    if (s1 <= s0) {
+        return 0.0;
+    }
+    float a0 = s0 * s0;
+    float a1 = s1 * s1;
+    float f0 = s0 * (h2 * h2 - 2.0 * h2 * a0 / 3.0 + a0 * a0 / 5.0);
+    float f1 = s1 * (h2 * h2 - 2.0 * h2 * a1 / 3.0 + a1 * a1 / 5.0);
+    return middleDensity * (f1 - f0) / (r2 * r2);
+}
+
+// Whether a point lies inside a medium
+bool rtMediumHolds(MediumVolume medium, vec3 point)
+{
+    vec3 local = rotateBy(medium.toLocal, point - medium.centerShape.xyz);
+    return shapeDistance(int(medium.centerShape.w), local, medium.halfSizeEdge.xyz) < 0.0;
+}
+
+// The optical depth a ray crosses in a medium between two distances along it, and where along the
+// ray that part of it is, in span (y below x for none). A ball in closed form; a volume without
+// noise as its shape shrunk by half its soft edge, which its edge's density averages to; a noisy
+// one sampled at points spread evenly along it, shifted by u from 0 to 1, which averages to the
+// right depth over frames and always stays a depth, unlike tracking, which could give more light
+// than came in.
+float rtMediumDepth(MediumVolume medium, vec3 origin, vec3 direction, float t0, float t1, float u,
+    out vec2 span)
+{
+    span = vec2(1.0, -1.0);
+    vec3 offset = origin - medium.centerShape.xyz;
+    int shape = int(medium.centerShape.w);
+    if (shape == SHAPE_BALL) {
+        float radius = medium.halfSizeEdge.x;
+        float m = -dot(offset, direction);
+        float h2 = radius * radius - (dot(offset, offset) - m * m);
+        if (h2 <= 0.0) {
+            return 0.0;
+        }
+        float h = sqrt(h2);
+        span = vec2(max(m - h, t0), min(m + h, t1));
+        return span.y > span.x
+            ? rtBallDepth(medium.albedoDensity.w, radius, -offset, direction, span.x, span.y)
+            : 0.0;
+    }
+    vec3 local = rotateBy(medium.toLocal, offset);
+    vec3 localDirection = rotateBy(medium.toLocal, direction);
+    float edge = medium.halfSizeEdge.w;
+    float strength = medium.noiseOffsetStrength.w;
+    if (strength <= 0.0) {
+        vec3 inner = max(medium.halfSizeEdge.xyz - 0.5 * edge, vec3(0.0));
+        vec2 inside = shapeSpan(shape, local, localDirection, inner);
+        span = vec2(max(inside.x, t0), min(inside.y, t1));
+        return span.y > span.x ? medium.albedoDensity.w * (span.y - span.x) : 0.0;
+    }
+    vec2 inside = shapeSpan(shape, local, localDirection, medium.halfSizeEdge.xyz);
+    span = vec2(max(inside.x, t0), min(inside.y, t1));
+    float chord = span.y - span.x;
+    if (chord <= 0.0) {
+        return 0.0;
+    }
+    int steps = clamp(int(ceil(chord / max(medium.emissionNoiseScale.w, 1e-3))),
+        RT_MEDIA_MIN_STEPS, RT_MEDIA_MAX_STEPS);
+    float spacing = chord / float(steps);
+    float depth = 0.0;
+    for (int i = 0; i < steps; ++i) {
+        float t = span.x + (float(i) + u) * spacing;
+        depth += mediumDensity(medium, offset + direction * t);
+    }
+    return depth * spacing;
+}
+
+// A number from 0 to 1 that changes with a ray's start, for sampling media along it
+float rtMediaJitter(vec3 origin, vec3 direction)
+{
+    uint h = floatBitsToUint(origin.x) * 73856093u ^ floatBitsToUint(origin.y) * 19349663u
+        ^ floatBitsToUint(origin.z) * 83492791u ^ floatBitsToUint(direction.x) * 2654435761u;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float(h ^ (h >> 16)) * (1.0 / 4294967296.0);
+}
 
 // A level of detail cell's instance's custom index has this bit, its slot in RtLodCells below it,
 // see LodRayGeometry
@@ -134,30 +253,51 @@ bool rtCutoutCovers(RtGeometry geometry, uint customIndex, uint primitive, vec2 
     return alpha >= 0.5;
 }
 
-// Whether nothing solid lies along a ray, 1 if the light gets through and 0 if not. Cut out blocks
-// are tested against their textures; translucent ones are left out unless the mask names them.
-float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask)
+// How much light gets through along a ray, 0 if something solid stops it. Cut out blocks are
+// tested against their textures; translucent ones are left out unless the mask names them. Where
+// the mask names media, each medium the ray crosses dims it by its optical depth along the ray, in
+// any order, as multiplying doesn't care; with outside, media the ray starts in are left out, for
+// a point that shades itself by them already, as the fog's froxels do.
+float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask,
+    bool outside)
 {
     if (all(equal(geometry.topLevel, uvec2(0)))) {
         return 1.0;
     }
+    float through = 1.0;
+    RtMedia media = RtMedia(RtExtras(geometry.extras).media);
+    float u = rtMediaJitter(origin, direction);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(geometry.topLevel),
         gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, direction,
         tMax);
     while (rayQueryProceedEXT(query)) {
-        if (rayQueryGetIntersectionTypeEXT(query, false)
-            == gl_RayQueryCandidateIntersectionTriangleEXT) {
-            if (rtCutoutCovers(geometry,
-                    rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
-                    rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
-                    rayQueryGetIntersectionBarycentricsEXT(query, false))) {
-                rayQueryConfirmIntersectionEXT(query);
+        uint kind = rayQueryGetIntersectionTypeEXT(query, false);
+        if (kind == gl_RayQueryCandidateIntersectionAABBEXT) {
+            MediumVolume medium = media.media[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
+            if (outside && rtMediumHolds(medium, origin)) {
+                continue;
             }
+            vec2 span;
+            through *= exp(-rtMediumDepth(medium, origin, direction, 0.0, tMax, u, span));
+            if (through < RT_MEDIA_OPAQUE) {
+                rayQueryTerminateEXT(query);
+            }
+        } else if (rtCutoutCovers(geometry,
+                rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
+                rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
+                rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+            rayQueryConfirmIntersectionEXT(query);
         }
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT
-        ? 1.0 : 0.0;
+        && through >= RT_MEDIA_OPAQUE ? through : 0.0;
+}
+
+// How much light gets through along a ray, media the ray starts in included, see above
+float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask)
+{
+    return rtVisibility(geometry, origin, direction, tMax, mask, false);
 }
 
 // What a ray hit: how far along it, the triangle's normal turned to face the ray, in render space,
@@ -320,7 +460,7 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(geometry.topLevel), gl_RayFlagsNoneEXT,
-        mask, origin, 0.0, direction, tMax);
+        mask & ~RT_MASK_MEDIA, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false)
             == gl_RayQueryCandidateIntersectionTriangleEXT) {

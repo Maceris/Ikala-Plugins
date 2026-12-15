@@ -26,6 +26,7 @@
 #include "ultra/rt_scene.glsl"
 #include "ultra/ultra_gbuffer.glsl"
 #include "ultra/rt_shade.glsl"
+#include "ultra/rt_media.glsl"
 #endif
 
 // Whether these are sections' baked blocks, which hand over to their volume bricks with distance,
@@ -170,6 +171,8 @@ void main() {
                 vec2(0.5), tracedLightRoot != TRACED_NO_TREE, tracedLightRoot,
                 blueNoise(ivec2(gl_FragCoord.xy)), false, vec2(0.5), max(log2(footprint), 0.0)));
         }
+        // Seen through the fog and smoke between the pane and what it mirrors
+        rtSpecularLight = rtThroughMedia(geometry, rtSpecularLight, origin, mirrored, hit.t);
     }
 #endif
     uint clusterLights;

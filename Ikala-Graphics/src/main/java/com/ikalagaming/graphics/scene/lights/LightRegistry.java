@@ -108,6 +108,17 @@ public class LightRegistry {
          * @return True if it may cast shadows.
          */
         boolean castsShadows();
+
+        /**
+         * How far from its position a point light shines from: the radius of a ball of light, which
+         * lights what is outside it as a point would and is no brighter nearer in. Placed lights
+         * are points; a glowing medium's stand-in light is as big as the medium.
+         *
+         * @return The radius, in meters, 0 for a point.
+         */
+        default float radius() {
+            return 0;
+        }
     }
 
     /** One light's settings. */

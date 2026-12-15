@@ -23,27 +23,17 @@
 #include "lighting.glsl"
 #include "atmosphere.glsl"
 #include "fog.glsl"
+#include "media_shapes.glsl"
 #include "water_optics.glsl"
 #include "water_map.glsl"
 #ifdef FOG_TRACED
 #include "ultra/rt_scene.glsl"
+#include "ultra/ultra_gbuffer.glsl"
+#include "ultra/radiance_cache.glsl"
+#include "ultra/rt_shade.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-
-// One medium volume, see FogRender.writeMedia: its middle in render space and its shape; the
-// rotation from render space to its own frame; its half size and soft edge's width; its albedo and
-// density; its emission and noise feature size; its noise's drift and strength; and its anisotropy
-struct MediumVolume {
-    vec4 centerShape;
-    vec4 toLocal;
-    vec4 halfSizeEdge;
-    vec4 albedoDensity;
-    vec4 emissionNoiseScale;
-    vec4 noiseOffsetStrength;
-    // x: its anisotropy
-    vec4 phase;
-};
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MediaList {
     uint mediumCount;
@@ -115,6 +105,13 @@ const float SUN_BELOW = 0.01;
 // How far short of a light its shadow rays stop, in meters, so the block it sits in doesn't hide it
 const float LIGHT_CLEARANCE = 0.12;
 
+// How far the rays for the light from all around reach, in meters: past it, the sky
+const float AMBIENT_REACH = 64.0;
+// How many lights without a shadow map each froxel traces a ray toward
+const uint PICKS = 2u;
+// How blurred the sky those rays see is, as a surface that rough reflects it
+const float AMBIENT_SKY_ROUGHNESS = 0.5;
+
 // A 32 bit hash (PCG, as Jarzynski and Olano 2020 recommend)
 uint fogHash(uint value)
 {
@@ -122,88 +119,37 @@ uint fogHash(uint value)
     uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (word >> 22u) ^ word;
 }
+
+// The light reaching a point from one way: the sky's where a ray that way hits nothing, else what
+// the surface it hits gives off, from the radiance cache where it has it, as the traced diffuse
+// light's bounces read it, else its color under the sky as open as the sky map says and its glow
+vec3 lightAlong(vec3 origin, vec3 direction)
+{
+    RtHit hit = rtClosestHit(geometry, origin, direction, AMBIENT_REACH, RT_MASK_SHADED);
+    if (hit.t < 0.0) {
+        return rtSkyRadiance(direction, AMBIENT_SKY_ROUGHNESS);
+    }
+    vec3 at = origin + direction * hit.t;
+    uvec2 cacheAddress = RtExtras(geometry.extras).radianceCache;
+    if (any(notEqual(cacheAddress, uvec2(0)))) {
+        vec4 held = rcLookup(RcCells(cacheAddress), at, hit.normal, cameraCell.xyz,
+            cameraFraction.xyz);
+        if (held.a > 0.0) {
+            return rtClampRadiance(held.rgb);
+        }
+    }
+    Material material = materials[hit.material];
+    return rtClampRadiance(material.average.rgb * hit.tint * (1.0 - material.averageMetallic)
+        * rtSkyIrradiance(hit.normal) * skyVisibility(at, hit.normal) + material.emissive);
+}
 #endif
 // Kilometers to meters, for the atmosphere's coefficients
 const float PER_KILOMETER = 1e-3;
-// The shapes, see MediumVolume.Shape
-const int SHAPE_BOX = 0;
-const int SHAPE_SPHERE = 1;
 // The longest the fog's own shade toward the sun is worked out over, in meters: even fog stretches
 // forever, and would hide the sun entirely
 const float SUN_PATH = 100.0;
 // How far the sun must be above the horizon for the fog's fall off to bound its shade
 const float LOW_SUN = 0.01;
-
-// Turn a vector by a quaternion
-vec3 rotateBy(vec4 q, vec3 v) {
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
-
-// How far a point is outside a shape, negative inside, in its own frame; FogMath has them in Java
-float shapeDistance(int shape, vec3 p, vec3 halfSize) {
-    if (shape == SHAPE_BOX) {
-        vec3 q = abs(p) - halfSize;
-        return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
-    }
-    if (shape == SHAPE_SPHERE) {
-        return length(p) - halfSize.x;
-    }
-    vec2 d = vec2(length(p.xz) - halfSize.x, abs(p.y) - halfSize.y);
-    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-}
-
-// How far a ray from a point inside a shape goes before it leaves, in its own frame
-float shapeChord(int shape, vec3 p, vec3 d, vec3 halfSize) {
-    // Slabs across the axes a box or a cylinder's height bound
-    vec3 safe = mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
-    vec3 slab = (sign(safe) * halfSize - p) / safe;
-    if (shape == SHAPE_BOX) {
-        return max(0.0, min(slab.x, min(slab.y, slab.z)));
-    }
-    if (shape == SHAPE_SPHERE) {
-        float b = dot(p, d);
-        float c = dot(p, p) - halfSize.x * halfSize.x;
-        return max(0.0, -b + sqrt(max(b * b - c, 0.0)));
-    }
-    // Across the circle, then the height
-    vec2 q = p.xz;
-    vec2 e = d.xz;
-    float a = dot(e, e);
-    float across = 1e30;
-    if (a > 1e-12) {
-        float b = dot(q, e);
-        float c = dot(q, q) - halfSize.x * halfSize.x;
-        across = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
-    }
-    return max(0.0, min(across, slab.y));
-}
-
-// A well spread hash of a lattice point, 0 to 1
-float latticeHash(vec3 p) {
-    uvec3 q = uvec3(ivec3(p) + 32768);
-    uint h = q.x * 73856093u ^ q.y * 19349663u ^ q.z * 83492791u;
-    h = (h ^ (h >> 16)) * 0x7feb352du;
-    h = (h ^ (h >> 15)) * 0x846ca68bu;
-    return float(h ^ (h >> 16)) / 4294967295.0;
-}
-
-// Smooth value noise, 0 to 1
-float valueNoise(vec3 p) {
-    vec3 cell = floor(p);
-    vec3 f = p - cell;
-    vec3 u = f * f * (3.0 - 2.0 * f);
-    float x00 = mix(latticeHash(cell), latticeHash(cell + vec3(1, 0, 0)), u.x);
-    float x10 = mix(latticeHash(cell + vec3(0, 1, 0)), latticeHash(cell + vec3(1, 1, 0)), u.x);
-    float x01 = mix(latticeHash(cell + vec3(0, 0, 1)), latticeHash(cell + vec3(1, 0, 1)), u.x);
-    float x11 = mix(latticeHash(cell + vec3(0, 1, 1)), latticeHash(cell + vec3(1, 1, 1)), u.x);
-    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
-}
-
-// Two octaves of value noise, 0 to 1
-float mediumNoise(vec3 p) {
-    return (valueNoise(p) * 2.0 + valueNoise(p * 2.03 + 17.0)) / 3.0;
-}
 
 void main() {
     uvec3 froxel = gl_GlobalInvocationID;
@@ -247,15 +193,25 @@ void main() {
     float sky = skyVisibility(renderPosition, UP);
     if (depth >= shadowDistance) {
 #ifdef FOG_TRACED
-        // Past the cascades, a shadow ray, from the sun's middle: the fog averages its edge away
+        // Past the cascades, a shadow ray, from the sun's middle: the fog averages its edge away.
+        // It is dimmed by the media it crosses, but not those this is in, which shade it below.
         sunVisible = renderSun.y > -SUN_BELOW
-            ? rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH, RT_MASK_SHADOW)
+            ? rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH, RT_MASK_SHADOW,
+                true)
             : 0.0;
 #else
         // Past the cascades, the sky map stands in for the sun's shadow
         sunVisible = min(sunVisible, sky);
 #endif
     }
+#ifdef FOG_TRACED
+    else if (sunVisible > 0.0) {
+        // Within them the maps shade it, and a ray through the media alone dims it, as above:
+        // Ultra leaves smoke out of the maps, see MediaGeometry
+        sunVisible *= rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH,
+            RT_MASK_MEDIA, true);
+    }
+#endif
 
     vec3 sun = directionalLight.color * directionalLight.intensity * sunVisible;
     // Tinted by any glass on its way, for colored shafts, and dimmed by smoke, both from the
@@ -270,7 +226,9 @@ void main() {
     vec3 ambient = environmentEnabled != 0 && environmentScale.w > 0.5
         ? environmentScale.rgb * environmentAverage() + glowAverage()
         : ambientLight.color * ambientLight.intensity;
+#ifndef FOG_TRACED
     ambient *= mix(skyLightFloor, 1.0, sky);
+#endif
 
     if ((fog.enabled & FOG_GLOBAL) != 0) {
         float density = fog.density * exp(-fog.shape.x * max(0.0, renderPosition.y - fog.shape.y));
@@ -340,9 +298,34 @@ void main() {
             weightedAnisotropy += 2.0 * share - dot(particleScattering, vec3(1.0 / 3.0));
         }
     }
+#ifdef FOG_TRACED
+    // The maps hold no smoke in Ultra; the ray saw the other media
+    sun *= sunThrough;
+    if (any(greaterThan(scattering, vec3(0.0)))) {
+        // The light from all around, from two rays a froxel a frame, one any way and one the
+        // opposite way (so the ground and the sky each get one), which the frames average: the
+        // sky's average light plus how much what those rays found differs from the sky those ways. In the open that is nothing, so open fog doesn't flicker and keeps the light
+        // High gives it; under cover, the walls' light takes the sky's place, so fog in a hut
+        // glows with the light its walls send back and a sealed cave's goes dark.
+        uint seed = fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
+            + fogHash(floatBitsToUint(jitter.y)))));
+        float z = float(seed & 0xFFFFu) / 32768.0 - 1.0;
+        float phi = float(seed >> 16) * (TAU / 65536.0);
+        float across = sqrt(max(0.0, 1.0 - z * z));
+        vec3 direction = vec3(across * cos(phi), z, across * sin(phi));
+        vec3 differs = lightAlong(renderPosition, direction)
+            - rtSkyRadiance(direction, AMBIENT_SKY_ROUGHNESS)
+            + lightAlong(renderPosition, -direction)
+            - rtSkyRadiance(-direction, AMBIENT_SKY_ROUGHNESS);
+        ambient = max(ambient + 0.5 * differs, vec3(0.0));
+    } else {
+        ambient *= mix(skyLightFloor, 1.0, sky);
+    }
+#else
     // The maps' smoke counts only the other balls: the ones this is in are already in towardSun,
     // with the light they scatter onward
     sun *= min(sunThrough * exp(ownSunward), vec3(1.0));
+#endif
     float scatteringAverage = dot(scattering, vec3(1.0 / 3.0));
     float albedo = extinction > 0.0 ? scatteringAverage / extinction : 0.0;
     float anisotropy = scatteringAverage > 0.0 ? weightedAnisotropy / scatteringAverage : 0.0;
@@ -397,15 +380,22 @@ void main() {
     // The lights that can reach the froxel's cluster
     if (any(greaterThan(scattering, vec3(0.0)))) {
 #ifdef FOG_TRACED
-        // The lights without shadow maps, summed unshadowed, and one of them picked by its share
-        // of that sum to trace a shadow ray toward: the sum times what that ray sees is, averaged
-        // over frames, the light that gets through, as the ratio estimator lights surfaces
+        // The lights without a shadow map summed unshadowed, and two of them picked by their share
+        // of that sum to trace shadow rays toward: the sum times what those rays see is, averaged
+        // over frames, the light that gets through, as the ratio estimator lights surfaces. The
+        // two picks come from one number and its half turn, so they spread over the lights
         vec3 unshadowed = vec3(0.0);
         float unshadowedWeight = 0.0;
-        vec3 pickedDirection = vec3(0.0);
-        float pickedDistance = 0.0;
-        float u = float(fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
-            + floatBitsToUint(jitter.x))))) * (1.0 / 4294967296.0);
+        vec3 pickedDirection[PICKS];
+        float pickedDistance[PICKS];
+        float u[PICKS];
+        u[0] = float(fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
+            + floatBitsToUint(jitter.x))))) * (1.0 / 4294967296.0) * (1.0 / float(PICKS));
+        for (uint pick = 0u; pick < PICKS; ++pick) {
+            u[pick] = u[0] + float(pick) / float(PICKS);
+            pickedDirection[pick] = vec3(0.0);
+            pickedDistance[pick] = 0.0;
+        }
 #endif
         uint cluster = findCluster(screen, depth);
         uint count = clusterData[cluster];
@@ -418,7 +408,8 @@ void main() {
                 continue;
             }
             toLight /= distance;
-            float intensity = scaleIntensity(distance, light.range) * light.intensity;
+            float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
+                * light.intensity;
             if (light.type == LIGHT_TYPE_SPOT) {
                 float spotAlpha = dot(-toLight, normalize(light.direction));
                 if (spotAlpha <= light.cosOuter) {
@@ -431,6 +422,14 @@ void main() {
             }
             if (light.shadowMap >= 0) {
                 intensity *= pointVisibility(light, renderPosition, vec3(0.0));
+#ifdef FOG_TRACED
+                // The map leaves smoke out with Ultra: a ray through the media alone sees it
+                if (intensity > 0.0) {
+                    intensity *= rtVisibility(geometry, renderPosition,
+                        mat3(invViewMatrix) * toLight, max(distance - LIGHT_CLEARANCE, 0.0),
+                        RT_MASK_MEDIA, true);
+                }
+#endif
             }
             // From the light's direction of travel to the camera, both in view space
             float cosLight = dot(-toLight, normalize(-viewPosition));
@@ -441,15 +440,17 @@ void main() {
                 float weight = dot(lit, vec3(1.0));
                 unshadowed += lit;
                 unshadowedWeight += weight;
-                // One uniform number picks among them as they come: kept with chance weight over
+                // Each uniform number picks among them as they come: kept with chance weight over
                 // the sum so far, and stretched back over 0 to 1 either way
                 float chance = unshadowedWeight > 0.0 ? weight / unshadowedWeight : 0.0;
-                if (u < chance) {
-                    pickedDirection = mat3(invViewMatrix) * toLight;
-                    pickedDistance = distance;
-                    u /= chance;
-                } else {
-                    u = (u - chance) / (1.0 - chance);
+                for (uint pick = 0u; pick < PICKS; ++pick) {
+                    if (u[pick] < chance) {
+                        pickedDirection[pick] = mat3(invViewMatrix) * toLight;
+                        pickedDistance[pick] = distance - max(LIGHT_CLEARANCE, lightRadius(light));
+                        u[pick] /= chance;
+                    } else {
+                        u[pick] = (u[pick] - chance) / (1.0 - chance);
+                    }
                 }
                 continue;
             }
@@ -458,8 +459,12 @@ void main() {
         }
 #ifdef FOG_TRACED
         if (unshadowedWeight > 0.0) {
-            scattered += unshadowed * rtVisibility(geometry, renderPosition, pickedDirection,
-                max(pickedDistance - LIGHT_CLEARANCE, 0.0), RT_MASK_SHADOW);
+            float through = 0.0;
+            for (uint pick = 0u; pick < PICKS; ++pick) {
+                through += rtVisibility(geometry, renderPosition, pickedDirection[pick],
+                    max(pickedDistance[pick], 0.0), RT_MASK_SHADOW, true);
+            }
+            scattered += unshadowed * (through / float(PICKS));
         }
 #endif
     }

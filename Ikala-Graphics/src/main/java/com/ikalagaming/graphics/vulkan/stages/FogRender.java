@@ -132,8 +132,11 @@ public class FogRender {
     /** Where the particle control buffer keeps the froxel splat's dispatch. */
     private static final int FROXEL_DISPATCH_OFFSET = ParticleMath.CONTROL_COUNTS + Integer.BYTES;
 
-    /** The size of one medium volume in the buffer: seven vec4s. */
-    private static final int MEDIUM_SIZE = 7 * 4 * Float.BYTES;
+    /**
+     * The size of one medium volume in the buffer: seven vec4s, the {@code MediumVolume} struct in
+     * {@code media_shapes.glsl}.
+     */
+    public static final int MEDIUM_SIZE = 7 * 4 * Float.BYTES;
 
     /** The values of a vec4. */
     private static final int VEC4 = 4;
@@ -221,8 +224,11 @@ public class FogRender {
     /** Frames filled, for the jitter. */
     private long frames;
 
-    /** When the first frame was filled, from {@link System#nanoTime()}, for the noise's drift. */
-    private final long start = System.nanoTime();
+    /**
+     * When the noise started drifting, from {@link System#nanoTime()}: shared, so Ultra's rays see
+     * media's noise where the fog does.
+     */
+    private static final long NOISE_START = System.nanoTime();
 
     /** Each frame in flight's medium volumes, or null before its first. */
     private final SharedBuffer[] mediaBuffers =
@@ -230,6 +236,9 @@ public class FogRender {
 
     /** The medium volumes, a scratch list. */
     private final List<MediumVolume> media = new ArrayList<>();
+
+    /** Scratch for a medium volume's rotation. */
+    private final Quaternionf toLocal = new Quaternionf();
 
     /**
      * Set up the fog's passes.
@@ -472,14 +481,15 @@ public class FogRender {
                         scene,
                         stack);
             }
-            // After an earlier frame's integration read the media and its surfaces read the fog
+            // After an earlier frame's integration read the media and its surfaces read the fog,
+            // and, for Ultra, its rays wrote the radiance cache the injection reads
             barrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
                     stack);
             // With Ultra, shadow rays where there are no shadow maps
             final long topLevel =
@@ -644,57 +654,19 @@ public class FogRender {
         }
         buffer.ensureCapacity(bytes, state);
         final long address = buffer.allocationInfo.pMappedData();
-        final double seconds =
-                ((System.nanoTime() - start) / NANOS_PER_SECOND) % NOISE_PERIOD_SECONDS;
-        final Quaternionf toLocal = new Quaternionf();
+        final double seconds = noiseSeconds();
         int count = 0;
         for (MediumVolume volume : media) {
-            final double dx = volume.center().x() - camera.x;
-            final double dy = volume.center().y() - camera.y;
-            final double dz = volume.center().z() - camera.z;
-            if (Math.sqrt(dx * dx + dy * dy + dz * dz) - volume.boundingRadius() > viewDistance
-                    || volume.density() <= 0) {
+            if (!reaches(volume, camera, viewDistance)) {
                 continue;
             }
-            final long at = address + MEDIA_HEADER_SIZE + (long) count * MEDIUM_SIZE;
-            final float[] values = {
-                (float) dx,
-                (float) dy,
-                (float) dz,
-                volume.shape().ordinal(),
-                0,
-                0,
-                0,
-                0,
-                volume.halfSize().x(),
-                volume.halfSize().y(),
-                volume.halfSize().z(),
-                volume.edge(),
-                volume.albedo().x(),
-                volume.albedo().y(),
-                volume.albedo().z(),
-                volume.density(),
-                volume.emission().x() * preExposure,
-                volume.emission().y() * preExposure,
-                volume.emission().z() * preExposure,
-                volume.noiseScale(),
-                (float) (volume.wind().x() * seconds),
-                (float) (volume.wind().y() * seconds),
-                (float) (volume.wind().z() * seconds),
-                volume.noiseStrength(),
-                volume.anisotropy(),
-                0,
-                0,
-                0
-            };
-            volume.rotation().invert(toLocal);
-            values[VEC4] = toLocal.x;
-            values[VEC4 + 1] = toLocal.y;
-            values[VEC4 + 2] = toLocal.z;
-            values[VEC4 + 3] = toLocal.w;
-            for (int i = 0; i < values.length; ++i) {
-                MemoryUtil.memPutFloat(at + (long) i * Float.BYTES, values[i]);
-            }
+            putMedium(
+                    address + MEDIA_HEADER_SIZE + (long) count * MEDIUM_SIZE,
+                    volume,
+                    camera,
+                    seconds,
+                    preExposure,
+                    toLocal);
             ++count;
         }
         MemoryUtil.memPutInt(address, count);
@@ -704,6 +676,95 @@ public class FogRender {
                 address + MEDIA_PARTICLE_ADDRESS_OFFSET,
                 particles ? state.fogVolume.getParticleFroxels().deviceAddress : 0);
         return buffer.deviceAddress;
+    }
+
+    /**
+     * How far media's noise has drifted, in seconds, wrapping so floats keep their precision.
+     *
+     * @return The seconds.
+     */
+    public static double noiseSeconds() {
+        return ((System.nanoTime() - NOISE_START) / NANOS_PER_SECOND) % NOISE_PERIOD_SECONDS;
+    }
+
+    /**
+     * Whether a medium volume has any density within the view distance.
+     *
+     * @param volume The volume.
+     * @param camera The camera's position, in the world.
+     * @param viewDistance The view distance.
+     * @return True if it counts this frame.
+     */
+    public static boolean reaches(
+            @NonNull MediumVolume volume, @NonNull Vector3d camera, double viewDistance) {
+        final double dx = volume.center().x() - camera.x;
+        final double dy = volume.center().y() - camera.y;
+        final double dz = volume.center().z() - camera.z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz) - volume.boundingRadius() <= viewDistance
+                && volume.density() > 0;
+    }
+
+    /**
+     * Write one medium volume as the {@code MediumVolume} struct in {@code media_shapes.glsl}, in
+     * render space: its middle and shape, the rotation from the world to its own frame, its half
+     * size and edge, its albedo and density, its emission and noise scale, its noise's offset and
+     * strength, and its anisotropy.
+     *
+     * @param at Where to write it, {@link #MEDIUM_SIZE} bytes.
+     * @param volume The volume.
+     * @param camera The camera's position, in the world.
+     * @param seconds How far its noise has drifted, see {@link #noiseSeconds()}.
+     * @param preExposure What its emission is multiplied by, see LightUnits.
+     * @param toLocal Scratch for its rotation.
+     */
+    public static void putMedium(
+            long at,
+            @NonNull MediumVolume volume,
+            @NonNull Vector3d camera,
+            double seconds,
+            float preExposure,
+            @NonNull Quaternionf toLocal) {
+        final double dx = volume.center().x() - camera.x;
+        final double dy = volume.center().y() - camera.y;
+        final double dz = volume.center().z() - camera.z;
+        final float[] values = {
+            (float) dx,
+            (float) dy,
+            (float) dz,
+            volume.shape().ordinal(),
+            0,
+            0,
+            0,
+            0,
+            volume.halfSize().x(),
+            volume.halfSize().y(),
+            volume.halfSize().z(),
+            volume.edge(),
+            volume.albedo().x(),
+            volume.albedo().y(),
+            volume.albedo().z(),
+            volume.density(),
+            volume.emission().x() * preExposure,
+            volume.emission().y() * preExposure,
+            volume.emission().z() * preExposure,
+            volume.noiseScale(),
+            (float) (volume.wind().x() * seconds),
+            (float) (volume.wind().y() * seconds),
+            (float) (volume.wind().z() * seconds),
+            volume.noiseStrength(),
+            volume.anisotropy(),
+            0,
+            0,
+            0
+        };
+        volume.rotation().invert(toLocal);
+        values[VEC4] = toLocal.x;
+        values[VEC4 + 1] = toLocal.y;
+        values[VEC4 + 2] = toLocal.z;
+        values[VEC4 + 3] = toLocal.w;
+        for (int i = 0; i < values.length; ++i) {
+            MemoryUtil.memPutFloat(at + (long) i * Float.BYTES, values[i]);
+        }
     }
 
     /**

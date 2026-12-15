@@ -103,6 +103,33 @@ blocks and stripes where groups of torches straddle a wall, since which 8 win ch
   visibility and lightcuts were built. A path-traced mode would map well onto baked sections (a BLAS per
   section, rebuilt on rebake) but MoltenVK has no ray tracing, so it would be Windows and Linux only.
 
+## Glowing media light the world
+
+A medium volume's glow (`MediumVolume.emission`) only lit itself toward the camera: a glowing cloud over a fire
+left the ground under it dark. `MediumLights` gives each glowing volume that reaches the view a stand-in point
+light at its middle, added after the placed lights in `LightCull`, so it joins the clusters, the light tree and
+the visibility sampler like any light.
+
+- **How bright:** a ray across a uniform medium sends back e (1 - exp(-s L)) for glow e per unit of extinction s
+  over a chord L. Over the volume's mean projected area A (a quarter of a convex shape's surface) with its mean
+  chord V / A, that is I = e A (1 - exp(-s V / A)): all of its glow, e s V, while it is thin, its glowing face,
+  e A, once it is thick. Within 5% of a ball's exact integral at every thickness (`MediumLightsTest`). The soft
+  edge counts as half its width of medium and the noise as half its strength off the density, their means.
+- **A ball, not a point:** a point light at the middle of a 6 m cloud would blaze in the fog and on whatever is
+  inside it. The light keeps the radius of a ball that looks as big, sqrt(A / pi), and nothing nearer than that
+  gets brighter: outside a uniform ball its light falls off exactly as a point's at its middle. Point lights have
+  no cone, so the light struct's `cosInner` holds the radius for them (`lightRadius` in `light_struct.glsl`)
+  rather than growing every light by 16 bytes for the few that use it.
+- **Soft shadows:** rays toward a ball light aim at a point in the ball and stop where they enter it
+  (`lightBallEntry`), so its shadows soften as a ball that big softens them and the medium doesn't dim its own
+  light twice (the intensity already counts what it absorbs). Those rays always go to the visibility filter,
+  even for one light. Their three random numbers step by the R3 sequence (Roberts 2018) a frame, each from its
+  own place in the blue noise tile: with one golden ratio step for all three a pixel's samples lie on a line
+  through the ball and never average out, which left a fixed grain in the penumbra.
+- **No shadow maps** for stand-in lights: they move with the media and are soft anyway.
+- **Content:** a fire with a gameplay light and a glowing medium over it gets both lights. Give content a light
+  or a glowing medium, not both.
+
 ## Shadows: a budget, and caching what doesn't move
 
 - **Point and spot lights:** a per-frame budget of cube maps (`GraphicsSettings.pointShadowBudget`, 8 by default),

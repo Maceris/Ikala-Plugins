@@ -11,13 +11,14 @@
 
 #define ENVIRONMENT_SET 3
 #include "lighting.glsl"
+#define FOG_SET 4
+#include "fog.glsl"
 #ifdef WATER_TRACED
 #include "ultra/rt_scene.glsl"
 #include "ultra/ultra_gbuffer.glsl"
 #include "ultra/rt_shade.glsl"
+#include "ultra/rt_media.glsl"
 #endif
-#define FOG_SET 4
-#include "fog.glsl"
 #include "water.glsl"
 #include "water_constants.glsl"
 
@@ -540,6 +541,8 @@ void main() {
                 tracedLightRoot != TRACED_NO_TREE, tracedLightRoot,
                 blueNoise(ivec2(gl_FragCoord.xy)), false, vec2(0.5), max(log2(footprint), 0.0)));
         }
+        // Seen through the fog and smoke between the water and what it mirrors
+        seen = rtThroughMedia(geometry, seen, origin, mirrored, hit.t);
         skyReflected = mix(skyReflected, seen, traced);
     }
 #endif

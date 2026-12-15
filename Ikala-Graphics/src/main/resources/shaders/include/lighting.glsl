@@ -425,7 +425,8 @@ vec3 calcLight(vec3 baseColor, Material material, Light light, vec3 viewPosition
         return vec3(0);
     }
     vec3 toLightDirection  = normalize(directionToLight);
-    float intensity = scaleIntensity(distance, light.range) * light.intensity;
+    float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
+        * light.intensity;
 
     if (light.type == LIGHT_TYPE_SPOT) {
         float spotAlpha = dot(-toLightDirection, normalize(light.direction));
@@ -876,6 +877,27 @@ float blueNoise(ivec2 pixel)
     return fract(threshold + shift);
 }
 
+// Three blue noise thresholds at a pixel this frame, from 0 to 1, from three places in the tile,
+// each shifted a frame by its own step of the R3 sequence (Roberts 2018), so over frames a pixel's
+// three fill a cube evenly rather than lying on a line, as one golden ratio step for all three
+// would leave them
+vec3 blueNoise3(ivec2 pixel)
+{
+    if (blueNoiseIndex < 0 || pixel.x < 0) {
+        return vec3(0.5);
+    }
+    ivec2 size = textureSize(bindlessTextures[nonuniformEXT(blueNoiseIndex)], 0);
+    vec3 threshold = vec3(
+        texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], pixel % size, 0).r,
+        texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], (pixel + ivec2(37, 59)) % size,
+            0).r,
+        texelFetch(bindlessTextures[nonuniformEXT(blueNoiseIndex)], (pixel + ivec2(59, 13)) % size,
+            0).r);
+    vec3 shift = vec3(frameNumber * uvec3(3518319154u, 2882110345u, 2360945575u))
+        * (1.0 / 4294967296.0);
+    return fract(threshold + shift);
+}
+
 // How much a light or group of the light tree could light a point, for picking among them: power
 // over the squared distance, no nearer than the group's radius or NEAREST_STRENGTH_DISTANCE
 float treeWeight(uint child, vec3 viewPosition)
@@ -925,7 +947,8 @@ const float RT_SPECULAR_FADE = 0.45;
 // marching the occupancy volume, for every light, point shadow map or not: how many rays a pixel,
 // and how much of a light reaches a point from a point near it, which the shader defines
 int rtLightRays = 1;
-float rtLightVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight);
+float rtLightVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight,
+    float lightRadius);
 #endif
 bool stochasticRays = false;
 // The pixel whose blue noise the samples start from, or negative for the middle threshold
@@ -965,14 +988,45 @@ bool crossesChange(vec3 from, vec3 to)
     return false;
 }
 
+// A point in a ball of radius 1, from three numbers in [0, 1), uniform over its volume
+vec3 ballPoint(vec3 u)
+{
+    float z = 1.0 - 2.0 * u.x;
+    float r = sqrt(max(0.0, 1.0 - z * z));
+    float phi = 2.0 * PI * u.y;
+    return vec3(r * cos(phi), r * sin(phi), z) * pow(u.z, 1.0 / 3.0);
+}
+
+// Where a ray from a point toward a light that shines from a ball (see lightRadius) ends: aimed at
+// a point in the ball picked by u, so over many rays its shadows soften as a ball that big softens
+// them, and stopping where it enters the ball, so a glowing medium's stand-in light isn't dimmed
+// again by the medium itself. From inside the ball, where it starts.
+vec3 lightBallEntry(vec3 from, vec3 middle, float radius, vec3 u)
+{
+    vec3 toward = middle + ballPoint(u) * radius - from;
+    float reach = length(toward);
+    vec3 fromMiddle = from - middle;
+    float c = dot(fromMiddle, fromMiddle) - radius * radius;
+    if (c <= 0.0 || reach <= 0.0) {
+        return from;
+    }
+    vec3 direction = toward / reach;
+    float b = dot(fromMiddle, direction);
+    return from + direction * max(-b - sqrt(max(b * b - c, 0.0)), 0.0);
+}
+
 // How much of a light at renderLight reaches a point, by ray: traced in Ultra quality, else
-// marched through the occupancy volume
-float lightRayVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight)
+// marched through the occupancy volume. renderLight.w is the light's radius, see lightBallEntry.
+float lightRayVisibility(vec3 renderPosition, vec3 renderGeometric, vec4 renderLight)
 {
 #ifdef RT_LIGHTS
-    return rtLightVisibility(renderPosition, renderGeometric, renderLight);
+    return rtLightVisibility(renderPosition, renderGeometric, renderLight.xyz, renderLight.w);
 #else
-    return occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+    vec3 end = renderLight.xyz;
+    if (renderLight.w > 0.0) {
+        end = lightBallEntry(renderPosition, end, renderLight.w, blueNoise3(noisePixel));
+    }
+    return occupancyRayVisibility(renderPosition, renderGeometric, end);
 #endif
 }
 
@@ -980,11 +1034,11 @@ float lightRayVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderL
 // down the tree to one of its lights, each step picking a child in proportion to its weight, so
 // over many pixels and frames every light of the group is tested about as often as it matters
 // (stochastic lightcuts, Yuksel 2019). The walk's random number is u, from 0 to 1, rescaled at each
-// step so one number makes every pick.
-vec3 rayTarget(uint index, vec3 viewPosition, float u)
+// step so one number makes every pick. Its radius, see lightRadius, is in w.
+vec4 rayTarget(uint index, vec3 viewPosition, float u)
 {
     if (index < uint(lightCount)) {
-        return lights[index].position;
+        return vec4(lights[index].position, lightRadius(lights[index]));
     }
     uint node = index - uint(lightCount);
     // The tree is at most 64 deep, the bits of its sort keys
@@ -1003,11 +1057,12 @@ vec3 rayTarget(uint index, vec3 viewPosition, float u)
         }
         u = clamp(u, 0.0, 0.99999);
         if ((next & LIGHT_TREE_LEAF) != 0) {
-            return lights[next & ~LIGHT_TREE_LEAF].position;
+            Light leaf = lights[next & ~LIGHT_TREE_LEAF];
+            return vec4(leaf.position, lightRadius(leaf));
         }
         node = next;
     }
-    return lights[index].position;
+    return vec4(lights[index].position, lightRadius(lights[index]));
 }
 #endif
 
@@ -1105,6 +1160,8 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     vec3 candidateLit = vec3(0.0);
     float candidateStrength = 0.0;
     float movingStrength = 0.0;
+    // Whether one shines from a ball, whose rays go to random points over it, see lightBallEntry
+    bool ballCandidate = false;
 #endif
 
     // Only the lights light_cull.comp found can reach this pixel's cluster, some of them merged
@@ -1129,6 +1186,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             ++candidates;
             candidateLit += lit;
             candidateStrength += strength;
+            ballCandidate = ballCandidate || lightRadius(light) > 0.0;
             if ((light.flags & LIGHT_MOVED) != 0) {
                 movingStrength += strength;
             }
@@ -1155,7 +1213,8 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     // always go to the visibility filter
     bool sampleRays = stochasticRays && candidates > 0;
 #else
-    bool sampleRays = stochasticRays && candidates > uint(rayCount);
+    // Rays toward points over a ball are noisy too, so a ball's go to the filter as well
+    bool sampleRays = stochasticRays && (candidates > uint(rayCount) || ballCandidate);
 #endif
     if (sampleRays && candidateStrength > 0.0) {
         // More lights than rays: the share of their light that gets through, estimated without
@@ -1186,9 +1245,10 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
                 // Where the first point falls in this light's share is as random as the point, so
                 // it picks which of a merged group's lights the ray goes to
                 float within = clamp((next - (running - strength)) / strength, 0.0, 0.99999);
-                vec3 renderLight = (invViewMatrix
-                    * vec4(rayTarget(clusterData[firstIndex + i], viewPosition, within), 1)).xyz;
-                last = lightRayVisibility(renderPosition, renderGeometric, renderLight);
+                vec4 target = rayTarget(clusterData[firstIndex + i], viewPosition, within);
+                vec3 renderLight = (invViewMatrix * vec4(target.xyz, 1)).xyz;
+                last = lightRayVisibility(renderPosition, renderGeometric,
+                    vec4(renderLight, target.w));
                 if (splitVisibility && !sampledChanged && changedBoxCount > 0) {
                     sampledChanged = crossesChange(renderPosition, renderLight);
                 }
@@ -1217,9 +1277,11 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         float rayThrough = 0.0;
         for (int r = 0; r < rayCount; ++r) {
             // The middle of a merged group, by weight, so the same light every frame
-            vec3 renderLight = (invViewMatrix
-                * vec4(rayTarget(rayLights[r], viewPosition, 0.5), 1)).xyz;
-            float through = lightRayVisibility(renderPosition, renderGeometric, renderLight);
+            // Toward the middle of a ball: nothing smooths rays toward points spread over it here
+            vec4 target = rayTarget(rayLights[r], viewPosition, 0.5);
+            vec3 renderLight = (invViewMatrix * vec4(target.xyz, 1)).xyz;
+            float through = lightRayVisibility(renderPosition, renderGeometric,
+                vec4(renderLight, 0.0));
             color -= rayLit[r] * (1.0 - through);
             rayLight += rayStrength[r];
             rayThrough += rayStrength[r] * through;

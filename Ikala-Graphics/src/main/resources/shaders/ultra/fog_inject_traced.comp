@@ -6,6 +6,7 @@
 #extension GL_EXT_ray_query : require
 
 // Ultra quality's fog volume injection, see fog_inject_main.glsl: shadow rays for the sun past its
-// cascades and for the lights without shadow maps
+// cascades and through the media within them, and for every light, which see smoke and medium
+// volumes as well as what is solid; and one ray a froxel for the light from all around
 #define FOG_TRACED
 #include "fog_inject_main.glsl"

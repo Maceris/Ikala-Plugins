@@ -48,6 +48,9 @@ public class UltraRenderer {
     /** Level of detail worlds' cells' structures. */
     private final LodRayGeometry lods;
 
+    /** This frame's media, for rays. */
+    private final MediaGeometry media;
+
     /**
      * Where a frame in flight's extra tables for rays' hits are listed, the {@code RtExtras} buffer
      * in {@code rt_scene.glsl}: posed skinned parts and level of detail cells.
@@ -96,9 +99,14 @@ public class UltraRenderer {
         geometry = new RayTracingGeometry(state);
         skinned = new SkinnedGeometry(state, compute(state, "shaders/ultra/rt_skin.comp"));
         lods = new LodRayGeometry(state, compute(state, "shaders/ultra/lod_ray_convert.comp"));
+        media = new MediaGeometry(state, compute(state, "shaders/ultra/rt_media.comp"));
         topLevel =
                 new TopLevel(
-                        compute(state, "shaders/ultra/rt_instances.comp"), geometry, skinned, lods);
+                        compute(state, "shaders/ultra/rt_instances.comp"),
+                        geometry,
+                        skinned,
+                        media,
+                        lods);
         topLevel.initialize(state);
         lighting = new UltraLighting(compute(state, "shaders/ultra/ultra_light.comp"));
         lighting.initialize(state, lightSetLayout);
@@ -106,6 +114,7 @@ public class UltraRenderer {
         final ShaderVulkan atrous = compute(state, "shaders/ultra/gi_atrous.comp");
         cache = new RadianceCache(compute(state, "shaders/ultra/radiance_cache_resolve.comp"));
         cache.initialize(state);
+        topLevel.setCache(cache);
         diffuse =
                 new TracedLight(
                         TracedLight.Kind.DIFFUSE,
@@ -234,6 +243,7 @@ public class UltraRenderer {
         cache.cleanup(state);
         topLevel.cleanup(state);
         skinned.cleanup(state);
+        media.cleanup(state);
         lods.cleanup(state);
         geometry.cleanup(state);
         for (ShaderVulkan shader : shaders) {

@@ -1,0 +1,90 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Volumetric particles' smoke into this frame's media for rays, see MediaGeometry: one thread a
+// slot after the medium volumes the CPU wrote. A volumetric particle in the drawn list gets a ball
+// in the media table and a box around it in the media structure's boxes; every other slot an empty
+// box, its least x not a number, which the structure leaves out. Each ball is as the froxel splat
+// has it (particle_froxel.comp): its density in its middle from its opacity across, its albedo
+// from its color, and its anisotropy.
+
+#include "media_shapes.glsl"
+#include "particles.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer MediaTable {
+    uvec4 header;
+    MediumVolume media[];
+};
+
+// VkAabbPositionsKHR: the least corner then the most, six floats a box
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer MediaBoxes {
+    float values[];
+};
+
+layout(push_constant) uniform Constants {
+    ParticleBuffer pool;
+    // The alive list the billboards draw, with its count in the control buffer
+    IndexList drawn;
+    Control control;
+    MediaTable table;
+    MediaBoxes boxes;
+    // The pool's anchor in render space: the anchor minus the camera
+    vec3 anchor;
+    // The slot of the first particle, after the medium volumes
+    uint first;
+    // How many slots particles have
+    uint slots;
+};
+
+const uint BOX_FLOATS = 6u;
+
+void emptyBox(uint slot) {
+    uint at = slot * BOX_FLOATS;
+    boxes.values[at] = uintBitsToFloat(0x7FC00000u);
+    for (uint i = 1u; i < BOX_FLOATS; ++i) {
+        boxes.values[at + i] = 0.0;
+    }
+}
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= slots) {
+        return;
+    }
+    uint slot = first + index;
+    if (index >= control.drawArgs.y) {
+        emptyBox(slot);
+        return;
+    }
+    Particle particle = pool.particles[drawn.indices[index]];
+    float life = lifeFraction(particle.age, particle.lifetime);
+    vec4 color = mix(unpackParticleColor(particle.colorStart),
+        unpackParticleColor(particle.colorEnd), life);
+    float radius = 0.5 * mix(particle.sizeStart, particle.sizeEnd, life);
+    float density = radius > 0.0 ? sphereDensity(color.a, radius) : 0.0;
+    if (!behaviorVolumetric(particle.behavior) || !(density > 0.0)) {
+        emptyBox(slot);
+        return;
+    }
+    vec3 middle = particle.position + anchor;
+    MediumVolume ball;
+    ball.centerShape = vec4(middle, float(SHAPE_BALL));
+    ball.toLocal = vec4(0.0, 0.0, 0.0, 1.0);
+    ball.halfSizeEdge = vec4(radius, radius, radius, 0.0);
+    ball.albedoDensity = vec4(clamp(color.rgb, 0.0, 1.0), density);
+    ball.emissionNoiseScale = vec4(0.0, 0.0, 0.0, 1.0);
+    ball.noiseOffsetStrength = vec4(0.0);
+    ball.phase = vec4(behaviorAnisotropy(particle.behavior), 0.0, 0.0, 0.0);
+    table.media[slot] = ball;
+    uint at = slot * BOX_FLOATS;
+    boxes.values[at] = middle.x - radius;
+    boxes.values[at + 1u] = middle.y - radius;
+    boxes.values[at + 2u] = middle.z - radius;
+    boxes.values[at + 3u] = middle.x + radius;
+    boxes.values[at + 4u] = middle.y + radius;
+    boxes.values[at + 5u] = middle.z + radius;
+}

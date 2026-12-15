@@ -172,29 +172,30 @@ vec3 upsampled(bool specular, ivec2 pixel, vec3 viewPosition, vec3 normal)
     return weights > 1e-4 ? sum / weights : nearest;
 }
 
-// A point in a ball, from three numbers in [0, 1), uniform over its volume
-vec3 ballPoint(vec3 u)
-{
-    float z = 1.0 - 2.0 * u.x;
-    float r = sqrt(max(0.0, 1.0 - z * z));
-    float phi = TAU * u.y;
-    return vec3(r * cos(phi), r * sin(phi), z) * pow(u.z, 1.0 / 3.0);
-}
-
 // How much of a light at renderLight reaches a point, see lighting.glsl: one ray toward a point
-// over the light's source, stopping short of its fixture
-float rtLightVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight)
+// over the light's source, stopping short of its fixture, or where it enters the ball a light
+// shines from, see lightBallEntry
+float rtLightVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight,
+    float lightRadius)
 {
     int index = lightRayIndex++;
     ivec2 shift = ivec2(29, 71) * (index + 1);
     vec3 u = vec3(blueNoise(lightPixel + shift), fract(blueNoise(lightPixel + shift.yx) + GOLDEN),
         fract(blueNoise(lightPixel - shift) + 2.0 * GOLDEN));
-    vec3 target = renderLight + ballPoint(u) * LIGHT_SOURCE_RADIUS;
     float distance = length(renderPosition);
     vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
+    vec3 target;
+    float clearance;
+    if (lightRadius > 0.0) {
+        target = lightBallEntry(origin, renderLight, lightRadius, blueNoise3(lightPixel + shift));
+        clearance = 0.0;
+    } else {
+        target = renderLight + ballPoint(u) * LIGHT_SOURCE_RADIUS;
+        clearance = LIGHT_FIXTURE_CLEARANCE;
+    }
     vec3 span = target - origin;
     float reach = length(span);
-    float tMax = reach - LIGHT_FIXTURE_CLEARANCE;
+    float tMax = reach - clearance;
     if (tMax <= 0.0) {
         return 1.0;
     }

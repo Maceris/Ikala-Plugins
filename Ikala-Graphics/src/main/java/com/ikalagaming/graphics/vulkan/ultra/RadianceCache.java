@@ -112,6 +112,16 @@ public class RadianceCache {
     }
 
     /**
+     * Where the table is, for rays to read through {@code RtExtras}, while it holds what earlier
+     * frames found.
+     *
+     * @return Its device address, 0 while it is cleared or waiting to be.
+     */
+    public long readableAddress() {
+        return fresh ? 0 : table.deviceAddress;
+    }
+
+    /**
      * Fold the last frame's samples in, clearing the table first if it is new. The tracing passes
      * that follow may read and add to it.
      *

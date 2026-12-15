@@ -14,11 +14,14 @@ const uint RT_MASK_TRANSLUCENT = 0x04u;
 const uint RT_MASK_MODEL = 0x08u;
 // Skinned meshes, like characters, posed this frame, see SkinnedGeometry
 const uint RT_MASK_SKINNED = 0x10u;
+// Media: medium volumes and volumetric particles' smoke, which dim rays rather than stop them, see
+// MediaGeometry
+const uint RT_MASK_MEDIA = 0x20u;
 
 // What rays that shade their hits see: everything solid or cut out
 const uint RT_MASK_SHADED = RT_MASK_OPAQUE | RT_MASK_CUTOUT | RT_MASK_MODEL | RT_MASK_SKINNED;
 
-// What casts shadows: the same; translucent surfaces tint instead
-const uint RT_MASK_SHADOW = RT_MASK_SHADED;
+// What casts shadows: the same, and media, which dim the light; translucent surfaces tint instead
+const uint RT_MASK_SHADOW = RT_MASK_SHADED | RT_MASK_MEDIA;
 
 #endif

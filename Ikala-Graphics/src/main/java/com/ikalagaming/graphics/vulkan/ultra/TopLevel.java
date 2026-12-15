@@ -101,8 +101,14 @@ public class TopLevel implements RenderStage {
         SharedBuffer extras;
     }
 
-    /** The size of the extra table: two addresses. */
-    private static final int EXTRAS_SIZE = 2 * Long.BYTES;
+    /** The size of the extra table: four addresses. */
+    private static final int EXTRAS_SIZE = 4 * Long.BYTES;
+
+    /** The media's instance mask, RT_MASK_MEDIA in {@code rt_masks.glsl}. */
+    private static final int MEDIA_MASK = 0x20;
+
+    /** The media's instance's custom index, RT_MEDIA_INDEX in {@code rt_scene.glsl}. */
+    private static final int MEDIA_INDEX = 0xFFFFFE;
 
     /** The instance shader. */
     private final ShaderVulkan shader;
@@ -112,6 +118,12 @@ public class TopLevel implements RenderStage {
 
     /** Level of detail worlds' cells' structures. */
     private final LodRayGeometry lods;
+
+    /** This frame's media, built each frame. */
+    private final MediaGeometry media;
+
+    /** The radiance cache, whose table rays may read, or null before it is set. */
+    private RadianceCache cache;
 
     /** The bottom level structures. */
     private final RayTracingGeometry geometry;
@@ -131,16 +143,19 @@ public class TopLevel implements RenderStage {
      * @param shader The instance shader, {@code ultra/rt_instances.comp}.
      * @param geometry The bottom level structures.
      * @param skinned Skinned meshes' structure, which takes the instance after the table's.
+     * @param media This frame's media, which take the instance after that.
      * @param lods Level of detail worlds' cells, which take the instances after that.
      */
     public TopLevel(
             @NonNull ShaderVulkan shader,
             @NonNull RayTracingGeometry geometry,
             @NonNull SkinnedGeometry skinned,
+            @NonNull MediaGeometry media,
             @NonNull LodRayGeometry lods) {
         this.shader = shader;
         this.geometry = geometry;
         this.skinned = skinned;
+        this.media = media;
         this.lods = lods;
         frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         for (int i = 0; i < frames.length; ++i) {
@@ -167,6 +182,15 @@ public class TopLevel implements RenderStage {
     public long extrasAddress(int frameIndex) {
         final SharedBuffer extras = frames[frameIndex].extras;
         return extras == null ? 0 : extras.deviceAddress;
+    }
+
+    /**
+     * Give rays the radiance cache's table to read, see {@link RadianceCache#readableAddress()}.
+     *
+     * @param cache The cache.
+     */
+    public void setCache(@NonNull RadianceCache cache) {
+        this.cache = cache;
     }
 
     @Override
@@ -216,6 +240,7 @@ public class TopLevel implements RenderStage {
                 com.ikalagaming.graphics.GraphicsManager.getSettings().ultraBuildTriangles);
 
         final long skinnedStructure = skinned.record(state, commandBuffer);
+        final long mediaStructure = media.record(state, commandBuffer, scene);
         lods.record(state, commandBuffer, scene.getCamera().getPosition());
         if (frame.extras == null) {
             frame.extras =
@@ -224,16 +249,24 @@ public class TopLevel implements RenderStage {
         final ByteBuffer extras = frame.extras.mapped(EXTRAS_SIZE);
         extras.putLong(0, skinned.hitsAddress(state.frameIndex));
         extras.putLong(Long.BYTES, lods.tableAddress(state.frameIndex));
+        extras.putLong(2 * Long.BYTES, media.tableAddress(state.frameIndex));
+        // Read only where the diffuse light keeps it up, see UltraRenderer.light
+        final boolean cacheUsed =
+                GraphicsManager.getSettings().ultraDiffuse
+                        && GraphicsManager.getSettings().ultraRadianceCache;
+        extras.putLong(3 * Long.BYTES, cache != null && cacheUsed ? cache.readableAddress() : 0);
 
         final int lodCount = lods.instanceCount(state.frameIndex);
         final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;
-        if (slots == 0 && lodCount == 0) {
+        if (slots == 0 && lodCount == 0 && mediaStructure == 0) {
             frame.address = 0;
             return;
         }
-        // The instance table's meshes, then the skinned meshes' one instance, then the cells
+        // The instance table's meshes, then the skinned meshes' one instance, the media's, then
+        // the cells
         final int skinnedSlot = slots == 0 ? 0 : state.instances.getOverrideCapacity();
-        final int lodSlot = skinnedSlot + 1;
+        final int mediaSlot = skinnedSlot + 1;
+        final int lodSlot = mediaSlot + 1;
         final int count = lodSlot + lodCount;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ensureInstances(state, frame, count);
@@ -259,6 +292,13 @@ public class TopLevel implements RenderStage {
                         frame.instances.buffer,
                         (long) skinnedSlot * INSTANCE_SIZE,
                         skinnedInstance(skinnedStructure, stack));
+            }
+            if (mediaStructure != 0) {
+                vkCmdUpdateBuffer(
+                        commandBuffer,
+                        frame.instances.buffer,
+                        (long) mediaSlot * INSTANCE_SIZE,
+                        mediaInstance(mediaStructure, stack));
             }
             Commands.memoryBarrier(
                     commandBuffer,
@@ -322,6 +362,26 @@ public class TopLevel implements RenderStage {
                 (VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR
                                 | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR)
                         << 24);
+        instance.putLong(12 * Float.BYTES + 2 * Integer.BYTES, structure);
+        return instance;
+    }
+
+    /**
+     * The media's top level instance: no transform, as their boxes are in render space, a custom
+     * index that tells rays' tests to look in the media table, and a mask of its own, so only rays
+     * that ask see it.
+     *
+     * @param structure The media's structure's address.
+     * @param stack The stack.
+     * @return The instance, a VkAccelerationStructureInstanceKHR.
+     */
+    private static ByteBuffer mediaInstance(long structure, @NonNull MemoryStack stack) {
+        final ByteBuffer instance = stack.calloc(INSTANCE_SIZE);
+        instance.putFloat(0, 1);
+        instance.putFloat(5 * Float.BYTES, 1);
+        instance.putFloat(10 * Float.BYTES, 1);
+        instance.putInt(12 * Float.BYTES, MEDIA_MASK << 24 | MEDIA_INDEX);
+        instance.putInt(12 * Float.BYTES + Integer.BYTES, 0);
         instance.putLong(12 * Float.BYTES + 2 * Integer.BYTES, structure);
         return instance;
     }

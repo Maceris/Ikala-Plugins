@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.scene.lights.LightType;
 import com.ikalagaming.graphics.vulkan.ClusterMath;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.LightHierarchy;
+import com.ikalagaming.graphics.vulkan.MediumLights;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PointShadows;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -24,6 +25,7 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
@@ -238,8 +240,12 @@ public class LightCull implements RenderStage {
             @NonNull Scene scene, @NonNull VulkanState state, @NonNull PerFrameData frameData) {
         final LightRegistry registry = scene.getLightRegistry();
         final double[] last = lastPositions(registry);
+        final Vector3dc origin = scene.getCamera().getPosition();
+        cameraScratch.set(origin);
+        mediumLights.gather(scene.getMediumRegistry(), cameraScratch, scene.getViewDistance());
+        final int placed = registry.getLightCount();
         // Lights added after this are left for the next frame, so the buffer can't overflow
-        final int capacity = registry.getLightCount();
+        final int capacity = placed + mediumLights.getCount();
         hierarchy.clear();
         frameData.lightTreeRoot = -1;
         // Culling only gains from the tree past LightHierarchy.MIN_LIGHTS; Ultra's rays need one to
@@ -260,7 +266,6 @@ public class LightCull implements RenderStage {
         final ByteBuffer buffer =
                 frameData.lights.mapped(slots * ShaderBindings.Light.LightStruct.SIZEOF);
         final Matrix4f viewMatrix = scene.getCamera().getViewMatrix();
-        final Vector3dc origin = scene.getCamera().getPosition();
         final Vector4f scratch = new Vector4f();
         state.pointShadows.write(
                 frameData.pointShadowMaps.mapped(
@@ -269,7 +274,7 @@ public class LightCull implements RenderStage {
         final int[] written = {0};
         registry.visit(
                 light -> {
-                    if (written[0] < capacity) {
+                    if (written[0] < placed) {
                         final int offset = written[0] * ShaderBindings.Light.LightStruct.SIZEOF;
                         putLight(
                                 buffer,
@@ -298,6 +303,33 @@ public class LightCull implements RenderStage {
                         written[0] += 1;
                     }
                 });
+        // The glowing media's stand-in lights after them, never moved: their glow doesn't need the
+        // visibility filter to start over
+        for (int i = 0; i < mediumLights.getCount(); ++i) {
+            final LightRegistry.View light = mediumLights.get(i);
+            final int offset = written[0] * ShaderBindings.Light.LightStruct.SIZEOF;
+            putLight(
+                    buffer,
+                    offset,
+                    light,
+                    viewMatrix,
+                    origin,
+                    scratch,
+                    state.pointShadows,
+                    scene.getPreExposure());
+            buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, 0);
+            if (buildTree) {
+                addToHierarchy(
+                        light,
+                        0,
+                        viewMatrix,
+                        origin,
+                        scratch,
+                        state.pointShadows,
+                        scene.getPreExposure());
+            }
+            written[0] += 1;
+        }
         if (buildTree) {
             hierarchy.build();
             frameData.lightTreeRoot = hierarchy.getRoot();
@@ -364,6 +396,12 @@ public class LightCull implements RenderStage {
      * lights moving. Render thread.
      */
     private final Map<LightRegistry, double[]> positions = new WeakHashMap<>();
+
+    /** The glowing media's stand-in lights, made again each frame. Render thread. */
+    private final MediumLights mediumLights = new MediumLights();
+
+    /** The camera's position, for finding the media that reach the view. Render thread. */
+    private final Vector3d cameraScratch = new Vector3d();
 
     /**
      * A scene's lights' positions last frame, see {@link #positions}.
@@ -472,7 +510,10 @@ public class LightCull implements RenderStage {
         scratch.mul(viewMatrix);
         putVector(buffer, offset + ShaderBindings.Light.LightStruct.DIRECTION, scratch);
         buffer.putFloat(offset + ShaderBindings.Light.LightStruct.COS_OUTER, light.cosOuter());
-        buffer.putFloat(offset + ShaderBindings.Light.LightStruct.COS_INNER, light.cosInner());
+        // A point light has no cone: the same float holds its radius, see lightRadius
+        buffer.putFloat(
+                offset + ShaderBindings.Light.LightStruct.COS_INNER,
+                light.type() == LightType.SPOT ? light.cosInner() : light.radius());
         buffer.putInt(
                 offset + ShaderBindings.Light.LightStruct.TYPE, light.type().getShaderValue());
         buffer.putInt(

@@ -320,9 +320,11 @@ public class InstanceDrawUpdate implements RenderStage {
             translucent.put(i, isTranslucent ? 1 : 0);
             any |= isTranslucent;
         }
-        // Smoke casts through the same maps; the count is the last finished frame's
+        // Smoke casts through the same maps; the count is the last finished frame's. Ultra's rays
+        // see the smoke themselves, so there it stays out of them, see MediaGeometry.
         final ParticlePool particles = state.particlesFor(scene);
-        final boolean smoke = particles != null && particles.readVolumetricCount() > 0;
+        final boolean smoke =
+                particles != null && particles.readVolumetricCount() > 0 && state.ultra == null;
         final boolean enabled = GraphicsManager.getSettings().translucentShadows;
         frameData.smokeShadowCasters = smoke && enabled;
         frameData.translucentShadowCasters = (any || smoke) && enabled;

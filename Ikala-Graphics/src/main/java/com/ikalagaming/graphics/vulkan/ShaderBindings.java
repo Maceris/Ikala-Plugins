@@ -1606,7 +1606,10 @@ public class ShaderBindings {
             /** The cosine of the angle from a spotlight's axis where it ends. */
             public static final int COS_OUTER = 11 * Float.BYTES;
 
-            /** The cosine of the angle from a spotlight's axis where it starts to fade. */
+            /**
+             * The cosine of the angle from a spotlight's axis where it starts to fade, or a point
+             * light's radius, see {@code LightRegistry.View.radius()}.
+             */
             public static final int COS_INNER = 12 * Float.BYTES;
 
             /** The light's {@link com.ikalagaming.graphics.scene.lights.LightType} shader value. */

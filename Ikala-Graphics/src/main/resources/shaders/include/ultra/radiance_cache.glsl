@@ -81,6 +81,28 @@ float rcCellSize(vec3 renderPosition)
         RC_MAX_LEVEL)));
 }
 
+// The table by its address, for shaders that read it without binding it, see RtExtras
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RcCells {
+    RadianceCell cells[];
+};
+
+// The light the cell a render space point facing a direction is in gives off, averaged (rgb), and
+// over how many frames (a), 0 for none yet, from the table by its address
+vec4 rcLookup(RcCells table, vec3 renderPosition, vec3 normal, ivec3 cameraMeters,
+    vec3 cameraWithin)
+{
+    uint slot;
+    uint key;
+    rcCell(renderPosition, normal, cameraMeters, cameraWithin, slot, key);
+    for (uint i = 0u; i < RC_PROBES; ++i) {
+        uint index = (slot + i) & (RC_CAPACITY - 1u);
+        if (table.cells[index].key == key) {
+            return table.cells[index].resolved;
+        }
+    }
+    return vec4(0.0);
+}
+
 #ifdef RC_SET
 layout(std430, set = RC_SET, binding = RC_BINDING) buffer RadianceCacheCells {
     RadianceCell rcCells[];

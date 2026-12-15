@@ -89,7 +89,8 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
     if (facing <= 0.0) {
         return vec3(0.0);
     }
-    float intensity = scaleIntensity(distance, light.range) * light.intensity;
+    float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
+        * light.intensity;
     if (light.type == LIGHT_TYPE_SPOT) {
         float spotAlpha = dot(-toLight, normalize(light.direction));
         if (spotAlpha <= light.cosOuter) {
@@ -101,7 +102,7 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
         }
     }
     float visible = rtVisibility(geometry, origin, mat3(invViewMatrix) * toLight,
-        max(distance - RT_LIGHT_CLEARANCE, 0.0), RT_MASK_SHADOW);
+        max(distance - max(RT_LIGHT_CLEARANCE, lightRadius(light)), 0.0), RT_MASK_SHADOW);
     return light.color * intensity * facing * visible / chance;
 }
 

@@ -162,17 +162,59 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - `.diffuseView=true` shows the filtered light alone, as it lights white; `.ultraDiffuse=false` turns it off
   to compare.
 
-## Fog shadowed by rays where it had no shadow maps
+## Fog lit by rays
 
-- The fog's froxels kept their shadow cascades for the sun, which are cheap and as sharp as a froxel
-  needs; past the last cascade, where the sky map stood in, a shadow ray toward the sun's middle.
+- The fog's froxels keep their shadow cascades for the sun, which are cheap and as sharp as a froxel
+  needs; past the last cascade, a shadow ray toward the sun's middle. Inside the cascades a second ray
+  sees only the media (smoke is out of Ultra's maps, see Media in rays).
 - Lights without shadow maps lit the fog through walls: at night every torch in a hamlet hazed the whole
-  view. Ultra sums those lights unshadowed, picks one by its share of the sum, and traces one shadow ray
-  toward it, the sum times what it sees, as the ratio estimator lights surfaces. The fog's own blending of
-  frames averages the pick. Light now leaves huts by their doorways, in shafts.
+  view. Ultra sums those lights unshadowed, picks two by their share of the sum (from one random number
+  and its half turn, so they spread over the lights), and traces a shadow ray toward each: the sum times
+  what they see, as the ratio estimator lights surfaces. The fog's own blending of frames averages the
+  picks. Light now leaves huts by their doorways, in shafts. One pick left orange blotches in fog lit by
+  a grid of torches. Lights with shadow maps keep them, times a ray through the media alone.
+- The light from all around: High lights fog with the sky's light, dimmed by how open the sky is. Ultra
+  traces two rays a froxel a frame, a random way and its opposite (so ground and sky each get one), 64 m,
+  reading the radiance cache where they hit and the sky map where they don't, and adds how much that
+  differs from the sky those ways to the sky's average. In the open the difference is nothing, so open
+  fog stays as High lights it and doesn't flicker; in a hut the fog glows with the light its walls send
+  back, and in a sealed cave it goes dark. One ray a froxel showed the cache's bright patches as speckle.
 - `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
   one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
-  pays for it. Its cost hardly differs: 0.16 ms in fog at night, 0.14 ms over terrain.
+  pays for it. Fog with smoke under a low sun (`rt-media`): 0.39 ms; a torch grid at night: 0.29 ms.
+
+## Media in rays
+
+Fog, smoke and medium volumes only existed in the froxels, so every other ray saw through them: a lake
+mirrored a far shore crisp while the real one was hazed, and smoke threw no shadow from a torch.
+Camera rays stay with the froxels, as shipped games keep them; everything else sees the media.
+
+- **Segments:** every ray that returns light (water and glass mirrors, reflections, the diffuse light's
+  rays) passes what it found through the media on its way, `rtThroughMedia` in `ultra/rt_media.glsl`:
+  L = T L_hit + (1 - T) S, with S the media's own light averaged by their optical depth along it. Height
+  fog and haze have closed forms, lit at one point; each medium is lit at one point too, as the froxels
+  light it (the cascades, then sky visibility past them, the same multiple scattering terms, its glow).
+  The average conserves energy whatever order the media come in, so the ray needs no sorting.
+- **Media as boxes:** smoke particles and medium volumes are boxes in one bottom level structure built
+  each frame (`MediaGeometry`, fast build, no compaction, its own top level instance under mask
+  `RT_MASK_MEDIA`). `ultra/rt_media.comp` writes the particles' boxes and table entries on the GPU, one
+  thread a particle slot, NaN boxes for the rest; the volumes come from the CPU. When there are none the
+  instance is left out, so rays pay nothing.
+- **Transmittance:** shadow rays meet a box as a candidate, multiply T by exp(-tau) over the part inside
+  it and never commit, so order doesn't matter; they stop once T is under 1e-3. Smoke balls have the
+  closed form of their (1 - (d/r)^2)^2 profile; volumes without noise are their shape shrunk by half the
+  soft edge; noisy ones march 2 to 8 jittered steps. All stay in [0, 1], which the filters need. Rays
+  from froxels skip the medium they start in: the froxel's light already counts its own.
+- **Smoke out of the maps:** in Ultra smoke leaves the translucent shadow maps, since rays carry it.
+  Surfaces get it from the traced sun, froxels from the media-only ray.
+- **Particles:** billboard particles are lit once a frame each; Ultra's `ultra/particle_light_traced.comp`
+  traces the sun past the cascades, the media inside them, and one ray each toward up to 8 lights (a
+  particle has no frames to average a sampled light over). 0.04 ms against High's 0.03.
+- **Glowing media:** stand-in lights light the world from them (see Lighting); the diffuse light's rays
+  leave the media's glow out (`RT_MEDIA_NO_EMISSION`) so it isn't counted twice. Mirrors and
+  reflections keep it.
+- **Cost:** the media structure's build added 0.05 ms in the `rt-media` scene; the rest is within the
+  noise of runs.
 
 ## Water mirrors what is around it
 

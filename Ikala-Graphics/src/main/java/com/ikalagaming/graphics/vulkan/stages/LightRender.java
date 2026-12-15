@@ -260,7 +260,7 @@ public class LightRender implements RenderStage {
             fogRender.skip(vulkanState);
         }
         // The particles, lit once each by the same lights, before the billboards draw them
-        particleLight.record(commandBuffer, vulkanState, sets, scene);
+        particleLight.record(commandBuffer, vulkanState, sets, scene, ultra);
         vulkanState.frameTimings.mark(commandBuffer, vulkanState.frameIndex, PARTICLE_LIGHT_TIMING);
 
         if (ultra) {

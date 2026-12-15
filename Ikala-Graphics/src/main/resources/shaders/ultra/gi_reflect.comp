@@ -21,6 +21,7 @@
 #define RC_BINDING 8
 #include "ultra/radiance_cache.glsl"
 #include "ultra/rt_shade.glsl"
+#include "ultra/rt_media.glsl"
 
 // The reflected light (rgb) and the surface's roughness (a), negative where nothing is traced
 layout(set = 5, binding = 0, rgba16f) uniform writeonly image2D traced;
@@ -107,5 +108,7 @@ void main()
             cacheEnabled != 0,
             vec2(blueNoise(cell + ivec2(13, 37)), fract(blueNoise(cell + ivec2(61, 17))
                 + 4.0 * GOLDEN)), -1.0);
+    // Seen through the fog and smoke on the way
+    radiance = rtThroughMedia(geometry, radiance, origin, direction, hit.t);
     imageStore(traced, cell, vec4(rtClampRadiance(radiance), roughness));
 }
