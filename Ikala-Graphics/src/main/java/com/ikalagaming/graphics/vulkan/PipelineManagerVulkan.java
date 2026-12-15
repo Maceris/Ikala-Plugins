@@ -1212,7 +1212,13 @@ public class PipelineManagerVulkan {
                         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         state.bindlessTextures.register(state, data.contactAo);
         // Full size, read through the bindless array by the visibility filter's passes
-        data.visibilityInput = createVisibilityTarget(state, imageExtent, VISIBILITY_INPUT_FORMAT);
+        // Ultra quality writes it from a compute shader
+        data.visibilityInput =
+                createVisibilityTarget(
+                        state,
+                        imageExtent,
+                        VISIBILITY_INPUT_FORMAT,
+                        state.device.physical.rayTracing ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
         data.visibilityHistory =
                 createVisibilityTarget(state, imageExtent, VISIBILITY_HISTORY_FORMAT);
         data.visibilityPing = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
@@ -1559,13 +1565,32 @@ public class PipelineManagerVulkan {
      */
     private TextureInfoVulkan createVisibilityTarget(
             @NonNull VulkanState state, @NonNull VkExtent3D imageExtent, int format) {
+        return createVisibilityTarget(state, imageExtent, format, 0);
+    }
+
+    /**
+     * Create one of the visibility filter's targets, sampled through the bindless array.
+     *
+     * @param state The Vulkan state.
+     * @param imageExtent The size.
+     * @param format The format.
+     * @param extraUsage Usage beyond a color attachment that is sampled, such as storage.
+     * @return The target.
+     */
+    private TextureInfoVulkan createVisibilityTarget(
+            @NonNull VulkanState state,
+            @NonNull VkExtent3D imageExtent,
+            int format,
+            int extraUsage) {
         final TextureInfoVulkan target =
                 createRenderTarget(
                         state,
                         imageExtent.width(),
                         imageExtent.height(),
                         format,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                                | VK_IMAGE_USAGE_SAMPLED_BIT
+                                | extraUsage,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_FILTER_NEAREST,
                         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);

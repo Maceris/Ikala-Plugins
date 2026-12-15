@@ -247,6 +247,21 @@ public class VisibilityFilter implements RenderStage {
                 && settings.visibilityFilter;
     }
 
+    /**
+     * Whether the light stage leaves Ultra quality's traced light out for the filter: in the world,
+     * with the filter on. Ultra traces its rays without the occupancy volume or the visibility
+     * sampling setting, which only choose how the other qualities' rays go.
+     *
+     * @param renderConfig What is being drawn.
+     * @return True if the traced light is split out.
+     */
+    public static boolean splitsUltra(RenderConfig renderConfig) {
+        return renderConfig != null
+                && renderConfig.world()
+                && !renderConfig.preview()
+                && GraphicsManager.getSettings().visibilityFilter;
+    }
+
     @Override
     public void render(
             Scene scene,

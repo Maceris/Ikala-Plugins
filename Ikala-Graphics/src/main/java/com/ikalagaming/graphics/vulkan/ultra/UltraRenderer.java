@@ -99,15 +99,23 @@ public class UltraRenderer {
      * @param lightSets The light stage's sets 0 to 4.
      * @param width The width lit.
      * @param height The height lit.
+     * @param split Whether the traced light is left out for the visibility filter.
      */
     public void light(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
             long @NonNull [] lightSets,
             int width,
-            int height) {
+            int height,
+            boolean split) {
         lighting.record(
-                commandBuffer, state, lightSets, topLevel.address(state.frameIndex), width, height);
+                commandBuffer,
+                state,
+                lightSets,
+                topLevel.address(state.frameIndex),
+                width,
+                height,
+                split);
     }
 
     /**

@@ -58,3 +58,24 @@ The first thing Ultra traces is the sun: one ray a pixel toward a point on the s
 so penumbras widen with distance to the occluder as they do in life. It replaces the shadow cascades' answer
 in the same lighting code, so everything else about a surface's light stays the same as in the other
 qualities.
+
+## Light shadows by ray, filtered as a ratio
+
+Lights' shadows are traced too, every light alike, with or without a point shadow map. Rather than resample
+lights (ReSTIR), Ultra keeps the other qualities' ratio estimator (Heitz et al. 2018): the light from every light
+the pixel's cluster lists is summed exactly, as if nothing were in the way, and rays toward lights picked in
+proportion to their light estimate the share that gets through, which the visibility filter smooths and
+multiplies back in. The sun's ray joins the same share, weighted by its light, so its penumbra is smoothed
+with the rest.
+
+- Exact unshadowed light means the only noise is visibility, which the filter handles well and which stays
+  correct under any number of lights. ReSTIR's reuse is for when the lights' light itself is too costly to sum;
+  the light tree and clusters already keep that sum small here.
+- Each ray goes to a point over a 5 cm ball around the light, about a flame, for soft shadows, and stops 12 cm
+  short, so a torch's own stick doesn't shadow it.
+- Traced rays hold where the occupancy volume can't: the thin walls test (`.thinWalls`) shows no light through
+  3/16 thick door panels, which the occupancy rays let through.
+- **Ray offsets:** positions rebuilt from depth lose precision with the square of the distance, about 7 mm at
+  34 m with the 1 cm near plane. Starting rays 0.2% of the distance off the surface, as the occupancy rays do,
+  is the least that left no rows of grazing rays to the ground wrongly shadowed.
+

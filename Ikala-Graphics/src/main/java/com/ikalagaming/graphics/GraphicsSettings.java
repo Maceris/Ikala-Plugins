@@ -67,6 +67,13 @@ public class GraphicsSettings {
      */
     public int ultraBuildTriangles = 400_000;
 
+    /**
+     * With {@link Quality#ULTRA}, how many rays a pixel go toward the lights near it, picked in
+     * proportion to their light, before the visibility filter smooths what they found. The sun has
+     * a ray of its own.
+     */
+    public int ultraLightRays = 1;
+
     /** The height of the window in pixels. Only respected if greater than 0. */
     public int requestedWindowHeight = 0;
 

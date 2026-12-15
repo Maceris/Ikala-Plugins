@@ -231,7 +231,10 @@ public class LightRender implements RenderStage {
                                 && vulkanState.particlesFor(scene).readVolumetricCount() > 0;
         // The sampled lights' light is left out for the visibility filter to smooth and add back
         final boolean ultra = vulkanState.ultra != null && !renderConfig.preview();
-        frameData.visibilitySplit = !ultra && VisibilityFilter.splits(renderConfig);
+        frameData.visibilitySplit =
+                ultra
+                        ? VisibilityFilter.splitsUltra(renderConfig)
+                        : VisibilityFilter.splits(renderConfig);
         // The light cull stage wrote the lights and sorted them into clusters
         updateUniforms(scene, vulkanState, frameData, frameData.lightCount, renderConfig.preview());
         SceneRender.writeStorageBindings(
@@ -265,7 +268,8 @@ public class LightRender implements RenderStage {
             final long[] lighting = lightingSets;
             System.arraycopy(sets, 0, lighting, 0, sets.length);
             lighting[sets.length] = vulkanState.fogVolume.getReadSet();
-            vulkanState.ultra.light(commandBuffer, vulkanState, lighting, width, height);
+            vulkanState.ultra.light(
+                    commandBuffer, vulkanState, lighting, width, height, frameData.visibilitySplit);
             return;
         }
 

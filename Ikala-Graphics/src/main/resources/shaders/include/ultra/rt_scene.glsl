@@ -98,10 +98,12 @@ float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
 }
 
 // How far to start a ray off a surface at some distance from the camera, so it doesn't hit the
-// surface it leaves: positions in render space lose precision with distance
+// surface it leaves. Positions rebuilt from depth lose precision with the square of the distance
+// (about 7 mm at 34 m with the 1 cm near plane); less than 0.2% of the distance left rows of
+// grazing rays to the ground shadowed, as the occupancy rays' RAY_START_PER_METER found too.
 float rtOffset(float distance)
 {
-    return 0.002 + distance * 0.0002;
+    return 0.002 + distance * 0.002;
 }
 
 #endif

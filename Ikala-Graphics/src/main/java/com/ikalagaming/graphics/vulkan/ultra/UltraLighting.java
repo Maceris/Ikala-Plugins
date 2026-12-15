@@ -48,6 +48,12 @@ public class UltraLighting {
     /** Where the sun's angular radius is in the push constants. */
     private static final int SUN_RADIUS_OFFSET = SIZE_OFFSET + 2 * Integer.BYTES;
 
+    /** Where the count of light rays a pixel is in the push constants. */
+    private static final int LIGHT_RAYS_OFFSET = SUN_RADIUS_OFFSET + Float.BYTES;
+
+    /** The bindings of the output set: the scene color and the visibility filter's input. */
+    private static final int OUTPUT_BINDINGS = 2;
+
     /** The sun's angular radius as seen from the ground, in radians. */
     public static final float SUN_RADIUS = 0.004_65f;
 
@@ -91,12 +97,14 @@ public class UltraLighting {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer out = stack.callocLong(1);
             VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(1, stack);
-            bindings.get(0)
-                    .binding(0)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                    VkDescriptorSetLayoutBinding.calloc(OUTPUT_BINDINGS, stack);
+            for (int i = 0; i < OUTPUT_BINDINGS; ++i) {
+                bindings.get(i)
+                        .binding(i)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                        .descriptorCount(1)
+                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            }
             checkError(
                     vkCreateDescriptorSetLayout(
                             state.device.logical,
@@ -108,7 +116,9 @@ public class UltraLighting {
             imageSetLayout = out.get(0);
 
             VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
-            sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(imageSets.length);
+            sizes.get(0)
+                    .type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                    .descriptorCount(imageSets.length * OUTPUT_BINDINGS);
             checkError(
                     vkCreateDescriptorPool(
                             state.device.logical,
@@ -194,6 +204,7 @@ public class UltraLighting {
      * @param topLevel This frame's top level structure, 0 for none.
      * @param width The width lit.
      * @param height The height lit.
+     * @param split Whether the traced light is left out for the visibility filter, into its input.
      */
     public void record(
             @NonNull VkCommandBuffer commandBuffer,
@@ -201,21 +212,27 @@ public class UltraLighting {
             long @NonNull [] lightSets,
             long topLevel,
             int width,
-            int height) {
+            int height,
+            boolean split) {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         final TextureInfoVulkan target = frameData.sceneColor;
+        final TextureInfoVulkan visibility = frameData.visibilityInput;
         final long imageSet = imageSets[state.frameIndex];
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
-            image.get(0).imageView(target.view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1, stack);
-            writes.get(0)
-                    .sType$Default()
-                    .dstSet(imageSet)
-                    .dstBinding(0)
-                    .descriptorCount(1)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .pImageInfo(image);
+            VkWriteDescriptorSet.Buffer writes =
+                    VkWriteDescriptorSet.calloc(OUTPUT_BINDINGS, stack);
+            final TextureInfoVulkan[] outputs = {target, visibility};
+            for (int i = 0; i < OUTPUT_BINDINGS; ++i) {
+                VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack);
+                image.get(0).imageView(outputs[i].view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+                writes.get(i)
+                        .sType$Default()
+                        .dstSet(imageSet)
+                        .dstBinding(i)
+                        .descriptorCount(1)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                        .pImageInfo(image);
+            }
             vkUpdateDescriptorSets(state.device.logical, writes, null);
 
             // Last read by the tone map stage, a frame or more ago
@@ -224,6 +241,18 @@ public class UltraLighting {
                     target.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_NONE,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_GENERAL);
+            // Last read by this frame slot's visibility filter, a frame or more ago; in GENERAL
+            // even when not written, as the set holds it so
+            Commands.imageBarrier(
+                    commandBuffer,
+                    visibility.texture,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_2_NONE,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
@@ -240,6 +269,8 @@ public class UltraLighting {
             constants.putInt(SIZE_OFFSET, width);
             constants.putInt(SIZE_OFFSET + Integer.BYTES, height);
             constants.putFloat(SUN_RADIUS_OFFSET, SUN_RADIUS);
+            constants.putInt(
+                    LIGHT_RAYS_OFFSET, Math.max(1, GraphicsManager.getSettings().ultraLightRays));
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
             vkCmdDispatch(
@@ -259,6 +290,19 @@ public class UltraLighting {
                             | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     VK_IMAGE_LAYOUT_GENERAL,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            if (split) {
+                // As the light stage's pass leaves it, for the visibility filter to read
+                Commands.imageBarrier(
+                        commandBuffer,
+                        visibility.texture,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_IMAGE_LAYOUT_GENERAL,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            }
         }
     }
 

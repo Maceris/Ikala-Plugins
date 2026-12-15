@@ -770,6 +770,16 @@ float pointVisibility(Light light, vec3 renderPosition, vec3 renderNormal) {
     return visibility;
 }
 
+// Whether a light's visibility comes from its point shadow map rather than a ray
+bool usesShadowMap(Light light)
+{
+#ifdef RT_LIGHTS
+    return false;
+#else
+    return light.shadowMap >= 0;
+#endif
+}
+
 #ifdef OCCUPANCY_SET
 #include "occupancy.glsl"
 // How much of the light from the lights the last lit surface marched rays for got through, from 0
@@ -785,6 +795,13 @@ bool occupancyDetail = true;
 // The sun's visibility at the pixel being lit, traced by Ultra quality, or below 0 for the shadow
 // cascades' to stand
 float rtSunVisible = -1.0;
+#endif
+#ifdef RT_LIGHTS
+// Ultra quality traces the light rays through the scene's acceleration structures instead of
+// marching the occupancy volume, for every light, point shadow map or not: how many rays a pixel,
+// and how much of a light reaches a point from a point near it, which the shader defines
+int rtLightRays = 1;
+float rtLightVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight);
 #endif
 bool stochasticRays = false;
 // The pixel whose blue noise the samples start from, or negative for the middle threshold
@@ -851,6 +868,17 @@ float treeWeight(uint child, vec3 viewPosition)
     vec3 apart = node.center - viewPosition;
     float near = max(node.radius, NEAREST_STRENGTH_DISTANCE);
     return node.power / max(dot(apart, apart), near * near);
+}
+
+// How much of a light at renderLight reaches a point, by ray: traced in Ultra quality, else
+// marched through the occupancy volume
+float lightRayVisibility(vec3 renderPosition, vec3 renderGeometric, vec3 renderLight)
+{
+#ifdef RT_LIGHTS
+    return rtLightVisibility(renderPosition, renderGeometric, renderLight);
+#else
+    return occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+#endif
 }
 
 // Where a visibility ray toward a listed light goes. A real light is itself; a merged group walks
@@ -922,7 +950,12 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
 #endif
     vec3 sun = calcDirLight(baseColor.xyz, material, directionalLight, viewPosition, normal, tangent,
         bitangent);
-    if (material.glint > 0.0 && sunVisible > 0.0) {
+    bool sunShows = sunVisible > 0.0;
+#if defined(RT_SUN) && defined(OCCUPANCY_SET)
+    // The filtered traced sun needs its light as if nothing were in the way, see below
+    sunShows = sunShows || rtSunVisible >= 0.0 && splitVisibility;
+#endif
+    if (material.glint > 0.0 && sunShows) {
         // Part of the highlight comes as glints: brighter where facets catch the sun, none where
         // they don't, the same on average
         vec3 toLight = normalize(-directionalLight.direction);
@@ -946,12 +979,28 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     vec3 skyUnderWater;
     waterAbove(renderPosition, sunUnderWater, skyUnderWater);
     color *= sunUnderWater;
+#if defined(RT_SUN) && defined(OCCUPANCY_SET)
+    // A traced sun's ray is noisy in the penumbra, so with the visibility filter its light is left
+    // out with the sampled lights', all of it as if nothing were in the way, and its share that
+    // gets through joins theirs below
+    bool sunSampled = rtSunVisible >= 0.0 && splitVisibility;
+    vec3 sunLight = vec3(0.0);
+    if (sunSampled) {
+        sunLight = sun * sunTransmittance(viewPosition, renderPosition, renderNormal, false)
+            * sunUnderWater;
+        color = vec3(0.0);
+    }
+#endif
 
 #ifdef OCCUPANCY_SET
     vec3 renderGeometric = normalize((invViewMatrix * vec4(geometricNormal, 0)).xyz);
     // The strongest light from lights without a shadow map, strongest first, to march rays for
+#ifdef RT_LIGHTS
+    int rayBudget = min(rtLightRays, OCCUPANCY_MAX_RAYS);
+#else
     int rayBudget = occupancyEnabled != 0 && occupancyDetail
         ? min(occupancyRays, OCCUPANCY_MAX_RAYS) : 0;
+#endif
     int rayCount = 0;
     uint rayLights[OCCUPANCY_MAX_RAYS];
     vec3 rayLit[OCCUPANCY_MAX_RAYS];
@@ -975,7 +1024,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         if (!any(greaterThan(lit, vec3(0)))) {
             continue;
         }
-        if (light.shadowMap >= 0) {
+        if (usesShadowMap(light)) {
             lit *= pointVisibility(light, renderPosition, renderNormal);
         }
 #ifdef OCCUPANCY_SET
@@ -1006,7 +1055,14 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         color += lit;
     }
 #ifdef OCCUPANCY_SET
-    if (stochasticRays && candidates > uint(rayCount) && candidateStrength > 0.0) {
+#ifdef RT_LIGHTS
+    // Traced rays toward points over the lights' sources are noisy even for few lights, so they
+    // always go to the visibility filter
+    bool sampleRays = stochasticRays && candidates > 0;
+#else
+    bool sampleRays = stochasticRays && candidates > uint(rayCount);
+#endif
+    if (sampleRays && candidateStrength > 0.0) {
         // More lights than rays: the share of their light that gets through, estimated without
         // bias from rays toward lights picked in proportion to their light. The picks are points
         // spread evenly along the running sum, starting at the pixel's blue noise, so a light
@@ -1020,7 +1076,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
         int picked = 0;
         for (uint i = 0; i < clusterLights && picked < rayBudget; ++i) {
             Light light = lights[clusterData[firstIndex + i]];
-            if (light.shadowMap >= 0) {
+            if (usesShadowMap(light)) {
                 continue;
             }
             // The same light, the same order and the same sums as the first walk
@@ -1037,7 +1093,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
                 float within = clamp((next - (running - strength)) / strength, 0.0, 0.99999);
                 vec3 renderLight = (invViewMatrix
                     * vec4(rayTarget(clusterData[firstIndex + i], viewPosition, within), 1)).xyz;
-                last = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+                last = lightRayVisibility(renderPosition, renderGeometric, renderLight);
                 if (splitVisibility && !sampledChanged && changedBoxCount > 0) {
                     sampledChanged = crossesChange(renderPosition, renderLight);
                 }
@@ -1068,13 +1124,27 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             // The middle of a merged group, by weight, so the same light every frame
             vec3 renderLight = (invViewMatrix
                 * vec4(rayTarget(rayLights[r], viewPosition, 0.5), 1)).xyz;
-            float through = occupancyRayVisibility(renderPosition, renderGeometric, renderLight);
+            float through = lightRayVisibility(renderPosition, renderGeometric, renderLight);
             color -= rayLit[r] * (1.0 - through);
             rayLight += rayStrength[r];
             rayThrough += rayStrength[r] * through;
         }
         lastRayVisibility = rayLight > 0.0 ? rayThrough / rayLight : -1.0;
     }
+#ifdef RT_SUN
+    if (sunSampled) {
+        // One share for all the sampled light, each part's weighted by how bright it is
+        float sunStrength = dot(sunLight, RAY_LUMINANCE);
+        float lightsStrength = dot(sampledLight, RAY_LUMINANCE);
+        float total = sunStrength + lightsStrength;
+        if (total > 0.0) {
+            sampledVisibility =
+                (sampledVisibility * lightsStrength + rtSunVisible * sunStrength) / total;
+            sampledMovingShare *= lightsStrength / total;
+            sampledLight += sunLight;
+        }
+    }
+#endif
 #endif
     // Ambient light arrives equally from everywhere the sky can be seen, and dimly under cover, less
     // what is in the way nearby
