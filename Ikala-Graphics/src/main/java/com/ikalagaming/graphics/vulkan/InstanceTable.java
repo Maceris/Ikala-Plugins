@@ -195,6 +195,15 @@ public class InstanceTable {
      */
     @Getter private volatile int[] drawnCounts = new int[0];
 
+    /**
+     * How many override entries the tables hold after the last upload: one per mesh of each
+     * instance, which is also how many instances the ray tracing scene has room for. Render thread
+     * only. -- GETTER -- The override capacity.
+     *
+     * @return The override entry count.
+     */
+    @Getter private int overrideCapacity;
+
     /** Removed instances whose slots can be reused once frames in flight are done with them. */
     private final Queue<Integer> retiring = new ConcurrentLinkedQueue<>();
 
@@ -379,6 +388,7 @@ public class InstanceTable {
         skyCasters.settle(recorder.resident, recorder.sky);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final InstanceRegistry.Capacities capacities = registry.takeChanges(recorder);
+            overrideCapacity = capacities.overrides();
             if (capacities.modelsReported()) {
                 snapshot = new Snapshot(List.copyOf(models), capacities.slots());
             } else if (snapshot.slotCapacity() != capacities.slots()) {

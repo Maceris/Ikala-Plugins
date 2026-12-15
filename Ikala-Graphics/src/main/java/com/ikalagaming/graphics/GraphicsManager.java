@@ -856,11 +856,26 @@ public class GraphicsManager {
      * @param quality The new quality.
      */
     public static void setQuality(@NonNull GraphicsSettings.Quality quality) {
+        if (quality == GraphicsSettings.Quality.ULTRA && !supportsUltra()) {
+            log.info("Ultra quality needs hardware ray tracing, which this device lacks");
+            quality = GraphicsSettings.Quality.HIGH;
+        }
         if (settings.quality == quality) {
             return;
         }
         requestedQuality = quality;
         qualityChanged.set(true);
+    }
+
+    /**
+     * Whether Ultra quality can be used: the graphics device ray traces. False until graphics have
+     * started.
+     *
+     * @return True if Ultra is available.
+     */
+    public static boolean supportsUltra() {
+        final VulkanInstance instance = renderInstance;
+        return instance != null && instance.supportsRayTracing();
     }
 
     /**

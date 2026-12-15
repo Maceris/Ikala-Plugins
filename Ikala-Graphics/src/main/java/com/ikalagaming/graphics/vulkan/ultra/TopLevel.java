@@ -1,0 +1,418 @@
+package com.ikalagaming.graphics.vulkan.ultra;
+
+import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+import static org.lwjgl.vulkan.VK13.*;
+
+import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.RenderConfig;
+import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.PerFrameData;
+import com.ikalagaming.graphics.vulkan.RenderStage;
+import com.ikalagaming.graphics.vulkan.SceneTarget;
+import com.ikalagaming.graphics.vulkan.ShaderVulkan;
+import com.ikalagaming.graphics.vulkan.SharedBuffer;
+import com.ikalagaming.graphics.vulkan.VulkanState;
+
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkAccelerationStructureBuildGeometryInfoKHR;
+import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
+import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
+import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
+import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
+import org.lwjgl.vulkan.VkPushConstantRange;
+
+import java.nio.ByteBuffer;
+import java.nio.LongBuffer;
+
+/**
+ * Builds ray tracing's acceleration structures each frame: the bottom level ones that are due (see
+ * {@link RayTracingGeometry}), then the top level one over every mesh of every instance, from the
+ * instance table and this frame's model matrices. So it runs after the instance transform stage.
+ *
+ * <p>The top level structure is in render space, the camera at the origin, rebuilt from scratch
+ * every frame, so instances moving, appearing and the camera crossing the world need nothing more.
+ * Each frame in flight has its own, since the frame before may still be tracing through its own.
+ * Instance {@code i}'s meshes take the top level slots at its override indices, see {@code
+ * rt_instances.comp}.
+ */
+@Slf4j
+public class TopLevel implements RenderStage {
+
+    /** The size of one top level instance, VkAccelerationStructureInstanceKHR. */
+    public static final int INSTANCE_SIZE = 64;
+
+    /** Threads in a group of the instance shader. */
+    private static final int WORKGROUP_SIZE = 64;
+
+    /** The push constants' size: six addresses, the slot count and the baked scale. */
+    private static final int PUSH_CONSTANTS_SIZE = 6 * Long.BYTES + 2 * Integer.BYTES;
+
+    /**
+     * The scale from a baked vertex's snorm position, -1 to 1, back to its whole steps: the
+     * builders read {@code int16 / 32767}.
+     */
+    public static final float BAKED_SCALE = Short.MAX_VALUE;
+
+    /** One frame in flight's top level structure, and what it is built from. */
+    private static final class Frame {
+        /** The instances, written by the shader. */
+        SharedBuffer instances;
+
+        /** How many instances {@link #instances} holds. */
+        int instanceCapacity;
+
+        /** The structure's memory. */
+        SharedBuffer storage;
+
+        /** The structure. */
+        long handle = VK_NULL_HANDLE;
+
+        /** How many instances the structure was sized for. */
+        int structureCapacity;
+
+        /** Build scratch. */
+        SharedBuffer scratch;
+
+        /** The structure's device address, 0 for none this frame. */
+        long address;
+    }
+
+    /** The instance shader. */
+    private final ShaderVulkan shader;
+
+    /** The bottom level structures. */
+    private final RayTracingGeometry geometry;
+
+    /** Each frame in flight's structure. */
+    private final Frame[] frames;
+
+    /** VkPipelineLayout. */
+    private long pipelineLayout = VK_NULL_HANDLE;
+
+    /** VkPipeline. */
+    private long pipeline = VK_NULL_HANDLE;
+
+    /**
+     * Set up the stage.
+     *
+     * @param shader The instance shader, {@code ultra/rt_instances.comp}.
+     * @param geometry The bottom level structures.
+     */
+    public TopLevel(@NonNull ShaderVulkan shader, @NonNull RayTracingGeometry geometry) {
+        this.shader = shader;
+        this.geometry = geometry;
+        frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
+        for (int i = 0; i < frames.length; ++i) {
+            frames[i] = new Frame();
+        }
+    }
+
+    /**
+     * A frame in flight's top level structure.
+     *
+     * @param frameIndex The frame in flight.
+     * @return Its device address, 0 if there is none this frame.
+     */
+    public long address(int frameIndex) {
+        return frames[frameIndex].address;
+    }
+
+    @Override
+    public String name() {
+        return "RayTracingBuild";
+    }
+
+    @Override
+    public void initialize(@NonNull VulkanState state) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            LongBuffer out = stack.callocLong(1);
+            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
+            ranges.get(0)
+                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
+                    .offset(0)
+                    .size(PUSH_CONSTANTS_SIZE);
+            checkError(
+                    vkCreatePipelineLayout(
+                            state.device.logical,
+                            VkPipelineLayoutCreateInfo.calloc(stack)
+                                    .sType$Default()
+                                    .pPushConstantRanges(ranges),
+                            null,
+                            out));
+            pipelineLayout = out.get(0);
+            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
+            infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(pipelineLayout);
+            checkError(
+                    vkCreateComputePipelines(
+                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
+            pipeline = out.get(0);
+        }
+    }
+
+    @Override
+    public void render(
+            Scene scene,
+            @NonNull SceneTarget sceneTarget,
+            @NonNull VulkanState state,
+            RenderConfig renderConfig) {
+        final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
+        final PerFrameData frameData = state.perFrameData[state.frameIndex];
+        final Frame frame = frames[state.frameIndex];
+        geometry.record(
+                state,
+                commandBuffer,
+                com.ikalagaming.graphics.GraphicsManager.getSettings().ultraBuildTriangles);
+
+        final int count = state.instances.getOverrideCapacity();
+        final int slots = frameData.instanceCount;
+        if (count == 0 || slots == 0) {
+            frame.address = 0;
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ensureInstances(state, frame, count);
+            ensureStructure(state, frame, count, stack);
+
+            // Last frame slot's build read the instances a frame or more ago
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                    VK_ACCESS_2_NONE,
+                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            vkCmdFillBuffer(
+                    commandBuffer, frame.instances.buffer, 0, (long) count * INSTANCE_SIZE, 0);
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
+            constants.putLong(0, state.instances.getInstances().getBuffer().deviceAddress);
+            constants.putLong(8, state.instances.getModelMeshes().getBuffer().deviceAddress);
+            constants.putLong(16, frameData.sceneModelMatrices.deviceAddress);
+            constants.putLong(24, geometry.getStandard().getTable().getBuffer().deviceAddress);
+            constants.putLong(32, geometry.getBaked().getTable().getBuffer().deviceAddress);
+            constants.putLong(40, frame.instances.deviceAddress);
+            constants.putInt(48, slots);
+            constants.putFloat(52, BAKED_SCALE);
+            vkCmdPushConstants(
+                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            vkCmdDispatch(commandBuffer, (slots + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                    VK_ACCESS_2_SHADER_READ_BIT);
+
+            buildStructure(state, commandBuffer, frame, count, stack);
+            // Ray queries in compute and fragment shaders read it
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                    VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+        }
+    }
+
+    /**
+     * Grow a frame's instance buffer to hold a count.
+     *
+     * @param state The Vulkan state.
+     * @param frame The frame.
+     * @param count The instances needed.
+     */
+    private static void ensureInstances(@NonNull VulkanState state, Frame frame, int count) {
+        if (frame.instances != null && frame.instanceCapacity >= count) {
+            return;
+        }
+        if (frame.instances != null) {
+            final SharedBuffer old = frame.instances;
+            state.deferFree(() -> SharedBuffer.free(old, state));
+        }
+        frame.instanceCapacity = Math.max(count + count / 2, 1024);
+        frame.instances =
+                SharedBuffer.allocateDeviceLocal(
+                        (long) frame.instanceCapacity * INSTANCE_SIZE,
+                        state,
+                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+                                | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    }
+
+    /**
+     * Fill in a top level build's geometry and info for a count of instances.
+     *
+     * @param frame The frame.
+     * @param geometries One geometry, to fill in.
+     * @param info The build info, to fill in.
+     */
+    private static void describe(
+            Frame frame,
+            VkAccelerationStructureGeometryKHR.Buffer geometries,
+            VkAccelerationStructureBuildGeometryInfoKHR info) {
+        geometries.get(0).sType$Default().geometryType(VK_GEOMETRY_TYPE_INSTANCES_KHR).flags(0);
+        geometries
+                .get(0)
+                .geometry()
+                .instances()
+                .sType$Default()
+                .arrayOfPointers(false)
+                .data()
+                .deviceAddress(frame.instances.deviceAddress);
+        info.sType$Default()
+                .type(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
+                .flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR)
+                .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
+                .geometryCount(1)
+                .pGeometries(geometries);
+    }
+
+    /**
+     * Make a frame's structure big enough for a count of instances.
+     *
+     * @param state The Vulkan state.
+     * @param frame The frame.
+     * @param count The instances.
+     * @param stack The stack.
+     */
+    private static void ensureStructure(
+            @NonNull VulkanState state, Frame frame, int count, @NonNull MemoryStack stack) {
+        if (frame.handle != VK_NULL_HANDLE && frame.structureCapacity >= count) {
+            return;
+        }
+        final int capacity = Math.max(count + count / 2, 1024);
+        VkAccelerationStructureGeometryKHR.Buffer geometries =
+                VkAccelerationStructureGeometryKHR.calloc(1, stack);
+        VkAccelerationStructureBuildGeometryInfoKHR info =
+                VkAccelerationStructureBuildGeometryInfoKHR.calloc(stack);
+        describe(frame, geometries, info);
+        VkAccelerationStructureBuildSizesInfoKHR sizes =
+                VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
+        vkGetAccelerationStructureBuildSizesKHR(
+                state.device.logical,
+                VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                info,
+                stack.ints(capacity),
+                sizes);
+        free(state, frame, true);
+        frame.storage =
+                SharedBuffer.allocateDeviceLocal(
+                        sizes.accelerationStructureSize(),
+                        state,
+                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+        frame.handle =
+                RayTracingGeometry.createStructure(
+                        state,
+                        frame.storage,
+                        sizes.accelerationStructureSize(),
+                        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+                        stack.mallocLong(1),
+                        stack);
+        final long alignment = state.device.physical.accelerationScratchAlignment;
+        frame.scratch =
+                SharedBuffer.allocateDeviceLocal(
+                        sizes.buildScratchSize() + alignment,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        frame.structureCapacity = capacity;
+        log.debug(
+                "Top level structure for {} instances, {} KiB",
+                capacity,
+                sizes.accelerationStructureSize() / 1024);
+    }
+
+    /**
+     * Record the top level build.
+     *
+     * @param state The Vulkan state.
+     * @param commandBuffer The frame's command buffer.
+     * @param frame The frame.
+     * @param count The instances.
+     * @param stack The stack.
+     */
+    private static void buildStructure(
+            @NonNull VulkanState state,
+            @NonNull VkCommandBuffer commandBuffer,
+            Frame frame,
+            int count,
+            @NonNull MemoryStack stack) {
+        VkAccelerationStructureGeometryKHR.Buffer geometries =
+                VkAccelerationStructureGeometryKHR.calloc(1, stack);
+        VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos =
+                VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack);
+        describe(frame, geometries, infos.get(0));
+        final long alignment = state.device.physical.accelerationScratchAlignment;
+        infos.get(0)
+                .dstAccelerationStructure(frame.handle)
+                .scratchData()
+                .deviceAddress(SharedBuffer.align(frame.scratch.deviceAddress, alignment));
+        VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
+                VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack);
+        ranges.get(0).primitiveCount(count);
+        PointerBuffer rangePointers = stack.pointers(ranges.address());
+        vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
+        frame.address = RayTracingGeometry.structureAddress(state, frame.handle, stack);
+    }
+
+    /**
+     * Free a frame's structure.
+     *
+     * @param state The Vulkan state.
+     * @param frame The frame.
+     * @param deferred Whether to wait for frames in flight, else the device is idle.
+     */
+    private static void free(@NonNull VulkanState state, Frame frame, boolean deferred) {
+        if (frame.handle == VK_NULL_HANDLE) {
+            return;
+        }
+        final long handle = frame.handle;
+        final SharedBuffer storage = frame.storage;
+        final SharedBuffer scratch = frame.scratch;
+        final Runnable release =
+                () -> {
+                    vkDestroyAccelerationStructureKHR(state.device.logical, handle, null);
+                    SharedBuffer.free(storage, state);
+                    SharedBuffer.free(scratch, state);
+                };
+        if (deferred) {
+            state.deferFree(release);
+        } else {
+            release.run();
+        }
+        frame.handle = VK_NULL_HANDLE;
+        frame.storage = null;
+        frame.scratch = null;
+        frame.address = 0;
+    }
+
+    @Override
+    public void cleanup(@NonNull VulkanState state) {
+        for (Frame frame : frames) {
+            free(state, frame, false);
+            if (frame.instances != null) {
+                SharedBuffer.free(frame.instances, state);
+                frame.instances = null;
+            }
+        }
+        vkDestroyPipeline(state.device.logical, pipeline, null);
+        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
+        pipeline = VK_NULL_HANDLE;
+        pipelineLayout = VK_NULL_HANDLE;
+    }
+}

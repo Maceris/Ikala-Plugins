@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.benchmark;
 
 import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.debug.DebugVisualizers;
 
@@ -146,6 +147,17 @@ final class GateOptions {
         final String prefix = GateBenchmark.PROPERTY + ".";
         final var settings = GraphicsManager.getSettings();
         final DebugVisualizers debug = scene.getDebugVisualizers();
+        // Another quality, such as ultra for path tracing
+        final String quality = System.getProperty(prefix + "quality");
+        if (quality != null) {
+            final GraphicsSettings.Quality chosen =
+                    GraphicsSettings.Quality.valueOf(quality.trim().toUpperCase(Locale.ROOT));
+            if (GraphicsManager.getRenderInstance() == null) {
+                settings.quality = chosen;
+            } else {
+                GraphicsManager.setQuality(chosen);
+            }
+        }
         // Sections' cut out meshes cyan and volume bricks magenta
         if (Boolean.getBoolean(prefix + "volumeSources")) {
             debug.setVolumeSources(true);

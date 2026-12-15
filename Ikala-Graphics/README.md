@@ -57,6 +57,8 @@ See [Scene Features](docs/Scene%20Features.md).
   colored shadows through glass, and thousands of lights through lightcuts.
 - **Fog and smoke:** height fog, the sky's haze, and local media volumes.
 - **Particles:** GPU particles for effects, weather and spray, from Java or `*.effect.yml` files.
+- **Ultra quality:** real-time path tracing through hardware ray tracing, switched on and off
+  while running, on devices that support it.
 - **Water:** height-field water tiles whose color comes from what they hold, with wind waves,
   swell, flow, ripples, shores, spray and underwater views.
 - **Debugging:** the Graphics Debug window, debug shapes and labels, and G-buffer filter views.
@@ -86,6 +88,9 @@ reference.
 - **Transparency and anti-aliasing:** weighted blended OIT with a voxel transmittance volume, and
   temporal anti-aliasing that follows moving instances and skinned meshes by motion vectors.
 - **Volumetric fog:** froxels with energy-conserving integration, and media shaded analytically.
+- **Ultra:** ray queries from compute against per-mesh bottom level structures built and compacted
+  over frames and a top level structure made on the GPU each frame; ray-traced sun shadows with
+  soft penumbras from the sun's disc.
 - **Particles:** one GPU pool simulated in compute, drawn as billboards or splatted into the fog.
 - **Water:** a bio-optical model for color and clarity, wave profiles after Water Surface Wavelets,
   a wave amplitude grid for shores and flow, and Snell's window under water.

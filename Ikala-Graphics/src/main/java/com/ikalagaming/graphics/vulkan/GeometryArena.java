@@ -7,10 +7,12 @@ import com.ikalagaming.graphics.MeshKind;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.KHRAccelerationStructure;
 import org.lwjgl.vulkan.VkBufferCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import javax.annotation.Nullable;
 
 /**
  * The shared vertex and index buffers that every scene mesh lives in, so a pass binds them once and
@@ -73,6 +76,14 @@ public class GeometryArena {
     static int maxElements(int elementSize) {
         return (int) (MAX_BUFFER_BYTES / elementSize);
     }
+
+    /**
+     * Usage added to both buffers on devices that ray trace, so acceleration structures build
+     * straight from the meshes where they are.
+     */
+    private static final int RAY_TRACING_USAGE =
+            KHRAccelerationStructure
+                    .VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 
     /** Usage of the vertex buffer: drawn from, read by compute, and copied when it grows. */
     private static final int VERTEX_USAGE =
@@ -164,6 +175,21 @@ public class GeometryArena {
     /** Mesh table entries changed this frame, kept between frames. Render thread. */
     private DeviceTable.Entries meshEntries = new DeviceTable.Entries(MESH_ENTRY_SIZE);
 
+    /** The vertex buffer's usage, with ray tracing's where the device has it. */
+    private final int vertexUsage;
+
+    /** The index buffer's usage, with ray tracing's where the device has it. */
+    private final int indexUsage;
+
+    /**
+     * Told about every mesh table entry as it changes, as the GPU table is written, for building
+     * ray tracing's acceleration structures. Called on the render thread with the registry locked,
+     * so it must not call back into the registry. Null for none. -- SETTER -- Set the listener.
+     *
+     * @param changeListener The listener, or null.
+     */
+    @Setter @Nullable private MeshRegistry.EntryWriter changeListener;
+
     /** Removed meshes whose space can be reused once frames in flight are done with them. */
     private final Queue<MeshRegistry.Retired> retiring = new ConcurrentLinkedQueue<>();
 
@@ -196,6 +222,10 @@ public class GeometryArena {
     public GeometryArena(@NonNull VulkanState state, int vertexStride, boolean compacting) {
         this.vertexStride = vertexStride;
         this.compacting = compacting;
+        final boolean rayTracing =
+                state.device.physical != null && state.device.physical.rayTracing;
+        vertexUsage = VERTEX_USAGE | (rayTracing ? RAY_TRACING_USAGE : 0);
+        indexUsage = INDEX_USAGE | (rayTracing ? RAY_TRACING_USAGE : 0);
         registry =
                 new MeshRegistry(
                         INITIAL_VERTICES,
@@ -207,10 +237,10 @@ public class GeometryArena {
         meshTable = new DeviceTable(state, "mesh", MESH_ENTRY_SIZE, 256);
         vertices =
                 SharedBuffer.allocateDeviceLocal(
-                        (long) INITIAL_VERTICES * vertexStride, state, VERTEX_USAGE);
+                        (long) INITIAL_VERTICES * vertexStride, state, vertexUsage);
         indices =
                 SharedBuffer.allocateDeviceLocal(
-                        (long) INITIAL_INDICES * Integer.BYTES, state, INDEX_USAGE);
+                        (long) INITIAL_INDICES * Integer.BYTES, state, indexUsage);
     }
 
     /**
@@ -437,9 +467,20 @@ public class GeometryArena {
 
     /** Writes changed meshes into {@link #meshEntries}, kept rather than made each frame. */
     private final MeshRegistry.EntryWriter meshWriter =
-            (slot, resident, generation, vertexOffset, firstIndex, indexCount, min, max) ->
-                    writeMeshEntry(
-                            meshEntries.next(slot),
+            (slot, resident, generation, vertexOffset, firstIndex, indexCount, min, max) -> {
+                writeMeshEntry(
+                        meshEntries.next(slot),
+                        resident,
+                        generation,
+                        vertexOffset,
+                        firstIndex,
+                        indexCount,
+                        min,
+                        max);
+                final MeshRegistry.EntryWriter listener = changeListener;
+                if (listener != null) {
+                    listener.write(
+                            slot,
                             resident,
                             generation,
                             vertexOffset,
@@ -447,6 +488,8 @@ public class GeometryArena {
                             indexCount,
                             min,
                             max);
+                }
+            };
 
     /**
      * Copy the mesh table entries that changed into the GPU's copy.
@@ -488,8 +531,8 @@ public class GeometryArena {
         }
         final SharedBuffer oldVertices = vertices;
         final SharedBuffer oldIndices = indices;
-        vertices = SharedBuffer.allocateDeviceLocal(vertexBytes(), state, VERTEX_USAGE);
-        indices = SharedBuffer.allocateDeviceLocal(indexBytes(), state, INDEX_USAGE);
+        vertices = SharedBuffer.allocateDeviceLocal(vertexBytes(), state, vertexUsage);
+        indices = SharedBuffer.allocateDeviceLocal(indexBytes(), state, indexUsage);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Earlier frames' uploads finish before their meshes are copied out
             memoryBarrier(

@@ -1,0 +1,200 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+// Ultra quality's lighting of the g-buffer, a compute pass in place of lights.frag, with the same
+// sets as the light stage (its uniforms, the bindless textures, the occupancy volume, the sky's
+// environment and the fog) and the scene color as a storage image. The sun's visibility is traced
+// through the acceleration structures, one ray a pixel toward a point on the sun's disk picked by
+// blue noise, which TAA blends into a soft edge; the rest is lighting.glsl as the light stage has it.
+
+#define OCCUPANCY_SET 2
+#define ENVIRONMENT_SET 3
+#define RT_SUN
+#include "lighting.glsl"
+#define FOG_SET 4
+#include "fog.glsl"
+#include "ultra/rt_scene.glsl"
+
+layout(set = 5, binding = 0, rgba16f) uniform writeonly image2D sceneColor;
+
+layout(push_constant) uniform Constants {
+    RtGeometry geometry;
+    // The size lit, in pixels
+    ivec2 size;
+    // The sun's angular radius, in radians, 0 for a point
+    float sunRadius;
+};
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+const float GEOMETRIC_NORMAL_AGREEMENT = 0.5;
+const float OWN_SHAPE = 1.5;
+const float OWN_SHAPE_BASE = 2.0;
+const float CONTACT_DEPTH_SHARPNESS = 0.05;
+const float GOLDEN = 0.61803398875;
+const float TAU = 6.28318530718;
+
+// The view space position at a pixel, from depth, as lights.frag works it out
+vec3 viewPositionAt(ivec2 pixel)
+{
+    vec2 textCoord = (vec2(pixel) + 0.5) / vec2(size);
+    float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
+    vec4 clip = vec4(textCoord.x * 2.0 - 1.0, 1.0 - textCoord.y * 2.0, depth, 1.0);
+    vec4 viewW = invProjectionMatrix * clip;
+    return viewW.xyz / viewW.w;
+}
+
+vec3 smootherStep(vec3 center, vec3 before, vec3 after)
+{
+    vec3 forward = after - center;
+    vec3 backward = center - before;
+    return abs(forward.z) < abs(backward.z) ? forward : backward;
+}
+
+float viewDistance(float depth)
+{
+    vec4 viewW = invProjectionMatrix * vec4(0.0, 0.0, depth, 1.0);
+    return -viewW.z / viewW.w;
+}
+
+float contactVisibility(ivec2 pixel, float depth)
+{
+    if (contactAoIndex < 0) {
+        return 1.0;
+    }
+    ivec2 halfSize = textureSize(bindlessTextures[nonuniformEXT(contactAoIndex)], 0);
+    vec2 at = (vec2(pixel) + 0.5) * 0.5 - 0.5;
+    ivec2 base = ivec2(floor(at));
+    vec2 t = at - vec2(base);
+    float distance = viewDistance(depth);
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int j = 0; j < 2; ++j) {
+        for (int i = 0; i < 2; ++i) {
+            ivec2 texel = clamp(base + ivec2(i, j), ivec2(0), halfSize - 1);
+            float texelDepth = texelFetch(
+                bindlessTextures[nonuniformEXT(depthSamplerIndex)], texel * 2, 0).x;
+            float near = abs(viewDistance(texelDepth) - distance)
+                / (CONTACT_DEPTH_SHARPNESS * distance);
+            float weight = (i == 0 ? 1.0 - t.x : t.x) * (j == 0 ? 1.0 - t.y : t.y)
+                * exp(-near * near) + 1e-5;
+            sum += weight
+                * texelFetch(bindlessTextures[nonuniformEXT(contactAoIndex)], texel, 0).r;
+            weights += weight;
+        }
+    }
+    return sum / weights;
+}
+
+float multiBounce(float visible, vec3 albedo)
+{
+    vec3 a = 2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c = 2.7552 * albedo + 0.6903;
+    vec3 bounced = max(vec3(visible), ((visible * a + b) * visible + c) * visible);
+    return dot(bounced, vec3(1.0 / 3.0));
+}
+
+// A direction within a cone around an axis, from two numbers in [0, 1), uniform over the cone's cap
+vec3 coneDirection(vec3 axis, float radius, vec2 u)
+{
+    float cosMax = cos(radius);
+    float cosTheta = mix(1.0, cosMax, u.x);
+    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+    float phi = TAU * u.y;
+    vec3 helper = abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(helper, axis));
+    vec3 bitangent = cross(axis, tangent);
+    return normalize(axis * cosTheta + (tangent * cos(phi) + bitangent * sin(phi)) * sinTheta);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+    float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
+    if (depth == 1) {
+        // The sky, which the skybox stage draws after
+        imageStore(sceneColor, pixel, vec4(0.0));
+        return;
+    }
+    vec4 baseColor = texelFetch(bindlessTextures[nonuniformEXT(baseColorSamplerIndex)], pixel, 0);
+    vec4 normalTexel = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0);
+    vec3 normal = normalTexel.rgb;
+    vec4 tangentTexel = texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0);
+    vec3 tangent = tangentTexel.rgb;
+    vec3 bitangent = cross(normal, tangent);
+    uint materialIndex =
+        texelFetch(bindlessUintTextures[nonuniformEXT(materialSamplerIndex)], pixel, 0).r;
+
+    Material material = materials[materialIndex];
+    float override = normalTexel.w;
+    bool ownShape = false;
+    if (override >= 0.0) {
+        material.roughness = override;
+        ownShape = tangentTexel.w > OWN_SHAPE;
+        material.metallic = ownShape ? tangentTexel.w - OWN_SHAPE_BASE : tangentTexel.w;
+        material.specular = baseColor.a;
+        baseColor.a = 1.0;
+    } else {
+        ownShape = tangentTexel.w > OWN_SHAPE;
+    }
+    vec4 emission = texelFetch(bindlessTextures[nonuniformEXT(emissionSamplerIndex)], pixel, 0);
+    material.emissive = emission.rgb;
+    material.occlusion = emission.a;
+
+    vec3 viewPosition = viewPositionAt(pixel);
+    float contact = contactVisibility(pixel, depth);
+    material.occlusion *= multiBounce(contact, sRGBToLinear(baseColor.rgb));
+    ivec2 last = size - 1;
+    vec3 stepX = smootherStep(viewPosition,
+        viewPositionAt(ivec2(max(pixel.x - 1, 0), pixel.y)),
+        viewPositionAt(ivec2(min(pixel.x + 1, last.x), pixel.y)));
+    vec3 stepY = smootherStep(viewPosition,
+        viewPositionAt(ivec2(pixel.x, max(pixel.y - 1, 0))),
+        viewPositionAt(ivec2(pixel.x, min(pixel.y + 1, last.y))));
+    vec3 geometricNormal = normalize(cross(stepX, stepY));
+    if (dot(geometricNormal, viewPosition) > 0) {
+        geometricNormal = -geometricNormal;
+    }
+    if (ownShape || !(dot(geometricNormal, normal) >= GEOMETRIC_NORMAL_AGREEMENT)) {
+        geometricNormal = normal;
+    }
+    vec4 renderPosition = invViewMatrix * vec4(viewPosition, 1);
+    vec3 renderGeometric = normalize(mat3(invViewMatrix) * geometricNormal);
+
+    // The sun, traced: toward a point on its disk, from just off the surface
+    vec3 toSun = normalize(mat3(invViewMatrix) * -directionalLight.direction);
+    float distance = length(viewPosition);
+    if (dot(renderGeometric, toSun) <= 0.0 || directionalLight.intensity <= 0.0) {
+        rtSunVisible = 0.0;
+    } else {
+        vec2 u = vec2(blueNoise(pixel), fract(blueNoise(pixel + ivec2(17, 43)) + GOLDEN));
+        vec3 direction = sunRadius > 0.0 ? coneDirection(toSun, sunRadius, u) : toSun;
+        vec3 origin = renderPosition.xyz + renderGeometric * rtOffset(distance);
+        rtSunVisible = rtVisibility(geometry, origin, direction, 10000.0, RT_MASK_SHADOW);
+    }
+
+    stochasticRays = visibilitySampling != 0;
+    splitVisibility = false;
+    noisePixel = pixel;
+    uint clusterLights;
+    vec2 textCoord = (vec2(pixel) + 0.5) / vec2(size);
+    vec3 finalColor = lightSurface(baseColor, material, viewPosition, renderPosition.xyz, normal,
+        geometricNormal, tangent, bitangent, textCoord, clusterLights);
+
+    if ((fog.enabled & FOG_ENABLED) != 0) {
+        FogSeen seen = fogInFront(vec2(pixel) + 0.5, -viewPosition.z, fog.logScale);
+        finalColor = finalColor * seen.through + seen.light;
+    }
+    if (clusterHeatMap != 0 && clusterLights > 0) {
+        finalColor = mix(finalColor, heatColor(clusterLights), HEAT_MAP_OPACITY);
+    }
+    imageStore(sceneColor, pixel, vec4(finalColor, 1.0));
+}

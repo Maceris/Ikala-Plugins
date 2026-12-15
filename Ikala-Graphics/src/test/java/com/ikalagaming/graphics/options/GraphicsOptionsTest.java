@@ -148,4 +148,25 @@ class GraphicsOptionsTest {
         assertFalse(options.choose(GraphicsOptions.BLOOM, -1));
         assertTrue(options.chosen().isEmpty());
     }
+
+    /**
+     * Choices only some devices have, as Ultra without hardware ray tracing (no renderer here),
+     * aren't offered or chosen, and the screen's indices skip them.
+     */
+    @Test
+    void unavailableChoicesHidden() {
+        final GraphicsOptions.Option quality =
+                GraphicsOptions.OPTIONS.stream()
+                        .filter(option -> GraphicsOptions.QUALITY.equals(option.id()))
+                        .findFirst()
+                        .orElseThrow();
+        final int all = quality.choices().size();
+        assertEquals(all - 1, quality.offered().size());
+        assertTrue(
+                quality.offered().stream()
+                        .noneMatch(choice -> GraphicsOptions.ULTRA.equals(choice.key())));
+        final GraphicsOptions options = new GraphicsOptions(new GraphicsSettings());
+        assertFalse(options.choose(GraphicsOptions.QUALITY, all - 1));
+        assertTrue(options.chosen().isEmpty());
+    }
 }

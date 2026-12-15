@@ -7,6 +7,7 @@ import static org.lwjgl.util.vma.Vma.vmaFreeStatsString;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.GraphicsPlugin;
+import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.LodHandle;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.ThreadStops;
@@ -591,7 +592,10 @@ public final class GateBenchmark {
                 // Close the app when done, unless the world stays to look around in, which plugin
                 // menus would cover
                 unattended = !keep;
-                if (keep) {
+                // Saved frames show the scene, not the menus over it
+                if (keep
+                        || System.getProperty(PROPERTY + ".shot") != null
+                        || System.getProperty(PROPERTY + ".shotEnd") != null) {
                     GraphicsManager.getUiManager().setSurfacesHidden(true);
                 }
                 // The renderer's settings and debug views; before starting, which opens the
@@ -805,6 +809,7 @@ public final class GateBenchmark {
             case MEASURING -> {
                 saveSequenceShot(measuredFrames++);
                 final double seconds = (System.nanoTime() - measureStart) / 1e9;
+                switchQualityHalfway(seconds);
                 placeCamera(scene, seconds / options.measureSeconds(), seconds);
                 lodGate.logResidency(seconds);
                 if (seconds >= options.measureSeconds()) {
@@ -1110,6 +1115,26 @@ public final class GateBenchmark {
 
     /** How many frames have been measured so far. */
     private long measuredFrames;
+
+    /** Whether the {@code .switchQuality} option has switched the quality yet this run. */
+    private boolean switchedQuality;
+
+    /**
+     * Switch to the quality the {@code .switchQuality} option names halfway through measuring, to
+     * test switching while drawing, as turning Ultra off.
+     *
+     * @param seconds How long measuring has gone on.
+     */
+    private void switchQualityHalfway(double seconds) {
+        final String quality = options.get("switchQuality");
+        if (quality == null || switchedQuality || seconds < options.measureSeconds() / 2) {
+            return;
+        }
+        switchedQuality = true;
+        log.info("Gate benchmark switching quality to {}", quality.trim());
+        GraphicsManager.setQuality(
+                GraphicsSettings.Quality.valueOf(quality.trim().toUpperCase(Locale.ROOT)));
+    }
 
     /**
      * Save a frame of the sequence the {@code .sequence=folder,every,count} option asks for: every

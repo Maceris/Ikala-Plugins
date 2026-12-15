@@ -1,0 +1,140 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_GOOGLE_include_directive : require
+
+// Writes ray tracing's top level instances, one per mesh of each instance, from the instance table
+// and this frame's model matrices, which are in render space (camera at the origin). An instance's
+// meshes go at its override indices, so every mesh of every instance has a fixed place, and the
+// buffer is cleared to zero first: a zero instance has no structure and is skipped by the build.
+// A mesh whose bottom level structure isn't built yet, or was built for another generation of its
+// slot, is left out the same way.
+//
+// Each instance's custom index is its model mesh entry, which hit shading reads for the mesh's slot,
+// kind and material. See TopLevel and RayTracingGeometry.
+
+#include "ultra/rt_masks.glsl"
+
+struct Instance {
+    vec4 positionHigh;
+    vec4 positionLow;
+    vec4 rotation;
+    // x: flags, y: first model mesh, z: mesh count, w: first override
+    uvec4 info;
+};
+
+// VkAccelerationStructureInstanceKHR: a row-major 3x4 transform, the custom index and mask, the
+// binding table offset and flags, and the bottom level structure's address
+struct TlasInstance {
+    vec4 rows[3];
+    uint indexAndMask;
+    uint offsetAndFlags;
+    uvec2 structure;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Instances {
+    Instance instances[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ModelMeshes {
+    // Mesh slot, mesh generation, material, mesh kind
+    uvec4 meshes[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Matrices {
+    mat4 matrices[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Structures {
+    // Address low, address high, generation, triangle count
+    uvec4 entries[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer TlasInstances {
+    TlasInstance tlas[];
+};
+
+layout(push_constant) uniform Constants {
+    Instances table;
+    ModelMeshes modelMeshes;
+    Matrices matrices;
+    Structures standardStructures;
+    Structures bakedStructures;
+    TlasInstances outInstances;
+    // How many instance slots there are
+    uint count;
+    // How much a baked mesh's snorm positions are scaled to reach its steps, see BakedVertex
+    float bakedScale;
+};
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+const uint FLAG_ALIVE = 1u;
+const uint VISIBILITY_MASK_SHIFT = 8u;
+const uint NO_MESH = 0xFFFFFFFFu;
+
+// MeshKind's ordinals
+const uint KIND_STANDARD = 0u;
+const uint KIND_BAKED_OPAQUE = 1u;
+const uint KIND_BAKED_CUTOUT = 2u;
+const uint KIND_BAKED_TRANSLUCENT = 3u;
+
+// VkGeometryInstanceFlagBitsKHR
+const uint INSTANCE_CULL_DISABLE = 1u;
+const uint INSTANCE_FORCE_OPAQUE = 4u;
+const uint INSTANCE_FORCE_NO_OPAQUE = 8u;
+
+void main()
+{
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= count) {
+        return;
+    }
+    Instance instance = table.instances[slot];
+    if ((instance.info.x & FLAG_ALIVE) == 0u) {
+        return;
+    }
+    uint visibility = (instance.info.x >> VISIBILITY_MASK_SHIFT) & 0xFFu;
+    mat4 model = matrices.matrices[slot];
+    for (uint i = 0u; i < instance.info.z; ++i) {
+        uint meshIndex = instance.info.y + i;
+        uvec4 mesh = modelMeshes.meshes[meshIndex];
+        if (mesh.x == NO_MESH) {
+            continue;
+        }
+        bool baked = mesh.w != KIND_STANDARD;
+        uvec4 entry = baked ? bakedStructures.entries[mesh.x] : standardStructures.entries[mesh.x];
+        if ((entry.x | entry.y) == 0u || entry.z != mesh.y) {
+            continue;
+        }
+        mat4 m = model;
+        if (baked) {
+            m[0] *= bakedScale;
+            m[1] *= bakedScale;
+            m[2] *= bakedScale;
+        }
+        uint kindMask;
+        uint flags = INSTANCE_CULL_DISABLE;
+        if (mesh.w == KIND_BAKED_CUTOUT) {
+            kindMask = RT_MASK_CUTOUT;
+            flags |= INSTANCE_FORCE_NO_OPAQUE;
+        } else if (mesh.w == KIND_BAKED_TRANSLUCENT) {
+            kindMask = RT_MASK_TRANSLUCENT;
+            flags |= INSTANCE_FORCE_NO_OPAQUE;
+        } else if (mesh.w == KIND_BAKED_OPAQUE) {
+            kindMask = RT_MASK_OPAQUE;
+            flags |= INSTANCE_FORCE_OPAQUE;
+        } else {
+            kindMask = RT_MASK_MODEL;
+            flags |= INSTANCE_FORCE_OPAQUE;
+        }
+        uint mask = kindMask & visibility;
+        TlasInstance o;
+        o.rows[0] = vec4(m[0][0], m[1][0], m[2][0], m[3][0]);
+        o.rows[1] = vec4(m[0][1], m[1][1], m[2][1], m[3][1]);
+        o.rows[2] = vec4(m[0][2], m[1][2], m[2][2], m[3][2]);
+        o.indexAndMask = (meshIndex & 0xFFFFFFu) | (mask << 24);
+        o.offsetAndFlags = flags << 24;
+        o.structure = entry.xy;
+        outInstances.tlas[instance.info.w + i] = o;
+    }
+}

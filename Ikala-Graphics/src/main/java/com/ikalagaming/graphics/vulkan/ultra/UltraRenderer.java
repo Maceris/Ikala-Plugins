@@ -1,0 +1,127 @@
+package com.ikalagaming.graphics.vulkan.ultra;
+
+import com.ikalagaming.graphics.vulkan.RenderStage;
+import com.ikalagaming.graphics.vulkan.ShaderVulkan;
+import com.ikalagaming.graphics.vulkan.VulkanState;
+
+import lombok.Getter;
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Ultra quality: real-time path tracing on devices with hardware ray tracing. Made when Ultra is
+ * turned on and freed when it is turned off, so the other qualities pay nothing for it: its shaders
+ * compile, its acceleration structures build over the next frames from every mesh already resident,
+ * and its stages join the pipeline.
+ *
+ * <p>The raster g-buffer stays the first hit. What Ultra changes is how it is lit: everything a ray
+ * can answer better than a shadow map or a voxel volume, traced through the scene's acceleration
+ * structures with ray queries from compute shaders.
+ */
+@Slf4j
+public class UltraRenderer {
+
+    /**
+     * The bottom level structures. -- GETTER -- The bottom level structures.
+     *
+     * @return The bottom level structures.
+     */
+    @Getter private final RayTracingGeometry geometry;
+
+    /**
+     * The stage that builds the structures. -- GETTER -- The structure build stage.
+     *
+     * @return The stage.
+     */
+    @Getter private final TopLevel topLevel;
+
+    /** The lighting pass. */
+    private final UltraLighting lighting;
+
+    /** Every shader made, to free. */
+    private final List<ShaderVulkan> shaders = new ArrayList<>();
+
+    /**
+     * Turn Ultra on: compile its shaders, make its stages and start building structures. The device
+     * must be idle.
+     *
+     * @param state The Vulkan state, on a device that ray traces.
+     * @param lightSetLayout The light stage's per-frame set layout, which Ultra's lighting shares.
+     */
+    public UltraRenderer(@NonNull VulkanState state, long lightSetLayout) {
+        final long start = System.nanoTime();
+        geometry = new RayTracingGeometry(state);
+        topLevel = new TopLevel(compute(state, "shaders/ultra/rt_instances.comp"), geometry);
+        topLevel.initialize(state);
+        lighting = new UltraLighting(compute(state, "shaders/ultra/ultra_light.comp"));
+        lighting.initialize(state, lightSetLayout);
+        log.info("Ultra quality on in {} ms", (System.nanoTime() - start) / 1_000_000);
+    }
+
+    /**
+     * Compile a bundled compute shader.
+     *
+     * @param state The Vulkan state.
+     * @param path The shader's resource path.
+     * @return The shader.
+     */
+    private ShaderVulkan compute(@NonNull VulkanState state, @NonNull String path) {
+        final ShaderVulkan shader =
+                new ShaderVulkan(
+                        List.of(
+                                new ShaderVulkan.ShaderModuleData(
+                                        path,
+                                        ShaderVulkan.Type.COMPUTE,
+                                        ShaderVulkan.Location.BUNDLED)),
+                        state);
+        shaders.add(shader);
+        return shader;
+    }
+
+    /**
+     * The stages Ultra adds after the instance transforms: building the acceleration structures.
+     *
+     * @return The stages, in order.
+     */
+    public List<RenderStage> afterTransforms() {
+        return List.of(topLevel);
+    }
+
+    /**
+     * Light the g-buffer into the scene color, in place of the light stage's full screen pass.
+     *
+     * @param commandBuffer The frame's command buffer.
+     * @param state The Vulkan state.
+     * @param lightSets The light stage's sets 0 to 4.
+     * @param width The width lit.
+     * @param height The height lit.
+     */
+    public void light(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            long @NonNull [] lightSets,
+            int width,
+            int height) {
+        lighting.record(
+                commandBuffer, state, lightSets, topLevel.address(state.frameIndex), width, height);
+    }
+
+    /**
+     * Turn Ultra off, freeing everything. The device must be idle.
+     *
+     * @param state The Vulkan state.
+     */
+    public void cleanup(@NonNull VulkanState state) {
+        lighting.cleanup(state);
+        topLevel.cleanup(state);
+        geometry.cleanup(state);
+        for (ShaderVulkan shader : shaders) {
+            shader.free();
+        }
+        shaders.clear();
+    }
+}

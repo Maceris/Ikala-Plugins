@@ -781,6 +781,11 @@ float lastRayVisibility = -1.0;
 bool occupancyDetail = true;
 // Whether lights without a shadow map past the ray budget are sampled in proportion to their light,
 // see lightSurface; a caller with a pixel to draw blue noise for turns it on
+#ifdef RT_SUN
+// The sun's visibility at the pixel being lit, traced by Ultra quality, or below 0 for the shadow
+// cascades' to stand
+float rtSunVisible = -1.0;
+#endif
 bool stochasticRays = false;
 // The pixel whose blue noise the samples start from, or negative for the middle threshold
 ivec2 noisePixel = ivec2(-1);
@@ -909,6 +914,12 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
     if (-viewPosition.z >= -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance) {
         sunVisible = min(sunVisible, sky);
     }
+#ifdef RT_SUN
+    // Ultra quality traced the sun's visibility for this pixel itself, see ultra_light.comp
+    if (rtSunVisible >= 0.0) {
+        sunVisible = rtSunVisible;
+    }
+#endif
     vec3 sun = calcDirLight(baseColor.xyz, material, directionalLight, viewPosition, normal, tangent,
         bitangent);
     if (material.glint > 0.0 && sunVisible > 0.0) {

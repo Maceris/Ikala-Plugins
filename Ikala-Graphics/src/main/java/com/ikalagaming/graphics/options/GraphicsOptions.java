@@ -15,11 +15,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -50,6 +52,9 @@ public final class GraphicsOptions {
     /** The choice key of a high setting, for the quality and the point light shadows. */
     public static final String HIGH = "high";
 
+    /** The choice key of path-traced Ultra quality. */
+    public static final String ULTRA = "ultra";
+
     /** The general rendering quality. */
     public static final String QUALITY = "quality";
 
@@ -79,8 +84,22 @@ public final class GraphicsOptions {
      *
      * @param key How it is saved.
      * @param label The key of its name in the Graphics plugin's strings.
+     * @param available Whether it is offered, asked each time the choices are shown, for choices
+     *     only some devices have.
      */
-    public record Choice(@NonNull String key, @NonNull String label) {}
+    public record Choice(
+            @NonNull String key, @NonNull String label, @NonNull BooleanSupplier available) {
+
+        /**
+         * A choice always offered.
+         *
+         * @param key How it is saved.
+         * @param label The key of its name in the Graphics plugin's strings.
+         */
+        public Choice(@NonNull String key, @NonNull String label) {
+            this(key, label, () -> true);
+        }
+    }
 
     /**
      * An option.
@@ -106,12 +125,28 @@ public final class GraphicsOptions {
          */
         public int selected(@NonNull GraphicsSettings settings) {
             final String key = current.apply(settings);
-            for (int i = 0; i < choices.size(); ++i) {
-                if (choices.get(i).key().equals(key)) {
+            final List<Choice> offered = offered();
+            for (int i = 0; i < offered.size(); ++i) {
+                if (offered.get(i).key().equals(key)) {
                     return i;
                 }
             }
             return -1;
+        }
+
+        /**
+         * The choices offered on this device, in order, which the screen lists.
+         *
+         * @return The available choices.
+         */
+        public List<Choice> offered() {
+            final List<Choice> offered = new ArrayList<>(choices.size());
+            for (Choice choice : choices) {
+                if (choice.available().getAsBoolean()) {
+                    offered.add(choice);
+                }
+            }
+            return offered;
         }
 
         /**
@@ -157,7 +192,11 @@ public final class GraphicsOptions {
                             List.of(
                                     new Choice(LOW, "GRAPHICS_LOW"),
                                     new Choice(MEDIUM, "GRAPHICS_MEDIUM"),
-                                    new Choice(HIGH, "GRAPHICS_HIGH")),
+                                    new Choice(HIGH, "GRAPHICS_HIGH"),
+                                    new Choice(
+                                            ULTRA,
+                                            "GRAPHICS_ULTRA",
+                                            GraphicsManager::supportsUltra)),
                             settings -> qualityOf(settings).name().toLowerCase(Locale.ROOT),
                             (settings, key) ->
                                     setQuality(
@@ -302,8 +341,9 @@ public final class GraphicsOptions {
      */
     public boolean choose(@NonNull String id, int index) {
         for (Option option : OPTIONS) {
-            if (option.id().equals(id) && index >= 0 && index < option.choices().size()) {
-                final String key = option.choices().get(index).key();
+            final List<Choice> offered = option.offered();
+            if (option.id().equals(id) && index >= 0 && index < offered.size()) {
+                final String key = offered.get(index).key();
                 option.apply().accept(settings, key);
                 if (key.equals(defaults.get(id))) {
                     chosen.remove(id);

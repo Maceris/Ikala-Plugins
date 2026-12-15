@@ -259,6 +259,9 @@ public class PipelineManagerVulkan {
 
     private final SwapchainPresent stageSwapchainPresent;
 
+    /** The Vulkan state, for what the stage lists depend on, such as whether Ultra is on. */
+    private final VulkanState vulkanState;
+
     private final LongBuffer longOutput = MemoryUtil.memAllocLong(1);
     private final PointerBuffer pointerOutput = MemoryUtil.memAllocPointer(1);
 
@@ -267,6 +270,7 @@ public class PipelineManagerVulkan {
 
         log.trace("Initializing pipeline manager");
 
+        vulkanState = state;
         renderers = new HashMap<>();
         createShadowMaps(state);
         log.trace("Created shadow maps");
@@ -565,6 +569,10 @@ public class PipelineManagerVulkan {
             stages.add(stageOccupancyVoxelize);
             stages.add(stageDeformUpdate);
             stages.add(stageInstanceTransform);
+            if (vulkanState.ultra != null) {
+                // Ultra's acceleration structures, from this frame's transforms
+                stages.addAll(vulkanState.ultra.afterTransforms());
+            }
             stages.add(stageInstanceCull);
             stages.add(stageLodCull);
             // Animated models' poses, then the shadows they and everything else cast
@@ -1111,7 +1119,11 @@ public class PipelineManagerVulkan {
                         SCENE_COLOR_FORMAT,
                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                 | VK_IMAGE_USAGE_SAMPLED_BIT
-                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                                // Ultra quality lights it from a compute shader
+                                | (state.device.physical.rayTracing
+                                        ? VK_IMAGE_USAGE_STORAGE_BIT
+                                        : 0),
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_FILTER_NEAREST,
                         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
@@ -1667,6 +1679,23 @@ public class PipelineManagerVulkan {
 
     public PipelineVulkan getPipeline(@NonNull RenderConfig configuration) {
         return renderers.computeIfAbsent(configuration, this::buildPipeline);
+    }
+
+    /**
+     * Forget the stage lists made so far, so each is made again when next asked for, as when the
+     * quality turns Ultra on or off. The stages themselves are kept.
+     */
+    public void invalidatePipelines() {
+        renderers.clear();
+    }
+
+    /**
+     * The light stage's per-frame set layout, which Ultra's lighting shares.
+     *
+     * @return The VkDescriptorSetLayout.
+     */
+    public long getLightSetLayout() {
+        return stageLightRender.getDescriptorSetLayout();
     }
 
     /**

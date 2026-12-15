@@ -24,6 +24,7 @@ import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.stages.GuiRender;
+import com.ikalagaming.graphics.vulkan.ultra.UltraRenderer;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
@@ -114,6 +115,20 @@ public class VulkanInstance {
             REQUIRED_DEVICE_EXTENSION_NAMES.stream()
                     .map(MemoryUtil::memASCII)
                     .toArray(ByteBuffer[]::new);
+
+    /** Device extensions hardware ray tracing needs, all enabled together when present. */
+    public static final List<String> RAY_TRACING_EXTENSION_NAMES =
+            List.of(
+                    KHRAccelerationStructure.VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+                    KHRRayQuery.VK_KHR_RAY_QUERY_EXTENSION_NAME,
+                    KHRDeferredHostOperations.VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+
+    /**
+     * Whether ray tracing may be used where the device has it. {@code
+     * -Dikala.vulkan.rayTracing=false} runs as a device without it would, hiding Ultra quality.
+     */
+    private static final boolean RAY_TRACING_ALLOWED =
+            Boolean.parseBoolean(System.getProperty("ikala.vulkan.rayTracing", "true"));
 
     /** The list of validation layers we want if validation is enabled. */
     private static final String[] VALIDATION_LAYERS = {"VK_LAYER_KHRONOS_validation"};
@@ -457,6 +472,10 @@ public class VulkanInstance {
         // detail renderer, so they end before anything below is freed
         state.sections.stopWorkers();
 
+        if (state.ultra != null) {
+            state.ultra.cleanup(state);
+            state.ultra = null;
+        }
         pipelineManager.cleanup(state);
         // Queues them up for deletion below
         shaderMap.clearAll();
@@ -596,6 +615,22 @@ public class VulkanInstance {
                     .synchronization2(true)
                     .pNext(enabledVk12Features.address());
 
+            final boolean rayTracing = state.device.physical.rayTracing;
+            long featureChain = enabledVk13Features.address();
+            if (rayTracing) {
+                var rayQuery =
+                        VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack)
+                                .sType$Default()
+                                .rayQuery(true)
+                                .pNext(featureChain);
+                var acceleration =
+                        VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack)
+                                .sType$Default()
+                                .accelerationStructure(true)
+                                .pNext(rayQuery.address());
+                featureChain = acceleration.address();
+            }
+
             VkPhysicalDeviceFeatures enabledVkFeatures = VkPhysicalDeviceFeatures.calloc(stack);
             enabledVkFeatures
                     .samplerAnisotropy(true)
@@ -658,8 +693,15 @@ public class VulkanInstance {
             }
 
             PointerBuffer deviceExtensionNames =
-                    stack.mallocPointer(REQUIRED_DEVICE_EXTENSIONS.length + 1);
+                    stack.mallocPointer(
+                            REQUIRED_DEVICE_EXTENSIONS.length
+                                    + 1
+                                    + RAY_TRACING_EXTENSION_NAMES.size());
             Arrays.stream(REQUIRED_DEVICE_EXTENSIONS).forEach(deviceExtensionNames::put);
+            if (rayTracing) {
+                RAY_TRACING_EXTENSION_NAMES.forEach(
+                        name -> deviceExtensionNames.put(stack.ASCII(name)));
+            }
             if (state.device.physical.portabilitySubset) {
                 // Required when the device has it, such as MoltenVK on macOS
                 deviceExtensionNames.put(stack.ASCII(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME));
@@ -670,7 +712,7 @@ public class VulkanInstance {
             deviceCreateInfo
                     .sType$Default()
                     .pEnabledFeatures(enabledVkFeatures)
-                    .pNext(enabledVk13Features.address())
+                    .pNext(featureChain)
                     .pQueueCreateInfos(deviceQueueCreateInfos)
                     .ppEnabledExtensionNames(deviceExtensionNames);
 
@@ -1124,6 +1166,15 @@ public class VulkanInstance {
     public void initializePipelines(int width, int height) {
         pipelineManager = new PipelineManagerVulkan(width, height, shaderMap, state);
         log.trace("Created pipeline manager");
+        if (GraphicsManager.getSettings().quality == GraphicsSettings.Quality.ULTRA) {
+            // Asked for before graphics started
+            if (supportsRayTracing()) {
+                state.ultra = new UltraRenderer(state, pipelineManager.getLightSetLayout());
+            } else {
+                log.info("Ultra quality needs hardware ray tracing, which this device lacks");
+                GraphicsManager.getSettings().quality = GraphicsSettings.Quality.HIGH;
+            }
+        }
         renderConfig = RenderConfig.GUI;
         pipeline = pipelineManager.getPipeline(renderConfig);
         log.trace("Built initial pipeline");
@@ -2752,6 +2803,7 @@ public class VulkanInstance {
         if (!supportsRequiredExtensions(deviceInfo)) {
             return 0;
         }
+        checkRayTracing(deviceInfo);
 
         int score = 0;
 
@@ -2809,7 +2861,29 @@ public class VulkanInstance {
             @NonNull GraphicsSettings.Quality oldQuality,
             @NonNull GraphicsSettings.Quality newQuality) {
         checkError(vkDeviceWaitIdle(state.device.logical));
-        // TODO(ches) set up or clean up as needed
+        final boolean ultra = newQuality == GraphicsSettings.Quality.ULTRA && supportsRayTracing();
+        if (ultra == (state.ultra != null)) {
+            return;
+        }
+        if (ultra) {
+            state.ultra = new UltraRenderer(state, pipelineManager.getLightSetLayout());
+        } else {
+            state.ultra.cleanup(state);
+            state.ultra = null;
+            log.info("Ultra quality off");
+        }
+        // The stage lists change with Ultra
+        pipelineManager.invalidatePipelines();
+        pipeline = pipelineManager.getPipeline(renderConfig);
+    }
+
+    /**
+     * Whether the device ray traces, which Ultra quality needs.
+     *
+     * @return True if the ray tracing extensions and features are enabled.
+     */
+    public boolean supportsRayTracing() {
+        return state.device.physical != null && state.device.physical.rayTracing;
     }
 
     /**
@@ -2919,6 +2993,71 @@ public class VulkanInstance {
             }
             return true;
         }
+    }
+
+    /**
+     * Note whether the device can ray trace: the acceleration structure, ray query and deferred
+     * host operation extensions, with the acceleration structure and ray query features. Optional,
+     * since MoltenVK and older devices have none of it; only Ultra quality needs it. {@code
+     * -Dikala.vulkan.rayTracing=false} turns it off, to run as such a device would.
+     *
+     * @param deviceInfo The device to check. Updated with what it found.
+     */
+    private void checkRayTracing(@NonNull VulkanState.PhysicalDeviceInfo deviceInfo) {
+        deviceInfo.rayTracing = false;
+        if (!RAY_TRACING_ALLOWED) {
+            return;
+        }
+        checkError(
+                vkEnumerateDeviceExtensionProperties(
+                        deviceInfo.physicalDevice, (String) null, intOutput, null));
+        var properties = VkExtensionProperties.create(intOutput.get(0));
+        checkError(
+                vkEnumerateDeviceExtensionProperties(
+                        deviceInfo.physicalDevice, (String) null, intOutput, properties));
+        List<String> missing = new ArrayList<>(RAY_TRACING_EXTENSION_NAMES);
+        for (int i = 0; i < properties.limit(); ++i) {
+            missing.remove(properties.get(i).extensionNameString());
+        }
+        if (!missing.isEmpty()) {
+            log.info(
+                    "{} can't ray trace, missing extensions {}",
+                    deviceInfo.deviceProperties.deviceNameString(),
+                    String.join(", ", missing));
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var rayQuery = VkPhysicalDeviceRayQueryFeaturesKHR.calloc(stack).sType$Default();
+            var acceleration =
+                    VkPhysicalDeviceAccelerationStructureFeaturesKHR.calloc(stack)
+                            .sType$Default()
+                            .pNext(rayQuery.address());
+            VkPhysicalDeviceFeatures2 features =
+                    VkPhysicalDeviceFeatures2.calloc(stack)
+                            .sType$Default()
+                            .pNext(acceleration.address());
+            vkGetPhysicalDeviceFeatures2(deviceInfo.physicalDevice, features);
+            if (!acceleration.accelerationStructure() || !rayQuery.rayQuery()) {
+                log.info(
+                        "{} can't ray trace, missing acceleration structure or ray query features",
+                        deviceInfo.deviceProperties.deviceNameString());
+                return;
+            }
+            var accelerationProperties =
+                    VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack)
+                            .sType$Default();
+            VkPhysicalDeviceProperties2 properties2 =
+                    VkPhysicalDeviceProperties2.calloc(stack)
+                            .sType$Default()
+                            .pNext(accelerationProperties.address());
+            vkGetPhysicalDeviceProperties2(deviceInfo.physicalDevice, properties2);
+            deviceInfo.accelerationScratchAlignment =
+                    Math.max(
+                            1,
+                            accelerationProperties
+                                    .minAccelerationStructureScratchOffsetAlignment());
+        }
+        deviceInfo.rayTracing = true;
     }
 
     /**

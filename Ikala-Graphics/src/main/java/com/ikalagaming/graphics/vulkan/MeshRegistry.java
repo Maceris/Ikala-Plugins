@@ -569,6 +569,26 @@ public class MeshRegistry {
     }
 
     /**
+     * How many vertices the mesh in a slot has, if the slot still holds that generation.
+     *
+     * @param slot The slot.
+     * @param generation The generation expected.
+     * @return The vertex count, or 0 if the slot holds no mesh of that generation.
+     */
+    public int vertexCountOf(int slot, int generation) {
+        lock.lock();
+        try {
+            if (slot < 0 || slot >= handles.length) {
+                return 0;
+            }
+            final MeshHandle handle = handles[slot];
+            return handle != null && generations[slot] == generation ? handle.vertexCount() : 0;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * How many slots the mesh table has.
      *
      * @return The slot count.

@@ -98,11 +98,14 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.runTorch=<m/s>` | off | Carries a lantern without a shadow map at that speed past the hut nearest the origin: along z, 5 m west of its middle, from 8 m south of it for 24 m, then from the start again, so the hut's shadow from its occupancy rays sweeps over the ground. It moves 1/60 s a frame while measuring, not by the clock, so runs show it in the same places on the same frames. `.runTorchStill=<frame>` holds it where it is on that frame instead, for a settled picture to compare. With `.hutWall` and `.raysPerPixel=2` it is sampled among the wall's torches, through the visibility filter; alone it is traced every frame. |
 | `-Dikala.benchmark.sequence=<folder>,<every>,<count>` | none | Saves every so many measured frames, up to a count, as `seq_000.png` and on in the folder. |
 | `-Dikala.benchmark.exposure=<EV100>` | the scene's | A fixed exposure value, so runs compared pixel by pixel aren't off by adaptation; 8 suits the running torch at night. |
-| `-Dikala.benchmark.shot=<file.png>` | none | Saves the frame measuring starts on, without the window in front. |
+| `-Dikala.benchmark.shot=<file.png>` | none | Saves the frame measuring starts on, without the window in front, and hides plugin menus that would cover it. |
 | `-Dikala.benchmark.shotEnd=<file.png>` | none | Saves the first frame after measuring stops, the camera where the turn left it. |
 | `-Dikala.benchmark.view=<x>,<y>,<z>,<pitch>,<yaw>` | not set | Places the camera there once the world is loaded, its pitch and yaw in radians. |
 | `-Dikala.benchmark.ripples=<x>,<z>,<radius>,<strength>,<seconds>` | not set | Disturbs the water at x, z every so many seconds, its ripples starting that high in meters over that radius, to watch them spread and reflect off shores. |
 | `-Dikala.benchmark.water=<x>,<y>,<z>` | not set | Places test water tiles with a corner there, on the ground at y: a 3 by 3 grid of 6 m tiles 12 m apart (between the `HUTS` recipe's huts at 9,1,9), clear ocean, green and muddy water along z, 0.5, 2 and 6 m deep along x. |
+| `-Dikala.benchmark.quality=<low, medium, high or ultra>` | the saved quality | Draws at that quality; `ultra` traces rays, and falls back to `high` on a device without ray tracing. |
+| `-Dikala.benchmark.switchQuality=<quality>` | not set | Switches to that quality halfway through measuring, to test switching while drawing, as turning Ultra off. |
+| `-Dikala.vulkan.rayTracing=false` | `true` | Not a benchmark option: leaves ray tracing off on a device that has it, so Ultra isn't offered. |
 | `-Dikala.vulkan.validation=false` | `true` | Not a benchmark option: runs without the Vulkan validation layers. Their checks can cost milliseconds of CPU a frame, so time the CPU without them, and keep them for correctness runs. |
 
 For example, from the asset editor's folder:

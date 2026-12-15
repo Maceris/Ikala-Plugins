@@ -140,7 +140,7 @@ public final class GraphicsOptionsScreen {
         final List<Row> list = new ArrayList<>();
         for (GraphicsOptions.Option option : GraphicsOptions.OPTIONS) {
             final List<String> choices = new ArrayList<>();
-            for (GraphicsOptions.Choice choice : option.choices()) {
+            for (GraphicsOptions.Choice choice : option.offered()) {
                 choices.add(text(choice.label()));
             }
             list.add(

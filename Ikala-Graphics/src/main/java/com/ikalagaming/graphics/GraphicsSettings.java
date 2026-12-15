@@ -9,14 +9,20 @@ public class GraphicsSettings {
     /** The general rendering quality. */
     public enum Quality {
         // TODO(ches) document specific technical details. ... Once we decide what they are.
-        // NOTE(ches) doesn't do anything yet. Intended to do things like enable ray tracing or
-        // crank down effects
+        // NOTE(ches) Low to high don't do anything yet. Intended to crank down effects
         /** Intentionally lowered quality. */
         LOW,
         /** Regular quality. */
         MEDIUM,
         /** Extra quality. */
         HIGH,
+        /**
+         * Real-time path tracing: lighting, shadows and more traced through hardware ray tracing,
+         * see {@code com.ikalagaming.graphics.vulkan.ultra.UltraRenderer}. Only on devices that ray
+         * trace, see {@link com.ikalagaming.graphics.GraphicsManager#supportsUltra()}; elsewhere
+         * asking for it gives {@link #HIGH}.
+         */
+        ULTRA,
     }
 
     /**
@@ -53,6 +59,13 @@ public class GraphicsSettings {
      * setup though.
      */
     @NonNull public Quality quality = Quality.MEDIUM;
+
+    /**
+     * With {@link Quality#ULTRA}, about how many triangles of acceleration structures to build a
+     * frame, so a burst of meshes, as when Ultra turns on or the world streams in, is spread over
+     * frames. At least one mesh is built a frame while any wait.
+     */
+    public int ultraBuildTriangles = 400_000;
 
     /** The height of the window in pixels. Only respected if greater than 0. */
     public int requestedWindowHeight = 0;

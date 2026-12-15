@@ -230,7 +230,8 @@ public class LightRender implements RenderStage {
                                 && vulkanState.particlesFor(scene) != null
                                 && vulkanState.particlesFor(scene).readVolumetricCount() > 0;
         // The sampled lights' light is left out for the visibility filter to smooth and add back
-        frameData.visibilitySplit = VisibilityFilter.splits(renderConfig);
+        final boolean ultra = vulkanState.ultra != null && !renderConfig.preview();
+        frameData.visibilitySplit = !ultra && VisibilityFilter.splits(renderConfig);
         // The light cull stage wrote the lights and sorted them into clusters
         updateUniforms(scene, vulkanState, frameData, frameData.lightCount, renderConfig.preview());
         SceneRender.writeStorageBindings(
@@ -258,6 +259,15 @@ public class LightRender implements RenderStage {
         // The particles, lit once each by the same lights, before the billboards draw them
         particleLight.record(commandBuffer, vulkanState, sets, scene);
         vulkanState.frameTimings.mark(commandBuffer, vulkanState.frameIndex, PARTICLE_LIGHT_TIMING);
+
+        if (ultra) {
+            // Ultra quality lights the scene with its own compute passes, which trace rays
+            final long[] lighting = lightingSets;
+            System.arraycopy(sets, 0, lighting, 0, sets.length);
+            lighting[sets.length] = vulkanState.fogVolume.getReadSet();
+            vulkanState.ultra.light(commandBuffer, vulkanState, lighting, width, height);
+            return;
+        }
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Last read by the tone map stage, a frame or more ago

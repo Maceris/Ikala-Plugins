@@ -51,6 +51,12 @@ public class VulkanState {
     /** Level of detail worlds, their clusters and their draws. */
     public LodRenderer lods = null;
 
+    /**
+     * Ultra quality's path tracing: acceleration structures and its lighting stages, while Ultra is
+     * on, else null. See {@link com.ikalagaming.graphics.vulkan.ultra.UltraRenderer}.
+     */
+    public com.ikalagaming.graphics.vulkan.ultra.UltraRenderer ultra = null;
+
     /** Skinned meshes and their posed instances, see {@link SkinnedRenderer}. */
     public SkinnedRenderer skins = null;
 
@@ -337,5 +343,18 @@ public class VulkanState {
          * the queue family properties are dropped.
          */
         public int graphicsTimestampValidBits = 0;
+
+        /**
+         * Whether the device has the extensions and features hardware ray tracing needs
+         * (acceleration structures, ray queries and deferred host operations), and we enable them.
+         * Ultra quality is offered only when this is set; MoltenVK never has it.
+         */
+        public boolean rayTracing = false;
+
+        /**
+         * The alignment the device needs for acceleration structure scratch buffers, valid when
+         * {@link #rayTracing} is set.
+         */
+        public int accelerationScratchAlignment = 256;
     }
 }
