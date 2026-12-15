@@ -205,6 +205,22 @@ the diffuse light's do, and the same temporal and a-trous passes filter them, in
 - Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
   need the path behind each pane traced, which a block world's flat panes hardly show.
 
+## Skinned meshes cast traced shadows
+
+- Characters and other skinned meshes are posed for rays every frame: `ultra/rt_skin.comp` skins the
+  shadow casting parts `SkinnedRenderer` packed into render space, and one bottom level structure
+  (`SkinnedGeometry`), a geometry per part, is built over them from scratch, for speed rather than
+  tracing. A refit would follow parts that come, go and bend every frame badly. It joins the top
+  level structure as one instance with no transform.
+- Vertices of regions an instance hides get a NaN position, which leaves their triangles out, as
+  the raster moves them outside the clip volume.
+- Only visibility rays see them (`RT_MASK_SKINNED`): the sun's, lights' and fog's shadows. Rays that
+  shade what they hit (`RT_MASK_SHADED`: diffuse light, reflections, water and glass) pass through
+  them, as their hits have no mesh entry to shade from.
+- In first person the player's own body, drawn for shadows only, now casts a traced shadow with legs
+  and arms as sharp as the sun's disc allows. 1 Mi vertices a frame at most; past that, the rest
+  cast no traced shadow.
+
 ## In the game
 
 - `-Dikala.graphics.quality=ultra` starts the game in a quality over the player's choice, for checks

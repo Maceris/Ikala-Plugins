@@ -278,6 +278,47 @@ public final class SkinnedRenderer {
     }
 
     /**
+     * How many shadow casting parts a frame packed, which ray tracing poses for its shadows.
+     *
+     * @param frameIndex The frame in flight.
+     * @return The count, 0 for none.
+     */
+    public int shadowParts(int frameIndex) {
+        return counts[frameIndex].shadowCommands();
+    }
+
+    /**
+     * One of the shadow casting parts the frame packed last, see {@link SkinnedPacker#shadowPart}.
+     * Render thread, after {@link #prepare} for the frame.
+     *
+     * @param part The part, below {@link #shadowParts}.
+     * @param out Where to put it, {@link SkinnedPacker#SHADOW_PART_INTS} ints.
+     */
+    public void shadowPart(int part, int @NonNull [] out) {
+        packer.shadowPart(part, out);
+    }
+
+    /**
+     * The device address of a frame's instances and palettes, see {@code skinning.glsl}.
+     *
+     * @param frameIndex The frame in flight.
+     * @return The address.
+     */
+    public long dataAddress(int frameIndex) {
+        return data[frameIndex].deviceAddress;
+    }
+
+    /**
+     * The device address of a frame's draw records, see {@code skinning.glsl}.
+     *
+     * @param frameIndex The frame in flight.
+     * @return The address.
+     */
+    public long drawsAddress(int frameIndex) {
+        return draws[frameIndex].deviceAddress;
+    }
+
+    /**
      * Draw no skinned instances in a frame, as for a preview, which has none of its own.
      *
      * @param frameIndex The frame in flight.

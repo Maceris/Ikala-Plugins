@@ -57,6 +57,13 @@ uint drawInstance(uvec4 draw) {
     return draw.x & ~DECAL_BIT;
 }
 
+// The region of vertices that are never hidden
+const uint NO_REGION = 255u;
+
+// Compute shaders that read skinned vertices as storage define SKINNING_NO_VERTEX_INPUTS: they get
+// the structs and buffers, not the vertex inputs or what reads them
+#ifndef SKINNING_NO_VERTEX_INPUTS
+
 // The vertex's bones, their weights, adding up to 1, and its mask region, see SkinnedVertex
 layout(location = 5) in uvec4 joints;
 layout(location = 6) in vec4 weights;
@@ -66,9 +73,6 @@ layout(location = 7) in uint region;
 // vertices all land here, are dropped
 const vec4 HIDDEN_POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 
-// The region of vertices that are never hidden
-const uint NO_REGION = 255u;
-
 // Whether the instance hides this vertex's region
 bool regionHidden(SkinnedInstance instance) {
     if (region == NO_REGION) {
@@ -77,6 +81,8 @@ bool regionHidden(SkinnedInstance instance) {
     uint bits = region < 32u ? instance.hiddenLow : instance.hiddenHigh;
     return ((bits >> (region & 31u)) & 1u) != 0u;
 }
+
+#endif
 
 // A packed tint color that changes nothing
 const uint WHITE = 0xFFFFFFFFu;
@@ -134,6 +140,8 @@ vec4 decalCoord(SkinnedInstance instance, vec3 restPosition, vec3 restNormal) {
     return vec4(box, dot(normalize(restNormal), forward));
 }
 
+#ifndef SKINNING_NO_VERTEX_INPUTS
+
 // The vertex's blended skinning matrix from a palette starting at a matrix
 mat4 blendedSkin(SkinnedInstances data, uint first) {
     SkinnedMatrices palette = SkinnedMatrices(data);
@@ -152,5 +160,7 @@ mat4 skinMatrix(SkinnedInstances data, SkinnedInstance instance) {
 mat4 previousSkinMatrix(SkinnedInstances data, SkinnedInstance instance) {
     return blendedSkin(data, instance.previousPaletteFirst);
 }
+
+#endif
 
 #endif

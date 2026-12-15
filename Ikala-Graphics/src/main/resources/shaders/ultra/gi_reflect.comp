@@ -96,7 +96,7 @@ void main()
     }
     float distance = length(renderPosition);
     vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
-    RtHit hit = rtClosestHit(geometry, origin, direction, RAY_REACH, RT_MASK_SHADOW);
+    RtHit hit = rtClosestHit(geometry, origin, direction, RAY_REACH, RT_MASK_SHADED);
 
     vec2 v = vec2(blueNoise(cell + ivec2(41, 19)), fract(blueNoise(cell + ivec2(7, 31))
         + 2.0 * GOLDEN));

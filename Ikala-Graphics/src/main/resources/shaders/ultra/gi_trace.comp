@@ -74,7 +74,7 @@ void main()
     vec3 direction = cosineDirection(renderGeometric, u);
     float distance = length(renderPosition);
     vec3 origin = renderPosition + renderGeometric * rtOffset(distance);
-    RtHit hit = rtClosestHit(geometry, origin, direction, GI_REACH, RT_MASK_SHADOW);
+    RtHit hit = rtClosestHit(geometry, origin, direction, GI_REACH, RT_MASK_SHADED);
 
     vec2 v = vec2(blueNoise(cell + ivec2(53, 7)), fract(blueNoise(cell + ivec2(3, 61))
         + 2.0 * GOLDEN));

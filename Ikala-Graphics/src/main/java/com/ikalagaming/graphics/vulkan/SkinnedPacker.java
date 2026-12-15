@@ -198,6 +198,28 @@ public final class SkinnedPacker {
      */
     private int[] shadowWords = new int[0];
 
+    /** The vertex count of each shadow command's mesh packed last, for posing them for rays. */
+    private int[] shadowVertices = new int[0];
+
+    /** Ints {@link #shadowPart} gives for a part. */
+    public static final int SHADOW_PART_INTS = 5;
+
+    /**
+     * One of the shadow casting parts packed last, for ray tracing, which poses them itself.
+     *
+     * @param command The part, below the packed {@link Counts#shadowCommands()}.
+     * @param out Where to put, in order, its index count, first index, vertex offset, draw record
+     *     and vertex count, {@link #SHADOW_PART_INTS} ints.
+     */
+    public void shadowPart(int command, int @NonNull [] out) {
+        final int word = command * COMMAND_INTS;
+        out[0] = shadowWords[word];
+        out[1] = shadowWords[word + 2];
+        out[2] = shadowWords[word + 3];
+        out[3] = shadowWords[word + 4];
+        out[4] = shadowVertices[command];
+    }
+
     /**
      * Pack every drawable instance in a registry.
      *
@@ -312,6 +334,9 @@ public final class SkinnedPacker {
         if (shadowWords.length < draws * COMMAND_INTS) {
             shadowWords = new int[draws * 2 * COMMAND_INTS];
         }
+        if (shadowVertices.length < draws) {
+            shadowVertices = new int[draws * 2];
+        }
 
         int instance = 0;
         int caster = 0;
@@ -373,6 +398,7 @@ public final class SkinnedPacker {
                     shadowWords[word + 2] = location.firstIndex();
                     shadowWords[word + 3] = location.vertexOffset();
                     shadowWords[word + 4] = draw;
+                    shadowVertices[shadowCommands] = part.mesh().mesh().vertexCount();
                     writeCommand(commands, draws + shadowCommands++, indexCount, location, draw);
                 }
                 ++draw;

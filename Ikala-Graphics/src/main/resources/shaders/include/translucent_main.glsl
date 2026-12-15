@@ -158,7 +158,7 @@ void main() {
             * reflect(normalize(outViewPosition.xyz), normal));
         float distance = length(renderPosition);
         vec3 origin = renderPosition + renderNormal * rtOffset(distance);
-        RtHit hit = rtClosestHit(geometry, origin, mirrored, TRACED_REACH, RT_MASK_SHADOW);
+        RtHit hit = rtClosestHit(geometry, origin, mirrored, TRACED_REACH, RT_MASK_SHADED);
         if (hit.t < 0.0) {
             rtSpecularLight = rtSkyRadiance(mirrored, material.roughness);
         } else {

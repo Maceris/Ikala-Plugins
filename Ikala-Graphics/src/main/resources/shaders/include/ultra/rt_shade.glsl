@@ -145,7 +145,7 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
     if (useCache) {
         vec3 bounceDirection = cosineDirection(hit.normal, b);
         RtHit next = rtClosestHit(geometry, hitOrigin, bounceDirection, RT_BOUNCE_REACH,
-            RT_MASK_SHADOW);
+            RT_MASK_SHADED);
         if (next.t < 0.0) {
             bounced = rtSkyRadiance(bounceDirection, 0.5);
         } else {

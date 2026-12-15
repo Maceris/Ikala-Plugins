@@ -42,6 +42,9 @@ public class UltraRenderer {
      */
     @Getter private final TopLevel topLevel;
 
+    /** Skinned meshes' structure, posed and built each frame. */
+    private final SkinnedGeometry skinned;
+
     /** The lighting pass. */
     private final UltraLighting lighting;
 
@@ -67,7 +70,9 @@ public class UltraRenderer {
     public UltraRenderer(@NonNull VulkanState state, long lightSetLayout) {
         final long start = System.nanoTime();
         geometry = new RayTracingGeometry(state);
-        topLevel = new TopLevel(compute(state, "shaders/ultra/rt_instances.comp"), geometry);
+        skinned = new SkinnedGeometry(state, compute(state, "shaders/ultra/rt_skin.comp"));
+        topLevel =
+                new TopLevel(compute(state, "shaders/ultra/rt_instances.comp"), geometry, skinned);
         topLevel.initialize(state);
         lighting = new UltraLighting(compute(state, "shaders/ultra/ultra_light.comp"));
         lighting.initialize(state, lightSetLayout);
@@ -202,6 +207,7 @@ public class UltraRenderer {
         specular.cleanup(state);
         cache.cleanup(state);
         topLevel.cleanup(state);
+        skinned.cleanup(state);
         geometry.cleanup(state);
         for (ShaderVulkan shader : shaders) {
             shader.free();

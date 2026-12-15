@@ -498,7 +498,7 @@ void main() {
         mirrored = normalize(mirrored);
         float distance = length(outRenderPosition);
         vec3 origin = outRenderPosition + up * rtOffset(distance);
-        RtHit hit = rtClosestHit(geometry, origin, mirrored, TRACED_REACH, RT_MASK_SHADOW);
+        RtHit hit = rtClosestHit(geometry, origin, mirrored, TRACED_REACH, RT_MASK_SHADED);
         vec3 seen;
         if (hit.t < 0.0) {
             seen = environmentEnabled != 0

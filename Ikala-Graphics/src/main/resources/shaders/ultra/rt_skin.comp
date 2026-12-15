@@ -1,0 +1,91 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_GOOGLE_include_directive : require
+
+// Poses this frame's shadow casting skinned parts for ray tracing: each vertex follows its bones as
+// the vertex shaders' skinning does, and lands in render space, the camera at the origin, so one
+// bottom level structure holds every part with no transform of its own. A vertex of a region its
+// instance hides gets a NaN x, which leaves its triangles out of the structure. One row of groups
+// per part, see SkinnedGeometry.
+
+#define SKINNING_NO_VERTEX_INPUTS
+#include "skinning.glsl"
+
+// Each part: where its vertices start in the skinned vertex buffer, how many it has, its draw
+// record, and where its posed vertices start in the output
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Parts {
+    uvec4 parts[];
+};
+
+// The skinned vertex buffer, read as words, see SkinnedVertex
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexWords {
+    uint words[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Posed {
+    vec4 positions[];
+};
+
+layout(push_constant) uniform Constants {
+    SkinnedInstances data;
+    SkinnedDraws draws;
+    VertexWords vertices;
+    Parts partTable;
+    Posed posed;
+    uint partCount;
+};
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// SkinnedVertex.SIZE in words, and where its bones, weights and region are
+const uint VERTEX_WORDS = 18u;
+const uint JOINTS_WORD = 14u;
+const uint WEIGHTS_WORD = 16u;
+const uint REGION_WORD = 17u;
+
+// A NaN x leaves a triangle out of a bottom level structure
+const uint HIDDEN_BITS = 0x7FC00000u;
+
+void main()
+{
+    uint partIndex = gl_WorkGroupID.y;
+    if (partIndex >= partCount) {
+        return;
+    }
+    uvec4 part = partTable.parts[partIndex];
+    uint v = gl_GlobalInvocationID.x;
+    if (v >= part.y) {
+        return;
+    }
+    uint base = (part.x + v) * VERTEX_WORDS;
+    vec3 rest = vec3(uintBitsToFloat(vertices.words[base]),
+        uintBitsToFloat(vertices.words[base + 1u]),
+        uintBitsToFloat(vertices.words[base + 2u]));
+    uint jointsLow = vertices.words[base + JOINTS_WORD];
+    uint jointsHigh = vertices.words[base + JOINTS_WORD + 1u];
+    uvec4 joints = uvec4(jointsLow & 0xFFFFu, jointsLow >> 16u, jointsHigh & 0xFFFFu,
+        jointsHigh >> 16u);
+    vec4 weights = unpackUnorm4x8(vertices.words[base + WEIGHTS_WORD]);
+    uint region = vertices.words[base + REGION_WORD];
+
+    uvec4 draw = draws.draws[drawRecord(part.z)];
+    SkinnedInstance instance = data.instances[drawInstance(draw)];
+    vec4 position;
+    bool hidden = false;
+    if (region != NO_REGION) {
+        uint bits = region < 32u ? instance.hiddenLow : instance.hiddenHigh;
+        hidden = ((bits >> (region & 31u)) & 1u) != 0u;
+    }
+    if (hidden) {
+        position = vec4(uintBitsToFloat(HIDDEN_BITS), 0.0, 0.0, 1.0);
+    } else {
+        SkinnedMatrices palette = SkinnedMatrices(data);
+        uint first = instance.paletteFirst;
+        mat4 skin = palette.matrices[first + joints.x] * weights.x
+            + palette.matrices[first + joints.y] * weights.y
+            + palette.matrices[first + joints.z] * weights.z
+            + palette.matrices[first + joints.w] * weights.w;
+        position = instance.model * (skin * vec4(rest, 1.0));
+    }
+    posed.positions[part.w + v] = vec4(position.xyz, 1.0);
+}

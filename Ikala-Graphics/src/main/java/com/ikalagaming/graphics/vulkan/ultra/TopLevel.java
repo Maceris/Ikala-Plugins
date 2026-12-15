@@ -51,6 +51,9 @@ public class TopLevel implements RenderStage {
     /** The size of one top level instance, VkAccelerationStructureInstanceKHR. */
     public static final int INSTANCE_SIZE = 64;
 
+    /** The skinned meshes' instance mask, RT_MASK_SKINNED in {@code rt_masks.glsl}. */
+    private static final int SKINNED_MASK = 0x10;
+
     /** Threads in a group of the instance shader. */
     private static final int WORKGROUP_SIZE = 64;
 
@@ -90,6 +93,9 @@ public class TopLevel implements RenderStage {
     /** The instance shader. */
     private final ShaderVulkan shader;
 
+    /** Skinned meshes' structure, built each frame. */
+    private final SkinnedGeometry skinned;
+
     /** The bottom level structures. */
     private final RayTracingGeometry geometry;
 
@@ -107,10 +113,15 @@ public class TopLevel implements RenderStage {
      *
      * @param shader The instance shader, {@code ultra/rt_instances.comp}.
      * @param geometry The bottom level structures.
+     * @param skinned Skinned meshes' structure, which takes the last instance.
      */
-    public TopLevel(@NonNull ShaderVulkan shader, @NonNull RayTracingGeometry geometry) {
+    public TopLevel(
+            @NonNull ShaderVulkan shader,
+            @NonNull RayTracingGeometry geometry,
+            @NonNull SkinnedGeometry skinned) {
         this.shader = shader;
         this.geometry = geometry;
+        this.skinned = skinned;
         frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
@@ -173,12 +184,16 @@ public class TopLevel implements RenderStage {
                 commandBuffer,
                 com.ikalagaming.graphics.GraphicsManager.getSettings().ultraBuildTriangles);
 
-        final int count = state.instances.getOverrideCapacity();
+        final long skinnedStructure = skinned.record(state, commandBuffer);
+
         final int slots = frameData.instanceCount;
-        if (count == 0 || slots == 0) {
+        if (state.instances.getOverrideCapacity() == 0 || slots == 0) {
             frame.address = 0;
             return;
         }
+        // The instance table's meshes, then the skinned meshes' one instance
+        final int skinnedSlot = state.instances.getOverrideCapacity();
+        final int count = skinnedSlot + 1;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ensureInstances(state, frame, count);
             ensureStructure(state, frame, count, stack);
@@ -188,16 +203,24 @@ public class TopLevel implements RenderStage {
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                     VK_ACCESS_2_NONE,
-                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT);
             vkCmdFillBuffer(
                     commandBuffer, frame.instances.buffer, 0, (long) count * INSTANCE_SIZE, 0);
+            if (skinnedStructure != 0) {
+                vkCmdUpdateBuffer(
+                        commandBuffer,
+                        frame.instances.buffer,
+                        (long) skinnedSlot * INSTANCE_SIZE,
+                        skinnedInstance(skinnedStructure, stack));
+            }
             Commands.memoryBarrier(
                     commandBuffer,
-                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                            | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT);
 
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
             ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
@@ -229,6 +252,30 @@ public class TopLevel implements RenderStage {
                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
         }
+    }
+
+    /**
+     * The skinned meshes' top level instance: no transform, as they are posed in render space, seen
+     * only by rays that test visibility (see {@code rt_masks.glsl}), opaque, both sides.
+     *
+     * @param structure The skinned meshes' structure's address.
+     * @param stack The stack.
+     * @return The instance, a VkAccelerationStructureInstanceKHR.
+     */
+    private static ByteBuffer skinnedInstance(long structure, @NonNull MemoryStack stack) {
+        final ByteBuffer instance = stack.calloc(INSTANCE_SIZE);
+        // A row-major 3x4 identity
+        instance.putFloat(0, 1);
+        instance.putFloat(5 * Float.BYTES, 1);
+        instance.putFloat(10 * Float.BYTES, 1);
+        instance.putInt(12 * Float.BYTES, SKINNED_MASK << 24);
+        instance.putInt(
+                12 * Float.BYTES + Integer.BYTES,
+                (VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR
+                                | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR)
+                        << 24);
+        instance.putLong(12 * Float.BYTES + 2 * Integer.BYTES, structure);
+        return instance;
     }
 
     /**
