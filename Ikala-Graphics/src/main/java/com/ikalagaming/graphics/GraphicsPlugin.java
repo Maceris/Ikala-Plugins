@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.Set;
@@ -61,6 +62,13 @@ public class GraphicsPlugin extends Plugin {
      * size like {@code 1024x1024}. See {@link GraphicsSettings#applyHeadless(String)}.
      */
     public static final String HEADLESS_PROPERTY = "ikala.headless";
+
+    /**
+     * The startup property that picks the quality to start in, like {@code ultra}, over the
+     * player's choice: for checks and measurements, which otherwise keep the defaults when
+     * headless. Ultra falls back to high where the device can't trace rays.
+     */
+    public static final String QUALITY_PROPERTY = "ikala.graphics.quality";
 
     /** Bytes in a mebibyte. */
     private static final long BYTES_PER_MIB = 1024L * 1024L;
@@ -127,6 +135,15 @@ public class GraphicsPlugin extends Plugin {
         if (!settings.headless) {
             GraphicsManager.getOptions()
                     .open(AppPaths.settings().resolve(GraphicsManager.OPTIONS_FILE));
+        }
+        final String quality = System.getProperty(QUALITY_PROPERTY);
+        if (quality != null) {
+            try {
+                settings.quality =
+                        GraphicsSettings.Quality.valueOf(quality.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                log.warn("Unknown graphics quality {}, keeping {}", quality, settings.quality);
+            }
         }
 
         if (!GraphicsManager.initialize()) {

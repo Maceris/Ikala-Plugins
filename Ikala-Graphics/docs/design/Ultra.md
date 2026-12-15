@@ -178,6 +178,17 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
   surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
 - Through the glass, the scene behind is still the raster's, bent by nothing: real refraction would
   need the path behind each pane traced, which a block world's flat panes hardly show.
+
+### In the game
+
+- `-Dikala.graphics.quality=ultra` starts the game in a quality over the player's choice, for checks
+  and measurements: headless runs otherwise keep the defaults. Ultra falls back to High without ray
+  tracing.
+- Lotomation's seed 1 world around its spawn, 1920x1080, headless: Ultra's GPU frame is 2.6 to 4.3 ms
+  at the 95th percentile at noon over hills and trees, 3.6 ms at night, 3 ms over freshly
+  generated ground after a 400 m flight (a single 15.6 ms frame while it loaded). 60 fps leaves
+  room to spare at full resolution, so Ultra renders at the output's size, without a lower render
+  scale and upscaling.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.
