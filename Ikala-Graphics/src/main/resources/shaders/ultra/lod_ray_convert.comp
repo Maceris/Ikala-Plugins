@@ -1,0 +1,75 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+
+// Copies level of detail clusters out of the level of detail arena into their cell's buffer, for
+// the cell's bottom level structure and rays' hits, see LodRayGeometry: each vertex's position as
+// floats from the cell's corner, its indices counted across the cell, and its vertex as it was.
+// One row of groups per cluster.
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Source {
+    uint words[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Target {
+    uint words[];
+};
+
+// One cluster: its vertices and indices in the arena and the cell's buffer; its vertex and index
+// counts; where its vertices and indices start among the cell's; where the cell's indices and
+// vertices as they were start in its buffer, in bytes; the cell's corner on the world's grid
+struct Job {
+    Source vertices;
+    Source indices;
+    Target target;
+    uint vertexCount;
+    uint indexCount;
+    uint vertexAt;
+    uint indexAt;
+    uint indicesBytes;
+    uint rawBytes;
+    ivec3 corner;
+    uint unused;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Jobs {
+    Job jobs[];
+};
+
+layout(push_constant) uniform Constants {
+    Jobs jobTable;
+    uint firstJob;
+    uint jobCount;
+};
+
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+// LodVertex in words, and its grid's steps a unit
+const uint VERTEX_WORDS = 7u;
+const float STEPS_PER_UNIT = 1024.0;
+
+void main()
+{
+    if (gl_WorkGroupID.y >= jobCount) {
+        return;
+    }
+    Job job = jobTable.jobs[firstJob + gl_WorkGroupID.y];
+    uint i = gl_GlobalInvocationID.x;
+    if (i < job.vertexCount) {
+        uint from = i * VERTEX_WORDS;
+        uint vertex = job.vertexAt + i;
+        ivec3 grid = ivec3(job.vertices.words[from], job.vertices.words[from + 1u],
+            job.vertices.words[from + 2u]);
+        vec3 position = vec3(grid - job.corner) / STEPS_PER_UNIT;
+        job.target.words[vertex * 3u] = floatBitsToUint(position.x);
+        job.target.words[vertex * 3u + 1u] = floatBitsToUint(position.y);
+        job.target.words[vertex * 3u + 2u] = floatBitsToUint(position.z);
+        uint raw = job.rawBytes / 4u + vertex * VERTEX_WORDS;
+        for (uint w = 0u; w < VERTEX_WORDS; ++w) {
+            job.target.words[raw + w] = job.vertices.words[from + w];
+        }
+    }
+    if (i < job.indexCount) {
+        job.target.words[job.indicesBytes / 4u + job.indexAt + i] = job.indices.words[i]
+            + job.vertexAt;
+    }
+}

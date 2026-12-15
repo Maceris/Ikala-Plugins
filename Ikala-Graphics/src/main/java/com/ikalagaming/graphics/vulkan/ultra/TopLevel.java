@@ -43,7 +43,12 @@ import java.nio.LongBuffer;
  * every frame, so instances moving, appearing and the camera crossing the world need nothing more.
  * Each frame in flight has its own, since the frame before may still be tracing through its own.
  * Instance {@code i}'s meshes take the top level slots at its override indices, see {@code
- * rt_instances.comp}.
+ * rt_instances.comp}; then come the skinned meshes' one instance and level of detail worlds' cells
+ * (see {@link LodRayGeometry}).
+ *
+ * <p>Each frame also writes a small table rays' hits read past their push constants, the {@code
+ * RtExtras} buffer in {@code rt_scene.glsl}: the skinned part table's and the level of detail cell
+ * table's addresses.
  */
 @Slf4j
 public class TopLevel implements RenderStage {
@@ -91,13 +96,22 @@ public class TopLevel implements RenderStage {
 
         /** The structure's device address, 0 for none this frame. */
         long address;
+
+        /** The extra tables' addresses, written by the CPU. */
+        SharedBuffer extras;
     }
+
+    /** The size of the extra table: two addresses. */
+    private static final int EXTRAS_SIZE = 2 * Long.BYTES;
 
     /** The instance shader. */
     private final ShaderVulkan shader;
 
     /** Skinned meshes' structure, built each frame. */
     private final SkinnedGeometry skinned;
+
+    /** Level of detail worlds' cells' structures. */
+    private final LodRayGeometry lods;
 
     /** The bottom level structures. */
     private final RayTracingGeometry geometry;
@@ -116,15 +130,18 @@ public class TopLevel implements RenderStage {
      *
      * @param shader The instance shader, {@code ultra/rt_instances.comp}.
      * @param geometry The bottom level structures.
-     * @param skinned Skinned meshes' structure, which takes the last instance.
+     * @param skinned Skinned meshes' structure, which takes the instance after the table's.
+     * @param lods Level of detail worlds' cells, which take the instances after that.
      */
     public TopLevel(
             @NonNull ShaderVulkan shader,
             @NonNull RayTracingGeometry geometry,
-            @NonNull SkinnedGeometry skinned) {
+            @NonNull SkinnedGeometry skinned,
+            @NonNull LodRayGeometry lods) {
         this.shader = shader;
         this.geometry = geometry;
         this.skinned = skinned;
+        this.lods = lods;
         frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
@@ -139,6 +156,17 @@ public class TopLevel implements RenderStage {
      */
     public long address(int frameIndex) {
         return frames[frameIndex].address;
+    }
+
+    /**
+     * A frame in flight's extra table, the {@code RtExtras} buffer in {@code rt_scene.glsl}.
+     *
+     * @param frameIndex The frame in flight.
+     * @return Its device address, 0 before the first frame.
+     */
+    public long extrasAddress(int frameIndex) {
+        final SharedBuffer extras = frames[frameIndex].extras;
+        return extras == null ? 0 : extras.deviceAddress;
     }
 
     @Override
@@ -188,15 +216,25 @@ public class TopLevel implements RenderStage {
                 com.ikalagaming.graphics.GraphicsManager.getSettings().ultraBuildTriangles);
 
         final long skinnedStructure = skinned.record(state, commandBuffer);
+        lods.record(state, commandBuffer, scene.getCamera().getPosition());
+        if (frame.extras == null) {
+            frame.extras =
+                    SharedBuffer.allocate(EXTRAS_SIZE, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        }
+        final ByteBuffer extras = frame.extras.mapped(EXTRAS_SIZE);
+        extras.putLong(0, skinned.hitsAddress(state.frameIndex));
+        extras.putLong(Long.BYTES, lods.tableAddress(state.frameIndex));
 
-        final int slots = frameData.instanceCount;
-        if (state.instances.getOverrideCapacity() == 0 || slots == 0) {
+        final int lodCount = lods.instanceCount(state.frameIndex);
+        final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;
+        if (slots == 0 && lodCount == 0) {
             frame.address = 0;
             return;
         }
-        // The instance table's meshes, then the skinned meshes' one instance
-        final int skinnedSlot = state.instances.getOverrideCapacity();
-        final int count = skinnedSlot + 1;
+        // The instance table's meshes, then the skinned meshes' one instance, then the cells
+        final int skinnedSlot = slots == 0 ? 0 : state.instances.getOverrideCapacity();
+        final int lodSlot = skinnedSlot + 1;
+        final int count = lodSlot + lodCount;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ensureInstances(state, frame, count);
             ensureStructure(state, frame, count, stack);
@@ -209,7 +247,12 @@ public class TopLevel implements RenderStage {
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT);
             vkCmdFillBuffer(
-                    commandBuffer, frame.instances.buffer, 0, (long) count * INSTANCE_SIZE, 0);
+                    commandBuffer, frame.instances.buffer, 0, (long) lodSlot * INSTANCE_SIZE, 0);
+            lods.copyInstances(
+                    commandBuffer,
+                    state.frameIndex,
+                    frame.instances,
+                    (long) lodSlot * INSTANCE_SIZE);
             if (skinnedStructure != 0) {
                 vkCmdUpdateBuffer(
                         commandBuffer,
@@ -237,7 +280,9 @@ public class TopLevel implements RenderStage {
             constants.putFloat(52, BAKED_SCALE);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
-            vkCmdDispatch(commandBuffer, (slots + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
+            if (slots > 0) {
+                vkCmdDispatch(commandBuffer, (slots + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
+            }
             Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -458,6 +503,10 @@ public class TopLevel implements RenderStage {
             if (frame.instances != null) {
                 SharedBuffer.free(frame.instances, state);
                 frame.instances = null;
+            }
+            if (frame.extras != null) {
+                SharedBuffer.free(frame.extras, state);
+                frame.extras = null;
             }
         }
         vkDestroyPipeline(state.device.logical, pipeline, null);

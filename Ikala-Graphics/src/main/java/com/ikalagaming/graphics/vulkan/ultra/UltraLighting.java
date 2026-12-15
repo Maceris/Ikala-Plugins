@@ -246,7 +246,7 @@ public class UltraLighting {
         out.putLong(40, standard.getMeshTable().getBuffer().deviceAddress);
         out.putLong(48, standard.getVertices().deviceAddress);
         out.putLong(56, standard.getIndices().deviceAddress);
-        out.putLong(64, state.ultra == null ? 0 : state.ultra.skinnedHits(state.frameIndex));
+        out.putLong(64, state.ultra == null ? 0 : state.ultra.extras(state.frameIndex));
     }
 
     /**

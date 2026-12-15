@@ -118,7 +118,7 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
 {
     Material material = materials[hit.material];
     vec3 color = material.average.rgb;
-    if (textureLevel >= 0.0 && material.textureIndex > 0) {
+    if (textureLevel >= 0.0 && material.textureIndex > 0 && hit.textured) {
         // Sampled in linear light
         color = textureLod(bindlessTextures[nonuniformEXT(material.textureIndex)], hit.uv,
             textureLevel).rgb;

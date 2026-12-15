@@ -17,8 +17,7 @@
 
 // Where the scene's geometry is, by device address, for hits to read: the instances' model mesh
 // list (each top level instance's custom index is its entry), the baked arena's mesh table,
-// vertices and indices, the standard arena's, and this frame's posed skinned parts, see
-// RtSkinnedHits, 0 for none
+// vertices and indices, the standard arena's, and this frame's extra tables, see RtExtras
 struct RtGeometry {
     uvec2 topLevel;
     uvec2 modelMeshes;
@@ -28,8 +27,43 @@ struct RtGeometry {
     uvec2 standardMeshTable;
     uvec2 standardVertices;
     uvec2 standardIndices;
-    uvec2 skinned;
+    uvec2 extras;
 };
+
+// The tables hits read past the push constants, see TopLevel: this frame's posed skinned parts,
+// see RtSkinnedHits, and level of detail cells, see RtLodCells, 0 for none
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtExtras {
+    uvec2 skinned;
+    uvec2 lodCells;
+};
+
+// A level of detail cell's instance's custom index has this bit, its slot in RtLodCells below it,
+// see LodRayGeometry
+const uint RT_LOD_BIT = 0x800000u;
+
+// Each level of detail cell's slot: where its buffer is, its vertex and triangle counts. The buffer
+// holds the cell's float positions from its corner, its indices, then its vertices as LodVertex has
+// them, each part aligned to 16 bytes.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtLodCells {
+    uvec4 cells[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtWords {
+    uint words[];
+};
+
+// LodVertex in words, and its words of the normal, the tangent, texture coordinates, and material
+// and flags
+const uint RT_LOD_VERTEX_WORDS = 7u;
+const uint RT_LOD_TANGENT_WORD = 4u;
+const uint RT_LOD_UV_WORD = 5u;
+const uint RT_LOD_MATERIAL_WORD = 6u;
+// LodVertex's flags
+const uint RT_LOD_TEXTURED = 2u;
+const uint RT_LOD_AVERAGED = 4u;
+const uint RT_LOD_NAMED = 32u;
+// The most a named averaged corner's shade reaches, see Attributes.MAX_SHADE
+const float RT_LOD_MAX_SHADE = 2.0;
 
 // The custom index of the one top level instance that holds every posed skinned part, see TopLevel
 const uint RT_SKINNED_INDEX = 0xFFFFFFu;
@@ -135,6 +169,8 @@ struct RtHit {
     uint material;
     vec2 uv;
     vec3 tint;
+    // Whether the material's texture shows, else its average look times the tint
+    bool textured;
 };
 
 // The kind of mesh a model mesh entry names, as rt_instances.comp has it: standard meshes are in
@@ -172,7 +208,7 @@ vec2 rtSkinnedUv(BakedWords vertices, uint vertex)
 void rtSkinnedHit(RtGeometry geometry, uint part, uint primitive, vec3 weights, out vec3 p0,
     out vec3 p1, out vec3 p2, inout RtHit hit)
 {
-    RtSkinnedHits table = RtSkinnedHits(geometry.skinned);
+    RtSkinnedHits table = RtSkinnedHits(RtExtras(geometry.extras).skinned);
     uvec4 info = table.parts[2u * part];
     uint first = table.parts[2u * part + 1u].x + primitive * 3u;
     uint i0 = table.indices.words[first];
@@ -201,6 +237,74 @@ void rtSkinnedHit(RtGeometry geometry, uint part, uint primitive, vec3 weights, 
     }
 }
 
+// A float from a level of detail cell's buffer
+vec3 rtLodPosition(RtWords data, uint vertex)
+{
+    uint at = vertex * 3u;
+    return vec3(uintBitsToFloat(data.words[at]), uintBitsToFloat(data.words[at + 1u]),
+        uintBitsToFloat(data.words[at + 2u]));
+}
+
+// A hit on a level of detail cell, as scene_lod.vert and scene.frag draw it: a textured triangle's
+// texture coordinates; a projected one's texture along its main axis from the cell's corner, which
+// is on a block's, as LodTexturing.axis does; an averaged one's own color, or the material it names
+// times its shade. Positions are the cell's own.
+void rtLodHit(RtGeometry geometry, uint slot, uint primitive, vec3 weights, vec3 direction,
+    out vec3 p0, out vec3 p1, out vec3 p2, inout RtHit hit)
+{
+    uvec4 cell = RtLodCells(RtExtras(geometry.extras).lodCells).cells[slot];
+    RtWords data = RtWords(cell.xy);
+    uint indicesAt = ((cell.z * 12u + 15u) & ~15u) / 4u;
+    uint rawAt = indicesAt + ((cell.w * 12u + 15u) & ~15u) / 4u;
+    uint first = indicesAt + primitive * 3u;
+    uint i0 = data.words[first];
+    uint i1 = data.words[first + 1u];
+    uint i2 = data.words[first + 2u];
+    p0 = rtLodPosition(data, i0);
+    p1 = rtLodPosition(data, i1);
+    p2 = rtLodPosition(data, i2);
+    uint w0 = rawAt + i0 * RT_LOD_VERTEX_WORDS;
+    uint word = data.words[w0 + RT_LOD_MATERIAL_WORD];
+    uint flags = word >> 16;
+    hit.material = word & 0xFFFFu;
+    if ((flags & RT_LOD_TEXTURED) == 0u) {
+        // Projected: flat, its normal facing the ray, the axis preferring up and down on ties
+        vec3 local = p0 * weights.x + p1 * weights.y + p2 * weights.z;
+        vec3 normal = cross(p1 - p0, p2 - p0);
+        if (dot(normal, direction) > 0.0) {
+            normal = -normal;
+        }
+        vec3 size = abs(normal);
+        if (size.y >= size.x && size.y >= size.z) {
+            hit.uv = local.xz;
+        } else if (size.x >= size.z) {
+            hit.uv = vec2((normal.x > 0.0 ? -1.0 : 1.0) * local.z, -local.y);
+        } else {
+            hit.uv = vec2((normal.z > 0.0 ? 1.0 : -1.0) * local.x, -local.y);
+        }
+        hit.uv = fract(hit.uv);
+        return;
+    }
+    uint w1 = rawAt + i1 * RT_LOD_VERTEX_WORDS;
+    uint w2 = rawAt + i2 * RT_LOD_VERTEX_WORDS;
+    if ((flags & RT_LOD_AVERAGED) == 0u) {
+        hit.uv = unpackHalf2x16(data.words[w0 + RT_LOD_UV_WORD]) * weights.x
+            + unpackHalf2x16(data.words[w1 + RT_LOD_UV_WORD]) * weights.y
+            + unpackHalf2x16(data.words[w2 + RT_LOD_UV_WORD]) * weights.z;
+        return;
+    }
+    hit.textured = false;
+    vec4 look = unpackUnorm4x8(data.words[w0 + RT_LOD_TANGENT_WORD]) * weights.x
+        + unpackUnorm4x8(data.words[w1 + RT_LOD_TANGENT_WORD]) * weights.y
+        + unpackUnorm4x8(data.words[w2 + RT_LOD_TANGENT_WORD]) * weights.z;
+    if ((flags & RT_LOD_NAMED) != 0u) {
+        hit.material = data.words[w0 + RT_LOD_UV_WORD] >> 16;
+        hit.tint = vec3(look.r * RT_LOD_MAX_SHADE);
+    } else {
+        hit.tint = sRGBToLinear(look.rgb) / max(materials[hit.material].average.rgb, vec3(1e-4));
+    }
+}
+
 // The nearest thing a ray hits, cut out blocks tested against their textures as rtVisibility does
 RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask)
 {
@@ -210,6 +314,7 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     hit.material = 0u;
     hit.uv = vec2(0.0);
     hit.tint = vec3(1.0);
+    hit.textured = true;
     if (all(equal(geometry.topLevel, uvec2(0)))) {
         return hit;
     }
@@ -243,6 +348,9 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     if (customIndex == RT_SKINNED_INDEX) {
         rtSkinnedHit(geometry, rayQueryGetIntersectionGeometryIndexEXT(query, true), primitive,
             weights, p0, p1, p2, hit);
+    } else if ((customIndex & RT_LOD_BIT) != 0u) {
+        rtLodHit(geometry, customIndex & ~RT_LOD_BIT, primitive, weights,
+            transpose(toRender) * direction, p0, p1, p2, hit);
     } else {
         uvec4 mesh = RtModelMeshes(geometry.modelMeshes).meshes[customIndex];
         if (mesh.w != RT_KIND_STANDARD) {

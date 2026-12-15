@@ -2499,11 +2499,24 @@ public class LodRenderer {
     }
 
     /**
-     * A unit key's slot, handing one out if it has none.
+     * A unit key's slot, perhaps handing one out if it has none.
      *
      * @param world The world.
      * @param key The key.
+     * @param allocate Whether to hand one out, else a key with none gives {@link LodCullMath#NONE}.
      * @return The slot.
+     */
+    private int unitSlot(@NonNull World world, @NonNull UnitKey key, boolean allocate) {
+        final Integer known = world.unitSlotByKey.get(key);
+        return known != null || allocate ? unitSlot(world, key) : LodCullMath.NONE;
+    }
+
+    /**
+     * A unit's slot, given one if it has none.
+     *
+     * @param world The world.
+     * @param key The unit.
+     * @return Its slot.
      */
     private int unitSlot(@NonNull World world, @NonNull UnitKey key) {
         Integer slot = world.unitSlotByKey.get(key);
@@ -3231,7 +3244,7 @@ public class LodRenderer {
                     staged,
                     i * LodCullMath.CLUSTER_ENTRY_SIZE,
                     LodCullMath.CLUSTER_ENTRY_SIZE);
-            putSlots(world, piece, i, out, base);
+            putSlots(world, piece, i, out, base, true);
             historyEntries.next(first + i);
         }
         world.pieces.put(added.key(), piece);
@@ -3261,9 +3274,30 @@ public class LodRenderer {
      */
     private void putEntry(
             @NonNull World world, @NonNull Piece piece, int index, @NonNull ByteBuffer out) {
+        putEntry(world, piece, index, out, true);
+    }
+
+    /**
+     * Write a cluster's entry, see {@link #putEntry(World, Piece, int, ByteBuffer)}, perhaps
+     * without giving any unit a slot. Render thread.
+     *
+     * @param world The world.
+     * @param piece The cluster's piece.
+     * @param index The cluster's index in the piece.
+     * @param out Where it goes, from its position.
+     * @param allocate Whether a unit with no slot gets one, else it is written as {@link
+     *     LodCullMath#NONE}, as a slot of a unit not shown would read: for looking at the cut
+     *     without changing what streams.
+     */
+    private void putEntry(
+            @NonNull World world,
+            @NonNull Piece piece,
+            int index,
+            @NonNull ByteBuffer out,
+            boolean allocate) {
         final int base = out.position();
         putShape(world, piece, index, out, base);
-        putSlots(world, piece, index, out, base);
+        putSlots(world, piece, index, out, base, allocate);
     }
 
     /**
@@ -3305,13 +3339,16 @@ public class LodRenderer {
      * @param index The cluster's index in the piece.
      * @param out Where it goes.
      * @param base Where the entry starts in it.
+     * @param allocate Whether a unit with no slot gets one, see {@link #unitSlot(World, UnitKey,
+     *     boolean)}.
      */
     private void putSlots(
             @NonNull World world,
             @NonNull Piece piece,
             int index,
             @NonNull ByteBuffer out,
-            int base) {
+            int base,
+            boolean allocate) {
         final LodStore.PieceCluster cluster = piece.clusters[index];
         final MeshHandle mesh = piece.meshes[index];
         final Integer cell = world.cells.get(piece.key);
@@ -3328,10 +3365,10 @@ public class LodRenderer {
                 cell == null ? LodCullMath.NONE : cell,
                 parentCell == null ? LodCullMath.NONE : parentCell,
                 section == null ? LodCullMath.NONE : section[0],
-                unitSlot(world, ownUnitKey(cluster)),
+                unitSlot(world, ownUnitKey(cluster), allocate),
                 producer < 0
                         ? LodCullMath.NONE
-                        : unitSlot(world, new UnitKey(piece.key, producer)));
+                        : unitSlot(world, new UnitKey(piece.key, producer), allocate));
     }
 
     /**
@@ -3499,6 +3536,199 @@ public class LodRenderer {
                 world.hidden,
                 triangles,
                 volumes);
+    }
+
+    /**
+     * The clusters a world's cut draws within one bucket of space, for ray tracing, see {@link
+     * #rayCut}.
+     *
+     * @param world The world.
+     * @param bucket The bucket, see {@link #rayBucket}.
+     * @param origin Where the world's positions are measured from, in the world.
+     * @param meshes Each drawn cluster's mesh.
+     * @param fingerprint A hash of which meshes, so a bucket whose clusters didn't change is known.
+     */
+    public record RayCell(
+            long world,
+            long bucket,
+            double @NonNull [] origin,
+            @NonNull MeshHandle[] meshes,
+            long fingerprint) {}
+
+    /** The edge of a bucket of space clusters are grouped into for ray tracing, in meters. */
+    public static final int RAY_BUCKET_SIZE = 32;
+
+    /** Bits of each axis in a bucket's key. */
+    private static final int RAY_BUCKET_BITS = 21;
+
+    /** A ray tracing bucket being filled. */
+    private static final class RayBucket {
+        /** Its world's origin. */
+        final double[] origin;
+
+        /** Its clusters' meshes. */
+        final List<MeshHandle> meshes = new ArrayList<>();
+
+        /** A hash of {@link #meshes}. */
+        long fingerprint;
+
+        /**
+         * A bucket.
+         *
+         * @param origin Its world's origin.
+         * @param key Its key, which starts the hash.
+         */
+        RayBucket(double @NonNull [] origin, long key) {
+            this.origin = origin;
+            fingerprint = key;
+        }
+    }
+
+    /** The pieces the ray cut in progress goes through, see {@link #rayCut}. Render thread. */
+    private final List<Piece> rayPieces = new ArrayList<>();
+
+    /** The world of each of {@link #rayPieces}. */
+    private final List<World> rayWorlds = new ArrayList<>();
+
+    /** The next of {@link #rayPieces} to look at. */
+    private int rayPiece;
+
+    /** The next cluster of that piece to look at. */
+    private int rayCluster;
+
+    /** The buckets the ray cut in progress has filled, by world, then bucket. */
+    private final Map<Long, Map<Long, RayBucket>> rayBuckets = new LinkedHashMap<>();
+
+    /**
+     * Go on working out, bucket of space by bucket, the clusters the GPU draws of every world drawn
+     * in the main view, as {@link #cut} does, for ray tracing to see the same surfaces the camera
+     * does. Only resident solid clusters count: coverage volumes and clusters of cut out materials
+     * are left out, and so are models, which only their instances draw. The work is spread over
+     * frames, a number of clusters at a time: a whole world's cut, tens of thousands of clusters,
+     * took about 3 ms. Render thread.
+     *
+     * @param budget How many clusters to look at this call, at least 1.
+     * @return Every bucket with clusters drawn, once a pass over every world is done; else null.
+     */
+    public List<RayCell> rayCut(int budget) {
+        if (rayPiece >= rayPieces.size()) {
+            startRayPass();
+        }
+        final ByteBuffer entry =
+                ByteBuffer.allocate(LodCullMath.CLUSTER_ENTRY_SIZE).order(ByteOrder.nativeOrder());
+        final float[] eye = new float[3];
+        final MeshRegistry registry = arena.getRegistry();
+        int left = Math.max(1, budget);
+        while (left > 0 && rayPiece < rayPieces.size()) {
+            final Piece piece = rayPieces.get(rayPiece);
+            final World world = rayWorlds.get(rayPiece);
+            // A piece taken out or replaced since the pass started is passed over
+            if (worlds.get(world.id) != world
+                    || world.pieces.get(piece.key) != piece
+                    || piece.first < 0
+                    || rayCluster >= piece.clusters.length) {
+                ++rayPiece;
+                rayCluster = 0;
+                continue;
+            }
+            eye[0] = (float) world.eye[0];
+            eye[1] = (float) world.eye[1];
+            eye[2] = (float) world.eye[2];
+            final Map<Long, RayBucket> buckets =
+                    rayBuckets.computeIfAbsent(world.id, id -> new LinkedHashMap<>());
+            for (; rayCluster < piece.clusters.length && left > 0; ++rayCluster, --left) {
+                final int i = rayCluster;
+                final MeshHandle mesh = piece.meshes[i];
+                final LodStore.PieceCluster cluster = piece.clusters[i];
+                if (mesh == null
+                        || piece.meshTriangles[i] == 0
+                        || cluster.volume() != null
+                        || cutOut(cluster.info())
+                        || !registry.isResident(mesh)) {
+                    continue;
+                }
+                entry.clear();
+                putEntry(world, piece, i, entry, false);
+                if (!LodCullMath.selected(
+                        entry,
+                        0,
+                        eye,
+                        (float) world.pixelsPerUnit,
+                        (float) world.thresholdPixels,
+                        flags,
+                        hiddenWords,
+                        unitWords)) {
+                    continue;
+                }
+                final long key = rayBucket(mesh);
+                final RayBucket bucket =
+                        buckets.computeIfAbsent(key, k -> new RayBucket(world.origin, k));
+                bucket.meshes.add(mesh);
+                bucket.fingerprint = bucket.fingerprint * 31 + mesh.slot();
+                bucket.fingerprint = bucket.fingerprint * 31 + mesh.generation();
+            }
+            if (rayCluster >= piece.clusters.length) {
+                ++rayPiece;
+                rayCluster = 0;
+            }
+        }
+        if (rayPiece < rayPieces.size()) {
+            return null;
+        }
+        final List<RayCell> result = new ArrayList<>();
+        for (Map.Entry<Long, Map<Long, RayBucket>> world : rayBuckets.entrySet()) {
+            for (Map.Entry<Long, RayBucket> entryOf : world.getValue().entrySet()) {
+                final RayBucket bucket = entryOf.getValue();
+                result.add(
+                        new RayCell(
+                                world.getKey(),
+                                entryOf.getKey(),
+                                bucket.origin,
+                                bucket.meshes.toArray(new MeshHandle[0]),
+                                bucket.fingerprint));
+            }
+        }
+        rayBuckets.clear();
+        rayPieces.clear();
+        rayWorlds.clear();
+        rayPiece = 0;
+        rayCluster = 0;
+        return result;
+    }
+
+    /** Start a pass of {@link #rayCut} over the pieces of every world drawn in the main view. */
+    private void startRayPass() {
+        rayPieces.clear();
+        rayWorlds.clear();
+        rayBuckets.clear();
+        rayPiece = 0;
+        rayCluster = 0;
+        for (World world : worlds.values()) {
+            if (!world.visible || world.viewID != 0 || world.modelClusters >= 0 || !world.shown) {
+                continue;
+            }
+            for (Piece piece : world.pieces.values()) {
+                if (piece.first >= 0) {
+                    rayPieces.add(piece);
+                    rayWorlds.add(world);
+                }
+            }
+        }
+    }
+
+    /**
+     * The bucket of space a cluster goes in for ray tracing: by its least corner, in steps of
+     * {@link #RAY_BUCKET_SIZE}, each axis's step in {@value #RAY_BUCKET_BITS} bits.
+     *
+     * @param mesh The cluster's mesh.
+     * @return The bucket's key.
+     */
+    private static long rayBucket(@NonNull MeshHandle mesh) {
+        final long mask = (1L << RAY_BUCKET_BITS) - 1;
+        final long x = (long) Math.floor(mesh.aabbMin().x() / RAY_BUCKET_SIZE) & mask;
+        final long y = (long) Math.floor(mesh.aabbMin().y() / RAY_BUCKET_SIZE) & mask;
+        final long z = (long) Math.floor(mesh.aabbMin().z() / RAY_BUCKET_SIZE) & mask;
+        return x << (2 * RAY_BUCKET_BITS) | y << RAY_BUCKET_BITS | z;
     }
 
     /**
