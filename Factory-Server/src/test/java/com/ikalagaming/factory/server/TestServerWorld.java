@@ -281,9 +281,9 @@ class TestServerWorld {
             // A spectator hovers, so the player stays in the chunk they started in
             world.post(() -> world.setGameMode(world.join("Tester", client), GameMode.SPECTATOR));
             int all =
-                    (2 * ServerWorld.VIEW_RADIUS + 1)
-                            * (2 * ServerWorld.VIEW_RADIUS + 1)
-                            * (2 * ServerWorld.VERTICAL_RADIUS + 1);
+                    (2 * ServerWorld.DEFAULT_VIEW_RADIUS + 1)
+                            * (2 * ServerWorld.DEFAULT_VIEW_RADIUS + 1)
+                            * (2 * ServerWorld.DEFAULT_VERTICAL_RADIUS + 1);
             tickUntil(world, () -> client.count(ChunkData.class) >= all);
 
             Joined joined = (Joined) client.sent.getFirst();
@@ -310,12 +310,50 @@ class TestServerWorld {
             // Move 10 chunks east: the chunks more than a chunk past the view behind are dropped
             ServerPlayer player = world.players().iterator().next();
             world.post(() -> world.teleport(player, 160.5, 64, 0.5));
-            int width = 2 * ServerWorld.VIEW_RADIUS + 1;
-            int height = 2 * ServerWorld.VERTICAL_RADIUS + 1;
+            int width = 2 * ServerWorld.DEFAULT_VIEW_RADIUS + 1;
+            int height = 2 * ServerWorld.DEFAULT_VERTICAL_RADIUS + 1;
             int dropped = (10 - ServerWorld.DROP_MARGIN) * width * height;
             tickUntil(world, () -> client.count(ChunkUnload.class) >= dropped);
             world.frame();
             assertEquals(dropped, client.count(ChunkUnload.class));
+        }
+    }
+
+    @Test
+    void testViewRadiusChangesWhatIsSent() throws Exception {
+        SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 4, 0)) {
+            Recorder client = new Recorder();
+            world.post(() -> world.setGameMode(world.join("Tester", client), GameMode.SPECTATOR));
+            int vertical = 2 * ServerWorld.DEFAULT_VERTICAL_RADIUS + 1;
+            int wide = 2 * (ServerWorld.DEFAULT_VIEW_RADIUS + 2) + 1;
+            tickUntil(world, () -> client.count(ChunkData.class) > 0);
+
+            // Wider: the ring the view gains is sent too
+            world.post(
+                    () ->
+                            world.setViewRadius(
+                                    ServerWorld.DEFAULT_VIEW_RADIUS + 2,
+                                    ServerWorld.DEFAULT_VERTICAL_RADIUS));
+            int all = wide * wide * vertical;
+            tickUntil(world, () -> client.count(ChunkData.class) >= all);
+            world.frame();
+            assertEquals(all, client.count(ChunkData.class));
+
+            // Narrower: what is more than a chunk past the new view is dropped
+            world.post(() -> world.setViewRadius(2, 1));
+            int keptWide = 2 * (2 + ServerWorld.DROP_MARGIN) + 1;
+            int kept = keptWide * keptWide * (2 * (1 + ServerWorld.DROP_MARGIN) + 1);
+            tickUntil(world, () -> client.count(ChunkUnload.class) >= all - kept);
+            world.frame();
+            assertEquals(all - kept, client.count(ChunkUnload.class));
+            assertEquals(2, world.viewRadius());
+            assertEquals(1, world.verticalRadius());
+
+            // Kept within its bounds
+            world.post(() -> world.setViewRadius(1000, 0));
+            tickUntil(world, () -> world.viewRadius() == ServerWorld.MAX_VIEW_RADIUS);
+            assertEquals(1, world.verticalRadius());
         }
     }
 

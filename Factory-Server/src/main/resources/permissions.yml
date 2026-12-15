@@ -29,6 +29,9 @@ lotomation.command.time:
 lotomation.command.tick:
   description: Show or change how fast the world runs
   default: op
+lotomation.command.view:
+  description: Show or change how far around players chunks are loaded
+  default: op
 lotomation.command.setblock:
   description: Change a block
   default: op
@@ -65,6 +68,7 @@ lotomation.admin:
     lotomation.command.say: true
     lotomation.command.time: true
     lotomation.command.tick: true
+    lotomation.command.view: true
     lotomation.command.setblock: true
     lotomation.command.give: true
     lotomation.command.bot: true

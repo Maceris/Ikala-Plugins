@@ -118,17 +118,29 @@ public final class ServerWorld implements AutoCloseable {
     /** How long {@link #close()} waits for generation threads to stop. */
     private static final long CLOSE_WAIT_SECONDS = 5;
 
-    /** How many chunks out from a player's chunk are sent, sideways. */
-    public static final int VIEW_RADIUS = 8;
+    /** How many chunks out from a player's chunk are sent, sideways, unless set otherwise. */
+    public static final int DEFAULT_VIEW_RADIUS = 8;
+
+    /** How many chunks up and down from a player's chunk are sent, unless set otherwise. */
+    public static final int DEFAULT_VERTICAL_RADIUS = 4;
+
+    /** The most chunks out sideways the view may be set to. */
+    public static final int MAX_VIEW_RADIUS = 64;
+
+    /** The most chunks up and down the view may be set to. */
+    public static final int MAX_VERTICAL_RADIUS = 16;
+
+    /** The system property that sets the view radius a world starts with, in chunks. */
+    public static final String VIEW_RADIUS_PROPERTY = "lotomation.viewRadius";
+
+    /** The system property that sets the vertical radius a world starts with, in chunks. */
+    public static final String VERTICAL_RADIUS_PROPERTY = "lotomation.verticalRadius";
 
     /** How far in front of a player a bot they add stands, in meters. */
     private static final double BOT_DISTANCE = 2;
 
     /** The design a new player looks like, until there is a character creator. */
     public static final String DEFAULT_DESIGN = "lotomation:design/default";
-
-    /** How many chunks up and down from a player's chunk are sent. */
-    public static final int VERTICAL_RADIUS = 4;
 
     /**
      * How many chunks past the view radius a sent chunk may be before the client is told to drop
@@ -409,6 +421,17 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Players in the world, by id. Tick thread only. */
     private final Map<String, ServerPlayer> players = new LinkedHashMap<>();
+
+    /** How many chunks out from a player's chunk are sent, sideways, see {@link #setViewRadius}. */
+    private volatile int viewRadius =
+            clampRadius(
+                    Integer.getInteger(VIEW_RADIUS_PROPERTY, DEFAULT_VIEW_RADIUS), MAX_VIEW_RADIUS);
+
+    /** How many chunks up and down from a player's chunk are sent, see {@link #setViewRadius}. */
+    private volatile int verticalRadius =
+            clampRadius(
+                    Integer.getInteger(VERTICAL_RADIUS_PROPERTY, DEFAULT_VERTICAL_RADIUS),
+                    MAX_VERTICAL_RADIUS);
 
     /** Inputs recorded with {@code /bot record}, by name, one a frame. Tick thread only. */
     private final Map<String, List<PlayerInput>> recordings = new HashMap<>();
@@ -1463,8 +1486,8 @@ public final class ServerWorld implements AutoCloseable {
                         player.getZ(),
                         (float) Math.toRadians(yaw),
                         (float) Math.toRadians(pitch),
-                        VIEW_RADIUS,
-                        VERTICAL_RADIUS,
+                        viewRadius,
+                        verticalRadius,
                         frames.get(),
                         gameMode.ordinal(),
                         entity));
@@ -2602,7 +2625,7 @@ public final class ServerWorld implements AutoCloseable {
     private List<PlayerState.Other> othersNear(@NonNull ServerPlayer player) {
         final List<ServerPlayer> near = new ArrayList<>();
         for (ServerPlayer other : players.values()) {
-            if (other != player && player.isNear(other.chunk(), VIEW_RADIUS, VERTICAL_RADIUS)) {
+            if (other != player && player.isNear(other.chunk(), viewRadius, verticalRadius)) {
                 near.add(other);
             }
         }
@@ -2735,10 +2758,10 @@ public final class ServerWorld implements AutoCloseable {
         final ChunkPos here = player.chunk();
         if (!here.equals(player.center)) {
             player.center = here;
-            player.wanted = nearestFirst(here);
+            player.wanted = nearestFirst(here, viewRadius, verticalRadius);
             final List<ChunkPos> dropped = new ArrayList<>();
             for (ChunkPos pos : player.sent) {
-                if (!isNear(here, pos, DROP_MARGIN)) {
+                if (!isNear(here, pos, viewRadius + DROP_MARGIN, verticalRadius + DROP_MARGIN)) {
                     dropped.add(pos);
                 }
             }
@@ -2786,7 +2809,8 @@ public final class ServerWorld implements AutoCloseable {
             }
             return;
         }
-        if (!players.containsKey(player.getId()) || !isNear(player.chunk(), pos, 0)) {
+        if (!players.containsKey(player.getId())
+                || !isNear(player.chunk(), pos, viewRadius, verticalRadius)) {
             return;
         }
         player.sent.add(pos);
@@ -2828,16 +2852,64 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * The chunks within the view of a chunk, nearest first.
+     * How many chunks out from a player's chunk are sent, sideways.
+     *
+     * @return The radius.
+     */
+    public int viewRadius() {
+        return viewRadius;
+    }
+
+    /**
+     * How many chunks up and down from a player's chunk are sent.
+     *
+     * @return The radius.
+     */
+    public int verticalRadius() {
+        return verticalRadius;
+    }
+
+    /**
+     * Change how far around each player chunks are sent, kept within 1 and {@link #MAX_VIEW_RADIUS}
+     * sideways and 1 and {@link #MAX_VERTICAL_RADIUS} up and down. Every player is sent what the
+     * new view adds, nearest first, and told to drop what it leaves out. Tick thread only.
+     *
+     * @param radius Chunks out sideways.
+     * @param vertical Chunks up and down.
+     */
+    public void setViewRadius(int radius, int vertical) {
+        viewRadius = clampRadius(radius, MAX_VIEW_RADIUS);
+        verticalRadius = clampRadius(vertical, MAX_VERTICAL_RADIUS);
+        for (ServerPlayer player : players.values()) {
+            // So the next stream works out the wanted and dropped chunks again
+            player.center = null;
+        }
+    }
+
+    /**
+     * A radius kept within 1 and a most.
+     *
+     * @param radius The radius.
+     * @param most The most.
+     * @return The radius kept within them.
+     */
+    private static int clampRadius(int radius, int most) {
+        return Math.clamp(radius, 1, most);
+    }
+
+    /**
+     * The chunks within a view of a chunk, nearest first.
      *
      * @param center The chunk the player is in.
+     * @param radius Chunks out sideways.
+     * @param vertical Chunks up and down.
      * @return The chunks.
      */
-    static List<ChunkPos> nearestFirst(@NonNull ChunkPos center) {
+    static List<ChunkPos> nearestFirst(@NonNull ChunkPos center, int radius, int vertical) {
         final List<ChunkPos> result = new ArrayList<>();
-        for (int dy = -VERTICAL_RADIUS; dy <= VERTICAL_RADIUS; ++dy) {
-            for (int dz = -VIEW_RADIUS; dz <= VIEW_RADIUS; ++dz) {
-                for (int dx = -VIEW_RADIUS; dx <= VIEW_RADIUS; ++dx) {
+        for (int dy = -vertical; dy <= vertical; ++dy) {
+            for (int dz = -radius; dz <= radius; ++dz) {
+                for (int dx = -radius; dx <= radius; ++dx) {
                     result.add(new ChunkPos(center.x() + dx, center.y() + dy, center.z() + dz));
                 }
             }
@@ -2854,17 +2926,19 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Whether a chunk is within the view of a chunk.
+     * Whether a chunk is within a view of a chunk.
      *
      * @param center The chunk the player is in.
      * @param pos The chunk.
-     * @param margin How many chunks past the view still count.
+     * @param radius Chunks out sideways that count.
+     * @param vertical Chunks up and down that count.
      * @return True if it is near enough.
      */
-    static boolean isNear(@NonNull ChunkPos center, @NonNull ChunkPos pos, int margin) {
-        return Math.abs(pos.x() - center.x()) <= VIEW_RADIUS + margin
-                && Math.abs(pos.z() - center.z()) <= VIEW_RADIUS + margin
-                && Math.abs(pos.y() - center.y()) <= VERTICAL_RADIUS + margin;
+    static boolean isNear(
+            @NonNull ChunkPos center, @NonNull ChunkPos pos, int radius, int vertical) {
+        return Math.abs(pos.x() - center.x()) <= radius
+                && Math.abs(pos.z() - center.z()) <= radius
+                && Math.abs(pos.y() - center.y()) <= vertical;
     }
 
     /**

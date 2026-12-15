@@ -18,6 +18,7 @@ import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.Locator;
 import com.ikalagaming.factory.world.gen.WorldType;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
@@ -56,6 +57,11 @@ public final class ServerCommands {
     public static final String SAY = "lotomation.command.say";
     public static final String TIME = "lotomation.command.time";
     public static final String TICK = "lotomation.command.tick";
+    public static final String VIEW = "lotomation.command.view";
+
+    /** The view command's name. */
+    private static final String VIEW_COMMAND = "view";
+
     public static final String SETBLOCK = "lotomation.command.setblock";
     public static final String GIVE = "lotomation.command.give";
 
@@ -223,6 +229,13 @@ public final class ServerCommands {
                                 + " <ticks|stop>]",
                         "Show or change how fast the world runs; players keep moving",
                         this::tick));
+        add(
+                new Command(
+                        VIEW_COMMAND,
+                        VIEW,
+                        "/view [chunks sideways] [chunks up and down]",
+                        "Show or change how far around players chunks are loaded",
+                        this::view));
         add(
                 new Command(
                         SETBLOCK_COMMAND,
@@ -506,6 +519,42 @@ public final class ServerCommands {
         world.broadcast(
                 ChatText.of(
                         sender.name() + " set the time to " + TimeArguments.describe(time) + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * Show how far around players chunks are loaded, or change it. A radius alone keeps the
+     * vertical one.
+     *
+     * @param sender Who asked.
+     * @param args Nothing, a radius sideways, or that and one up and down, in chunks.
+     */
+    private void view(@NonNull CommandSender sender, @NonNull List<String> args) {
+        if (args.size() > 2) {
+            usage(sender, VIEW_COMMAND);
+            return;
+        }
+        if (!args.isEmpty()) {
+            final OptionalLong radius = whole(args.getFirst());
+            final OptionalLong vertical =
+                    args.size() == 2 ? whole(args.get(1)) : OptionalLong.of(world.verticalRadius());
+            if (radius.isEmpty() || vertical.isEmpty()) {
+                usage(sender, VIEW_COMMAND);
+                return;
+            }
+            world.setViewRadius((int) radius.getAsLong(), (int) vertical.getAsLong());
+        }
+        sender.reply(
+                ChatText.of(
+                        "Chunks load "
+                                + world.viewRadius()
+                                + " out and "
+                                + world.verticalRadius()
+                                + " up and down from each player: "
+                                + world.viewRadius() * World.CHUNK_SIZE
+                                + " m out and "
+                                + world.verticalRadius() * World.CHUNK_SIZE
+                                + " m up and down.",
                         ChatText.GREY));
     }
 
