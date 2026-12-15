@@ -41,6 +41,8 @@ layout(set = 0, binding = 0) uniform Uniforms {
     vec4 starRotation;
     // The glow the ground below the horizon sends back, its albedo times the glow
     vec4 groundGlow;
+    // The bindless index of the clouds over the sky at half resolution, see clouds.frag, or -1
+    int cloudsIndex;
 };
 
 layout(set = 1, binding = 0) uniform sampler2D bindlessTextures[];
@@ -169,6 +171,13 @@ void main()
             }
         } else {
             color += groundGlow.rgb;
+        }
+        // The clouds in front, their light already scaled
+        if (cloudsIndex >= 0) {
+            vec2 uv = gl_FragCoord.xy * 0.5
+                / vec2(textureSize(bindlessTextures[nonuniformEXT(cloudsIndex)], 0));
+            vec4 clouds = textureLod(bindlessTextures[nonuniformEXT(cloudsIndex)], uv, 0.0);
+            color = color * clouds.a + clouds.rgb;
         }
         finish(color);
         return;

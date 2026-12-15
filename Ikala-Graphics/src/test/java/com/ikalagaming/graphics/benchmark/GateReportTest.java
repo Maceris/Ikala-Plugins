@@ -258,7 +258,9 @@ class GateReportTest {
                         + " turnAt=12,3,-22, water=9,1,9}\n"
                         + "rt-far Traced: far level of detail HILLS 32 true {heading=45,"
                         + " physicalSky=true, pitch=8, quality=ultra, sunUp=12,"
-                        + " turnAt=0,70,0}\n",
+                        + " turnAt=0,70,0}\n"
+                        + "clouds Clouds HILLS 32 true {clouds=0.5, heading=45,"
+                        + " physicalSky=true, pitch=10, sunUp=30, turnAt=0,70,0}\n",
                 out.toString());
         assertEquals(Map.of(), GatePresets.PRESETS.get(4).options());
     }

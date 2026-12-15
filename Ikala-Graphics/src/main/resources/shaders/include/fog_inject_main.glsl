@@ -22,6 +22,7 @@
 #define ENVIRONMENT_SET 3
 #include "lighting.glsl"
 #include "atmosphere.glsl"
+#include "clouds.glsl"
 #include "fog.glsl"
 #include "media_shapes.glsl"
 #include "water_optics.glsl"
@@ -189,7 +190,8 @@ void main() {
     // From the sun's direction of travel to the camera
     float cosTheta = dot(-renderSun, toCamera);
     float shadowDistance = -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance;
-    float sunVisible = sunVisibility(viewPosition, renderPosition, vec3(0.0));
+    // The maps alone: the clouds' shadow is worked in below
+    float sunVisible = sunMapVisibility(viewPosition, renderPosition, vec3(0.0));
     float sky = skyVisibility(renderPosition, UP);
     if (depth >= shadowDistance) {
 #ifdef FOG_TRACED
@@ -311,6 +313,25 @@ void main() {
             thickness += across;
             weightedAnisotropy += 2.0 * share - dot(particleScattering, vec3(1.0 / 3.0));
         }
+    }
+    // The clouds, where the froxel is in their layer: as fog, lit through the clouds toward the sun
+    // as the other media are, scattered onward through them. Elsewhere their shadow dims the sun.
+    float cloudDepth = cloudShadowDepth(renderPosition);
+    float cloud = 0.0;
+    if (cloudsOn(clouds)) {
+        float height = cloudHeight(clouds, renderPosition);
+        if (height > clouds.shape.x && height < clouds.shape.y) {
+            cloud = cloudDensity(clouds, renderPosition, height, true);
+        }
+    }
+    if (cloud > 0.0) {
+        extinction += cloud;
+        scattering += vec3(cloud);
+        weightedAnisotropy += cloud * CLOUD_ANISOTROPY;
+        towardSun += cloudDepth;
+        thickness = max(thickness, cloudDepth);
+    } else {
+        sun *= exp(-cloudDepth);
     }
 #ifdef FOG_TRACED
     // The maps hold no smoke in Ultra; the ray saw the other media

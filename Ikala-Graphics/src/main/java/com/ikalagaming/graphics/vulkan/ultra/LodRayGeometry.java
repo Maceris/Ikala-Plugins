@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3dc;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildGeometryInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
@@ -607,13 +608,15 @@ public class LodRayGeometry {
             @NonNull List<Building> batch) {
         final int count = batch.size();
         final long alignment = state.device.physical.accelerationScratchAlignment;
+        // The per cell structs go on the heap: a few hundred cells outgrow the thread's stack
+        final VkAccelerationStructureGeometryKHR.Buffer geometries =
+                VkAccelerationStructureGeometryKHR.calloc(count);
+        final VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos =
+                VkAccelerationStructureBuildGeometryInfoKHR.calloc(count);
+        final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
+                VkAccelerationStructureBuildRangeInfoKHR.calloc(count);
+        final PointerBuffer rangePointers = MemoryUtil.memAllocPointer(count);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final VkAccelerationStructureGeometryKHR.Buffer geometries =
-                    VkAccelerationStructureGeometryKHR.calloc(count, stack);
-            final VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos =
-                    VkAccelerationStructureBuildGeometryInfoKHR.calloc(count, stack);
-            final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
-                    VkAccelerationStructureBuildRangeInfoKHR.calloc(count, stack);
             final VkAccelerationStructureBuildSizesInfoKHR sizes =
                     VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
             final IntBuffer primitives = stack.mallocInt(1);
@@ -658,21 +661,22 @@ public class LodRayGeometry {
                                 sizes.accelerationStructureSize(),
                                 state,
                                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-                cell.handle =
-                        RayTracingGeometry.createStructure(
-                                state,
-                                cell.storage,
-                                sizes.accelerationStructureSize(),
-                                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                stack.mallocLong(1),
-                                stack);
+                try (MemoryStack inner = stack.push()) {
+                    cell.handle =
+                            RayTracingGeometry.createStructure(
+                                    state,
+                                    cell.storage,
+                                    sizes.accelerationStructureSize(),
+                                    VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                    inner.mallocLong(1),
+                                    inner);
+                }
                 scratchAt[i] = scratch;
                 scratch += SharedBuffer.align(sizes.buildScratchSize(), alignment);
                 ranges.get(i).primitiveCount(cell.triangles);
             }
             frame.scratch = ensure(state, frame.scratch, scratch + alignment, false, 0);
             final long scratchBase = SharedBuffer.align(frame.scratch.deviceAddress, alignment);
-            final PointerBuffer rangePointers = stack.mallocPointer(count);
             for (int i = 0; i < count; ++i) {
                 final Built cell = batch.get(i).built;
                 infos.get(i)
@@ -684,8 +688,15 @@ public class LodRayGeometry {
             vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
             for (int i = 0; i < count; ++i) {
                 final Built cell = batch.get(i).built;
-                cell.address = RayTracingGeometry.structureAddress(state, cell.handle, stack);
+                try (MemoryStack inner = stack.push()) {
+                    cell.address = RayTracingGeometry.structureAddress(state, cell.handle, inner);
+                }
             }
+        } finally {
+            geometries.free();
+            infos.free();
+            ranges.free();
+            MemoryUtil.memFree(rangePointers);
         }
         // The top level build reads them
         Commands.memoryBarrier(

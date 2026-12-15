@@ -275,6 +275,13 @@ class ShaderBindingsTest {
                         std140(LIGHTS_FRAG),
                         Set.of()),
                 struct(
+                        "cloud layer",
+                        ShaderBindings.Light.CloudLayer.class,
+                        LIGHTS_FRAG,
+                        "CloudLayer",
+                        std140(LIGHTS_FRAG),
+                        Set.of()),
+                struct(
                         "fog",
                         ShaderBindings.Light.Fog.class,
                         LIGHTS_FRAG,
@@ -436,6 +443,9 @@ class ShaderBindingsTest {
                         true),
                 pushConstants("OIT resolve", ShaderBindings.OitResolve.class, "oit_resolve.frag"),
                 pushConstants("Contact AO", ShaderBindings.ContactAo.class, "contact_ao.frag"),
+                pushConstants("clouds", ShaderBindings.Clouds.class, "clouds.frag"),
+                pushConstants(
+                        "cloud shadow", ShaderBindings.CloudShadow.class, "cloud_shadow.frag"),
                 new Block(
                         "GUI push constants",
                         ShaderBindings.GUI.class,

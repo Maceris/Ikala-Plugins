@@ -339,6 +339,29 @@ public class PerFrameData {
     public boolean contactAoWritten;
 
     /**
+     * The clouds over the sky at half resolution, see {@code clouds.frag}: their light in rgb,
+     * pre-exposed, and how much of the sky gets through in a. Written by the cloud stage and read
+     * by the skybox. Registered in the bindless array.
+     */
+    public TextureInfoVulkan clouds;
+
+    /**
+     * The clouds' shadow map, see {@code cloud_shadow.frag}: the optical depth of the clouds along
+     * the sun ray through each texel at the layer's middle height. Written by the cloud stage and
+     * read by everything the sun lights. Registered in the bindless array.
+     */
+    public TextureInfoVulkan cloudShadow;
+
+    /** Whether the cloud stage wrote {@link #clouds} and {@link #cloudShadow} this frame. */
+    public boolean cloudsWritten;
+
+    /**
+     * Where the clouds' shadow map lies this frame: its least corner's x and z in render space, and
+     * its size in meters.
+     */
+    public final org.joml.Vector4f cloudShadowPlace = new org.joml.Vector4f();
+
+    /**
      * The light the light stage left out for the visibility filter: the sampled lights' unshadowed
      * light, seen through the fog (rgb), and the noisy share of it that gets through (a), see
      * {@code visibility_temporal.frag}. Registered in the bindless array.

@@ -283,6 +283,53 @@ noisy skin far less deep than a coat, at 0.50 ms on the gate's fur cuffs against
 0.3 ms; a coat deep enough to look real would take many times that. Strands and fur casting its own
 soft shadows were ruled out from the start.
 
+## Clouds
+
+`Scene.setClouds` puts a layer of clouds under the physical sky, at every quality: coverage, the
+layer's bottom and top (1500 to 3500 m by default), its densest extinction and a wind they drift with.
+They follow Schneider's Nubis (SIGGRAPH 2015 to 2017) and Hillaire's Frostbite clouds (2016): a march
+through noise at half resolution, rather than a mesh or a skybox texture, so they move, light by the sun
+of any hour and throw shadows.
+
+- **Noise:** `cloud_noise.comp` fills three textures once, the first time clouds are drawn, all tiling:
+  shape (128^3, Perlin noise sharpened by Worley noise, with Worley noise at three frequencies for the
+  billows), detail (32^3, Worley noise, eroding the edges up close) and weather (256^2, where clouds
+  gather and how tall they grow). They live in the environment's descriptor set, which every pass that
+  sees clouds already binds. The world's offset into them is wrapped to a 120 km period all three tile
+  in, so floats stay small however far the camera goes.
+- **Coverage means coverage:** the Perlin-Worley and weather noise fall in narrow bands (most of the
+  shape noise between 0.56 and 0.77), so a plain remap left a coverage of 0.5 almost overcast. Both are
+  spread to 0 to 1 when the noise is made, and the shape's threshold for a cover was fitted to the noise
+  so about that share of the layer's columns hold cloud: 0.2 gives 23%, 0.5 gives 53%, 0.8 gives 83%,
+  closing into overcast at 1.
+- **Light:** each step sees the sun through the atmosphere at its height and through the cloud toward
+  it (six steps, spaced wider as they go); two Henyey-Greenstein lobes (0.8 forward, -0.3 back, a quarter
+  back) and three of Wrenninge's octaves for light scattered more than once; and the sky from all around,
+  half as much at the bases. Light diffuses deep through a cloud where the octaves die out, so a slab of
+  optical depth d also lets 1 / (1 + 3/4 (1 - g) d) of the sun through spread evenly (Bohren 1987, g =
+  0.85 for droplets): without it a thick cloud's base went black, where real ones are gray. No powder
+  term: it darkens edges to look right rather than by any physics. The sun goes out of a step once the
+  planet hides it there, which the transmittance table alone doesn't know: just after sunset the clouds,
+  2 km up, still catch it red, and later only the sky's glow lights them, so at night they are dark.
+- **The sky:** `clouds.frag`, half resolution, only where a pixel shows sky, 64 steps jittered by blue
+  noise each frame, which the anti-aliasing averages; the skybox puts them over the sky and sun before
+  the fog in front. The air between dims them toward the sky's color by the distance to their weighted
+  middle, so far clouds fade into haze. The layer curves down with the planet, so it meets the horizon.
+- **Shadows:** `cloud_shadow.frag` looks down on 16 km of the layer around the camera, 512^2 texels, each
+  the optical depth along the sun ray through the layer's middle height there. A point slides along the
+  sun's slope to that height to find its ray and takes the part of the depth above it, so the shadow
+  works from the ground to inside the layer. The map is centered where the camera's sun ray crosses the
+  layer and snapped to its texels, so shadows don't crawl. `sunVisibility` multiplies it in, so every
+  surface, water, particle and froxel the sun lights gets it.
+- **Inside them:** when the layer comes within the view distance, the froxels hold the clouds as fog,
+  with their depth toward the sun going into the multiple scattering terms as other media's does, and
+  the sky's march starts where the froxels end. Flying up through them works at any quality.
+- **Sky light:** the environment capture marches them too (32 steps, four toward the sun), so the sky's
+  light dims and greys under a covered sky. It is captured again whenever the clouds over the camera
+  are 500 m from where they were, by the wind or by moving.
+- **Cost:** 0.8 ms in the gate's `clouds` preset at 1920x1080, the shadow map and the sky together,
+  at High and Ultra alike.
+
 ## Conventions
 
 y is flipped in the projection and depth runs 0 to 1. Colors are authored in sRGB and decoded exactly; lighting is

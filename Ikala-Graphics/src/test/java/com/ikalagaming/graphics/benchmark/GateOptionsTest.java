@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.scene.Clouds;
+
 import org.joml.Vector3d;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -65,5 +67,20 @@ class GateOptionsTest {
         assertEquals(20, options.measureSeconds());
         options.putAll(Map.of("seconds", "0.25"));
         assertEquals(1, options.measureSeconds());
+    }
+
+    /** The clouds option takes the coverage, then optionally the heights and density. */
+    @Test
+    void testClouds() {
+        final Clouds half = GateOptions.parseClouds("0.5");
+        assertEquals(Clouds.of(0.5f), half);
+        final Clouds low = GateOptions.parseClouds("0.3, 800, 1600");
+        assertEquals(new Clouds(0.3f, 800, 1600, Clouds.DEFAULT_DENSITY, 0, 0), low);
+        final Clouds thick = GateOptions.parseClouds("1,1000,3000,0.1");
+        assertEquals(new Clouds(1, 1000, 3000, 0.1f, 0, 0), thick);
+        assertNull(GateOptions.parseClouds("2"));
+        assertNull(GateOptions.parseClouds("0.5,3000,1000"));
+        assertNull(GateOptions.parseClouds("lots"));
+        assertNull(GateOptions.parseClouds("0.5,1,2,3,4"));
     }
 }

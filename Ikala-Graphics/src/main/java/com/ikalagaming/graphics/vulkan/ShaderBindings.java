@@ -273,10 +273,22 @@ public class ShaderBindings {
         public static final int LAYOUT_OFFSET = SUN_AND_RADIUS_OFFSET + 4 * Float.BYTES;
 
         /**
-         * The size of the push constants in bytes, which the atmosphere shader shares, see {@link
-         * Atmosphere}.
+         * The offset into the push constants for the clouds' layer, see {@link Light.CloudLayer}.
          */
-        public static final int PUSH_CONSTANTS_SIZE = LAYOUT_OFFSET + Integer.BYTES;
+        public static final int CLOUDS_OFFSET =
+                (int) SharedBuffer.align(LAYOUT_OFFSET + Integer.BYTES);
+
+        /**
+         * The offset into the push constants for the sun's light lighting the clouds in the
+         * capture, per unit of the sky's scale, a vec4.
+         */
+        public static final int CLOUD_SUN_OFFSET = CLOUDS_OFFSET + Light.CloudLayer.SIZEOF;
+
+        /**
+         * The size of the push constants in bytes, which the atmosphere and cloud noise shaders
+         * share, see {@link Atmosphere}.
+         */
+        public static final int PUSH_CONSTANTS_SIZE = CLOUD_SUN_OFFSET + 4 * Float.BYTES;
 
         /** Capture the sky into the source cube's first level. */
         public static final int MODE_CAPTURE = 0;
@@ -1125,6 +1137,71 @@ public class ShaderBindings {
         }
     }
 
+    /**
+     * The clouds over the sky's shader variables, see {@code clouds.frag}: packed into the 128
+     * bytes every device allows, the ints in the vectors' w as bits.
+     */
+    public static class Clouds {
+        /**
+         * The view's right in the world, scaled to clip space, and in w the depth's bindless index,
+         * a vec4.
+         */
+        public static final int PUSH_CONSTANT_RIGHT_OFFSET = 0;
+
+        /** The view's up likewise, and in w the blue noise's bindless index, a vec4. */
+        public static final int PUSH_CONSTANT_UP_OFFSET = 4 * Float.BYTES;
+
+        /** The view's forward likewise, and in w a count that goes up every frame, a vec4. */
+        public static final int PUSH_CONSTANT_FORWARD_OFFSET = 8 * Float.BYTES;
+
+        /** The clouds' layer, see {@link Light.CloudLayer}. */
+        public static final int PUSH_CONSTANT_LAYER_OFFSET = 12 * Float.BYTES;
+
+        /** Toward the sun, and in w where the march starts, a vec4. */
+        public static final int PUSH_CONSTANT_TO_SUN_START_OFFSET =
+                PUSH_CONSTANT_LAYER_OFFSET + Light.CloudLayer.SIZEOF;
+
+        /** The sun's light, pre-exposed, and in w the physical sky's strength, a vec4. */
+        public static final int PUSH_CONSTANT_SUN_OFFSET =
+                PUSH_CONSTANT_TO_SUN_START_OFFSET + 4 * Float.BYTES;
+
+        /**
+         * The sky's own glow, pre-exposed, and in w the area drawn, its width in the low 16 bits
+         * and its height in the high, a vec4.
+         */
+        public static final int PUSH_CONSTANT_GLOW_OFFSET =
+                PUSH_CONSTANT_SUN_OFFSET + 4 * Float.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_GLOW_OFFSET + 4 * Float.BYTES;
+
+        /** Private constructor so this class is not instantiated. */
+        private Clouds() {
+            cutItOut();
+        }
+    }
+
+    /** The clouds' shadow map's shader variables, see {@code cloud_shadow.frag}. */
+    public static class CloudShadow {
+        /** The clouds' layer, see {@link Light.CloudLayer}. */
+        public static final int PUSH_CONSTANT_LAYER_OFFSET = 0;
+
+        /** Toward the sun, a vec4. */
+        public static final int PUSH_CONSTANT_TO_SUN_OFFSET = Light.CloudLayer.SIZEOF;
+
+        /** The map's least corner's x and z in render space and its size, a vec4. */
+        public static final int PUSH_CONSTANT_PLACE_OFFSET =
+                PUSH_CONSTANT_TO_SUN_OFFSET + 4 * Float.BYTES;
+
+        /** The size of the push constants in bytes. */
+        public static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_PLACE_OFFSET + 4 * Float.BYTES;
+
+        /** Private constructor so this class is not instantiated. */
+        private CloudShadow() {
+            cutItOut();
+        }
+    }
+
     /** Contact ambient occlusion shader variables, see {@code contact_ao.frag}. */
     public static class ContactAo {
         /** The inverse of the jittered projection, a mat4. */
@@ -1675,6 +1752,26 @@ public class ShaderBindings {
             }
         }
 
+        /**
+         * The clouds' layer, see {@code cloud_layer.glsl} and {@link CloudMath#putLayer}, in the
+         * light uniforms and the cloud passes' push constants.
+         */
+        public static class CloudLayer {
+            /** Bottom and top world heights, coverage and extinction per meter, a vec4. */
+            public static final int SHAPE = 0;
+
+            /** The offset from render space to the noise's, and the camera's height, a vec4. */
+            public static final int NOISE_OFFSET = 4 * Float.BYTES;
+
+            /** The size of the struct in bytes. */
+            public static final int SIZEOF = 8 * Float.BYTES;
+
+            /** Private constructor so this class is not instantiated. */
+            private CloudLayer() {
+                cutItOut();
+            }
+        }
+
         /* Uniform buffer offsets, following std140 rules */
 
         /** The offset into the uniforms for the inverse of the projection matrix. */
@@ -1927,9 +2024,21 @@ public class ShaderBindings {
                         / VEC4_SIZE
                         * VEC4_SIZE;
 
-        /** The size of the uniforms buffer: where its last member ends. */
-        public static final int UNIFORMS_BUFFER_SIZE =
+        /** The offset into the uniforms for the clouds' layer, see {@link CloudLayer}. */
+        public static final int CLOUDS_OFFSET =
                 CHANGED_BOXES_OFFSET + 2 * OccupancyVolume.MAX_CHANGED_BOXES * VEC4_SIZE;
+
+        /**
+         * The offset into the uniforms for the clouds' shadow map's least corner's x and z in
+         * render space and its size in meters, a vec4.
+         */
+        public static final int CLOUD_SHADOW_OFFSET = CLOUDS_OFFSET + CloudLayer.SIZEOF;
+
+        /** The offset into the uniforms for the clouds' shadow map's bindless index, or -1. */
+        public static final int CLOUD_SHADOW_INDEX_OFFSET = CLOUD_SHADOW_OFFSET + VEC4_SIZE;
+
+        /** The size of the uniforms buffer: where its last member ends. */
+        public static final int UNIFORMS_BUFFER_SIZE = CLOUD_SHADOW_INDEX_OFFSET + Integer.BYTES;
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;
@@ -2309,9 +2418,11 @@ public class ShaderBindings {
         /** The offset of the glow the ground below the horizon sends back, a vec4. */
         public static final int GROUND_GLOW_OFFSET = STAR_ROTATION_OFFSET + 4 * Float.BYTES;
 
-        /** The size of the uniforms, padded to 16 bytes under std140 rules. */
-        public static final int UNIFORMS_BUFFER_SIZE =
-                (int) SharedBuffer.align(GROUND_GLOW_OFFSET + 4 * Float.BYTES);
+        /** The offset of the clouds' bindless index, or -1 for none. */
+        public static final int CLOUDS_INDEX_OFFSET = GROUND_GLOW_OFFSET + 4 * Float.BYTES;
+
+        /** The size of the uniforms: where its last member ends. */
+        public static final int UNIFORMS_BUFFER_SIZE = CLOUDS_INDEX_OFFSET + Integer.BYTES;
 
         /** Offset in the uniform buffer in bytes for the cameras view matrix. */
         public static final int VIEW_MATRIX_OFFSET = 4 * 4 * Float.BYTES;

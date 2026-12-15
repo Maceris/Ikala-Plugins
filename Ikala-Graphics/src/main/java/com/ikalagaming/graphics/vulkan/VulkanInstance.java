@@ -1267,6 +1267,15 @@ public class VulkanInstance {
                         ShaderVulkan.Location.BUNDLED));
         shaderMap.addShader(
                 RenderStage.Type.ATMOSPHERE, new ShaderVulkan(atmosphereModules, state));
+        shaderMap.addShader(
+                RenderStage.Type.CLOUD_NOISE,
+                new ShaderVulkan(
+                        List.of(
+                                new ShaderVulkan.ShaderModuleData(
+                                        "shaders/cloud_noise.comp",
+                                        ShaderVulkan.Type.COMPUTE,
+                                        ShaderVulkan.Location.BUNDLED)),
+                        state));
 
         List<ShaderVulkan.ShaderModuleData> lightCullModules = new ArrayList<>();
         lightCullModules.add(
@@ -1459,6 +1468,32 @@ public class VulkanInstance {
                                         ShaderVulkan.Location.BUNDLED),
                                 new ShaderVulkan.ShaderModuleData(
                                         "shaders/contact_ao.frag",
+                                        ShaderVulkan.Type.FRAGMENT,
+                                        ShaderVulkan.Location.BUNDLED)),
+                        state));
+        shaderMap.addShader(
+                RenderStage.Type.CLOUDS,
+                new ShaderVulkan(
+                        List.of(
+                                new ShaderVulkan.ShaderModuleData(
+                                        LIGHTS_VERTEX,
+                                        ShaderVulkan.Type.VERTEX,
+                                        ShaderVulkan.Location.BUNDLED),
+                                new ShaderVulkan.ShaderModuleData(
+                                        "shaders/clouds.frag",
+                                        ShaderVulkan.Type.FRAGMENT,
+                                        ShaderVulkan.Location.BUNDLED)),
+                        state));
+        shaderMap.addShader(
+                RenderStage.Type.CLOUD_SHADOW,
+                new ShaderVulkan(
+                        List.of(
+                                new ShaderVulkan.ShaderModuleData(
+                                        LIGHTS_VERTEX,
+                                        ShaderVulkan.Type.VERTEX,
+                                        ShaderVulkan.Location.BUNDLED),
+                                new ShaderVulkan.ShaderModuleData(
+                                        "shaders/cloud_shadow.frag",
                                         ShaderVulkan.Type.FRAGMENT,
                                         ShaderVulkan.Location.BUNDLED)),
                         state));

@@ -90,9 +90,10 @@ void main() {
     float sky = skyVisibility(renderPosition, UP);
     if (depth >= shadowDistance) {
 #ifdef PARTICLE_TRACED
-        // Past the cascades, a shadow ray, dimmed by the media it crosses
+        // Past the cascades, a shadow ray, dimmed by the media it crosses, and the clouds' shadow
         sunVisible = renderSun.y > -SUN_BELOW
             ? rtVisibility(geometry, renderPosition, renderSun, TRACED_SUN_REACH, RT_MASK_SHADOW)
+                * cloudSunlight(renderPosition)
             : 0.0;
 #else
         sunVisible = min(sunVisible, sky);

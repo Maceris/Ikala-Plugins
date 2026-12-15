@@ -5,6 +5,7 @@
 // ShaderBindings.Light) and the bindless textures (set 1). The light stage and the transparent
 // stage share both.
 
+#include "cloud_layer.glsl"
 #include "clusters.glsl"
 #include "light_struct.glsl"
 #include "light_tree.glsl"
@@ -152,6 +153,12 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // The boxes, in render space: each a minimum then a maximum corner, see
     // OccupancyVolume.getChanges
     vec4 changedBoxes[2 * MAX_CHANGED_BOXES];
+    // The clouds, see cloud_layer.glsl, all zero for none
+    CloudLayer clouds;
+    // The clouds' shadow map, see cloud_shadow.frag: its least corner's x and z in render space
+    // and its size in meters, and its bindless index, or -1 for none
+    vec4 cloudShadow;
+    int cloudShadowIndex;
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

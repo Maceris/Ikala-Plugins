@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.ThreadStops;
 import com.ikalagaming.graphics.bake.BakeSource;
 import com.ikalagaming.graphics.graph.SunShadowCache;
+import com.ikalagaming.graphics.scene.Clouds;
 import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
@@ -294,6 +295,9 @@ public final class GateBenchmark {
 
     /** The physical sky before the run, or null for the skybox. */
     @Nullable private PhysicalSky previousPhysicalSky;
+
+    /** The scene's clouds before the run, put back after it. */
+    @Nullable private Clouds previousClouds;
 
     /** Whether the exposure adapted before the run. */
     private boolean previousAutoExposure;
@@ -950,6 +954,11 @@ public final class GateBenchmark {
         if (options.flag(GateOptions.PHYSICAL_SKY)) {
             scene.setPhysicalSky(new PhysicalSky());
         }
+        previousClouds = scene.getClouds();
+        final String clouds = options.get(GateOptions.CLOUDS);
+        if (clouds != null) {
+            scene.setClouds(GateOptions.parseClouds(clouds));
+        }
         previousAutoExposure = scene.isAutoExposure();
         scene.setAutoExposure(options.flag("autoExposure"));
         // A fixed exposure value, so runs compared pixel by pixel aren't off by adaptation
@@ -1394,6 +1403,7 @@ public final class GateBenchmark {
             scene.getSceneLights().setDirLight(previousSun);
             scene.getSceneLights().setAmbientLight(previousAmbient);
             scene.setPhysicalSky(previousPhysicalSky);
+            scene.setClouds(previousClouds);
             scene.setAutoExposure(previousAutoExposure);
             scene.setExposureValue(previousExposureValue);
             scene.getFog().setActive(previousFog);

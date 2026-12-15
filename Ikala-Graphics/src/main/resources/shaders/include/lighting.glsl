@@ -757,7 +757,34 @@ void waterAbove(vec3 renderPosition, out vec3 sunThrough, out vec3 skyThrough) {
 
 // How much of the sun reaches a point, from 0 in full shadow to 1. Past the shadow distance,
 // nothing is shadowed.
-float sunVisibility(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal) {
+// The optical depth of the clouds toward the sun above a render space point, from their shadow map:
+// the whole layer's below it, the part above it inside it, none above it or off the map
+float cloudShadowDepth(vec3 renderPosition) {
+    if (cloudShadowIndex < 0) {
+        return 0.0;
+    }
+    float height = cloudHeight(clouds, renderPosition);
+    if (height >= clouds.shape.y) {
+        return 0.0;
+    }
+    vec3 toSun = normalize(mat3(invViewMatrix) * -directionalLight.direction);
+    float middle = 0.5 * (clouds.shape.x + clouds.shape.y);
+    vec2 uv = (renderPosition.xz + cloudShadowSlope(toSun) * (middle - height) - cloudShadow.xy)
+        / cloudShadow.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+        return 0.0;
+    }
+    float depth = textureLod(bindlessTextures[nonuniformEXT(cloudShadowIndex)], uv, 0.0).r;
+    return depth * clamp((clouds.shape.y - height) / (clouds.shape.y - clouds.shape.x), 0.0, 1.0);
+}
+
+// How much of the sun's light the clouds let through to a render space point
+float cloudSunlight(vec3 renderPosition) {
+    return exp(-cloudShadowDepth(renderPosition));
+}
+
+// How much of the sun reaches a point by the shadow cascades alone, without the clouds
+float sunMapVisibility(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal) {
     float depth = -viewPosition.z;
     float shadowDistance = -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance;
     if (depth >= shadowDistance) {
@@ -784,6 +811,12 @@ float sunVisibility(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal) {
         }
     }
     return visibility;
+}
+
+// How much of the sun reaches a point: the shadow cascades, times what the clouds let through
+float sunVisibility(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal) {
+    return sunMapVisibility(viewPosition, renderPosition, renderNormal)
+        * cloudSunlight(renderPosition);
 }
 
 // How much of the sky reaches a point, from 0 well under cover to 1 in the open, from how far below

@@ -306,6 +306,12 @@ public class SkyboxRender implements RenderStage {
                             0)
                     .get(ShaderBindings.Skybox.GROUND_GLOW_OFFSET, uniformData);
         }
+        // The clouds over the sky, when the cloud stage drew them this frame
+        uniformData.putInt(
+                ShaderBindings.Skybox.CLOUDS_INDEX_OFFSET,
+                physicalSky != null && frameData.cloudsWritten
+                        ? frameData.clouds.bindlessIndex
+                        : -1);
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {

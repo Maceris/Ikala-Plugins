@@ -248,6 +248,23 @@ past a few hundred balls Ultra does too.
   the sun reads a little lighter. `rt-smoke`: 4.8 ms a frame against 31 with boxes; the ray tracing
   build, which now holds the grid's fill, splat and bricks, takes 0.34 ms either way.
 
+### Clouds
+
+Clouds are drawn the same at every quality (see Lighting); Ultra's rays take them in through what the
+raster passes leave, rather than marching them again.
+
+- **Sun rays:** a traced sun ray stops at the world's geometry, a few hundred meters out, never the
+  clouds 2 km up. Every traced sun (`ultra_light.comp` for the screen, `rt_shade.glsl` at diffuse and
+  reflection hits, particles past the cascades) multiplies in the clouds' shadow map, as the cascades'
+  `sunVisibility` does for High. Froxels and media segments get it the same way.
+- **Sky:** rays that leave the world read the environment cube, which holds the clouds as captured, so
+  reflections and bounced light see them and dim under cover. The capture is coarse (a cube of 128 a
+  face) and steps every 500 m of drift; sharp mirrors of the sky show clouds softer than the sky does.
+- **Not marched by rays:** a reflected ray's clouds come from the cube rather than a march of their own,
+  which would cost the full cloud march again per ray, for detail only mirror flat water would show.
+- **Cost:** the `clouds` preset (the hills of `rt-far` under a half covered sky) takes 9.1 ms a frame
+  in Ultra against `rt-far`'s 7.9; the cloud pass is 0.77 ms of it, the rest the view and sun differing.
+
 ## Water mirrors what is around it
 
 - The water reflected the sky map alone, so lakes under trees and the sea by an island showed gray sky.

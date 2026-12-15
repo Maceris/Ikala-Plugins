@@ -149,6 +149,15 @@ public class Scene {
     @Setter private volatile PhysicalSky physicalSky;
 
     /**
+     * The clouds under the physical sky, or null for a clear sky. Only drawn with a physical sky.
+     * -- GETTER -- The clouds. -- SETTER -- Set the clouds, or clear the sky.
+     *
+     * @param clouds The clouds, or null for none.
+     * @return The clouds, or null.
+     */
+    @Setter private volatile Clouds clouds;
+
+    /**
      * Whether the exposure adapts to the scene, as an eye does, with {@link
      * #getExposureCompensation()} shifting it, rather than being {@link #getExposureValue()}. --
      * GETTER -- Whether the exposure adapts. -- SETTER -- Make the exposure adapt or not.

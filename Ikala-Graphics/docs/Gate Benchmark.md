@@ -48,6 +48,8 @@ instead, to compare.
   test water tiles behind them.
 - *Traced: far level of detail* (`rt-far`): the hills out to 512 m with level of detail under a low
   sun, so far hills shade each other by rays through their level of detail.
+- *Clouds* (`clouds`): the same hills under a half covered sky (`.clouds=0.5`), the clouds' shadows on
+  the slopes. Not traced on its own: add `-Dikala.benchmark.quality=ultra` to see them in Ultra.
 
 Skinned characters have no traced run yet: the gate's worlds hold none.
 
@@ -90,6 +92,7 @@ These are Java system properties, given before `-jar`:
 | `-Dikala.benchmark.thinWalls=true` | off | Clears the huts near the origin and lays sets for light through shapes thinner than a block, each with a torch without a shadow map. Two rows of plank walls with a doorway and a door panel 3/16 thick: a row along x, its torches 1 m out on the -z side, and a row along z, its torches on the -x side, each with sets shut, open, starting shut and starting open, hinged on either side. A row of stair walls along x, their torches 0.5 m out on the -z side: stairs turned to leave a tunnel through each block, the same upside down, and stairs climbing toward the torch with no way through, each with a plank screen 4 blocks behind to catch what comes through. The camera looks down on them from high up. Use HUTS at night, as `.sunUp=-30`. |
 | `-Dikala.benchmark.doorToggle=<seconds>` | off | With `.thinWalls`, opens the shut doors and shuts the open ones every so many seconds, baking their sections again. |
 | `-Dikala.benchmark.fog=<density>[,<falloff>,<base>,<anisotropy>]` | not set | Turns the scene's fog on with this density (per meter) and, optionally, height falloff (per meter), base height and anisotropy. |
+| `-Dikala.benchmark.clouds=<coverage>[,<bottom>,<top>,<density>]` | not set | Puts still clouds under the physical sky: the coverage from 0 to 1, the layer's bottom and top in meters (1500 and 3500) and its densest extinction per meter (0.05). Needs `-Dikala.benchmark.physicalSky=true`. |
 | `-Dikala.benchmark.haze=true` | `false` | Adds the physical sky's haze to the fog; it only shows with a physical sky (`-Dikala.benchmark.physicalSky=true`). |
 | `-Dikala.benchmark.smoke=<x>,<y>,<z>` | not set | Places test media there: a column of white smoke drifting up, a glowing orange sphere 25 m along -x and a fog bank in front. |
 | `-Dikala.benchmark.particles=<x>,<y>,<z>` | not set | Places test particle emitters: a fountain there, sparks 6 m along x, smoke puffs 6 m along -x, thick smoke drawn in the fog volume 8 m along -z and a fire 6 m along z. |

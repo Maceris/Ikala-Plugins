@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.benchmark;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.GraphicsSettings;
+import com.ikalagaming.graphics.scene.Clouds;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.debug.DebugVisualizers;
 
@@ -27,10 +28,20 @@ final class GateOptions {
     static final String PHYSICAL_SKY = "physicalSky";
 
     /**
+     * The option that puts clouds under the physical sky: {@code coverage[,bottom,top,density]},
+     * the coverage from 0 to 1, the heights in meters and the density per meter, still, see {@link
+     * com.ikalagaming.graphics.scene.Clouds}.
+     */
+    static final String CLOUDS = "clouds";
+
+    /**
      * The option naming the quality a run draws at, such as {@code ultra} for path tracing: set
      * when the run starts and put back when its world goes.
      */
     static final String QUALITY = "quality";
+
+    /** The most values in the clouds option: coverage, bottom, top and density. */
+    private static final int CLOUD_VALUES = 4;
 
     /** Values in a point option: x, y and z. */
     private static final int POINT_VALUES = 3;
@@ -110,6 +121,34 @@ final class GateOptions {
                 Double.parseDouble(parts[0].trim()),
                 Double.parseDouble(parts[1].trim()),
                 Double.parseDouble(parts[2].trim()));
+    }
+
+    /**
+     * The clouds an option's value describes, see {@link #CLOUDS}: the coverage, then optionally
+     * the bottom and top heights and the density, the rest their defaults; still.
+     *
+     * @param value The option's value.
+     * @return The clouds, or null if the value is not one to four numbers or not valid clouds,
+     *     which is logged.
+     */
+    @Nullable static Clouds parseClouds(@NonNull String value) {
+        final String[] parts = value.split(",");
+        if (parts.length > CLOUD_VALUES) {
+            log.warn("The benchmark's clouds must be coverage[,bottom,top,density], not {}", value);
+            return null;
+        }
+        try {
+            final float[] numbers = {
+                0, Clouds.DEFAULT_BOTTOM, Clouds.DEFAULT_TOP, Clouds.DEFAULT_DENSITY
+            };
+            for (int i = 0; i < parts.length; ++i) {
+                numbers[i] = Float.parseFloat(parts[i].trim());
+            }
+            return new Clouds(numbers[0], numbers[1], numbers[2], numbers[3], 0, 0);
+        } catch (IllegalArgumentException e) {
+            log.warn("The benchmark's clouds are not valid: {} ({})", value, e.getMessage());
+            return null;
+        }
     }
 
     /**

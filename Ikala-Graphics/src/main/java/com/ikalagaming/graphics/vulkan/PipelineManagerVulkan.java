@@ -104,6 +104,12 @@ public class PipelineManagerVulkan {
      */
     public static final int CONTACT_AO_FORMAT = VK_FORMAT_R8G8_UNORM;
 
+    /** The format of the clouds over the sky, see {@link PerFrameData#clouds}. */
+    public static final int CLOUDS_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+    /** The format of the clouds' shadow map, see {@link PerFrameData#cloudShadow}. */
+    public static final int CLOUD_SHADOW_FORMAT = VK_FORMAT_R16_SFLOAT;
+
     /**
      * The format the light stage hands sampled light to the visibility filter in: the sampled
      * lights' unshadowed light (rgb) and the noisy share of it that gets through (a).
@@ -190,6 +196,9 @@ public class PipelineManagerVulkan {
 
     /** Contact ambient occlusion, before the light stage. */
     private final ContactAo stageContactAo;
+
+    /** The clouds over the sky and their shadow, before the light stage. */
+    private final CloudRender stageCloudRender;
 
     /**
      * Smooths the sampled lights' share that gets through and adds it back, after the light stage.
@@ -354,7 +363,8 @@ public class PipelineManagerVulkan {
         stageEnvironmentUpdate =
                 new EnvironmentUpdate(
                         shaders.getShader(RenderStage.Type.ENVIRONMENT),
-                        shaders.getShader(RenderStage.Type.ATMOSPHERE));
+                        shaders.getShader(RenderStage.Type.ATMOSPHERE),
+                        shaders.getShader(RenderStage.Type.CLOUD_NOISE));
         stageEnvironmentUpdate.initialize(state);
         state.tableScatter =
                 new TableScatter(state, shaders.getShader(RenderStage.Type.TABLE_SCATTER));
@@ -440,6 +450,12 @@ public class PipelineManagerVulkan {
         stageOitResolve.initialize(state);
         stageContactAo = new ContactAo(shaders.getShader(RenderStage.Type.CONTACT_AO), quadMesh);
         stageContactAo.initialize(state);
+        stageCloudRender =
+                new CloudRender(
+                        shaders.getShader(RenderStage.Type.CLOUDS),
+                        shaders.getShader(RenderStage.Type.CLOUD_SHADOW),
+                        quadMesh);
+        stageCloudRender.initialize(state);
         stageVisibilityFilter =
                 new VisibilityFilter(
                         shaders.getShader(RenderStage.Type.VISIBILITY_TEMPORAL),
@@ -587,6 +603,7 @@ public class PipelineManagerVulkan {
             stages.add(stageLightCull);
             stages.add(stageEnvironmentUpdate);
             // What is close around each surface, for the light from all around
+            stages.add(stageCloudRender);
             stages.add(stageContactAo);
             stages.add(stageLightRender);
             // The sampled lights' light, smoothed for what hides it, back into the scene color
@@ -1211,6 +1228,30 @@ public class PipelineManagerVulkan {
                         VK_FILTER_NEAREST,
                         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         state.bindlessTextures.register(state, data.contactAo);
+        // Half the size, rounded up, read through the bindless array by the skybox
+        data.clouds =
+                createRenderTarget(
+                        state,
+                        (imageExtent.width() + 1) / 2,
+                        (imageExtent.height() + 1) / 2,
+                        CLOUDS_FORMAT,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_FILTER_LINEAR,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        state.bindlessTextures.register(state, data.clouds);
+        // A fixed size, read through the bindless array by everything the sun lights
+        data.cloudShadow =
+                createRenderTarget(
+                        state,
+                        CloudMath.SHADOW_SIZE,
+                        CloudMath.SHADOW_SIZE,
+                        CLOUD_SHADOW_FORMAT,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_FILTER_LINEAR,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        state.bindlessTextures.register(state, data.cloudShadow);
         // Full size, read through the bindless array by the visibility filter's passes
         // Ultra quality writes it from a compute shader
         data.visibilityInput =
@@ -1293,6 +1334,7 @@ public class PipelineManagerVulkan {
         stageTaa.cleanup(state);
         stageOitResolve.cleanup(state);
         stageContactAo.cleanup(state);
+        stageCloudRender.cleanup(state);
         stageVisibilityFilter.cleanup(state);
         stageTranslucentRender.cleanup(state);
         stageOitSplat.cleanup(state);
@@ -1408,6 +1450,8 @@ public class PipelineManagerVulkan {
         data.visibilityPing = releaseTarget(state, data.visibilityPing);
         data.visibilityPong = releaseTarget(state, data.visibilityPong);
         data.visibilityReason = releaseTarget(state, data.visibilityReason);
+        data.clouds = releaseTarget(state, data.clouds);
+        data.cloudShadow = releaseTarget(state, data.cloudShadow);
         if (data.contactAo != null) {
             state.bindlessTextures.release(state, data.contactAo);
             data.contactAo.destroy(state);

@@ -133,7 +133,8 @@ vec3 rtHitRadiance(RtGeometry geometry, RtHit hit, vec3 origin, vec3 direction, 
     float facing = dot(hit.normal, toSun);
     if (facing > 0.0 && directionalLight.intensity > 0.0) {
         vec3 sunDirection = coneDirection(toSun, sunRadius, u);
-        float visible = rtVisibility(geometry, hitOrigin, sunDirection, 10000.0, RT_MASK_SHADOW);
+        float visible = rtVisibility(geometry, hitOrigin, sunDirection, 10000.0, RT_MASK_SHADOW)
+            * cloudSunlight(at);
         irradiance += directionalLight.color * directionalLight.intensity * facing * visible;
     }
     if (lightTreeBuilt) {

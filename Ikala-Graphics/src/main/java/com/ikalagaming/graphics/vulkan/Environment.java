@@ -39,6 +39,10 @@ import java.nio.LongBuffer;
  * through the atmosphere, its multiple scattering, both filled once, and the sky's light toward
  * every direction from the camera, filled every frame the physical sky is on, see {@code
  * atmosphere.comp}. Render thread only.
+ *
+ * <p>The clouds' noise lives here too, filled once by {@code cloud_noise.comp} the first time
+ * clouds are drawn (see {@link com.ikalagaming.graphics.scene.Clouds}), and read through the same
+ * set by everything that sees clouds: the sky, its capture here, their shadow and the fog.
  */
 public class Environment {
 
@@ -104,6 +108,27 @@ public class Environment {
     /** Each table's height, by table. Mirrors atmosphere.glsl. */
     public static final int[] TABLE_HEIGHTS = {64, 32, 108};
 
+    /** The first binding of the clouds' noise as storage images: shape, detail and weather. */
+    public static final int CLOUD_STORAGE_BINDING = 11;
+
+    /** The first binding of the clouds' noise, sampled, repeating. */
+    public static final int CLOUD_SAMPLED_BINDING = 14;
+
+    /** The clouds' shape noise, among their noises, a 3D image. */
+    public static final int CLOUD_SHAPE = 0;
+
+    /** The clouds' detail noise, among their noises, a 3D image. */
+    public static final int CLOUD_DETAIL = 1;
+
+    /** The clouds' weather noise, among their noises, a 2D image. */
+    public static final int CLOUD_WEATHER = 2;
+
+    /** Each cloud noise's size along each side. Mirrors cloud_noise.comp. */
+    public static final int[] CLOUD_SIZES = {128, 32, 256};
+
+    /** The clouds' noises' format. */
+    public static final int CLOUD_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
+
     /** The sky texture slot that stands for the physical sky. */
     public static final int PHYSICAL_SKY = -2;
 
@@ -116,8 +141,32 @@ public class Environment {
     /** The size of the harmonics buffer. */
     private static final int HARMONICS_SIZE = HARMONICS_COUNT * 4 * Float.BYTES;
 
+    /** How many cloud noises there are. */
+    private static final int CLOUD_NOISES = 3;
+
     /** Bindings in the set. */
-    private static final int BINDINGS = 5 + 2 * TABLES;
+    private static final int BINDINGS = 5 + 2 * TABLES + 2 * CLOUD_NOISES;
+
+    /** The clouds' noises. */
+    private final long[] cloudImages = new long[CLOUD_NOISES];
+
+    /** Their allocations. */
+    private final long[] cloudAllocations = new long[CLOUD_NOISES];
+
+    /** Their views. */
+    private final long[] cloudViews = new long[CLOUD_NOISES];
+
+    /** Filters between the clouds' noise's texels, repeating across its edges. */
+    private final long cloudSampler;
+
+    /**
+     * Whether the clouds' noise is filled, which only has to happen once. -- GETTER -- Whether it
+     * is filled. -- SETTER -- Note it filled.
+     *
+     * @param cloudsFilled Whether it is filled.
+     * @return Whether it is filled.
+     */
+    @Getter @Setter private boolean cloudsFilled;
 
     /** The physical sky's tables, shared by every view: two filled once, one every frame. */
     private final long[] tableImages = new long[TABLES];
@@ -175,6 +224,7 @@ public class Environment {
      * @param step0 The physical sky's first step, or the skybox layout.
      * @param step1 Its second step.
      * @param step2 Its third step.
+     * @param clouds The clouds' key, see {@code CloudMath#captureKey}, 0 for none.
      */
     private record SkyKey(
             int texture,
@@ -185,7 +235,8 @@ public class Environment {
             float alpha,
             int step0,
             int step1,
-            int step2) {}
+            int step2,
+            int clouds) {}
 
     /**
      * Times the sky was captured and filtered, in any view. -- GETTER -- Times the sky was
@@ -244,6 +295,11 @@ public class Environment {
                 tableAllocations[table] = longOutput.get(0);
                 tableViews[table] = createTableView(state, tableImages[table], stack);
             }
+            for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
+                cloudImages[noise] = createCloudNoise(state, noise, longOutput, stack);
+                cloudAllocations[noise] = longOutput.get(0);
+                cloudViews[noise] = createCloudView(state, noise, cloudImages[noise], stack);
+            }
             for (int i = 0; i < SLOTS; ++i) {
                 slots[i] = createSlot(state, longOutput, stack);
             }
@@ -261,6 +317,13 @@ public class Environment {
                             .maxLod(SOURCE_LEVELS);
             checkError(vkCreateSampler(state.device.logical, samplerInfo, null, longOutput));
             sampler = longOutput.get(0);
+            samplerInfo
+                    .addressModeU(VK_SAMPLER_ADDRESS_MODE_REPEAT)
+                    .addressModeV(VK_SAMPLER_ADDRESS_MODE_REPEAT)
+                    .addressModeW(VK_SAMPLER_ADDRESS_MODE_REPEAT)
+                    .maxLod(0);
+            checkError(vkCreateSampler(state.device.logical, samplerInfo, null, longOutput));
+            cloudSampler = longOutput.get(0);
 
             final int stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
             VkDescriptorSetLayoutBinding.Buffer bindings =
@@ -302,6 +365,18 @@ public class Environment {
                         .descriptorCount(1)
                         .stageFlags(stages);
             }
+            for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
+                bindings.get(5 + 2 * TABLES + noise)
+                        .binding(CLOUD_STORAGE_BINDING + noise)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                        .descriptorCount(1)
+                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                bindings.get(5 + 2 * TABLES + CLOUD_NOISES + noise)
+                        .binding(CLOUD_SAMPLED_BINDING + noise)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                        .descriptorCount(1)
+                        .stageFlags(stages);
+            }
             checkError(
                     vkCreateDescriptorSetLayout(
                             state.device.logical,
@@ -316,11 +391,12 @@ public class Environment {
             poolSizes
                     .get(0)
                     .type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount((SOURCE_LEVELS + ENVIRONMENT_LEVELS + TABLES) * SLOTS);
+                    .descriptorCount(
+                            (SOURCE_LEVELS + ENVIRONMENT_LEVELS + TABLES + CLOUD_NOISES) * SLOTS);
             poolSizes
                     .get(1)
                     .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount((2 + TABLES) * SLOTS);
+                    .descriptorCount((2 + TABLES + CLOUD_NOISES) * SLOTS);
             poolSizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(SLOTS);
             checkError(
                     vkCreateDescriptorPool(
@@ -368,6 +444,9 @@ public class Environment {
                         for (long table : tableImages) {
                             clearWhole(commandBuffer, table, 1, 1, stack);
                         }
+                        for (long noise : cloudImages) {
+                            clearWhole(commandBuffer, noise, 1, 1, stack);
+                        }
                     }
                 });
     }
@@ -383,10 +462,16 @@ public class Environment {
      * @param steps For the physical sky, the steps its sun's direction and the camera's altitude
      *     are in, three of them, so the cubes follow it a step at a time; for a skybox texture, its
      *     layout, then zeros.
+     * @param clouds The clouds' key, which changes as they do enough to capture them again, 0 for
+     *     none.
      * @return True if the cubes should be worked out again now.
      */
     public boolean takeChange(
-            int skyTexture, int generation, @NonNull Vector4fc skyColor, int @NonNull [] steps) {
+            int skyTexture,
+            int generation,
+            @NonNull Vector4fc skyColor,
+            int @NonNull [] steps,
+            int clouds) {
         // The color only matters without a texture
         final boolean colored = skyTexture == -1;
         final float r = colored ? skyColor.x() : 0;
@@ -407,8 +492,9 @@ public class Environment {
                 || Float.compare(key.alpha(), a) != 0
                 || key.step0() != step0
                 || key.step1() != step1
-                || key.step2() != step2) {
-            key = new SkyKey(skyTexture, generation, r, g, b, a, step0, step1, step2);
+                || key.step2() != step2
+                || key.clouds() != clouds) {
+            key = new SkyKey(skyTexture, generation, r, g, b, a, step0, step1, step2, clouds);
             lastKey = key;
         }
         selected = slots[assignment.select(key)];
@@ -538,7 +624,39 @@ public class Environment {
                     .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
         }
 
+        VkDescriptorImageInfo.Buffer cloudStorage =
+                VkDescriptorImageInfo.calloc(CLOUD_NOISES, stack);
+        VkDescriptorImageInfo.Buffer cloudSampled =
+                VkDescriptorImageInfo.calloc(CLOUD_NOISES, stack);
+        for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
+            cloudStorage
+                    .get(noise)
+                    .imageView(cloudViews[noise])
+                    .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+            cloudSampled
+                    .get(noise)
+                    .sampler(cloudSampler)
+                    .imageView(cloudViews[noise])
+                    .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+        }
+
         VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(BINDINGS, stack);
+        for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
+            writes.get(5 + 2 * TABLES + noise)
+                    .sType$Default()
+                    .dstSet(slot.set)
+                    .dstBinding(CLOUD_STORAGE_BINDING + noise)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                    .descriptorCount(1)
+                    .pImageInfo(VkDescriptorImageInfo.create(cloudStorage.address(noise), 1));
+            writes.get(5 + 2 * TABLES + CLOUD_NOISES + noise)
+                    .sType$Default()
+                    .dstSet(slot.set)
+                    .dstBinding(CLOUD_SAMPLED_BINDING + noise)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                    .descriptorCount(1)
+                    .pImageInfo(VkDescriptorImageInfo.create(cloudSampled.address(noise), 1));
+        }
         for (int table = 0; table < TABLES; ++table) {
             writes.get(5 + table)
                     .sType$Default()
@@ -674,6 +792,79 @@ public class Environment {
                 vmaCreateImage(
                         state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
         allocation.put(0, pointerOutput.get(0));
+        return longOutput.get(0);
+    }
+
+    /**
+     * Create one of the clouds' noises, an image that can be sampled and written as storage: 3D but
+     * for the weather.
+     *
+     * @param state The Vulkan state.
+     * @param noise Which noise.
+     * @param allocation Where to put its allocation.
+     * @param stack The stack to allocate from.
+     * @return The VkImage.
+     */
+    private static long createCloudNoise(
+            @NonNull VulkanState state,
+            int noise,
+            @NonNull LongBuffer allocation,
+            @NonNull MemoryStack stack) {
+        LongBuffer longOutput = stack.callocLong(1);
+        PointerBuffer pointerOutput = stack.callocPointer(1);
+        final int size = CLOUD_SIZES[noise];
+        final boolean flat = noise == CLOUD_WEATHER;
+        VkImageCreateInfo imageInfo =
+                VkImageCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .imageType(flat ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_3D)
+                        .format(CLOUD_FORMAT)
+                        .extent(e -> e.set(size, size, flat ? 1 : size))
+                        .mipLevels(1)
+                        .arrayLayers(1)
+                        .samples(VK_SAMPLE_COUNT_1_BIT)
+                        .tiling(VK_IMAGE_TILING_OPTIMAL)
+                        .usage(
+                                VK_IMAGE_USAGE_STORAGE_BIT
+                                        | VK_IMAGE_USAGE_SAMPLED_BIT
+                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
+        VmaAllocationCreateInfo allocInfo =
+                VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO);
+        checkError(
+                vmaCreateImage(
+                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
+        allocation.put(0, pointerOutput.get(0));
+        return longOutput.get(0);
+    }
+
+    /**
+     * Create a view of one of the clouds' noises.
+     *
+     * @param state The Vulkan state.
+     * @param noise Which noise.
+     * @param image The VkImage.
+     * @param stack The stack to allocate from.
+     * @return The VkImageView.
+     */
+    private static long createCloudView(
+            @NonNull VulkanState state, int noise, long image, @NonNull MemoryStack stack) {
+        LongBuffer longOutput = stack.callocLong(1);
+        VkImageViewCreateInfo viewInfo =
+                VkImageViewCreateInfo.calloc(stack)
+                        .sType$Default()
+                        .image(image)
+                        .viewType(
+                                noise == CLOUD_WEATHER
+                                        ? VK_IMAGE_VIEW_TYPE_2D
+                                        : VK_IMAGE_VIEW_TYPE_3D)
+                        .format(CLOUD_FORMAT)
+                        .subresourceRange(
+                                range ->
+                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                                                .levelCount(1)
+                                                .layerCount(1));
+        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
         return longOutput.get(0);
     }
 
@@ -824,7 +1015,12 @@ public class Environment {
             vkDestroyImageView(state.device.logical, tableViews[table], null);
             vmaDestroyImage(state.vmaAllocator, tableImages[table], tableAllocations[table]);
         }
+        for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
+            vkDestroyImageView(state.device.logical, cloudViews[noise], null);
+            vmaDestroyImage(state.vmaAllocator, cloudImages[noise], cloudAllocations[noise]);
+        }
         vkDestroySampler(state.device.logical, sampler, null);
+        vkDestroySampler(state.device.logical, cloudSampler, null);
     }
 
     /** The sky key last asked about, reused while it is the same. Render thread. */

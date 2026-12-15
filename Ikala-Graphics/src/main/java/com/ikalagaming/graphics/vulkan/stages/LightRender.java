@@ -226,6 +226,7 @@ public class LightRender implements RenderStage {
                 scene.getFog().isActive()
                         || scene.getMediumRegistry().getCount() > 0
                         || scene.getWaterRegistry().getCount() > 0
+                        || CloudRender.reachesFog(scene)
                         || !renderConfig.preview()
                                 && vulkanState.particlesFor(scene) != null
                                 && vulkanState.particlesFor(scene).readVolumetricCount() > 0;
@@ -511,6 +512,17 @@ public class LightRender implements RenderStage {
                 ShaderBindings.Light.BLUE_NOISE_INDEX_OFFSET,
                 vulkanState.textureRegistry.slotOrDefault(vulkanState.blueNoise));
         uniformData.putInt(ShaderBindings.Light.FRAME_NUMBER_OFFSET, (int) vulkanState.frameNumber);
+        // The clouds, and their shadow when the cloud stage drew it this frame
+        CloudMath.putLayer(
+                uniformData,
+                ShaderBindings.Light.CLOUDS_OFFSET,
+                scene.getPhysicalSky() != null ? scene.getClouds() : null,
+                scene.getCamera().getPosition(),
+                FogRender.noiseSeconds());
+        frameData.cloudShadowPlace.get(ShaderBindings.Light.CLOUD_SHADOW_OFFSET, uniformData);
+        uniformData.putInt(
+                ShaderBindings.Light.CLOUD_SHADOW_INDEX_OFFSET,
+                !preview && frameData.cloudsWritten ? frameData.cloudShadow.bindlessIndex : -1);
         uniformData.putInt(
                 ShaderBindings.Light.VISIBILITY_SAMPLING_OFFSET,
                 frameData.visibilitySplit

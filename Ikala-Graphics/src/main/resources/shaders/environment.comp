@@ -23,6 +23,7 @@
 #define ENVIRONMENT_SET 0
 #include "atmosphere.glsl"
 #include "equirect.glsl"
+#include "clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -69,10 +70,17 @@ layout(push_constant) uniform Constants {
     vec4 sunAndRadius;
     // How the skybox texture lays the sky out, see SkyboxLayout
     int skyLayout;
+    // The clouds under the physical sky, all zero for none
+    CloudLayer clouds;
+    // The sun's light lighting them, per unit of the sky's scale
+    vec4 cloudSun;
 };
 
 // Match SkyboxLayout
 const int LAYOUT_EQUIRECTANGULAR = 1;
+// Steps through the clouds for each texel captured, and toward the sun from each
+const int CAPTURE_STEPS = 32;
+const int CAPTURE_SUN_STEPS = 4;
 
 // The direction through a texel of a cube face, as Vulkan samples cube maps: s and t from -1 to 1
 vec3 cubeDirection(int face, vec2 st) {
@@ -113,7 +121,17 @@ vec2 crossCoordinates(vec3 d, out vec2 faceMin) {
 // The sky toward a direction, in linear light
 vec3 sky(vec3 d, int size) {
     if (skyTexture == PHYSICAL_SKY) {
-        return skyRadiance(normalize(d), sunAndRadius.xyz, sunAndRadius.w);
+        vec3 direction = normalize(d);
+        vec3 radiance = skyRadiance(direction, sunAndRadius.xyz, sunAndRadius.w);
+        if (cloudsOn(clouds)) {
+            // Lit by the sky straight up from above, and half that from below
+            vec3 ambient = skyRadiance(vec3(0.0, 1.0, 0.0), sunAndRadius.xyz, sunAndRadius.w);
+            vec4 cloud = cloudMarch(clouds, direction, cloudSpan(clouds, direction), CAPTURE_STEPS,
+                0.5, sunAndRadius.xyz, cloudSun.rgb, ambient, 0.5 * ambient, false,
+                CAPTURE_SUN_STEPS);
+            radiance = radiance * cloud.a + cloud.rgb;
+        }
+        return radiance;
     }
     if (skyTexture < 0) {
         return sRGBToLinear(skyColor.rgb);

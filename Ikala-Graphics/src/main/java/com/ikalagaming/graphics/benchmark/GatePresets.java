@@ -346,6 +346,28 @@ public final class GatePresets {
                                     "45",
                                     PITCH,
                                     "8"),
+                            List.of()),
+                    new Preset(
+                            "clouds",
+                            "Clouds",
+                            "Half covered sky over the hills out to 512 m, the clouds' shadows"
+                                    + " on the slopes, from any quality",
+                            SyntheticTerrain.Recipe.HILLS,
+                            32,
+                            true,
+                            Map.of(
+                                    GateOptions.PHYSICAL_SKY,
+                                    "true",
+                                    GateOptions.CLOUDS,
+                                    "0.5",
+                                    "sunUp",
+                                    "30",
+                                    TURN_AT,
+                                    "0,70,0",
+                                    HEADING,
+                                    "45",
+                                    PITCH,
+                                    "10"),
                             List.of()));
 
     /** Constants only. */

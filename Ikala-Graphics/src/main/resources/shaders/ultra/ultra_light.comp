@@ -259,7 +259,9 @@ void main()
         vec2 u = vec2(blueNoise(pixel), fract(blueNoise(pixel + ivec2(17, 43)) + GOLDEN));
         vec3 direction = sunRadius > 0.0 ? coneDirection(toSun, sunRadius, u) : toSun;
         vec3 origin = renderPosition.xyz + renderGeometric * rtOffset(distance);
-        rtSunVisible = rtVisibility(geometry, origin, direction, 10000.0, RT_MASK_SHADOW);
+        // Through the clouds too, from their shadow map
+        rtSunVisible = rtVisibility(geometry, origin, direction, 10000.0, RT_MASK_SHADOW)
+            * cloudSunlight(renderPosition.xyz);
     }
 
     // Every light is sampled by ray; with the filter, its light and the sun's are left out for it
