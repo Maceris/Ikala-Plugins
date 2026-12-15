@@ -8,8 +8,10 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.LodHandle;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.SectionHandle;
+import com.ikalagaming.graphics.Sections;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.graph.Model;
 
@@ -30,6 +32,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * worker thread; when one arrives next to chunks already drawn, they are redone too, since faces
  * that showed toward the missing chunk may now be hidden.
  *
+ * <p>The sections feed a live level of detail world, which draws their opaque blocks: it is rebuilt
+ * in the background as chunks come, change and go, and a chunk just edited near the camera draws
+ * its own blocks until the level of detail catches up. {@value #LIVE_LOD_PROPERTY}{@code =false}
+ * has every section draw itself instead, for comparing.
+ *
  * <p>The listener methods are called on the main thread; everything else happens on the worker.
  */
 @Slf4j
@@ -42,6 +49,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
 
     /** How long {@link #close()} waits for the worker to stop. */
     private static final long CLOSE_WAIT_SECONDS = 5;
+
+    /** The system property that turns the live level of detail off when false. */
+    public static final String LIVE_LOD_PROPERTY = "lotomation.liveLod";
 
     /** How much each build moves the smoothed build time. */
     private static final double BUILD_SMOOTHING = 0.05;
@@ -82,6 +92,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     /** How long drawing a chunk took lately, smoothed, in milliseconds. */
     private volatile double buildMillis;
 
+    /** The live level of detail world the sections feed, or null if they draw themselves. */
+    private final LodHandle liveLod;
+
     /** Turns chunks into sections, one at a time, in the order they arrive. */
     private final ExecutorService worker =
             Executors.newSingleThreadExecutor(
@@ -102,6 +115,27 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         this.states = states;
         blockMeshes = new BlockMeshes(graphics);
         icons = new ItemIcons(graphics, blockMeshes);
+        liveLod = startLiveLod(graphics);
+    }
+
+    /**
+     * Have the plugin's sections feed a live level of detail world, unless {@value
+     * #LIVE_LOD_PROPERTY} is false.
+     *
+     * @param graphics The plugin's graphics.
+     * @return The world, or null if the sections draw themselves.
+     */
+    private static LodHandle startLiveLod(@NonNull GraphicsContext graphics) {
+        if (!Boolean.parseBoolean(System.getProperty(LIVE_LOD_PROPERTY, "true"))) {
+            log.info("Live level of detail is off; every chunk draws its own blocks");
+            return null;
+        }
+        try {
+            return graphics.lods().fromSections();
+        } catch (IllegalStateException e) {
+            log.warn("No live level of detail, so every chunk draws its own blocks", e);
+            return null;
+        }
     }
 
     @Override
@@ -254,7 +288,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
             for (int i = 0; i < count; ++i) {
                 handles[i] = placed.blocks()[i].mesh();
             }
-            final SectionHandle made =
+            final Sections.Request request =
                     graphics.sections()
                             .compose(new Vector3d(pos.blockX(), pos.blockY(), pos.blockZ()))
                             .placements(
@@ -262,9 +296,16 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
                                     placed.packed(),
                                     placed.rotations(),
                                     placed.faceMasks(),
-                                    new short[count])
-                            .submit();
-            old = sections.put(pos, made);
+                                    new short[count]);
+            final SectionHandle existing = sections.get(pos);
+            if (existing != null && graphics.sections().isValid(existing)) {
+                // Baked again in place, drawn as it was until the new bake is in, so the level of
+                // detail sees one section there whose bakes come in order
+                graphics.sections().rebake(existing, request);
+                old = null;
+            } else {
+                old = sections.put(pos, request.submit());
+            }
         }
         // After the new one is in, so the chunk never shows a gap
         if (old != null && !graphics.isClosed()) {
@@ -284,6 +325,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         }
         if (!graphics.isClosed()) {
             sections.values().forEach(graphics.sections()::remove);
+            if (liveLod != null) {
+                graphics.lods().remove(liveLod);
+            }
         }
         sections.clear();
         chunks.clear();
