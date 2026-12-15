@@ -135,6 +135,18 @@ hemisphere in proportion to the cosine, so the rays' mean is the irradiance over
 - The bounce ray doubles the diffuse trace: 0.34 to 0.69 ms over terrain at radius 8, whole frame about
   5.3 ms. `.ultraRadianceCache=false` turns the cache off.
 - Not yet: steadier light from lights; one sample a hit still leaves faint blotches near torches.
+
+### Fog shadowed by rays where it had no shadow maps
+
+- The fog's froxels kept their shadow cascades for the sun, which are cheap and as sharp as a froxel
+  needs; past the last cascade, where the sky map stood in, a shadow ray toward the sun's middle.
+- Lights without shadow maps lit the fog through walls: at night every torch in a hamlet hazed the whole
+  view. Ultra sums those lights unshadowed, picks one by its share of the sum, and traces one shadow ray
+  toward it, the sum times what it sees, as the ratio estimator lights surfaces. The fog's own blending of
+  frames averages the pick. Light now leaves huts by their doorways, in shafts.
+- `fog_inject.comp` and Ultra's `ultra/fog_inject_traced.comp` share `fog_inject_main.glsl`; the traced
+  one defines `FOG_TRACED`. FogRender compiles it the first time Ultra is on, so starting in High never
+  pays for it. Its cost hardly differs: 0.16 ms in fog at night, 0.14 ms over terrain.
 - A hit also mirrors the sky by its reflectance head on, as open as the sky map says, so metal seen in a
   reflection or bounce isn't black: the inside of a steel torus, mirroring its far side, showed rows of black
   dots without it.

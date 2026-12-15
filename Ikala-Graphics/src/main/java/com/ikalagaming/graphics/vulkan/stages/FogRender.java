@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.vulkan.SharedBuffer;
 import com.ikalagaming.graphics.vulkan.VoxelOitMath;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 import com.ikalagaming.graphics.vulkan.WaterVolume;
+import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -78,6 +79,15 @@ public class FogRender {
 
     /** The injection's push constants. */
     private static final int INJECT_CONSTANTS_SIZE = INJECT_MEDIA_OFFSET + Long.BYTES;
+
+    /** Where Ultra quality's injection keeps the scene's geometry, see {@code RtGeometry}. */
+    private static final int TRACED_GEOMETRY_OFFSET = INJECT_CONSTANTS_SIZE;
+
+    /** Ultra quality's injection's push constants. */
+    private static final int TRACED_INJECT_CONSTANTS_SIZE = TRACED_GEOMETRY_OFFSET + 8 * Long.BYTES;
+
+    /** Ultra quality's injection's shader, see {@code ultra/fog_inject_traced.comp}. */
+    private static final String TRACED_INJECT_SHADER = "shaders/ultra/fog_inject_traced.comp";
 
     /**
      * The size of the medium buffer's header, holding how many volumes follow, the particles' and
@@ -180,6 +190,21 @@ public class FogRender {
     private long injectLayout;
 
     private long injectPipeline;
+
+    /**
+     * Ultra quality's injection, which traces shadow rays, VK_NULL_HANDLE until Ultra is first on;
+     * kept from then until cleanup.
+     */
+    private long tracedInjectLayout;
+
+    private long tracedInjectPipeline;
+
+    /** Whether Ultra quality's injection failed to build, so it isn't tried every frame. */
+    private boolean tracedInjectFailed;
+
+    /** The light stage's own set's layout, for Ultra quality's injection. */
+    private long lightSetLayout;
+
     private long integrateLayout;
     private long integratePipeline;
 
@@ -229,6 +254,7 @@ public class FogRender {
      */
     public void initialize(@NonNull VulkanState state, long lightSetLayout) {
         log.debug("Initializing the fog");
+        this.lightSetLayout = lightSetLayout;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // The light stage's sets, then the fog's
             injectLayout =
@@ -259,6 +285,55 @@ public class FogRender {
                             FROXEL_CONSTANTS_SIZE,
                             stack);
             froxelPipeline = createPipeline(state, froxelShader, froxelLayout, stack);
+        }
+    }
+
+    /**
+     * Make Ultra quality's injection the first time it is wanted: its shader compiles then, a hitch
+     * on turning Ultra on rather than a cost for every start.
+     *
+     * @param state The Vulkan state.
+     * @param stack The stack to allocate on.
+     * @return Whether it is ready, false if it failed to build.
+     */
+    private boolean ensureTracedInject(@NonNull VulkanState state, @NonNull MemoryStack stack) {
+        if (tracedInjectPipeline != VK_NULL_HANDLE) {
+            return true;
+        }
+        if (tracedInjectFailed) {
+            return false;
+        }
+        ShaderVulkan shader = null;
+        try {
+            shader =
+                    new ShaderVulkan(
+                            List.of(
+                                    new ShaderVulkan.ShaderModuleData(
+                                            TRACED_INJECT_SHADER,
+                                            ShaderVulkan.Type.COMPUTE,
+                                            ShaderVulkan.Location.BUNDLED)),
+                            state);
+            tracedInjectLayout =
+                    createLayout(
+                            state,
+                            stack.longs(
+                                    lightSetLayout,
+                                    state.bindlessTextures.getDescriptorSetLayout(),
+                                    state.occupancy.getSetLayout(),
+                                    state.environment.getSetLayout(),
+                                    state.fogVolume.getInjectSetLayout()),
+                            TRACED_INJECT_CONSTANTS_SIZE,
+                            stack);
+            tracedInjectPipeline = createPipeline(state, shader, tracedInjectLayout, stack);
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Could not build the traced fog, it keeps the shadow maps alone", e);
+            tracedInjectFailed = true;
+            return false;
+        } finally {
+            if (shader != null) {
+                shader.free();
+            }
         }
     }
 
@@ -334,6 +409,10 @@ public class FogRender {
         froxelLayout = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(state.device.logical, injectLayout, null);
         vkDestroyPipelineLayout(state.device.logical, integrateLayout, null);
+        vkDestroyPipeline(state.device.logical, tracedInjectPipeline, null);
+        vkDestroyPipelineLayout(state.device.logical, tracedInjectLayout, null);
+        tracedInjectPipeline = VK_NULL_HANDLE;
+        tracedInjectLayout = VK_NULL_HANDLE;
         injectPipeline = VK_NULL_HANDLE;
         integratePipeline = VK_NULL_HANDLE;
         injectLayout = VK_NULL_HANDLE;
@@ -401,11 +480,19 @@ public class FogRender {
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, injectPipeline);
+            // With Ultra, shadow rays where there are no shadow maps
+            final long topLevel =
+                    state.ultra == null ? 0 : state.ultra.getTopLevel().address(state.frameIndex);
+            final boolean traced = topLevel != 0 && ensureTracedInject(state, stack);
+            final long layout = traced ? tracedInjectLayout : injectLayout;
+            vkCmdBindPipeline(
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_COMPUTE,
+                    traced ? tracedInjectPipeline : injectPipeline);
             LongBuffer sets = stack.mallocLong(lightSets.length + 1);
             sets.put(lightSets).put(volume.getInjectSet()).flip();
             vkCmdBindDescriptorSets(
-                    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, injectLayout, 0, sets, null);
+                    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, sets, null);
             final ByteBuffer inject = Commands.cleared(KEPT_INJECT);
             // From this frame's render space to last frame's view, where it was when the camera was
             // where it was
@@ -444,7 +531,21 @@ public class FogRender {
                             particles,
                             waterAddress(state, scene, camera),
                             scene.getPreExposure()));
-            vkCmdPushConstants(commandBuffer, injectLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, inject);
+            if (traced) {
+                UltraLighting.putGeometry(
+                        state,
+                        topLevel,
+                        MemoryUtil.memSlice(inject, TRACED_GEOMETRY_OFFSET, 8 * Long.BYTES));
+            }
+            vkCmdPushConstants(
+                    commandBuffer,
+                    layout,
+                    VK_SHADER_STAGE_COMPUTE_BIT,
+                    0,
+                    MemoryUtil.memSlice(
+                            inject,
+                            0,
+                            traced ? TRACED_INJECT_CONSTANTS_SIZE : INJECT_CONSTANTS_SIZE));
             vkCmdDispatch(commandBuffer, groupsX, groupsY, VoxelOitMath.SLICES);
 
             barrier(
@@ -719,7 +820,7 @@ public class FogRender {
     private static final ByteBuffer KEPT_INTEGRATE = Commands.keptBuffer(INTEGRATE_CONSTANTS_SIZE);
 
     /** Kept for inject: recording copies it, so one buffer serves every frame. */
-    private static final ByteBuffer KEPT_INJECT = Commands.keptBuffer(INJECT_CONSTANTS_SIZE);
+    private static final ByteBuffer KEPT_INJECT = Commands.keptBuffer(TRACED_INJECT_CONSTANTS_SIZE);
 
     /** The camera's position this frame, kept. Render thread. */
     private final Vector3d cameraScratch = new Vector3d();
