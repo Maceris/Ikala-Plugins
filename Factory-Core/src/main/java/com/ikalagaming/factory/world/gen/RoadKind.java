@@ -22,6 +22,7 @@ import java.util.List;
  * @param fill What fills under it and its embankments.
  * @param maxGrade How steep it climbs at most: rise over run.
  * @param bridge How it crosses water and deep valleys, or null if it goes around them.
+ * @param tunnel What lines and lights its tunnels, or null for bare, dark rock.
  * @param priority When it is joined among the other kinds, low first; ties go by ID. A pair an
  *     earlier kind joined isn't joined again.
  * @param salt Its seed, from the world seed and its ID.
@@ -38,6 +39,7 @@ public record RoadKind(
         @NonNull Block fill,
         double maxGrade,
         Bridge bridge,
+        Tunnel tunnel,
         int priority,
         long salt) {
 
@@ -62,6 +64,29 @@ public record RoadKind(
         public Bridge {
             if (maxSpan < 1) {
                 throw new IllegalArgumentException("max_span must be at least 1");
+            }
+        }
+    }
+
+    /**
+     * What lines and lights a kind of road's tunnels.
+     *
+     * @param lining Its walls and ceiling, or null for bare rock.
+     * @param light What hangs on its walls, written as hung on a north wall, or null for none.
+     * @param lightSpacing How far apart along the road lights are, in blocks.
+     */
+    public record Tunnel(Block lining, Block light, int lightSpacing) {
+
+        /**
+         * Check the numbers.
+         *
+         * @param lining Its lining, or null.
+         * @param light Its lights, or null.
+         * @param lightSpacing How far apart lights are.
+         */
+        public Tunnel {
+            if (lightSpacing < 1) {
+                throw new IllegalArgumentException("light_spacing must be at least 1");
             }
         }
     }
@@ -91,6 +116,7 @@ public record RoadKind(
      * @param fill Its fill.
      * @param maxGrade Its greatest grade.
      * @param bridge Its bridges, or null.
+     * @param tunnel Its tunnels' lining and lights, or null.
      * @param priority When it is joined.
      * @param salt Its seed.
      */

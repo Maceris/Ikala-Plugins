@@ -291,8 +291,8 @@ public final class WorldGenerator {
                             Math.round(route.zs()[last]),
                             route.visits(),
                             millis));
-            // Each bridge, and each run of points further from the ground than the earthworks
-            // reach
+            // Each bridge and tunnel, and each run of points further from the ground than the
+            // earthworks reach
             int run = -1;
             int runKind = 0;
             for (int i = 0; i <= last + 1; ++i) {
@@ -301,6 +301,8 @@ public final class WorldGenerator {
                     final int off = route.beds()[i] - route.grounds()[i];
                     if (route.bridges()[i]) {
                         here = 2;
+                    } else if (route.tunnels()[i]) {
+                        here = 3;
                     } else if (off > Roads.FILL_LIMIT || -off > Roads.CUT_LIMIT) {
                         here = 1;
                     }
@@ -314,6 +316,8 @@ public final class WorldGenerator {
                     final String what;
                     if (runKind == 2) {
                         what = "bridge, deck up to " + most + " over the ground,";
+                    } else if (runKind == 3) {
+                        what = "tunnel, up to " + -most + " under the ground,";
                     } else {
                         what = (most > 0 ? "fill" : "cut") + " up to " + Math.abs(most);
                     }
@@ -335,10 +339,14 @@ public final class WorldGenerator {
             for (int i = every; i < last; i += every) {
                 out.add(
                         String.format(
-                                "  at %d %d %d",
+                                "  at %d %d %d, ground %d%s",
                                 Math.round(route.xs()[i]),
                                 route.beds()[i],
-                                Math.round(route.zs()[i])));
+                                Math.round(route.zs()[i]),
+                                route.grounds()[i],
+                                route.bridges()[i]
+                                        ? ", bridge"
+                                        : route.tunnels()[i] ? ", tunnel" : ""));
             }
         }
         return out;

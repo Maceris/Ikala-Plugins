@@ -1,4 +1,5 @@
 {sites:[T;"test:towns"], link:"neighbors", max_length:8000, width:5,
  surface:"test:gravel", edge:"test:cobblestone", fill:"test:dirt", max_grade:0.1,
  bridge:{deck:"test:planks", pier:"test:log", railing:"test:fence", max_span:48},
+ tunnel:{lining:"test:bricks", light:"test:lantern[attach=wall,facing=north]", light_spacing:12},
  priority:5}

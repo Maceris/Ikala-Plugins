@@ -4,7 +4,9 @@ import com.ikalagaming.factory.world.gen.noise.Noise;
 
 import lombok.NonNull;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Density nodes that produce values: constants, noise, coordinates and references. */
 public final class Sources {
@@ -157,6 +159,13 @@ public final class Sources {
     }
 
     /**
+     * Each thread's last column value of each reference that doesn't change with height, as {x, z,
+     * value}.
+     */
+    private static final ThreadLocal<Map<Ref, double[]>> COLUMN_VALUES =
+            ThreadLocal.withInitial(IdentityHashMap::new);
+
+    /**
      * Another file's density function, or a named parameter's. References are where values that
      * ignore an axis get cached.
      *
@@ -198,9 +207,28 @@ public final class Sources {
             return target.value(x, y, z, cache);
         }
 
+        /**
+         * The range over a box. Over a single column, a target that doesn't change with height has
+         * one value, worked out once per column on each thread: the probe for the ground asks for
+         * bounds down the same column many times.
+         */
         @Override
         public Interval bounds(@NonNull Box box) {
-            return target.bounds(box);
+            if ((axes & Y) != 0 || box.minX() != box.maxX() || box.minZ() != box.maxZ()) {
+                return target.bounds(box);
+            }
+            final Map<Ref, double[]> memo = COLUMN_VALUES.get();
+            double[] last = memo.get(this);
+            if (last == null) {
+                last = new double[] {Double.NaN, Double.NaN, 0};
+                memo.put(this, last);
+            }
+            if (last[0] != box.minX() || last[1] != box.minZ()) {
+                last[2] = target.value(box.minX(), box.minY(), box.minZ(), null);
+                last[0] = box.minX();
+                last[1] = box.minZ();
+            }
+            return Interval.of(last[2]);
         }
 
         @Override

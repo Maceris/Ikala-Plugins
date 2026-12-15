@@ -69,6 +69,7 @@ class TestStructures {
             case "villages" -> "Vil";
             case "towns" -> "Tow";
             case "roads" -> "Rds";
+            case "tunnels" -> "Tun";
             default -> "Trees";
         };
     }

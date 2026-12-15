@@ -2098,6 +2098,17 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                             field.has("railing") ? stateBlock(field.get("railing")) : null,
                             field.get("max_span").integer(WorldgenSchemas.DEFAULT_BRIDGE_SPAN));
         }
+        RoadKind.Tunnel tunnel = null;
+        if (root.has("tunnel")) {
+            final FieldReader field = root.get("tunnel");
+            field.warnUnknownFields(WorldgenSchemas.TUNNEL);
+            tunnel =
+                    new RoadKind.Tunnel(
+                            field.has("lining") ? stateBlock(field.get("lining")) : null,
+                            field.has("light") ? stateBlock(field.get("light")) : null,
+                            field.get("light_spacing")
+                                    .integer(WorldgenSchemas.DEFAULT_LIGHT_SPACING));
+        }
         final RoadKind.Link link =
                 "nearest".equals(root.get("link").string(WorldgenSchemas.LINK_NEIGHBORS))
                         ? RoadKind.Link.NEAREST
@@ -2118,6 +2129,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     fill,
                     root.get("max_grade").number(WorldgenSchemas.DEFAULT_ROAD_GRADE),
                     bridge,
+                    tunnel,
                     root.get(FIELD_PRIORITY).integer(0),
                     WorldgenHash.seed(seed, Kind.ROAD.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {

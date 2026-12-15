@@ -74,6 +74,18 @@ final class RoadRouter {
     /** The lines along which a bridge may cross water: across, down, and both diagonals. */
     private static final int[][] LINES = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
 
+    /** How much a step through a tunnel costs, per unit length. */
+    private static final double TUNNEL_COST = 4.0;
+
+    /** The longest tunnel the search digs, in blocks. */
+    static final int MAX_TUNNEL = 512;
+
+    /** How many of the moves a tunnel may run along: the 8 around a point. */
+    private static final int TUNNEL_MOVES = 8;
+
+    /** A point's mark for a tunnel from the point before it. */
+    static final long THROUGH = 1;
+
     /** How much a step through a ford costs, per unit length. */
     private static final double FORD_COST = 4.0;
 
@@ -119,7 +131,9 @@ final class RoadRouter {
     /**
      * What a search found.
      *
-     * @param points The route's points from start to goal, each {x, z}, or null if there is none.
+     * @param points The route's points from start to goal, each {x, z, through}, or null if there
+     *     is none: through is {@link #THROUGH} where the step to the point from the one before goes
+     *     through a tunnel, 0 otherwise.
      * @param visits How many points it looked at.
      * @param reason Why there is no route, or null.
      */
@@ -179,6 +193,8 @@ final class RoadRouter {
         }
         final Map<Long, Double> costs = new HashMap<>();
         final Map<Long, Long> cameFrom = new HashMap<>();
+        // The points last reached through a tunnel
+        final Set<Long> tunneled = new HashSet<>();
         final PriorityQueue<Open> open =
                 new PriorityQueue<>((a, b) -> Double.compare(a.estimate(), b.estimate()));
         costs.put(start, 0.0);
@@ -194,7 +210,7 @@ final class RoadRouter {
                 continue;
             }
             if (key == goal) {
-                return new Result(path(cameFrom, goal, from, to, step), visits, null);
+                return new Result(path(cameFrom, tunneled, goal, from, to, step), visits, null);
             }
             if (++visits > MAX_VISITS) {
                 return new Result(null, visits, "the search looked at too many points");
@@ -223,6 +239,30 @@ final class RoadRouter {
                 if (known == null || total < known) {
                     costs.put(next, total);
                     cameFrom.put(next, key);
+                    tunneled.remove(next);
+                    open.add(new Open(next, total + distance(nx, nz, goalX, goalZ) * step * GREED));
+                }
+            }
+            // Straight through a ridge, where the way ahead climbs too steeply
+            for (int d = 0; d < TUNNEL_MOVES; ++d) {
+                final int[] move = MOVES[d];
+                final int length =
+                        tunnel(
+                                probe, column, gx, gz, move, step, maxGrade, from, to, corridor,
+                                blocked);
+                if (length == 0) {
+                    continue;
+                }
+                final long nx = gx + (long) move[0] * length;
+                final long nz = gz + (long) move[1] * length;
+                final long next = key(nx, nz);
+                final double total =
+                        cost + Math.hypot(move[0], move[1]) * step * length * TUNNEL_COST;
+                final Double known = costs.get(next);
+                if (known == null || total < known) {
+                    costs.put(next, total);
+                    cameFrom.put(next, key);
+                    tunneled.add(next);
                     open.add(new Open(next, total + distance(nx, nz, goalX, goalZ) * step * GREED));
                 }
             }
@@ -398,9 +438,73 @@ final class RoadRouter {
     }
 
     /**
+     * How far a tunnel runs from a point along a move: to the first point past a ridge that the
+     * road reaches within its grade, where somewhere between the ground stands higher over the bed
+     * than a cutting goes. Only where the first step climbs faster than the road may.
+     *
+     * @param probe Where the ground is.
+     * @param here The ground at the point.
+     * @param gx The point's x, in grid points.
+     * @param gz The point's z, in grid points.
+     * @param move The move.
+     * @param step How far apart the grid's points are.
+     * @param maxGrade The road's greatest grade.
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @param corridor Where the route may go.
+     * @param blocked The boxes it must keep out of.
+     * @return How many moves long it is, or 0 if there is none.
+     */
+    private static int tunnel(
+            TerrainProbe probe,
+            TerrainProbe.Column here,
+            long gx,
+            long gz,
+            int[] move,
+            int step,
+            double maxGrade,
+            long[] from,
+            long[] to,
+            Area corridor,
+            List<Area> blocked) {
+        if (here.ground() == TerrainProbe.NONE || here.wet()) {
+            return 0;
+        }
+        final double unit = Math.hypot(move[0], move[1]) * step;
+        final int most = (int) (MAX_TUNNEL / unit);
+        double deepest = 0;
+        for (int k = 1; k <= most; ++k) {
+            final long x = (gx + (long) move[0] * k) * step;
+            final long z = (gz + (long) move[1] * k) * step;
+            if (!allowed(x, z, from, to, corridor, blocked)) {
+                return 0;
+            }
+            final TerrainProbe.Column there = probe.column((int) x, (int) z);
+            if (there.ground() == TerrainProbe.NONE || there.wet()) {
+                return 0;
+            }
+            final double rise = there.ground() - (double) here.ground();
+            final double reach = maxGrade * unit * k;
+            if (k == 1 && rise <= reach) {
+                return 0;
+            }
+            if (Math.abs(rise) <= reach) {
+                return deepest > Roads.CUT_LIMIT ? k : 0;
+            }
+            if (rise < -reach) {
+                // Past the ridge and below where the road could come out
+                return 0;
+            }
+            deepest = Math.max(deepest, rise - reach);
+        }
+        return 0;
+    }
+
+    /**
      * Walk a search's links back from the goal.
      *
      * @param cameFrom Each point's link to the point before it.
+     * @param tunneled The points reached through a tunnel.
      * @param goal The goal's point.
      * @param from The exact start.
      * @param to The exact goal.
@@ -408,18 +512,28 @@ final class RoadRouter {
      * @return The route's points, start first, with the exact ends.
      */
     private static List<long[]> path(
-            Map<Long, Long> cameFrom, long goal, long[] from, long[] to, int step) {
+            Map<Long, Long> cameFrom,
+            Set<Long> tunneled,
+            long goal,
+            long[] from,
+            long[] to,
+            int step) {
         final List<long[]> reversed = new ArrayList<>();
-        reversed.add(new long[] {to[0], to[1]});
+        reversed.add(new long[] {to[0], to[1], tunneled.contains(goal) ? THROUGH : 0});
         Long key = cameFrom.get(goal);
         while (key != null) {
             final Long before = cameFrom.get(key);
             if (before != null) {
-                reversed.add(new long[] {unpackX(key) * step, unpackZ(key) * step});
+                reversed.add(
+                        new long[] {
+                            unpackX(key) * step,
+                            unpackZ(key) * step,
+                            tunneled.contains(key) ? THROUGH : 0
+                        });
             }
             key = before;
         }
-        reversed.add(new long[] {from[0], from[1]});
+        reversed.add(new long[] {from[0], from[1], 0});
         final List<long[]> points = new ArrayList<>(reversed.size());
         for (int i = reversed.size() - 1; i >= 0; --i) {
             points.add(reversed.get(i));

@@ -1,0 +1,8 @@
+/* The fixture's surface with a ridge 60 blocks high and 80 across along z at x 768, steeper than a
+   road climbs, for roads to tunnel through */
+{type:"add", args:[N;
+  {type:"spline", interp:"cubic", arg:{type:"noise", noise:"test:hills"},
+   points:[N;{x:-1.0, y:-8.0}, {x:0.0, y:4.0}, {x:1.0, y:24.0}]},
+  {type:"spline", interp:"linear", arg:{type:"axis", axis:"x"},
+   points:[N;{x:728.0, y:0.0}, {x:768.0, y:60.0}, {x:808.0, y:0.0}]},
+  {type:"neg", arg:{type:"axis", axis:"y"}}]}

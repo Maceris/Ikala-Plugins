@@ -997,6 +997,26 @@ public final class WorldgenSchemas {
                             Integer.MAX_VALUE,
                             "The widest water it crosses, in blocks"));
 
+    /** How far apart a tunnel's lights are along the road when its file doesn't say, in blocks. */
+    public static final int DEFAULT_LIGHT_SPACING = 16;
+
+    /** A road's tunnels' fields. */
+    public static final Schema TUNNEL =
+            Schema.of(
+                    "tunnel",
+                    Field.text("lining", null, "Its walls and ceiling; none for bare rock"),
+                    Field.text(
+                            "light",
+                            null,
+                            "What hangs on its walls, maybe with states, written as hung on a"
+                                    + " north wall; none for no lights"),
+                    Field.integer(
+                            "light_spacing",
+                            DEFAULT_LIGHT_SPACING,
+                            1,
+                            Integer.MAX_VALUE,
+                            "How far apart along the road its lights are, in blocks"));
+
     /** A kind of road's fields. */
     public static final Schema ROAD =
             Schema.of(
@@ -1043,6 +1063,10 @@ public final class WorldgenSchemas {
                             "bridge",
                             BRIDGE,
                             "How it crosses water and deep valleys; none to go around them"),
+                    Field.object(
+                            "tunnel",
+                            TUNNEL,
+                            "What lines and lights it where it passes deep under the ground"),
                     Field.integer(
                             FIELD_PRIORITY,
                             0,

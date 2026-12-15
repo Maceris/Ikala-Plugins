@@ -10,6 +10,7 @@ import lombok.NonNull;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +96,51 @@ final class Roads {
      * switchbacks, as a part: shorter than that, the bed's grade is made up by cutting and filling.
      */
     private static final double SWITCHBACK_SLACK = 1.15;
+
+    /**
+     * How much longer switchbacks are than their climb needs at the greatest grade, so the bed can
+     * follow the ground rather than climb at the greatest grade all the way, and its turns, which
+     * cut corners, don't leave it short.
+     */
+    private static final double LEG_SLACK = 1.1;
+
+    /** How far each way from a switchback's turn the ground is probed for the slope, in blocks. */
+    private static final int SLOPE_PROBE = 8;
+
+    /**
+     * How much the ground must rise across twice {@link #SLOPE_PROBE} for a turn to follow the
+     * slope rather than swing straight out from the route, in blocks.
+     */
+    private static final double FLAT_RISE = 2;
+
+    /**
+     * How far along a road its steepest grade is measured over, in blocks: long enough that
+     * rounding the bed to whole blocks hardly shows.
+     */
+    static final int GRADE_SPAN = 64;
+
+    /**
+     * How many samples per block of a stretch of the road's spline are taken to space its points.
+     */
+    private static final int SPLINE_MEASURE = 4;
+
+    /**
+     * How closely the level way across a slope must line up with the way straight out from the
+     * route for a switchback's turn to follow it, as the cosine of the angle between them.
+     */
+    private static final double LEVEL_ACROSS = 0.5;
+
+    /**
+     * The most points between two runs of a tunnel that are tunnel too, so a dip in a ridge doesn't
+     * open a skylight.
+     */
+    static final int TUNNEL_JOIN = 16;
+
+    /** The fewest points a tunnel runs; shorter runs stay cuttings. */
+    static final int TUNNEL_MIN = 8;
+
+    /** How high above the bed a tunnel's lights hang. */
+    static final int LIGHT_HEIGHT = 2;
 
     /** How many bed points past water or a high bed a bridge reaches. */
     private static final int BRIDGE_EXTRA = 3;
@@ -183,13 +229,14 @@ final class Roads {
      * @param beds Each point's bed: the height a walker stands at.
      * @param grounds The ground's height at each point, by the probe.
      * @param bridges Whether each point is on a bridge.
+     * @param tunnels Whether each point is in a tunnel.
      * @param bounds Every block it can change, or null.
      * @param stretches Each stretch's bounds.
      * @param footprints Where later layers keep away: its bed, in short boxes.
      * @param index The points near each 16 by 16 column of the world, by packed column.
      * @param length How long it is, in blocks.
      * @param straight How far apart its ends are, in blocks.
-     * @param steepest Its steepest grade over any 16 blocks.
+     * @param steepest Its steepest grade over any {@link #GRADE_SPAN} blocks along it.
      * @param deepest How far its bed is from the ground at most, by the probe: the deepest cut or
      *     highest fill.
      * @param outside How many of its bed's points are further from the ground than its earthworks
@@ -204,6 +251,7 @@ final class Roads {
             int[] beds,
             int[] grounds,
             boolean[] bridges,
+            boolean[] tunnels,
             Structures.Footprint bounds,
             List<Structures.Footprint> stretches,
             List<Structures.Footprint> footprints,
@@ -227,8 +275,8 @@ final class Roads {
          */
         static Route none(RoadKey key, double straight, int visits, String reason) {
             return new Route(
-                    key, null, null, null, null, null, null, List.of(), List.of(), Map.of(), 0,
-                    straight, 0, 0, 0, visits, reason);
+                    key, null, null, null, null, null, null, null, List.of(), List.of(), Map.of(),
+                    0, straight, 0, 0, 0, visits, reason);
         }
 
         /**
@@ -1047,49 +1095,257 @@ final class Roads {
             long toY,
             double straight,
             int visits) {
-        // Smooth the grid's corners, keeping the ends
+        // Smooth the grid's corners, keeping the ends and the tunnels' ends
         final int count = points.size();
         double[] px = new double[count];
         double[] pz = new double[count];
+        final boolean[] kept = new boolean[count];
         for (int i = 0; i < count; ++i) {
             px[i] = points.get(i)[0];
             pz[i] = points.get(i)[1];
+            if (through(points.get(i))) {
+                kept[i] = true;
+                kept[i - 1] = true;
+            }
         }
         for (int pass = 0; pass < SMOOTH_PASSES; ++pass) {
             final double[] nx = px.clone();
             final double[] nz = pz.clone();
             for (int i = 1; i < count - 1; ++i) {
+                if (kept[i]) {
+                    continue;
+                }
                 nx[i] = (px[i - 1] + 2 * px[i] + px[i + 1]) / 4;
                 nz[i] = (pz[i - 1] + 2 * pz[i] + pz[i + 1]) / 4;
             }
             px = nx;
             pz = nz;
         }
-        final List<double[]> corners = switchbacks(px, pz, kind);
+        // Switchbacks whose legs would run under the ground are left out: the road goes straight
+        // through instead
+        final Set<Integer> unfolded = new HashSet<>();
+        Shape shape = shape(kind, px, pz, fromY, toY, unfolded);
+        while (!unfolded.containsAll(shape.buried())) {
+            unfolded.addAll(shape.buried());
+            shape = shape(kind, px, pz, fromY, toY, unfolded);
+        }
+        final int n = shape.xs().length;
+        final double[] xs = shape.xs();
+        final double[] zs = shape.zs();
+        final int[] beds = shape.beds();
+        final double[] ground = shape.ground();
+        final int[] grounds = shape.grounds();
+        final boolean[] bridges = shape.bridges();
+        final boolean[] tunnels = shape.tunnels();
+        int deepest = 0;
+        int outside = 0;
+        for (int i = 0; i < n; ++i) {
+            final int off = (int) Math.round(beds[i] - ground[i]);
+            if (bridges[i] || tunnels[i]) {
+                continue;
+            }
+            deepest = Math.max(deepest, Math.abs(off));
+            if (off > FILL_LIMIT || -off > CUT_LIMIT) {
+                ++outside;
+            }
+            grounds[i] = (int) Math.round(ground[i]);
+        }
+        return finish(
+                key, kind, xs, zs, beds, grounds, bridges, tunnels, straight, visits, deepest,
+                outside);
+    }
+
+    /**
+     * The folded run a corner belongs to.
+     *
+     * @param corner The corner, {x, z} or {x, z, run}.
+     * @return The run's first point, or -1.
+     */
+    private static int fold(double[] corner) {
+        return corner.length > 2 ? (int) corner[2] : -1;
+    }
+
+    /**
+     * Whether the search reached a point of a route through a tunnel from the point before it.
+     *
+     * @param point The point, {x, z, through}.
+     * @return True if a tunnel leads to it.
+     */
+    private static boolean through(long[] point) {
+        return point.length > 2 && point[2] == RoadRouter.THROUGH;
+    }
+
+    /**
+     * Which points of a bed are in a tunnel: those deeper under the ground than a cutting goes,
+     * with short gaps between them closed and short runs of them left as cuttings.
+     *
+     * @param beds Each point's bed.
+     * @param ground The ground at each point.
+     * @param bridges Whether each point is on a bridge.
+     * @return Whether each point is in a tunnel.
+     */
+    static boolean[] tunnels(int[] beds, double[] ground, boolean[] bridges) {
+        final int n = beds.length;
+        final boolean[] out = new boolean[n];
+        for (int i = 0; i < n; ++i) {
+            out[i] = !bridges[i] && ground[i] - beds[i] > CUT_LIMIT;
+        }
+        // Close short gaps between runs, where nothing is bridged
+        int last = -1;
+        for (int i = 0; i < n; ++i) {
+            if (!out[i]) {
+                continue;
+            }
+            if (last >= 0 && i - last - 1 < TUNNEL_JOIN) {
+                boolean dry = true;
+                for (int j = last + 1; j < i; ++j) {
+                    dry &= !bridges[j];
+                }
+                for (int j = last + 1; dry && j < i; ++j) {
+                    out[j] = true;
+                }
+            }
+            last = i;
+        }
+        // Leave short runs as cuttings
+        int start = -1;
+        for (int i = 0; i <= n; ++i) {
+            final boolean in = i < n && out[i];
+            if (in && start < 0) {
+                start = i;
+            } else if (!in && start >= 0) {
+                if (i - start < TUNNEL_MIN) {
+                    for (int j = start; j < i; ++j) {
+                        out[j] = false;
+                    }
+                }
+                start = -1;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Hold heights along a line to a grade, from its start: each no more than the grade above or
+     * below the one before.
+     *
+     * @param heights The heights, changed in place.
+     * @param xs Each point's x.
+     * @param zs Each point's z.
+     * @param grade The greatest grade.
+     */
+    private static void clampForward(double[] heights, double[] xs, double[] zs, double grade) {
+        for (int i = 1; i < heights.length; ++i) {
+            final double run = Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+            heights[i] =
+                    Math.clamp(
+                            heights[i], heights[i - 1] - grade * run, heights[i - 1] + grade * run);
+        }
+    }
+
+    /**
+     * Hold heights along a line to a grade, from its end.
+     *
+     * @param heights The heights, changed in place.
+     * @param xs Each point's x.
+     * @param zs Each point's z.
+     * @param grade The greatest grade.
+     */
+    private static void clampBack(double[] heights, double[] xs, double[] zs, double grade) {
+        for (int i = heights.length - 2; i >= 0; --i) {
+            final double run = Math.hypot(xs[i + 1] - xs[i], zs[i + 1] - zs[i]);
+            heights[i] =
+                    Math.clamp(
+                            heights[i], heights[i + 1] - grade * run, heights[i + 1] + grade * run);
+        }
+    }
+
+    /**
+     * A road's bed along its corners.
+     *
+     * @param xs Each point's x, a block apart along it.
+     * @param zs Each point's z.
+     * @param beds Each point's bed.
+     * @param ground The height the road crosses each point at by the probe, ground or water.
+     * @param grounds The ground's height at each point, by the probe.
+     * @param bridges Whether each point is on a bridge.
+     * @param tunnels Whether each point is in a tunnel.
+     * @param buried The folded runs, by their first point, with a leg or turn in a tunnel.
+     */
+    private record Shape(
+            double[] xs,
+            double[] zs,
+            int[] beds,
+            double[] ground,
+            int[] grounds,
+            boolean[] bridges,
+            boolean[] tunnels,
+            Set<Integer> buried) {}
+
+    /**
+     * Lay a road's bed along its smoothed points: switchbacks where it climbs too fast, a spline
+     * through the corners a block apart, the ground under it averaged and held to its grade, and
+     * its bridges and tunnels.
+     *
+     * @param kind The road's kind.
+     * @param px The smoothed points' x.
+     * @param pz The smoothed points' z.
+     * @param fromY The start's height.
+     * @param toY The goal's height.
+     * @param unfolded The steep runs, by their first point, to go straight up rather than fold.
+     * @return The bed.
+     */
+    private Shape shape(
+            RoadKind kind, double[] px, double[] pz, long fromY, long toY, Set<Integer> unfolded) {
+        final List<double[]> corners = switchbacks(px, pz, kind, unfolded);
         final int cornerCount = corners.size();
-        px = new double[cornerCount];
-        pz = new double[cornerCount];
+        final double[] cx = new double[cornerCount];
+        final double[] cz = new double[cornerCount];
         for (int i = 0; i < cornerCount; ++i) {
-            px[i] = corners.get(i)[0];
-            pz[i] = corners.get(i)[1];
+            cx[i] = corners.get(i)[0];
+            cz[i] = corners.get(i)[1];
         }
         // A spline through them, a block apart
         final List<double[]> line = new ArrayList<>();
+        final List<Integer> segments = new ArrayList<>();
         for (int i = 0; i < cornerCount - 1; ++i) {
             final int before = Math.max(0, i - 1);
             final int after = Math.min(cornerCount - 1, i + 2);
-            final double length = Math.hypot(px[i + 1] - px[i], pz[i + 1] - pz[i]);
-            final int steps = Math.max(1, (int) Math.ceil(length));
+            // Points a block or less apart along the curve itself, which bulges past the straight
+            // line at tight turns and doesn't move evenly with its parameter
+            final double chord = Math.hypot(cx[i + 1] - cx[i], cz[i + 1] - cz[i]);
+            final int samples = Math.max(1, (int) Math.ceil(chord) * SPLINE_MEASURE);
+            final double[] sx = new double[samples + 1];
+            final double[] sz = new double[samples + 1];
+            final double[] at = new double[samples + 1];
+            for (int t = 0; t <= samples; ++t) {
+                final double u = (double) t / samples;
+                sx[t] = spline(cx[before], cx[i], cx[i + 1], cx[after], u);
+                sz[t] = spline(cz[before], cz[i], cz[i + 1], cz[after], u);
+                if (t > 0) {
+                    at[t] = at[t - 1] + Math.hypot(sx[t] - sx[t - 1], sz[t] - sz[t - 1]);
+                }
+            }
+            final int steps = Math.max(1, (int) Math.ceil(at[samples]));
+            int sample = 1;
             for (int t = 0; t < steps; ++t) {
-                final double u = (double) t / steps;
+                final double target = at[samples] * t / steps;
+                while (sample < samples && at[sample] < target) {
+                    ++sample;
+                }
+                final double piece = at[sample] - at[sample - 1];
+                final double f =
+                        piece > 0 ? Math.clamp((target - at[sample - 1]) / piece, 0, 1) : 0;
                 line.add(
                         new double[] {
-                            spline(px[before], px[i], px[i + 1], px[after], u),
-                            spline(pz[before], pz[i], pz[i + 1], pz[after], u)
+                            sx[sample - 1] + (sx[sample] - sx[sample - 1]) * f,
+                            sz[sample - 1] + (sz[sample] - sz[sample - 1]) * f
                         });
+                segments.add(i);
             }
         }
-        line.add(new double[] {px[cornerCount - 1], pz[cornerCount - 1]});
+        line.add(new double[] {cx[cornerCount - 1], cz[cornerCount - 1]});
+        segments.add(cornerCount - 1);
         final int n = line.size();
         final double[] xs = new double[n];
         final double[] zs = new double[n];
@@ -1171,56 +1427,20 @@ final class Roads {
                 }
             }
         }
-        int deepest = 0;
-        int outside = 0;
+        final boolean[] tunnels = tunnels(beds, ground, bridges);
+        // The folded runs with a leg or turn in a tunnel
+        final Set<Integer> buried = new HashSet<>();
         for (int i = 0; i < n; ++i) {
-            final int off = (int) Math.round(beds[i] - ground[i]);
-            if (bridges[i]) {
+            final int segment = segments.get(i);
+            if (!tunnels[i] || segment + 1 >= cornerCount) {
                 continue;
             }
-            deepest = Math.max(deepest, Math.abs(off));
-            if (off > FILL_LIMIT || -off > CUT_LIMIT) {
-                ++outside;
+            final int run = fold(corners.get(segment));
+            if (run >= 0 && run == fold(corners.get(segment + 1))) {
+                buried.add(run);
             }
-            grounds[i] = (int) Math.round(ground[i]);
         }
-        return finish(
-                key, kind, xs, zs, beds, grounds, bridges, straight, visits, deepest, outside);
-    }
-
-    /**
-     * Hold heights along a line to a grade, from its start: each no more than the grade above or
-     * below the one before.
-     *
-     * @param heights The heights, changed in place.
-     * @param xs Each point's x.
-     * @param zs Each point's z.
-     * @param grade The greatest grade.
-     */
-    private static void clampForward(double[] heights, double[] xs, double[] zs, double grade) {
-        for (int i = 1; i < heights.length; ++i) {
-            final double run = Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
-            heights[i] =
-                    Math.clamp(
-                            heights[i], heights[i - 1] - grade * run, heights[i - 1] + grade * run);
-        }
-    }
-
-    /**
-     * Hold heights along a line to a grade, from its end.
-     *
-     * @param heights The heights, changed in place.
-     * @param xs Each point's x.
-     * @param zs Each point's z.
-     * @param grade The greatest grade.
-     */
-    private static void clampBack(double[] heights, double[] xs, double[] zs, double grade) {
-        for (int i = heights.length - 2; i >= 0; --i) {
-            final double run = Math.hypot(xs[i + 1] - xs[i], zs[i + 1] - zs[i]);
-            heights[i] =
-                    Math.clamp(
-                            heights[i], heights[i + 1] - grade * run, heights[i + 1] + grade * run);
-        }
+        return new Shape(xs, zs, beds, ground, grounds, bridges, tunnels, buried);
     }
 
     /**
@@ -1231,9 +1451,12 @@ final class Roads {
      * @param px The route's points' x.
      * @param pz The route's points' z.
      * @param kind The road's kind.
-     * @return The route's corners, {x, z}.
+     * @param unfolded The steep runs, by their first point, to leave straight.
+     * @return The route's corners, {x, z, run}: run is the first point of the folded run a turn or
+     *     the end of its last leg belongs to, or -1.
      */
-    private List<double[]> switchbacks(double[] px, double[] pz, RoadKind kind) {
+    private List<double[]> switchbacks(
+            double[] px, double[] pz, RoadKind kind, Set<Integer> unfolded) {
         final int count = px.length;
         final double[] heights = new double[count];
         for (int i = 0; i < count; ++i) {
@@ -1266,7 +1489,7 @@ final class Roads {
             final double dz = pz[end] - pz[i];
             final double across = Math.hypot(dx, dz);
             final double needed = Math.abs(heights[end] - heights[i]) / grade;
-            if (across < 1 || needed <= across * SWITCHBACK_SLACK) {
+            if (across < 1 || needed <= across * SWITCHBACK_SLACK || unfolded.contains(i)) {
                 for (int j = i + 1; j <= end; ++j) {
                     out.add(new double[] {px[j], pz[j]});
                 }
@@ -1274,25 +1497,144 @@ final class Roads {
                 continue;
             }
             // Legs of equal length, as many as keeps each turn's swing between the least and most
-            int legs = Math.max(1, (int) Math.ceil(needed / (2 * MAX_SWING)));
-            while (legs > 1 && swing(needed, across, legs) < least) {
+            final double length = needed * LEG_SLACK;
+            int legs = Math.max(1, (int) Math.ceil(length / (2 * MAX_SWING)));
+            while (legs > 1 && swing(length, across, legs) < least) {
                 --legs;
             }
-            final double swing = Math.min(MAX_SWING, swing(needed, across, legs));
-            final double ux = dx / across;
-            final double uz = dz / across;
-            for (int leg = 0; leg < legs; ++leg) {
-                final double along = across * (leg + 0.5) / legs;
-                final double side = (leg % 2 == 0 ? swing : -swing);
-                out.add(
-                        new double[] {
-                            px[i] + ux * along - uz * side, pz[i] + uz * along + ux * side
-                        });
-            }
+            final int first = out.size();
+            addLegs(out, px, pz, heights, i, end, legs, length / legs);
             out.add(new double[] {px[end], pz[end]});
+            for (int j = first; j < out.size(); ++j) {
+                out.set(j, new double[] {out.get(j)[0], out.get(j)[1], i});
+            }
             i = end;
         }
         return out;
+    }
+
+    /**
+     * Lay the turns of some switchbacks along a steep stretch of a route. Each leg climbs an equal
+     * share of the stretch's height, so legs crowd together where the ground is steepest, and each
+     * turn swings out from the route along the slope there, level with where it leaves the route,
+     * far enough that its leg is as long as its climb needs. Where the ground is about flat, turns
+     * swing out across the way the route goes.
+     *
+     * @param out Where the turns go, as {x, z}.
+     * @param px The route's points' x.
+     * @param pz The route's points' z.
+     * @param heights The ground at each of the route's points.
+     * @param from The point the stretch starts at.
+     * @param to The point the stretch ends at.
+     * @param legs How many legs.
+     * @param leg How long each leg is.
+     */
+    private void addLegs(
+            List<double[]> out,
+            double[] px,
+            double[] pz,
+            double[] heights,
+            int from,
+            int to,
+            int legs,
+            double leg) {
+        // How far along the route, and how much it has climbed or fallen, at each point
+        final int count = to - from + 1;
+        final double[] distance = new double[count];
+        final double[] climb = new double[count];
+        for (int j = 1; j < count; ++j) {
+            final int at = from + j;
+            distance[j] = distance[j - 1] + Math.hypot(px[at] - px[at - 1], pz[at] - pz[at - 1]);
+            climb[j] = climb[j - 1] + Math.abs(heights[at] - heights[at - 1]);
+        }
+        final double total = climb[count - 1];
+        for (int k = 0; k < legs; ++k) {
+            final double start = along(distance, climb, total * k / legs);
+            final double finish = along(distance, climb, total * (k + 1) / legs);
+            final double middle = along(distance, climb, total * (k + 0.5) / legs);
+            final double ahead = finish - start;
+            final double swing =
+                    Math.min(MAX_SWING, Math.sqrt(Math.max(0, leg * leg - ahead * ahead)) / 2);
+            final double side = k % 2 == 0 ? swing : -swing;
+            // The point that far along, and the way the route goes there
+            int j = 1;
+            while (j < count - 1 && distance[j] < middle) {
+                ++j;
+            }
+            final double piece = distance[j] - distance[j - 1];
+            final double t = piece > 0 ? Math.clamp((middle - distance[j - 1]) / piece, 0, 1) : 0;
+            final double x0 = px[from + j - 1];
+            final double z0 = pz[from + j - 1];
+            final double ux = piece > 0 ? (px[from + j] - x0) / piece : 0;
+            final double uz = piece > 0 ? (pz[from + j] - z0) / piece : 0;
+            final double mx = x0 + ux * piece * t;
+            final double mz = z0 + uz * piece * t;
+            final double[] level = level(mx, mz, -uz, ux);
+            out.add(new double[] {mx + level[0] * side, mz + level[1] * side});
+        }
+    }
+
+    /**
+     * The level way across a slope at a point: across the way the ground falls, turned to lie on
+     * the same side as a given way, or that way where the ground is about flat or has none, or
+     * where the level way is far from it.
+     *
+     * @param x The point's x.
+     * @param z The point's z.
+     * @param sideX The given way's x, a unit vector with sideZ.
+     * @param sideZ The given way's z.
+     * @return The level way, {x, z}, a unit vector.
+     */
+    private double[] level(double x, double z, double sideX, double sideZ) {
+        final int cx = (int) Math.round(x);
+        final int cz = (int) Math.round(z);
+        final int east = probe.column(cx + SLOPE_PROBE, cz).ground();
+        final int west = probe.column(cx - SLOPE_PROBE, cz).ground();
+        final int south = probe.column(cx, cz + SLOPE_PROBE).ground();
+        final int north = probe.column(cx, cz - SLOPE_PROBE).ground();
+        if (east == TerrainProbe.NONE
+                || west == TerrainProbe.NONE
+                || south == TerrainProbe.NONE
+                || north == TerrainProbe.NONE) {
+            return new double[] {sideX, sideZ};
+        }
+        final double gx = east - west;
+        final double gz = south - north;
+        final double length = Math.hypot(gx, gz);
+        if (length < FLAT_RISE) {
+            return new double[] {sideX, sideZ};
+        }
+        double lx = -gz / length;
+        double lz = gx / length;
+        final double facing = lx * sideX + lz * sideZ;
+        if (Math.abs(facing) < LEVEL_ACROSS) {
+            // The route already runs along the slope here, so swinging along it would fold the
+            // road back on itself
+            return new double[] {sideX, sideZ};
+        }
+        if (facing < 0) {
+            lx = -lx;
+            lz = -lz;
+        }
+        return new double[] {lx, lz};
+    }
+
+    /**
+     * How far along a route it has climbed some height.
+     *
+     * @param distance How far along each point is.
+     * @param climb How much it has climbed or fallen by each point, never less than the one before.
+     * @param height How much climbing to look for.
+     * @return The distance along the route.
+     */
+    private static double along(double[] distance, double[] climb, double height) {
+        int j = 1;
+        while (j < climb.length - 1 && climb[j] < height) {
+            ++j;
+        }
+        final double rise = climb[j] - climb[j - 1];
+        final double t = rise > 0 ? Math.clamp((height - climb[j - 1]) / rise, 0, 1) : 0;
+        return distance[j - 1] + (distance[j] - distance[j - 1]) * t;
     }
 
     /**
@@ -1379,6 +1721,7 @@ final class Roads {
             int[] beds,
             int[] grounds,
             boolean[] bridges,
+            boolean[] tunnels,
             double straight,
             int visits,
             int deepest,
@@ -1412,12 +1755,26 @@ final class Roads {
                         index.put(cell, list.stream().mapToInt(Integer::intValue).toArray()));
         double length = 0;
         double steepest = 0;
-        final int span = World.CHUNK_SIZE;
+        final int span = GRADE_SPAN;
         for (int i = 1; i < n; ++i) {
             length += Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
         }
-        for (int i = span; i < n; ++i) {
-            steepest = Math.max(steepest, Math.abs(beds[i] - beds[i - span]) / (double) span);
+        // Over each stretch at least that long along the road
+        final double[] along = new double[n];
+        for (int i = 1; i < n; ++i) {
+            along[i] = along[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+        }
+        int back = 0;
+        for (int i = 1; i < n; ++i) {
+            while (back + 1 < i && along[i] - along[back + 1] >= span) {
+                ++back;
+            }
+            if (along[i] - along[back] >= span) {
+                steepest =
+                        Math.max(
+                                steepest,
+                                Math.abs(beds[i] - beds[back]) / (along[i] - along[back]));
+            }
         }
         return new Route(
                 key,
@@ -1426,6 +1783,7 @@ final class Roads {
                 beds,
                 grounds,
                 bridges,
+                tunnels,
                 bounds,
                 List.copyOf(stretches),
                 List.copyOf(footprints),
@@ -1524,6 +1882,10 @@ final class Roads {
                         layBridge(
                                 indices, blocks, kind.bridge(), x, z, bed, distance, half, nearest);
                     }
+                    continue;
+                }
+                if (route.tunnels()[nearest]) {
+                    layTunnel(indices, blocks, kind, route, x, z, nearest, distance, half);
                     continue;
                 }
                 layColumn(indices, blocks, kind, x, z, bed, distance, half);
@@ -1641,6 +2003,152 @@ final class Roads {
             }
             add(indices, blocks, x, bed - out - 1L, z, cover);
         }
+    }
+
+    /**
+     * Lay one column of a tunnel: the bore over the road's surface with its ceiling, or the wall
+     * beside it, lined if the kind has a lining. Beyond the wall the rock is left alone.
+     *
+     * @param indices The blocks' indices by chunk.
+     * @param blocks The blocks by chunk.
+     * @param kind The road's kind.
+     * @param route The road.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param point The bed point the column belongs to.
+     * @param distance How far the column is from the road's middle.
+     * @param half Half the road's width.
+     */
+    private void layTunnel(
+            Map<ChunkPos, List<Integer>> indices,
+            Map<ChunkPos, List<Block>> blocks,
+            RoadKind kind,
+            Route route,
+            long x,
+            long z,
+            int point,
+            double distance,
+            double half) {
+        final int bed = route.beds()[point];
+        final Block lining = kind.tunnel() == null ? null : kind.tunnel().lining();
+        if (distance > half) {
+            if (lining != null && distance <= half + 1) {
+                for (long y = bed - 1L; y <= (long) bed + HEADROOM; ++y) {
+                    add(indices, blocks, x, y, z, lining);
+                }
+            }
+            return;
+        }
+        final Light light = lightIn(kind, route, x, z, point);
+        for (long y = bed; y < bed + HEADROOM; ++y) {
+            if (light != null && y == light.y()) {
+                add(indices, blocks, x, y, z, light.block());
+            } else if (solid(x, y, z)) {
+                add(indices, blocks, x, y, z, World.AIR);
+            }
+        }
+        if (lining != null) {
+            add(indices, blocks, x, (long) bed + HEADROOM, z, lining);
+        }
+        final Block surface =
+                kind.edge() != null && distance > half - 1 ? kind.edge() : kind.surface();
+        add(indices, blocks, x, bed - 1L, z, surface);
+        // Over a cave, the floor stands on fill
+        for (long y = bed - 2L; y >= bed - 1L - FILL_LIMIT && !solid(x, y, z); --y) {
+            add(indices, blocks, x, y, z, kind.fill());
+        }
+    }
+
+    /**
+     * A light hung on a tunnel's wall.
+     *
+     * @param y Its height.
+     * @param block The light, facing the wall.
+     */
+    private record Light(long y, Block block) {}
+
+    /**
+     * The light that hangs in a column of a tunnel's bore, if one does: every so far along the
+     * road, on alternate walls, in the bore column beside the wall.
+     *
+     * @param kind The road's kind.
+     * @param route The road.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param point The bed point the column belongs to.
+     * @return The light, or null.
+     */
+    private Light lightIn(RoadKind kind, Route route, long x, long z, int point) {
+        if (kind.tunnel() == null || kind.tunnel().light() == null) {
+            return null;
+        }
+        final int spacing = kind.tunnel().lightSpacing();
+        final int reach = (int) Math.ceil(kind.width() / 2.0) + 2;
+        final int first = Math.floorDiv(point - reach, spacing) * spacing;
+        for (int j = Math.max(spacing, first); j <= point + reach; j += spacing) {
+            if (j >= route.xs().length - 1 || !route.tunnels()[j]) {
+                continue;
+            }
+            final long[] cell = lightCell(kind, route, j);
+            if (cell != null && cell[0] == x && cell[1] == z) {
+                return new Light(
+                        (long) route.beds()[j] + LIGHT_HEIGHT,
+                        Template.turnBlock(kind.tunnel().light(), (int) cell[2]));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Where a tunnel's light for a bed point hangs: from the road's middle, straight toward the
+     * wall on its side, the last column of the bore before the wall, if the wall there holds it.
+     *
+     * @param kind The road's kind.
+     * @param route The road.
+     * @param point The bed point.
+     * @return The column's x and z and the quarter turns from north to face the wall, or null.
+     */
+    private long[] lightCell(RoadKind kind, Route route, int point) {
+        final double half = kind.width() / 2.0;
+        final double dx = route.xs()[point + 1] - route.xs()[point - 1];
+        final double dz = route.zs()[point + 1] - route.zs()[point - 1];
+        // Alternate walls: the left of the way the road runs, then the right
+        final double side = (point / kind.tunnel().lightSpacing()) % 2 == 0 ? 1 : -1;
+        final double nx = dz * side;
+        final double nz = -dx * side;
+        final int turns;
+        final int stepX;
+        final int stepZ;
+        if (Math.abs(nx) >= Math.abs(nz)) {
+            stepX = nx > 0 ? 1 : -1;
+            stepZ = 0;
+            turns = nx > 0 ? 1 : 3;
+        } else {
+            stepX = 0;
+            stepZ = nz > 0 ? 1 : -1;
+            turns = nz > 0 ? 2 : 0;
+        }
+        long x = Math.round(route.xs()[point]);
+        long z = Math.round(route.zs()[point]);
+        final double reach = half + SLOPE;
+        for (int k = 0; k <= half + 1; ++k) {
+            final long nextX = x + stepX;
+            final long nextZ = z + stepZ;
+            final int next = nearest(route, nextX, nextZ, reach);
+            if (next < 0 || !route.tunnels()[next]) {
+                return null;
+            }
+            final double out = Math.hypot(nextX - route.xs()[next], nextZ - route.zs()[next]);
+            if (out > half) {
+                final long y = (long) route.beds()[point] + LIGHT_HEIGHT;
+                final boolean held =
+                        kind.tunnel().lining() != null ? out <= half + 1 : solid(nextX, y, nextZ);
+                return held ? new long[] {x, z, turns} : null;
+            }
+            x = nextX;
+            z = nextZ;
+        }
+        return null;
     }
 
     /**

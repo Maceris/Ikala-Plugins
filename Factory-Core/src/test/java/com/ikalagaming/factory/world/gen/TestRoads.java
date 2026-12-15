@@ -38,6 +38,15 @@ class TestRoads {
     /** The fixture's bridge deck. */
     private static final String DECK = "test:deck";
 
+    /** The block lining the fixture road's tunnels. */
+    private static final String LINING = "test:lining";
+
+    /** The fixture road's tunnels' lights. */
+    private static final String LAMP = "test:lamp";
+
+    /** How many points into a tunnel its mouth reaches, where the cutting meets the rock. */
+    private static final int MOUTH = 2;
+
     /** The fixture's road kind, joining neighboring posts. */
     private static final int ROAD_KIND = 0;
 
@@ -429,6 +438,115 @@ class TestRoads {
         }
     }
 
+    /**
+     * Points deeper than a cutting goes are tunnel; short gaps between runs are closed, but not
+     * across a bridge, and short runs stay cuttings.
+     */
+    @Test
+    void testTunnelRuns() {
+        final int n = 100;
+        final int[] beds = new int[n];
+        final double[] ground = new double[n];
+        final boolean[] bridges = new boolean[n];
+        final int deep = Roads.CUT_LIMIT + 1;
+        // A run, a short gap, a run; then a bridge between two runs; then a short run
+        for (int i = 10; i < 30; ++i) {
+            ground[i] = deep;
+        }
+        for (int i = 30 + Roads.TUNNEL_JOIN - 1; i < 50; ++i) {
+            ground[i] = deep;
+        }
+        for (int i = 50 + Roads.TUNNEL_JOIN; i < 50 + Roads.TUNNEL_JOIN + Roads.TUNNEL_MIN; ++i) {
+            ground[i] = deep;
+        }
+        bridges[51] = true;
+        for (int i = 90; i < 90 + Roads.TUNNEL_MIN - 1; ++i) {
+            ground[i] = deep;
+        }
+        final boolean[] tunnels = Roads.tunnels(beds, ground, bridges);
+        for (int i = 10; i < 50; ++i) {
+            assertTrue(tunnels[i], "The gap before " + i + " should be closed");
+        }
+        assertFalse(tunnels[51], "A bridge isn't a tunnel");
+        assertFalse(tunnels[55], "A gap with a bridge in it isn't closed");
+        assertTrue(tunnels[50 + Roads.TUNNEL_JOIN], "A run as long as the least is a tunnel");
+        assertFalse(tunnels[90], "A short run stays a cutting");
+        assertFalse(tunnels[5], "Shallow ground isn't a tunnel");
+    }
+
+    /**
+     * Through a ridge, the road runs in a lined tunnel: the surface under the bed, open air over
+     * it, a ceiling of lining over that and walls of lining beside it, with lights hung on the
+     * walls facing them.
+     */
+    @Test
+    void testTunnelIsLaid() {
+        final WorldGenerator generator = TestStructures.generator("roads", "tunnels");
+        final Roads roads = generator.getStructures().roads();
+        final double half = 3 / 2.0;
+        int checked = 0;
+        int lights = 0;
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            if (!route.built()) {
+                continue;
+            }
+            // Not at the mouths, where the cuttings meet the rock
+            for (int i = MOUTH; i < route.xs().length - MOUTH; ++i) {
+                if (!route.tunnels()[i - MOUTH] || !route.tunnels()[i + MOUTH]) {
+                    continue;
+                }
+                final long x = Math.round(route.xs()[i]);
+                final long z = Math.round(route.zs()[i]);
+                final int bed = route.beds()[i];
+                final String below = block(generator, x, bed - 1L, z).getName();
+                assertTrue(
+                        ROAD.equals(below) || EDGE.equals(below),
+                        "Expected the road under the tunnel's bed at " + x + " " + bed + " " + z);
+                for (int y = bed; y < bed + Roads.HEADROOM; ++y) {
+                    final Block inside = block(generator, x, y, z);
+                    assertTrue(
+                            World.AIR.equals(inside) || LAMP.equals(inside.getName()),
+                            "The tunnel isn't open at " + x + " " + y + " " + z);
+                }
+                assertEquals(
+                        LINING,
+                        block(generator, x, (long) bed + Roads.HEADROOM, z).getName(),
+                        "No ceiling at " + x + " " + z);
+                ++checked;
+                // Look across for the walls and any light
+                final double dx = route.xs()[i + 1] - route.xs()[i - 1];
+                final double dz = route.zs()[i + 1] - route.zs()[i - 1];
+                final boolean acrossX = Math.abs(dz) > Math.abs(dx);
+                for (int side = -1; side <= 1; side += 2) {
+                    boolean wall = false;
+                    for (int k = 1; k <= (int) half + 4 && !wall; ++k) {
+                        final long wx = acrossX ? x + side * k : x;
+                        final long wz = acrossX ? z : z + side * k;
+                        wall = LINING.equals(block(generator, wx, bed, wz).getName());
+                        final Block light =
+                                block(generator, wx, (long) bed + Roads.LIGHT_HEIGHT, wz);
+                        if (LAMP.equals(light.getName())) {
+                            assertEquals(
+                                    LINING,
+                                    block(
+                                                    generator,
+                                                    acrossX ? wx + side : wx,
+                                                    (long) bed + Roads.LIGHT_HEIGHT,
+                                                    acrossX ? wz : wz + side)
+                                            .getName(),
+                                    "A light should hang on the wall at " + wx + " " + wz);
+                            ++lights;
+                        }
+                    }
+                    assertTrue(wall, "No wall beside the tunnel at " + x + " " + bed + " " + z);
+                }
+            }
+        }
+        assertTrue(checked > 0, "No tunnel was checked, so this tests nothing");
+        assertTrue(lights > 0, "No light hangs in any tunnel");
+    }
+
     /** A kind of road that can't work is refused. */
     @Test
     void testBadKinds() {
@@ -448,6 +566,7 @@ class TestRoads {
                                 block,
                                 0.1,
                                 null,
+                                null,
                                 0,
                                 0));
         assertThrows(
@@ -464,6 +583,7 @@ class TestRoads {
                                 null,
                                 block,
                                 0,
+                                null,
                                 null,
                                 0,
                                 0));
@@ -482,10 +602,12 @@ class TestRoads {
                                 block,
                                 0.1,
                                 null,
+                                null,
                                 0,
                                 0));
         assertThrows(
                 IllegalArgumentException.class, () -> new RoadKind.Bridge(block, block, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> new RoadKind.Tunnel(block, block, 0));
     }
 
     /**
