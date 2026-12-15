@@ -3,6 +3,7 @@ package com.ikalagaming.factory.save;
 import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.NodeType;
 import com.ikalagaming.factory.kvt.TreeBinarySerialization;
+import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
@@ -18,7 +19,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -81,6 +84,15 @@ public final class Saves {
     static final String KEY_SPAWN = "spawn";
     static final String KEY_TIME = "time";
     static final String KEY_SPAWN_PLATFORM = "spawnPlatform";
+
+    /**
+     * Chunks saved with changes before their roads were laid, which get them when next loaded: x, y
+     * and z of each, one after another.
+     */
+    public static final String KEY_ROADS_PENDING = "roadsPending";
+
+    /** How many numbers a chunk position takes in {@link #KEY_ROADS_PENDING}. */
+    private static final int CHUNK_NUMBERS = 3;
 
     /**
      * What a world's {@value #WORLD_FILE} says about it.
@@ -554,6 +566,55 @@ public final class Saves {
         final Node node =
                 Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
         node.add(KEY_TIME, ticks);
+        Saves.write(node, file);
+    }
+
+    /**
+     * The chunks of a world saved with changes before their roads were laid.
+     *
+     * @param saveFolder The save's folder.
+     * @param world The world's folder name.
+     * @return The chunks; empty if there are none, or the world's file can't be read.
+     */
+    public static Set<ChunkPos> readRoadsPending(@NonNull Path saveFolder, @NonNull String world) {
+        final Optional<Node> node =
+                Saves.readNode(
+                        saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
+        final Set<ChunkPos> out = new HashSet<>();
+        if (node.isPresent()
+                && Saves.value(node.get(), KEY_ROADS_PENDING) instanceof List<?> list) {
+            for (int i = 0; i + CHUNK_NUMBERS - 1 < list.size(); i += CHUNK_NUMBERS) {
+                out.add(
+                        new ChunkPos(
+                                ((Number) list.get(i)).intValue(),
+                                ((Number) list.get(i + 1)).intValue(),
+                                ((Number) list.get(i + 2)).intValue()));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Record the chunks of a world saved with changes before their roads were laid.
+     *
+     * @param saveFolder The save's folder.
+     * @param world The world's folder name.
+     * @param chunks The chunks; empty for none.
+     * @throws IOException If the world's file is missing or can't be written.
+     */
+    public static void writeRoadsPending(
+            @NonNull Path saveFolder, @NonNull String world, @NonNull Collection<ChunkPos> chunks)
+            throws IOException {
+        final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
+        final Node node =
+                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+        final List<Integer> numbers = new ArrayList<>(chunks.size() * CHUNK_NUMBERS);
+        for (ChunkPos pos : chunks) {
+            numbers.add(pos.x());
+            numbers.add(pos.y());
+            numbers.add(pos.z());
+        }
+        node.add(KEY_ROADS_PENDING, NodeType.INTEGER_ARRAY, numbers);
         Saves.write(node, file);
     }
 

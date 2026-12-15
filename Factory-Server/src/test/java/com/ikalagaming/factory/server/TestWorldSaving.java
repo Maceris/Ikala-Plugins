@@ -3,16 +3,20 @@ package com.ikalagaming.factory.server;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.save.ChunkStore;
 import com.ikalagaming.factory.save.RegionFile;
 import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.sim.ItemEntities;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
+import com.ikalagaming.factory.world.gen.WorldGenerator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,12 +24,15 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /** Tests for saving changed chunks and item entities. */
 class TestWorldSaving {
     private static final Block STONE = new Block("t:stone", null);
+
+    private static final Block GLASS = new Block("t:glass", null);
 
     private static final String APPLE = "t:apple";
 
@@ -65,6 +72,71 @@ class TestWorldSaving {
         try (Stream<Path> list = Files.list(folder)) {
             return list.count();
         }
+    }
+
+    /**
+     * A chunk changed and saved before its roads came gets them when it is next loaded, where it
+     * still is as it was made, and keeps the change.
+     */
+    @Test
+    void testRoadsFollowAChunkSavedWithoutThem() throws Exception {
+        final WorldGenerator reference = TestServerWorld.roadWorld();
+        final ChunkPos pos = TestServerWorld.roadChunk(reference);
+        final Chunk after = reference.generate(pos);
+        final List<int[]> road =
+                TestServerWorld.differences(reference.generateWithoutRoads(pos), after);
+        assertFalse(road.isEmpty());
+        final Path worldFile = folder(Saves.WORLD_FILE);
+        Files.createDirectories(worldFile.getParent());
+        final Node worldNode = new Node();
+        worldNode.add("name", "world");
+        Saves.write(worldNode, worldFile);
+        // Somewhere the road doesn't change
+        int[] built = null;
+        for (int x = 0; x < World.CHUNK_SIZE && built == null; ++x) {
+            final int[] at = {x, World.CHUNK_SIZE - 1, 0};
+            if (road.stream().noneMatch(r -> java.util.Arrays.equals(r, at))) {
+                built = at;
+            }
+        }
+        assertNotNull(built, "The road changes every block tried");
+        try (ServerWorld world =
+                new ServerWorld(saveFolder, "world", TestServerWorld.roadWorld(), SPAWN, 1, 0)) {
+            load(world, pos);
+            assertEquals(
+                    reference.generateWithoutRoads(pos).contentHash(),
+                    world.loadedChunk(pos).orElseThrow().contentHash(),
+                    "It came with its roads");
+            assertTrue(
+                    world.setBlock(
+                            (int) pos.blockX() + built[0],
+                            (int) pos.blockY() + built[1],
+                            (int) pos.blockZ() + built[2],
+                            GLASS));
+        }
+        assertEquals(Set.of(pos), Saves.readRoadsPending(saveFolder, "world"));
+
+        try (ServerWorld world =
+                new ServerWorld(saveFolder, "world", TestServerWorld.roadWorld(), SPAWN, 1, 0)) {
+            load(world, pos);
+            final int[] laid = road.getFirst();
+            final Block expected = after.getBlock(laid[0], laid[1], laid[2]);
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!expected.equals(blockAt(world, pos, laid[0], laid[1], laid[2]))) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("The roads never came");
+                }
+                world.runTasks();
+                Thread.sleep(1);
+            }
+            assertEquals(GLASS, blockAt(world, pos, built[0], built[1], built[2]));
+            for (int[] at : road) {
+                assertEquals(
+                        after.getBlock(at[0], at[1], at[2]),
+                        blockAt(world, pos, at[0], at[1], at[2]));
+            }
+        }
+        assertEquals(Set.of(), Saves.readRoadsPending(saveFolder, "world"));
     }
 
     @Test

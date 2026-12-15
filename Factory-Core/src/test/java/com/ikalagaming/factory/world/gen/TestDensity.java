@@ -236,6 +236,56 @@ class TestDensity {
     }
 
     /**
+     * Bounds over a single column, which the probe for the ground asks for, hold every value down
+     * it, for every node in the fixture: noise and warps are exact there, and must still be right.
+     */
+    @Test
+    void testColumnBoundsHoldValues() {
+        WorldgenCompiler compiler = WorldgenFixtures.compiler(WorldgenFixtures.SEED);
+        Set<DensityNode> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (String id : new String[] {"test:terrain", "test:strata"}) {
+            all.addAll(nodes(compiler.density(id, null).orElseThrow()));
+        }
+        all.addAll(nodes(compiler.parameter("test:enclosure", null).orElseThrow().density()));
+        SplittableRandom random = new SplittableRandom(2);
+        final int columns = 40;
+        final int points = 40;
+        final double spread = 200;
+        final double maxHeight = 64;
+        for (int c = 0; c < columns; ++c) {
+            final double x = Math.floor(random.nextDouble(-spread, spread));
+            final double y = Math.floor(random.nextDouble(-spread, spread));
+            final double z = Math.floor(random.nextDouble(-spread, spread));
+            final Box column = new Box(x, y, z, x, y + random.nextDouble(maxHeight), z);
+            for (DensityNode node : all) {
+                final Interval bounds = node.bounds(column);
+                for (int p = 0; p < points; ++p) {
+                    final double v =
+                            node.value(
+                                    x,
+                                    random.nextDouble(column.minY(), Math.nextUp(column.maxY())),
+                                    z,
+                                    null);
+                    assertTrue(
+                            v >= bounds.min() - EPSILON && v <= bounds.max() + EPSILON,
+                            node.type() + " gave " + v + " outside " + bounds);
+                }
+            }
+        }
+    }
+
+    /** 2D noise has one value down a column, and its bounds there are that value. */
+    @Test
+    void testNoiseBoundsOverAColumnAreExact() {
+        final DensityNode noise =
+                compile("{type:\"noise\", noise:{type:\"simplex\", dimensions:2}}");
+        final double value = noise.value(10, 0, -20, null);
+        assertEquals(Interval.of(value), noise.bounds(new Box(10, -50, -20, 10, 300, -20)));
+        // Across columns it can be anything in its range
+        assertTrue(noise.bounds(new Box(10, 0, -20, 50, 0, -20)).max() > value);
+    }
+
+    /**
      * What one set has that another doesn't.
      *
      * @param all The bigger set.

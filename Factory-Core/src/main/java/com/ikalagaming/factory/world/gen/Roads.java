@@ -838,6 +838,34 @@ final class Roads {
     }
 
     /**
+     * Whether the roads that reach a square are worked out, so stamping its chunks routes nothing.
+     *
+     * @param rx The square's x, in {@value #REGION} block squares.
+     * @param rz The square's z.
+     * @return True if a chunk there can be stamped without waiting.
+     */
+    boolean ready(long rx, long rz) {
+        for (int k = 0; k < kinds.size(); ++k) {
+            if (!regions.has(new RegionKey(k, rx, rz))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Work out the roads that reach a square: all the routing its chunks would wait for.
+     *
+     * @param rx The square's x, in {@value #REGION} block squares.
+     * @param rz The square's z.
+     */
+    void prepare(long rx, long rz) {
+        for (int k = 0; k < kinds.size(); ++k) {
+            regions.get(new RegionKey(k, rx, rz));
+        }
+    }
+
+    /**
      * The roads' footprints that reach a chunk, which later layers keep out of.
      *
      * @param pos The chunk.

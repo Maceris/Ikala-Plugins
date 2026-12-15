@@ -90,12 +90,14 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -195,6 +197,27 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Generates chunks at low priority, so the client's frames stay smooth. */
     private final ExecutorService generation;
+
+    /**
+     * Routes roads in the background at low priority, so a chunk never waits for a long road: it is
+     * sent without its roads, which are laid once they are routed.
+     */
+    private final ExecutorService routing;
+
+    /**
+     * Chunks loaded without their roads, with what they had then, until the roads are laid. Their
+     * roads are laid only where a block is still what it was.
+     */
+    private final Map<ChunkPos, Chunk> withoutRoads = new ConcurrentHashMap<>();
+
+    /**
+     * Chunks saved with changes before their roads were laid, which get them when next loaded. Read
+     * from the world's file when it opens and written back with the chunks.
+     */
+    private final Set<ChunkPos> roadsPending = ConcurrentHashMap.newKeySet();
+
+    /** Whether {@link #roadsPending} changed since it was last written. */
+    private volatile boolean roadsPendingChanged;
 
     /** Runs long searches, such as {@code /locate}, one at a time and off the tick thread. */
     private final ExecutorService searches =
@@ -611,6 +634,18 @@ public final class ServerWorld implements AutoCloseable {
         entityStore = new ChunkStore(folder.resolve(ChunkStore.ENTITIES_FOLDER));
         this.generator = generator;
         this.spawn = spawn;
+        roadsPending.addAll(Saves.readRoadsPending(saveFolder, worldFolder));
+        final AtomicInteger routers = new AtomicInteger();
+        routing =
+                Executors.newFixedThreadPool(
+                        Math.max(1, threads / 2),
+                        task -> {
+                            final Thread thread =
+                                    new Thread(task, "Road routing " + routers.incrementAndGet());
+                            thread.setDaemon(true);
+                            thread.setPriority(Thread.MIN_PRIORITY);
+                            return thread;
+                        });
         final AtomicInteger count = new AtomicInteger();
         generation =
                 new ThreadPoolExecutor(
@@ -660,6 +695,7 @@ public final class ServerWorld implements AutoCloseable {
                                             () -> {
                                                 announce(key);
                                                 spawnSaved(key);
+                                                routeRoads(key);
                                             }));
                     return made;
                 });
@@ -691,6 +727,7 @@ public final class ServerWorld implements AutoCloseable {
             return false;
         }
         saveBlocks(pos);
+        withoutRoads.remove(pos);
         if (entitiesLoaded.remove(pos)) {
             final List<Long> items = itemsByChunk().getOrDefault(pos, List.of());
             saveEntities(pos, items);
@@ -2841,14 +2878,107 @@ public final class ServerWorld implements AutoCloseable {
         readEntities(pos);
         final Optional<Chunk> saved = readBlocks(pos);
         if (saved.isPresent()) {
+            if (roadsPending.contains(pos)) {
+                // Saved before its roads were laid: lay them where it still is as it was made
+                withoutRoads.put(pos, withPlatform(pos, generator.generateWithoutRoads(pos)));
+            }
             return saved.get();
         }
-        Chunk chunk = generator.generate(pos);
+        if (generator.roadsReady(pos)) {
+            return withPlatform(pos, generator.generate(pos));
+        }
+        // Routing its roads could take minutes, so it comes without them and they follow. The world
+        // copies a chunk before changing it, so this stays as it was made
+        final Chunk chunk = withPlatform(pos, generator.generateWithoutRoads(pos));
+        withoutRoads.put(pos, chunk);
+        return chunk;
+    }
+
+    /**
+     * A generated chunk with the spawn platform stamped in, if it reaches the chunk.
+     *
+     * @param pos The chunk.
+     * @param chunk The chunk as generated, which is changed.
+     * @return The chunk.
+     */
+    private Chunk withPlatform(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
         if (spawn.platform() && SpawnPlatform.touches(pos, spawn)) {
             final Block floor = generator.getWorldType().defaultBlock();
             SpawnPlatform.stamp(chunk, pos, spawn, floor);
         }
         return chunk;
+    }
+
+    /**
+     * Route the roads of a chunk loaded without them, in the background, and lay them once they are
+     * routed. Tick thread only.
+     *
+     * @param pos The chunk.
+     */
+    private void routeRoads(@NonNull ChunkPos pos) {
+        final Chunk before = withoutRoads.get(pos);
+        if (before == null) {
+            return;
+        }
+        generator
+                .prepareRoads(pos, routing)
+                .thenApplyAsync(done -> withPlatform(pos, generator.generate(pos)), generation)
+                .whenComplete(
+                        (after, failure) -> {
+                            if (failure != null) {
+                                final Throwable cause =
+                                        failure instanceof CompletionException wrapped
+                                                        && wrapped.getCause() != null
+                                                ? wrapped.getCause()
+                                                : failure;
+                                // Stopped when the world closed: nothing to lay
+                                if (!(cause instanceof CancellationException
+                                        || cause instanceof RejectedExecutionException)) {
+                                    log.warn("Couldn't lay the roads of chunk {}", pos, cause);
+                                }
+                                return;
+                            }
+                            post(() -> layRoads(pos, before, after));
+                        });
+    }
+
+    /**
+     * Lay a chunk's roads, now they are routed: every block the roads change is changed, where the
+     * chunk still has what it had without them, so nothing anyone built or broke is undone. A chunk
+     * nobody changed is then as if generated with its roads, so it isn't saved. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param before The chunk as it was made without its roads.
+     * @param after The chunk as made with them.
+     */
+    private void layRoads(@NonNull ChunkPos pos, @NonNull Chunk before, @NonNull Chunk after) {
+        if (!withoutRoads.remove(pos, before) || loadedChunk(pos).isEmpty()) {
+            return;
+        }
+        final boolean changed = edited.contains(pos);
+        final int size = com.ikalagaming.factory.world.World.CHUNK_SIZE;
+        for (int y = 0; y < size; ++y) {
+            for (int z = 0; z < size; ++z) {
+                for (int x = 0; x < size; ++x) {
+                    final Block was = before.getBlock(x, y, z);
+                    final Block road = after.getBlock(x, y, z);
+                    if (!road.equals(was)) {
+                        final int wx = (int) (pos.blockX() + x);
+                        final int wy = (int) (pos.blockY() + y);
+                        final int wz = (int) (pos.blockZ() + z);
+                        if (was.equals(loadedBlock(wx, wy, wz))) {
+                            put(wx, wy, wz, road);
+                        }
+                    }
+                }
+            }
+        }
+        if (!changed) {
+            edited.remove(pos);
+        }
+        if (roadsPending.remove(pos)) {
+            roadsPendingChanged = true;
+        }
     }
 
     /**
@@ -2920,6 +3050,9 @@ public final class ServerWorld implements AutoCloseable {
             return;
         }
         loadedChunk(pos).ifPresent(chunk -> blockStore.write(pos, ChunkCodec.encode(chunk)));
+        if (withoutRoads.containsKey(pos) && roadsPending.add(pos)) {
+            roadsPendingChanged = true;
+        }
     }
 
     /**
@@ -2997,6 +3130,15 @@ public final class ServerWorld implements AutoCloseable {
     void saveAll() {
         for (ChunkPos pos : List.copyOf(edited)) {
             saveBlocks(pos);
+        }
+        if (roadsPendingChanged) {
+            roadsPendingChanged = false;
+            try {
+                Saves.writeRoadsPending(saveFolder, worldFolder, List.copyOf(roadsPending));
+            } catch (IOException e) {
+                roadsPendingChanged = true;
+                log.warn("Couldn't record the chunks waiting for their roads", e);
+            }
         }
         final Map<ChunkPos, List<Long>> items = itemsByChunk();
         for (ChunkPos pos : entitiesLoaded) {
@@ -3107,6 +3249,8 @@ public final class ServerWorld implements AutoCloseable {
         }
         generation.shutdownNow();
         searches.shutdownNow();
+        // Routing stops at its next check; nothing waits for it, since nothing it makes is saved
+        routing.shutdownNow();
         try {
             if (!generation.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
                 log.warn("World generation threads didn't stop within {} s", CLOSE_WAIT_SECONDS);

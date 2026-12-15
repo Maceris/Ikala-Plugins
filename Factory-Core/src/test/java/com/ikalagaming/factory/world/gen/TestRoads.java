@@ -44,6 +44,21 @@ class TestRoads {
     /** The fixture's path kind, joining smaller places to the nearest post. */
     private static final int PATH_KIND = 1;
 
+    /** How high the probe in the tests looks for the ground. */
+    private static final int PROBE_TOP = 256;
+
+    /** How low the probe in the tests looks for the ground. */
+    private static final int PROBE_BOTTOM = -192;
+
+    /** The widest water the tests' roads bridge, as the fixture road does. */
+    private static final int SPAN = 64;
+
+    /** How far from the goal a wall around it starts, past where a route may cross boxes. */
+    private static final int WALL_IN = 64;
+
+    /** How far from the goal the wall ends: thicker than the longest step a search takes. */
+    private static final int WALL_OUT = 112;
+
     /** The fixture road's greatest grade. */
     private static final double ROAD_GRADE = 0.1;
 
@@ -283,6 +298,113 @@ class TestRoads {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * A chunk a road crosses can be generated without the road, which routes nothing; once its
+     * roads are prepared it comes out as if they had been there all along.
+     */
+    @Test
+    void testChunksNeedNotWaitForRoads() throws Exception {
+        final WorldGenerator reference = TestStructures.generator("roads");
+        final Roads layout = reference.getStructures().roads();
+        ChunkPos crossed = null;
+        for (Roads.RoadKey key : keys(layout, ROAD_KIND)) {
+            final Roads.Route route = layout.routeOf(key);
+            for (int i = 0; route.built() && crossed == null && i < route.xs().length; i += 40) {
+                final ChunkPos pos =
+                        ChunkPos.containing(
+                                Math.round(route.xs()[i]),
+                                route.beds()[i],
+                                Math.round(route.zs()[i]));
+                if (reference.generate(pos).contentHash()
+                        != reference.generateWithoutRoads(pos).contentHash()) {
+                    crossed = pos;
+                }
+            }
+        }
+        assertNotNull(crossed, "No chunk a road changes, so this tests nothing");
+
+        final WorldGenerator fresh = TestStructures.generator("roads");
+        assertFalse(fresh.roadsReady(crossed), "No road was routed yet");
+        assertEquals(
+                reference.generateWithoutRoads(crossed).contentHash(),
+                fresh.generateWithoutRoads(crossed).contentHash());
+        assertFalse(fresh.roadsReady(crossed), "Generating without roads routed them");
+        final ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        try {
+            fresh.prepareRoads(crossed, pool).get();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue(fresh.roadsReady(crossed));
+        assertEquals(
+                reference.generate(crossed).contentHash(), fresh.generate(crossed).contentHash());
+    }
+
+    /**
+     * A goal walled in close around is given up on after looking at a few points backward from it,
+     * rather than once the search has run out of corridor; the same ends without the wall are
+     * joined.
+     */
+    @Test
+    void testCutOffGoalIsGivenUpQuickly() {
+        final WorldGenerator generator = TestStructures.generator("roads");
+        final WorldType type = generator.getWorldType();
+        final Roads layout = generator.getStructures().roads();
+        Roads.Route built = null;
+        for (Roads.RoadKey key : keys(layout, ROAD_KIND)) {
+            final Roads.Route route = layout.routeOf(key);
+            if (route.built()) {
+                built = route;
+                break;
+            }
+        }
+        assertNotNull(built, "No road is built, so this tests nothing");
+        final int last = built.xs().length - 1;
+        final long[] from = {Math.round(built.xs()[0]), Math.round(built.zs()[0])};
+        final long[] to = {Math.round(built.xs()[last]), Math.round(built.zs()[last])};
+        final RoadRouter.Area corridor =
+                new RoadRouter.Area(
+                        Math.min(from[0], to[0]) - AREA,
+                        Math.min(from[1], to[1]) - AREA,
+                        Math.max(from[0], to[0]) + AREA,
+                        Math.max(from[1], to[1]) + AREA);
+        final TerrainProbe probe =
+                new TerrainProbe(type.density(), type.fluids(), PROBE_TOP, PROBE_BOTTOM);
+        final RoadRouter.Result open =
+                RoadRouter.route(probe, from, to, corridor, List.of(), ROAD_GRADE, false, SPAN);
+        assertNotNull(open.points(), "Without the wall the ends are joined: " + open.reason());
+
+        // A square ring around the goal, thicker than the longest step
+        final List<RoadRouter.Area> wall =
+                List.of(
+                        new RoadRouter.Area(
+                                to[0] - WALL_OUT,
+                                to[1] - WALL_OUT,
+                                to[0] + WALL_OUT,
+                                to[1] - WALL_IN),
+                        new RoadRouter.Area(
+                                to[0] - WALL_OUT,
+                                to[1] + WALL_IN,
+                                to[0] + WALL_OUT,
+                                to[1] + WALL_OUT),
+                        new RoadRouter.Area(
+                                to[0] - WALL_OUT,
+                                to[1] - WALL_IN,
+                                to[0] - WALL_IN,
+                                to[1] + WALL_IN),
+                        new RoadRouter.Area(
+                                to[0] + WALL_IN,
+                                to[1] - WALL_IN,
+                                to[0] + WALL_OUT,
+                                to[1] + WALL_IN));
+        final RoadRouter.Result walled =
+                RoadRouter.route(probe, from, to, corridor, wall, ROAD_GRADE, false, SPAN);
+        assertEquals(RoadRouter.NO_WAY, walled.reason());
+        assertTrue(
+                walled.visits() <= RoadRouter.CUT_OFF_VISITS,
+                "Looked at " + walled.visits() + " points");
     }
 
     /** Two layers work out the same routes, whichever roads are asked for first. */

@@ -94,6 +94,13 @@ public final class Sources {
 
         @Override
         public Interval bounds(@NonNull Box box) {
+            // Over one point of the axes the noise uses, such as a column for 2D noise, it is one
+            // value, which lets bounds over a column see the ground
+            if (box.minX() == box.maxX()
+                    && box.minZ() == box.maxZ()
+                    && (noise.is2D() || box.minY() == box.maxY())) {
+                return Interval.of(noise.sample(channel, box.minX(), box.minY(), box.minZ()));
+            }
             return noise.range(channel);
         }
 

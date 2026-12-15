@@ -115,6 +115,9 @@ final class LargeFeatures {
     /** The structures layer, whose footprints trees keep out of, or null. */
     private final Structures structures;
 
+    /** Whether trees keep out of the roads' footprints as well as the structures'. */
+    private final boolean withRoads;
+
     /** The leaves of every species, which logs may grow through. */
     private final Set<Block> leaves = new HashSet<>();
 
@@ -154,6 +157,26 @@ final class LargeFeatures {
             @NonNull Function<ChunkPos, Chunk> base,
             @NonNull Set<String> fluidBlocks,
             Structures structures) {
+        this(features, base, fluidBlocks, structures, true);
+    }
+
+    /**
+     * Set up the layer.
+     *
+     * @param features The large layer's placed features, in order.
+     * @param base Finds a chunk generated to the block rules stage.
+     * @param fluidBlocks The names of blocks fluids fill with.
+     * @param structures The structures layer, whose footprints trees keep out of, or null.
+     * @param withRoads Whether trees keep out of the roads too; a layer without them never waits on
+     *     routing, and keeps its own trees, since which survive depends on the roads.
+     */
+    LargeFeatures(
+            @NonNull List<PlacedFeature> features,
+            @NonNull Function<ChunkPos, Chunk> base,
+            @NonNull Set<String> fluidBlocks,
+            Structures structures,
+            boolean withRoads) {
+        this.withRoads = withRoads;
         this.features = List.copyOf(features);
         this.base = base;
         this.fluidBlocks = Set.copyOf(fluidBlocks);
@@ -327,7 +350,11 @@ final class LargeFeatures {
         }
         if (structures != null
                 && structures.covers(
-                        x, y, z, ((Feature.Tree) placed.feature()).species().maxRadius())) {
+                        x,
+                        y,
+                        z,
+                        ((Feature.Tree) placed.feature()).species().maxRadius(),
+                        withRoads)) {
             // A crown reaching into a structure would grow through it
             return null;
         }

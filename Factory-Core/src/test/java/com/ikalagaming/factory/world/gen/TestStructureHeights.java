@@ -3,6 +3,8 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.world.gen.density.DensityNode;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -139,5 +141,60 @@ class TestStructureHeights {
             }
         }
         assertTrue(found > 0, "No ground found, so this tests nothing");
+    }
+
+    /**
+     * The probe skips what the density's bounds show is open, and still finds what looking at every
+     * lattice position from the top would: the skips only save work.
+     */
+    @Test
+    void testProbeMatchesLookingEverywhere() {
+        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final TerrainProbe probe =
+                new TerrainProbe(type.density(), type.fluids(), HIGH_CEILING, PROBE_BOTTOM);
+        int found = 0;
+        for (int z = -PROBE_AREA; z < PROBE_AREA; z += PROBE_STEP) {
+            for (int x = -PROBE_AREA; x < PROBE_AREA; x += PROBE_STEP) {
+                final int expected = groundEverywhere(type.density(), x, z);
+                assertEquals(expected, probe.column(x, z).ground(), "At " + x + " " + z);
+                if (expected != TerrainProbe.NONE) {
+                    ++found;
+                }
+            }
+        }
+        assertTrue(found > 0, "No ground found, so this tests nothing");
+    }
+
+    /**
+     * The ground in a column by looking at every lattice position down from the high ceiling, then
+     * halving the gap between the first solid one and the open one above it, as the probe does.
+     *
+     * @param density The terrain.
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return The first open position above solid ground, or {@link TerrainProbe#NONE}.
+     */
+    private static int groundEverywhere(DensityNode density, int x, int z) {
+        final int step = TerrainProbe.STEP;
+        final int start = Math.ceilDiv(HIGH_CEILING, step) * step;
+        if (density.value(x, start, z, null) > 0) {
+            return TerrainProbe.NONE;
+        }
+        for (int y = start - step; y >= PROBE_BOTTOM; y -= step) {
+            if (density.value(x, y, z, null) > 0) {
+                int solid = y;
+                int open = y + step;
+                while (open - solid > 1) {
+                    final int middle = solid + (open - solid) / 2;
+                    if (density.value(x, middle, z, null) > 0) {
+                        solid = middle;
+                    } else {
+                        open = middle;
+                    }
+                }
+                return open;
+            }
+        }
+        return TerrainProbe.NONE;
     }
 }

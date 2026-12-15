@@ -94,25 +94,75 @@ public final class WorldGenerator {
     /** How far below the lowest settlement the road probe looks for the ground, in blocks. */
     private static final int PROBE_BELOW = 128;
 
-    /** How many chunks each of the caches the large layer and structures look at keeps. */
+    /** How many chunks the cache the large layer and roads look at keeps. */
     private static final int BASE_CAPACITY = 8192;
 
     /** Chunks generated to the block rules stage, which the large layer and roads look at. */
     private final ComputeCache<ChunkPos, Chunk> baseChunks =
             new ComputeCache<>(BASE_CAPACITY, pos -> generate(pos, Stage.BLOCK_RULES));
 
+    /** How many coarse terrain samples {@link #shapeAt} keeps. */
+    private static final int LATTICE_CAPACITY = 1 << 18;
+
     /**
-     * Chunks with only the terrain and fluids, which structures are fitted to: they only need where
-     * the ground and water are, and the block rules and biomes cost about as much again.
+     * Coarse terrain samples on the world's lattice, as chunks take them, for {@link #shapeAt}:
+     * structures only need where the ground and water are at the positions they look at, which is
+     * far cheaper than whole chunks.
      */
-    private final ComputeCache<ChunkPos, Chunk> shapeChunks =
-            new ComputeCache<>(BASE_CAPACITY, this::shape);
+    private final ComputeCache<LatticePoint, Double> latticeSamples =
+            new ComputeCache<>(LATTICE_CAPACITY, this::latticeSample);
+
+    /**
+     * Each thread's evaluation cache for the column {@link #shapeAt} last looked at: structures
+     * look down a column a block at a time, and what doesn't depend on y is then worked out once.
+     */
+    private final ThreadLocal<ShapeColumn> shapeColumns = ThreadLocal.withInitial(ShapeColumn::new);
+
+    /** The column a thread's {@link #shapeAt} last looked at, and its cache. */
+    private static final class ShapeColumn {
+        /** The column's x. */
+        private long x;
+
+        /** The column's z. */
+        private long z;
+
+        /** Its cache, or null before the first look. */
+        private EvalCache cache;
+    }
+
+    /** The overlays applied at each block after interpolating, or empty if there are none. */
+    private final List<Styles.Style> fineOverlays;
+
+    /**
+     * A point of the world's terrain lattice.
+     *
+     * @param x Its index along x.
+     * @param y Its index along y.
+     * @param z Its index along z.
+     */
+    private record LatticePoint(long x, long y, long z) {}
 
     /** The structures layer, or null if the world type places no structures. */
     private final Structures structures;
 
     /** The large layer, or null if the world type places nothing large. */
     private final LargeFeatures large;
+
+    /**
+     * The large layer for chunks generated without their roads, with its own trees, since which
+     * survive depends on the roads; or null if there are no roads or nothing large.
+     */
+    private final LargeFeatures largeWithoutRoads;
+
+    /**
+     * How far around a chunk road footprints can change what is generated in it, in blocks: a tree
+     * growing into it keeps out of footprints around its own trunk.
+     */
+    private final int roadReach;
+
+    /** The road squares being worked out in the background, by packed square. */
+    private final java.util.Map<Long, java.util.concurrent.CompletableFuture<Void>> roadWork =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** The small layer's placed features, in order. */
     private final List<PlacedFeature> small;
@@ -137,13 +187,17 @@ public final class WorldGenerator {
                     .add(placed);
         }
         small = List.copyOf(smallFeatures);
+        fineOverlays =
+                worldType.density() instanceof Styles styles
+                        ? styles.fineIn(worldType.border())
+                        : List.of();
         structures =
                 worldType.structureSets().isEmpty()
                         ? null
                         : new Structures(
                                 worldType.structureSets(),
                                 baseChunks::get,
-                                shapeChunks::get,
+                                this::shapeAt,
                                 this::biomeId,
                                 fluidBlocks(),
                                 worldType.roads(),
@@ -153,6 +207,18 @@ public final class WorldGenerator {
                         ? null
                         : new LargeFeatures(
                                 largeFeatures, baseChunks::get, fluidBlocks(), structures);
+        largeWithoutRoads =
+                largeFeatures.isEmpty() || structures == null || structures.roads() == null
+                        ? null
+                        : new LargeFeatures(
+                                largeFeatures, baseChunks::get, fluidBlocks(), structures, false);
+        int widest = 0;
+        for (PlacedFeature placed : largeFeatures) {
+            if (placed.feature() instanceof Feature.Tree tree) {
+                widest = Math.max(widest, tree.species().maxRadius());
+            }
+        }
+        roadReach = 2 * widest;
     }
 
     /**
@@ -444,19 +510,106 @@ public final class WorldGenerator {
     }
 
     /**
-     * Generate a chunk's terrain and fluids only, with every solid block the default one and no
-     * biomes chosen: where the air, fluid and ground are, for fitting structures.
+     * The block at a position as the terrain and fluids alone make it, the same as a chunk
+     * generated there would have before its block rules: air, a fluid's block, or the default block
+     * where solid. For fitting structures, which look at a few columns, so it works out only the
+     * position rather than a whole chunk.
      *
-     * @param pos The chunk.
-     * @return The chunk.
+     * @param x The x.
+     * @param y The y.
+     * @param z The z.
+     * @return The block.
      */
-    private Chunk shape(@NonNull ChunkPos pos) {
+    private Block shapeAt(long x, long y, long z) {
+        if (!worldType.inside(x, y, z)) {
+            return World.AIR;
+        }
+        final ShapeColumn column = shapeColumns.get();
+        if (column.cache == null || column.x != x || column.z != z) {
+            // A new column: values cached for the last one would only fill the cache, so give
+            // it back cleared and take one again, which is the same one with its grown tables
+            if (column.cache != null) {
+                EvalCache.giveBack(column.cache);
+            }
+            column.cache = EvalCache.borrow();
+            column.x = x;
+            column.z = z;
+        }
+        final EvalCache cache = column.cache;
+        double value = interpolate(x, y, z);
+        if (!fineOverlays.isEmpty()) {
+            // An overlay whose weight is zero here changes nothing, so the world's whole list
+            // gives what a chunk's own does
+            value =
+                    ((Styles) worldType.density())
+                            .applyOverlays(value, fineOverlays, x, y, z, cache);
+        }
+        if (value > 0) {
+            return worldType.defaultBlock();
+        }
+        final Block fluid = worldType.fluids().fluidAt(x, y, z, cache);
+        return fluid == null ? World.AIR : fluid;
+    }
+
+    /**
+     * The coarse terrain interpolated at a block, bit for bit as {@link Lattice#interpolate} gives
+     * it in a chunk: the lattice is fixed in the world, and the corners and weights go in the same
+     * order.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The density.
+     */
+    private double interpolate(long x, long y, long z) {
+        final int[] cell = worldType.interpolation();
+        final long bx = Math.floorDiv(x, cell[0]);
+        final long by = Math.floorDiv(y, cell[1]);
+        final long bz = Math.floorDiv(z, cell[2]);
+        final double tx = (double) Math.floorMod(x, cell[0]) / cell[0];
+        final double ty = (double) Math.floorMod(y, cell[1]) / cell[1];
+        final double tz = (double) Math.floorMod(z, cell[2]) / cell[2];
+        double result = 0;
+        for (int corner = 0; corner < 1 << DensityNode.AXIS_COUNT; ++corner) {
+            final boolean farX = (corner & 1) != 0;
+            final boolean farY = (corner & 2) != 0;
+            final boolean farZ = (corner & 4) != 0;
+            double weight = 1;
+            weight *= farX ? tx : 1 - tx;
+            weight *= farY ? ty : 1 - ty;
+            weight *= farZ ? tz : 1 - tz;
+            if (weight != 0) {
+                result +=
+                        weight
+                                * latticeSamples.get(
+                                        new LatticePoint(
+                                                bx + (farX ? 1 : 0),
+                                                by + (farY ? 1 : 0),
+                                                bz + (farZ ? 1 : 0)));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Work out a coarse terrain sample, as a chunk's lattice does.
+     *
+     * @param point The lattice point.
+     * @return The density there, before overlays.
+     */
+    private double latticeSample(@NonNull LatticePoint point) {
+        final int[] cell = worldType.interpolation();
+        final DensityNode density =
+                worldType.density() instanceof Styles styles
+                        ? styles.coarse()
+                        : worldType.density();
         final EvalCache cache = EvalCache.borrow();
         try {
-            final Chunk chunk = new Chunk(World.AIR, worldType.fallbackBiome().id());
-            final boolean[] solid = terrain(pos, cache);
-            fill(chunk, pos, solid, fluids(pos, solid, cache), false, cache);
-            return chunk;
+            return density.value(
+                    (double) (point.x() * cell[0]),
+                    (double) (point.y() * cell[1]),
+                    (double) (point.z() * cell[2]),
+                    cache);
         } finally {
             EvalCache.giveBack(cache);
         }
@@ -488,6 +641,115 @@ public final class WorldGenerator {
      * @return The chunk.
      */
     private Chunk generate(@NonNull ChunkPos pos, @NonNull Stage until, @NonNull EvalCache cache) {
+        return generate(pos, until, cache, true);
+    }
+
+    /**
+     * Whether a chunk can be generated with its roads without waiting for any to be routed. Routing
+     * a long road can take many seconds, so a server can generate a chunk without its roads first
+     * ({@link #generateWithoutRoads}) and the roads once {@link #prepareRoads} has them.
+     *
+     * @param pos The chunk.
+     * @return True if its roads are worked out, or the world has none.
+     */
+    public boolean roadsReady(@NonNull ChunkPos pos) {
+        final Roads roads = structures == null ? null : structures.roads();
+        if (roads == null) {
+            return true;
+        }
+        final long[] squares = roadSquares(pos);
+        for (long rz = squares[1]; rz <= squares[3]; ++rz) {
+            for (long rx = squares[0]; rx <= squares[2]; ++rx) {
+                if (!roads.ready(rx, rz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Work out the roads a chunk needs, on an executor, each road square once however many chunks
+     * ask for it.
+     *
+     * @param pos The chunk.
+     * @param executor Where to route.
+     * @return Completes once {@link #roadsReady} would say so, unless the roads were dropped from
+     *     the cache again since.
+     */
+    public java.util.concurrent.CompletableFuture<Void> prepareRoads(
+            @NonNull ChunkPos pos, @NonNull java.util.concurrent.Executor executor) {
+        final Roads roads = structures == null ? null : structures.roads();
+        if (roads == null) {
+            return java.util.concurrent.CompletableFuture.completedFuture(null);
+        }
+        final long[] squares = roadSquares(pos);
+        final List<java.util.concurrent.CompletableFuture<Void>> work = new ArrayList<>();
+        for (long rz = squares[1]; rz <= squares[3]; ++rz) {
+            for (long rx = squares[0]; rx <= squares[2]; ++rx) {
+                final long x = rx;
+                final long z = rz;
+                work.add(
+                        roadWork.compute(
+                                (z << Integer.SIZE) ^ (x & 0xffff_ffffL),
+                                (key, old) ->
+                                        old != null && !old.isDone()
+                                                ? old
+                                                : java.util.concurrent.CompletableFuture.runAsync(
+                                                        () -> roads.prepare(x, z), executor)));
+            }
+        }
+        return java.util.concurrent.CompletableFuture.allOf(
+                work.toArray(new java.util.concurrent.CompletableFuture<?>[0]));
+    }
+
+    /**
+     * The road squares whose roads can change a chunk.
+     *
+     * @param pos The chunk.
+     * @return The least x and z and the greatest x and z of the squares.
+     */
+    private long[] roadSquares(@NonNull ChunkPos pos) {
+        return new long[] {
+            Math.floorDiv(pos.blockX() - roadReach, Roads.REGION),
+            Math.floorDiv(pos.blockZ() - roadReach, Roads.REGION),
+            Math.floorDiv(pos.blockX() + World.CHUNK_SIZE - 1 + roadReach, Roads.REGION),
+            Math.floorDiv(pos.blockZ() + World.CHUNK_SIZE - 1 + roadReach, Roads.REGION)
+        };
+    }
+
+    /**
+     * Generate a chunk fully except for its roads, which never waits for routing: what is there
+     * before the roads come, and the same as {@link #generate(ChunkPos)} where no road reaches. A
+     * road's footprint is left out too, so trees may stand where it will go.
+     *
+     * @param pos The chunk.
+     * @return The chunk.
+     */
+    public Chunk generateWithoutRoads(@NonNull ChunkPos pos) {
+        stats.chunks.incrementAndGet();
+        final EvalCache cache = EvalCache.borrow();
+        try {
+            return generate(pos, Stage.FEATURES, cache, false);
+        } finally {
+            EvalCache.giveBack(cache);
+        }
+    }
+
+    /**
+     * Generate a chunk up to a stage, with a cache, with or without its roads.
+     *
+     * @param pos The chunk.
+     * @param until The last stage to run.
+     * @param cache The chunk's cache, empty.
+     * @param withRoads Whether the roads go in, and are kept out of by later layers.
+     * @return The chunk.
+     */
+    private Chunk generate(
+            @NonNull ChunkPos pos,
+            @NonNull Stage until,
+            @NonNull EvalCache cache,
+            boolean withRoads) {
         Chunk chunk = new Chunk(World.AIR, worldType.fallbackBiome().id());
         if (until.includes(Stage.BIOMES)) {
             chooseBiomes(chunk, pos, cache);
@@ -500,13 +762,15 @@ public final class WorldGenerator {
                 until.includes(Stage.FLUIDS) ? fluids(pos, solid, cache) : new Block[0];
         fill(chunk, pos, solid, fluid, until.includes(Stage.BLOCK_RULES), cache);
         if (until.includes(Stage.STRUCTURES) && structures != null) {
-            structures.stamp(chunk, pos);
+            structures.stamp(chunk, pos, withRoads);
         }
         if (until.includes(Stage.FEATURES)) {
             final List<Structures.Footprint> footprints =
-                    structures == null ? List.of() : structures.footprints(pos);
-            if (large != null) {
-                large.stamp(chunk, pos, footprints);
+                    structures == null ? List.of() : structures.footprints(pos, withRoads);
+            final LargeFeatures trees =
+                    withRoads || largeWithoutRoads == null ? large : largeWithoutRoads;
+            if (trees != null) {
+                trees.stamp(chunk, pos, footprints);
             }
             if (!small.isEmpty()) {
                 placeFeatures(chunk, pos, solid, fluid, footprints, cache);

@@ -248,12 +248,13 @@ public final class Transforms {
             if (child != 0) {
                 return box;
             }
-            double[] reach = new double[AXES];
+            // Each axis moves by its push's range, so a push known exactly moves the box exactly
+            final Interval[] ranges = new Interval[AXES];
             for (int axis = 0; axis < AXES; ++axis) {
-                final Interval push = by.get(axis).bounds(box).scale(amplitude);
-                reach[axis] = Math.max(Math.abs(push.min()), Math.abs(push.max()));
+                ranges[axis] =
+                        box.range(AXIS_BITS[axis]).add(by.get(axis).bounds(box).scale(amplitude));
             }
-            return box.expand(reach[0], reach[1], reach[2]);
+            return Box.of(ranges[0], ranges[1], ranges[2]);
         }
 
         @Override

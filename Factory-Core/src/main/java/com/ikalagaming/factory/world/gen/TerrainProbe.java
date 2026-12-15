@@ -26,7 +26,13 @@ final class TerrainProbe {
      * How far apart the positions looked at inside a slab are, in blocks: the terrain's own lattice
      * is this far apart up and down, so thinner ground is rare.
      */
-    private static final int STEP = 8;
+    static final int STEP = 8;
+
+    /**
+     * How tall a stretch of column is first asked about, in blocks; open halves of it are skipped
+     * down to {@link #SLAB}.
+     */
+    private static final int SPAN = 1024;
 
     /** The most water above the ground that is still counted, in blocks. */
     private static final int MAX_DEPTH = 64;
@@ -129,7 +135,8 @@ final class TerrainProbe {
     /**
      * Find the first open position above solid ground, looking down from the top. The heights
      * looked at lie on a lattice fixed in the world, not counted from the top, so a column's answer
-     * doesn't depend on how high the search starts.
+     * doesn't depend on how high the search starts. Stretches the density's bounds show are open
+     * are skipped, the tallest first, so the open sky above high ground costs a few questions.
      *
      * @param x The column's x.
      * @param z The column's z.
@@ -141,35 +148,70 @@ final class TerrainProbe {
         if (solid(x, start, z, cache)) {
             return NONE;
         }
-        int open = start;
         int high = start - 1;
         while (high >= bottom) {
-            final int low = Math.max(bottom, Math.floorDiv(high, SLAB) * SLAB);
-            if (density.bounds(new Box(x, low, z, x, high, z)).max() <= 0) {
-                // Certainly open all the way down; the next position looked at is its bottom
-                open = low;
-                high = low - 1;
-                continue;
-            }
-            for (int y = Math.floorDiv(high, STEP) * STEP; y >= low; y -= STEP) {
-                if (solid(x, y, z, cache)) {
-                    // Solid here, open at the last position looked at: find the edge between
-                    int solidY = y;
-                    while (open - solidY > 1) {
-                        final int middle = solidY + (open - solidY) / 2;
-                        if (solid(x, middle, z, cache)) {
-                            solidY = middle;
-                        } else {
-                            open = middle;
-                        }
-                    }
-                    return open;
-                }
-                open = y;
+            final int low = Math.max(bottom, Math.floorDiv(high, SPAN) * SPAN);
+            final int solidY = firstSolid(x, z, low, high, cache);
+            if (solidY != NONE) {
+                // Solid here, open at the position looked at just above: find the edge between
+                return edge(x, z, solidY, solidY + STEP, cache);
             }
             high = low - 1;
         }
         return NONE;
+    }
+
+    /**
+     * The highest lattice position that is solid in a stretch of a column, skipping halves the
+     * density's bounds show are open.
+     *
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param low The stretch's lowest position.
+     * @param high Its highest position.
+     * @param cache The evaluation cache.
+     * @return The position, or {@link #NONE} if every lattice position in it is open.
+     */
+    private int firstSolid(int x, int z, int low, int high, EvalCache cache) {
+        if (density.bounds(new Box(x, low, z, x, high, z)).max() <= 0) {
+            return NONE;
+        }
+        // Split on a lattice boundary, the upper half first
+        final int middle = Math.floorDiv(low + (high - low + 1) / 2, SLAB) * SLAB;
+        if (high - low < SLAB || middle <= low) {
+            for (int y = Math.floorDiv(high, STEP) * STEP; y >= low; y -= STEP) {
+                if (solid(x, y, z, cache)) {
+                    return y;
+                }
+            }
+            return NONE;
+        }
+        final int upper = firstSolid(x, z, middle, high, cache);
+        return upper != NONE ? upper : firstSolid(x, z, low, middle - 1, cache);
+    }
+
+    /**
+     * The first open position above a solid one, between two positions.
+     *
+     * @param x The column's x.
+     * @param z The column's z.
+     * @param solidY A solid position.
+     * @param openY An open position above it.
+     * @param cache The evaluation cache.
+     * @return The position.
+     */
+    private int edge(int x, int z, int solidY, int openY, EvalCache cache) {
+        int solidAt = solidY;
+        int open = openY;
+        while (open - solidAt > 1) {
+            final int middle = solidAt + (open - solidAt) / 2;
+            if (solid(x, middle, z, cache)) {
+                solidAt = middle;
+            } else {
+                open = middle;
+            }
+        }
+        return open;
     }
 
     /**

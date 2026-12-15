@@ -66,6 +66,164 @@ class TestServerWorld {
         return new WorldGenerator(type, 1);
     }
 
+    /** Where a road with ends runs, in a line of {@link WorldGenerator#describeRoads}. */
+    private static final java.util.regex.Pattern ROUTE =
+            java.util.regex.Pattern.compile(
+                    "from (-?\\d+) -?\\d+ (-?\\d+) to (-?\\d+) -?\\d+ (-?\\d+) \\(");
+
+    /** How many points along a road are tried for a chunk it changes. */
+    private static final int ROAD_TRIES = 16;
+
+    /** How far each way from the origin roads are looked for, in blocks. */
+    private static final int ROAD_AREA = 1024;
+
+    /**
+     * A flat world, solid below y 0, with a post in each 512 block cell and a road between
+     * neighboring posts.
+     */
+    static WorldGenerator roadWorld() {
+        Map<Kind, Map<String, String>> files = new EnumMap<>(Kind.class);
+        files.computeIfAbsent(Kind.PARAMETER, k -> new TreeMap<>()).put("t:p", "{density:0.0}");
+        files.computeIfAbsent(Kind.BIOME, k -> new TreeMap<>())
+                .put("t:plain", "{climate:{p:[D;-1.0,1.0]}}");
+        files.computeIfAbsent(Kind.TEMPLATE, k -> new TreeMap<>())
+                .put(
+                        "t:post",
+                        "{ground:1, palette:[N;{key:\"s\", block:\"t:stone\"},"
+                                + " {key:\"#\", block:\"t:post\"}],"
+                                + " layers:[N;{rows:[T;\"sss\",\"sss\",\"sss\"]},"
+                                + " {rows:[T;\"   \",\" # \",\"   \"]}]}");
+        files.computeIfAbsent(Kind.STRUCTURE, k -> new TreeMap<>())
+                .put(
+                        "t:post",
+                        "{type:\"template\", template:\"t:post\", rotation:\"none\","
+                                + " anchor:{min_air:3, max_step:2}, clearance:1}");
+        files.computeIfAbsent(Kind.STRUCTURE_SET, k -> new TreeMap<>())
+                .put(
+                        "t:posts",
+                        "{structures:[N;{id:\"t:post\"}], spacing:512, separation:128,"
+                                + " chance:1.0, biomes:[T;\"t:plain\"], y_range:[I;-64,128]}");
+        files.computeIfAbsent(Kind.ROAD, k -> new TreeMap<>())
+                .put(
+                        "t:road",
+                        "{sites:[T;\"t:posts\"], link:\"neighbors\", max_length:1200, width:3,"
+                                + " surface:\"t:road\", edge:\"t:edge\", fill:\"t:dirt\","
+                                + " max_grade:0.1}");
+        files.computeIfAbsent(Kind.WORLD_TYPE, k -> new TreeMap<>())
+                .put(
+                        "t:world",
+                        "{default_block:\"t:stone\", parameters:[T;\"t:p\"],"
+                                + " biomes:[T;\"t:plain\"], fallback_biome:\"t:plain\","
+                                + " density:{type:\"neg\", arg:{type:\"axis\", axis:\"y\"}}}");
+        WorldgenCompiler compiler = new WorldgenCompiler(WorldgenData.fromText(files), 1, null);
+        WorldType type =
+                compiler.worldType("t:world", null)
+                        .orElseThrow(() -> new AssertionError(compiler.getDiagnostics()));
+        assertFalse(compiler.hasErrors(), () -> compiler.getDiagnostics().toString());
+        return new WorldGenerator(type, 1);
+    }
+
+    /**
+     * A chunk a road changes in the road world.
+     *
+     * @param reference A road world's generator, which routes the roads.
+     * @return The chunk.
+     */
+    static ChunkPos roadChunk(WorldGenerator reference) {
+        for (String line :
+                reference.describeRoads(-ROAD_AREA, -ROAD_AREA, ROAD_AREA, ROAD_AREA, ROAD_AREA)) {
+            final java.util.regex.Matcher route = ROUTE.matcher(line);
+            if (!route.find()) {
+                continue;
+            }
+            final long x0 = Long.parseLong(route.group(1));
+            final long z0 = Long.parseLong(route.group(2));
+            final long x1 = Long.parseLong(route.group(3));
+            final long z1 = Long.parseLong(route.group(4));
+            for (int i = 1; i < ROAD_TRIES; ++i) {
+                final double t = (double) i / ROAD_TRIES;
+                final ChunkPos pos =
+                        ChunkPos.containing(
+                                Math.round(x0 + (x1 - x0) * t), -1, Math.round(z0 + (z1 - z0) * t));
+                if (reference.generate(pos).contentHash()
+                        != reference.generateWithoutRoads(pos).contentHash()) {
+                    return pos;
+                }
+            }
+        }
+        throw new AssertionError("No chunk a road changes, so this tests nothing");
+    }
+
+    /**
+     * The blocks of a chunk that differ between two versions of it.
+     *
+     * @param before One version.
+     * @param after The other.
+     * @return Each differing block, as x, y and z within the chunk.
+     */
+    static List<int[]> differences(Chunk before, Chunk after) {
+        final List<int[]> out = new java.util.ArrayList<>();
+        for (int y = 0; y < World.CHUNK_SIZE; ++y) {
+            for (int z = 0; z < World.CHUNK_SIZE; ++z) {
+                for (int x = 0; x < World.CHUNK_SIZE; ++x) {
+                    if (!before.getBlock(x, y, z).equals(after.getBlock(x, y, z))) {
+                        out.add(new int[] {x, y, z});
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A chunk whose roads take time to route comes at once without them; once they are routed they
+     * are laid, except where someone changed a block first.
+     */
+    @Test
+    void testRoadsComeAfterTheChunk() throws Exception {
+        final WorldGenerator reference = roadWorld();
+        final ChunkPos pos = roadChunk(reference);
+        final Chunk before = reference.generateWithoutRoads(pos);
+        final Chunk after = reference.generate(pos);
+        final List<int[]> road = differences(before, after);
+        assertTrue(road.size() > 1, "The road changes too little to test with");
+        SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", roadWorld(), spawn, 2, 0)) {
+            final Chunk first = world.chunk(pos).get(30, TimeUnit.SECONDS);
+            assertEquals(before.contentHash(), first.contentHash(), "It came with its roads");
+
+            // Someone builds where the road will go before it comes
+            final int[] kept = road.getFirst();
+            final Block glass = new Block("t:glass", null);
+            world.post(
+                    () ->
+                            world.setBlock(
+                                    (int) pos.blockX() + kept[0],
+                                    (int) pos.blockY() + kept[1],
+                                    (int) pos.blockZ() + kept[2],
+                                    glass));
+            final int[] laid = road.getLast();
+            final Block expected = after.getBlock(laid[0], laid[1], laid[2]);
+            tickUntil(
+                    world,
+                    () ->
+                            world.loadedChunk(pos)
+                                    .map(
+                                            c ->
+                                                    expected.equals(
+                                                            c.getBlock(laid[0], laid[1], laid[2])))
+                                    .orElse(false));
+            final Chunk now = world.loadedChunk(pos).orElseThrow();
+            assertEquals(glass, now.getBlock(kept[0], kept[1], kept[2]), "The road built over it");
+            for (int[] at : road.subList(1, road.size())) {
+                assertEquals(
+                        after.getBlock(at[0], at[1], at[2]),
+                        now.getBlock(at[0], at[1], at[2]),
+                        "At " + at[0] + " " + at[1] + " " + at[2]);
+            }
+        }
+    }
+
     @Test
     void testChunksGenerateWithPlatform() throws Exception {
         WorldGenerator generator = emptyWorld();

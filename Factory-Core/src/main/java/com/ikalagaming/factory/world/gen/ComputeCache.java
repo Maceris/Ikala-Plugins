@@ -87,6 +87,17 @@ public final class ComputeCache<K, V> {
     }
 
     /**
+     * Whether a key's value is worked out and held, without working it out or waiting for it.
+     *
+     * @param key The key.
+     * @return True if {@link #get} would return at once.
+     */
+    public boolean has(@NonNull K key) {
+        final CompletableFuture<V> existing = values.get(key);
+        return existing != null && existing.isDone() && !existing.isCompletedExceptionally();
+    }
+
+    /**
      * Wait for a value, passing on whatever went wrong working it out.
      *
      * @param future The value being worked out.

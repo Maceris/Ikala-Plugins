@@ -2,11 +2,14 @@ package com.ikalagaming.factory.world.gen;
 
 import lombok.NonNull;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 
 /**
  * Finds a road's coarse route: an A* search over a grid of points {@value #STEP} blocks apart,
@@ -36,6 +39,19 @@ final class RoadRouter {
 
     /** The most points a search looks at before giving up. */
     static final int MAX_VISITS = 400_000;
+
+    /**
+     * The most points looked at backward from the goal for whether it is cut off, before the search
+     * itself: a goal cut off inside the corridor would otherwise only show once the search ran out
+     * of corridor, which can take minutes.
+     */
+    static final int CUT_OFF_VISITS = 512;
+
+    /** Why a search found no route when every way from the start, or to the goal, ran out. */
+    static final String NO_WAY = "no way inside the corridor";
+
+    /** A mask on the points looked at: a search checks whether it was told to stop every 256. */
+    private static final int INTERRUPT_CHECK = 255;
 
     /** How much a step climbing at the greatest grade costs, past its length, per unit length. */
     private static final double CLIMB_COST = 1.5;
@@ -154,6 +170,13 @@ final class RoadRouter {
         final long goalZ = Math.round((double) to[1] / step);
         final long start = key(startX, startZ);
         final long goal = key(goalX, goalZ);
+        final int cutOff =
+                cutOff(
+                        probe, start, goal, step, from, to, corridor, blocked, maxGrade, fords,
+                        maxSpan);
+        if (cutOff >= 0) {
+            return new Result(null, cutOff, NO_WAY);
+        }
         final Map<Long, Double> costs = new HashMap<>();
         final Map<Long, Long> cameFrom = new HashMap<>();
         final PriorityQueue<Open> open =
@@ -176,6 +199,10 @@ final class RoadRouter {
             if (++visits > MAX_VISITS) {
                 return new Result(null, visits, "the search looked at too many points");
             }
+            if ((visits & INTERRUPT_CHECK) == 0 && Thread.currentThread().isInterrupted()) {
+                // Thrown rather than answered, so no cache keeps a road that was never routed
+                throw new java.util.concurrent.CancellationException("Routing was stopped");
+            }
             final TerrainProbe.Column column = probe.column((int) (gx * step), (int) (gz * step));
             for (int[] move : MOVES) {
                 final long nx = gx + move[0];
@@ -183,8 +210,7 @@ final class RoadRouter {
                 final long x = nx * step;
                 final long z = nz * step;
                 final long next = key(nx, nz);
-                if (!corridor.contains(x, z)
-                        || (!nearEnd(x, z, from, to) && inside(blocked, x, z))) {
+                if (!allowed(x, z, from, to, corridor, blocked)) {
                     continue;
                 }
                 final double price =
@@ -201,7 +227,109 @@ final class RoadRouter {
                 }
             }
         }
-        return new Result(null, visits, "no way inside the corridor");
+        return new Result(null, visits, NO_WAY);
+    }
+
+    /**
+     * Whether the goal is cut off: every point a route could reach it from is found, looking
+     * backward over the same steps the search takes forward, and the start isn't among them. Only a
+     * goal cut off within a few points is found; a farther barrier is left to the search.
+     *
+     * @param probe Where the ground is.
+     * @param start The start, as a grid point.
+     * @param goal The goal, as a grid point.
+     * @param step How far apart the grid's points are.
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @param corridor Where the route may go.
+     * @param blocked The boxes it must keep out of.
+     * @param maxGrade The road's greatest grade.
+     * @param fords Whether it may ford shallow water.
+     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
+     * @return How many points were looked at if the goal is cut off, or -1 if it may not be.
+     */
+    private static int cutOff(
+            TerrainProbe probe,
+            long start,
+            long goal,
+            int step,
+            long[] from,
+            long[] to,
+            Area corridor,
+            List<Area> blocked,
+            double maxGrade,
+            boolean fords,
+            int maxSpan) {
+        if (start == goal) {
+            return -1;
+        }
+        if (!allowed(unpackX(goal) * step, unpackZ(goal) * step, from, to, corridor, blocked)) {
+            // The search never steps onto the goal
+            return 0;
+        }
+        final Set<Long> seen = new HashSet<>();
+        final ArrayDeque<Long> queue = new ArrayDeque<>();
+        seen.add(goal);
+        queue.add(goal);
+        int visits = 0;
+        while (!queue.isEmpty()) {
+            if (++visits > CUT_OFF_VISITS) {
+                return -1;
+            }
+            final long key = queue.poll();
+            final long gx = unpackX(key);
+            final long gz = unpackZ(key);
+            for (int[] move : MOVES) {
+                // The search's step from here to the point looked at
+                final long hx = gx - move[0];
+                final long hz = gz - move[1];
+                final long here = key(hx, hz);
+                if (seen.contains(here)) {
+                    continue;
+                }
+                final long x = hx * step;
+                final long z = hz * step;
+                if (here != start && !allowed(x, z, from, to, corridor, blocked)) {
+                    continue;
+                }
+                final double price =
+                        stepCost(
+                                probe,
+                                probe.column((int) x, (int) z),
+                                gx * step,
+                                gz * step,
+                                move,
+                                step,
+                                maxGrade,
+                                fords,
+                                maxSpan);
+                if (Double.isInfinite(price)) {
+                    continue;
+                }
+                if (here == start) {
+                    return -1;
+                }
+                seen.add(here);
+                queue.add(here);
+            }
+        }
+        return visits;
+    }
+
+    /**
+     * Whether the search may step onto a column.
+     *
+     * @param x The x.
+     * @param z The z.
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @param corridor Where the route may go.
+     * @param blocked The boxes it must keep out of.
+     * @return True if it may.
+     */
+    private static boolean allowed(
+            long x, long z, long[] from, long[] to, Area corridor, List<Area> blocked) {
+        return corridor.contains(x, z) && (nearEnd(x, z, from, to) || !inside(blocked, x, z));
     }
 
     /**

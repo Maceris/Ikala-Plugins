@@ -391,10 +391,25 @@ final class Structures {
     private final Function<ChunkPos, Chunk> base;
 
     /**
-     * Finds a chunk with where the air, fluid and solid ground are, which is all a fit needs: no
-     * block rules or biomes, which together cost about as much as the rest of the chunk.
+     * Where the air, fluid and solid ground are, which is all a fit needs: no block rules or
+     * biomes.
      */
-    private final Function<ChunkPos, Chunk> shape;
+    private final ShapeAt shape;
+
+    /** Finds what the terrain and fluids make a position. */
+    @FunctionalInterface
+    interface ShapeAt {
+        /**
+         * The block at a position, as the terrain and fluids make it.
+         *
+         * @param x The x.
+         * @param y The y.
+         * @param z The z.
+         * @return Air, a fluid's block, or some solid block, not necessarily the one the block
+         *     rules choose.
+         */
+        Block block(long x, long y, long z);
+    }
 
     /** The biome at a position, as generating its chunk chooses it. */
     private final BiomeAt biomeAt;
@@ -459,7 +474,19 @@ final class Structures {
             @NonNull Set<String> fluidBlocks,
             @NonNull List<RoadKind> roadKinds,
             TerrainProbe probe) {
-        this(sets, base, base, null, fluidBlocks, roadKinds, probe);
+        this(
+                sets,
+                base,
+                (x, y, z) ->
+                        base.apply(ChunkPos.containing(x, y, z))
+                                .getBlock(
+                                        (int) x & (World.CHUNK_SIZE - 1),
+                                        (int) y & (World.CHUNK_SIZE - 1),
+                                        (int) z & (World.CHUNK_SIZE - 1)),
+                null,
+                fluidBlocks,
+                roadKinds,
+                probe);
     }
 
     /**
@@ -467,8 +494,7 @@ final class Structures {
      *
      * @param sets The structure sets, in order.
      * @param base Finds a chunk generated to the block rules stage, for the roads.
-     * @param shape Finds a chunk with the terrain and fluids, for fitting structures; its block
-     *     rules and biomes needn't be there.
+     * @param shape Finds what the terrain and fluids make a position, for fitting structures.
      * @param biomeAt Finds the biome at a position; null to read it from the chunks {@code base}
      *     finds.
      * @param fluidBlocks The names of blocks fluids fill with.
@@ -478,7 +504,7 @@ final class Structures {
     Structures(
             @NonNull List<StructureSet> sets,
             @NonNull Function<ChunkPos, Chunk> base,
-            @NonNull Function<ChunkPos, Chunk> shape,
+            @NonNull ShapeAt shape,
             BiomeAt biomeAt,
             @NonNull Set<String> fluidBlocks,
             @NonNull List<RoadKind> roadKinds,
@@ -542,8 +568,19 @@ final class Structures {
      * @param pos Where it is.
      */
     void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos) {
+        stamp(chunk, pos, true);
+    }
+
+    /**
+     * Stamp every structure that reaches a chunk into it, over whatever is there.
+     *
+     * @param chunk The chunk, generated to the block rules stage.
+     * @param pos Where it is.
+     * @param withRoads Whether the roads go in too; without them, nothing waits on routing.
+     */
+    void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos, boolean withRoads) {
         // Roads first, so a settlement's own blocks win where they meet
-        if (roads != null) {
+        if (roads != null && withRoads) {
             roads.stamp(chunk, pos);
         }
         for (int s = 0; s < sets.size(); ++s) {
@@ -589,6 +626,17 @@ final class Structures {
      * @return The footprints; usually empty.
      */
     List<Footprint> footprints(@NonNull ChunkPos pos) {
+        return footprints(pos, true);
+    }
+
+    /**
+     * The footprints that reach a chunk, which later layers keep out of.
+     *
+     * @param pos The chunk.
+     * @param withRoads Whether the roads' footprints are among them.
+     * @return The footprints; usually empty.
+     */
+    List<Footprint> footprints(@NonNull ChunkPos pos, boolean withRoads) {
         final List<Footprint> out = new ArrayList<>(0);
         for (int s = 0; s < sets.size(); ++s) {
             forEachCell(
@@ -605,7 +653,7 @@ final class Structures {
                         }
                     });
         }
-        if (roads != null) {
+        if (roads != null && withRoads) {
             roads.footprints(pos, out);
         }
         return out;
@@ -656,6 +704,21 @@ final class Structures {
      * @return True if a later layer must keep away.
      */
     boolean covers(long x, long y, long z, int reach) {
+        return covers(x, y, z, reach, true);
+    }
+
+    /**
+     * Whether a position, or anything within some distance of it across, is in any structure's
+     * footprint.
+     *
+     * @param x The x.
+     * @param y The y.
+     * @param z The z.
+     * @param reach How far across around it to look, in blocks.
+     * @param withRoads Whether the roads' footprints count.
+     * @return True if a later layer must keep away.
+     */
+    boolean covers(long x, long y, long z, int reach, boolean withRoads) {
         final long lowX = Math.floorDiv(x - reach, World.CHUNK_SIZE);
         final long highX = Math.floorDiv(x + reach, World.CHUNK_SIZE);
         final long lowZ = Math.floorDiv(z - reach, World.CHUNK_SIZE);
@@ -663,7 +726,8 @@ final class Structures {
         final long cy = Math.floorDiv(y, World.CHUNK_SIZE);
         for (long cz = lowZ; cz <= highZ; ++cz) {
             for (long cx = lowX; cx <= highX; ++cx) {
-                for (Footprint footprint : footprints(new ChunkPos((int) cx, (int) cy, (int) cz))) {
+                for (Footprint footprint :
+                        footprints(new ChunkPos((int) cx, (int) cy, (int) cz), withRoads)) {
                     if (x + reach >= footprint.minX()
                             && x - reach <= footprint.maxX()
                             && z + reach >= footprint.minZ()
@@ -2790,9 +2854,7 @@ final class Structures {
      * @return The block.
      */
     private Block block(long x, long y, long z) {
-        final int mask = World.CHUNK_SIZE - 1;
-        return shape.apply(ChunkPos.containing(x, y, z))
-                .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
+        return shape.block(x, y, z);
     }
 
     /**
