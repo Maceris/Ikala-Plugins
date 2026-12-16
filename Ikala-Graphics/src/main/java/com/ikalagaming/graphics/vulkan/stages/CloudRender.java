@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.vulkan.AtmosphereMath;
+import com.ikalagaming.graphics.vulkan.CloudDrift;
 import com.ikalagaming.graphics.vulkan.CloudMath;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
@@ -25,6 +26,7 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
+import org.joml.Vector2dc;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -192,7 +194,7 @@ public class CloudRender implements RenderStage {
         }
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
         final Vector3dc camera = scene.getCamera().getPosition();
-        final double seconds = FogRender.noiseSeconds();
+        final Vector2dc drift = CloudDrift.now(clouds);
         final DirectionalLight sun = scene.getSceneLights().getDirLight();
         // The shadow follows the sun's light, the sky's clouds the sun the sky sees
         final Vector3f toSun = AtmosphereMath.towardSun(sun.getDirection());
@@ -213,7 +215,7 @@ public class CloudRender implements RenderStage {
                     ShaderBindings.CloudShadow.PUSH_CONSTANT_LAYER_OFFSET,
                     clouds,
                     camera,
-                    seconds);
+                    drift);
             vector.set(toSun, 0)
                     .get(ShaderBindings.CloudShadow.PUSH_CONSTANT_TO_SUN_OFFSET, constants);
             place.get(ShaderBindings.CloudShadow.PUSH_CONSTANT_PLACE_OFFSET, constants);
@@ -265,7 +267,7 @@ public class CloudRender implements RenderStage {
                     ShaderBindings.Clouds.PUSH_CONSTANT_LAYER_OFFSET,
                     clouds,
                     camera,
-                    seconds);
+                    drift);
             final float start = reachesFog(scene) ? (float) scene.getViewDistance() : 0;
             vector.set(skySun, start)
                     .get(ShaderBindings.Clouds.PUSH_CONSTANT_TO_SUN_START_OFFSET, constants);

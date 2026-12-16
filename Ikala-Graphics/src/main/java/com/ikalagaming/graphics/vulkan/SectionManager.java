@@ -82,7 +82,10 @@ import javax.annotation.Nullable;
  * world's {@link LiveLod}, and only their cutout and translucent blocks are placed here. While a
  * section near the observer has a bake newer than the level of detail shows, as right after an
  * edit, it is an override: it draws its own opaque blocks, and the level of detail hides its leaves
- * and keeps coarser clusters off it, so the edit shows as soon as the bake is resident.
+ * and keeps coarser clusters off it, so the edit shows as soon as the bake is resident. A section
+ * with surfaces stamps may press is an override too while it is within the displaced patches' reach
+ * ({@link DeformationField#PATCH_RADIUS}), since only its own tops give way to the patches that
+ * show the prints.
  *
  * <p>A bake of a section near the observer, as after an edit, is urgent: rather than wait for a
  * worker, the render thread bakes it at the start of the next frame, within a time budget, and the
@@ -1895,6 +1898,7 @@ public class SectionManager {
                 }
             }
             addWaitingNear(eye, reach, candidates);
+            addPressableNear(eye, reach, candidates);
             for (int candidate = 0; candidate < candidates.size(); ++candidate) {
                 final Section section = candidates.get(candidate);
                 final Live world = live.get(section.owner);
@@ -1909,10 +1913,10 @@ public class SectionManager {
                     behind.remove(section);
                 }
                 final boolean override =
-                        newer
-                                && current != null
+                        current != null
                                 && current.opaqueModel() != null
-                                && distance(eye, section.position) <= reach;
+                                && ((newer && distance(eye, section.position) <= reach)
+                                        || pressableNear(eye, section));
                 if (override) {
                     overriding.add(section);
                     final boolean nothingOpaque = current.opaqueModel().getMeshDataList().isEmpty();
@@ -2075,6 +2079,57 @@ public class SectionManager {
                 }
             }
         }
+    }
+
+    /**
+     * Add the sections with surfaces stamps may press, within the displaced patches' reach, that
+     * aren't overrides already nor found by {@link #addWaitingNear}. Hold the lock.
+     *
+     * @param eye Where the scene is seen from.
+     * @param reach How far {@link #addWaitingNear} looked.
+     * @param into Where to add them.
+     */
+    private void addPressableNear(
+            @NonNull Vector3dc eye, double reach, @NonNull List<Section> into) {
+        final int[] low = new int[3];
+        final int[] high = new int[3];
+        final double[] at = {eye.x(), eye.y(), eye.z()};
+        for (int axis = 0; axis < at.length; ++axis) {
+            low[axis] = (int) Math.floor((at[axis] - DeformationField.PATCH_RADIUS) / SECTION_SIZE);
+            high[axis] =
+                    (int) Math.floor((at[axis] + DeformationField.PATCH_RADIUS) / SECTION_SIZE);
+        }
+        for (int x = low[0]; x <= high[0]; ++x) {
+            for (int y = low[1]; y <= high[1]; ++y) {
+                for (int z = low[2]; z <= high[2]; ++z) {
+                    final Section section = byPosition.get(LodStore.SectionPos.key(x, y, z, 0));
+                    if (section != null
+                            && !overriding.contains(section)
+                            && pressableNear(eye, section)
+                            // Already added as waiting
+                            && !(behind.contains(section) && distance(eye, x, y, z) <= reach)) {
+                        into.add(section);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a section has surfaces stamps may press and is within the displaced patches' reach,
+     * so it must draw its own tops for the prints to show. Hold the lock.
+     *
+     * @param eye Where the scene is seen from.
+     * @param section The section.
+     * @return True if so.
+     */
+    private static boolean pressableNear(@NonNull Vector3dc eye, @NonNull Section section) {
+        final Version current = section.current;
+        return current != null
+                && section.position != null
+                && current.surfaces() != null
+                && current.surfaces().pressable()
+                && distance(eye, section.position) <= DeformationField.PATCH_RADIUS;
     }
 
     /**

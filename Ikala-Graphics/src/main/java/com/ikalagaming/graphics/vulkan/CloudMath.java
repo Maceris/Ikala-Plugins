@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.vulkan;
 import com.ikalagaming.graphics.scene.Clouds;
 
 import lombok.NonNull;
+import org.joml.Vector2dc;
 import org.joml.Vector3dc;
 import org.joml.Vector3fc;
 
@@ -62,14 +63,15 @@ public final class CloudMath {
      * @param offset Where in it.
      * @param clouds The clouds, or null for none.
      * @param camera The camera's position.
-     * @param seconds How long the clouds have drifted, in seconds.
+     * @param drift How far the clouds have drifted with the wind along x and z, in meters, see
+     *     {@link CloudDrift}.
      */
     public static void putLayer(
             @NonNull ByteBuffer buffer,
             int offset,
             Clouds clouds,
             @NonNull Vector3dc camera,
-            double seconds) {
+            @NonNull Vector2dc drift) {
         if (clouds == null || !clouds.visible()) {
             for (int i = 0; i < ShaderBindings.Light.CloudLayer.SIZEOF; i += Float.BYTES) {
                 buffer.putFloat(offset + i, 0);
@@ -82,10 +84,9 @@ public final class CloudMath {
         buffer.putFloat(shape + 2 * Float.BYTES, clouds.coverage());
         buffer.putFloat(shape + 3 * Float.BYTES, clouds.density());
         final int noise = offset + ShaderBindings.Light.CloudLayer.NOISE_OFFSET;
-        buffer.putFloat(noise, (float) wrap(camera.x() - clouds.windX() * seconds));
+        buffer.putFloat(noise, (float) wrap(camera.x() - drift.x()));
         buffer.putFloat(noise + Float.BYTES, (float) wrap(camera.y()));
-        buffer.putFloat(
-                noise + 2 * Float.BYTES, (float) wrap(camera.z() - clouds.windZ() * seconds));
+        buffer.putFloat(noise + 2 * Float.BYTES, (float) wrap(camera.z() - drift.y()));
         buffer.putFloat(noise + 3 * Float.BYTES, (float) camera.y());
     }
 
@@ -133,17 +134,16 @@ public final class CloudMath {
      *
      * @param clouds The clouds, or null for none.
      * @param camera The camera's position.
-     * @param seconds How long they have drifted, in seconds.
+     * @param drift How far they have drifted along x and z, in meters.
      * @return The key, 0 for no clouds.
      */
-    public static int captureKey(Clouds clouds, @NonNull Vector3dc camera, double seconds) {
+    public static int captureKey(
+            Clouds clouds, @NonNull Vector3dc camera, @NonNull Vector2dc drift) {
         if (clouds == null || !clouds.visible()) {
             return 0;
         }
-        final long acrossX =
-                (long) Math.floor((camera.x() - clouds.windX() * seconds) / CAPTURE_DRIFT);
-        final long acrossZ =
-                (long) Math.floor((camera.z() - clouds.windZ() * seconds) / CAPTURE_DRIFT);
+        final long acrossX = (long) Math.floor(wrap(camera.x() - drift.x()) / CAPTURE_DRIFT);
+        final long acrossZ = (long) Math.floor(wrap(camera.z() - drift.y()) / CAPTURE_DRIFT);
         int key = Math.round(clouds.coverage() * CAPTURE_STEPS);
         key = 31 * key + Math.round(clouds.density() * CAPTURE_STEPS * CAPTURE_STEPS);
         key = 31 * key + Float.hashCode(clouds.bottom());

@@ -56,6 +56,9 @@ public record SurfaceColumns(
     /** A column with no surface. */
     public static final short NONE = Short.MIN_VALUE;
 
+    /** A column's flag: stamps may press it. Keep in step with {@code SurfaceLayer.PRESSABLE}. */
+    public static final byte PRESSABLE = 1;
+
     /**
      * Check the arrays are all {@link #COLUMNS} long and the steps positive.
      *
@@ -71,6 +74,23 @@ public record SurfaceColumns(
         if (stepsPerMeter <= 0) {
             throw new IllegalArgumentException("Height steps must be positive: " + stepsPerMeter);
         }
+    }
+
+    /**
+     * Whether any of the section's own columns, not the ring's, has a surface stamps may press.
+     *
+     * @return True if one does.
+     */
+    public boolean pressable() {
+        for (int z = 0; z < SECTION; ++z) {
+            for (int x = 0; x < SECTION; ++x) {
+                final int column = index(x, z);
+                if (tops[column] != NONE && (flags == null || (flags[column] & PRESSABLE) != 0)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

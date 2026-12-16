@@ -58,7 +58,7 @@ public record SurfaceLayer(
     public static final short NONE = SurfaceColumns.NONE;
 
     /** A column's flag: stamps may press it. */
-    public static final byte PRESSABLE = 1;
+    public static final byte PRESSABLE = SurfaceColumns.PRESSABLE;
 
     /**
      * Check every array has {@link #COLUMNS} entries, the steps are positive, depths aren't

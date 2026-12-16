@@ -24,6 +24,12 @@ Prints show only within about 32 m of the camera. Everywhere else a surface coun
 flat tops past the patches, far LOD, cached shadow cascades, point shadows, the sky occlusion map and the occupancy
 volume. Nothing outside the window reads the deformation field, so no other system has to know about it.
 
+Only a section's own bake marks its pressable tops for patches to replace; a live level of detail world's clusters
+don't. So a section feeding a live world that has pressable surfaces and lies within the patches' reach is an
+override, as a freshly edited section is: it draws its own opaque blocks there and the level of detail hides its
+leaves. Carrying the marks into clusters instead was not chosen: simplification merges the tops with the faces around
+them, and at 32 m the level of detail draws level 0 anyway.
+
 ## The field: one atomicMax buffer that scrolls
 
 2048 by 2048 texels over 64 m (3 cm each, 16 MiB) in a storage buffer reached by device address, rather than an

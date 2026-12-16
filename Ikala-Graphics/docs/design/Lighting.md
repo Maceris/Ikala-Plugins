@@ -301,7 +301,10 @@ of any hour and throw shadows.
   shape noise between 0.56 and 0.77), so a plain remap left a coverage of 0.5 almost overcast. Both are
   spread to 0 to 1 when the noise is made, and the shape's threshold for a cover was fitted to the noise
   so about that share of the layer's columns hold cloud: 0.2 gives 23%, 0.5 gives 53%, 0.8 gives 83%,
-  closing into overcast at 1.
+  closing into overcast at 1. The weather noise sways the cover from place to place by up to half,
+  fading by 1 - coverage^2, so a full cover is overcast everywhere rather than broken where the
+  weather noise is low (the fit was made with the full sway, so covers past about 0.6 come out a little
+  cloudier than it says).
 - **Light:** each step sees the sun through the atmosphere at its height and through the cloud toward
   it (six steps, spaced wider as they go); two Henyey-Greenstein lobes (0.8 forward, -0.3 back, a quarter
   back) and three of Wrenninge's octaves for light scattered more than once; and the sky from all around,

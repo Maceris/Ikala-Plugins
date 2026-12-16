@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.scene.Clouds;
 
+import org.joml.Vector2d;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -45,11 +46,11 @@ class CloudMathTest {
         for (int i = 0; i < buffer.capacity(); ++i) {
             buffer.put(i, (byte) 1);
         }
-        CloudMath.putLayer(buffer, 0, null, new Vector3d(1, 2, 3), 10);
+        CloudMath.putLayer(buffer, 0, null, new Vector3d(1, 2, 3), new Vector2d(100, 0));
         for (int i = 0; i < ShaderBindings.Light.CloudLayer.SIZEOF; ++i) {
             assertEquals(0, buffer.get(i), "Byte " + i);
         }
-        CloudMath.putLayer(buffer, 0, Clouds.of(0), new Vector3d(1, 2, 3), 10);
+        CloudMath.putLayer(buffer, 0, Clouds.of(0), new Vector3d(1, 2, 3), new Vector2d(100, 0));
         assertEquals(0, buffer.getFloat(ShaderBindings.Light.CloudLayer.SHAPE + 8));
     }
 
@@ -57,7 +58,7 @@ class CloudMathTest {
     void layerDriftsWithTheWind() {
         final ByteBuffer buffer = buffer();
         final Clouds clouds = new Clouds(0.5f, 1000, 2000, 0.04f, 10, -5);
-        CloudMath.putLayer(buffer, 0, clouds, new Vector3d(100, 64, 200), 3);
+        CloudMath.putLayer(buffer, 0, clouds, new Vector3d(100, 64, 200), new Vector2d(30, -15));
         final int shape = ShaderBindings.Light.CloudLayer.SHAPE;
         assertEquals(1000, buffer.getFloat(shape), EPSILON);
         assertEquals(2000, buffer.getFloat(shape + 4), EPSILON);
@@ -108,19 +109,25 @@ class CloudMathTest {
     void captureKeyChangesAsCloudsDo() {
         final Clouds clouds = new Clouds(0.5f, 1000, 2000, 0.04f, 10, 0);
         final Vector3d camera = new Vector3d();
-        assertEquals(0, CloudMath.captureKey(null, camera, 0));
-        assertEquals(0, CloudMath.captureKey(Clouds.of(0), camera, 0));
-        final int key = CloudMath.captureKey(clouds, camera, 1);
+        assertEquals(0, CloudMath.captureKey(null, camera, new Vector2d()));
+        assertEquals(0, CloudMath.captureKey(Clouds.of(0), camera, new Vector2d()));
+        final int key = CloudMath.captureKey(clouds, camera, new Vector2d(10, 0));
         assertNotEquals(0, key);
         // Drifting less than the capture step keeps it
-        assertEquals(key, CloudMath.captureKey(clouds, camera, 10));
+        assertEquals(key, CloudMath.captureKey(clouds, camera, new Vector2d(100, 0)));
         assertNotEquals(
-                key, CloudMath.captureKey(clouds, camera, 1 + CloudMath.CAPTURE_DRIFT / 10));
+                key,
+                CloudMath.captureKey(
+                        clouds, camera, new Vector2d(10 + CloudMath.CAPTURE_DRIFT, 0)));
         // So does the camera moving
         assertNotEquals(
-                key, CloudMath.captureKey(clouds, new Vector3d(0, 0, CloudMath.CAPTURE_DRIFT), 1));
+                key,
+                CloudMath.captureKey(
+                        clouds, new Vector3d(0, 0, CloudMath.CAPTURE_DRIFT), new Vector2d(10, 0)));
         assertNotEquals(
-                key, CloudMath.captureKey(new Clouds(0.7f, 1000, 2000, 0.04f, 10, 0), camera, 1));
+                key,
+                CloudMath.captureKey(
+                        new Clouds(0.7f, 1000, 2000, 0.04f, 10, 0), camera, new Vector2d(10, 0)));
     }
 
     private static ByteBuffer buffer() {

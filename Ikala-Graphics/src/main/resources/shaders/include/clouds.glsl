@@ -73,8 +73,10 @@ float cloudDensity(CloudLayer layer, vec3 p, float height, bool detailed)
     vec3 q = p + layer.noiseOffset.xyz;
     // Where there are clouds and how tall they grow: stratus low and flat, cumulus the whole layer
     vec2 weather = textureLod(cloudWeatherNoise, q.xz / CLOUD_WEATHER_TILE, 0.0).rg;
-    // The share of the sky covered here: the coverage, more where the weather gathers clouds
-    float cover = clamp(layer.shape.z + (weather.r - 0.5) * CLOUD_GATHER, 0.0, 1.0);
+    // The share of the sky covered here: the coverage, more where the weather gathers clouds. The
+    // weather's sway fades as the coverage nears full, so an overcast sky closes everywhere
+    float sway = CLOUD_GATHER * (1.0 - layer.shape.z * layer.shape.z);
+    float cover = clamp(layer.shape.z + (weather.r - 0.5) * sway, 0.0, 1.0);
     if (cover <= 0.0) {
         return 0.0;
     }

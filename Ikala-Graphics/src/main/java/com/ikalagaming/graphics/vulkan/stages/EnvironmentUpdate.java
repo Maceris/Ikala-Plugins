@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.scene.Clouds;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.AtmosphereMath;
+import com.ikalagaming.graphics.vulkan.CloudDrift;
 import com.ikalagaming.graphics.vulkan.CloudMath;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.Environment;
@@ -20,6 +21,7 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.joml.Vector2dc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
@@ -193,13 +195,13 @@ public class EnvironmentUpdate implements RenderStage {
         if (cloudy && !state.environment.isCloudsFilled()) {
             fillCloudNoise(commandBuffer, state);
         }
-        final double seconds = FogRender.noiseSeconds();
+        final Vector2dc drift = CloudDrift.now(clouds);
         if (!state.environment.takeChange(
                 skyTexture,
                 generation,
                 scene.getSkyboxDiffuse(),
                 steps,
-                CloudMath.captureKey(clouds, scene.getCamera().getPosition(), seconds))) {
+                CloudMath.captureKey(clouds, scene.getCamera().getPosition(), drift))) {
             return;
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -232,7 +234,7 @@ public class EnvironmentUpdate implements RenderStage {
                     ShaderBindings.Environment.CLOUDS_OFFSET,
                     clouds,
                     scene.getCamera().getPosition(),
-                    seconds);
+                    drift);
             if (cloudy) {
                 // The sky is per unit of the sun's light times its strength
                 constants.putFloat(

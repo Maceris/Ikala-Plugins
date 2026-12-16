@@ -518,7 +518,7 @@ public class LightRender implements RenderStage {
                 ShaderBindings.Light.CLOUDS_OFFSET,
                 scene.getPhysicalSky() != null ? scene.getClouds() : null,
                 scene.getCamera().getPosition(),
-                FogRender.noiseSeconds());
+                CloudDrift.now(scene.getClouds()));
         frameData.cloudShadowPlace.get(ShaderBindings.Light.CLOUD_SHADOW_OFFSET, uniformData);
         uniformData.putInt(
                 ShaderBindings.Light.CLOUD_SHADOW_INDEX_OFFSET,
