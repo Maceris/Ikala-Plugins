@@ -1099,16 +1099,29 @@ vec4 rayTarget(uint index, vec3 viewPosition, float u)
 }
 #endif
 
+// Occlusion as light that bounces between nearby surfaces leaves it, so bright surfaces darken less:
+// Jimenez et al.'s 2016 fit, for the surface's albedo, per channel, so the light kept takes the
+// albedo's color, as it does bouncing between snow, say
+vec3 multiBounce(float visible, vec3 albedo)
+{
+    vec3 a = 2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c = 2.7552 * albedo + 0.6903;
+    return max(vec3(visible), ((visible * a + b) * visible + c) * visible);
+}
+
 // Light a surface, in linear light. Positions, normals and tangents are in view space, except the
 // render space position for the shadow lookup.
 //
 // geometricNormal: the surface's own normal, without normal maps, for looking around it in the
 // occupancy volume
+// occlusionTint: the color of the light the occlusion keeps, averaging 1, which the diffuse ambient
+// light takes on, see multiBounce; 1 for none
 // screen: where the pixel is on the screen, from 0 to 1, y down, to find its cluster
 // clusterLights: how many lights the pixel's cluster lists, for the heat map
 vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 renderPosition,
-    vec3 normal, vec3 geometricNormal, vec3 tangent, vec3 bitangent, vec2 screen,
-    out uint clusterLights)
+    vec3 normal, vec3 geometricNormal, vec3 tangent, vec3 bitangent, vec3 occlusionTint,
+    vec2 screen, out uint clusterLights)
 {
     // A bumped normal can lean away from the eye on a surface seen at a slant, which the BRDF reads
     // as unlit; turn it toward the eye until it faces it, as the bump's slope would hide its back
@@ -1411,7 +1424,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             reflectedLight = mix(reflectedLight, rtSpecularLight * material.occlusion, traced);
         }
 #endif
-        ambient = spread * diffuseLight + mirrored * reflectedLight;
+        ambient = spread * diffuseLight * occlusionTint + mirrored * reflectedLight;
     } else
 #endif
     {
@@ -1421,7 +1434,7 @@ vec3 lightSurface(vec4 baseColor, Material material, vec3 viewPosition, vec3 ren
             ambientArriving = rtDiffuseLight * material.occlusion;
         }
 #endif
-        ambient = ambientArriving
+        ambient = ambientArriving * occlusionTint
             * (isFiber(material, tangent)
                 ? fiberAmbient(sRGBToLinear(baseColor.rgb), material)
                 : ambientReflectance(sRGBToLinear(baseColor.rgb), material, nDotV));

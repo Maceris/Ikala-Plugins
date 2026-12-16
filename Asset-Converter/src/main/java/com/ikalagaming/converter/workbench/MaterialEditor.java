@@ -47,6 +47,9 @@ public class MaterialEditor {
      */
     private static final float MAX_EMISSION = 2_000_000;
 
+    /** How far a pixel's drag moves the scatter distance, in meters. */
+    private static final float SCATTER_DRAG_SPEED = 0.001f;
+
     /** The extension the file dialogs list for a material's text form. */
     private static final String TEXT_EXTENSION = "yml";
 
@@ -227,6 +230,7 @@ public class MaterialEditor {
         material.setPressedDepth(source.getPressedDepth());
         material.setGlint(source.getGlint());
         material.setGlintDensity(source.getGlintDensity());
+        material.getScatterDistance().set(source.getScatterDistance());
         return material;
     }
 
@@ -430,6 +434,19 @@ public class MaterialEditor {
                 "%.0f",
                 SliderFlags.LOGARITHMIC)) {
             material.setGlintDensity(value[0]);
+        }
+        // Burley's d for red, green and blue: snow's is centimeters, more for blue
+        final Vector3f scatter = material.getScatterDistance();
+        color3[0] = scatter.x;
+        color3[1] = scatter.y;
+        color3[2] = scatter.z;
+        if (IkGui.dragFloat3(
+                "Scatter distance (m), Ultra",
+                color3,
+                SCATTER_DRAG_SPEED,
+                0,
+                MaterialText.MAX_SCATTER_DISTANCE)) {
+            scatter.set(color3[0], color3[1], color3[2]);
         }
     }
 

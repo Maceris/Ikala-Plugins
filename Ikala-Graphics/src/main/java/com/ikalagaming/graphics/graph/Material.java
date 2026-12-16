@@ -202,6 +202,15 @@ public class Material {
     /** How many facets that glint a square meter holds. */
     private float glintDensity;
 
+    /**
+     * How far light travels under the surface before it comes back out, for red, green and blue, in
+     * meters: the shape of Burley's normalized diffusion profile, d. Light falling on one spot
+     * comes back spread over a few times this, as in snow, where blue goes farther than red. Zero
+     * for none, the default; only Ultra quality draws it, and only on deformable surfaces near the
+     * camera, see the Ultra design note.
+     */
+    private final Vector3f scatterDistance;
+
     /** Create a default material with no texture. */
     public Material() {
         baseColor = new Vector4f(Material.DEFAULT_COLOR);
@@ -229,6 +238,7 @@ public class Material {
         pressedDepth = DEFAULT_PRESSED_DEPTH;
         glint = 0;
         glintDensity = DEFAULT_GLINT_DENSITY;
+        scatterDistance = new Vector3f();
     }
 
     /**
@@ -262,6 +272,7 @@ public class Material {
         pressedDepth = source.pressedDepth;
         glint = source.glint;
         glintDensity = source.glintDensity;
+        scatterDistance.set(source.scatterDistance);
         return this;
     }
 

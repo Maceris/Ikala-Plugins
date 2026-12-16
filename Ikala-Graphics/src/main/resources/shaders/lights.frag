@@ -107,17 +107,6 @@ float contactVisibility(ivec2 pixel, float depth)
     return sum / weights;
 }
 
-// Occlusion as light that bounces between nearby surfaces leaves it, so bright surfaces darken less:
-// Jimenez et al.'s 2016 fit, for the surface's albedo
-float multiBounce(float visible, vec3 albedo)
-{
-    vec3 a = 2.0404 * albedo - 0.3324;
-    vec3 b = -4.7951 * albedo + 0.6417;
-    vec3 c = 2.7552 * albedo + 0.6903;
-    vec3 bounced = max(vec3(visible), ((visible * a + b) * visible + c) * visible);
-    return dot(bounced, vec3(1.0 / 3.0));
-}
-
 void main()
 {
     // The g-buffer can be larger than the screen, but we draw 1:1 with it, so read by pixel
@@ -156,7 +145,12 @@ void main()
     vec3 viewPosition = viewPositionAt(pixel, outTextCoord);
     // What is close around the surface hides some of the light from all around, never direct light
     float contact = contactVisibility(pixel, depth);
-    material.occlusion *= multiBounce(contact, sRGBToLinear(baseColor.rgb));
+    // Light bouncing in the hidden part keeps the albedo's color: grey in the occlusion, the
+    // color in the tint the diffuse ambient light takes
+    vec3 bounced = multiBounce(contact, sRGBToLinear(baseColor.rgb));
+    float bouncedGrey = dot(bounced, vec3(1.0 / 3.0));
+    material.occlusion *= bouncedGrey;
+    vec3 occlusionTint = bounced / max(bouncedGrey, 1e-4);
     // The surface's own normal, from the positions at the pixels around it, taking the side of
     // each axis that stays on this surface. Where it still disagrees with the g-buffer's normal,
     // which normal maps tilt, the g-buffer's is used instead.
@@ -188,7 +182,7 @@ void main()
     noisePixel = ivec2(gl_FragCoord.xy);
     uint clusterLights;
     vec3 finalColor = lightSurface(baseColor, material, viewPosition, renderPosition.xyz, normal,
-        geometricNormal, tangent, bitangent, outTextCoord, clusterLights);
+        geometricNormal, tangent, bitangent, occlusionTint, outTextCoord, clusterLights);
 
     // Seen through the fog in front of it, the sampled light as well: the fog is linear in the light
     // behind it, so the filter can add it back after

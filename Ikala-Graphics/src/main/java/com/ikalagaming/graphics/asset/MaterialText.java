@@ -44,6 +44,7 @@ import java.util.Set;
  * pressedDepth: 0.05        # how deep a press reaches the full pressed look, in meters
  * glint: 0                  # how much of the sun's highlight comes as glints off facets
  * glintDensity: 100000      # how many glinting facets a square meter holds
+ * scatterDistance: [0, 0, 0] # how far light goes under the surface, red, green, blue, in meters
  * textures:                 # names, as the loader resolves them; leave one out for none
  *   baseColor: stone.png
  *   normal: stone.normal.png
@@ -119,6 +120,9 @@ public final class MaterialText {
     /** The key for how many glinting facets a square meter holds. */
     public static final String KEY_GLINT_DENSITY = "glintDensity";
 
+    /** The key for how far light goes under the surface. */
+    public static final String KEY_SCATTER_DISTANCE = "scatterDistance";
+
     /** The key for the texture names. */
     public static final String KEY_TEXTURES = "textures";
 
@@ -145,6 +149,9 @@ public final class MaterialText {
 
     /** The most glinting facets a square meter may hold. */
     public static final float MAX_GLINT_DENSITY = 10_000_000f;
+
+    /** The farthest light may go under a surface, in meters. */
+    public static final float MAX_SCATTER_DISTANCE = 1f;
 
     /** Clearcoat gloss when a file doesn't say: as glossy as varnish. */
     public static final float DEFAULT_CLEARCOAT_GLOSS = 1f;
@@ -174,6 +181,7 @@ public final class MaterialText {
                     KEY_PRESSED_DEPTH,
                     KEY_GLINT,
                     KEY_GLINT_DENSITY,
+                    KEY_SCATTER_DISTANCE,
                     KEY_TEXTURES);
 
     /** Every key the textures may have. */
@@ -256,6 +264,20 @@ public final class MaterialText {
         material.setPressedDepth(number(map, KEY_PRESSED_DEPTH, material.getPressedDepth()));
         material.setGlint(number(map, KEY_GLINT, material.getGlint()));
         material.setGlintDensity(number(map, KEY_GLINT_DENSITY, material.getGlintDensity()));
+        final float[] scatter = numbers(map, KEY_SCATTER_DISTANCE, 3);
+        if (scatter != null) {
+            for (float distance : scatter) {
+                if (!(distance >= 0 && distance <= MAX_SCATTER_DISTANCE)) {
+                    throw new AssetFormatException(
+                            KEY_SCATTER_DISTANCE
+                                    + " must be from 0 to "
+                                    + MAX_SCATTER_DISTANCE
+                                    + " meters, not "
+                                    + distance);
+                }
+            }
+            material.getScatterDistance().set(scatter[0], scatter[1], scatter[2]);
+        }
         MaterialSection.Textures textures = MaterialSection.Textures.NONE;
         if (map.containsKey(KEY_TEXTURES) && map.get(KEY_TEXTURES) != null) {
             final Map<?, ?> named = asMap(map.get(KEY_TEXTURES), KEY_TEXTURES);
@@ -357,7 +379,12 @@ public final class MaterialText {
                             Material.DEFAULT_GLINT_DENSITY,
                             1,
                             MAX_GLINT_DENSITY,
-                            "How many glinting facets a square meter holds"));
+                            "How many glinting facets a square meter holds"),
+                    Field.numbers(
+                            KEY_SCATTER_DISTANCE,
+                            List.of(0.0, 0.0, 0.0),
+                            "How far light goes under the surface, red, green and blue, in meters;"
+                                    + " Ultra only"));
 
     /**
      * A material's values as {@link #SCHEMA} has them.
@@ -405,6 +432,12 @@ public final class MaterialText {
         values.put(KEY_PRESSED_DEPTH, (double) material.getPressedDepth());
         values.put(KEY_GLINT, (double) material.getGlint());
         values.put(KEY_GLINT_DENSITY, (double) material.getGlintDensity());
+        values.put(
+                KEY_SCATTER_DISTANCE,
+                List.of(
+                        (double) material.getScatterDistance().x,
+                        (double) material.getScatterDistance().y,
+                        (double) material.getScatterDistance().z));
         return values;
     }
 
@@ -446,6 +479,12 @@ public final class MaterialText {
         material.setPressedDepth((float) read.number(KEY_PRESSED_DEPTH));
         material.setGlint((float) read.number(KEY_GLINT));
         material.setGlintDensity((float) read.number(KEY_GLINT_DENSITY));
+        final List<?> scatter = (List<?>) read.get(KEY_SCATTER_DISTANCE);
+        material.getScatterDistance()
+                .set(
+                        Math.clamp(number(scatter, 0), 0, MAX_SCATTER_DISTANCE),
+                        Math.clamp(number(scatter, 1), 0, MAX_SCATTER_DISTANCE),
+                        Math.clamp(number(scatter, 2), 0, MAX_SCATTER_DISTANCE));
         return material;
     }
 
@@ -535,6 +574,13 @@ public final class MaterialText {
         line(text, KEY_PRESSED_DEPTH, number(material.getPressedDepth()));
         line(text, KEY_GLINT, number(material.getGlint()));
         line(text, KEY_GLINT_DENSITY, number(material.getGlintDensity()));
+        line(
+                text,
+                KEY_SCATTER_DISTANCE,
+                list(
+                        material.getScatterDistance().x,
+                        material.getScatterDistance().y,
+                        material.getScatterDistance().z));
         final String[] keys = {
             TEXTURE_BASE_COLOR, TEXTURE_NORMAL, TEXTURE_PACKED, TEXTURE_EMISSIVE
         };

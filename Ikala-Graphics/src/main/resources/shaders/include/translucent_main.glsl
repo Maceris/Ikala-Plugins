@@ -177,7 +177,7 @@ void main() {
 #endif
     uint clusterLights;
     vec3 color = lightSurface(baseColor, material, outViewPosition.xyz, outWorldPosition.xyz, normal,
-        geometricNormal, tangent, bitangent, gl_FragCoord.xy / screenSize, clusterLights);
+        geometricNormal, tangent, bitangent, vec3(1.0), gl_FragCoord.xy / screenSize, clusterLights);
 
     // Seen through the fog in front of it: blended over the fogged scene behind, which is right for
     // one layer and near enough for more

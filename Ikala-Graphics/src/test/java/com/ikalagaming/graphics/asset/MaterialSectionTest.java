@@ -48,6 +48,7 @@ class MaterialSectionTest {
         material.setPressedDepth(0.25f);
         material.setGlint(0.26f);
         material.setGlintDensity(27_000f);
+        material.getScatterDistance().set(0.028f, 0.029f, 0.03f);
         return material;
     }
 
@@ -84,6 +85,7 @@ class MaterialSectionTest {
         assertEquals(expected.getPressedDepth(), actual.getPressedDepth());
         assertEquals(expected.getGlint(), actual.getGlint());
         assertEquals(expected.getGlintDensity(), actual.getGlintDensity());
+        assertEquals(expected.getScatterDistance(), actual.getScatterDistance());
     }
 
     /** Every value and name comes back from a file as it went in. */
@@ -145,6 +147,9 @@ class MaterialSectionTest {
                 "baseColor: [1, 1]",
                 "transparency: glass",
                 "textures: {bump: a}",
+                "scatterDistance: [0.01, 0.02]",
+                "scatterDistance: [0.01, 0.02, -0.1]",
+                "scatterDistance: [0.01, 0.02, 2]",
                 "- a list",
                 "a: [unclosed"
             })
@@ -198,6 +203,31 @@ class MaterialSectionTest {
         expected.setPressedDepth(plain.getPressedDepth());
         expected.setGlint(plain.getGlint());
         expected.setGlintDensity(plain.getGlintDensity());
+        expected.getScatterDistance().set(plain.getScatterDistance());
+        assertSame(expected, read.material());
+        assertEquals(NAMES, read.textures());
+    }
+
+    /**
+     * A record written before the scatter distance, which ends after glint density, reads with its
+     * default.
+     */
+    @Test
+    void testSecondRecord() {
+        final ByteBuffer encoded = MaterialSection.encode(everything(), NAMES);
+        final int names = encoded.limit() - MaterialSection.RECORD_SIZE;
+        final ByteBuffer second =
+                ByteBuffer.allocate(MaterialSection.SECOND_RECORD_SIZE + names)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        second.putInt(MaterialSection.SECOND_RECORD_SIZE);
+        second.put(encoded.slice(4, MaterialSection.SECOND_RECORD_SIZE - 4));
+        second.put(encoded.slice(MaterialSection.RECORD_SIZE, names));
+        final MaterialSection.Stored read =
+                MaterialSection.decode(
+                        new Section(
+                                MaterialSection.TAG, MaterialSection.VERSION, 1, second.flip()));
+        final Material expected = everything();
+        expected.getScatterDistance().set(new Material().getScatterDistance());
         assertSame(expected, read.material());
         assertEquals(NAMES, read.textures());
     }

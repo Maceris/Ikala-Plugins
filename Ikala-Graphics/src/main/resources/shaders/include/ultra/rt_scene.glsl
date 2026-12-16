@@ -34,14 +34,18 @@ struct RtGeometry {
 
 // The tables rays read past the push constants, see TopLevel: this frame's posed skinned parts,
 // see RtSkinnedHits, level of detail cells, see RtLodCells, media, see RtMedia, the radiance
-// cache's cells, see radiance_cache.glsl, and the media grid, see RtGrid, 0 for none
+// cache's cells, see radiance_cache.glsl, the media grid, see RtGrid, and the soft surfaces'
+// patches, see rt_prints.glsl, 0 for none
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtExtras {
     uvec2 skinned;
     uvec2 lodCells;
     uvec2 media;
     uvec2 radianceCache;
     uvec2 grid;
+    uvec2 patches;
 };
+
+#include "ultra/rt_prints.glsl"
 
 // The custom index of the one top level instance that holds this frame's media, boxes around them
 // that rays test themselves, see MediaGeometry
@@ -279,6 +283,19 @@ float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     if (all(equal(geometry.topLevel, uvec2(0)))) {
         return 1.0;
     }
+    // From inside a print, out over the top first, see rt_prints.glsl
+    RtPrint print;
+    if (rtInPrint(RtExtras(geometry.extras).patches, origin, print)) {
+        float climbed = rtPrintExit(print, origin, direction);
+        if (climbed < 0.0) {
+            return 0.0;
+        }
+        if (climbed >= tMax) {
+            return 1.0;
+        }
+        origin += direction * climbed;
+        tMax -= climbed;
+    }
     float through = 1.0;
     RtMedia media = RtMedia(RtExtras(geometry.extras).media);
     float u = rtMediaJitter(origin, direction);
@@ -487,6 +504,26 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     if (all(equal(geometry.topLevel, uvec2(0)))) {
         return hit;
     }
+    // From inside a print, out over the top first, see rt_prints.glsl; where its snow stops the
+    // ray, the hit is that snow, facing the ray
+    float skipped = 0.0;
+    RtPrint print;
+    if (rtInPrint(RtExtras(geometry.extras).patches, origin, print)) {
+        float climbed = rtPrintExit(print, origin, direction);
+        if (climbed < 0.0) {
+            hit.t = -climbed;
+            hit.normal = -direction;
+            hit.material = print.material;
+            hit.uv = fract((origin + direction * hit.t).xz + print.frame.cameraFraction);
+            return hit;
+        }
+        if (climbed >= tMax) {
+            return hit;
+        }
+        origin += direction * climbed;
+        tMax -= climbed;
+        skipped = climbed;
+    }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(geometry.topLevel), gl_RayFlagsNoneEXT,
         mask & ~RT_MASK_MEDIA, origin, 0.0, direction, tMax);
@@ -504,7 +541,7 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
     if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
         return hit;
     }
-    hit.t = rayQueryGetIntersectionTEXT(query, true);
+    hit.t = skipped + rayQueryGetIntersectionTEXT(query, true);
     uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
     vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
     vec3 weights = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);

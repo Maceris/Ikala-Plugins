@@ -46,6 +46,10 @@ struct Material
     // facets a square meter holds, see glintScale in lighting.glsl
     float glint;
     float glintDensity;
+    // How far light goes under the surface before it comes back out, for red, green and blue, in
+    // meters: the shape d of Burley's normalized diffusion profile; 0 for none. Ultra draws it on
+    // deformable surfaces near the camera, see ultra_light.comp
+    vec3 scatterDistance;
 };
 
 // The normal map's green channel points down the texture, as in DirectX

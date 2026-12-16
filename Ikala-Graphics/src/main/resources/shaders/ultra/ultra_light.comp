@@ -25,6 +25,7 @@
 #define FOG_SET 4
 #include "fog.glsl"
 #include "ultra/rt_scene.glsl"
+#include "ultra/rt_scatter.glsl"
 #include "ultra/ultra_gbuffer.glsl"
 
 layout(set = 5, binding = 0, rgba16f) uniform writeonly image2D sceneColor;
@@ -114,15 +115,6 @@ float contactVisibility(ivec2 pixel, float depth)
         }
     }
     return sum / weights;
-}
-
-float multiBounce(float visible, vec3 albedo)
-{
-    vec3 a = 2.0404 * albedo - 0.3324;
-    vec3 b = -4.7951 * albedo + 0.6417;
-    vec3 c = 2.7552 * albedo + 0.6903;
-    vec3 bounced = max(vec3(visible), ((visible * a + b) * visible + c) * visible);
-    return dot(bounced, vec3(1.0 / 3.0));
 }
 
 // How sharply the traced diffuse light's texels count less for a full pixel the farther they are
@@ -245,7 +237,12 @@ void main()
 
     vec3 viewPosition = viewPositionAt(pixel, size);
     float contact = contactVisibility(pixel, depth);
-    material.occlusion *= multiBounce(contact, sRGBToLinear(baseColor.rgb));
+    // Light bouncing in the hidden part keeps the albedo's color: grey in the occlusion, the
+    // color in the tint the diffuse ambient light takes
+    vec3 bounced = multiBounce(contact, sRGBToLinear(baseColor.rgb));
+    float bouncedGrey = dot(bounced, vec3(1.0 / 3.0));
+    material.occlusion *= bouncedGrey;
+    vec3 occlusionTint = bounced / max(bouncedGrey, 1e-4);
     vec3 geometricNormal = geometricNormalAt(pixel, size, viewPosition, normal, ownShape);
     vec4 renderPosition = invViewMatrix * vec4(viewPosition, 1);
     vec3 renderGeometric = normalize(mat3(invViewMatrix) * geometricNormal);
@@ -253,15 +250,16 @@ void main()
     // The sun, traced: toward a point on its disk, from just off the surface
     vec3 toSun = normalize(mat3(invViewMatrix) * -directionalLight.direction);
     float distance = length(viewPosition);
+    vec2 u = vec2(blueNoise(pixel), fract(blueNoise(pixel + ivec2(17, 43)) + GOLDEN));
+    vec3 sunRay = sunRadius > 0.0 ? coneDirection(toSun, sunRadius, u) : toSun;
+    float sunSeen = 0.0;
     if (dot(renderGeometric, toSun) <= 0.0 || directionalLight.intensity <= 0.0) {
         rtSunVisible = 0.0;
     } else {
-        vec2 u = vec2(blueNoise(pixel), fract(blueNoise(pixel + ivec2(17, 43)) + GOLDEN));
-        vec3 direction = sunRadius > 0.0 ? coneDirection(toSun, sunRadius, u) : toSun;
         vec3 origin = renderPosition.xyz + renderGeometric * rtOffset(distance);
+        sunSeen = rtVisibility(geometry, origin, sunRay, 10000.0, RT_MASK_SHADOW);
         // Through the clouds too, from their shadow map
-        rtSunVisible = rtVisibility(geometry, origin, direction, 10000.0, RT_MASK_SHADOW)
-            * cloudSunlight(renderPosition.xyz);
+        rtSunVisible = sunSeen * cloudSunlight(renderPosition.xyz);
     }
 
     // Every light is sampled by ray; with the filter, its light and the sun's are left out for it
@@ -280,7 +278,22 @@ void main()
     uint clusterLights;
     vec2 textCoord = (vec2(pixel) + 0.5) / vec2(size);
     vec3 finalColor = lightSurface(baseColor, material, viewPosition, renderPosition.xyz, normal,
-        geometricNormal, tangent, bitangent, textCoord, clusterLights);
+        geometricNormal, tangent, bitangent, occlusionTint, textCoord, clusterLights);
+    // Sunlight under soft surfaces near the camera, as in snow, spread by the material's profile,
+    // see rt_scatter.glsl
+    vec3 scatter = material.scatterDistance;
+    if (max(scatter.x, max(scatter.y, scatter.z)) > 0.0 && directionalLight.intensity > 0.0) {
+        RtPrint surface;
+        if (rtSoftSurfaceAt(RtExtras(geometry.extras).patches, renderPosition.xyz, surface)) {
+            vec3 moved = rtScatter(geometry, surface, renderPosition.xyz, renderGeometric, sunRay,
+                sunSeen,
+                rtOffset(distance), scatter, pixel);
+            vec3 albedo = sRGBToLinear(baseColor.rgb) * (1.0 - material.metallic);
+            finalColor = max(finalColor + albedo / PI * directionalLight.color
+                * directionalLight.intensity * cloudSunlight(renderPosition.xyz) * moved,
+                vec3(0.0));
+        }
+    }
 
     // Seen through the fog in front of it, the sampled light as well, as lights.frag does
     if ((fog.enabled & FOG_ENABLED) != 0) {

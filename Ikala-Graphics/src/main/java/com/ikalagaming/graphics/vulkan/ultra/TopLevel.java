@@ -102,7 +102,7 @@ public class TopLevel implements RenderStage {
     }
 
     /** The size of the extra table: five addresses. */
-    private static final int EXTRAS_SIZE = 5 * Long.BYTES;
+    private static final int EXTRAS_SIZE = 6 * Long.BYTES;
 
     /** The media's instance mask, RT_MASK_MEDIA in {@code rt_masks.glsl}. */
     private static final int MEDIA_MASK = 0x20;
@@ -256,6 +256,10 @@ public class TopLevel implements RenderStage {
                         && GraphicsManager.getSettings().ultraRadianceCache;
         extras.putLong(3 * Long.BYTES, cache != null && cacheUsed ? cache.readableAddress() : 0);
         extras.putLong(4 * Long.BYTES, media.gridAddress(state.frameIndex));
+        // Rays leaving prints climb out through the deformation field, see rt_prints.glsl
+        extras.putLong(
+                5 * Long.BYTES,
+                state.deformation == null ? 0 : state.deformation.patchAddress(state.frameIndex));
 
         final int lodCount = lods.instanceCount(state.frameIndex);
         final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;

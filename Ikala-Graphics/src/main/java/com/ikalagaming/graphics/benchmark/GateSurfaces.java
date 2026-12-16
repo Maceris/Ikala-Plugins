@@ -40,6 +40,16 @@ final class GateSurfaces {
     /** How many glinting facets a square meter of snow holds: grains about a millimeter across. */
     private static final float SNOW_GLINT_DENSITY = 1_000_000f;
 
+    /**
+     * How far light goes under snow before it comes back out, red, green and blue, in meters: blue
+     * goes farthest, as ice absorbs red.
+     */
+    private static final float SCATTER_RED = 0.005f;
+
+    private static final float SCATTER_GREEN = 0.01f;
+
+    private static final float SCATTER_BLUE = 0.02f;
+
     /** The snow's look. */
     private final Material snow;
 
@@ -63,6 +73,7 @@ final class GateSurfaces {
         snow.setPressedSmoothing(PRESSED_SMOOTHING);
         snow.setGlint(SNOW_GLINT);
         snow.setGlintDensity(SNOW_GLINT_DENSITY);
+        snow.getScatterDistance().set(SCATTER_RED, SCATTER_GREEN, SCATTER_BLUE);
     }
 
     /**

@@ -80,3 +80,6 @@ expected, so they average to the smooth highlight and stay energy conserving.
 - **Wrapped diffuse is left out (user decision)** to keep lighting energy conserving; the print walls it would light
   are mostly in the sun's shadow, and the material's subsurface value softens the diffuse light already.
 - Glints come from the sun only, for now; other lights shade the highlight smoothly.
+- **Light under the surface:** a material's scatter distance spreads sunlight under it by Burley's profile. Only
+  Ultra draws it, by rays from samples over the field near the camera (see Ultra). The other qualities have no rays
+  to find the light around a pixel, and the shadow cascades are too coarse at a few centimeters.

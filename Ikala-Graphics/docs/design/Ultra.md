@@ -59,6 +59,39 @@ so penumbras widen with distance to the occluder as they do in life. It replaces
 in the same lighting code, so everything else about a surface's light stays the same as in the other
 qualities.
 
+## Rays out of prints climb through the field
+
+The acceleration structures hold a soft surface's flat top as its section baked it, while near the camera the
+displaced patches draw it pressed in (see Deformable Surfaces). A ray from a print's floor would hit that flat top
+from below, and the print would be black. So a ray that starts inside a print (`rt_prints.glsl`) first marches the
+deformation field, half a texel a step, until it is over the top, and goes on from just above it. The print's walls
+stop it on the way, and a closest-hit ray takes the wall as its hit, with the surface's material. Building patches
+into the acceleration structures was the other way, but they change with every step, and rays from elsewhere still
+see the flat top, as the far tops and the cached shadows do.
+
+## Light under snow: Burley's profile over the field
+
+A material's scatter distance is the size d of Burley's normalized diffusion profile (Christensen and Burley 2015),
+one for red, green and blue. Light that goes in at one point comes back out spread around it, blue farthest in
+snow. Ultra draws it on the pressable surfaces near the camera (`rt_scatter.glsl`). The deformation field there
+gives the surface's shape around a pixel, so four samples are taken over the field, at radii from the profile's
+closed-form inverse (Golubev 2019). From each, a shadow ray goes toward the sun along the pixel's own sun ray. The
+pixel gets the profile-weighted difference between the light at the samples and the light at itself, a control
+variate, so evenly lit snow keeps the traced sun exactly and costs only the samples' noise at shadow edges.
+
+- **Rays, not the shadow cascades.** Looking the samples up in the cascades costs no rays, but at a profile a few
+  centimeters wide the cascades are too coarse and too soft. Their edges also don't lie where the traced sun's do,
+  so the difference drew bright and dark stripes along every shadow edge and teeth on print walls.
+- **The same sun direction for the pixel and its samples**, so the difference comes from the geometry, not from
+  which point of the sun's disk each ray picked.
+- **Only where the pixel's normal agrees with the field's.** Side faces of a snow layer lie within reach of the top
+  but aren't on it, and drew bright combs.
+- **Random walks, screen-space blurs and ReSTIR subsurface scattering were left out.** A random walk needs the
+  inside of the volume, which the height field doesn't give. A screen-space blur bleeds across depth edges and loses
+  what is off screen. ReSTIR is far more machinery than a few rays on the snow near the camera need.
+- It costs about 0.7 ms of the lighting pass at 1080p with snow filling the view. Nothing else in Ultra filters it,
+  so penumbras on snow are a little noisy.
+
 ## Light shadows by ray, filtered as a ratio
 
 Lights' shadows are traced too, every light alike, with or without a point shadow map. Rather than resample

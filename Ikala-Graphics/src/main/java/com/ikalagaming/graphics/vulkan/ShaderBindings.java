@@ -2214,8 +2214,16 @@ public class ShaderBindings {
             /** Offset in bytes to how many glinting facets a square meter holds. */
             public static final int GLINT_DENSITY = GLINT + Float.BYTES;
 
+            /**
+             * Offset in bytes to how far light goes under the surface, a vec3 in meters, aligned to
+             * 16 bytes as std430 puts a vec3.
+             */
+            public static final int SCATTER_DISTANCE =
+                    (int) SharedBuffer.align(GLINT_DENSITY + Float.BYTES);
+
             /** Total size of the struct in bytes, padded to 16 bytes. */
-            public static final int SIZEOF = (int) SharedBuffer.align(GLINT_DENSITY + Float.BYTES);
+            public static final int SIZEOF =
+                    (int) SharedBuffer.align(SCATTER_DISTANCE + 3 * Float.BYTES);
 
             /** Private constructor so this class is not instantiated. */
             private Material() {

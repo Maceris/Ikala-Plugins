@@ -23,8 +23,9 @@ import java.nio.charset.StandardCharsets;
  *       emission (3 floats, linear), then anisotropic, clearcoat, clearcoat gloss, metallic,
  *       roughness, sheen, sheen tint, specular, specular tint and subsurface (10 floats), then the
  *       pressed tint (3 floats, linear), pressed smoothing, pressed depth, glint and glint density
- *       (4 floats). Records written before the pressed look and glints end after subsurface, and
- *       read with their defaults.
+ *       (4 floats), then the scatter distance (3 floats, meters). Records written before the
+ *       pressed look and glints end after subsurface, and those written before the scatter distance
+ *       after glint density; what they leave out is read with its default.
  *   <li>The texture names, for base color, normal, packed occlusion/roughness/metal and emission in
  *       that order: each a byte length (int), 0 for none, then that many bytes of UTF-8.
  * </ol>
@@ -55,8 +56,11 @@ public final class MaterialSection {
     /** The size of the fixed record before the pressed look and glints were added. */
     static final int FIRST_RECORD_SIZE = 3 * Integer.BYTES + 17 * Float.BYTES;
 
+    /** The size of the fixed record before the scatter distance was added. */
+    static final int SECOND_RECORD_SIZE = FIRST_RECORD_SIZE + 7 * Float.BYTES;
+
     /** The size of the fixed record this version writes. */
-    static final int RECORD_SIZE = FIRST_RECORD_SIZE + 7 * Float.BYTES;
+    static final int RECORD_SIZE = SECOND_RECORD_SIZE + 3 * Float.BYTES;
 
     /** The longest texture name, in bytes. */
     static final int MAX_NAME = 4096;
@@ -156,6 +160,9 @@ public final class MaterialSection {
                 .putFloat(material.getPressedDepth())
                 .putFloat(material.getGlint())
                 .putFloat(material.getGlintDensity());
+        out.putFloat(material.getScatterDistance().x)
+                .putFloat(material.getScatterDistance().y)
+                .putFloat(material.getScatterDistance().z);
         for (byte[] name : bytes) {
             out.putInt(name.length).put(name);
         }
@@ -215,12 +222,15 @@ public final class MaterialSection {
         material.setSpecular(in.getFloat());
         material.setSpecularTint(in.getFloat());
         material.setSubsurface(in.getFloat());
-        if (recordSize >= RECORD_SIZE) {
+        if (recordSize >= SECOND_RECORD_SIZE) {
             material.getPressedTint().set(in.getFloat(), in.getFloat(), in.getFloat());
             material.setPressedSmoothing(in.getFloat());
             material.setPressedDepth(in.getFloat());
             material.setGlint(in.getFloat());
             material.setGlintDensity(in.getFloat());
+        }
+        if (recordSize >= RECORD_SIZE) {
+            material.getScatterDistance().set(in.getFloat(), in.getFloat(), in.getFloat());
         }
         in.position(start + recordSize);
         final String[] names = new String[4];

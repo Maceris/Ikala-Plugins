@@ -208,6 +208,12 @@ public class SceneRender implements RenderStage {
         materialData.putFloat(material.getPressedDepth());
         materialData.putFloat(material.getGlint());
         materialData.putFloat(material.getGlintDensity());
+        // Padding to the scatter distance's vec3 alignment
+        materialData.putFloat(0);
+        final Vector3f scatter = material.getScatterDistance();
+        materialData.putFloat(scatter.x);
+        materialData.putFloat(scatter.y);
+        materialData.putFloat(scatter.z);
         // Padding to the struct's size
         materialData.putFloat(0);
     }

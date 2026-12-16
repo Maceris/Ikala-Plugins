@@ -170,7 +170,10 @@ shade, a terraced slope read as one flat lawn. Contact AO fills that in from the
 
 - GTAO (Jimenez et al. 2016) over the alternatives: it integrates the cosine-weighted visible arc per slice, so it
   is the same ambient occlusion the rest of the lighting means, not a darkening to tune by eye, and it costs about
-  what SSAO does. Its multi-bounce fit keeps bright blocks from going grey in their creases.
+  what SSAO does. Its multi-bounce fit keeps bright blocks from going grey in their creases. The fit is per
+  channel, and the diffuse ambient light takes its color: the light kept is grey times a tint averaging 1, so a
+  tinted surface's creases keep its color, as light bouncing between its own faces does. Averaging the channels
+  to one grey value, as it was first written, turned creases in colored surfaces grey.
 - Half resolution, 2 slices of 4 steps each way, out to 1 m. Block creases are wide, and TAA averages the noise,
   which turns every frame. About 0.04 ms from 15 m up and 0.13 ms close to walls at 1920 x 1017.
 - The upsample weighs the 4 half resolution texels by how near their depth is, so occlusion doesn't bleed across
