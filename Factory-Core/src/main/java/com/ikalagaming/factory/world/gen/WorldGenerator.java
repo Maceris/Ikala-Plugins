@@ -336,6 +336,16 @@ public final class WorldGenerator {
                     runKind = here;
                 }
             }
+            for (Structures.Placement stop : roads.stopsOf(key)) {
+                final Structures.Instance piece = stop.instance();
+                out.add(
+                        String.format(
+                                "  stop, %s at %d %d %d",
+                                stop.structure().id(),
+                                piece.x() + piece.sizeX() / 2,
+                                piece.y(),
+                                piece.z() + piece.sizeZ() / 2));
+            }
             for (int i = every; i < last; i += every) {
                 out.add(
                         String.format(

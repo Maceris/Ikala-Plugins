@@ -2061,6 +2061,55 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     }
 
     /**
+     * Read a road's stops: what they can be, by weight, and how far apart they are.
+     *
+     * @param field The stops field.
+     * @return The stops, or null after an error.
+     */
+    private RoadKind.Stops roadStops(@NonNull FieldReader field) {
+        field.warnUnknownFields(WorldgenSchemas.STOPS);
+        final List<Structure> structures = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        boolean good = true;
+        for (FieldReader entry : field.get("structures").list()) {
+            entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
+            final FieldReader idField = entry.get("id");
+            final Optional<Structure> structure = structure(idField.string(), idField);
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
+            final double weight = weightField.number(1);
+            if (weight <= 0) {
+                weightField.error(ERROR_NOT_POSITIVE);
+                good = false;
+                continue;
+            }
+            if (structure.isEmpty()) {
+                good = false;
+                continue;
+            }
+            structures.add(structure.get());
+            weights.add(weight);
+        }
+        if (good && structures.isEmpty()) {
+            field.get("structures").error(ERROR_EMPTY_LIST);
+            return null;
+        }
+        final double[] spacing = field.get(FIELD_SPACING).numbers(RANGE_LENGTH);
+        if (!good) {
+            return null;
+        }
+        try {
+            return new RoadKind.Stops(
+                    structures,
+                    weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    (int) spacing[0],
+                    (int) spacing[1]);
+        } catch (IllegalArgumentException e) {
+            field.error("WORLDGEN_BAD_ROAD", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Build a kind of road: which settlements it joins and what it is made of.
      *
      * @param id The ID.
@@ -2109,6 +2158,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                             field.get("light_spacing")
                                     .integer(WorldgenSchemas.DEFAULT_LIGHT_SPACING));
         }
+        final RoadKind.Stops stops = root.has("stops") ? roadStops(root.get("stops")) : null;
+        if (root.has("stops") && stops == null) {
+            good = false;
+        }
         final RoadKind.Link link =
                 "nearest".equals(root.get("link").string(WorldgenSchemas.LINK_NEIGHBORS))
                         ? RoadKind.Link.NEAREST
@@ -2130,6 +2183,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("max_grade").number(WorldgenSchemas.DEFAULT_ROAD_GRADE),
                     bridge,
                     tunnel,
+                    stops,
                     root.get(FIELD_PRIORITY).integer(0),
                     WorldgenHash.seed(seed, Kind.ROAD.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {

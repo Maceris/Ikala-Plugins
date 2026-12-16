@@ -122,6 +122,9 @@ final class Structures {
     /** How far past a group's steps its paths look for the ground, in blocks. */
     private static final int PATH_SLACK = 4;
 
+    /** How far above and below the road a stop beside it looks for the ground, in blocks. */
+    private static final int STOP_REACH = 16;
+
     /** The anchor a path starts from, at a piece's door. */
     static final String DOOR_ANCHOR = "door";
 
@@ -376,7 +379,7 @@ final class Structures {
      * @param indices Each block's index in the chunk.
      * @param blocks The blocks, air included.
      */
-    private record Part(int[] indices, Block[] blocks) {}
+    record Part(int[] indices, Block[] blocks) {}
 
     /** The structure sets, in order. */
     private final List<StructureSet> sets;
@@ -528,6 +531,14 @@ final class Structures {
                                         + structure.clearance());
             }
             reach[s] = set.spacing() + most;
+        }
+        for (RoadKind kind : roadKinds) {
+            if (kind.stops() != null) {
+                for (Structure structure : kind.stops().structures()) {
+                    turnTemplates(structure);
+                    structure.members().forEach(this::turnTemplates);
+                }
+            }
         }
         this.probe = probe;
         roads =
@@ -1346,6 +1357,74 @@ final class Structures {
         }
         return Placement.whole(
                 structure, pieces, lanes, bounds, around(bounds, structure.clearance()));
+    }
+
+    /**
+     * Fit a road's stop beside it: a structure turned to face the road, on the ground near a spot,
+     * with a path from its door to the road's edge.
+     *
+     * @param structure What stands there, not a group or village.
+     * @param turns How many quarter turns, so its front faces the road.
+     * @param midX The spot's x, about where its middle goes.
+     * @param midZ The spot's z.
+     * @param edge Where its path meets the road: x, the bed's height, z.
+     * @param width How wide its path is.
+     * @param block What its path is made of.
+     * @param seed Its own seed.
+     * @return Its placement, or why it doesn't fit there.
+     */
+    Placement placeStop(
+            @NonNull Structure structure,
+            int turns,
+            long midX,
+            long midZ,
+            long @NonNull [] edge,
+            int width,
+            @NonNull Block block,
+            long seed) {
+        final int[] size = size(structure, turns, seed);
+        final long x = midX - size[0] / 2;
+        final long z = midZ - size[2] / 2;
+        final Fit fit =
+                fit(
+                        structure,
+                        size,
+                        turns,
+                        x,
+                        z,
+                        seed,
+                        edge[1] + STOP_REACH,
+                        edge[1] - STOP_REACH,
+                        null);
+        if (fit.instance() == null) {
+            return Placement.rejected(fit.reason());
+        }
+        final Instance piece = fit.instance();
+        final Lane lane =
+                doorPath(
+                        piece,
+                        0,
+                        -1,
+                        edge[0],
+                        edge[2],
+                        edge[1],
+                        width,
+                        block,
+                        structure.maxStep() + PATH_SLACK);
+        final Footprint bounds =
+                new Footprint(
+                        Math.min(piece.bounds().minX(), lane.bounds().minX()),
+                        Math.min(piece.bounds().minY(), lane.bounds().minY()),
+                        Math.min(piece.bounds().minZ(), lane.bounds().minZ()),
+                        Math.max(piece.bounds().maxX(), lane.bounds().maxX()),
+                        Math.max(piece.bounds().maxY(), lane.bounds().maxY()),
+                        Math.max(piece.bounds().maxZ(), lane.bounds().maxZ()));
+        return Placement.whole(
+                structure,
+                List.of(piece),
+                List.of(lane),
+                bounds,
+                around(bounds, structure.clearance()));
     }
 
     /**
@@ -2534,13 +2613,23 @@ final class Structures {
      * @return Its blocks in each chunk it reaches.
      */
     private Map<ChunkPos, Part> layout(PartKey key) {
-        final Placement placement = placements.get(key.cell());
+        return layout(placements.get(key.cell()), key.part());
+    }
+
+    /**
+     * Lay out one piece's or lane's blocks of a placement, which a cell or a road's stop holds.
+     *
+     * @param placement The placement.
+     * @param part The piece's index, or a lane's index plus one, negated.
+     * @return Its blocks in each chunk it reaches.
+     */
+    Map<ChunkPos, Part> layout(@NonNull Placement placement, int part) {
         final Map<ChunkPos, List<Integer>> indices = new HashMap<>();
         final Map<ChunkPos, List<Block>> blocks = new HashMap<>();
-        if (key.part() >= 0) {
-            layPiece(placement.pieces().get(key.part()), indices, blocks);
+        if (part >= 0) {
+            layPiece(placement.pieces().get(part), indices, blocks);
         } else {
-            layLane(placement, placement.lanes().get(-key.part() - 1), indices, blocks);
+            layLane(placement, placement.lanes().get(-part - 1), indices, blocks);
         }
         final Map<ChunkPos, Part> out = new HashMap<>();
         for (Map.Entry<ChunkPos, List<Integer>> entry : indices.entrySet()) {
@@ -2835,7 +2924,7 @@ final class Structures {
      * @param chunk The chunk.
      * @param part The part.
      */
-    private static void write(Chunk chunk, Part part) {
+    static void write(Chunk chunk, Part part) {
         final int size = World.CHUNK_SIZE;
         for (int i = 0; i < part.indices().length; ++i) {
             final int index = part.indices()[i];

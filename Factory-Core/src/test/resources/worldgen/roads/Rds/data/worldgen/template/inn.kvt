@@ -1,0 +1,8 @@
+/* A stop beside a road: a hut of inn blocks, its door on its south side */
+{ground:1,
+ palette:[N;{key:"s", block:"test:stone"}, {key:"#", block:"test:inn"}],
+ layers:[N;
+  {rows:[T;"sssss","sssss","sssss","sssss","sssss"]},
+  {rows:[T;"#####","#   #","#   #","#   #","## ##"]},
+  {rows:[T;"#####","#   #","#   #","#   #","## ##"]},
+  {rows:[T;"#####","#####","#####","#####","#####"]}]}

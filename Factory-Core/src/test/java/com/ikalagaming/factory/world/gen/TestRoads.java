@@ -41,11 +41,29 @@ class TestRoads {
     /** The block lining the fixture road's tunnels. */
     private static final String LINING = "test:lining";
 
+    /** The block the fixture's stops are made of. */
+    private static final String INN = "test:inn";
+
+    /** How far above its template's bottom a stop's roof is. */
+    private static final int INN_ROOF = 3;
+
+    /** A spacing for stops, in blocks. */
+    private static final int STOP_FAR = 300;
+
+    /** How far from its road's bed a stop's middle may be, in blocks. */
+    private static final double STOP_NEAR = 16;
+
+    /** How near its ends a road may pass between its own settlement's houses, in blocks. */
+    private static final double ENDS = 32;
+
     /** The fixture road's tunnels' lights. */
     private static final String LAMP = "test:lamp";
 
-    /** How many points into a tunnel its mouth reaches, where the cutting meets the rock. */
-    private static final int MOUTH = 2;
+    /**
+     * How many points into a tunnel its mouth reaches, where the cutting meets the rock: further on
+     * a diagonal, where the cutting's columns reach past the tunnel's first points.
+     */
+    private static final int MOUTH = 4;
 
     /** The fixture's road kind, joining neighboring posts. */
     private static final int ROAD_KIND = 0;
@@ -382,7 +400,15 @@ class TestRoads {
         final TerrainProbe probe =
                 new TerrainProbe(type.density(), type.fluids(), PROBE_TOP, PROBE_BOTTOM);
         final RoadRouter.Result open =
-                RoadRouter.route(probe, from, to, corridor, List.of(), ROAD_GRADE, false, SPAN);
+                RoadRouter.route(
+                        probe,
+                        from,
+                        to,
+                        corridor,
+                        RoadRouter.Obstacles.NONE,
+                        ROAD_GRADE,
+                        false,
+                        SPAN);
         assertNotNull(open.points(), "Without the wall the ends are joined: " + open.reason());
 
         // A square ring around the goal, thicker than the longest step
@@ -409,7 +435,15 @@ class TestRoads {
                                 to[0] + WALL_OUT,
                                 to[1] + WALL_IN));
         final RoadRouter.Result walled =
-                RoadRouter.route(probe, from, to, corridor, wall, ROAD_GRADE, false, SPAN);
+                RoadRouter.route(
+                        probe,
+                        from,
+                        to,
+                        corridor,
+                        RoadRouter.Obstacles.of(wall),
+                        ROAD_GRADE,
+                        false,
+                        SPAN);
         assertEquals(RoadRouter.NO_WAY, walled.reason());
         assertTrue(
                 walled.visits() <= RoadRouter.CUT_OFF_VISITS,
@@ -547,10 +581,157 @@ class TestRoads {
         assertTrue(lights > 0, "No light hangs in any tunnel");
     }
 
+    /**
+     * Roads go around other structures: away from their ends, no bed point is inside a piece of the
+     * fixture's huts, which stand every 48 blocks.
+     */
+    @Test
+    void testRoadsKeepOutOfStructures() {
+        final WorldGenerator generator = TestStructures.generator("roads", "structures");
+        final Structures structures = generator.getStructures();
+        final Roads roads = structures.roads();
+        int checked = 0;
+        int routes = 0;
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            if (!route.built()) {
+                continue;
+            }
+            ++routes;
+            final int n = route.xs().length;
+            for (int i = 0; i < n; ++i) {
+                final double x = route.xs()[i];
+                final double z = route.zs()[i];
+                if (Math.hypot(x - route.xs()[0], z - route.zs()[0]) <= ENDS
+                        || Math.hypot(x - route.xs()[n - 1], z - route.zs()[n - 1]) <= ENDS) {
+                    continue;
+                }
+                final long bx = Math.round(x);
+                final long bz = Math.round(z);
+                for (Structures.Footprint piece :
+                        structures.pieceBounds(new Structures.Footprint(bx, 0, bz, bx, 0, bz))) {
+                    assertFalse(
+                            bx >= piece.minX()
+                                    && bx <= piece.maxX()
+                                    && bz >= piece.minZ()
+                                    && bz <= piece.maxZ(),
+                            "The road runs through a piece at " + bx + " " + bz);
+                }
+                ++checked;
+            }
+        }
+        assertTrue(routes > 0, "No road was built among the huts, so this tests nothing");
+        assertTrue(checked > 0, "No point was checked, so this tests nothing");
+    }
+
+    /**
+     * Stops stand beside their road: none on its bed, each within a few blocks of it, no more of
+     * them than its length allows, and their blocks are in the world.
+     */
+    @Test
+    void testRoadStops() {
+        final WorldGenerator generator = TestStructures.generator("roads");
+        final Roads roads = generator.getStructures().roads();
+        final RoadKind.Stops wanted = roads.kinds().get(ROAD_KIND).stops();
+        assertNotNull(wanted, "The fixture's roads have stops");
+        int count = 0;
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            final List<Structures.Placement> stops = roads.stopsOf(key);
+            if (!route.built()) {
+                assertTrue(stops.isEmpty(), "A road that isn't built has no stops");
+                continue;
+            }
+            assertTrue(
+                    stops.size() <= Math.ceil(route.length() / wanted.minSpacing()),
+                    "More stops than the road's length allows");
+            for (Structures.Placement stop : stops) {
+                final Structures.Instance piece = stop.instance();
+                final Structures.Footprint keep = piece.footprint();
+                final long midX = piece.x() + piece.sizeX() / 2;
+                final long midZ = piece.z() + piece.sizeZ() / 2;
+                double nearest = Double.MAX_VALUE;
+                for (int i = 0; i < route.xs().length; ++i) {
+                    final long x = Math.round(route.xs()[i]);
+                    final long z = Math.round(route.zs()[i]);
+                    assertFalse(
+                            x >= keep.minX()
+                                    && x <= keep.maxX()
+                                    && z >= keep.minZ()
+                                    && z <= keep.maxZ(),
+                            "A stop stands on its road at " + x + " " + z);
+                    nearest = Math.min(nearest, Math.hypot(x - midX, z - midZ));
+                }
+                assertTrue(
+                        nearest <= STOP_NEAR,
+                        "A stop at " + midX + " " + midZ + " is " + nearest + " from its road");
+                assertEquals(
+                        INN,
+                        block(generator, midX, piece.y() + INN_ROOF, midZ).getName(),
+                        "The stop's roof isn't in the world at " + midX + " " + midZ);
+                ++count;
+            }
+        }
+        assertTrue(count > 0, "No road has a stop, so this tests nothing");
+    }
+
+    /** Every road's stops are the same whichever roads are worked out first. */
+    @Test
+    void testStopsAgree() {
+        final Roads forward = roads();
+        final Roads backward = roads();
+        final List<Roads.RoadKey> keys = keys(forward, ROAD_KIND);
+        final Map<Roads.RoadKey, List<String>> first = new HashMap<>();
+        for (Roads.RoadKey key : keys) {
+            first.put(key, describe(forward.stopsOf(key)));
+        }
+        for (Roads.RoadKey key : keys.reversed()) {
+            assertEquals(first.get(key), describe(backward.stopsOf(key)), "Stops differ");
+        }
+    }
+
+    /**
+     * Where some stops are and what they are, to compare.
+     *
+     * @param stops The stops.
+     * @return One line each.
+     */
+    private static List<String> describe(List<Structures.Placement> stops) {
+        final List<String> out = new ArrayList<>();
+        for (Structures.Placement stop : stops) {
+            final Structures.Instance piece = stop.instance();
+            out.add(
+                    stop.structure().id()
+                            + " "
+                            + piece.x()
+                            + " "
+                            + piece.y()
+                            + " "
+                            + piece.z()
+                            + " "
+                            + piece.turns());
+        }
+        return out;
+    }
+
     /** A kind of road that can't work is refused. */
     @Test
     void testBadKinds() {
         final Block block = new Block("test:road", null);
+        final List<Structure> inns = roads().kinds().get(ROAD_KIND).stops().structures();
+        final double[] one = {1};
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RoadKind.Stops(List.of(), new double[0], 1, 2),
+                "Stops need something to stand there");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RoadKind.Stops(inns, one, STOP_FAR, STOP_FAR / 2),
+                "Stops' spacing must be lowest first");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RoadKind.Stops(inns, one, 0, STOP_FAR),
+                "Stops' spacing must be at least 1");
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
@@ -567,6 +748,7 @@ class TestRoads {
                                 0.1,
                                 null,
                                 null,
+                                null,
                                 0,
                                 0));
         assertThrows(
@@ -585,6 +767,7 @@ class TestRoads {
                                 0,
                                 null,
                                 null,
+                                null,
                                 0,
                                 0));
         assertThrows(
@@ -601,6 +784,7 @@ class TestRoads {
                                 null,
                                 block,
                                 0.1,
+                                null,
                                 null,
                                 null,
                                 0,

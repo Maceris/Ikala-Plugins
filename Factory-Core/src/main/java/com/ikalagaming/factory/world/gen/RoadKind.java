@@ -23,6 +23,7 @@ import java.util.List;
  * @param maxGrade How steep it climbs at most: rise over run.
  * @param bridge How it crosses water and deep valleys, or null if it goes around them.
  * @param tunnel What lines and lights its tunnels, or null for bare, dark rock.
+ * @param stops What stands beside it along the way, or null for nothing.
  * @param priority When it is joined among the other kinds, low first; ties go by ID. A pair an
  *     earlier kind joined isn't joined again.
  * @param salt Its seed, from the world seed and its ID.
@@ -40,6 +41,7 @@ public record RoadKind(
         double maxGrade,
         Bridge bridge,
         Tunnel tunnel,
+        Stops stops,
         int priority,
         long salt) {
 
@@ -91,6 +93,70 @@ public record RoadKind(
         }
     }
 
+    /**
+     * The stops beside a kind of road, such as inns, spread along it.
+     *
+     * @param structures What a stop can be, each a single structure.
+     * @param weights How likely each is.
+     * @param minSpacing How far apart along the road stops and the settlements at its ends are at
+     *     least, in blocks, where it has any.
+     * @param maxSpacing How far apart they are at most where the road is long enough for a stop.
+     */
+    public record Stops(
+            @NonNull List<Structure> structures,
+            double @NonNull [] weights,
+            int minSpacing,
+            int maxSpacing) {
+
+        /**
+         * Check the numbers.
+         *
+         * @param structures What a stop can be.
+         * @param weights Their weights.
+         * @param minSpacing The least spacing.
+         * @param maxSpacing The most.
+         */
+        public Stops {
+            structures = List.copyOf(structures);
+            weights = weights.clone();
+            if (structures.isEmpty() || structures.size() != weights.length) {
+                throw new IllegalArgumentException("stops need structures, one weight each");
+            }
+            for (Structure structure : structures) {
+                if (structure.group() != null || structure.village() != null) {
+                    throw new IllegalArgumentException(
+                            "a stop must be a single structure, not a group or village: "
+                                    + structure.id());
+                }
+            }
+            if (minSpacing < 1 || maxSpacing < minSpacing) {
+                throw new IllegalArgumentException(
+                        "stops' spacing must be at least 1, lowest first");
+            }
+        }
+
+        /**
+         * Pick a structure by weight.
+         *
+         * @param roll A number from 0 up to 1.
+         * @return The structure.
+         */
+        public Structure pick(double roll) {
+            double total = 0;
+            for (double weight : weights) {
+                total += weight;
+            }
+            double left = roll * total;
+            for (int i = 0; i < weights.length; ++i) {
+                left -= weights[i];
+                if (left < 0) {
+                    return structures.get(i);
+                }
+            }
+            return structures.getLast();
+        }
+    }
+
     /** How a kind of road chooses which sites to join. */
     public enum Link {
         /**
@@ -117,6 +183,7 @@ public record RoadKind(
      * @param maxGrade Its greatest grade.
      * @param bridge Its bridges, or null.
      * @param tunnel Its tunnels' lining and lights, or null.
+     * @param stops Its stops, or null.
      * @param priority When it is joined.
      * @param salt Its seed.
      */

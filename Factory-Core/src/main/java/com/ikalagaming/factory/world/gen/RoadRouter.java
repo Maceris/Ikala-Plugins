@@ -90,7 +90,7 @@ final class RoadRouter {
     private static final double FORD_COST = 4.0;
 
     /** How near its ends a route may pass between houses, in blocks. */
-    private static final double END_CLEAR = 2.0 * FINE_STEP;
+    static final double END_CLEAR = 2.0 * FINE_STEP;
 
     /** The widest road that fords shallow water rather than bridging it, in blocks. */
     static final int FORD_WIDTH = 3;
@@ -128,6 +128,36 @@ final class RoadRouter {
         }
     }
 
+    /** What a route keeps out of, such as houses. */
+    @FunctionalInterface
+    interface Obstacles {
+
+        /** Nothing in the way. */
+        Obstacles NONE = (x0, z0, x1, z1) -> false;
+
+        /**
+         * Whether a straight line between two columns passes through any.
+         *
+         * @param x0 The first column's x.
+         * @param z0 The first column's z.
+         * @param x1 The second column's x.
+         * @param z1 The second column's z.
+         * @return True if it does.
+         */
+        boolean crosses(long x0, long z0, long x1, long z1);
+
+        /**
+         * Some boxes.
+         *
+         * @param areas The boxes.
+         * @return The obstacles.
+         */
+        static Obstacles of(@NonNull List<Area> areas) {
+            final List<Area> copy = List.copyOf(areas);
+            return (x0, z0, x1, z1) -> crossesAny(copy, x0, z0, x1, z1);
+        }
+    }
+
     /**
      * What a search found.
      *
@@ -159,7 +189,7 @@ final class RoadRouter {
      * @param from The start, {x, z}.
      * @param to The goal, {x, z}.
      * @param corridor Where the route may go.
-     * @param blocked The boxes it must keep out of, such as houses.
+     * @param blocked What it must keep out of, such as houses.
      * @param maxGrade The road's greatest grade.
      * @param fords Whether it may ford shallow water.
      * @param maxSpan The widest water it bridges, or 0 if it doesn't.
@@ -170,7 +200,7 @@ final class RoadRouter {
             long @NonNull [] from,
             long @NonNull [] to,
             @NonNull Area corridor,
-            @NonNull List<Area> blocked,
+            @NonNull Obstacles blocked,
             double maxGrade,
             boolean fords,
             int maxSpan) {
@@ -226,7 +256,10 @@ final class RoadRouter {
                 final long x = nx * step;
                 final long z = nz * step;
                 final long next = key(nx, nz);
-                if (!allowed(x, z, from, to, corridor, blocked)) {
+                if (!allowed(x, z, from, to, corridor, blocked)
+                        || (!nearEnd(gx * step, gz * step, from, to)
+                                && !nearEnd(x, z, from, to)
+                                && blocked.crosses(gx * step, gz * step, x, z))) {
                     continue;
                 }
                 final double price =
@@ -282,7 +315,7 @@ final class RoadRouter {
      * @param from The start, {x, z}.
      * @param to The goal, {x, z}.
      * @param corridor Where the route may go.
-     * @param blocked The boxes it must keep out of.
+     * @param blocked What it must keep out of.
      * @param maxGrade The road's greatest grade.
      * @param fords Whether it may ford shallow water.
      * @param maxSpan The widest water it bridges, or 0 if it doesn't.
@@ -296,7 +329,7 @@ final class RoadRouter {
             long[] from,
             long[] to,
             Area corridor,
-            List<Area> blocked,
+            Obstacles blocked,
             double maxGrade,
             boolean fords,
             int maxSpan) {
@@ -364,12 +397,12 @@ final class RoadRouter {
      * @param from The start, {x, z}.
      * @param to The goal, {x, z}.
      * @param corridor Where the route may go.
-     * @param blocked The boxes it must keep out of.
+     * @param blocked What it must keep out of.
      * @return True if it may.
      */
     private static boolean allowed(
-            long x, long z, long[] from, long[] to, Area corridor, List<Area> blocked) {
-        return corridor.contains(x, z) && (nearEnd(x, z, from, to) || !inside(blocked, x, z));
+            long x, long z, long[] from, long[] to, Area corridor, Obstacles blocked) {
+        return corridor.contains(x, z) && (nearEnd(x, z, from, to) || !blocked.crosses(x, z, x, z));
     }
 
     /**
@@ -452,7 +485,7 @@ final class RoadRouter {
      * @param from The start, {x, z}.
      * @param to The goal, {x, z}.
      * @param corridor Where the route may go.
-     * @param blocked The boxes it must keep out of.
+     * @param blocked What it must keep out of.
      * @return How many moves long it is, or 0 if there is none.
      */
     private static int tunnel(
@@ -466,7 +499,7 @@ final class RoadRouter {
             long[] from,
             long[] to,
             Area corridor,
-            List<Area> blocked) {
+            Obstacles blocked) {
         if (here.ground() == TerrainProbe.NONE || here.wet()) {
             return 0;
         }
@@ -620,20 +653,63 @@ final class RoadRouter {
     }
 
     /**
-     * Whether a column is in any of some boxes.
+     * Whether a straight line between two columns passes through any of some boxes.
      *
      * @param areas The boxes.
-     * @param x The x.
-     * @param z The z.
-     * @return True if in one.
+     * @param x0 The first column's x.
+     * @param z0 The first column's z.
+     * @param x1 The second column's x.
+     * @param z1 The second column's z.
+     * @return True if it passes through one.
      */
-    private static boolean inside(List<Area> areas, long x, long z) {
+    static boolean crossesAny(List<Area> areas, long x0, long z0, long x1, long z1) {
         for (int i = 0; i < areas.size(); ++i) {
-            if (areas.get(i).contains(x, z)) {
+            if (crosses(areas.get(i), x0, z0, x1, z1)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a straight line between two columns passes through a box, clipping it to the box's
+     * sides in turn.
+     *
+     * @param area The box.
+     * @param x0 The first column's x.
+     * @param z0 The first column's z.
+     * @param x1 The second column's x.
+     * @param z1 The second column's z.
+     * @return True if it does.
+     */
+    private static boolean crosses(Area area, long x0, long z0, long x1, long z1) {
+        double low = 0;
+        double high = 1;
+        final double[] starts = {x0, z0};
+        final double[] runs = {(double) x1 - x0, (double) z1 - z0};
+        final double[] mins = {area.minX(), area.minZ()};
+        final double[] maxes = {area.maxX(), area.maxZ()};
+        for (int axis = 0; axis < 2; ++axis) {
+            if (runs[axis] == 0) {
+                if (starts[axis] < mins[axis] || starts[axis] > maxes[axis]) {
+                    return false;
+                }
+                continue;
+            }
+            double enter = (mins[axis] - starts[axis]) / runs[axis];
+            double leave = (maxes[axis] - starts[axis]) / runs[axis];
+            if (enter > leave) {
+                final double swap = enter;
+                enter = leave;
+                leave = swap;
+            }
+            low = Math.max(low, enter);
+            high = Math.min(high, leave);
+            if (low > high) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

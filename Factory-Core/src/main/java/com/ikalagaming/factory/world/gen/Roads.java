@@ -55,6 +55,45 @@ final class Roads {
     /** How many stretches' layouts to keep. */
     private static final int LAYOUT_CAPACITY = 4096;
 
+    /** How many points either way a stop's direction across the road is taken over. */
+    static final int STOP_AIM = 8;
+
+    /** How far apart along the road the spots a stop tries are, in points. */
+    private static final int STOP_SHIFT = 32;
+
+    /** How many spots a stop tries each way along the road from where it falls. */
+    private static final int STOP_SHIFTS = 16;
+
+    /**
+     * How far above or below a road's bed a stop beside it may stand, by the probe, before it is
+     * fitted; steeper spots are passed over.
+     */
+    private static final int STOP_RISE = 12;
+
+    /** How wide the path from a stop's door to the road is. */
+    private static final int STOP_PATH_WIDTH = 2;
+
+    /** Salt for where along the road each stop falls. */
+    private static final long SALT_STOP_ALONG = 0x5370_0001L;
+
+    /** Salt for what each stop is. */
+    private static final long SALT_STOP_KIND = 0x5370_1001L;
+
+    /** Salt for which side of the road each stop tries first. */
+    private static final long SALT_STOP_SIDE = 0x5370_2001L;
+
+    /** Mixes each stop's number into its seed, and each roll's salt into the road's hash. */
+    private static final long SALT_STOP_SEED = 0x9E37_79B9_7F4A_7C15L;
+
+    /** Half, for a coin toss. */
+    private static final double HALF = 0.5;
+
+    /** Drops a hash to the 53 bits a double holds. */
+    private static final int UNIT_SHIFT = 11;
+
+    /** Scales 53 bits to 0 up to 1. */
+    private static final double UNIT_SCALE = 0x1.0p-53;
+
     /** How many of the bed's points a stretch holds. */
     static final int STRETCH = 64;
 
@@ -153,6 +192,18 @@ final class Roads {
 
     /** How many of the bed's points share one footprint box. */
     private static final int FOOTPRINT_POINTS = 8;
+
+    /** How wide the tiles are that a route's obstacles are found in, in blocks. */
+    private static final int OBSTACLE_TILE = 64;
+
+    /** How many swings a switchback's turn tries, shorter each time, before keeping the first. */
+    private static final int SWING_TRIES = 4;
+
+    /** How many times a road is routed at most, keeping further off the pieces it ran into. */
+    private static final int KEEPOUT_TRIES = 4;
+
+    /** How much further off a piece a road ran into is kept on each try, in blocks. */
+    private static final int KEEPOUT_WIDEN = 8;
 
     /** How far houses keep the routes out past their walls, in blocks. */
     private static final int HOUSE_CLEAR = 3;
@@ -298,6 +349,15 @@ final class Roads {
     private record StretchKey(RoadKey road, int stretch) {}
 
     /**
+     * One piece or lane of a road's stop, laid out on its own.
+     *
+     * @param road The road.
+     * @param stop Which of its stops.
+     * @param part The piece's index, or a lane's index plus one, negated.
+     */
+    private record StopKey(RoadKey road, int stop, int part) {}
+
+    /**
      * The roads near one square of the world.
      *
      * @param kind The kind's index.
@@ -346,6 +406,14 @@ final class Roads {
     /** Each stretch's blocks, by chunk. */
     private final ComputeCache<StretchKey, Map<ChunkPos, Part>> layouts =
             new ComputeCache<>(LAYOUT_CAPACITY, this::layout);
+
+    /** Each built road's stops. */
+    private final ComputeCache<RoadKey, List<Structures.Placement>> stops =
+            new ComputeCache<>(ROUTE_CAPACITY, this::stopsOn);
+
+    /** Each stop's pieces' and lanes' blocks, by chunk. */
+    private final ComputeCache<StopKey, Map<ChunkPos, Structures.Part>> stopLayouts =
+            new ComputeCache<>(LAYOUT_CAPACITY, this::layoutStop);
 
     /**
      * Set up the layer.
@@ -873,6 +941,8 @@ final class Roads {
     void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos) {
         final List<Route> near = new ArrayList<>(routesNear(pos));
         near.sort(Comparator.comparingInt((Route route) -> route.key().kind()).reversed());
+        // Stops' paths, then the roads over their ends, then the stops' buildings
+        stampStops(chunk, pos, near, false);
         for (Route route : near) {
             for (int s = 0; s < route.stretches().size(); ++s) {
                 if (route.stretches().get(s).reaches(pos)) {
@@ -883,6 +953,268 @@ final class Roads {
                 }
             }
         }
+        stampStops(chunk, pos, near, true);
+    }
+
+    /**
+     * Stamp the parts of some roads' stops that reach a chunk.
+     *
+     * @param chunk The chunk.
+     * @param pos Where it is.
+     * @param near The roads near it.
+     * @param pieces Whether to stamp the stops' pieces, or else their lanes.
+     */
+    private void stampStops(Chunk chunk, ChunkPos pos, List<Route> near, boolean pieces) {
+        for (Route route : near) {
+            if (kinds.get(route.key().kind()).stops() == null) {
+                continue;
+            }
+            final List<Structures.Placement> each = stops.get(route.key());
+            for (int s = 0; s < each.size(); ++s) {
+                final Structures.Placement stop = each.get(s);
+                if (!stop.bounds().reaches(pos)) {
+                    continue;
+                }
+                final int count = pieces ? stop.pieces().size() : stop.lanes().size();
+                for (int p = 0; p < count; ++p) {
+                    final boolean reaches =
+                            pieces
+                                    ? stop.pieces().get(p).bounds().reaches(pos)
+                                    : stop.lanes().get(p).bounds().reaches(pos);
+                    if (!reaches) {
+                        continue;
+                    }
+                    final Structures.Part part =
+                            stopLayouts
+                                    .get(new StopKey(route.key(), s, pieces ? p : -(p + 1)))
+                                    .get(pos);
+                    if (part != null) {
+                        Structures.write(chunk, part);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Lay out one piece's or lane's blocks of a road's stop.
+     *
+     * @param key The piece or lane.
+     * @return Its blocks in each chunk it reaches.
+     */
+    private Map<ChunkPos, Structures.Part> layoutStop(StopKey key) {
+        return structures.layout(stops.get(key.road()).get(key.stop()), key.part());
+    }
+
+    /**
+     * A road's stops, for tests and the command line tools.
+     *
+     * @param key The road.
+     * @return Its stops, in order along it; empty if it has none or isn't built.
+     */
+    List<Structures.Placement> stopsOf(@NonNull RoadKey key) {
+        return kinds.get(key.kind()).stops() == null ? List.of() : stops.get(key);
+    }
+
+    // Stops along the roads
+
+    /**
+     * Work out a road's stops: spread along it by distance from its own hash, each standing beside
+     * it on one side or the other, facing it, with a path to its edge. A stop that doesn't fit
+     * where it falls tries a little way along and across the road, and is left out if nothing fits;
+     * the others stay where they are.
+     *
+     * @param key The road.
+     * @return Its stops, in order along it.
+     */
+    private List<Structures.Placement> stopsOn(RoadKey key) {
+        final RoadKind kind = kinds.get(key.kind());
+        final RoadKind.Stops wanted = kind.stops();
+        final Route route = routes.get(key);
+        if (wanted == null || !route.built()) {
+            return List.of();
+        }
+        final long hash = hash(kind, key);
+        final int points = route.xs().length;
+        // The settlements at its ends count as stops: as many as keep every gap within the most
+        final int count = (int) Math.ceil(route.length() / wanted.maxSpacing()) - 1;
+        if (count < 1 || route.length() / (count + 1) < wanted.minSpacing()) {
+            return List.of();
+        }
+        final double gap = route.length() / (count + 1);
+        final double sway = (gap - wanted.minSpacing()) / 2;
+        final List<Structures.Placement> out = new ArrayList<>();
+        for (int i = 1; i <= count; ++i) {
+            final double along = gap * i + (unit(hash, SALT_STOP_ALONG + i) * 2 - 1) * sway;
+            final int at = (int) Math.clamp(Math.round(along), STOP_AIM, points - 1L - STOP_AIM);
+            final Structure structure = wanted.pick(unit(hash, SALT_STOP_KIND + i));
+            final int side = unit(hash, SALT_STOP_SIDE + i) < HALF ? -1 : 1;
+            final long seed = WorldgenHash.mix64(hash ^ (i * SALT_STOP_SEED));
+            final Structures.Placement stop = fitStop(route, kind, structure, at, side, seed);
+            if (stop != null) {
+                out.add(stop);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Fit one stop beside a road near a point along it: on the side given first, then the other, at
+     * the point and then further along and back in turn, up to {@value #STOP_SHIFTS} spots each way
+     * {@value #STOP_SHIFT} blocks apart, passing over spots the probe finds far above or below the
+     * road or under water.
+     *
+     * @param route The road.
+     * @param kind Its kind.
+     * @param structure What stands there.
+     * @param at The point's index.
+     * @param side Which side it tries first: 1 for the right going along the road, -1 for the left.
+     * @param seed Its own seed.
+     * @return The stop, or null if it fits nowhere near.
+     */
+    private Structures.Placement fitStop(
+            Route route, RoadKind kind, Structure structure, int at, int side, long seed) {
+        final int points = route.xs().length;
+        final int half = (kind.width() + 1) / 2;
+        final int across = Math.max(structure.largestX(), structure.largestZ());
+        final double off = half + HOUSE_CLEAR + structure.clearance() + across / 2.0 + 1;
+        for (int n = 0; n <= 2 * STOP_SHIFTS; ++n) {
+            // Where it falls, then further along and back in turn
+            final int i = at + (n + 1) / 2 * STOP_SHIFT * (n % 2 == 0 ? -1 : 1);
+            if (i < STOP_AIM || i >= points - STOP_AIM || nearBridgeOrTunnel(route, i)) {
+                continue;
+            }
+            // Across the road: its direction over a few points either way, turned a quarter
+            final double dx = route.xs()[i + STOP_AIM] - route.xs()[i - STOP_AIM];
+            final double dz = route.zs()[i + STOP_AIM] - route.zs()[i - STOP_AIM];
+            final double length = Math.hypot(dx, dz);
+            if (length == 0) {
+                continue;
+            }
+            for (int s : new int[] {side, -side}) {
+                final double nx = -dz / length * s;
+                final double nz = dx / length * s;
+                final long midX = Math.round(route.xs()[i] + nx * off);
+                final long midZ = Math.round(route.zs()[i] + nz * off);
+                final long[] edge = {
+                    Math.round(route.xs()[i] + nx * (half + 1)),
+                    route.beds()[i],
+                    Math.round(route.zs()[i] + nz * (half + 1))
+                };
+                final TerrainProbe.Column ground = probe.column((int) midX, (int) midZ);
+                if (ground.ground() == TerrainProbe.NONE
+                        || ground.wet()
+                        || Math.abs(ground.ground() - route.beds()[i]) > STOP_RISE) {
+                    continue;
+                }
+                final int turns = Structures.facing(edge[0] - midX, edge[2] - midZ);
+                final Structures.Placement stop =
+                        structures.placeStop(
+                                structure,
+                                turns,
+                                midX,
+                                midZ,
+                                edge,
+                                STOP_PATH_WIDTH,
+                                kind.surface(),
+                                seed);
+                if (stop.structure() != null && clearOfAll(stop)) {
+                    return stop;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a point of a road is on or near a bridge or in or near a tunnel, where nothing stands
+     * beside it.
+     *
+     * @param route The road.
+     * @param i The point's index.
+     * @return True if a bridge or tunnel is within {@link #STOP_AIM} points.
+     */
+    private static boolean nearBridgeOrTunnel(Route route, int i) {
+        for (int j = i - STOP_AIM; j <= i + STOP_AIM; ++j) {
+            if (route.bridges()[j] || route.tunnels()[j]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a stop's building keeps out of every road's bed near it and every structure's pieces.
+     *
+     * @param stop The stop.
+     * @return True if it is clear.
+     */
+    private boolean clearOfAll(Structures.Placement stop) {
+        final Structures.Footprint mine = stop.pieces().getFirst().footprint();
+        for (Structures.Footprint piece : structures.pieceBounds(mine)) {
+            if (overlap(mine, piece)) {
+                return false;
+            }
+        }
+        final long rx0 = Math.floorDiv(mine.minX(), REGION);
+        final long rz0 = Math.floorDiv(mine.minZ(), REGION);
+        final long rx1 = Math.floorDiv(mine.maxX(), REGION);
+        final long rz1 = Math.floorDiv(mine.maxZ(), REGION);
+        for (int k = 0; k < kinds.size(); ++k) {
+            for (long rx = rx0; rx <= rx1; ++rx) {
+                for (long rz = rz0; rz <= rz1; ++rz) {
+                    for (RoadKey road : regions.get(new RegionKey(k, rx, rz))) {
+                        for (Structures.Footprint bed : routes.get(road).footprints()) {
+                            if (overlap(mine, bed)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether two boxes overlap across, whatever their heights.
+     *
+     * @param a One.
+     * @param b The other.
+     * @return True if they share a column.
+     */
+    private static boolean overlap(Structures.Footprint a, Structures.Footprint b) {
+        return a.maxX() >= b.minX()
+                && a.minX() <= b.maxX()
+                && a.maxZ() >= b.minZ()
+                && a.minZ() <= b.maxZ();
+    }
+
+    /**
+     * A road's own hash, from its kind's salt and its ends.
+     *
+     * @param kind Its kind.
+     * @param key The road.
+     * @return The hash.
+     */
+    private static long hash(RoadKind kind, RoadKey key) {
+        long hash = kind.salt();
+        for (long part :
+                new long[] {key.setA(), key.ax(), key.az(), key.setB(), key.bx(), key.bz()}) {
+            hash = WorldgenHash.mix64(hash ^ part);
+        }
+        return hash;
+    }
+
+    /**
+     * One of a road's rolls, as a number from 0 up to 1.
+     *
+     * @param hash The road's hash.
+     * @param salt Which roll.
+     * @return The roll.
+     */
+    private static double unit(long hash, long salt) {
+        return (WorldgenHash.mix64(hash ^ (salt * SALT_STOP_SEED)) >>> UNIT_SHIFT) * UNIT_SCALE;
     }
 
     /**
@@ -924,6 +1256,11 @@ final class Roads {
             for (Structures.Footprint footprint : route.footprints()) {
                 if (footprint.reaches(pos)) {
                     out.add(footprint);
+                }
+            }
+            for (Structures.Placement stop : stopsOf(route.key())) {
+                if (stop.footprint().reaches(pos)) {
+                    out.add(stop.footprint());
                 }
             }
         }
@@ -1023,20 +1360,31 @@ final class Roads {
                         Math.min(from[2], to[2]) - margin,
                         Math.max(from[0], to[0]) + margin,
                         Math.max(from[2], to[2]) + margin);
-        final RoadRouter.Result found =
-                RoadRouter.route(
-                        probe,
-                        new long[] {from[0], from[2]},
-                        new long[] {to[0], to[2]},
-                        corridor,
-                        houses(a, b),
-                        kind.maxGrade(),
-                        fords(kind),
-                        kind.bridge() == null ? 0 : kind.bridge().maxSpan());
-        if (found.points() == null) {
-            return Route.none(key, straight, found.visits(), found.reason());
+        // Where the bed, smoothed and swung into switchbacks, still runs into a piece, that piece
+        // is kept further off and the road routed again
+        final Keepout keepout = new Keepout(kind);
+        int visits = 0;
+        for (int attempt = 1; ; ++attempt) {
+            final RoadRouter.Result found =
+                    RoadRouter.route(
+                            probe,
+                            new long[] {from[0], from[2]},
+                            new long[] {to[0], to[2]},
+                            corridor,
+                            keepout,
+                            kind.maxGrade(),
+                            fords(kind),
+                            kind.bridge() == null ? 0 : kind.bridge().maxSpan());
+            visits += found.visits();
+            if (found.points() == null) {
+                return Route.none(key, straight, visits, found.reason());
+            }
+            final Route route =
+                    bed(key, kind, found.points(), from[1], to[1], straight, visits, keepout);
+            if (attempt == KEEPOUT_TRIES || keepout.avoid(route, attempt * KEEPOUT_WIDEN) == 0) {
+                return route;
+            }
         }
-        return bed(key, kind, found.points(), from[1], to[1], straight, found.visits());
     }
 
     /**
@@ -1050,29 +1398,130 @@ final class Roads {
     }
 
     /**
-     * The houses a route keeps out of: its two settlements' pieces. Other settlements in its way
-     * aren't looked at, since fitting every one in a corridor kilometers long costs far more than
-     * the route; where it crosses one, it isn't laid inside their pieces.
-     *
-     * @param a One end.
-     * @param b The other.
-     * @return Each piece's box, widened.
+     * What a route keeps out of: the pieces of every structure, its own two settlements' houses
+     * among them, each widened by {@link #HOUSE_CLEAR} and half the road's width; and the pieces an
+     * earlier try ran into, widened further. Pieces are found lazily, a tile at a time, so only the
+     * cells near where the search looks are fitted. Used by one routing thread.
      */
-    private List<RoadRouter.Area> houses(Site a, Site b) {
-        final List<RoadRouter.Area> out = new ArrayList<>();
-        for (Site site : List.of(a, b)) {
-            for (Structures.Instance piece :
-                    structures.placement(site.set(), site.cellX(), site.cellZ()).pieces()) {
-                final Structures.Footprint box = piece.bounds();
-                out.add(
-                        new RoadRouter.Area(
-                                box.minX() - HOUSE_CLEAR,
-                                box.minZ() - HOUSE_CLEAR,
-                                box.maxX() + HOUSE_CLEAR,
-                                box.maxZ() + HOUSE_CLEAR));
-            }
+    private final class Keepout implements RoadRouter.Obstacles {
+
+        /** How far every piece is widened, in blocks. */
+        private final int clear;
+
+        /** Half the road's width. */
+        private final double half;
+
+        /** The pieces that reach each tile and its margin, by packed tile column. */
+        private final Map<Long, List<Structures.Footprint>> tiles = new HashMap<>();
+
+        /** The pieces an earlier try ran into, widened further. */
+        private final List<RoadRouter.Area> avoided = new ArrayList<>();
+
+        /** The pieces already in {@link #avoided}. */
+        private final Set<Structures.Footprint> known = new HashSet<>();
+
+        /**
+         * Keep a kind of road out of the structures.
+         *
+         * @param kind The road's kind.
+         */
+        Keepout(RoadKind kind) {
+            half = kind.width() / 2.0;
+            clear = HOUSE_CLEAR + (int) Math.ceil(half);
         }
-        return out;
+
+        @Override
+        public boolean crosses(long x0, long z0, long x1, long z1) {
+            if (RoadRouter.crossesAny(avoided, x0, z0, x1, z1)) {
+                return true;
+            }
+            final long lowX = Math.floorDiv(Math.min(x0, x1), OBSTACLE_TILE);
+            final long highX = Math.floorDiv(Math.max(x0, x1), OBSTACLE_TILE);
+            final long lowZ = Math.floorDiv(Math.min(z0, z1), OBSTACLE_TILE);
+            final long highZ = Math.floorDiv(Math.max(z0, z1), OBSTACLE_TILE);
+            for (long tz = lowZ; tz <= highZ; ++tz) {
+                for (long tx = lowX; tx <= highX; ++tx) {
+                    for (Structures.Footprint piece : tile(tx, tz)) {
+                        final RoadRouter.Area box =
+                                new RoadRouter.Area(
+                                        piece.minX() - clear,
+                                        piece.minZ() - clear,
+                                        piece.maxX() + clear,
+                                        piece.maxZ() + clear);
+                        if (RoadRouter.crossesAny(List.of(box), x0, z0, x1, z1)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * The pieces that reach a tile, or come within the widening of it.
+         *
+         * @param tx The tile's x, in tiles.
+         * @param tz The tile's z, in tiles.
+         * @return The pieces.
+         */
+        private List<Structures.Footprint> tile(long tx, long tz) {
+            return tiles.computeIfAbsent(
+                    column(tx, tz),
+                    t -> {
+                        final long x = tx * OBSTACLE_TILE;
+                        final long z = tz * OBSTACLE_TILE;
+                        return structures.pieceBounds(
+                                new Structures.Footprint(
+                                        x - clear,
+                                        0,
+                                        z - clear,
+                                        x + OBSTACLE_TILE - 1 + clear,
+                                        0,
+                                        z + OBSTACLE_TILE - 1 + clear));
+                    });
+        }
+
+        /**
+         * Find the pieces a bed runs into away from its ends, and keep later tries further off
+         * them.
+         *
+         * @param route The road.
+         * @param widen How far past the usual widening to keep off them, in blocks.
+         * @return How many pieces were newly found.
+         */
+        int avoid(Route route, int widen) {
+            final int n = route.xs().length;
+            final double[] xs = route.xs();
+            final double[] zs = route.zs();
+            int found = 0;
+            for (int i = 0; i < n; ++i) {
+                if (Math.hypot(xs[i] - xs[0], zs[i] - zs[0]) <= RoadRouter.END_CLEAR
+                        || Math.hypot(xs[i] - xs[n - 1], zs[i] - zs[n - 1])
+                                <= RoadRouter.END_CLEAR) {
+                    continue;
+                }
+                final long x = Math.round(xs[i]);
+                final long z = Math.round(zs[i]);
+                for (Structures.Footprint piece :
+                        tile(Math.floorDiv(x, OBSTACLE_TILE), Math.floorDiv(z, OBSTACLE_TILE))) {
+                    final double dx =
+                            Math.max(0, Math.max(piece.minX() - xs[i], xs[i] - piece.maxX()));
+                    final double dz =
+                            Math.max(0, Math.max(piece.minZ() - zs[i], zs[i] - piece.maxZ()));
+                    if (Math.hypot(dx, dz) <= half && known.add(piece)) {
+                        final int far = clear + widen;
+                        avoided.add(
+                                new RoadRouter.Area(
+                                        piece.minX() - far,
+                                        piece.minZ() - far,
+                                        piece.maxX() + far,
+                                        piece.maxZ() + far));
+                        ++found;
+                    }
+                }
+            }
+            return found;
+        }
     }
 
     /**
@@ -1085,6 +1534,7 @@ final class Roads {
      * @param toY The lane's height at its end.
      * @param straight How far apart its ends are.
      * @param visits How many points its search looked at.
+     * @param blocked What its switchbacks' turns keep out of.
      * @return The route.
      */
     private Route bed(
@@ -1094,7 +1544,8 @@ final class Roads {
             long fromY,
             long toY,
             double straight,
-            int visits) {
+            int visits,
+            RoadRouter.Obstacles blocked) {
         // Smooth the grid's corners, keeping the ends and the tunnels' ends
         final int count = points.size();
         double[] px = new double[count];
@@ -1124,10 +1575,10 @@ final class Roads {
         // Switchbacks whose legs would run under the ground are left out: the road goes straight
         // through instead
         final Set<Integer> unfolded = new HashSet<>();
-        Shape shape = shape(kind, px, pz, fromY, toY, unfolded);
+        Shape shape = shape(kind, px, pz, fromY, toY, unfolded, blocked);
         while (!unfolded.containsAll(shape.buried())) {
             unfolded.addAll(shape.buried());
-            shape = shape(kind, px, pz, fromY, toY, unfolded);
+            shape = shape(kind, px, pz, fromY, toY, unfolded, blocked);
         }
         final int n = shape.xs().length;
         final double[] xs = shape.xs();
@@ -1293,11 +1744,18 @@ final class Roads {
      * @param fromY The start's height.
      * @param toY The goal's height.
      * @param unfolded The steep runs, by their first point, to go straight up rather than fold.
+     * @param blocked What the switchbacks' turns keep out of.
      * @return The bed.
      */
     private Shape shape(
-            RoadKind kind, double[] px, double[] pz, long fromY, long toY, Set<Integer> unfolded) {
-        final List<double[]> corners = switchbacks(px, pz, kind, unfolded);
+            RoadKind kind,
+            double[] px,
+            double[] pz,
+            long fromY,
+            long toY,
+            Set<Integer> unfolded,
+            RoadRouter.Obstacles blocked) {
+        final List<double[]> corners = switchbacks(px, pz, kind, unfolded, blocked);
         final int cornerCount = corners.size();
         final double[] cx = new double[cornerCount];
         final double[] cz = new double[cornerCount];
@@ -1452,11 +1910,16 @@ final class Roads {
      * @param pz The route's points' z.
      * @param kind The road's kind.
      * @param unfolded The steep runs, by their first point, to leave straight.
+     * @param blocked What the turns keep out of.
      * @return The route's corners, {x, z, run}: run is the first point of the folded run a turn or
      *     the end of its last leg belongs to, or -1.
      */
     private List<double[]> switchbacks(
-            double[] px, double[] pz, RoadKind kind, Set<Integer> unfolded) {
+            double[] px,
+            double[] pz,
+            RoadKind kind,
+            Set<Integer> unfolded,
+            RoadRouter.Obstacles blocked) {
         final int count = px.length;
         final double[] heights = new double[count];
         for (int i = 0; i < count; ++i) {
@@ -1503,7 +1966,7 @@ final class Roads {
                 --legs;
             }
             final int first = out.size();
-            addLegs(out, px, pz, heights, i, end, legs, length / legs);
+            addLegs(out, px, pz, heights, new int[] {i, end}, legs, length / legs, blocked);
             out.add(new double[] {px[end], pz[end]});
             for (int j = first; j < out.size(); ++j) {
                 out.set(j, new double[] {out.get(j)[0], out.get(j)[1], i});
@@ -1518,26 +1981,29 @@ final class Roads {
      * share of the stretch's height, so legs crowd together where the ground is steepest, and each
      * turn swings out from the route along the slope there, level with where it leaves the route,
      * far enough that its leg is as long as its climb needs. Where the ground is about flat, turns
-     * swing out across the way the route goes.
+     * swing out across the way the route goes. A turn whose leg would run into something blocked
+     * swings out less, and as far as it would where nothing short of it is clear.
      *
      * @param out Where the turns go, as {x, z}.
      * @param px The route's points' x.
      * @param pz The route's points' z.
      * @param heights The ground at each of the route's points.
-     * @param from The point the stretch starts at.
-     * @param to The point the stretch ends at.
+     * @param stretch The points the stretch starts and ends at.
      * @param legs How many legs.
      * @param leg How long each leg is.
+     * @param blocked What the legs keep out of.
      */
     private void addLegs(
             List<double[]> out,
             double[] px,
             double[] pz,
             double[] heights,
-            int from,
-            int to,
+            int[] stretch,
             int legs,
-            double leg) {
+            double leg,
+            RoadRouter.Obstacles blocked) {
+        final int from = stretch[0];
+        final int to = stretch[1];
         // How far along the route, and how much it has climbed or fallen, at each point
         final int count = to - from + 1;
         final double[] distance = new double[count];
@@ -1570,7 +2036,27 @@ final class Roads {
             final double mx = x0 + ux * piece * t;
             final double mz = z0 + uz * piece * t;
             final double[] level = level(mx, mz, -uz, ux);
-            out.add(new double[] {mx + level[0] * side, mz + level[1] * side});
+            final double[] last = out.get(out.size() - 1);
+            double[] turn = {mx + level[0] * side, mz + level[1] * side};
+            for (int f = 1; f < SWING_TRIES; ++f) {
+                if (!blocked.crosses(
+                        Math.round(last[0]),
+                        Math.round(last[1]),
+                        Math.round(turn[0]),
+                        Math.round(turn[1]))) {
+                    break;
+                }
+                final double shorter = side * (SWING_TRIES - f) / SWING_TRIES;
+                turn = new double[] {mx + level[0] * shorter, mz + level[1] * shorter};
+            }
+            if (blocked.crosses(
+                    Math.round(last[0]),
+                    Math.round(last[1]),
+                    Math.round(turn[0]),
+                    Math.round(turn[1]))) {
+                turn = new double[] {mx + level[0] * side, mz + level[1] * side};
+            }
+            out.add(turn);
         }
     }
 

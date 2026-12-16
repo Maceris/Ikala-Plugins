@@ -1017,6 +1017,17 @@ public final class WorldgenSchemas {
                             Integer.MAX_VALUE,
                             "How far apart along the road its lights are, in blocks"));
 
+    /** A road's stops' fields. */
+    public static final Schema STOPS =
+            Schema.of(
+                    "stops",
+                    WorldgenFields.objects(
+                            "structures", STRUCTURE_ENTRY, "What a stop can be, chosen by weight"),
+                    WorldgenFields.range(
+                            FIELD_SPACING,
+                            "How far apart along the road its stops and the settlements at its"
+                                    + " ends are, least and most, in blocks"));
+
     /** A kind of road's fields. */
     public static final Schema ROAD =
             Schema.of(
@@ -1067,6 +1078,10 @@ public final class WorldgenSchemas {
                             "tunnel",
                             TUNNEL,
                             "What lines and lights it where it passes deep under the ground"),
+                    Field.object(
+                            "stops",
+                            STOPS,
+                            "What stands beside it along the way, such as inns; none for nothing"),
                     Field.integer(
                             FIELD_PRIORITY,
                             0,
