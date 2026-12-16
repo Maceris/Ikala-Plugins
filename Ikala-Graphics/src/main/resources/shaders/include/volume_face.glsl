@@ -14,13 +14,6 @@
 // The least a ray's slant to a face counts for, so its ray differentials stay finite edge on
 const float VOLUME_MIN_SLANT = 0.02;
 
-// A face's texture coordinates as BlockMeshes.uv maps them, for a point or a step across the face:
-// seen from +x, right is -z; from +z, right is +x; v grows downward on the sides
-vec2 volumeFaceUv(vec3 p, int axis, float side) {
-    return axis == 0 ? vec2(side > 0.0 ? -p.z : p.z, -p.y)
-        : (axis == 1 ? vec2(p.x, p.z) : vec2(side > 0.0 ? p.x : -p.x, -p.y));
-}
-
 // How far a ray's hit on a face moves when the ray turns by a step (ray differentials, Igehy
 // 1999): the turn at that distance, less its part along the ray that the face's plane takes back
 vec3 volumeFaceStep(vec3 direction, vec3 turn, float distance, int axis) {

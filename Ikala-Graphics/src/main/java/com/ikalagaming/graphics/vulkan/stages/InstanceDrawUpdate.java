@@ -328,6 +328,7 @@ public class InstanceDrawUpdate implements RenderStage {
         final boolean enabled = GraphicsManager.getSettings().translucentShadows;
         frameData.smokeShadowCasters = smoke && enabled;
         frameData.translucentShadowCasters = (any || smoke) && enabled;
+        frameData.translucentMaterials = any;
     }
 
     /**

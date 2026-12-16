@@ -191,6 +191,14 @@ bool volumeWalkOutside(VolumeWalk walk) {
 }
 
 
+// A solid voxel's face's texture coordinates, see volume_face.glsl, as BlockMeshes.uv maps them,
+// for a point or a step across the face: seen from +x, right is -z; from +z, right is +x; v grows
+// downward on the sides
+vec2 volumeFaceUv(vec3 p, int axis, float side) {
+    return axis == 0 ? vec2(side > 0.0 ? -p.z : p.z, -p.y)
+        : (axis == 1 ? vec2(p.x, p.z) : vec2(side > 0.0 ? p.x : -p.x, -p.y));
+}
+
 #ifdef VOLUME_SET
 layout(set = VOLUME_SET, binding = 1) uniform sampler3D volumeAtlas;
 

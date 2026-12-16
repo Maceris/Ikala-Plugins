@@ -18,6 +18,8 @@ import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
+import com.ikalagaming.graphics.vulkan.SharedBuffer;
+import com.ikalagaming.graphics.vulkan.TextureInfoVulkan;
 import com.ikalagaming.graphics.vulkan.VoxelOitMath;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
@@ -59,6 +61,12 @@ public class TranslucentRender implements RenderStage {
     private static final String TRACED_BAKED_VERTEX_SHADER = "shaders/translucent_baked.vert";
     private static final String TRACED_FRAGMENT_SHADER = "shaders/ultra/translucent_traced.frag";
 
+    /** Ultra quality's draw that finds the nearest smooth pane at each pixel. */
+    private static final String FRONT_FRAGMENT_SHADER = "shaders/ultra/translucent_front.frag";
+
+    /** Each pixel's nearest pane before any is drawn: the bits of a float beyond every distance. */
+    private static final int NO_PANE = 0xFFFF_FFFF;
+
     /** Kept for sets, filled each frame; only read while recording. */
     private static final long[] KEPT_SETS = new long[7];
 
@@ -93,6 +101,24 @@ public class TranslucentRender implements RenderStage {
     private long tracedPipeline = VK_NULL_HANDLE;
 
     private long tracedBakedPipeline = VK_NULL_HANDLE;
+
+    /**
+     * Ultra quality's pipelines that find the nearest smooth pane at each pixel, with no targets;
+     * built with the traced ones.
+     */
+    private long frontPipeline = VK_NULL_HANDLE;
+
+    private long frontBakedPipeline = VK_NULL_HANDLE;
+
+    /**
+     * Each frame in flight's nearest smooth panes, {@code GlassFront} in {@code
+     * translucent_main.glsl}, made when Ultra first sees through glass.
+     */
+    private final SharedBuffer[] frontGlass =
+            new SharedBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
+
+    /** How big each frame's nearest panes' buffer is, in bytes. */
+    private final long[] frontGlassBytes = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
 
     /** Whether Ultra quality's pipelines failed to build, so they aren't tried every frame. */
     private boolean tracedFailed;
@@ -168,6 +194,17 @@ public class TranslucentRender implements RenderStage {
         tracedPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(state.device.logical, tracedBakedPipeline, null);
         tracedBakedPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(state.device.logical, frontPipeline, null);
+        frontPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(state.device.logical, frontBakedPipeline, null);
+        frontBakedPipeline = VK_NULL_HANDLE;
+        for (int i = 0; i < frontGlass.length; ++i) {
+            if (frontGlass[i] != null) {
+                SharedBuffer.free(frontGlass[i], state);
+                frontGlass[i] = null;
+                frontGlassBytes[i] = 0;
+            }
+        }
         vkDestroyPipeline(state.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
@@ -243,10 +280,9 @@ public class TranslucentRender implements RenderStage {
                             .layerCount(1)
                             .pColorAttachments(colorAttachments)
                             .pDepthAttachment(depthAttachment);
-            vkCmdBeginRendering(commandBuffer, renderingInfo);
+            final long[] sets = KEPT_SETS;
+            boolean traced = false;
             if (width > 0 && height > 0) {
-                setViewport(commandBuffer, width, height, stack);
-                final long[] sets = KEPT_SETS;
                 sets[0] = lightRender.getDescriptorSet(state.frameIndex);
                 sets[1] = state.bindlessTextures.getDescriptorSet();
                 sets[2] = sceneRender.getDescriptorSet(state.frameIndex);
@@ -288,7 +324,7 @@ public class TranslucentRender implements RenderStage {
                         state.ultra == null
                                 ? 0
                                 : state.ultra.getTopLevel().address(state.frameIndex);
-                final boolean traced = topLevel != 0 && ensureTraced(state);
+                traced = topLevel != 0 && ensureTraced(state);
                 if (traced) {
                     UltraLighting.putGeometry(
                             state,
@@ -301,8 +337,25 @@ public class TranslucentRender implements RenderStage {
                             ShaderBindings.Translucent.TRACED_LIGHT_ROOT_OFFSET,
                             state.perFrameData[state.frameIndex].lightTreeRoot);
                 }
+                // Glass is seen through by ray in front of the water only: behind it, the water
+                // still reads its copy of the scene
+                final long front =
+                        traced
+                                        && frameData.translucentMaterials
+                                        && !frameData.transparencyBehindWater
+                                ? prepareFront(
+                                        state, commandBuffer, frameData, width, height, stack)
+                                : 0;
+                constants.putLong(ShaderBindings.Translucent.TRACED_FRONT_GLASS_OFFSET, front);
                 vkCmdPushConstants(
                         commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
+                if (front != 0) {
+                    drawFront(commandBuffer, state, frameData, width, height, stack);
+                }
+            }
+            vkCmdBeginRendering(commandBuffer, renderingInfo);
+            if (width > 0 && height > 0) {
+                setViewport(commandBuffer, width, height, stack);
                 drawList(
                         commandBuffer,
                         state,
@@ -322,6 +375,178 @@ public class TranslucentRender implements RenderStage {
             }
             vkCmdEndRendering(commandBuffer);
         }
+    }
+
+    /**
+     * Get the nearest smooth panes ready for Ultra quality's view through glass: copy the scene's
+     * color, which the view takes what the screen saw from, into the water's copy, done with by
+     * now; and clear each pixel's nearest pane.
+     *
+     * @param state The Vulkan state.
+     * @param commandBuffer The command buffer, outside any rendering.
+     * @param frameData This frame's data.
+     * @param width The width drawn, in pixels.
+     * @param height The height drawn, in pixels.
+     * @param stack The stack to allocate on.
+     * @return The nearest panes' device address.
+     */
+    private long prepareFront(
+            @NonNull VulkanState state,
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull PerFrameData frameData,
+            int width,
+            int height,
+            @NonNull MemoryStack stack) {
+        copySceneColor(commandBuffer, frameData, width, height, stack);
+        final long pixels = (long) width * height * Integer.BYTES;
+        final long bytes = ShaderBindings.Translucent.FRONT_GLASS_HEADER_SIZE + pixels;
+        SharedBuffer buffer = frontGlass[state.frameIndex];
+        if (buffer == null || frontGlassBytes[state.frameIndex] < bytes) {
+            if (buffer != null) {
+                final SharedBuffer old = buffer;
+                state.deferFree(() -> SharedBuffer.free(old, state));
+            }
+            buffer =
+                    SharedBuffer.allocateDeviceLocal(
+                            bytes,
+                            state,
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            frontGlass[state.frameIndex] = buffer;
+            frontGlassBytes[state.frameIndex] = bytes;
+        }
+        // Last read by this frame slot's draws a frame or more ago
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_NONE,
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        final ByteBuffer header = stack.calloc(ShaderBindings.Translucent.FRONT_GLASS_HEADER_SIZE);
+        header.putInt(0, frameData.waterBehindColor.bindlessIndex);
+        vkCmdUpdateBuffer(commandBuffer, buffer.buffer, 0, header);
+        vkCmdFillBuffer(
+                commandBuffer,
+                buffer.buffer,
+                ShaderBindings.Translucent.FRONT_GLASS_HEADER_SIZE,
+                pixels,
+                NO_PANE);
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        return buffer.deviceAddress;
+    }
+
+    /**
+     * Draw the translucent list with no targets, keeping each pixel's nearest smooth pane, for the
+     * draw after to read.
+     *
+     * @param commandBuffer The command buffer, outside any rendering, with the sets and constants
+     *     bound.
+     * @param state The Vulkan state.
+     * @param frameData This frame's data.
+     * @param width The width drawn, in pixels.
+     * @param height The height drawn, in pixels.
+     * @param stack The stack to allocate on.
+     */
+    private void drawFront(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull VulkanState state,
+            @NonNull PerFrameData frameData,
+            int width,
+            int height,
+            @NonNull MemoryStack stack) {
+        final VkRenderingInfo renderingInfo =
+                Commands.renderArea(VkRenderingInfo.calloc(stack).sType$Default(), width, height)
+                        .layerCount(1);
+        vkCmdBeginRendering(commandBuffer, renderingInfo);
+        setViewport(commandBuffer, width, height, stack);
+        drawList(commandBuffer, state, frameData, frontPipeline, frontBakedPipeline, stack);
+        vkCmdEndRendering(commandBuffer);
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    }
+
+    /**
+     * Copy the scene's color, as drawn so far, into the water's copy of it, which the water has
+     * read by now, for Ultra quality's view through glass to read.
+     *
+     * @param commandBuffer The command buffer, outside any rendering.
+     * @param frameData This frame's data.
+     * @param width The width drawn, in pixels.
+     * @param height The height drawn, in pixels.
+     * @param stack The stack to allocate on.
+     */
+    private static void copySceneColor(
+            @NonNull VkCommandBuffer commandBuffer,
+            @NonNull PerFrameData frameData,
+            int width,
+            int height,
+            @NonNull MemoryStack stack) {
+        final TextureInfoVulkan color = frameData.sceneColor;
+        final TextureInfoVulkan copy = frameData.waterBehindColor;
+        final long before = Commands.imageBarriers(stack, 2);
+        SceneRender.imageBarrier(
+                Commands.barrierAt(before, 0),
+                color.texture,
+                VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        // The water read it earlier this frame
+        SceneRender.imageBarrier(
+                Commands.barrierAt(before, 1),
+                copy.texture,
+                VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_NONE,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        Commands.pipelineImageBarriers(commandBuffer, before, 2, stack);
+        final VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+        region.get(0).srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        region.get(0).dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        region.get(0).extent().set(width, height, 1);
+        vkCmdCopyImage(
+                commandBuffer,
+                color.texture,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                copy.texture,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                region);
+        final long after = Commands.imageBarriers(stack, 2);
+        SceneRender.imageBarrier(
+                Commands.barrierAt(after, 0),
+                color.texture,
+                VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_NONE,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        SceneRender.imageBarrier(
+                Commands.barrierAt(after, 1),
+                copy.texture,
+                VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
+        Commands.pipelineImageBarriers(commandBuffer, after, 2, stack);
     }
 
     /**
@@ -410,10 +635,16 @@ public class TranslucentRender implements RenderStage {
         ShaderVulkan full = null;
         ShaderVulkan baked = null;
         try {
-            full = tracedShader(state, TRACED_VERTEX_SHADER);
-            baked = tracedShader(state, TRACED_BAKED_VERTEX_SHADER);
+            full = tracedShader(state, TRACED_VERTEX_SHADER, TRACED_FRAGMENT_SHADER);
+            baked = tracedShader(state, TRACED_BAKED_VERTEX_SHADER, TRACED_FRAGMENT_SHADER);
             tracedPipeline = createPipeline(state, full, pipelineLayout, false, true);
             tracedBakedPipeline = createPipeline(state, baked, pipelineLayout, true, true);
+            full.free();
+            baked.free();
+            full = tracedShader(state, TRACED_VERTEX_SHADER, FRONT_FRAGMENT_SHADER);
+            baked = tracedShader(state, TRACED_BAKED_VERTEX_SHADER, FRONT_FRAGMENT_SHADER);
+            frontPipeline = createPipeline(state, full, pipelineLayout, false, false);
+            frontBakedPipeline = createPipeline(state, baked, pipelineLayout, true, false);
             return true;
         } catch (RuntimeException e) {
             log.warn("Could not build the traced glass, it reflects the sky map alone", e);
@@ -422,6 +653,10 @@ public class TranslucentRender implements RenderStage {
             tracedPipeline = VK_NULL_HANDLE;
             vkDestroyPipeline(state.device.logical, tracedBakedPipeline, null);
             tracedBakedPipeline = VK_NULL_HANDLE;
+            vkDestroyPipeline(state.device.logical, frontPipeline, null);
+            frontPipeline = VK_NULL_HANDLE;
+            vkDestroyPipeline(state.device.logical, frontBakedPipeline, null);
+            frontBakedPipeline = VK_NULL_HANDLE;
             return false;
         } finally {
             if (full != null) {
@@ -438,15 +673,17 @@ public class TranslucentRender implements RenderStage {
      *
      * @param state The Vulkan state.
      * @param vertex The vertex shader.
+     * @param fragment The fragment shader.
      * @return The shaders.
      */
-    private static ShaderVulkan tracedShader(@NonNull VulkanState state, @NonNull String vertex) {
+    private static ShaderVulkan tracedShader(
+            @NonNull VulkanState state, @NonNull String vertex, @NonNull String fragment) {
         return new ShaderVulkan(
                 List.of(
                         new ShaderVulkan.ShaderModuleData(
                                 vertex, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED),
                         new ShaderVulkan.ShaderModuleData(
-                                TRACED_FRAGMENT_SHADER,
+                                fragment,
                                 ShaderVulkan.Type.FRAGMENT,
                                 ShaderVulkan.Location.BUNDLED)),
                 state);

@@ -66,6 +66,9 @@ const int MATERIAL_FLAG_BAKED_DATA = 4;
 const int MATERIAL_FLAG_INDEXED_BAKE = 8;
 // The surface is fibers, such as fur, lying along the tangent, lit by fiberBSDF in lighting.glsl
 const int MATERIAL_FLAG_FIBER = 16;
+// The material is translucent, drawn in the translucent list, such as glass; rays that see through
+// glass bend at its faces, see translucent_main.glsl
+const int MATERIAL_FLAG_TRANSLUCENT = 32;
 // The most an indexed bake texel's shade reaches, see Attributes.MAX_SHADE
 const float MAX_BAKE_SHADE = 2.0;
 

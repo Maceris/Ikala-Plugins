@@ -361,10 +361,34 @@ raster passes leave, rather than marching them again.
   them to show (`occupancyDetail`), trace.
 - Glass reflects 4% head on, so this mostly shows at grazing angles and against dark or bright
   surroundings. 0.8 ms more on the GLASS gate, the worst case of a pane every few blocks.
-- Through the glass, the scene behind is still the raster's, bent by nothing. A pane is a flat slab:
-  a view through one leaves parallel to how it entered, only shifted sideways by a little of the
-  pane's thickness, so tracing it would cost a ray a pixel to show almost nothing. Water's surface
-  is curved by its waves, which is why its view in is traced.
+
+## Glass seen through by ray
+
+- A flat pane shifts the view sideways by a little of its thickness and leaves it parallel, but
+  glass blocks are a meter thick: seen at a slant, the view shifts by most of that, straight lines
+  behind bend toward the edges, and the ground under the glass shows through its side. So Ultra
+  traces the view through smooth glass and bends it at every face.
+- The order-independent blend has no nearest layer to replace the scene behind from. A draw over
+  the translucent list before the shading one (`ultra/translucent_front.frag`, no targets) keeps the
+  distance to each pixel's nearest smooth pane, by atomic min of its float bits. In the shading
+  draw that pane traces the whole way on; panes behind it discard themselves, as the trace has
+  crossed them; rough panes in front of it, and particles, blend as before.
+- The view bends in at the pane by its normal (index 1.5), then goes on through the translucent
+  mask too, which only these rays ask for: at each glass face it bends in or out (turning back
+  where it can't leave) and is tinted by the face, `(1 - a) + a * color`, for up to 6 faces, then
+  straight on. The front pane keeps its own lit color over its share, as on High, so it looks the
+  same and only what shows through changes.
+- What the view reaches comes from the screen where the screen saw that same point: the scene's
+  color is copied before the translucent draw (into the water's copy, which the water is done
+  with), and its fog and water are already on it. Elsewhere it is shaded by ray, fogged to the
+  pane. Rays don't see water's surface, so off the screen a lake bed behind glass shows dry.
+- Glass behind the water is drawn before the water reads its copy, so it keeps the raster's
+  straight view (`PerFrameData.transparencyBehindWater`).
+- A material flag (`MATERIAL_FLAG_TRANSLUCENT`) tells rays a face is glass, so glass models bend the
+  view too, though they cast traced shadows as opaque models.
+- Cost on the GLASS gate, 1080p: 0.1 ms more, as the panes behind the nearest no longer shade
+  themselves. The view through many panes is clearer than High's, where each pane adds its own lit
+  color: here only the nearest does, and the rest tint.
 
 ## Skinned meshes in rays
 
@@ -414,7 +438,37 @@ raster passes leave, rather than marching them again.
   vertices as `scene_lod.vert` does (projected texture coordinates, averaged looks for far groups),
   and clusters may stream out from under a built structure without breaking it. The copy costs
   about 40 bytes a vertex beside the arena's.
-- Cut-out clusters (far leaves) and coverage volumes stay out of rays.
+- Cut-out clusters, such as a model level of detail world's far leaves, go into buckets of their
+  own, built without the opaque flag and placed with the cut-out mask, so rays test their texture
+  as they do baked cut-out blocks; averaged far groups with no texture cover. Coverage volumes stay
+  out of rays.
+- Live level of detail bakes only opaque blocks. Far cut-out blocks, such as a forest's leaves past
+  the volume distance, are volume bricks instead, which rays see as below.
+
+## Volume bricks in rays
+
+- Past the volume distance, sections' cut-out and translucent blocks are drawn as volume bricks,
+  not meshes, so without them rays pass through far forests: no shadows from far trees on the
+  ground between them, no far trees in reflections, no shade under them in the diffuse light.
+- `BrickGeometry` builds one structure of boxes a frame, one box a brick, fast-built as the media's
+  are, joined to the top level structure as one instance with its own custom index
+  (`RT_BRICKS_INDEX`) and the cut-out mask. Rays see last frame's draw list: the structures are
+  built early in a frame and the list is written after the lighting.
+- A box bounds only its brick's solid cells, which the CPU works out from the cell masks as the
+  brick goes in its slot. Bricks with no solid cells, such as plants (density, not blocks) and
+  water, get no box: rays see solid voxels only, as the depth pass draws them.
+- A ray that meets a box walks the brick a voxel at a time as `volume_depth.frag` does, skipping
+  empty cells, until a voxel with a material shows a face its texture covers; holes in a leaf's
+  texture let the ray on. Shadow rays stop there; closest-hit rays make it a procedural hit and
+  keep the face's normal, material and texture coordinates.
+- The table rays read (`RtBricks`, in `RtExtras`) holds the slots' cell masks' and materials'
+  addresses and each brick's draw; the atlas itself is in the volume stage's set, out of the rays'
+  reach, so "solid" is "has a material".
+- Cost, 1080p: on the hills gate with the camera over the trees, 1.9 ms more (fog's rays 0.9, the
+  diffuse light 0.6, sun shadows 0.2, the build 0.15), about 0.85 ms of it the leaves' texture
+  reads. The far hills preset has no trees, so no solid bricks and no cost. What shows is modest:
+  far trees mostly shade other far trees, which the volume pass draws itself; it is the ground in
+  the gaps, the shafts in the fog and far trees seen in water and glass that change.
 
 ## Measuring
 

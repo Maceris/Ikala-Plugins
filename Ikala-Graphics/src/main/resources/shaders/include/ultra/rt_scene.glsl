@@ -34,8 +34,8 @@ struct RtGeometry {
 
 // The tables rays read past the push constants, see TopLevel: this frame's posed skinned parts,
 // see RtSkinnedHits, level of detail cells, see RtLodCells, media, see RtMedia, the radiance
-// cache's cells, see radiance_cache.glsl, the media grid, see RtGrid, and the soft surfaces'
-// patches, see rt_prints.glsl, 0 for none
+// cache's cells, see radiance_cache.glsl, the media grid, see RtGrid, the soft surfaces'
+// patches, see rt_prints.glsl, and the volume bricks, see RtBricks, 0 for none
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtExtras {
     uvec2 skinned;
     uvec2 lodCells;
@@ -43,9 +43,12 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Rt
     uvec2 radianceCache;
     uvec2 grid;
     uvec2 patches;
+    uvec2 bricks;
 };
 
 #include "ultra/rt_prints.glsl"
+#include "volume.glsl"
+#include "alpha_test.glsl"
 
 // The custom index of the one top level instance that holds this frame's media, boxes around them
 // that rays test themselves, see MediaGeometry
@@ -238,26 +241,119 @@ vec2 bakedUv(BakedWords vertices, uint vertex)
     return unpackHalf2x16(vertices.words[vertex * BAKED_VERTEX_WORDS + 4]);
 }
 
-// Whether a candidate hit on a cut out block's triangle is covered by its texture
-bool rtCutoutCovers(RtGeometry geometry, uint customIndex, uint primitive, vec2 barycentrics)
+// The custom index of the one top level instance that holds the volume bricks' boxes, see
+// BrickGeometry
+const uint RT_BRICKS_INDEX = 0xFFFFFDu;
+
+// The volume bricks that stand in for far sections' cut out blocks, such as a forest's leaves
+// past the volume distance, see BrickGeometry and volume.glsl: where each slot's cell masks and
+// each voxel's material are, how many bricks, then each brick's draw, in render space, in the
+// order of the structure's boxes
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtBricks {
+    uvec2 masks;
+    uvec2 materials;
+    uint count;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+    VolumeDraw draws[];
+};
+
+// Each slot's cell masks, as VolumeCellMasks has them
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtBrickMasks {
+    uvec4 cells[];
+};
+
+// Each voxel's material index plus 1, two a word, as VolumeMaterials has them
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtBrickMaterials {
+    uint pairs[];
+};
+
+// A solid voxel's material index plus 1, or 0 for an empty or see-through one
+uint rtBrickMaterial(RtBrickMaterials materials, uint slot, ivec3 voxel)
 {
-    uvec4 mesh = RtModelMeshes(geometry.modelMeshes).meshes[customIndex];
-    RtMeshEntry entry = RtMeshTable(geometry.bakedMeshTable).entries[mesh.x];
-    BakedWords indices = BakedWords(geometry.bakedIndices);
-    BakedWords vertices = BakedWords(geometry.bakedVertices);
-    uint first = entry.info.y + primitive * 3u;
-    uint v0 = indices.words[first] + entry.info.x;
-    uint v1 = indices.words[first + 1u] + entry.info.x;
-    uint v2 = indices.words[first + 2u] + entry.info.x;
-    vec2 uv = bakedUv(vertices, v0) * (1.0 - barycentrics.x - barycentrics.y)
-        + bakedUv(vertices, v1) * barycentrics.x + bakedUv(vertices, v2) * barycentrics.y;
-    Material material = materials[bakedMaterial(vertices, v0)];
-    float alpha = material.baseColor.a;
-    if (material.textureIndex >= 0) {
-        alpha *= textureLod(bindlessTextures[nonuniformEXT(material.textureIndex)], uv, 0.0).a;
-    }
-    return alpha >= 0.5;
+    uint at = slot * uint(VOLUME_BRICK * VOLUME_BRICK * VOLUME_BRICK)
+        + uint(voxel.x + VOLUME_BRICK * (voxel.y + VOLUME_BRICK * voxel.z));
+    return (materials.pairs[at >> 1] >> ((at & 1u) * 16u)) & 0xFFFFu;
 }
+
+// The first solid face a ray meets in a brick between two distances, walking it a voxel at a time
+// as volume_depth.frag does, holes cut in a face's texture letting the ray through as the block's
+// mesh would: the distance, the face's normal, its material and its texture coordinates. A solid
+// voxel the ray starts in is passed over, as the surface the ray leaves.
+bool rtBrickHit(RtGeometry geometry, uint brick, vec3 origin, vec3 direction, float tMin,
+    float tMax, out float t, out vec3 normal, out uint material, out vec2 uv)
+{
+    t = 0.0;
+    normal = vec3(0.0, 1.0, 0.0);
+    material = 0u;
+    uv = vec2(0.0);
+    RtBricks bricks = RtBricks(RtExtras(geometry.extras).bricks);
+    VolumeDraw draw = bricks.draws[brick];
+    uint slot = volumeDrawSlot(draw);
+    // Distances along the ray in the brick's voxels, scale meters each; no axis exactly 0, which
+    // the slab tests divide by
+    float scale = volumeDrawScale(draw);
+    vec3 way = mix(vec3(-1e-7), vec3(1e-7), greaterThanEqual(direction, vec3(0.0)));
+    way = mix(direction, way, lessThan(abs(direction), vec3(1e-7)));
+    vec3 corner = (draw.corner - origin) / scale;
+    vec3 boxMax = corner + float(VOLUME_BRICK);
+    vec2 span = volumeRayBox(way, corner, boxMax);
+    float start = max(span.x, tMin / scale);
+    float end = min(span.y, tMax / scale);
+    if (end <= start) {
+        return false;
+    }
+    bool inside = span.x <= tMin / scale;
+    VolumeWalk walk = volumeWalkStart(way, corner, start);
+    int axis = volumeEntryAxis(way, corner, boxMax);
+    uvec2 solidCells = RtBrickMasks(bricks.masks).cells[slot].xy;
+    RtBrickMaterials pairs = RtBrickMaterials(bricks.materials);
+    float at = start;
+    ivec3 first = walk.voxel;
+    for (int i = 0; i < VOLUME_MAX_VOXELS; ++i) {
+        if (!volumeCellSet(solidCells, walk.voxel / VOLUME_CELL)) {
+            at = volumeWalkSkipCell(walk, way, corner, axis);
+            if (at >= end || volumeWalkOutside(walk)) {
+                break;
+            }
+            continue;
+        }
+        uint stored = rtBrickMaterial(pairs, slot, walk.voxel);
+        if (stored != 0u && !(inside && walk.voxel == first)) {
+            float side = -float(walk.stepTo[axis]);
+            Material faceMaterial = materials[stored - 1u];
+            vec2 faceUv = fract(volumeFaceUv(fract(way * at - corner), axis, side));
+            float alpha = faceMaterial.baseColor.a;
+            if (faceMaterial.textureIndex > 0) {
+                alpha *= textureLod(bindlessTextures[nonuniformEXT(faceMaterial.textureIndex)],
+                    faceUv, 0.0).a;
+            }
+            if (alpha >= ALPHA_CUT) {
+                t = at * scale;
+                normal = vec3(0.0);
+                normal[axis] = side;
+                material = stored - 1u;
+                uv = faceUv;
+                return true;
+            }
+        }
+        float leave = min(volumeWalkNext(walk), end);
+        if (leave >= end) {
+            break;
+        }
+        at = leave;
+        axis = volumeWalkStep(walk);
+        if (volumeWalkOutside(walk)) {
+            break;
+        }
+    }
+    return false;
+}
+
+// Whether a candidate hit on a cut out triangle is covered by its texture, see below
+bool rtCutoutCovers(RtGeometry geometry, uint customIndex, uint primitive, vec2 barycentrics,
+    vec3 direction);
 
 // The optical depth of the media grid's smoke along a ray, 0 with no grid this frame
 float rtGridDepth(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, float u)
@@ -305,7 +401,18 @@ float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
         tMax);
     while (rayQueryProceedEXT(query)) {
         uint kind = rayQueryGetIntersectionTypeEXT(query, false);
-        if (kind == gl_RayQueryCandidateIntersectionAABBEXT) {
+        if (kind == gl_RayQueryCandidateIntersectionAABBEXT
+                && rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)
+                    == RT_BRICKS_INDEX) {
+            float t;
+            vec3 normal;
+            uint material;
+            vec2 uv;
+            if (rtBrickHit(geometry, rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
+                    origin, direction, 0.0, tMax, t, normal, material, uv)) {
+                rayQueryGenerateIntersectionEXT(query, t);
+            }
+        } else if (kind == gl_RayQueryCandidateIntersectionAABBEXT) {
             MediumVolume medium = media.media[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
             if (outside && rtMediumHolds(medium, origin)) {
                 continue;
@@ -318,7 +425,8 @@ float rtVisibility(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
         } else if (rtCutoutCovers(geometry,
                 rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
                 rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
-                rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+                rayQueryGetIntersectionBarycentricsEXT(query, false),
+                rayQueryGetIntersectionObjectRayDirectionEXT(query, false))) {
             rayQueryConfirmIntersectionEXT(query);
         }
     }
@@ -491,6 +599,55 @@ void rtLodHit(RtGeometry geometry, uint slot, uint primitive, vec3 weights, vec3
     }
 }
 
+// Whether a candidate hit on a cut out triangle is covered by its texture: a baked cut out block's,
+// or a level of detail cell's of cut out clusters, such as far leaves, whose averaged triangles
+// always cover, as scene.frag draws them. direction is the ray's in the instance's own space.
+bool rtCutoutCovers(RtGeometry geometry, uint customIndex, uint primitive, vec2 barycentrics,
+    vec3 direction)
+{
+    vec2 uv;
+    Material material;
+    if (customIndex != RT_SKINNED_INDEX && (customIndex & RT_LOD_BIT) != 0u) {
+        RtHit hit;
+        hit.material = 0u;
+        hit.uv = vec2(0.0);
+        hit.tint = vec3(1.0);
+        hit.textured = true;
+        vec3 p0;
+        vec3 p1;
+        vec3 p2;
+        rtLodHit(geometry, customIndex & ~RT_LOD_BIT, primitive,
+            vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics), direction, p0, p1, p2, hit);
+        if (!hit.textured) {
+            return true;
+        }
+        uv = hit.uv;
+        material = materials[hit.material];
+    } else {
+        uvec4 mesh = RtModelMeshes(geometry.modelMeshes).meshes[customIndex];
+        RtMeshEntry entry = RtMeshTable(geometry.bakedMeshTable).entries[mesh.x];
+        BakedWords indices = BakedWords(geometry.bakedIndices);
+        BakedWords vertices = BakedWords(geometry.bakedVertices);
+        uint first = entry.info.y + primitive * 3u;
+        uint v0 = indices.words[first] + entry.info.x;
+        uint v1 = indices.words[first + 1u] + entry.info.x;
+        uint v2 = indices.words[first + 2u] + entry.info.x;
+        uv = bakedUv(vertices, v0) * (1.0 - barycentrics.x - barycentrics.y)
+            + bakedUv(vertices, v1) * barycentrics.x + bakedUv(vertices, v2) * barycentrics.y;
+        material = materials[bakedMaterial(vertices, v0)];
+    }
+    float alpha = material.baseColor.a;
+    if (material.textureIndex >= 0) {
+        alpha *= textureLod(bindlessTextures[nonuniformEXT(material.textureIndex)], uv, 0.0).a;
+    }
+    // A translucent face, which only rays that ask for them see, as glass's view through does:
+    // every face that shows at all
+    if ((material.flags & MATERIAL_FLAG_TRANSLUCENT) != 0) {
+        return alpha > 0.0;
+    }
+    return alpha >= ALPHA_CUT;
+}
+
 // The nearest thing a ray hits, cut out blocks tested against their textures as rtVisibility does
 RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax, uint mask)
 {
@@ -524,16 +681,38 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
         tMax -= climbed;
         skipped = climbed;
     }
+    // What a brick's face hit gives, kept from the walk that found it
+    vec3 brickNormal = vec3(0.0, 1.0, 0.0);
+    uint brickMaterial = 0u;
+    vec2 brickUv = vec2(0.0);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(geometry.topLevel), gl_RayFlagsNoneEXT,
         mask & ~RT_MASK_MEDIA, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false)
+            == gl_RayQueryCandidateIntersectionAABBEXT) {
+            // Only the bricks' boxes, as media are masked out; nearer than what is kept so far
+            float nearest = rayQueryGetIntersectionTypeEXT(query, true)
+                    == gl_RayQueryCommittedIntersectionNoneEXT
+                ? tMax : rayQueryGetIntersectionTEXT(query, true);
+            float t;
+            vec3 normal;
+            uint material;
+            vec2 uv;
+            if (rtBrickHit(geometry, rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
+                    origin, direction, 0.0, nearest, t, normal, material, uv)) {
+                brickNormal = normal;
+                brickMaterial = material;
+                brickUv = uv;
+                rayQueryGenerateIntersectionEXT(query, t);
+            }
+        } else if (rayQueryGetIntersectionTypeEXT(query, false)
             == gl_RayQueryCandidateIntersectionTriangleEXT) {
             if (rtCutoutCovers(geometry,
                     rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
                     rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
-                    rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+                    rayQueryGetIntersectionBarycentricsEXT(query, false),
+                    rayQueryGetIntersectionObjectRayDirectionEXT(query, false))) {
                 rayQueryConfirmIntersectionEXT(query);
             }
         }
@@ -542,6 +721,13 @@ RtHit rtClosestHit(RtGeometry geometry, vec3 origin, vec3 direction, float tMax,
         return hit;
     }
     hit.t = skipped + rayQueryGetIntersectionTEXT(query, true);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionGeneratedEXT) {
+        // A brick's face, in render space already
+        hit.normal = brickNormal;
+        hit.material = brickMaterial;
+        hit.uv = brickUv;
+        return hit;
+    }
     uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
     vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
     vec3 weights = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);

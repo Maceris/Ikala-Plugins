@@ -119,6 +119,18 @@ public class VolumeBricks {
      */
     public static final int DRAW_SIZE = 4 * Float.BYTES;
 
+    /** The size of a brick's box for rays, VkAabbPositionsKHR: its least and greatest corners. */
+    public static final int RAY_BOX_SIZE = 6 * Float.BYTES;
+
+    /** The bits of each of a slot's solid cells' bounds, see {@link #solidCellBounds}. */
+    static final int BOUND_BITS = 3;
+
+    /** The mask of one of a slot's solid cells' bounds. */
+    static final int BOUND_MASK = (1 << BOUND_BITS) - 1;
+
+    /** A slot's solid cells' bounds when it has none. */
+    static final int NO_SOLID_CELLS = -1;
+
     /**
      * A brick to copy into its slot.
      *
@@ -417,6 +429,12 @@ public class VolumeBricks {
 
     /** Each slot's brick's level: 0 for a section's own, more for a coarse brick. */
     private final int[] slotLevels = new int[VolumeMath.SLOTS];
+
+    /**
+     * Each filled slot's solid cells' bounds, see {@link #solidCellBounds}, which rays' boxes are
+     * made from, see {@link #writeRayBricks}.
+     */
+    private final int[] slotSolidBounds = new int[VolumeMath.SLOTS];
 
     /** How many slots hold bricks of each level. */
     private final int[] levelCounts = new int[CoarseBricks.MAX_LEVEL + 1];
@@ -1838,6 +1856,7 @@ public class VolumeBricks {
             it.remove();
             final int slot = slots.get(entry.getKey());
             filled[slot] = true;
+            slotSolidBounds[slot] = solidCellBounds(entry.getValue().cellMasks());
             slotsChanged = true;
             ++slotVersion;
             out.add(new Upload(entry.getKey(), slot, entry.getValue()));
@@ -2021,6 +2040,87 @@ public class VolumeBricks {
         }
         drawCounts[frame] = sortedCount;
         return sortedCount;
+    }
+
+    /**
+     * The most bricks the last draw list could give rays, see {@link #writeRayBricks}.
+     *
+     * @return The count.
+     */
+    public int rayBrickCount() {
+        return sortedCount;
+    }
+
+    /**
+     * Write the bricks the last draw list held that have solid cells, for rays: a box around each
+     * one's solid cells, around a camera, as VkAabbPositionsKHR, and its draw, in the draw list's
+     * layout. Ultra's structures are built early in a frame and the draw list is written late,
+     * after the lighting, so rays see the bricks of the frame before, which nothing changes until
+     * this frame's uploads, after the lighting too.
+     *
+     * @param boxes Where to write the boxes, room for {@link #rayBrickCount} of them.
+     * @param draws Where to write the draws, as many.
+     * @param camera The camera's position, in the world.
+     * @return How many were written.
+     */
+    public int writeRayBricks(long boxes, long draws, @NonNull Vector3dc camera) {
+        final double size = VolumeMath.BRICK * VolumeMath.VOXEL_SIZE;
+        int count = 0;
+        // Both are written only, never read back: mapped device memory is slow to read
+        for (int i = 0; i < sortedCount; ++i) {
+            final int slot = (int) sorted[i];
+            final int bounds = slotSolidBounds[slot];
+            if (bounds == NO_SOLID_CELLS) {
+                continue;
+            }
+            writeDraw(draws, count, slot, size, camera);
+            final long at = boxes + (long) count * RAY_BOX_SIZE;
+            final double cell = size * (1 << slotLevels[slot]) / VolumeVoxelizer.CELLS;
+            final int corner = slot * CORNER_VALUES;
+            for (int axis = 0; axis < 3; ++axis) {
+                final double least = slotCorners[corner + axis] * size - camera.get(axis);
+                final int low = bounds >> (axis * BOUND_BITS) & BOUND_MASK;
+                final int high = bounds >> ((axis + 3) * BOUND_BITS) & BOUND_MASK;
+                MemoryUtil.memPutFloat(
+                        at + (long) axis * Float.BYTES, (float) (least + low * cell));
+                MemoryUtil.memPutFloat(
+                        at + (long) (axis + 3) * Float.BYTES, (float) (least + high * cell));
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    /**
+     * The bounds of a brick's solid cells, in cells: the least cell's x, y and z, then one past the
+     * greatest's, {@link #BOUND_BITS} bits each, or {@link #NO_SOLID_CELLS}.
+     *
+     * @param cellMasks The brick's cell masks, see {@link VolumeVoxelizer.Brick#cellMasks}.
+     * @return The packed bounds.
+     */
+    static int solidCellBounds(int @NonNull [] cellMasks) {
+        final int cells = VolumeVoxelizer.CELLS;
+        final int[] least = {cells, cells, cells};
+        final int[] most = {0, 0, 0};
+        for (int index = 0; index < cells * cells * cells; ++index) {
+            if ((cellMasks[index >> 5] >>> (index & 31) & 1) == 0) {
+                continue;
+            }
+            final int[] cell = {index % cells, index / cells % cells, index / (cells * cells)};
+            for (int axis = 0; axis < 3; ++axis) {
+                least[axis] = Math.min(least[axis], cell[axis]);
+                most[axis] = Math.max(most[axis], cell[axis] + 1);
+            }
+        }
+        if (most[0] == 0) {
+            return NO_SOLID_CELLS;
+        }
+        int packed = 0;
+        for (int axis = 0; axis < 3; ++axis) {
+            packed |= least[axis] << (axis * BOUND_BITS);
+            packed |= most[axis] << ((axis + 3) * BOUND_BITS);
+        }
+        return packed;
     }
 
     /**

@@ -63,6 +63,7 @@ public class TransparencyChain implements RenderStage {
             return;
         }
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
+        state.perFrameData[state.frameIndex].transparencyBehindWater = behindWater;
         for (int i = 0; i < stages.size(); ++i) {
             stages.get(i).render(scene, sceneTarget, state, renderConfig);
             state.frameTimings.mark(commandBuffer, state.frameIndex, timingNames.get(i));

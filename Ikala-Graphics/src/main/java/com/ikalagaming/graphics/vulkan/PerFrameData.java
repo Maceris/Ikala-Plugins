@@ -277,6 +277,12 @@ public class PerFrameData {
     public boolean translucentShadowCasters;
 
     /**
+     * Whether the scene has any translucent material, so Ultra quality looks for panes to see
+     * through, see {@link com.ikalagaming.graphics.vulkan.stages.TranslucentRender}.
+     */
+    public boolean translucentMaterials;
+
+    /**
      * Whether volumetric particles were alive, so their smoke is drawn into the cascades'
      * translucent maps, every frame as it moves; part of {@link #translucentShadowCasters}.
      */
@@ -318,6 +324,13 @@ public class PerFrameData {
 
     /** Whether the gate holds the water's depth this frame, so what lies behind it is drawn. */
     public boolean waterGated;
+
+    /**
+     * Whether the transparent stages are drawing what lies behind the water now, see {@link
+     * com.ikalagaming.graphics.vulkan.stages.TransparencyChain}: there the water's copy of the
+     * scene is still in use, so glass isn't seen through by ray.
+     */
+    public boolean transparencyBehindWater;
 
     /**
      * The scene color after temporal anti-aliasing, in linear light: what the tone map stage reads

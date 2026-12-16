@@ -114,6 +114,12 @@ public class LodRayGeometry {
     private static final int LOD_MASK = 0x01;
 
     /**
+     * The instance mask of level of detail cells of cut out clusters, such as far leaves, which
+     * rays test against their textures, as baked cut out blocks are.
+     */
+    private static final int LOD_CUT_OUT_MASK = 0x02;
+
+    /**
      * A bucket of space of a world, see {@link LodRenderer#RAY_BUCKET_SIZE}.
      *
      * @param world The world.
@@ -149,6 +155,9 @@ public class LodRayGeometry {
 
         /** Its slot in the hit table, which its instance's custom index names. */
         int slot;
+
+        /** Whether its clusters are of cut out materials. */
+        boolean cutOut;
     }
 
     /** A cell being built this frame. */
@@ -487,6 +496,7 @@ public class LodRayGeometry {
                 building.built.slot = slot;
             }
             building.built.fingerprint = building.cell.fingerprint();
+            building.built.cutOut = building.cell.cutOut();
             built.put(building.key, building.built);
         }
     }
@@ -628,7 +638,11 @@ public class LodRayGeometry {
                 final VkAccelerationStructureGeometryKHR g = geometries.get(i);
                 g.sType$Default()
                         .geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
-                        .flags(VK_GEOMETRY_OPAQUE_BIT_KHR);
+                        // Cut out clusters' triangles go to the ray query's loop, once each
+                        .flags(
+                                building.cell.cutOut()
+                                        ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR
+                                        : VK_GEOMETRY_OPAQUE_BIT_KHR);
                 g.geometry()
                         .triangles()
                         .sType$Default()
@@ -755,11 +769,13 @@ public class LodRayGeometry {
             instances.putFloat(at + 9 * Float.BYTES, 0);
             instances.putFloat(at + 10 * Float.BYTES, 1);
             instances.putFloat(at + 11 * Float.BYTES, (float) (cell.corner[2] - camera.z()));
-            instances.putInt(at + 12 * Float.BYTES, LOD_MASK << 24 | LOD_BIT | cell.slot);
+            instances.putInt(
+                    at + 12 * Float.BYTES,
+                    (cell.cutOut ? LOD_CUT_OUT_MASK : LOD_MASK) << 24 | LOD_BIT | cell.slot);
             instances.putInt(
                     at + 12 * Float.BYTES + Integer.BYTES,
                     (VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR
-                                    | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR)
+                                    | (cell.cutOut ? 0 : VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR))
                             << 24);
             instances.putLong(at + 12 * Float.BYTES + 2 * Integer.BYTES, cell.address);
         }

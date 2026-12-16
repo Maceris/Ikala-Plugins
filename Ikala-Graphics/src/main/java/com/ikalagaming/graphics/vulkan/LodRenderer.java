@@ -3543,17 +3543,20 @@ public class LodRenderer {
      * #rayCut}.
      *
      * @param world The world.
-     * @param bucket The bucket, see {@link #rayBucket}.
+     * @param bucket The bucket, see {@link #rayBucket}, its lowest bit set for cut out clusters.
      * @param origin Where the world's positions are measured from, in the world.
      * @param meshes Each drawn cluster's mesh.
      * @param fingerprint A hash of which meshes, so a bucket whose clusters didn't change is known.
+     * @param cutOut Whether its clusters are of cut out materials, such as leaves, which rays test
+     *     against their textures; a bucket holds only one kind.
      */
     public record RayCell(
             long world,
             long bucket,
             double @NonNull [] origin,
             @NonNull MeshHandle[] meshes,
-            long fingerprint) {}
+            long fingerprint,
+            boolean cutOut) {}
 
     /** The edge of a bucket of space clusters are grouped into for ray tracing, in meters. */
     public static final int RAY_BUCKET_SIZE = 32;
@@ -3572,14 +3575,19 @@ public class LodRenderer {
         /** A hash of {@link #meshes}. */
         long fingerprint;
 
+        /** Whether its clusters are of cut out materials. */
+        final boolean cutOut;
+
         /**
          * A bucket.
          *
          * @param origin Its world's origin.
          * @param key Its key, which starts the hash.
+         * @param cutOut Whether its clusters are of cut out materials.
          */
-        RayBucket(double @NonNull [] origin, long key) {
+        RayBucket(double @NonNull [] origin, long key, boolean cutOut) {
             this.origin = origin;
+            this.cutOut = cutOut;
             fingerprint = key;
         }
     }
@@ -3602,10 +3610,11 @@ public class LodRenderer {
     /**
      * Go on working out, bucket of space by bucket, the clusters the GPU draws of every world drawn
      * in the main view, as {@link #cut} does, for ray tracing to see the same surfaces the camera
-     * does. Only resident solid clusters count: coverage volumes and clusters of cut out materials
-     * are left out, and so are models, which only their instances draw. The work is spread over
-     * frames, a number of clusters at a time: a whole world's cut, tens of thousands of clusters,
-     * took about 3 ms. Render thread.
+     * does. Only resident clusters count: coverage volumes are left out, and so are models, which
+     * only their instances draw. Clusters of cut out materials, such as far leaves, go in buckets
+     * of their own, which rays test against their textures. The work is spread over frames, a
+     * number of clusters at a time: a whole world's cut, tens of thousands of clusters, took about
+     * 3 ms. Render thread.
      *
      * @param budget How many clusters to look at this call, at least 1.
      * @return Every bucket with clusters drawn, once a pass over every world is done; else null.
@@ -3643,7 +3652,6 @@ public class LodRenderer {
                 if (mesh == null
                         || piece.meshTriangles[i] == 0
                         || cluster.volume() != null
-                        || cutOut(cluster.info())
                         || !registry.isResident(mesh)) {
                     continue;
                 }
@@ -3660,9 +3668,10 @@ public class LodRenderer {
                         unitWords)) {
                     continue;
                 }
-                final long key = rayBucket(mesh);
+                final boolean cut = cutOut(cluster.info());
+                final long key = rayBucket(mesh) << 1 | (cut ? 1 : 0);
                 final RayBucket bucket =
-                        buckets.computeIfAbsent(key, k -> new RayBucket(world.origin, k));
+                        buckets.computeIfAbsent(key, k -> new RayBucket(world.origin, k, cut));
                 bucket.meshes.add(mesh);
                 bucket.fingerprint = bucket.fingerprint * 31 + mesh.slot();
                 bucket.fingerprint = bucket.fingerprint * 31 + mesh.generation();
@@ -3685,7 +3694,8 @@ public class LodRenderer {
                                 entryOf.getKey(),
                                 bucket.origin,
                                 bucket.meshes.toArray(new MeshHandle[0]),
-                                bucket.fingerprint));
+                                bucket.fingerprint,
+                                bucket.cutOut));
             }
         }
         rayBuckets.clear();

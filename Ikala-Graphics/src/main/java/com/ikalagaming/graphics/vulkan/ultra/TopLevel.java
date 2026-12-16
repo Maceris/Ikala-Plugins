@@ -101,14 +101,23 @@ public class TopLevel implements RenderStage {
         SharedBuffer extras;
     }
 
-    /** The size of the extra table: five addresses. */
-    private static final int EXTRAS_SIZE = 6 * Long.BYTES;
+    /** The size of the extra table: seven addresses. */
+    private static final int EXTRAS_SIZE = 7 * Long.BYTES;
 
     /** The media's instance mask, RT_MASK_MEDIA in {@code rt_masks.glsl}. */
     private static final int MEDIA_MASK = 0x20;
 
     /** The media's instance's custom index, RT_MEDIA_INDEX in {@code rt_scene.glsl}. */
     private static final int MEDIA_INDEX = 0xFFFFFE;
+
+    /**
+     * The volume bricks' instance mask: RT_MASK_CUTOUT in {@code rt_masks.glsl}, as they stand in
+     * for far cut out blocks.
+     */
+    private static final int BRICKS_MASK = 0x02;
+
+    /** The volume bricks' instance's custom index, RT_BRICKS_INDEX in {@code rt_scene.glsl}. */
+    private static final int BRICKS_INDEX = 0xFFFFFD;
 
     /** The instance shader. */
     private final ShaderVulkan shader;
@@ -121,6 +130,9 @@ public class TopLevel implements RenderStage {
 
     /** This frame's media, built each frame. */
     private final MediaGeometry media;
+
+    /** Far sections' volume bricks, built each frame. */
+    private final BrickGeometry bricks = new BrickGeometry();
 
     /** The radiance cache, whose table rays may read, or null before it is set. */
     private RadianceCache cache;
@@ -241,6 +253,8 @@ public class TopLevel implements RenderStage {
 
         final long skinnedStructure = skinned.record(state, commandBuffer);
         final long mediaStructure = media.record(state, commandBuffer, scene);
+        final long bricksStructure =
+                bricks.record(state, commandBuffer, scene.getCamera().getPosition());
         lods.record(state, commandBuffer, scene.getCamera().getPosition());
         if (frame.extras == null) {
             frame.extras =
@@ -260,18 +274,21 @@ public class TopLevel implements RenderStage {
         extras.putLong(
                 5 * Long.BYTES,
                 state.deformation == null ? 0 : state.deformation.patchAddress(state.frameIndex));
+        // Far cut out blocks' volume bricks, which rays walk, see BrickGeometry
+        extras.putLong(6 * Long.BYTES, bricks.tableAddress(state.frameIndex));
 
         final int lodCount = lods.instanceCount(state.frameIndex);
         final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;
-        if (slots == 0 && lodCount == 0 && mediaStructure == 0) {
+        if (slots == 0 && lodCount == 0 && mediaStructure == 0 && bricksStructure == 0) {
             frame.address = 0;
             return;
         }
-        // The instance table's meshes, then the skinned meshes' one instance, the media's, then
-        // the cells
+        // The instance table's meshes, then the skinned meshes' one instance, the media's, the
+        // bricks', then the cells
         final int skinnedSlot = slots == 0 ? 0 : state.instances.getOverrideCapacity();
         final int mediaSlot = skinnedSlot + 1;
-        final int lodSlot = mediaSlot + 1;
+        final int bricksSlot = mediaSlot + 1;
+        final int lodSlot = bricksSlot + 1;
         final int count = lodSlot + lodCount;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ensureInstances(state, frame, count);
@@ -304,6 +321,13 @@ public class TopLevel implements RenderStage {
                         frame.instances.buffer,
                         (long) mediaSlot * INSTANCE_SIZE,
                         mediaInstance(mediaStructure, stack));
+            }
+            if (bricksStructure != 0) {
+                vkCmdUpdateBuffer(
+                        commandBuffer,
+                        frame.instances.buffer,
+                        (long) bricksSlot * INSTANCE_SIZE,
+                        boxInstance(bricksStructure, BRICKS_MASK, BRICKS_INDEX, stack));
             }
             Commands.memoryBarrier(
                     commandBuffer,
@@ -381,11 +405,26 @@ public class TopLevel implements RenderStage {
      * @return The instance, a VkAccelerationStructureInstanceKHR.
      */
     private static ByteBuffer mediaInstance(long structure, @NonNull MemoryStack stack) {
+        return boxInstance(structure, MEDIA_MASK, MEDIA_INDEX, stack);
+    }
+
+    /**
+     * A top level instance of a structure of boxes in render space: no transform, and a custom
+     * index that tells rays' tests which table its boxes are in.
+     *
+     * @param structure The structure's address.
+     * @param mask The instance mask.
+     * @param index The custom index.
+     * @param stack The stack.
+     * @return The instance, a VkAccelerationStructureInstanceKHR.
+     */
+    private static ByteBuffer boxInstance(
+            long structure, int mask, int index, @NonNull MemoryStack stack) {
         final ByteBuffer instance = stack.calloc(INSTANCE_SIZE);
         instance.putFloat(0, 1);
         instance.putFloat(5 * Float.BYTES, 1);
         instance.putFloat(10 * Float.BYTES, 1);
-        instance.putInt(12 * Float.BYTES, MEDIA_MASK << 24 | MEDIA_INDEX);
+        instance.putInt(12 * Float.BYTES, mask << 24 | index);
         instance.putInt(12 * Float.BYTES + Integer.BYTES, 0);
         instance.putLong(12 * Float.BYTES + 2 * Integer.BYTES, structure);
         return instance;
@@ -563,6 +602,7 @@ public class TopLevel implements RenderStage {
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
+        bricks.cleanup(state);
         for (Frame frame : frames) {
             free(state, frame, false);
             if (frame.instances != null) {

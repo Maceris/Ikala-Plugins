@@ -929,9 +929,26 @@ public class ShaderBindings {
         public static final int TRACED_LIGHT_ROOT_OFFSET =
                 TRACED_GEOMETRY_OFFSET + UltraLighting.GEOMETRY_SIZE;
 
-        /** Ultra quality's push constants: the geometry, then the light tree's top. */
-        public static final int TRACED_PUSH_CONSTANTS_SIZE =
-                TRACED_LIGHT_ROOT_OFFSET + Integer.BYTES;
+        /**
+         * Where Ultra quality's translucent shader keeps the address of the nearest smooth pane at
+         * each pixel, {@code GlassFront}, 0 where nothing is seen through, 8 byte aligned.
+         */
+        public static final int TRACED_FRONT_GLASS_OFFSET =
+                (TRACED_LIGHT_ROOT_OFFSET + Integer.BYTES + Long.BYTES - 1)
+                        / Long.BYTES
+                        * Long.BYTES;
+
+        /**
+         * Ultra quality's push constants: the geometry, the light tree's top, then the nearest
+         * panes. At most 128 bytes, which every device allows.
+         */
+        public static final int TRACED_PUSH_CONSTANTS_SIZE = TRACED_FRONT_GLASS_OFFSET + Long.BYTES;
+
+        /**
+         * The size of {@code GlassFront}'s header: the scene color's copy's bindless index, padded
+         * to 16 bytes, before each pixel's nearest pane.
+         */
+        public static final int FRONT_GLASS_HEADER_SIZE = 4 * Integer.BYTES;
 
         /**
          * The constant_id of {@code VOLUME_FADE} in {@code translucent.frag} and {@code
@@ -2189,6 +2206,9 @@ public class ShaderBindings {
 
             /** Flag: the surface is fibers along the tangent, lit by the fiber model. */
             public static final int FLAG_FIBER = 16;
+
+            /** Flag: the material is translucent, as glass, which views through it bend at. */
+            public static final int FLAG_TRANSLUCENT = 32;
 
             /** Offset in bytes to the average metalness, see {@link #AVERAGE}. */
             public static final int AVERAGE_METALLIC = FLAGS + Integer.BYTES;

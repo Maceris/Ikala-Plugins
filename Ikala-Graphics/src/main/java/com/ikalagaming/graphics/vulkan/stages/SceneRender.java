@@ -168,7 +168,10 @@ public class SceneRender implements RenderStage {
                         | (material.isIndexedBake()
                                 ? ShaderBindings.Scene.Material.FLAG_INDEXED_BAKE
                                 : 0)
-                        | (material.isFiber() ? ShaderBindings.Scene.Material.FLAG_FIBER : 0));
+                        | (material.isFiber() ? ShaderBindings.Scene.Material.FLAG_FIBER : 0)
+                        | (material.getTransparency() == Material.Transparency.TRANSLUCENT
+                                ? ShaderBindings.Scene.Material.FLAG_TRANSLUCENT
+                                : 0));
         // Its average look, for far stand-ins that name it: its textures' averages, worked out
         // on the CPU as level of detail blends materials, or UNKNOWN for a texture whose average
         // couldn't be, like BC7's, which shaders then take from its smallest mip
