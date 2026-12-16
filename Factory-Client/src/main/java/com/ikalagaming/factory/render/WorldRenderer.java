@@ -3,6 +3,7 @@ package com.ikalagaming.factory.render;
 import com.ikalagaming.factory.client.ClientWorld;
 import com.ikalagaming.factory.render.looks.BlockLooks;
 import com.ikalagaming.factory.world.Block;
+import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.StateTable;
@@ -12,7 +13,9 @@ import com.ikalagaming.graphics.LodHandle;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.SectionHandle;
 import com.ikalagaming.graphics.Sections;
+import com.ikalagaming.graphics.SurfaceLayer;
 import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.Model;
 
 import lombok.NonNull;
@@ -68,6 +71,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     /** The block states, for each block's form and orientation. */
     private final StateTable states;
 
+    /** Every block's shape, for where snow lies. */
+    private final BlockShapes shapes;
+
     /**
      * How each block in each state is drawn, which the worker reads; filled on the main thread
      * first. Air and fluids have none.
@@ -113,6 +119,7 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
     public WorldRenderer(@NonNull GraphicsContext graphics, @NonNull StateTable states) {
         this.graphics = graphics;
         this.states = states;
+        shapes = BlockShapes.of(states);
         blockMeshes = new BlockMeshes(graphics);
         icons = new ItemIcons(graphics, blockMeshes);
         liveLod = startLiveLod(graphics);
@@ -173,6 +180,15 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
      */
     public BlockLooks looks() {
         return blockMeshes.looks();
+    }
+
+    /**
+     * The material lying snow is drawn with. Any thread.
+     *
+     * @return The material, in the scene's material cache.
+     */
+    public Material snowMaterial() {
+        return blockMeshes.fillMaterial(SnowSurfaces.SNOW_LOOK);
     }
 
     /**
@@ -297,6 +313,15 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
                                     placed.rotations(),
                                     placed.faceMasks(),
                                     new short[count]);
+            final SurfaceLayer snow =
+                    SnowSurfaces.layer(
+                            chunks::get,
+                            shapes,
+                            pos,
+                            blockMeshes.fillMaterial(SnowSurfaces.SNOW_LOOK));
+            if (snow != null) {
+                request.surfaces(snow);
+            }
             final SectionHandle existing = sections.get(pos);
             if (existing != null && graphics.sections().isValid(existing)) {
                 // Baked again in place, drawn as it was until the new bake is in, so the level of

@@ -20,6 +20,11 @@ import java.util.Map;
  * <p>Within a chunk, coordinates run from 0 to {@value World#CHUNK_SIZE} - 1, and the layout is y
  * slowest, then z, then x.
  *
+ * <p>A position may also hold snow as a fill, around whatever block is there, with a level in 1/16
+ * m steps up to {@value #SNOW_STEPS} (see the Snow design doc). A chunk whose snow nobody has
+ * worked out yet has none stored at all, which {@link #hasSnowLevels()} tells apart from a chunk
+ * worked out to have no snow. Setting a block clears the snow in its position.
+ *
  * @author Ches Burks
  */
 public class Chunk {
@@ -49,6 +54,12 @@ public class Chunk {
 
     /** The biome palette index of each cell. */
     private final short[] biomes = new short[BIOME_CELL_COUNT];
+
+    /** The most snow a position holds, in steps: a full position. */
+    public static final int SNOW_STEPS = 16;
+
+    /** Each position's snow level, or null if the chunk's snow was never worked out. */
+    private byte[] snow;
 
     /**
      * A chunk filled with one block, every cell one biome.
@@ -125,6 +136,7 @@ public class Chunk {
         }
         System.arraycopy(blocks, 0, copy.blocks, 0, blocks.length);
         System.arraycopy(biomes, 0, copy.biomes, 0, biomes.length);
+        copy.snow = snow == null ? null : snow.clone();
         return copy;
     }
 
@@ -137,7 +149,107 @@ public class Chunk {
      * @param block The block.
      */
     public void setBlock(int x, int y, int z, @NonNull Block block) {
-        blocks[index(x, y, z)] = indexOf(block);
+        final int index = index(x, y, z);
+        blocks[index] = indexOf(block);
+        if (snow != null) {
+            snow[index] = 0;
+        }
+    }
+
+    /**
+     * How much snow lies in a position.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @return The level in 1/16 m steps, 0 for none.
+     */
+    public int getSnow(int x, int y, int z) {
+        return snow == null ? 0 : snow[index(x, y, z)];
+    }
+
+    /**
+     * Set how much snow lies in a position, marking the chunk's snow as worked out.
+     *
+     * @param x The x coordinate within the chunk.
+     * @param y The y coordinate within the chunk.
+     * @param z The z coordinate within the chunk.
+     * @param level The level in 1/16 m steps, 0 to {@value #SNOW_STEPS}.
+     * @throws IllegalArgumentException If the level is out of range.
+     */
+    public void setSnow(int x, int y, int z, int level) {
+        if (level < 0 || level > SNOW_STEPS) {
+            throw new IllegalArgumentException("Snow runs from 0 to " + SNOW_STEPS + ": " + level);
+        }
+        if (snow == null) {
+            snow = new byte[World.CHUNK_VOLUME];
+        }
+        snow[index(x, y, z)] = (byte) level;
+    }
+
+    /**
+     * Whether the chunk's snow was worked out, even if it came to none.
+     *
+     * @return True once any level was set.
+     */
+    public boolean hasSnowLevels() {
+        return snow != null;
+    }
+
+    /** Mark the chunk's snow as worked out, with none yet where none was set. */
+    public void markSnowWorkedOut() {
+        if (snow == null) {
+            snow = new byte[World.CHUNK_VOLUME];
+        }
+    }
+
+    /**
+     * Whether any position holds snow.
+     *
+     * @return True if some level is above 0.
+     */
+    public boolean anySnow() {
+        if (snow == null) {
+            return false;
+        }
+        for (byte level : snow) {
+            if (level != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every position's snow level, in layout order.
+     *
+     * @return A copy, or null if the chunk's snow was never worked out.
+     */
+    public byte[] snowLevels() {
+        return snow == null ? null : snow.clone();
+    }
+
+    /**
+     * Replace every position's snow level.
+     *
+     * @param levels The levels in layout order, or null for snow never worked out.
+     * @throws IllegalArgumentException If there aren't one per position, or a level is out of
+     *     range.
+     */
+    public void setSnowLevels(byte[] levels) {
+        if (levels == null) {
+            snow = null;
+            return;
+        }
+        if (levels.length != World.CHUNK_VOLUME) {
+            throw new IllegalArgumentException("Snow levels need one entry per position");
+        }
+        for (byte level : levels) {
+            if (level < 0 || level > SNOW_STEPS) {
+                throw new IllegalArgumentException("A snow level is out of range: " + level);
+            }
+        }
+        snow = levels.clone();
     }
 
     /**
@@ -194,8 +306,9 @@ public class Chunk {
 
     /**
      * A hash of what is in the chunk: every block's name and every cell's biome, in layout order.
-     * It doesn't depend on the order the palettes were filled in, so two chunks with the same
-     * content always hash the same, and it is stable across runs, machines and JVMs.
+     * Snow isn't part of it: generation doesn't place it. It doesn't depend on the order the
+     * palettes were filled in, so two chunks with the same content always hash the same, and it is
+     * stable across runs, machines and JVMs.
      *
      * @return The 64-bit hash.
      */

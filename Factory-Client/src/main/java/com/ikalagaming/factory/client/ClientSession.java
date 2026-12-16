@@ -23,8 +23,10 @@ import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
+import com.ikalagaming.factory.networking.request.clientbound.SnowLevels;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
+import com.ikalagaming.factory.networking.request.clientbound.WeatherUpdate;
 import com.ikalagaming.factory.networking.request.serverbound.ChatSend;
 import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
@@ -50,6 +52,7 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.World;
 
 import lombok.Getter;
@@ -97,6 +100,15 @@ public final class ClientSession implements ClientBoundRequestHandler {
      * @return The clock.
      */
     @Getter private final ClientClock clock = new ClientClock();
+
+    /**
+     * The world's weather, worked out from the clock; see {@link Weather}. Calm until the server
+     * says otherwise.
+     */
+    @Getter private volatile Weather weather = new Weather(0, null);
+
+    /** What falls where when it rains. Rain everywhere until the server says otherwise. */
+    @Getter private volatile Weather.Climates climates = Weather.Climates.RAIN_EVERYWHERE;
 
     /**
      * The other players near, for drawing.
@@ -455,6 +467,36 @@ public final class ClientSession implements ClientBoundRequestHandler {
     @Override
     public void handle(@NonNull TimeUpdate request) {
         clock.set(request.getTicks(), request.getTicksPerSecond());
+    }
+
+    @Override
+    public void handle(@NonNull WeatherUpdate request) {
+        try {
+            climates = request.climates();
+            weather = request.weather();
+        } catch (IllegalArgumentException e) {
+            log.warn("The server sent weather this can't read", e);
+        }
+    }
+
+    @Override
+    public void handle(@NonNull SnowLevels request) {
+        final ChunkPos pos = new ChunkPos(request.getX(), request.getY(), request.getZ());
+        final Optional<Chunk> held = world.chunk(pos);
+        if (held.isEmpty() || request.getFills() == null) {
+            return;
+        }
+        final byte[] levels;
+        try {
+            levels = ChunkCodec.decodeSnow(request.getFills());
+        } catch (RuntimeException e) {
+            log.warn("The server sent snow for chunk {} in a form this can't read", pos, e);
+            return;
+        }
+        // A copy, since the renderer may be reading the one it has
+        final Chunk chunk = held.get().copy();
+        chunk.setSnowLevels(levels);
+        world.put(pos, chunk);
     }
 
     @Override

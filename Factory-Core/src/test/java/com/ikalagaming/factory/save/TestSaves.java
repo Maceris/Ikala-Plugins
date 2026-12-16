@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 
 /** Tests for creating and listing saves. */
@@ -39,6 +41,28 @@ class TestSaves {
                 "0.0.1-alpha",
                 new SplittableRandom(7),
                 at(millis));
+    }
+
+    /** The weather's keys are in saved worlds, so they must not change. */
+    @Test
+    void testWeatherKeysUnchanged() {
+        assertEquals("weather", Saves.KEY_WEATHER);
+        assertEquals("forced", Saves.KEY_FORCED);
+        assertEquals("storminess", Saves.KEY_STORMINESS);
+        assertEquals("from", Saves.KEY_FROM);
+        assertEquals("until", Saves.KEY_UNTIL);
+    }
+
+    @Test
+    void testWeatherRoundTrip() throws IOException {
+        final SaveSummary created = create("Weathered", "42", 1000);
+        final Path folder = saves.resolve(created.folder());
+        assertTrue(Saves.readWeather(folder, "overworld").isEmpty());
+        final Weather.Forced forced = new Weather.Forced(0.82, 1000, 25_000);
+        Saves.writeWeather(folder, "overworld", forced);
+        assertEquals(Optional.of(forced), Saves.readWeather(folder, "overworld"));
+        Saves.writeWeather(folder, "overworld", null);
+        assertTrue(Saves.readWeather(folder, "overworld").isEmpty());
     }
 
     @Test

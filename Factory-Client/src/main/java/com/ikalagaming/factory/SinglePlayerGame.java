@@ -26,11 +26,13 @@ import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
 import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.CreatureRenderer;
+import com.ikalagaming.factory.render.Footprints;
 import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.render.PlayerSplashes;
 import com.ikalagaming.factory.render.SkyLight;
 import com.ikalagaming.factory.render.WaterRenderer;
+import com.ikalagaming.factory.render.WeatherLook;
 import com.ikalagaming.factory.render.WorldRenderer;
 import com.ikalagaming.factory.render.looks.BlockLooks;
 import com.ikalagaming.factory.render.looks.WaterLooks;
@@ -43,6 +45,7 @@ import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.graphics.CameraManager;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -64,7 +67,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
 
 import java.net.InetSocketAddress;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -168,6 +173,12 @@ public final class SinglePlayerGame {
 
     /** Lights the world by its clock, or null. */
     private static SkyLight sky;
+
+    /** Shows the world's weather, or null. */
+    private static WeatherLook weatherLook;
+
+    /** Presses footprints into snow, or null. */
+    private static Footprints footprints;
 
     /** The main loop stage that plays, or null. */
     private static UUID playStage;
@@ -393,6 +404,11 @@ public final class SinglePlayerGame {
             renderer.close();
             renderer = null;
         }
+        if (weatherLook != null) {
+            weatherLook.close();
+            weatherLook = null;
+        }
+        footprints = null;
         if (water != null) {
             water.close();
             water = null;
@@ -408,6 +424,16 @@ public final class SinglePlayerGame {
             sky.restore();
             sky = null;
         }
+    }
+
+    /**
+     * How many feet have been pressed into snow in the world being played, for checks.
+     *
+     * @return The count, 0 when not playing.
+     */
+    public static long footprintsPressed() {
+        final Footprints prints = footprints;
+        return prints == null ? 0 : prints.pressed();
     }
 
     /**
@@ -578,6 +604,16 @@ public final class SinglePlayerGame {
                         renderer::isFluid,
                         new WaterLooks(BlockLooks.defaultRoots()));
         joining.getWorld().addListener(water);
+        weatherLook =
+                new WeatherLook(
+                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
+                        GraphicsManager.getScene(),
+                        water,
+                        renderer::snowMaterial);
+        footprints =
+                new Footprints(
+                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
+                        joining.getWorld()::snow);
         blockEffects =
                 new BlockEffects(
                         GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
@@ -664,6 +700,7 @@ public final class SinglePlayerGame {
         }
         if (sky != null && playing.getClock().isKnown()) {
             sky.update(playing.getClock().now());
+            updateWeather(playing);
         }
         handleMenuKeys();
         if (session != playing) {
@@ -748,6 +785,73 @@ public final class SinglePlayerGame {
                                         t));
         characters.setFirstPerson(self);
         characters.update(playing.getOthers().getWorld());
+        pressFootprints(playing, prediction, t);
+    }
+
+    /**
+     * Show the weather at the world's time, with rain or snow by what falls where the camera is.
+     *
+     * @param playing The session.
+     */
+    private static void updateWeather(@NonNull ClientSession playing) {
+        if (weatherLook == null) {
+            return;
+        }
+        final Vector3d camera = GraphicsManager.getScene().getCamera().getPosition();
+        final String biome =
+                playing.getWorld()
+                        .biome(
+                                (long) Math.floor(camera.x),
+                                (long) Math.floor(camera.y),
+                                (long) Math.floor(camera.z));
+        final Weather.Falling here =
+                biome == null ? Weather.Falling.RAIN : playing.getClimates().in(biome);
+        weatherLook.update(playing.getWeather().at(playing.getClock().now()), here);
+    }
+
+    /**
+     * Press the footprints of the player and the others drawn, where they walk on snow.
+     *
+     * @param playing The session.
+     * @param prediction The prediction.
+     * @param t How far the drawn frame is between the last two, 0 to 1.
+     */
+    private static void pressFootprints(
+            @NonNull ClientSession playing, @NonNull Prediction prediction, double t) {
+        if (footprints == null) {
+            return;
+        }
+        final OtherPlayers others = playing.getOthers();
+        final long frame = prediction.getFrame();
+        final Set<Long> present = new HashSet<>();
+        final Movement own =
+                OtherPlayers.between(prediction.movement(frame - 1), prediction.movement(frame), t);
+        walk(others.selfEntity(), own, present);
+        for (int i = 0; i < others.count(); ++i) {
+            final long entity = others.drawnEntity(i);
+            final Movement at = others.drawnMovement(entity);
+            if (at != null) {
+                walk(entity, at, present);
+            }
+        }
+        footprints.keepOnly(present);
+    }
+
+    /**
+     * Follow one walker for footprints.
+     *
+     * @param entity The walker.
+     * @param at Where it is.
+     * @param present The walkers seen this frame, which it joins.
+     */
+    private static void walk(long entity, @NonNull Movement at, @NonNull Set<Long> present) {
+        present.add(entity);
+        footprints.walk(
+                entity,
+                (double) at.x() / Fixed.ONE,
+                (double) at.y() / Fixed.ONE,
+                (double) at.z() / Fixed.ONE,
+                at.onGround() && at.mode() == MoveMode.WALKING);
     }
 
     /**

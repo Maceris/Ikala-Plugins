@@ -25,6 +25,7 @@ import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
 import com.ikalagaming.factory.world.gen.WorldType;
@@ -247,6 +248,10 @@ public class Server {
                             ServerWorld.defaultThreads(),
                             info.time(),
                             BlockShapes.of(loadedRegistries.getBlockRegistry()));
+            opened.setWeather(
+                    new Weather(
+                            Weather.seedFor(info.seed()),
+                            Saves.readWeather(saveFolder, worldFolder).orElse(null)));
             opened.setItems(loadedRegistries.getItemRegistry().getNames());
             opened.setPlacing(Placing.of(loadedRegistries));
             opened.setHardness(Hardness.of(loadedRegistries));
@@ -527,6 +532,14 @@ public class Server {
                     Saves.writeTime(world.getSaveFolder(), world.getWorldFolder(), world.getTime());
                 } catch (IOException e) {
                     log.warn("Could not save the time of {}", world.getSaveFolder(), e);
+                }
+                try {
+                    Saves.writeWeather(
+                            world.getSaveFolder(),
+                            world.getWorldFolder(),
+                            world.getWeather().forced());
+                } catch (IOException e) {
+                    log.warn("Could not save the weather of {}", world.getSaveFolder(), e);
                 }
                 world.close();
                 world = null;

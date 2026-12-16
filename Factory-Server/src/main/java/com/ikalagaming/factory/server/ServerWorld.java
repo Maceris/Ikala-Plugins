@@ -22,7 +22,9 @@ import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
+import com.ikalagaming.factory.networking.request.clientbound.SnowLevels;
 import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
+import com.ikalagaming.factory.networking.request.clientbound.WeatherUpdate;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.ChunkStore;
 import com.ikalagaming.factory.save.EntityChunks;
@@ -57,6 +59,7 @@ import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.StateTable;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.SpawnPlatform;
@@ -408,6 +411,15 @@ public final class ServerWorld implements AutoCloseable {
     /** The world's clock, in ticks; see {@link WorldTime}. */
     private final AtomicLong time;
 
+    /** The world's weather, from its seed and any forced weather. */
+    private volatile Weather weather = new Weather(0, null);
+
+    /** What falls where when it rains, by the world's biomes. */
+    private final Weather.Climates climates;
+
+    /** Keeps the loaded chunks' snow. */
+    private final ServerSnow snow;
+
     /**
      * Work for the tick thread, from requests and finished chunks, run before each frame and tick.
      */
@@ -648,6 +660,8 @@ public final class ServerWorld implements AutoCloseable {
         updates = new NeighborUpdates(shapes.table(), placing);
         worldBlocks = new ChunkBlockView(pos -> loadedChunk(pos).orElse(null), shapes);
         this.time = new AtomicLong(time);
+        climates = Weather.Climates.of(generator.getWorldType().biomes());
+        snow = new ServerSnow(shapes);
         worldEntity = sim.create();
         sim.set(WorldClock.COMPONENT, worldEntity, WorldClock.START);
         this.saveFolder = saveFolder;
@@ -794,6 +808,66 @@ public final class ServerWorld implements AutoCloseable {
     public void setTime(long newTime) {
         time.set(newTime);
         sendTime();
+    }
+
+    /**
+     * The world's weather.
+     *
+     * @return The weather.
+     */
+    public Weather getWeather() {
+        return weather;
+    }
+
+    /**
+     * What falls where when it rains.
+     *
+     * @return The climates.
+     */
+    public Weather.Climates getClimates() {
+        return climates;
+    }
+
+    /**
+     * Set the world's weather, telling every player. Tick thread only, once players are in.
+     *
+     * @param newWeather The weather.
+     */
+    public void setWeather(@NonNull Weather newWeather) {
+        weather = newWeather;
+        final WeatherUpdate update = WeatherUpdate.of(newWeather, climates);
+        for (ServerPlayer player : players.values()) {
+            player.getConnection().send(update);
+        }
+    }
+
+    /**
+     * Give a chunk new snow levels and tell the players who have it. The chunk is copied, so a
+     * player waiting for it gets it encoded again with the new levels. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param levels Its new levels, in layout order.
+     * @param save Whether the chunk must be saved for them.
+     */
+    void setSnow(@NonNull ChunkPos pos, byte @NonNull [] levels, boolean save) {
+        final Optional<Chunk> loaded = loadedChunk(pos);
+        if (loaded.isEmpty()) {
+            return;
+        }
+        final Chunk chunk = loaded.get().copy();
+        chunk.setSnowLevels(levels);
+        chunks.put(pos, CompletableFuture.completedFuture(chunk));
+        owned.add(pos);
+        if (save) {
+            edited.add(pos);
+        }
+        final SnowLevels update =
+                new SnowLevels(pos.x(), pos.y(), pos.z(), ChunkCodec.encodeFills(chunk));
+        for (ServerPlayer player : players.values()) {
+            if (!player.isBot() && player.sent.contains(pos)) {
+                player.getConnection().send(update);
+            }
+        }
     }
 
     /** Send every player the world's clock and how fast it runs. Tick thread only. */
@@ -1492,6 +1566,7 @@ public final class ServerWorld implements AutoCloseable {
                         gameMode.ordinal(),
                         entity));
         connection.send(timeUpdate());
+        connection.send(WeatherUpdate.of(weather, climates));
         player.inventory.takeChanged();
         connection.send(InventoryUpdate.of(true, player.inventory.entries(), player.hotbars.all()));
         broadcast(ChatText.of(account.username() + " joined the game", ChatText.YELLOW));
@@ -2723,7 +2798,8 @@ public final class ServerWorld implements AutoCloseable {
     /** Run one world tick: the day clock, and later blocks and machines. Server thread only. */
     private void tick() {
         ticks.incrementAndGet();
-        time.incrementAndGet();
+        final long now = time.incrementAndGet();
+        snow.tick(weather.at(now).precipitation());
     }
 
     /**
@@ -2743,6 +2819,7 @@ public final class ServerWorld implements AutoCloseable {
         if (now % UNLOAD_EVERY_TICKS == 0) {
             unloadIdle(now);
         }
+        snow.upkeep(chunks.keySet(), this::loadedChunk, climates, this::setSnow);
         if (now % SAVE_EVERY_TICKS == 0) {
             saveAll();
         }

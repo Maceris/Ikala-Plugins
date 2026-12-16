@@ -50,6 +50,42 @@ class TestChunkCodec {
         }
     }
 
+    /** The fills' keys are in saved chunks, so they must not change. */
+    @Test
+    void testFillKeysUnchanged() {
+        assertEquals("fills", ChunkCodec.KEY_FILLS);
+        assertEquals("snow", ChunkCodec.KEY_SNOW);
+    }
+
+    @Test
+    void testSnowRoundTrip() {
+        final Chunk chunk = mixed();
+        assertFalse(ChunkCodec.decode(ChunkCodec.encode(chunk)).hasSnowLevels());
+        chunk.markSnowWorkedOut();
+        final Chunk none = ChunkCodec.decode(ChunkCodec.encode(chunk));
+        assertTrue(none.hasSnowLevels());
+        assertFalse(none.anySnow());
+        chunk.setSnow(3, 4, 5, 8);
+        chunk.setSnow(15, 15, 15, Chunk.SNOW_STEPS);
+        final Chunk back = ChunkCodec.decode(ChunkCodec.encode(chunk));
+        assertSameChunk(chunk, back);
+        assertEquals(8, back.getSnow(3, 4, 5));
+        assertEquals(Chunk.SNOW_STEPS, back.getSnow(15, 15, 15));
+        assertEquals(0, back.getSnow(0, 0, 0));
+        assertEquals(8, ChunkCodec.decodeSnow(ChunkCodec.encodeFills(chunk))[Chunk.index(3, 4, 5)]);
+    }
+
+    @Test
+    void testSettingABlockClearsItsSnow() {
+        final Chunk chunk = mixed();
+        chunk.setSnow(1, 9, 1, 4);
+        chunk.setBlock(1, 9, 1, STONE);
+        assertEquals(0, chunk.getSnow(1, 9, 1));
+        chunk.setSnow(1, 10, 1, 4);
+        assertEquals(4, chunk.copy().getSnow(1, 10, 1));
+        assertThrows(IllegalArgumentException.class, () -> chunk.setSnow(0, 0, 0, 17));
+    }
+
     @Test
     void testRoundTrip() {
         Chunk chunk = mixed();

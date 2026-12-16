@@ -115,4 +115,18 @@ public interface ClientBoundRequestHandler extends RequestHandler {
      * @param request The request to handle.
      */
     void handle(@NonNull CreatureUpdates request);
+
+    /**
+     * Handle the world's weather.
+     *
+     * @param request The request to handle.
+     */
+    void handle(@NonNull WeatherUpdate request);
+
+    /**
+     * Handle a chunk's snow changing.
+     *
+     * @param request The request to handle.
+     */
+    void handle(@NonNull SnowLevels request);
 }

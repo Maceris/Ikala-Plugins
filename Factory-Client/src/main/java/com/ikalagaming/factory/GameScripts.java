@@ -44,6 +44,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What the game's scripts can call, through the global {@code game}, like {@code game.command("/bot
@@ -74,6 +76,9 @@ public final class GameScripts {
 
     /** Chat lines heard since the last command, as plain text. */
     private static final List<String> HEARD = new CopyOnWriteArrayList<>();
+
+    /** A signed whole number in a chat line. */
+    private static final Pattern NUMBER = Pattern.compile("-?\\d+");
 
     /** Not made. */
     private GameScripts() {}
@@ -314,6 +319,98 @@ public final class GameScripts {
      */
     public static boolean waitForChatStart(String start, int seconds) {
         return waitFor(() -> HEARD.stream().anyMatch(line -> line.startsWith(start)), seconds);
+    }
+
+    /**
+     * The first chat line since the last command that starts a certain way.
+     *
+     * @param start How it starts.
+     * @return The line, or empty if none has.
+     */
+    public static String heardLine(String start) {
+        return HEARD.stream().filter(line -> line.startsWith(start)).findFirst().orElse("");
+    }
+
+    /**
+     * A whole number in the first chat line since the last command that starts a certain way, such
+     * as a place {@code /locate} found.
+     *
+     * @param start How the line starts.
+     * @param index Which number in the line, from 0, counting signed whole numbers only.
+     * @return The number, or 0 if there is no such line or number.
+     */
+    public static long heardNumber(String start, int index) {
+        final Matcher numbers = NUMBER.matcher(heardLine(start));
+        for (int i = 0; numbers.find(); ++i) {
+            if (i == index) {
+                return Long.parseLong(numbers.group());
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * How much snow lies in a position, as the client has it.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The level in 1/16 m steps; 0 for none, if its chunk isn't here or outside a game.
+     */
+    public static int snowAt(int x, int y, int z) {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null ? 0 : session.getWorld().snow(x, y, z);
+                },
+                0);
+    }
+
+    /**
+     * The biome at a position, as the client has it.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The biome's ID; empty if its chunk isn't here or outside a game.
+     */
+    public static String biomeAt(int x, int y, int z) {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    final String biome = session == null ? null : session.getWorld().biome(x, y, z);
+                    return biome == null ? "" : biome;
+                },
+                "");
+    }
+
+    /**
+     * How many feet have been pressed into snow since the world was joined.
+     *
+     * @return The count, at most the largest int; 0 outside a game.
+     */
+    public static int footprints() {
+        return read(
+                () -> (int) Math.min(Integer.MAX_VALUE, SinglePlayerGame.footprintsPressed()), 0);
+    }
+
+    /**
+     * How hard rain or snow falls now, as the client works it out.
+     *
+     * @return 0 to 1; 0 outside a game.
+     */
+    public static double precipitation() {
+        return read(
+                () -> {
+                    final ClientSession session = SinglePlayerGame.getSession();
+                    return session == null || !session.getClock().isKnown()
+                            ? 0.0
+                            : (double)
+                                    session.getWeather()
+                                            .at(session.getClock().now())
+                                            .precipitation();
+                },
+                0.0);
     }
 
     /**

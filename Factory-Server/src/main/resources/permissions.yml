@@ -32,6 +32,9 @@ lotomation.command.tick:
 lotomation.command.view:
   description: Show or change how far around players chunks are loaded
   default: op
+lotomation.command.weather:
+  description: Show the weather, or force rain, snow or a clear sky for a while
+  default: op
 lotomation.command.setblock:
   description: Change a block
   default: op
@@ -69,6 +72,7 @@ lotomation.admin:
     lotomation.command.time: true
     lotomation.command.tick: true
     lotomation.command.view: true
+    lotomation.command.weather: true
     lotomation.command.setblock: true
     lotomation.command.give: true
     lotomation.command.bot: true

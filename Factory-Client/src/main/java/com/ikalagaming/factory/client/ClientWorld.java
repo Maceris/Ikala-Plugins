@@ -94,6 +94,42 @@ public final class ClientWorld {
     }
 
     /**
+     * The biome at a position, if its chunk is here.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The biome's ID, or null if its chunk isn't here.
+     */
+    public String biome(long x, long y, long z) {
+        final Chunk chunk = chunks.get(ChunkPos.containing(x, y, z));
+        return chunk == null
+                ? null
+                : chunk.getBiome(
+                        Math.floorMod(x, World.CHUNK_SIZE),
+                        Math.floorMod(y, World.CHUNK_SIZE),
+                        Math.floorMod(z, World.CHUNK_SIZE));
+    }
+
+    /**
+     * How much snow lies in a position, if its chunk is here.
+     *
+     * @param x Its x.
+     * @param y Its y.
+     * @param z Its z.
+     * @return The level in 1/16 m steps; 0 for none or if its chunk isn't here.
+     */
+    public int snow(long x, long y, long z) {
+        final Chunk chunk = chunks.get(ChunkPos.containing(x, y, z));
+        return chunk == null
+                ? 0
+                : chunk.getSnow(
+                        Math.floorMod(x, World.CHUNK_SIZE),
+                        Math.floorMod(y, World.CHUNK_SIZE),
+                        Math.floorMod(z, World.CHUNK_SIZE));
+    }
+
+    /**
      * A chunk, if the client has it.
      *
      * @param pos Where it is.

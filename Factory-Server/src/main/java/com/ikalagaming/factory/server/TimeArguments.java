@@ -122,6 +122,21 @@ final class TimeArguments {
                 minutes % MINUTES);
     }
 
+    /**
+     * A length of time for people, in game hours.
+     *
+     * @param ticks The length.
+     * @return Text such as "1.5 hours" or "24 hours".
+     */
+    static String describeLength(long ticks) {
+        final double hours = (double) ticks / WorldTime.HOUR_TICKS;
+        final String number =
+                hours == Math.rint(hours)
+                        ? Long.toString(Math.round(hours))
+                        : String.format(Locale.ROOT, "%.1f", hours);
+        return number + (hours == 1 ? " hour" : " hours");
+    }
+
     /** Not to be made. */
     private TimeArguments() {}
 }

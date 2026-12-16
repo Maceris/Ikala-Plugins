@@ -18,7 +18,9 @@ import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.MovementProfile;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.Locator;
 import com.ikalagaming.factory.world.gen.WorldType;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
@@ -58,6 +60,18 @@ public final class ServerCommands {
     public static final String TIME = "lotomation.command.time";
     public static final String TICK = "lotomation.command.tick";
     public static final String VIEW = "lotomation.command.view";
+
+    /** The permission to show or force the weather. */
+    public static final String WEATHER = "lotomation.command.weather";
+
+    /** The weather command's name. */
+    static final String WEATHER_COMMAND = "weather";
+
+    /** The weather command's word for letting the weather run on its own again. */
+    static final String WEATHER_NATURAL = "natural";
+
+    /** How long forced weather lasts when no length is given, in ticks: a day. */
+    static final long WEATHER_DEFAULT_TICKS = WorldTime.DAY_TICKS;
 
     /** The view command's name. */
     private static final String VIEW_COMMAND = "view";
@@ -229,6 +243,13 @@ public final class ServerCommands {
                                 + " <ticks|stop>]",
                         "Show or change how fast the world runs; players keep moving",
                         this::tick));
+        add(
+                new Command(
+                        WEATHER_COMMAND,
+                        WEATHER,
+                        "/weather [clear | cloudy | rain | storm [ticks|hours h|days d] | natural]",
+                        "Show the weather, or force a kind for a while (a day if no length)",
+                        this::weather));
         add(
                 new Command(
                         VIEW_COMMAND,
@@ -520,6 +541,109 @@ public final class ServerCommands {
                 ChatText.of(
                         sender.name() + " set the time to " + TimeArguments.describe(time) + ".",
                         ChatText.GREY));
+    }
+
+    /**
+     * Show the weather where the sender is, force a kind of weather for a while, or let it run on
+     * its own again.
+     *
+     * @param sender Who asked.
+     * @param args Nothing, a kind and an optional length, or {@value #WEATHER_NATURAL}.
+     */
+    private void weather(@NonNull CommandSender sender, @NonNull List<String> args) {
+        final long now = world.getTime();
+        final Weather weather = world.getWeather();
+        if (args.isEmpty()) {
+            sender.reply(ChatText.of(describeWeather(weather.at(now)), ChatText.GREY));
+            return;
+        }
+        final String word = args.getFirst().toLowerCase(Locale.ROOT);
+        if (WEATHER_NATURAL.equals(word) && args.size() == 1) {
+            final Weather.Forced held = weather.forced();
+            if (held != null && held.until() > now) {
+                // Ends now, blending back to the natural weather
+                world.setWeather(
+                        weather.withForced(
+                                new Weather.Forced(
+                                        held.storminess(), Math.min(held.from(), now), now)));
+            }
+            world.broadcast(
+                    ChatText.of(sender.name() + " let the weather run its course.", ChatText.GREY));
+            return;
+        }
+        final Weather.Kind kind;
+        try {
+            kind = Weather.Kind.valueOf(word.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            usage(sender, WEATHER_COMMAND);
+            return;
+        }
+        long length = WEATHER_DEFAULT_TICKS;
+        if (args.size() == 2) {
+            final OptionalLong given = TimeArguments.length(args.get(1));
+            if (given.isEmpty() || given.getAsLong() <= 0) {
+                usage(sender, WEATHER_COMMAND);
+                return;
+            }
+            length = given.getAsLong();
+        } else if (args.size() > 2) {
+            usage(sender, WEATHER_COMMAND);
+            return;
+        }
+        world.setWeather(
+                weather.withForced(new Weather.Forced(kind.storminess(), now, now + length)));
+        world.broadcast(
+                ChatText.of(
+                        sender.name()
+                                + " set the weather to "
+                                + word
+                                + " for "
+                                + TimeArguments.describeLength(length)
+                                + ".",
+                        ChatText.GREY));
+    }
+
+    /**
+     * Put the weather in words.
+     *
+     * @param conditions The weather.
+     * @return Like {@code Rain, 80% cloud, wind 9 m/s from the southwest}.
+     */
+    static String describeWeather(Weather.@NonNull Conditions conditions) {
+        final String kind;
+        if (conditions.storm() > 0.5f) {
+            kind = "Storm";
+        } else if (conditions.precipitation() > 0) {
+            kind = "Rain or snow";
+        } else if (conditions.cover() > 0.6f) {
+            kind = "Cloudy";
+        } else {
+            kind = "Clear";
+        }
+        return String.format(
+                Locale.ROOT,
+                "%s, %d%% cloud, wind %.0f m/s from the %s",
+                kind,
+                Math.round(conditions.cover() * 100),
+                conditions.windSpeed(),
+                compassFrom(conditions.windDirection()));
+    }
+
+    /**
+     * Where a wind comes from, as a compass point: north is -z and east +x, as the sun rises.
+     *
+     * @param blowing The way it blows, in radians from +x toward +z.
+     * @return Like {@code northwest}.
+     */
+    static String compassFrom(float blowing) {
+        // It comes from the opposite way; compass angle from north (-z) clockwise toward east (+x)
+        final double fromX = -Math.cos(blowing);
+        final double fromZ = -Math.sin(blowing);
+        final double bearing = Math.toDegrees(Math.atan2(fromX, -fromZ));
+        final String[] points = {
+            "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"
+        };
+        return points[Math.floorMod(Math.round(bearing / 45), points.length)];
     }
 
     /**

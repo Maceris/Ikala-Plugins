@@ -137,6 +137,9 @@ public final class BlockMeshes implements AutoCloseable {
     /** Materials added to the scene, to remove again. */
     private final List<Material> materials = new CopyOnWriteArrayList<>();
 
+    /** Fills' materials, by the block whose look they use. */
+    private final Map<String, Material> fills = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Blocks' looks and their textures. */
     private final BlockLooks looks;
 
@@ -433,6 +436,34 @@ public final class BlockMeshes implements AutoCloseable {
         final Entry made = register(mesh, material);
         cubes.put(block, made);
         return made;
+    }
+
+    /**
+     * The material of a fill drawn as a soft surface, like lying snow: a block's look, its texture
+     * tiled, added to the scene's material cache the first time. Any thread.
+     *
+     * @param block The block whose look it takes, like the snow block for snow.
+     * @return The material.
+     */
+    public Material fillMaterial(@NonNull String block) {
+        return fills.computeIfAbsent(
+                block,
+                name -> {
+                    final BlockLook look = looks.look(name).orElse(null);
+                    final Material material =
+                            look == null
+                                    ? placeholderMaterial(name, false)
+                                    : surface(
+                                            look.texture(),
+                                            look.material(),
+                                            false,
+                                            TextureWrap.REPEAT);
+                    final Scene scene = GraphicsManager.getScene();
+                    scene.getMaterialCache().addMaterial(material);
+                    scene.getMaterialCache().setDirty(true);
+                    materials.add(material);
+                    return material;
+                });
     }
 
     /**
@@ -811,6 +842,7 @@ public final class BlockMeshes implements AutoCloseable {
             scene.getMaterialCache().setDirty(true);
         }
         materials.clear();
+        fills.clear();
     }
 
     /** Release every mesh and remove every material. Render thread. */

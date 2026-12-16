@@ -4,6 +4,7 @@ import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.kvt.NodeType;
 import com.ikalagaming.factory.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
@@ -90,6 +91,24 @@ public final class Saves {
      * and z of each, one after another.
      */
     public static final String KEY_ROADS_PENDING = "roadsPending";
+
+    /**
+     * The world file's key for its weather: {@code {}} unless a command forced weather, then {@code
+     * {forced:{storminess, from, until}}}.
+     */
+    public static final String KEY_WEATHER = "weather";
+
+    /** The weather's key for forced weather. */
+    public static final String KEY_FORCED = "forced";
+
+    /** Forced weather's key for its storminess. */
+    public static final String KEY_STORMINESS = "storminess";
+
+    /** Forced weather's key for when it starts, in ticks. */
+    public static final String KEY_FROM = "from";
+
+    /** Forced weather's key for when it ends, in ticks. */
+    public static final String KEY_UNTIL = "until";
 
     /** How many numbers a chunk position takes in {@link #KEY_ROADS_PENDING}. */
     private static final int CHUNK_NUMBERS = 3;
@@ -567,6 +586,62 @@ public final class Saves {
                 Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
         node.add(KEY_TIME, ticks);
         Saves.write(node, file);
+    }
+
+    /**
+     * Record a world's forced weather.
+     *
+     * @param saveFolder The save's folder.
+     * @param world The world's folder name.
+     * @param forced The forced weather, or null for none.
+     * @throws IOException If the world's file is missing or can't be written.
+     */
+    public static void writeWeather(
+            @NonNull Path saveFolder, @NonNull String world, Weather.Forced forced)
+            throws IOException {
+        final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
+        final Node node =
+                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+        final Node weather = new Node();
+        if (forced != null) {
+            final Node held = new Node();
+            held.add(KEY_STORMINESS, forced.storminess());
+            held.add(KEY_FROM, forced.from());
+            held.add(KEY_UNTIL, forced.until());
+            weather.add(KEY_FORCED, NodeType.NODE, held);
+        }
+        node.add(KEY_WEATHER, NodeType.NODE, weather);
+        Saves.write(node, file);
+    }
+
+    /**
+     * A world's forced weather.
+     *
+     * @param saveFolder The save's folder.
+     * @param world The world's folder name.
+     * @return The forced weather; empty if there is none, or the world's file can't be read.
+     */
+    public static Optional<Weather.Forced> readWeather(
+            @NonNull Path saveFolder, @NonNull String world) {
+        final Optional<Node> node =
+                Saves.readNode(
+                        saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
+        if (node.isEmpty()
+                || !(Saves.value(node.get(), KEY_WEATHER) instanceof Node weather)
+                || !(Saves.value(weather, KEY_FORCED) instanceof Node held)
+                || !(Saves.value(held, KEY_STORMINESS) instanceof Number storminess)
+                || !(Saves.value(held, KEY_FROM) instanceof Number from)
+                || !(Saves.value(held, KEY_UNTIL) instanceof Number until)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(
+                    new Weather.Forced(
+                            storminess.doubleValue(), from.longValue(), until.longValue()));
+        } catch (IllegalArgumentException e) {
+            log.warn("The world {}'s forced weather can't be read", world, e);
+            return Optional.empty();
+        }
     }
 
     /**

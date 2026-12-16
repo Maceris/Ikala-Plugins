@@ -20,6 +20,10 @@ import java.util.Map;
  * significant bit of each long, never straddling two longs. A chunk of one block has no {@code
  * blocks} array, and one of one biome no {@code cells}. Block index order is {@code x + 16 * (z +
  * 16 * y)}, biome cell order {@code x + 4 * (z + 4 * y)}.
+ *
+ * <p>Fills are under {@code fills}: {@code snow} holds each position's snow level packed the same
+ * way, as indices into the levels 0 to {@value Chunk#SNOW_STEPS}. A chunk whose snow was never
+ * worked out has no {@code fills}; one worked out to have none has an empty {@code fills}.
  */
 public final class ChunkCodec {
 
@@ -35,6 +39,8 @@ public final class ChunkCodec {
     public static final String KEY_CELLS = "cells";
     public static final String KEY_NAME = "name";
     public static final String KEY_STATE = "state";
+    public static final String KEY_FILLS = "fills";
+    public static final String KEY_SNOW = "snow";
 
     /**
      * Encode a chunk. Only blocks and biomes the chunk holds are in its palettes.
@@ -102,7 +108,55 @@ public final class ChunkCodec {
             biomes.add(KEY_CELLS, NodeType.LONG_ARRAY, pack(cells, biomePalette.size()));
         }
         node.add(KEY_BIOMES, NodeType.NODE, biomes);
+        final Node fills = encodeFills(chunk);
+        if (fills != null) {
+            node.add(KEY_FILLS, NodeType.NODE, fills);
+        }
         return node;
+    }
+
+    /**
+     * Encode a chunk's fills alone, as the {@code fills} node of {@link #encode}.
+     *
+     * @param chunk The chunk.
+     * @return A new node, or null if the chunk's snow was never worked out.
+     */
+    public static Node encodeFills(@NonNull Chunk chunk) {
+        if (!chunk.hasSnowLevels()) {
+            return null;
+        }
+        final Node fills = new Node();
+        if (chunk.anySnow()) {
+            final byte[] levels = chunk.snowLevels();
+            final int[] values = new int[levels.length];
+            for (int i = 0; i < levels.length; ++i) {
+                values[i] = levels[i];
+            }
+            fills.add(KEY_SNOW, NodeType.LONG_ARRAY, pack(values, Chunk.SNOW_STEPS + 1));
+        }
+        return fills;
+    }
+
+    /**
+     * The snow levels of a {@code fills} node.
+     *
+     * @param fills A node from {@link #encodeFills}.
+     * @return Every position's level in layout order, all 0 if it holds no snow.
+     * @throws IllegalArgumentException If the levels can't be read.
+     */
+    public static byte[] decodeSnow(@NonNull Node fills) {
+        final byte[] snow = new byte[World.CHUNK_VOLUME];
+        if (fills.hasChild(KEY_SNOW)) {
+            final int[] levels =
+                    unpack(longs(fills.get(KEY_SNOW)), Chunk.SNOW_STEPS + 1, World.CHUNK_VOLUME);
+            for (int i = 0; i < levels.length; ++i) {
+                if (levels[i] > Chunk.SNOW_STEPS) {
+                    throw new IllegalArgumentException("A snow level is past the most");
+                }
+                snow[i] = (byte) levels[i];
+            }
+        }
+        return snow;
     }
 
     /**
@@ -175,6 +229,10 @@ public final class ChunkCodec {
                     }
                 }
             }
+        }
+        // After the blocks, since setting a block clears its snow
+        if (node.hasChild(KEY_FILLS) && node.get(KEY_FILLS) instanceof Node fills) {
+            chunk.setSnowLevels(decodeSnow(fills));
         }
         return chunk;
     }

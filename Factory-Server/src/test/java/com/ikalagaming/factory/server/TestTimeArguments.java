@@ -46,4 +46,12 @@ class TestTimeArguments {
         assertEquals("Day 3, 18:00", TimeArguments.describe(evening));
         assertEquals("Day 1, 00:00", TimeArguments.describe(0));
     }
+
+    /** Lengths read in hours. */
+    @Test
+    void testDescribeLength() {
+        assertEquals("1 hour", TimeArguments.describeLength(WorldTime.HOUR_TICKS));
+        assertEquals("24 hours", TimeArguments.describeLength(WorldTime.DAY_TICKS));
+        assertEquals("1.5 hours", TimeArguments.describeLength(WorldTime.HOUR_TICKS * 3 / 2));
+    }
 }
