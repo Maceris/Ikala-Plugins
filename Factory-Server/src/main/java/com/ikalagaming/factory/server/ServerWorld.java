@@ -226,6 +226,24 @@ public final class ServerWorld implements AutoCloseable {
     private final Map<ChunkPos, Chunk> withoutRoads = new ConcurrentHashMap<>();
 
     /**
+     * Chunks whose roads are routed, waiting to be laid a few at a time: laying a square's roads
+     * all at once would send players every change in one frame.
+     */
+    private final Queue<RoadsToLay> roadsToLay = new ConcurrentLinkedQueue<>();
+
+    /** The most chunks whose roads are laid each time posted work runs. */
+    private static final int ROADS_PER_FRAME = 4;
+
+    /**
+     * A chunk's roads, routed and waiting to be laid.
+     *
+     * @param pos The chunk.
+     * @param before The chunk as it was made without its roads.
+     * @param after The chunk as made with them.
+     */
+    private record RoadsToLay(ChunkPos pos, Chunk before, Chunk after) {}
+
+    /**
      * Chunks saved with changes before their roads were laid, which get them when next loaded. Read
      * from the world's file when it opens and written back with the chunks.
      */
@@ -2158,7 +2176,10 @@ public final class ServerWorld implements AutoCloseable {
         return playerCount.get();
     }
 
-    /** Run the work posted to the tick thread, as a paused world still does. Tick thread only. */
+    /**
+     * Run the work posted to the tick thread, as a paused world still does, and lay the roads of
+     * the next few chunks whose roads are routed. Tick thread only.
+     */
     void runTasks() {
         Runnable task = tasks.poll();
         while (task != null) {
@@ -2169,6 +2190,7 @@ public final class ServerWorld implements AutoCloseable {
             }
             task = tasks.poll();
         }
+        layWaitingRoads();
     }
 
     /**
@@ -3089,8 +3111,19 @@ public final class ServerWorld implements AutoCloseable {
                                 }
                                 return;
                             }
-                            post(() -> layRoads(pos, before, after));
+                            roadsToLay.add(new RoadsToLay(pos, before, after));
                         });
+    }
+
+    /** Lay the roads of the next few chunks whose roads are routed. Tick thread only. */
+    private void layWaitingRoads() {
+        for (int i = 0; i < ROADS_PER_FRAME; ++i) {
+            final RoadsToLay next = roadsToLay.poll();
+            if (next == null) {
+                return;
+            }
+            layRoads(next.pos(), next.before(), next.after());
+        }
     }
 
     /**

@@ -41,11 +41,17 @@ final class RoadRouter {
     static final int MAX_VISITS = 400_000;
 
     /**
-     * The most points looked at backward from the goal for whether it is cut off, before the search
-     * itself: a goal cut off inside the corridor would otherwise only show once the search ran out
-     * of corridor, which can take minutes.
+     * The most points looked at backward from the goal for whether it is cut off before the search
+     * starts, so a goal walled in close by costs no search at all.
      */
     static final int CUT_OFF_VISITS = 512;
+
+    /**
+     * How many points the search looks at for each one looked at backward from the goal: a goal cut
+     * off is found once that many times the points it can be reached from were looked at, while a
+     * route found costs that share more.
+     */
+    private static final int BACKWARD_PACE = 2;
 
     /** Why a search found no route when every way from the start, or to the goal, ran out. */
     static final String NO_WAY = "no way inside the corridor";
@@ -182,6 +188,72 @@ final class RoadRouter {
         throw new UnsupportedOperationException("This utility class should not be instantiated");
     }
 
+    /** How a goal can be reached, looking backward from it over the search's own steps. */
+    enum Reach {
+        /** Not at all: the search would find no route. */
+        CUT_OFF,
+        /** By steps over the ground from the start. */
+        STEPS,
+        /** Only through a tunnel into the points it can be reached from. */
+        TUNNEL
+    }
+
+    /**
+     * How a search's goal can be reached, found by looking backward from it as far as it takes, for
+     * tests.
+     *
+     * @param probe Where the ground is.
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @param corridor Where the route may go.
+     * @param blocked What it must keep out of.
+     * @param maxGrade The road's greatest grade.
+     * @param fords Whether it may ford shallow water.
+     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
+     * @return How.
+     */
+    static Reach reach(
+            @NonNull TerrainProbe probe,
+            long @NonNull [] from,
+            long @NonNull [] to,
+            @NonNull Area corridor,
+            @NonNull Obstacles blocked,
+            double maxGrade,
+            boolean fords,
+            int maxSpan) {
+        final int step = gridStep(from, to);
+        final Backward backward =
+                new Backward(
+                        probe,
+                        key(
+                                Math.round((double) from[0] / step),
+                                Math.round((double) from[1] / step)),
+                        key(Math.round((double) to[0] / step), Math.round((double) to[1] / step)),
+                        step,
+                        from,
+                        to,
+                        corridor,
+                        blocked,
+                        maxGrade,
+                        fords,
+                        maxSpan);
+        backward.cutOff(Integer.MAX_VALUE);
+        return backward.reach();
+    }
+
+    /**
+     * How far apart the points of a search's grid are: closer for a short road.
+     *
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @return The distance, in blocks.
+     */
+    private static int gridStep(long[] from, long[] to) {
+        return Math.hypot((double) to[0] - from[0], (double) to[1] - from[1]) <= FINE_LENGTH
+                ? FINE_STEP
+                : STEP;
+    }
+
     /**
      * Find a route.
      *
@@ -204,22 +276,19 @@ final class RoadRouter {
             double maxGrade,
             boolean fords,
             int maxSpan) {
-        final int step =
-                Math.hypot((double) to[0] - from[0], (double) to[1] - from[1]) <= FINE_LENGTH
-                        ? FINE_STEP
-                        : STEP;
+        final int step = gridStep(from, to);
         final long startX = Math.round((double) from[0] / step);
         final long startZ = Math.round((double) from[1] / step);
         final long goalX = Math.round((double) to[0] / step);
         final long goalZ = Math.round((double) to[1] / step);
         final long start = key(startX, startZ);
         final long goal = key(goalX, goalZ);
-        final int cutOff =
-                cutOff(
+        final Backward backward =
+                new Backward(
                         probe, start, goal, step, from, to, corridor, blocked, maxGrade, fords,
                         maxSpan);
-        if (cutOff >= 0) {
-            return new Result(null, cutOff, NO_WAY);
+        if (backward.cutOff(CUT_OFF_VISITS)) {
+            return new Result(null, backward.visits(), NO_WAY);
         }
         final Map<Long, Double> costs = new HashMap<>();
         final Map<Long, Long> cameFrom = new HashMap<>();
@@ -244,6 +313,9 @@ final class RoadRouter {
             }
             if (++visits > MAX_VISITS) {
                 return new Result(null, visits, "the search looked at too many points");
+            }
+            if (visits % BACKWARD_PACE == 0 && backward.cutOff(1)) {
+                return new Result(null, visits, NO_WAY);
             }
             if ((visits & INTERRUPT_CHECK) == 0 && Thread.currentThread().isInterrupted()) {
                 // Thrown rather than answered, so no cache keeps a road that was never routed
@@ -304,52 +376,138 @@ final class RoadRouter {
     }
 
     /**
-     * Whether the goal is cut off: every point a route could reach it from is found, looking
-     * backward over the same steps the search takes forward, and the start isn't among them. Only a
-     * goal cut off within a few points is found; a farther barrier is left to the search.
-     *
-     * @param probe Where the ground is.
-     * @param start The start, as a grid point.
-     * @param goal The goal, as a grid point.
-     * @param step How far apart the grid's points are.
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @param corridor Where the route may go.
-     * @param blocked What it must keep out of.
-     * @param maxGrade The road's greatest grade.
-     * @param fords Whether it may ford shallow water.
-     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
-     * @return How many points were looked at if the goal is cut off, or -1 if it may not be.
+     * The points a route could reach the goal from over plain steps, found by looking backward from
+     * it over the same steps the search takes forward, a few at a time alongside the search. Once
+     * they are all found without the start, only a tunnel can come into them, and if none does the
+     * goal is cut off: the search stops there rather than once it runs out of corridor, which can
+     * take minutes. A step's keepout crossing isn't checked, so more points count, never fewer.
      */
-    private static int cutOff(
-            TerrainProbe probe,
-            long start,
-            long goal,
-            int step,
-            long[] from,
-            long[] to,
-            Area corridor,
-            Obstacles blocked,
-            double maxGrade,
-            boolean fords,
-            int maxSpan) {
-        if (start == goal) {
-            return -1;
-        }
-        if (!allowed(unpackX(goal) * step, unpackZ(goal) * step, from, to, corridor, blocked)) {
-            // The search never steps onto the goal
-            return 0;
-        }
-        final Set<Long> seen = new HashSet<>();
-        final ArrayDeque<Long> queue = new ArrayDeque<>();
-        seen.add(goal);
-        queue.add(goal);
-        int visits = 0;
-        while (!queue.isEmpty()) {
-            if (++visits > CUT_OFF_VISITS) {
-                return -1;
+    private static final class Backward {
+        private final TerrainProbe probe;
+        private final long start;
+        private final int step;
+        private final long[] from;
+        private final long[] to;
+        private final Area corridor;
+        private final Obstacles blocked;
+        private final double maxGrade;
+        private final boolean fords;
+        private final int maxSpan;
+
+        /** The points found. */
+        private final Set<Long> seen = new HashSet<>();
+
+        /** The points found whose own steps are not looked at yet. */
+        private final ArrayDeque<Long> queue = new ArrayDeque<>();
+
+        /** How many points have been looked at. */
+        private int visits;
+
+        /** Whether the goal is cut off. */
+        private boolean cut;
+
+        /** Whether a route might reach the goal, so there is no more to look for. */
+        private boolean reachable;
+
+        /** Whether only a tunnel comes into the points found. */
+        private boolean byTunnel;
+
+        /**
+         * Start looking.
+         *
+         * @param probe Where the ground is.
+         * @param start The start, as a grid point.
+         * @param goal The goal, as a grid point.
+         * @param step How far apart the grid's points are.
+         * @param from The start, {x, z}.
+         * @param to The goal, {x, z}.
+         * @param corridor Where the route may go.
+         * @param blocked What it must keep out of.
+         * @param maxGrade The road's greatest grade.
+         * @param fords Whether it may ford shallow water.
+         * @param maxSpan The widest water it bridges, or 0 if it doesn't.
+         */
+        Backward(
+                TerrainProbe probe,
+                long start,
+                long goal,
+                int step,
+                long[] from,
+                long[] to,
+                Area corridor,
+                Obstacles blocked,
+                double maxGrade,
+                boolean fords,
+                int maxSpan) {
+            this.probe = probe;
+            this.start = start;
+            this.step = step;
+            this.from = from;
+            this.to = to;
+            this.corridor = corridor;
+            this.blocked = blocked;
+            this.maxGrade = maxGrade;
+            this.fords = fords;
+            this.maxSpan = maxSpan;
+            if (start == goal) {
+                reachable = true;
+            } else if (!allowed(
+                    unpackX(goal) * step, unpackZ(goal) * step, from, to, corridor, blocked)) {
+                // The search never steps onto the goal
+                cut = true;
+            } else {
+                seen.add(goal);
+                queue.add(goal);
             }
-            final long key = queue.poll();
+        }
+
+        /**
+         * Look at some more points.
+         *
+         * @param most The most points to look at.
+         * @return True once the goal is found to be cut off.
+         */
+        boolean cutOff(int most) {
+            for (int i = 0; i < most && !cut && !reachable; ++i) {
+                if (queue.isEmpty()) {
+                    reachable = tunnelsIn();
+                    byTunnel = reachable;
+                    cut = !reachable;
+                } else {
+                    ++visits;
+                    look(queue.poll());
+                }
+            }
+            return cut;
+        }
+
+        /**
+         * How many points have been looked at.
+         *
+         * @return The count.
+         */
+        int visits() {
+            return visits;
+        }
+
+        /**
+         * How the goal is reached, once looking is done.
+         *
+         * @return How.
+         */
+        Reach reach() {
+            if (cut) {
+                return Reach.CUT_OFF;
+            }
+            return byTunnel ? Reach.TUNNEL : Reach.STEPS;
+        }
+
+        /**
+         * Find the points one step back from a point.
+         *
+         * @param key The point.
+         */
+        private void look(long key) {
             final long gx = unpackX(key);
             final long gz = unpackZ(key);
             for (int[] move : MOVES) {
@@ -380,13 +538,68 @@ final class RoadRouter {
                     continue;
                 }
                 if (here == start) {
-                    return -1;
+                    reachable = true;
+                    return;
                 }
                 seen.add(here);
                 queue.add(here);
             }
         }
-        return visits;
+
+        /**
+         * Whether a tunnel the search could dig comes into the points found. Each is looked for
+         * back along each way a tunnel runs from the first of the points on that line, as far as a
+         * tunnel reaches, over ground a tunnel can pass under.
+         *
+         * @return True if one does.
+         */
+        private boolean tunnelsIn() {
+            for (int d = 0; d < TUNNEL_MOVES; ++d) {
+                final int[] move = MOVES[d];
+                final int most = (int) (MAX_TUNNEL / (Math.hypot(move[0], move[1]) * step));
+                for (long key : seen) {
+                    final long px = unpackX(key);
+                    final long pz = unpackZ(key);
+                    if (seen.contains(key(px - move[0], pz - move[1]))) {
+                        // Further back on this line is looked at from the first point on it
+                        continue;
+                    }
+                    for (int k = 1; k <= most; ++k) {
+                        final long hx = px - (long) move[0] * k;
+                        final long hz = pz - (long) move[1] * k;
+                        final long here = key(hx, hz);
+                        if (seen.contains(here)) {
+                            break;
+                        }
+                        final boolean open =
+                                allowed(hx * step, hz * step, from, to, corridor, blocked);
+                        final TerrainProbe.Column column =
+                                probe.column((int) (hx * step), (int) (hz * step));
+                        if (column.ground() == TerrainProbe.NONE || column.wet()) {
+                            // Neither a tunnel's start nor ground it passes under
+                            break;
+                        }
+                        if (open || here == start) {
+                            final int length =
+                                    tunnel(
+                                            probe, column, hx, hz, move, step, maxGrade, from, to,
+                                            corridor, blocked);
+                            if (length > 0
+                                    && seen.contains(
+                                            key(
+                                                    hx + (long) move[0] * length,
+                                                    hz + (long) move[1] * length))) {
+                                return true;
+                            }
+                        }
+                        if (!open) {
+                            break;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     /**
@@ -725,15 +938,20 @@ final class RoadRouter {
         return Math.hypot((double) ax - bx, (double) az - bz);
     }
 
+    /** Scrambles a key's x with its z: an odd number with its bits spread. */
+    private static final long KEY_SCRAMBLE = 0x9E37_79B9L;
+
     /**
-     * Pack a grid point.
+     * Pack a grid point. Its x is scrambled with its z, so keys on a grid spread over a hash map's
+     * buckets: a {@link Long}'s hash is its halves joined by exclusive or, which for z over plain x
+     * would give every point along a diagonal the same hash.
      *
      * @param x Its x.
      * @param z Its z.
      * @return The key.
      */
-    private static long key(long x, long z) {
-        return (z << Integer.SIZE) | (x & 0xffff_ffffL);
+    static long key(long x, long z) {
+        return (z << Integer.SIZE) | ((x ^ z * KEY_SCRAMBLE) & 0xffff_ffffL);
     }
 
     /**
@@ -742,8 +960,8 @@ final class RoadRouter {
      * @param key The key.
      * @return The x.
      */
-    private static long unpackX(long key) {
-        return (int) key;
+    static long unpackX(long key) {
+        return (int) (key ^ unpackZ(key) * KEY_SCRAMBLE);
     }
 
     /**
@@ -752,7 +970,7 @@ final class RoadRouter {
      * @param key The key.
      * @return The z.
      */
-    private static long unpackZ(long key) {
+    static long unpackZ(long key) {
         return key >> Integer.SIZE;
     }
 }

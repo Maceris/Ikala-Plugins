@@ -1,7 +1,8 @@
 /* Roads between neighboring posts, bridging water and tunneling through ridges, with a stop every
-   150 to 300 blocks */
+   150 to 300 blocks, a toll house where a bridge is near */
 {sites:[T;"rds:posts"], link:"neighbors", max_length:1200, width:3,
  surface:"test:road", edge:"test:edge", fill:"test:dirt", max_grade:0.1,
  bridge:{deck:"test:deck", pier:"test:pier", railing:"test:rail", max_span:64},
  tunnel:{lining:"test:lining", light:"test:lamp[facing=north]", light_spacing:16},
- stops:{structures:[N;{id:"rds:inn"}], spacing:[I;150,300]}}
+ stops:{structures:[N;{id:"rds:inn"}, {id:"rds:toll", at:"bridge"}],
+        spacing:[I;150,300]}}

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 
 /**
  * Generates chunks for one world type and seed. A chunk is a pure function of the seed, its
@@ -156,13 +157,23 @@ public final class WorldGenerator {
 
     /**
      * How far around a chunk road footprints can change what is generated in it, in blocks: a tree
-     * growing into it keeps out of footprints around its own trunk.
+     * growing into it keeps out of footprints around its own trunk, and whether it stands at all
+     * hangs on its rivals, cells around it over every thinning pass, keeping out of theirs. Routing
+     * every road square this reaches before laying a chunk's roads means no generation thread waits
+     * on routing.
      */
     private final int roadReach;
 
     /** The road squares being worked out in the background, by packed square. */
     private final java.util.Map<Long, java.util.concurrent.CompletableFuture<Void>> roadWork =
             new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The orders road squares are worked out in, by the executor they are worked out on. */
+    private final java.util.Map<java.util.concurrent.Executor, OrderedExecutor> roadOrders =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** How many road squares were asked for, which orders their work: the first asked first. */
+    private final AtomicLong roadsAsked = new AtomicLong();
 
     /** The small layer's placed features, in order. */
     private final List<PlacedFeature> small;
@@ -215,10 +226,18 @@ public final class WorldGenerator {
         int widest = 0;
         for (PlacedFeature placed : largeFeatures) {
             if (placed.feature() instanceof Feature.Tree tree) {
-                widest = Math.max(widest, tree.species().maxRadius());
+                final PlacedFeature.Cells cells = placed.cells();
+                final int across = Math.max(cells.size()[0], cells.size()[2]);
+                // Each pass looks a cell past the spacing; the anchored cells a cell further
+                final double rivals = LargeFeatures.PASSES * (cells.spacingMax() + across) + across;
+                widest =
+                        (int)
+                                Math.max(
+                                        widest,
+                                        2L * tree.species().maxRadius() + (long) Math.ceil(rivals));
             }
         }
-        roadReach = 2 * widest;
+        roadReach = widest;
     }
 
     /**
@@ -702,6 +721,8 @@ public final class WorldGenerator {
             return java.util.concurrent.CompletableFuture.completedFuture(null);
         }
         final long[] squares = roadSquares(pos);
+        // A square asked for earlier, nearer the players, goes first even once others are waiting
+        final OrderedExecutor ordered = roadOrders.computeIfAbsent(executor, OrderedExecutor::new);
         final List<java.util.concurrent.CompletableFuture<Void>> work = new ArrayList<>();
         for (long rz = squares[1]; rz <= squares[3]; ++rz) {
             for (long rx = squares[0]; rx <= squares[2]; ++rx) {
@@ -710,11 +731,16 @@ public final class WorldGenerator {
                 work.add(
                         roadWork.compute(
                                 (z << Integer.SIZE) ^ (x & 0xffff_ffffL),
-                                (key, old) ->
-                                        old != null && !old.isDone()
-                                                ? old
-                                                : java.util.concurrent.CompletableFuture.runAsync(
-                                                        () -> roads.prepare(x, z), executor)));
+                                (key, old) -> {
+                                    if (old != null && !old.isDone()) {
+                                        return old;
+                                    }
+                                    final java.util.concurrent.Executor mine =
+                                            ordered.at(roadsAsked.getAndIncrement());
+                                    return java.util.concurrent.CompletableFuture.supplyAsync(
+                                                    () -> roads.prepare(x, z, mine), mine)
+                                            .thenCompose(Function.identity());
+                                }));
             }
         }
         return java.util.concurrent.CompletableFuture.allOf(

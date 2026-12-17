@@ -906,6 +906,12 @@ public final class WorldgenSchemas {
                             0,
                             StructureVillage.MAX_LANE_WIDTH,
                             "How wide side lanes are, in blocks; the lanes' width when 0"),
+                    Field.flag(
+                            "back_lanes",
+                            false,
+                            "Whether side lanes run behind the rows of houses along every lane,"
+                                    + " joined to them at both ends, with a second row of houses"
+                                    + " along them"),
                     WorldgenFields.optional(
                             WorldgenFields.objects(
                                     "core",
@@ -1017,12 +1023,41 @@ public final class WorldgenSchemas {
                             Integer.MAX_VALUE,
                             "How far apart along the road its lights are, in blocks"));
 
+    /** A stop that stands wherever it falls. */
+    public static final String STOP_ANYWHERE = "anywhere";
+
+    /** A stop that stands where roads cross. */
+    public static final String STOP_CROSSING = "crossing";
+
+    /** A stop that stands at a bridge's end. */
+    public static final String STOP_BRIDGE = "bridge";
+
+    /** A stop that stands at the top of a climb. */
+    public static final String STOP_PASS = "pass";
+
+    /** One of a road's stops. */
+    static final Schema STOP_ENTRY =
+            Schema.of(
+                    "stop entry",
+                    WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
+                    Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT),
+                    Field.choice(
+                            "at",
+                            STOP_ANYWHERE,
+                            "Where it stands: wherever the stop falls when nothing else lies near,"
+                                    + " where another road crosses, at a bridge's end, or at the"
+                                    + " top of a climb",
+                            STOP_ANYWHERE,
+                            STOP_CROSSING,
+                            STOP_BRIDGE,
+                            STOP_PASS));
+
     /** A road's stops' fields. */
     public static final Schema STOPS =
             Schema.of(
                     "stops",
                     WorldgenFields.objects(
-                            "structures", STRUCTURE_ENTRY, "What a stop can be, chosen by weight"),
+                            "structures", STOP_ENTRY, "What a stop can be, chosen by weight"),
                     WorldgenFields.range(
                             FIELD_SPACING,
                             "How far apart along the road its stops and the settlements at its"

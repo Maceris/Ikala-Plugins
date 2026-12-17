@@ -1894,7 +1894,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     field.get("core_radius").integer(0),
                     field.get("core_gap")
                             .integer(field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP)),
-                    squareSteps);
+                    squareSteps,
+                    field.get("back_lanes").bool(false));
         } catch (IllegalArgumentException e) {
             field.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
@@ -2070,9 +2071,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         field.warnUnknownFields(WorldgenSchemas.STOPS);
         final List<Structure> structures = new ArrayList<>();
         final List<Double> weights = new ArrayList<>();
+        final List<RoadKind.Place> places = new ArrayList<>();
         boolean good = true;
         for (FieldReader entry : field.get("structures").list()) {
-            entry.warnUnknownFields(WorldgenSchemas.STRUCTURE_ENTRY);
+            entry.warnUnknownFields(WorldgenSchemas.STOP_ENTRY);
             final FieldReader idField = entry.get("id");
             final Optional<Structure> structure = structure(idField.string(), idField);
             final FieldReader weightField = entry.get(FIELD_WEIGHT);
@@ -2088,6 +2090,13 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             }
             structures.add(structure.get());
             weights.add(weight);
+            places.add(
+                    switch (entry.get("at").string(WorldgenSchemas.STOP_ANYWHERE)) {
+                        case WorldgenSchemas.STOP_CROSSING -> RoadKind.Place.CROSSING;
+                        case WorldgenSchemas.STOP_BRIDGE -> RoadKind.Place.BRIDGE;
+                        case WorldgenSchemas.STOP_PASS -> RoadKind.Place.PASS;
+                        default -> RoadKind.Place.ANYWHERE;
+                    });
         }
         if (good && structures.isEmpty()) {
             field.get("structures").error(ERROR_EMPTY_LIST);
@@ -2101,6 +2110,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             return new RoadKind.Stops(
                     structures,
                     weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    places,
                     (int) spacing[0],
                     (int) spacing[1]);
         } catch (IllegalArgumentException e) {

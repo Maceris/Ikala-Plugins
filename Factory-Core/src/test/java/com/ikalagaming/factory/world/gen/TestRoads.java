@@ -47,6 +47,12 @@ class TestRoads {
     /** How far above its template's bottom a stop's roof is. */
     private static final int INN_ROOF = 3;
 
+    /** The fixture's stop that stands at bridges. */
+    private static final String TOLL = "rds:toll";
+
+    /** How far from a bridge a toll house's middle may be, in blocks. */
+    private static final double TOLL_NEAR = 100;
+
     /** A spacing for stops, in blocks. */
     private static final int STOP_FAR = 300;
 
@@ -675,6 +681,44 @@ class TestRoads {
         assertTrue(count > 0, "No road has a stop, so this tests nothing");
     }
 
+    /** A stop that stands at bridges is beside a bridge's end. */
+    @Test
+    void testTollHousesAtBridges() {
+        final Roads roads = roads();
+        int tolls = 0;
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            for (Structures.Placement stop : roads.stopsOf(key)) {
+                if (!TOLL.equals(stop.structure().id())) {
+                    continue;
+                }
+                final Structures.Instance piece = stop.instance();
+                final long midX = piece.x() + piece.sizeX() / 2;
+                final long midZ = piece.z() + piece.sizeZ() / 2;
+                double nearest = Double.MAX_VALUE;
+                for (int i = 0; i < route.xs().length; ++i) {
+                    if (route.bridges()[i]) {
+                        nearest =
+                                Math.min(
+                                        nearest,
+                                        Math.hypot(route.xs()[i] - midX, route.zs()[i] - midZ));
+                    }
+                }
+                assertTrue(
+                        nearest <= TOLL_NEAR,
+                        "A toll house at "
+                                + midX
+                                + " "
+                                + midZ
+                                + " is "
+                                + nearest
+                                + " from a bridge");
+                ++tolls;
+            }
+        }
+        assertTrue(tolls > 0, "No toll house stands at a bridge, so this tests nothing");
+    }
+
     /** Every road's stops are the same whichever roads are worked out first. */
     @Test
     void testStopsAgree() {
@@ -720,17 +764,18 @@ class TestRoads {
         final Block block = new Block("test:road", null);
         final List<Structure> inns = roads().kinds().get(ROAD_KIND).stops().structures();
         final double[] one = {1};
+        final List<RoadKind.Place> anywhere = List.of(RoadKind.Place.ANYWHERE);
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new RoadKind.Stops(List.of(), new double[0], 1, 2),
+                () -> new RoadKind.Stops(List.of(), new double[0], List.of(), 1, 2),
                 "Stops need something to stand there");
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new RoadKind.Stops(inns, one, STOP_FAR, STOP_FAR / 2),
+                () -> new RoadKind.Stops(inns, one, anywhere, STOP_FAR, STOP_FAR / 2),
                 "Stops' spacing must be lowest first");
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new RoadKind.Stops(inns, one, 0, STOP_FAR),
+                () -> new RoadKind.Stops(inns, one, anywhere, 0, STOP_FAR),
                 "Stops' spacing must be at least 1");
         assertThrows(
                 IllegalArgumentException.class,

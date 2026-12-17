@@ -50,6 +50,8 @@ import java.util.List;
  *     wall to wall.
  * @param squareSteps The stairs that step up or down from the square to the ground, written rising
  *     to the north; null for steps of the square's own block.
+ * @param backLanes Whether side lanes run behind the rows of houses along the main lanes, with a
+ *     second row of houses along them, as a town's back lanes.
  */
 public record StructureVillage(
         @NonNull Structure center,
@@ -84,7 +86,8 @@ public record StructureVillage(
         double @NonNull [] coreWeights,
         int coreRadius,
         int coreGap,
-        Block squareSteps) {
+        Block squareSteps,
+        boolean backLanes) {
 
     /** The most houses or outskirts a village can have. */
     public static final int MAX_PIECES = 512;
@@ -134,6 +137,7 @@ public record StructureVillage(
      * @param coreRadius How far the core reaches.
      * @param coreGap How far apart core houses keep.
      * @param squareSteps The square's steps.
+     * @param backLanes Whether it has back lanes.
      */
     public StructureVillage {
         around = List.copyOf(around);
@@ -280,6 +284,23 @@ public record StructureVillage(
         out.addAll(outskirts);
         out.addAll(core);
         return out;
+    }
+
+    /**
+     * The widest any house can be across, in either direction: the deepest a row of houses along a
+     * lane can be.
+     *
+     * @return The largest size, in blocks.
+     */
+    public int largestHouse() {
+        int most = 0;
+        for (Structure piece : houses) {
+            most = Math.max(most, Math.max(piece.largestX(), piece.largestZ()));
+        }
+        for (Structure piece : core) {
+            most = Math.max(most, Math.max(piece.largestX(), piece.largestZ()));
+        }
+        return most;
     }
 
     /**

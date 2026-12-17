@@ -28,6 +28,9 @@ class TestStructureHeights {
     /** How far each way from the origin probe columns are compared, in blocks. */
     private static final int PROBE_AREA = 1500;
 
+    /** How far each way from the origin probe columns beside each other are compared, in blocks. */
+    private static final int HINT_AREA = 256;
+
     /** How far apart the probe columns compared are, in blocks. */
     private static final int PROBE_STEP = 37;
 
@@ -155,6 +158,28 @@ class TestStructureHeights {
         int found = 0;
         for (int z = -PROBE_AREA; z < PROBE_AREA; z += PROBE_STEP) {
             for (int x = -PROBE_AREA; x < PROBE_AREA; x += PROBE_STEP) {
+                final int expected = groundEverywhere(type.density(), x, z);
+                assertEquals(expected, probe.column(x, z).ground(), "At " + x + " " + z);
+                if (expected != TerrainProbe.NONE) {
+                    ++found;
+                }
+            }
+        }
+        assertTrue(found > 0, "No ground found, so this tests nothing");
+    }
+
+    /**
+     * Columns one step of a route's grid apart, as a search asks for them, start looking just above
+     * the ground found beside them, and still find what looking at every lattice position would.
+     */
+    @Test
+    void testProbeWithHintsMatchesLookingEverywhere() {
+        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final TerrainProbe probe =
+                new TerrainProbe(type.density(), type.fluids(), HIGH_CEILING, PROBE_BOTTOM);
+        int found = 0;
+        for (int z = -HINT_AREA; z < HINT_AREA; z += RoadRouter.FINE_STEP) {
+            for (int x = -HINT_AREA; x < HINT_AREA; x += RoadRouter.FINE_STEP) {
                 final int expected = groundEverywhere(type.density(), x, z);
                 assertEquals(expected, probe.column(x, z).ground(), "At " + x + " " + z);
                 if (expected != TerrainProbe.NONE) {

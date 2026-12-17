@@ -98,6 +98,7 @@ public record RoadKind(
      *
      * @param structures What a stop can be, each a single structure.
      * @param weights How likely each is.
+     * @param places Where each stands.
      * @param minSpacing How far apart along the road stops and the settlements at its ends are at
      *     least, in blocks, where it has any.
      * @param maxSpacing How far apart they are at most where the road is long enough for a stop.
@@ -105,6 +106,7 @@ public record RoadKind(
     public record Stops(
             @NonNull List<Structure> structures,
             double @NonNull [] weights,
+            @NonNull List<Place> places,
             int minSpacing,
             int maxSpacing) {
 
@@ -113,14 +115,19 @@ public record RoadKind(
          *
          * @param structures What a stop can be.
          * @param weights Their weights.
+         * @param places Where each stands.
          * @param minSpacing The least spacing.
          * @param maxSpacing The most.
          */
         public Stops {
             structures = List.copyOf(structures);
             weights = weights.clone();
-            if (structures.isEmpty() || structures.size() != weights.length) {
-                throw new IllegalArgumentException("stops need structures, one weight each");
+            places = List.copyOf(places);
+            if (structures.isEmpty()
+                    || structures.size() != weights.length
+                    || structures.size() != places.size()) {
+                throw new IllegalArgumentException(
+                        "stops need structures, one weight and place each");
             }
             for (Structure structure : structures) {
                 if (structure.group() != null || structure.village() != null) {
@@ -136,25 +143,58 @@ public record RoadKind(
         }
 
         /**
-         * Pick a structure by weight.
+         * Whether any stop stands at a kind of place.
+         *
+         * @param place The place.
+         * @return True if some structure does.
+         */
+        public boolean has(@NonNull Place place) {
+            return places.contains(place);
+        }
+
+        /**
+         * Pick a structure that stands at a kind of place, by weight.
          *
          * @param roll A number from 0 up to 1.
-         * @return The structure.
+         * @param place The place.
+         * @return The structure, or null if none stands there.
          */
-        public Structure pick(double roll) {
+        public Structure pick(double roll, @NonNull Place place) {
             double total = 0;
-            for (double weight : weights) {
-                total += weight;
-            }
-            double left = roll * total;
             for (int i = 0; i < weights.length; ++i) {
-                left -= weights[i];
-                if (left < 0) {
-                    return structures.get(i);
+                if (places.get(i) == place) {
+                    total += weights[i];
                 }
             }
-            return structures.getLast();
+            if (total == 0) {
+                return null;
+            }
+            double left = roll * total;
+            Structure last = null;
+            for (int i = 0; i < weights.length; ++i) {
+                if (places.get(i) != place) {
+                    continue;
+                }
+                last = structures.get(i);
+                left -= weights[i];
+                if (left < 0) {
+                    return last;
+                }
+            }
+            return last;
         }
+    }
+
+    /** Where along a road a stop stands. */
+    public enum Place {
+        /** Wherever it falls, when nothing below lies near. */
+        ANYWHERE,
+        /** Where another road crosses or meets it, such as an inn. */
+        CROSSING,
+        /** At the end of a bridge, such as a toll house. */
+        BRIDGE,
+        /** At the top of a climb over high ground, such as a fort watching the pass. */
+        PASS
     }
 
     /** How a kind of road chooses which sites to join. */

@@ -134,6 +134,15 @@ final class Structures {
     /** How far a village lane may climb or fall from one point to the next, in blocks. */
     private static final int LANE_CLIMB = 2;
 
+    /** The most a back lane climbs or falls from one point to the next, in blocks. */
+    private static final int BACK_CLIMB = 3;
+
+    /** How far above or below its main lane's point a back lane looks for the ground. */
+    private static final int BACK_REACH = 12;
+
+    /** The fewest points a back lane has; shorter runs are left out. */
+    private static final int BACK_MIN_POINTS = 4;
+
     /** How far past its points' heights a village lane looks for the ground, in blocks. */
     private static final int LANE_SLACK = 3;
 
@@ -1727,6 +1736,9 @@ final class Structures {
         if (walks.isEmpty()) {
             return Placement.rejected("no lane fits");
         }
+        if (village.backLanes()) {
+            backLanes(walks, walks.size(), skip, structure, anchor, pieces);
+        }
 
         // Outskirts at the lanes' far ends, then houses beside the lanes, nearest the middle first
         final List<Plot> plots = plots(walks, midX, midZ, village.green(), village.coreRadius());
@@ -2101,6 +2113,131 @@ final class Structures {
         if (points.size() > 1) {
             walks.add(new Walk(points, width, block));
         }
+    }
+
+    /**
+     * Lay back lanes behind the rows of houses along a village's lanes, on both sides of each: the
+     * lane's points moved out by a row of houses, where the ground lets them stand. A back lane
+     * breaks where a point would be off the ground, under water, too far above or below the middle,
+     * too steep from the last, in a piece, or too near another lane, as where a side lane leaves;
+     * each run of enough points is joined to its main lane at both ends by a short lane through the
+     * row. A town's back lanes thus join its streets, which the roads meet.
+     *
+     * @param walks The lanes so far, which back lanes join.
+     * @param count How many of them, first, get back lanes.
+     * @param skip How many of a lane's points, from where it sets out, have no back lane beside
+     *     them.
+     * @param structure The village.
+     * @param anchor The height of the village's middle.
+     * @param pieces The pieces standing so far, which back lanes go around.
+     */
+    private void backLanes(
+            List<Walk> walks,
+            int count,
+            int skip,
+            Structure structure,
+            long anchor,
+            List<Instance> pieces) {
+        final StructureVillage village = structure.village();
+        final int width = village.sideWidth();
+        final double out =
+                village.laneWidth() / 2.0
+                        + village.setback()
+                        + village.largestHouse()
+                        + Math.max(village.gap(), village.coreGap())
+                        + width / 2.0
+                        + 1;
+        final double clear = out - LANE_STEP;
+        final List<Walk> added = new ArrayList<>();
+        for (int m = 0; m < count; ++m) {
+            final List<long[]> street = walks.get(m).points();
+            for (int side = -1; side <= 1; side += 2) {
+                List<long[]> run = new ArrayList<>();
+                int first = -1;
+                for (int i = Math.max(1, skip); i <= street.size(); ++i) {
+                    final long[] here = i < street.size() ? backPoint(street, i, side, out) : null;
+                    final boolean fits =
+                            here != null
+                                    && Math.abs(here[2] - anchor) <= structure.maxStep()
+                                    && (run.isEmpty()
+                                            || Math.abs(here[2] - run.getLast()[2]) <= BACK_CLIMB)
+                                    && !blocks(pieces, here[0], here[1], width)
+                                    && !nearAny(walks, here[0], here[1], clear)
+                                    && !nearAny(added, here[0], here[1], clear);
+                    if (fits) {
+                        if (run.isEmpty()) {
+                            first = i;
+                        }
+                        run.add(here);
+                        continue;
+                    }
+                    if (run.size() >= BACK_MIN_POINTS) {
+                        added.add(new Walk(run, width, village.side()));
+                        added.add(
+                                new Walk(
+                                        List.of(street.get(first), run.getFirst()),
+                                        width,
+                                        village.side()));
+                        added.add(
+                                new Walk(
+                                        List.of(street.get(i - 1), run.getLast()),
+                                        width,
+                                        village.side()));
+                    }
+                    run = new ArrayList<>();
+                }
+            }
+        }
+        walks.addAll(added);
+    }
+
+    /**
+     * A main lane's point moved out to one side by a row of houses, on the ground there.
+     *
+     * @param street The main lane's points.
+     * @param i Which point.
+     * @param side Which side: 1 for the right going out, -1 for the left.
+     * @param out How far out.
+     * @return The point, x, z and the ground's height; or null if it has no ground or is under
+     *     water.
+     */
+    private long[] backPoint(List<long[]> street, int i, int side, double out) {
+        final long[] point = street.get(i);
+        final long[] back = street.get(i - 1);
+        final long[] ahead = street.get(Math.min(i + 1, street.size() - 1));
+        final double hx = ahead[0] - back[0];
+        final double hz = ahead[1] - back[1];
+        final double length = Math.hypot(hx, hz);
+        if (length == 0) {
+            return null;
+        }
+        final long x = Math.round(point[0] - hz / length * side * out);
+        final long z = Math.round(point[1] + hx / length * side * out);
+        final long ground = ground(x, z, point[2] + BACK_REACH, point[2] - BACK_REACH);
+        return ground == NO_GROUND || ground == UNDER_WATER ? null : new long[] {x, z, ground};
+    }
+
+    /**
+     * Whether a point is nearer than a distance to any point of some lanes.
+     *
+     * @param walks The lanes.
+     * @param x The point's x.
+     * @param z The point's z.
+     * @param distance How near is too near.
+     * @return True if too near.
+     */
+    private static boolean nearAny(List<Walk> walks, long x, long z, double distance) {
+        final double near2 = distance * distance;
+        for (Walk walk : walks) {
+            for (long[] point : walk.points()) {
+                final double dx = point[0] - x;
+                final double dz = point[1] - z;
+                if (dx * dx + dz * dz < near2) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

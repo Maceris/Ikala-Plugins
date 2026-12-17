@@ -8,6 +8,7 @@ import com.ikalagaming.factory.world.World;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -15,6 +16,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -63,6 +67,28 @@ final class Roads {
 
     /** How many spots a stop tries each way along the road from where it falls. */
     private static final int STOP_SHIFTS = 16;
+
+    /** How many spots a stop at a crossing, bridge or pass tries each way from it. */
+    private static final int STOP_NEAR_SHIFTS = 2;
+
+    /** The places a stop looks for near where it falls, in order, before standing anywhere. */
+    private static final List<RoadKind.Place> SPECIAL_PLACES =
+            List.of(RoadKind.Place.CROSSING, RoadKind.Place.BRIDGE, RoadKind.Place.PASS);
+
+    /** How far along the road either way a stop looks for a crossing, bridge or pass, at least. */
+    private static final int STOP_LOOK = 512;
+
+    /** How far apart along the road the points a stop looks at for a place are. */
+    private static final int PLACE_STEP = 4;
+
+    /** How near another road's bed comes to a point where roads cross, in blocks. */
+    private static final double CROSS_REACH = 8;
+
+    /** How far above both ends of the stretch looked at a pass's top is at least, in blocks. */
+    private static final int PASS_RISE = 48;
+
+    /** A pass's top keeps this fraction of the stretch looked at from each of its ends. */
+    private static final int PASS_EDGE = 4;
 
     /**
      * How far above or below a road's bed a stop beside it may stand, by the probe, before it is
@@ -411,6 +437,10 @@ final class Roads {
     private final ComputeCache<RoadKey, List<Structures.Placement>> stops =
             new ComputeCache<>(ROUTE_CAPACITY, this::stopsOn);
 
+    /** The areas each road's stops can stand in, before working out where they do. */
+    private final ComputeCache<RoadKey, List<Structures.Footprint>> stopWindows =
+            new ComputeCache<>(ROUTE_CAPACITY, this::stopWindowsOf);
+
     /** Each stop's pieces' and lanes' blocks, by chunk. */
     private final ComputeCache<StopKey, Map<ChunkPos, Structures.Part>> stopLayouts =
             new ComputeCache<>(LAYOUT_CAPACITY, this::layoutStop);
@@ -755,6 +785,31 @@ final class Roads {
      * @return The roads.
      */
     private List<RoadKey> roadsIn(RegionKey key) {
+        final long minX = key.x() * REGION;
+        final long minZ = key.z() * REGION;
+        final long maxX = minX + REGION - 1;
+        final long maxZ = minZ + REGION - 1;
+        final List<RoadKey> out = new ArrayList<>();
+        for (RoadKey road : candidates(key)) {
+            final Route route = routes.get(road);
+            if (route.built()
+                    && route.bounds().maxX() >= minX
+                    && route.bounds().minX() <= maxX
+                    && route.bounds().maxZ() >= minZ
+                    && route.bounds().minZ() <= maxZ) {
+                out.add(road);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * The roads of a kind that could reach a square, before routing any of them.
+     *
+     * @param key The square.
+     * @return The roads.
+     */
+    private Set<RoadKey> candidates(RegionKey key) {
         final int k = key.kind();
         final RoadKind kind = kinds.get(k);
         final long minX = key.x() * REGION;
@@ -794,18 +849,74 @@ final class Roads {
                 }
             }
         }
-        final List<RoadKey> out = new ArrayList<>();
-        for (RoadKey road : candidates) {
-            final Route route = routes.get(road);
-            if (route.built()
-                    && route.bounds().maxX() >= minX
-                    && route.bounds().minX() <= maxX
-                    && route.bounds().maxZ() >= minZ
-                    && route.bounds().minZ() <= maxZ) {
-                out.add(road);
+        return candidates;
+    }
+
+    /**
+     * The cells whose sites {@link #candidates} looks at first for a square: the cells of each pair
+     * whose road could reach it, or every cell a road could start from.
+     *
+     * @param key The square.
+     * @param out Where they go, as set index, cell x and cell z.
+     */
+    private void siteCells(RegionKey key, Set<List<Long>> out) {
+        final int k = key.kind();
+        final RoadKind kind = kinds.get(k);
+        final long minX = key.x() * REGION;
+        final long minZ = key.z() * REGION;
+        final long maxX = minX + REGION - 1;
+        final long maxZ = minZ + REGION - 1;
+        final long far = kind.maxLength() + margin(kind.maxLength());
+        final List<long[]> cells =
+                cellsIn(siteSets[k], minX - far, minZ - far, maxX + far, maxZ + far);
+        if (kind.link() != RoadKind.Link.NEIGHBORS) {
+            cells.forEach(cell -> out.add(List.of(cell[0], cell[1], cell[2])));
+            return;
+        }
+        for (int i = 0; i < cells.size(); ++i) {
+            for (int j = i + 1; j < cells.size(); ++j) {
+                if (couldReach(cells.get(i), cells.get(j), kind, minX, minZ, maxX, maxZ)) {
+                    out.add(List.of(cells.get(i)[0], cells.get(i)[1], cells.get(i)[2]));
+                    out.add(List.of(cells.get(j)[0], cells.get(j)[1], cells.get(j)[2]));
+                }
             }
         }
-        return List.copyOf(out);
+    }
+
+    /**
+     * The cells {@link #nearest} looks at from each site a road of a square could start from, once
+     * those sites are placed. Roads that join neighbors look at none.
+     *
+     * @param key The square.
+     * @param out Where they go, as set index, cell x and cell z.
+     */
+    private void nearestCells(RegionKey key, Set<List<Long>> out) {
+        final int k = key.kind();
+        final RoadKind kind = kinds.get(k);
+        if (kind.link() == RoadKind.Link.NEIGHBORS) {
+            return;
+        }
+        final long minX = key.x() * REGION;
+        final long minZ = key.z() * REGION;
+        final long far = kind.maxLength() + margin(kind.maxLength());
+        final int length = kind.maxLength();
+        for (Site a :
+                sitesIn(
+                        siteSets[k],
+                        minX - far,
+                        minZ - far,
+                        minX + REGION - 1 + far,
+                        minZ + REGION - 1 + far)) {
+            for (long[] cell :
+                    cellsIn(
+                            toSets[k],
+                            a.x() - length,
+                            a.z() - length,
+                            a.x() + length,
+                            a.z() + length)) {
+                out.add(List.of(cell[0], cell[1], cell[2]));
+            }
+        }
     }
 
     /**
@@ -966,7 +1077,7 @@ final class Roads {
      */
     private void stampStops(Chunk chunk, ChunkPos pos, List<Route> near, boolean pieces) {
         for (Route route : near) {
-            if (kinds.get(route.key().kind()).stops() == null) {
+            if (!stopsMayReach(route.key(), pos)) {
                 continue;
             }
             final List<Structures.Placement> each = stops.get(route.key());
@@ -1030,32 +1141,246 @@ final class Roads {
     private List<Structures.Placement> stopsOn(RoadKey key) {
         final RoadKind kind = kinds.get(key.kind());
         final RoadKind.Stops wanted = kind.stops();
-        final Route route = routes.get(key);
-        if (wanted == null || !route.built()) {
+        final StopPlan plan = stopPlan(key);
+        if (plan == null) {
             return List.of();
         }
+        final Route route = routes.get(key);
         final long hash = hash(kind, key);
         final int points = route.xs().length;
-        // The settlements at its ends count as stops: as many as keep every gap within the most
-        final int count = (int) Math.ceil(route.length() / wanted.maxSpacing()) - 1;
-        if (count < 1 || route.length() / (count + 1) < wanted.minSpacing()) {
-            return List.of();
-        }
-        final double gap = route.length() / (count + 1);
-        final double sway = (gap - wanted.minSpacing()) / 2;
+        final int look = plan.look();
         final List<Structures.Placement> out = new ArrayList<>();
-        for (int i = 1; i <= count; ++i) {
-            final double along = gap * i + (unit(hash, SALT_STOP_ALONG + i) * 2 - 1) * sway;
-            final int at = (int) Math.clamp(Math.round(along), STOP_AIM, points - 1L - STOP_AIM);
-            final Structure structure = wanted.pick(unit(hash, SALT_STOP_KIND + i));
+        for (int i = 1; i <= plan.ats().length; ++i) {
+            final int at = plan.ats()[i - 1];
+            // Only the roads near where it falls, so a long road's stops don't route every road
+            // along it
+            final List<Route> others =
+                    wanted.has(RoadKind.Place.CROSSING)
+                            ? othersNear(
+                                    key,
+                                    route,
+                                    Math.max(0, at - look),
+                                    Math.min(points - 1, at + look))
+                            : null;
+            final double roll = unit(hash, SALT_STOP_KIND + i);
             final int side = unit(hash, SALT_STOP_SIDE + i) < HALF ? -1 : 1;
             final long seed = WorldgenHash.mix64(hash ^ (i * SALT_STOP_SEED));
-            final Structures.Placement stop = fitStop(route, kind, structure, at, side, seed);
+            // A crossing, a bridge or a pass near where it falls first, if anything stands there
+            Structures.Placement stop = null;
+            for (RoadKind.Place place : SPECIAL_PLACES) {
+                if (!wanted.has(place)) {
+                    continue;
+                }
+                final int there = placeNear(route, others, place, at, look);
+                if (there >= 0) {
+                    stop =
+                            fitStop(
+                                    route,
+                                    kind,
+                                    wanted.pick(roll, place),
+                                    there,
+                                    side,
+                                    seed,
+                                    STOP_NEAR_SHIFTS);
+                }
+                if (stop != null) {
+                    break;
+                }
+            }
+            final Structure anywhere = wanted.pick(roll, RoadKind.Place.ANYWHERE);
+            if (stop == null && anywhere != null) {
+                stop = fitStop(route, kind, anywhere, at, side, seed, STOP_SHIFTS);
+            }
             if (stop != null) {
                 out.add(stop);
             }
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * Where a road's stops fall, before any is fitted, from the road and its own hash alone: spread
+     * along it by distance, as many as keep every gap within the most spacing, counting the
+     * settlements at its ends as stops.
+     *
+     * @param ats The point each stop falls at, in order along the road.
+     * @param look How far either way from there each looks for a kind of place, in points.
+     */
+    private record StopPlan(int[] ats, int look) {}
+
+    /**
+     * Work out where a road's stops fall.
+     *
+     * @param key The road.
+     * @return Where they fall, or null if it has none or isn't built.
+     */
+    private StopPlan stopPlan(RoadKey key) {
+        final RoadKind kind = kinds.get(key.kind());
+        final RoadKind.Stops wanted = kind.stops();
+        if (wanted == null) {
+            return null;
+        }
+        final Route route = routes.get(key);
+        if (!route.built()) {
+            return null;
+        }
+        final long hash = hash(kind, key);
+        final int points = route.xs().length;
+        final int count = (int) Math.ceil(route.length() / wanted.maxSpacing()) - 1;
+        if (count < 1 || route.length() / (count + 1) < wanted.minSpacing()) {
+            return null;
+        }
+        final double gap = route.length() / (count + 1);
+        final double sway = (gap - wanted.minSpacing()) / 2;
+        final int[] ats = new int[count];
+        for (int i = 1; i <= count; ++i) {
+            final double along = gap * i + (unit(hash, SALT_STOP_ALONG + i) * 2 - 1) * sway;
+            ats[i - 1] = (int) Math.clamp(Math.round(along), STOP_AIM, points - 1L - STOP_AIM);
+        }
+        return new StopPlan(ats, (int) Math.max(sway, STOP_LOOK));
+    }
+
+    /**
+     * Work out the areas a road's stops can stand in: around the stretch of road each can be fitted
+     * beside, from where it looks for a kind of place to as far as it shifts from there, out as far
+     * as a stop and its clearing reach from the road.
+     *
+     * @param key The road.
+     * @return The areas, one for each stop; empty if it has none.
+     */
+    private List<Structures.Footprint> stopWindowsOf(RoadKey key) {
+        final StopPlan plan = stopPlan(key);
+        if (plan == null) {
+            return List.of();
+        }
+        final RoadKind kind = kinds.get(key.kind());
+        final Route route = routes.get(key);
+        int widest = 0;
+        for (Structure structure : kind.stops().structures()) {
+            widest =
+                    Math.max(
+                            widest,
+                            structure.clearance()
+                                    + 2 * Math.max(structure.largestX(), structure.largestZ()));
+        }
+        final long out = (kind.width() + 1) / 2 + HOUSE_CLEAR + widest + 2L;
+        final int reach = plan.look() + STOP_SHIFTS * STOP_SHIFT;
+        final int points = route.xs().length;
+        final List<Structures.Footprint> windows = new ArrayList<>();
+        for (int at : plan.ats()) {
+            double minX = Double.MAX_VALUE;
+            double minZ = Double.MAX_VALUE;
+            double maxX = -Double.MAX_VALUE;
+            double maxZ = -Double.MAX_VALUE;
+            for (int i = Math.max(0, at - reach); i <= Math.min(points - 1, at + reach); ++i) {
+                minX = Math.min(minX, route.xs()[i]);
+                minZ = Math.min(minZ, route.zs()[i]);
+                maxX = Math.max(maxX, route.xs()[i]);
+                maxZ = Math.max(maxZ, route.zs()[i]);
+            }
+            windows.add(
+                    new Structures.Footprint(
+                            (long) Math.floor(minX) - out,
+                            route.bounds().minY(),
+                            (long) Math.floor(minZ) - out,
+                            (long) Math.ceil(maxX) + out,
+                            route.bounds().maxY(),
+                            (long) Math.ceil(maxZ) + out));
+        }
+        return List.copyOf(windows);
+    }
+
+    /**
+     * The other built roads whose squares a stretch of a road's squares share: those it could cross
+     * there.
+     *
+     * @param key The road.
+     * @param route Its route.
+     * @param lo The stretch's first point.
+     * @param hi Its last point.
+     * @return Their routes.
+     */
+    private List<Route> othersNear(RoadKey key, Route route, int lo, int hi) {
+        final Set<RegionKey> squares = new LinkedHashSet<>();
+        for (int i = lo; i <= hi; i = i == hi ? hi + 1 : Math.min(hi, i + REGION / 4)) {
+            for (int k = 0; k < kinds.size(); ++k) {
+                squares.add(
+                        new RegionKey(
+                                k,
+                                Math.floorDiv(Math.round(route.xs()[i]), REGION),
+                                Math.floorDiv(Math.round(route.zs()[i]), REGION)));
+            }
+        }
+        final Set<RoadKey> seen = new LinkedHashSet<>();
+        for (RegionKey square : squares) {
+            seen.addAll(regions.get(square));
+        }
+        seen.remove(key);
+        final List<Route> out = new ArrayList<>();
+        for (RoadKey road : seen) {
+            out.add(routes.get(road));
+        }
+        return out;
+    }
+
+    /**
+     * The point nearest where a stop falls, within a reach along the road either way, at a kind of
+     * place: where another road comes within a few blocks, a little way off a bridge's end, or the
+     * top of a climb, a point higher than any within the reach and well above both its ends.
+     *
+     * @param route The road.
+     * @param others The other roads near it, for crossings.
+     * @param place The kind of place.
+     * @param at Where the stop falls.
+     * @param look How far either way to look, in points.
+     * @return The point's index, or -1 if there is none.
+     */
+    private static int placeNear(
+            Route route, List<Route> others, RoadKind.Place place, int at, int look) {
+        final int points = route.xs().length;
+        final int lo = Math.max(STOP_AIM, at - look);
+        final int hi = Math.min(points - 1 - STOP_AIM, at + look);
+        if (place == RoadKind.Place.PASS) {
+            int top = lo;
+            for (int j = lo; j <= hi; ++j) {
+                if (route.beds()[j] > route.beds()[top]) {
+                    top = j;
+                }
+            }
+            final int edge = (hi - lo) / PASS_EDGE;
+            final boolean inside = top - lo >= edge && hi - top >= edge;
+            final int rise = route.beds()[top] - Math.max(route.beds()[lo], route.beds()[hi]);
+            return inside && rise >= PASS_RISE ? top : -1;
+        }
+        for (int d = 0; d <= look; d += PLACE_STEP) {
+            for (int j : new int[] {at - d, at + d}) {
+                if (j < lo || j > hi) {
+                    continue;
+                }
+                if (place == RoadKind.Place.CROSSING) {
+                    for (Route other : others) {
+                        if (nearest(
+                                        other,
+                                        Math.round(route.xs()[j]),
+                                        Math.round(route.zs()[j]),
+                                        CROSS_REACH)
+                                >= 0) {
+                            return j;
+                        }
+                    }
+                } else if (route.bridges()[j]) {
+                    // Off the end of the bridge nearer where the stop falls
+                    final int way = j <= at ? 1 : -1;
+                    int end = j;
+                    while (end + way >= 0 && end + way < points && route.bridges()[end + way]) {
+                        end += way;
+                    }
+                    final int off = end + way * (STOP_AIM + 2);
+                    return off >= STOP_AIM && off < points - STOP_AIM ? off : -1;
+                }
+            }
+        }
+        return -1;
     }
 
     /**
@@ -1070,15 +1395,22 @@ final class Roads {
      * @param at The point's index.
      * @param side Which side it tries first: 1 for the right going along the road, -1 for the left.
      * @param seed Its own seed.
+     * @param shifts How many spots it tries each way along the road.
      * @return The stop, or null if it fits nowhere near.
      */
     private Structures.Placement fitStop(
-            Route route, RoadKind kind, Structure structure, int at, int side, long seed) {
+            Route route,
+            RoadKind kind,
+            Structure structure,
+            int at,
+            int side,
+            long seed,
+            int shifts) {
         final int points = route.xs().length;
         final int half = (kind.width() + 1) / 2;
         final int across = Math.max(structure.largestX(), structure.largestZ());
         final double off = half + HOUSE_CLEAR + structure.clearance() + across / 2.0 + 1;
-        for (int n = 0; n <= 2 * STOP_SHIFTS; ++n) {
+        for (int n = 0; n <= 2 * shifts; ++n) {
             // Where it falls, then further along and back in turn
             final int i = at + (n + 1) / 2 * STOP_SHIFT * (n % 2 == 0 ? -1 : 1);
             if (i < STOP_AIM || i >= points - STOP_AIM || nearBridgeOrTunnel(route, i)) {
@@ -1218,7 +1550,8 @@ final class Roads {
     }
 
     /**
-     * Whether the roads that reach a square are worked out, so stamping its chunks routes nothing.
+     * Whether the roads that reach a square are worked out, with the stops of those whose stops
+     * could stand in it, so stamping its chunks routes nothing.
      *
      * @param rx The square's x, in {@value #REGION} block squares.
      * @param rz The square's z.
@@ -1230,19 +1563,194 @@ final class Roads {
                 return false;
             }
         }
+        for (RoadKey road : stopRoads(rx, rz)) {
+            if (!stops.has(road)) {
+                return false;
+            }
+        }
         return true;
     }
 
     /**
-     * Work out the roads that reach a square: all the routing its chunks would wait for.
+     * Work out the roads that reach a square, and the stops of those whose stops could stand in it:
+     * all the routing its chunks would wait for. The work is spread over an executor: the sites
+     * first, then every road at once, then the stops, each after the roads near them.
      *
      * @param rx The square's x, in {@value #REGION} block squares.
      * @param rz The square's z.
+     * @param executor Where to work.
+     * @return Completes once {@link #ready} would say so, unless something was dropped from the
+     *     caches again since.
      */
-    void prepare(long rx, long rz) {
+    CompletableFuture<Void> prepare(long rx, long rz, @NonNull Executor executor) {
+        final List<RegionKey> squares = new ArrayList<>();
         for (int k = 0; k < kinds.size(); ++k) {
-            regions.get(new RegionKey(k, rx, rz));
+            squares.add(new RegionKey(k, rx, rz));
         }
+        return warm(squares, executor)
+                .thenCompose(
+                        done -> {
+                            final List<RoadKey> roads = stopRoads(rx, rz);
+                            final Set<RegionKey> near = new LinkedHashSet<>();
+                            for (RoadKey road : roads) {
+                                for (Structures.Footprint window : stopWindows.get(road)) {
+                                    squaresUnder(window, near);
+                                }
+                            }
+                            return warm(List.copyOf(near), executor)
+                                    .thenCompose(routed -> each(roads, stops::get, executor));
+                        });
+    }
+
+    /**
+     * Route the roads of some squares, spread over an executor: the sites the roads join first,
+     * then the roads, each on its own.
+     *
+     * @param squares The squares.
+     * @param executor Where to work.
+     * @return Completes once every square's roads are known.
+     */
+    private CompletableFuture<Void> warm(List<RegionKey> squares, Executor executor) {
+        final List<RegionKey> todo =
+                squares.stream().filter(square -> !regions.has(square)).toList();
+        if (todo.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return CompletableFuture.supplyAsync(
+                        () -> {
+                            final Set<List<Long>> cells = new LinkedHashSet<>();
+                            todo.forEach(square -> siteCells(square, cells));
+                            return cells;
+                        },
+                        executor)
+                .thenCompose(cells -> each(cells, this::placeCell, executor))
+                .thenCompose(
+                        placed -> {
+                            final Set<List<Long>> cells = new LinkedHashSet<>();
+                            todo.forEach(square -> nearestCells(square, cells));
+                            return each(cells, this::placeCell, executor);
+                        })
+                .thenCompose(
+                        placed -> {
+                            final Set<RoadKey> roads = new LinkedHashSet<>();
+                            todo.forEach(square -> roads.addAll(candidates(square)));
+                            return each(roads, routes::get, executor);
+                        })
+                .thenRun(() -> todo.forEach(regions::get));
+    }
+
+    /**
+     * Place a cell's structure, as {@link #site} would.
+     *
+     * @param cell The set index, cell x and cell z.
+     */
+    private void placeCell(List<Long> cell) {
+        site(cell.get(0).intValue(), cell.get(1), cell.get(2));
+    }
+
+    /**
+     * Do something to each of some things, each on its own on an executor.
+     *
+     * @param <T> The type of thing.
+     * @param items The things.
+     * @param action What to do.
+     * @param executor Where to do it.
+     * @return Completes once all are done.
+     */
+    private static <T> CompletableFuture<Void> each(
+            Collection<T> items, Consumer<T> action, Executor executor) {
+        return CompletableFuture.allOf(
+                items.stream()
+                        .map(
+                                item ->
+                                        CompletableFuture.runAsync(
+                                                () -> action.accept(item), executor))
+                        .toArray(CompletableFuture<?>[]::new));
+    }
+
+    /**
+     * Add the squares, of every kind, that an area reaches.
+     *
+     * @param area The area.
+     * @param out Where they go.
+     */
+    private void squaresUnder(Structures.Footprint area, Set<RegionKey> out) {
+        for (long rz = Math.floorDiv(area.minZ(), REGION);
+                rz <= Math.floorDiv(area.maxZ(), REGION);
+                ++rz) {
+            for (long rx = Math.floorDiv(area.minX(), REGION);
+                    rx <= Math.floorDiv(area.maxX(), REGION);
+                    ++rx) {
+                for (int k = 0; k < kinds.size(); ++k) {
+                    out.add(new RegionKey(k, rx, rz));
+                }
+            }
+        }
+    }
+
+    /**
+     * The roads reaching a square whose stops could stand in it. Its roads must be worked out.
+     *
+     * @param rx The square's x, in {@value #REGION} block squares.
+     * @param rz The square's z.
+     * @return The roads.
+     */
+    private List<RoadKey> stopRoads(long rx, long rz) {
+        final long minX = rx * REGION;
+        final long minZ = rz * REGION;
+        final List<RoadKey> out = new ArrayList<>();
+        for (int k = 0; k < kinds.size(); ++k) {
+            if (kinds.get(k).stops() == null) {
+                continue;
+            }
+            for (RoadKey road : regions.get(new RegionKey(k, rx, rz))) {
+                if (stopsMayReach(road, minX, minZ, minX + REGION - 1, minZ + REGION - 1)) {
+                    out.add(road);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Whether any of a road's stops could stand in an area, without working out where they do.
+     *
+     * @param road The road.
+     * @param minX The area's least x.
+     * @param minZ Its least z.
+     * @param maxX Its greatest x.
+     * @param maxZ Its greatest z.
+     * @return True if one could.
+     */
+    private boolean stopsMayReach(RoadKey road, long minX, long minZ, long maxX, long maxZ) {
+        if (kinds.get(road.kind()).stops() == null) {
+            return false;
+        }
+        for (Structures.Footprint window : stopWindows.get(road)) {
+            if (window.maxX() >= minX
+                    && window.minX() <= maxX
+                    && window.maxZ() >= minZ
+                    && window.minZ() <= maxZ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether any of a road's stops could reach a chunk.
+     *
+     * @param road The road.
+     * @param pos The chunk.
+     * @return True if one could.
+     */
+    private boolean stopsMayReach(RoadKey road, ChunkPos pos) {
+        return stopsMayReach(
+                road,
+                pos.blockX(),
+                pos.blockZ(),
+                pos.blockX() + World.CHUNK_SIZE - 1L,
+                pos.blockZ() + World.CHUNK_SIZE - 1L);
     }
 
     /**
@@ -1257,6 +1765,9 @@ final class Roads {
                 if (footprint.reaches(pos)) {
                     out.add(footprint);
                 }
+            }
+            if (!stopsMayReach(route.key(), pos)) {
+                continue;
             }
             for (Structures.Placement stop : stopsOf(route.key())) {
                 if (stop.footprint().reaches(pos)) {
@@ -2328,7 +2839,7 @@ final class Roads {
      * @return The key.
      */
     private static long column(long cx, long cz) {
-        return (cz << Integer.SIZE) | (cx & 0xffff_ffffL);
+        return RoadRouter.key(cx, cz);
     }
 
     // Laying

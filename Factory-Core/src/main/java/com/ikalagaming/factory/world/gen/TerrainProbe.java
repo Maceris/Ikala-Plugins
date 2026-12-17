@@ -37,11 +37,17 @@ final class TerrainProbe {
     /** The most water above the ground that is still counted, in blocks. */
     private static final int MAX_DEPTH = 64;
 
-    /** Bits a column's z is shifted by in its key. */
-    private static final int KEY_SHIFT = 32;
+    /**
+     * How far above the ground found beside a column its own ground is first looked for: if the
+     * density's bounds show everything higher is open, nothing higher is looked at.
+     */
+    private static final int HINT_MARGIN = 64;
 
-    /** The low bits of a key, for its x. */
-    private static final long KEY_MASK = 0xffff_ffffL;
+    /** How far away the columns looked at for a hint are: the steps of the routes' grids. */
+    private static final int[] HINT_STEPS = {RoadRouter.FINE_STEP, RoadRouter.STEP};
+
+    /** The four ways to a column's neighbors. */
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     /**
      * The top of the ground in a column.
@@ -100,7 +106,7 @@ final class TerrainProbe {
      * @return The answer.
      */
     Column column(int x, int z) {
-        return columns.get(((long) z << KEY_SHIFT) | (x & KEY_MASK));
+        return columns.get(RoadRouter.key(x, z));
     }
 
     /**
@@ -110,11 +116,11 @@ final class TerrainProbe {
      * @return The answer.
      */
     private Column probe(Long key) {
-        final int x = (int) (key & KEY_MASK);
-        final int z = (int) (key >> KEY_SHIFT);
+        final int x = (int) RoadRouter.unpackX(key);
+        final int z = (int) RoadRouter.unpackZ(key);
         final EvalCache cache = EvalCache.borrow();
         try {
-            final int ground = ground(x, z, cache);
+            final int ground = ground(x, z, hint(x, z), cache);
             if (ground == NONE) {
                 // Open all the way down past the heights looked at, and water there: the deep sea.
                 // Ground above the top isn't.
@@ -133,6 +139,28 @@ final class TerrainProbe {
     }
 
     /**
+     * The highest ground found so far in the columns beside one, one step of a route's grid away,
+     * as a hint where to look: or {@link #NONE} if none is found yet.
+     *
+     * @param x The column's x.
+     * @param z The column's z.
+     * @return The hint.
+     */
+    private int hint(int x, int z) {
+        int best = NONE;
+        for (int step : HINT_STEPS) {
+            for (int[] side : SIDES) {
+                final Column column =
+                        columns.peek(RoadRouter.key(x + side[0] * step, z + side[1] * step));
+                if (column != null) {
+                    best = Math.max(best, column.ground());
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
      * Find the first open position above solid ground, looking down from the top. The heights
      * looked at lie on a lattice fixed in the world, not counted from the top, so a column's answer
      * doesn't depend on how high the search starts. Stretches the density's bounds show are open
@@ -140,15 +168,23 @@ final class TerrainProbe {
      *
      * @param x The column's x.
      * @param z The column's z.
+     * @param hint Ground nearby, or {@link #NONE}: only where to look first, never the answer.
      * @param cache The evaluation cache.
      * @return The position, or {@link #NONE}.
      */
-    private int ground(int x, int z, EvalCache cache) {
+    private int ground(int x, int z, int hint, EvalCache cache) {
         final int start = Math.ceilDiv(top, STEP) * STEP;
-        if (solid(x, start, z, cache)) {
+        int high = start - 1;
+        final int above = hint == NONE ? NONE : hint + HINT_MARGIN;
+        if (above != NONE && above >= bottom && above < high) {
+            if (density.bounds(new Box(x, above + 1, z, x, start, z)).max() <= 0) {
+                // Open all the way up from a little over the ground nearby: look below that only
+                high = above;
+            }
+        }
+        if (high == start - 1 && solid(x, start, z, cache)) {
             return NONE;
         }
-        int high = start - 1;
         while (high >= bottom) {
             final int low = Math.max(bottom, Math.floorDiv(high, SPAN) * SPAN);
             final int solidY = firstSolid(x, z, low, high, cache);

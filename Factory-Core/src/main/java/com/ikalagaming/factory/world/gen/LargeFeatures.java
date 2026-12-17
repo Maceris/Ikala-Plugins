@@ -126,7 +126,7 @@ final class LargeFeatures {
             new ComputeCache<>(CELL_CAPACITY, this::anchor);
 
     /** How many thinning passes there are; the last one's survivors are the instances. */
-    private static final int PASSES = 3;
+    static final int PASSES = 3;
 
     /**
      * A cell after a thinning pass.
