@@ -245,6 +245,21 @@ public class RectFloat {
     }
 
     /**
+     * Move each edge inward by its own amount, without letting the rectangle invert.
+     *
+     * @param insetLeft How far to move the left edge right.
+     * @param insetTop How far to move the top edge down.
+     * @param insetRight How far to move the right edge left.
+     * @param insetBottom How far to move the bottom edge up.
+     */
+    public void shrinkClamp(float insetLeft, float insetTop, float insetRight, float insetBottom) {
+        left = Math.min(left + insetLeft, right);
+        top = Math.min(top + insetTop, bottom);
+        right = Math.max(right - insetRight, left);
+        bottom = Math.max(bottom - insetBottom, top);
+    }
+
+    /**
      * Grow the rectangle in all directions by the given amounts. Negative values shrink it.
      *
      * @param amountX The amount to move the left and right edges outward.

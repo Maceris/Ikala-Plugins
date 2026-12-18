@@ -16,6 +16,7 @@ public class NextWindowFlags {
     public static final int HAS_VIEWPORT = 1 << 11;
     public static final int HAS_DOCK = 1 << 12;
     public static final int HAS_WINDOW_CLASS = 1 << 13;
+    public static final int HAS_ALLOW_RESIZE_FLAGS = 1 << 14;
 
     /** Private constructor so this is not instantiated. */
     private NextWindowFlags() {

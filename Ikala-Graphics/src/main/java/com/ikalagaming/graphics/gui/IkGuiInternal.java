@@ -6,6 +6,7 @@ import com.ikalagaming.graphics.gui.flags.*;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.gui.util.Hash;
 import com.ikalagaming.graphics.gui.util.KeyChord;
+import com.ikalagaming.graphics.gui.util.MathUtil;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import lombok.NonNull;
@@ -640,8 +641,8 @@ public class IkGuiInternal {
 
     public static void tabBarRemoveTab(@NonNull TabBar tabBar, int tabID) {
         tabBar.tabs.removeIf(item -> item.id == tabID);
-        if (tabBar.visibleTabID == tabID) {
-            tabBar.visibleTabID = 0;
+        if (tabBar.visibleTabContentsID == tabID) {
+            tabBar.visibleTabContentsID = 0;
         }
         if (tabBar.selectedTabID == tabID) {
             tabBar.selectedTabID = 0;
@@ -649,6 +650,16 @@ public class IkGuiInternal {
         if (tabBar.nextSelectedTabID == tabID) {
             tabBar.nextSelectedTabID = 0;
         }
+    }
+
+    /**
+     * Whether the contents of the last tab item submitted in the current tab bar just became
+     * visible, e.g. to set focus or scroll inside them once.
+     *
+     * @return True on the frame the last tab item's contents appear.
+     */
+    public static boolean tabItemIsContentsAppearing() {
+        return IkGuiImplTabs.tabItemIsContentsAppearing();
     }
 
     /**
@@ -752,7 +763,7 @@ public class IkGuiInternal {
      * @return True if the node is open.
      */
     public static boolean treeNodeGetOpen(int storageID) {
-        return IkGuiImplTrees.treeNodeGetOpen(storageID);
+        return IkGuiImplTrees.treeNodeGetOpen(storageID, TreeNodeFlags.NONE);
     }
 
     /**
@@ -1801,6 +1812,43 @@ public class IkGuiInternal {
     }
 
     /**
+     * Select the borders and corner grips the next window can be resized with, by mouse or
+     * keyboard/gamepad. This bypasses the filtering by a setNextWindowPos() pivot, which would lock
+     * some directions.
+     *
+     * @param allowResizeFlags Bits 0-3 for the borders (left, right, up, down), bits 4-7 for the
+     *     corner grips (upper-left, upper-right, lower-left, lower-right).
+     */
+    public static void setNextWindowAllowResizeFlags(int allowResizeFlags) {
+        IkGuiImplWindows.setNextWindowAllowResizeFlags(allowResizeFlags);
+    }
+
+    /**
+     * Get the ID of a window resize border or corner grip. For docking this only works for floating
+     * dock nodes.
+     *
+     * @param window The window.
+     * @param n 0-3 for borders (left, right, up, down), 4-7 for corner grips (upper-left,
+     *     upper-right, lower-left, lower-right).
+     * @return The ID.
+     */
+    public static int getWindowResizeHandleID(@NonNull Window window, int n) {
+        return IkGuiImplWindows.getWindowResizeHandleID(window, n);
+    }
+
+    /**
+     * Whether the user is resizing the window with its borders, corner grips, or keyboard/gamepad
+     * this frame. Programmatic and automatic size changes are not reported. If you only want to
+     * recompute buffers after resizing is done, !isAnyItemActive() may also work.
+     *
+     * @param window The window.
+     * @return Whether the window is being resized manually.
+     */
+    public static boolean isWindowResizingManual(@NonNull Window window) {
+        return IkGuiImplWindows.isWindowResizingManual(window);
+    }
+
+    /**
      * Calculate the size the window would need to be to fit its contents next frame.
      *
      * @param window The window.
@@ -1812,8 +1860,8 @@ public class IkGuiInternal {
         Vector2f current = new Vector2f();
         Vector2f ideal = new Vector2f();
         IkGuiImplWindows.calcWindowContentSizes(window, current, ideal);
-        IkGuiImplWindows.calcWindowAutoFitSize(window, ideal, ~0, output);
-        IkGuiImplWindows.calcWindowSizeAfterConstraint(window, output, output);
+        IkGuiImplWindows.calcWindowAutoFitSize(window, ideal, 0x03, output);
+        IkGuiImplWindows.calcWindowSizeAfterConstraint(window, output, 0x03, output);
         return output;
     }
 
@@ -3150,7 +3198,8 @@ public class IkGuiInternal {
     }
 
     /**
-     * Render an arrow, as used by collapsing headers, tree nodes, and arrow buttons.
+     * Render an arrow aligned with text, as used by collapsing headers, tree nodes, and arrow
+     * buttons, shaped by the style's symbol arrow factors.
      *
      * @param drawList The draw list.
      * @param posX The left of the arrow box.
@@ -3166,52 +3215,167 @@ public class IkGuiInternal {
             int color,
             @NonNull Direction direction,
             float scale) {
-        final float h = getFontSize();
-        float r = h * 0.40f * scale;
-        final float centerX = posX + h * 0.50f;
-        final float centerY = posY + h * 0.50f * scale;
-
-        float ax;
-        float ay;
-        float bx;
-        float by;
-        float cx;
-        float cy;
+        final float cos;
+        final float sin;
         switch (direction) {
-            case UP, DOWN -> {
-                if (direction == Direction.UP) {
-                    r = -r;
-                }
-                ax = 0.000f * r;
-                ay = 0.750f * r;
-                bx = -0.866f * r;
-                by = -0.750f * r;
-                cx = 0.866f * r;
-                cy = -0.750f * r;
+            case LEFT -> {
+                cos = -1.0f;
+                sin = 0.0f;
             }
-            case LEFT, RIGHT -> {
-                if (direction == Direction.LEFT) {
-                    r = -r;
-                }
-                ax = 0.750f * r;
-                ay = 0.000f * r;
-                bx = -0.750f * r;
-                by = 0.866f * r;
-                cx = -0.750f * r;
-                cy = -0.866f * r;
+            case RIGHT -> {
+                cos = 1.0f;
+                sin = 0.0f;
+            }
+            case UP -> {
+                cos = 0.0f;
+                sin = -1.0f;
+            }
+            case DOWN -> {
+                cos = 0.0f;
+                sin = 1.0f;
             }
             default -> {
                 return;
             }
         }
-        drawList.addTriangleFilled(
-                centerX + ax,
-                centerY + ay,
-                centerX + bx,
-                centerY + by,
-                centerX + cx,
-                centerY + cy,
-                color);
+        final StyleVariables style = context.style.variable;
+        renderArrowEx(
+                drawList,
+                posX,
+                posY,
+                color,
+                cos,
+                sin,
+                scale,
+                style.symbolArrowSizeFactor.x,
+                style.symbolArrowSizeFactor.y,
+                style.symbolArrowThicknessFactor);
+    }
+
+    /**
+     * Render an arrow at any angle, aligned with text.
+     *
+     * @param drawList The draw list.
+     * @param posX The left of the arrow box.
+     * @param posY The top of the arrow box.
+     * @param color The color.
+     * @param cos The cosine of the angle the arrow points at.
+     * @param sin The sine of the angle the arrow points at.
+     * @param scale The scale relative to the font size.
+     * @param widthFactor The arrow's half width across its direction, relative to half the box, 0
+     *     to 1.
+     * @param heightFactor The arrow's half length along its direction, relative to half the box, 0
+     *     to 1.
+     * @param thicknessFactor The stroke thickness relative to half the box, 0 to 0.5, where 0 fills
+     *     the arrow instead.
+     */
+    public static void renderArrowEx(
+            @NonNull DrawList drawList,
+            float posX,
+            float posY,
+            int color,
+            float cos,
+            float sin,
+            float scale,
+            float widthFactor,
+            float heightFactor,
+            float thicknessFactor) {
+        final boolean isFill = thicknessFactor <= 0.0f;
+        final float r = getFontSize() * 0.50f * scale;
+        final float thickness =
+                isFill
+                        ? 0.0f
+                        : (float)
+                                (int) (MathUtil.clamp(r * thicknessFactor, 1.0f, r * 0.5f) + 0.5f);
+
+        // Bias for the shape to feel more centered
+        final float bias = isFill ? r * 0.05f : thickness * 0.8f * 0.7071f;
+        final float centerX = posX + r + bias * cos;
+        final float centerY = posY + r + bias * sin;
+
+        final float arrowH = heightFactor * r;
+        final float arrowW = widthFactor * r;
+        float p0x = centerX - arrowH * cos + arrowW * sin;
+        float p0y = centerY - arrowH * sin - arrowW * cos;
+        float p1x = centerX + arrowH * cos;
+        float p1y = centerY + arrowH * sin;
+        float p2x = centerX - arrowH * cos - arrowW * sin;
+        float p2y = centerY - arrowH * sin + arrowW * cos;
+
+        if (isFill) {
+            // Pixel align when at a right angle
+            if (Math.abs(cos * sin) <= Math.ulp(1.0f)) {
+                p0x = roundSigned(p0x);
+                p0y = roundSigned(p0y);
+                p1x = roundSigned(p1x);
+                p1y = roundSigned(p1y);
+                p2x = roundSigned(p2x);
+                p2y = roundSigned(p2y);
+            }
+            drawList.addTriangleFilled(p0x, p0y, p1x, p1y, p2x, p2y, color);
+            return;
+        }
+        // Stroke inside the arrow's outline, so the tip stays at the same place. Each side moves
+        // in by half the thickness, towards the other side's end.
+        final float half = thickness * 0.5f;
+        strokeInside(drawList, p0x, p0y, p1x, p1y, p2x, p2y, half, color, thickness);
+        strokeInside(drawList, p2x, p2y, p1x, p1y, p0x, p0y, half, color, thickness);
+    }
+
+    /**
+     * Round to the nearest whole number, with halves away from zero.
+     *
+     * @param value The value.
+     * @return The rounded value.
+     */
+    private static float roundSigned(float value) {
+        return (float) (int) (value >= 0.0f ? value + 0.5f : value - 0.5f);
+    }
+
+    /**
+     * Draw a line from a to b moved towards c by an offset, for arrows stroked inside.
+     *
+     * @param drawList The draw list.
+     * @param ax The x coordinate of the start.
+     * @param ay The y coordinate of the start.
+     * @param bx The x coordinate of the end.
+     * @param by The y coordinate of the end.
+     * @param cx The x coordinate of the point to move towards.
+     * @param cy The y coordinate of the point to move towards.
+     * @param offset How far to move the line.
+     * @param color The color.
+     * @param thickness The line thickness.
+     */
+    private static void strokeInside(
+            @NonNull DrawList drawList,
+            float ax,
+            float ay,
+            float bx,
+            float by,
+            float cx,
+            float cy,
+            float offset,
+            int color,
+            float thickness) {
+        final float dx = bx - ax;
+        final float dy = by - ay;
+        final float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length <= 0.0f) {
+            return;
+        }
+        float nx = -dy / length;
+        float ny = dx / length;
+        if (nx * (cx - ax) + ny * (cy - ay) < 0.0f) {
+            nx = -nx;
+            ny = -ny;
+        }
+        drawList.addLine(
+                ax + nx * offset,
+                ay + ny * offset,
+                bx + nx * offset,
+                by + ny * offset,
+                color,
+                thickness);
     }
 
     /**
@@ -3253,68 +3417,6 @@ public class IkGuiInternal {
     }
 
     /**
-     * Render a triangle pointing at a position.
-     *
-     * @param drawList The draw list.
-     * @param posX The x coordinate of the point of the arrow.
-     * @param posY The y coordinate of the point of the arrow.
-     * @param halfSizeX Half the width of the arrow.
-     * @param halfSizeY Half the height of the arrow.
-     * @param direction The direction the arrow points.
-     * @param color The color.
-     */
-    public static void renderArrowPointingAt(
-            @NonNull DrawList drawList,
-            float posX,
-            float posY,
-            float halfSizeX,
-            float halfSizeY,
-            @NonNull Direction direction,
-            int color) {
-        switch (direction) {
-            case LEFT ->
-                    drawList.addTriangleFilled(
-                            posX + halfSizeX,
-                            posY - halfSizeY,
-                            posX + halfSizeX,
-                            posY + halfSizeY,
-                            posX,
-                            posY,
-                            color);
-            case RIGHT ->
-                    drawList.addTriangleFilled(
-                            posX - halfSizeX,
-                            posY + halfSizeY,
-                            posX - halfSizeX,
-                            posY - halfSizeY,
-                            posX,
-                            posY,
-                            color);
-            case UP ->
-                    drawList.addTriangleFilled(
-                            posX + halfSizeX,
-                            posY + halfSizeY,
-                            posX - halfSizeX,
-                            posY + halfSizeY,
-                            posX,
-                            posY,
-                            color);
-            case DOWN ->
-                    drawList.addTriangleFilled(
-                            posX - halfSizeX,
-                            posY - halfSizeY,
-                            posX + halfSizeX,
-                            posY - halfSizeY,
-                            posX,
-                            posY,
-                            color);
-            default -> {
-                // Nothing to draw
-            }
-        }
-    }
-
-    /**
      * Render the icon of the window menu button of dock nodes, a bar over a down arrow.
      *
      * @param drawList The draw list.
@@ -3331,13 +3433,13 @@ public class IkGuiInternal {
                 posX + size * 0.80f,
                 posY + size * 0.30f,
                 color);
-        renderArrowPointingAt(
-                drawList,
+        drawList.addTriangleFilled(
+                posX + size * 0.20f,
+                posY + size * 0.45f,
+                posX + size * 0.80f,
+                posY + size * 0.45f,
                 posX + size * 0.50f,
                 posY + size * 0.85f,
-                size * 0.30f,
-                size * 0.40f,
-                Direction.DOWN,
                 color);
     }
 

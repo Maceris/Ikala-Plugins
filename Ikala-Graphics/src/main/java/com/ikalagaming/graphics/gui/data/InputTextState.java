@@ -1553,8 +1553,13 @@ public class InputTextState {
         for (int j = 0; j < rowCount; ++j) {
             final float goalX = hasPreferredX ? preferredX : find.x();
 
-            // Can only go up if there's a previous row
+            // Without a previous row, move the cursor to the start of the line
             if (findPreviousFirst == findFirst) {
+                cursor = findFirst;
+                clamp();
+                if (select) {
+                    selectEnd = cursor;
+                }
                 break;
             }
 
@@ -1688,6 +1693,7 @@ public class InputTextState {
             inserted = insertChars(undo.where(), undo.insertText());
         }
         cursor = undo.where() + inserted;
+        selectStart = selectEnd = cursor;
 
         while (!redoStack.isEmpty()
                 && (redoStack.size() >= UNDO_STATE_COUNT
@@ -1718,6 +1724,7 @@ public class InputTextState {
             inserted = insertChars(redo.where(), redo.insertText());
         }
         cursor = redo.where() + inserted;
+        selectStart = selectEnd = cursor;
 
         while (!undoStack.isEmpty()
                 && (undoStack.size() >= UNDO_STATE_COUNT

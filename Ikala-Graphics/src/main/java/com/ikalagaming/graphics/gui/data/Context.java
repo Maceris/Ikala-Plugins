@@ -11,6 +11,7 @@ import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.MouseCursor;
 import com.ikalagaming.graphics.gui.event.GuiInputEvent;
 import com.ikalagaming.graphics.gui.flags.DebugLogFlags;
+import com.ikalagaming.graphics.gui.flags.TabBarFlags;
 import com.ikalagaming.graphics.gui.flags.ViewportFlags;
 import com.ikalagaming.graphics.gui.util.IdMap;
 import com.ikalagaming.graphics.gui.util.KeyChord;
@@ -468,6 +469,14 @@ public class Context {
     /** The key chord to focus the next window (Ctrl+Tab by default). 0 to disable. */
     public int configNavWindowingKeyNext;
 
+    /**
+     * The basic tab bar flags for dock nodes. Changing these may conflict with per-window or
+     * per-node overrides; keep INTERNAL_SAVE_SETTINGS and INTERNAL_DOCK_NODE set.
+     *
+     * @see TabBarFlags
+     */
+    public int configDockingTabBarFlags;
+
     /** The key chord to focus the previous window (Ctrl+Shift+Tab by default). 0 to disable. */
     public int configNavWindowingKeyPrevious;
 
@@ -912,7 +921,7 @@ public class Context {
     public Window windowHoveredBeforeClear;
     public Window windowHoveredUnderMovingWindow;
     public Window windowMoving;
-    public final RectFloat windowResizeBorderExpectedRect;
+    public final RectFloat windowResizeHandleExpectedRect;
     public boolean windowResizeRelativeMode;
 
     public final List<WindowStackData> windowStack;
@@ -997,7 +1006,7 @@ public class Context {
         colorPickerReference = new float[4];
         colorStack = new ArrayDeque<>();
         comboPreviewData = new ComboPreviewData();
-        configNavWindowingWithGamepad = false;
+        configNavWindowingWithGamepad = true;
         currentFocusScopeID = 0;
         currentItemFlags = 0;
         currentMultiSelect = null;
@@ -1113,6 +1122,14 @@ public class Context {
         navJustMovedToIsInit = false;
         navJustMovedToHasSelectionData = false;
         configNavEnableTabbing = true;
+        configDockingTabBarFlags =
+                TabBarFlags.INTERNAL_SAVE_SETTINGS
+                        | TabBarFlags.INTERNAL_DOCK_NODE
+                        | TabBarFlags.REORDERABLE
+                        | TabBarFlags.AUTO_SELECT_NEW_TABS
+                        // Enforce the default policy
+                        | TabBarFlags.FITTING_POLICY_MIXED
+                        | TabBarFlags.DRAW_SELECTED_OVERLINE;
         configNavWindowingKeyNext =
                 com.ikalagaming.graphics.gui.util.KeyChord.of(
                         com.ikalagaming.graphics.gui.flags.KeyModFlags.CTRL, Key.TAB);
@@ -1294,7 +1311,7 @@ public class Context {
         windowHoveredBeforeClear = null;
         windowHoveredUnderMovingWindow = null;
         windowMoving = null;
-        windowResizeBorderExpectedRect = new RectFloat(0, 0, 0, 0);
+        windowResizeHandleExpectedRect = new RectFloat(0, 0, 0, 0);
         windowResizeRelativeMode = false;
         windowStack = new ArrayList<>();
         windowWheeling = null;

@@ -71,14 +71,18 @@ public class Window {
     public short beginOrderWithinParent;
 
     /**
-     * Which resize border is currently being dragged by the mouse, {@link Direction#NONE} if none.
+     * The border or corner grip being held for resizing: -1 for none, 0-3 for borders (left, right,
+     * up, down), 4-7 for corner grips (upper-left, upper-right, lower-left, lower-right).
      */
-    public Direction borderBeingDragged;
+    public int resizeHandleHeld;
 
     /**
-     * Which resize border is currently being hovered by the mouse, {@link Direction#NONE} if none.
+     * The border or corner grip being hovered for resizing, numbered as {@link #resizeHandleHeld}.
      */
-    public Direction borderBeingHovered;
+    public int resizeHandleHovered;
+
+    /** Whether the user is resizing the window by mouse or keyboard/gamepad this frame. */
+    public boolean resizingThisFrame;
 
     /** Thickness of the border, in pixels. 0 if there is no border. */
     public float borderSize;
@@ -449,9 +453,8 @@ public class Window {
     public final RectFloat beginWindowRect = new RectFloat();
     public final Vector2f beginScrollbarSizes = new Vector2f();
     public final Vector2f beginSizeAutoFit = new Vector2f();
-    public final int[] beginBorderHovered = new int[1];
-    public final int[] beginBorderHeld = new int[1];
-    public final int[] beginResizeGripColors = new int[4];
+    public final Vector2f beginPosAnchor = new Vector2f();
+    public final Vector2f beginPosPivot = new Vector2f();
 
     /** The inner part of the window, excluding the title bar, menu, scroll bars. */
     public final RectFloat rectInner;
@@ -627,8 +630,9 @@ public class Window {
         beginCountPreviousFrame = 0;
         beginOrderWithinContext = -1;
         beginOrderWithinParent = -1;
-        borderBeingDragged = Direction.NONE;
-        borderBeingHovered = Direction.NONE;
+        resizeHandleHeld = -1;
+        resizeHandleHovered = -1;
+        resizingThisFrame = false;
         borderSize = 0.0f;
         childID = 0;
         childItemStatusFlags = ItemStatusFlags.NONE;

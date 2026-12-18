@@ -1,5 +1,6 @@
 package com.ikalagaming.graphics.gui.data;
 
+import com.ikalagaming.graphics.gui.enums.LayoutType;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
@@ -23,6 +24,12 @@ public class TableTempData {
 
     /** Used in endTable(). */
     public float angledHeadersExtraWidth;
+
+    /**
+     * Outer border sizes on each side, as left, top, right, bottom insets. Zero on a side without
+     * an outer border, or where a scrollbar already covers it.
+     */
+    public final RectFloat borderOuterSizes = new RectFloat();
 
     /** Used in tableAngledHeadersRow(). */
     public final List<TableHeaderData> angledHeadersRequests;
@@ -62,6 +69,9 @@ public class TableTempData {
     /** Backup of the outer window item width stack size at the end of beginTable(). */
     public int hostBackupItemWidthStackSize;
 
+    /** Backup of the inner window's layout type at the end of beginTable(). */
+    public LayoutType hostBackupLayoutType;
+
     public TableTempData() {
         windowID = 0;
         tableIndex = 0;
@@ -80,5 +90,6 @@ public class TableTempData {
         hostBackupItemWidth = 0;
         hostBackupColumnsOffset = 0;
         hostBackupItemWidthStackSize = 0;
+        hostBackupLayoutType = LayoutType.VERTICAL;
     }
 }

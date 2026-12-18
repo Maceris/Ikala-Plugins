@@ -227,7 +227,7 @@ class IkGuiImplTabs {
         // Restore the last visible height if no tab is visible, this reduces vertical
         // flicker/movement when a tab gets removed without calling setTabItemClosed()
         final boolean tabBarAppearing = tabBar.previousFrameVisible + 1 < context.frameCount;
-        if (tabBar.visibleTabWasSubmitted || tabBar.visibleTabID == 0 || tabBarAppearing) {
+        if (tabBar.visibleTabWasSubmitted || tabBar.visibleTabContentsID == 0 || tabBarAppearing) {
             tabBar.currentTabsContentsHeight =
                     Math.max(
                             window.cursorPosition.y - tabBar.barRect.getBottom(),
@@ -315,8 +315,8 @@ class IkGuiImplTabs {
             final TabItem tab = tabs.get(i);
             if (tab.lastFrameVisible < tabBar.previousFrameVisible || tab.wantClose) {
                 // Remove the tab
-                if (tabBar.visibleTabID == tab.id) {
-                    tabBar.visibleTabID = 0;
+                if (tabBar.visibleTabContentsID == tab.id) {
+                    tabBar.visibleTabContentsID = 0;
                 }
                 if (tabBar.selectedTabID == tab.id) {
                     tabBar.selectedTabID = 0;
@@ -588,15 +588,16 @@ class IkGuiImplTabs {
         }
 
         // Lock in the visible tab
-        tabBar.visibleTabID = tabBar.selectedTabID;
+        tabBar.visibleTabContentsID = tabBar.selectedTabID;
         tabBar.visibleTabWasSubmitted = false;
+        tabBar.lastTabItemContentsAppearing = false;
 
         // Ctrl+Tab can override the visible tab temporarily
         if (context.navWindowingTarget != null
                 && context.navWindowingTarget.dockNode != null
                 && context.navWindowingTarget.dockNode.tabBar == tabBar) {
-            tabBar.visibleTabID = context.navWindowingTarget.idTab;
-            scrollToTabID = tabBar.visibleTabID;
+            tabBar.visibleTabContentsID = context.navWindowingTarget.idTab;
+            scrollToTabID = tabBar.visibleTabContentsID;
         }
 
         // Apply requests
@@ -824,12 +825,12 @@ class IkGuiImplTabs {
             // don't do it when the unsaved flag is set, so the user gets a chance to fully undo
             // the closure.
             tab.wantClose = true;
-            if (tabBar.visibleTabID == tab.id) {
+            if (tabBar.visibleTabContentsID == tab.id) {
                 tab.lastFrameVisible = -1;
                 tabBar.selectedTabID = 0;
                 tabBar.nextSelectedTabID = 0;
             }
-        } else if (tabBar.visibleTabID != tab.id) {
+        } else if (tabBar.visibleTabContentsID != tab.id) {
             // Actually select before expecting a closure attempt (on an unsaved document tab the
             // user is expected to e.g. show a popup)
             tabBarQueueFocus(tabBar, tab);
@@ -1255,6 +1256,10 @@ class IkGuiImplTabs {
         }
     }
 
+    static boolean tabItemIsContentsAppearing() {
+        return context.currentTabBar.lastTabItemContentsAppearing;
+    }
+
     /**
      * Create a tab that behaves like a button. It can't be selected in the tab bar.
      *
@@ -1439,23 +1444,25 @@ class IkGuiImplTabs {
             }
         }
 
-        // Lock visibility. The contents being visible is not the same as being selected, because
-        // ctrl+tab operations may preview some tabs without selecting them.
-        boolean tabContentsVisible = tabBar.visibleTabID == id;
-        if (tabContentsVisible) {
-            tabBar.visibleTabWasSubmitted = true;
-        }
-
         // On the very first frame of a tab bar we let the first tab contents be visible to
         // minimize appearing glitches
-        if (!tabContentsVisible
+        if (tabBar.visibleTabContentsID == 0
                 && tabBar.selectedTabID == 0
                 && tabBarAppearing
                 && dockedWindow == null
                 && tabBar.tabs.size() == 1
                 && (tabBar.flags & TabBarFlags.AUTO_SELECT_NEW_TABS) == 0) {
-            tabContentsVisible = true;
+            tabBar.visibleTabContentsID = id;
         }
+
+        // Lock visibility. The contents being visible is not the same as being selected, because
+        // ctrl+tab operations may preview some tabs without selecting them.
+        final boolean tabContentsVisible = tabBar.visibleTabContentsID == id;
+        if (tabContentsVisible) {
+            tabBar.visibleTabWasSubmitted = true;
+        }
+        tabBar.lastTabItemContentsAppearing = tabContentsVisible && !tab.contentsIsVisible;
+        tab.contentsIsVisible = tabContentsVisible;
 
         // Note that a new tab is not necessarily the same as an appearing tab! When a tab bar stops
         // being submitted and then gets submitted again, the tabs will be appearing but not new.

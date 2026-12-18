@@ -22,10 +22,11 @@ class IkGuiImplTableHeaders {
 
     private static final String TABLE_SIZE_ONE = "Size column to fit###SizeOne";
     private static final String TABLE_SIZE_ALL_FIT = "Size all columns to fit###SizeAll";
-    private static final String TABLE_SIZE_ALL_DEFAULT = "Size all columns to default###SizeAll";
+    private static final String TABLE_SIZE_ALL_DEFAULT = "Size all columns to auto###SizeAll";
     private static final String TABLE_RESET = "Reset";
     private static final String TABLE_RESET_ORDER = "Reset order###ResetOrder";
     private static final String TABLE_RESET_VISIBILITY = "Reset visibility###ResetVisibility";
+    private static final String TABLE_RESET_SIZING = "Reset sizing###ResetSizing";
 
     static Context context;
 
@@ -300,7 +301,7 @@ class IkGuiImplTableHeaders {
                 }
                 IkGuiInternal.renderArrow(
                         window.drawList,
-                        x,
+                        x + IkGuiInternal.getFontSize() * (1.0f - arrowScale) * 0.5f,
                         y,
                         IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.TEXT),
                         column.sortDirection == SortDirection.ASCENDING
@@ -643,12 +644,12 @@ class IkGuiImplTableHeaders {
                 } else {
                     // Draw the border
                     drawList.addLine(
-                            shapeX[0] - IkGuiImplTables.TABLE_BORDER_SIZE * 0.5f,
+                            shapeX[0] - table.borderSize * 0.5f,
                             shapeY[0],
-                            shapeX[3] - IkGuiImplTables.TABLE_BORDER_SIZE * 0.5f,
+                            shapeX[3] - table.borderSize * 0.5f,
                             shapeY[3],
                             IkGuiImplTables.tableGetColumnBorderColor(table, order, columnIndex),
-                            IkGuiImplTables.TABLE_BORDER_SIZE);
+                            table.borderSize);
                 }
             }
         }
@@ -824,7 +825,11 @@ class IkGuiImplTableHeaders {
         }
 
         // Reset order/visibility etc.
-        if ((flagsForSectionToDisplay & (TableFlags.REORDERABLE | TableFlags.HIDEABLE)) != 0
+        if ((flagsForSectionToDisplay
+                                & (TableFlags.REORDERABLE
+                                        | TableFlags.HIDEABLE
+                                        | TableFlags.RESIZABLE))
+                        != 0
                 && IkGuiImplMenus.beginMenu(TABLE_RESET, true)) {
             // Can't be hidden because it would mess with drag reordering
             if ((flagsForSectionToDisplay & TableFlags.REORDERABLE) != 0
@@ -836,6 +841,11 @@ class IkGuiImplTableHeaders {
                     && IkGuiImplMenus.menuItem(
                             TABLE_RESET_VISIBILITY, null, false, !table.isDefaultVisibility)) {
                 table.isResetVisibilityRequest = true;
+            }
+            // Can't easily tell whether the sizes are the defaults
+            if ((flagsForSectionToDisplay & TableFlags.RESIZABLE) != 0
+                    && IkGuiImplMenus.menuItem(TABLE_RESET_SIZING, null, false, true)) {
+                table.isResetSizesRequest = true;
             }
             IkGuiImplMenus.endMenu();
         }

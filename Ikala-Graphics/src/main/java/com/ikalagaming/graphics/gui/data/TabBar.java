@@ -33,8 +33,11 @@ public class TabBar {
     /** A tab to scroll to during the next layout. */
     public int nextScrollToTabID;
 
-    /** The tab whose contents are visible, which can differ from the selected one. */
-    public int visibleTabID;
+    /**
+     * The tab whose contents are visible, which can differ from the selected one, e.g. while
+     * ctrl+tab previews contents.
+     */
+    public int visibleTabContentsID;
 
     /** The frame the tab bar was last submitted on. */
     public int currentFrameVisible;
@@ -99,6 +102,9 @@ public class TabBar {
     /** Whether the visible tab was submitted this frame. */
     public boolean visibleTabWasSubmitted;
 
+    /** Whether the contents of the last tab item submitted just became visible. */
+    public boolean lastTabItemContentsAppearing;
+
     /** Set to true when a new tab item or button has been added to the tab bar. */
     public boolean tabsAddedNew;
 
@@ -128,7 +134,7 @@ public class TabBar {
         selectedTabID = 0;
         nextSelectedTabID = 0;
         nextScrollToTabID = 0;
-        visibleTabID = 0;
+        visibleTabContentsID = 0;
         currentFrameVisible = -1;
         previousFrameVisible = -1;
         barRect = new RectFloat(0.0f, 0.0f, 0.0f, 0.0f);
@@ -150,6 +156,7 @@ public class TabBar {
         beginCount = 0;
         wantLayout = false;
         visibleTabWasSubmitted = false;
+        lastTabItemContentsAppearing = false;
         tabsAddedNew = false;
         scrollButtonEnabled = false;
         tabsActiveCount = 0;

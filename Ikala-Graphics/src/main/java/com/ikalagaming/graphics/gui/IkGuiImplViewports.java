@@ -767,6 +767,8 @@ class IkGuiImplViewports {
                             || (window.flags & WindowFlags.NO_NAV_INPUTS) == 0;
             if (context.windowMoving != null && context.windowMoving.rootWindowDockTree == window) {
                 flags |= ViewportFlags.NO_INPUTS | ViewportFlags.NO_FOCUS_ON_APPEARING;
+            } else if ((window.flags & WindowFlags.INTERNAL_MODAL) != 0) {
+                flags &= ~ViewportFlags.NO_FOCUS_ON_APPEARING;
             }
             if (!windowCanUseInputs) {
                 flags |= ViewportFlags.NO_INPUTS;
@@ -969,7 +971,9 @@ class IkGuiImplViewports {
                         log, "Docked child window is in a different viewport than its host");
             }
             window.viewport = window.parentWindow.viewport;
-        } else if (window.dockNode != null && window.dockNode.hostWindow != null) {
+        } else if (window.dockNode != null
+                && window.dockNode.hostWindow != null
+                && window.dockNode.hostWindow.viewport != null) {
             // This covers the "always inherit viewport from parent window" case for when a window
             // reattaches to a node that was just created mid-frame
             window.viewport = window.dockNode.hostWindow.viewport;
@@ -1116,7 +1120,10 @@ class IkGuiImplViewports {
 
         if (viewport.platformRequestResize) {
             window.size.set(viewport.size);
-            window.sizeFull.set(viewport.size);
+            window.sizeFull.x = viewport.size.x;
+            if (!window.collapsed) {
+                window.sizeFull.y = viewport.size.y;
+            }
             IkGuiInternal.markIniSettingsDirty(window);
         } else if (!viewport.size.equals(window.size)) {
             viewportRectChanged = true;

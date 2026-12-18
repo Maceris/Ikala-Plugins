@@ -56,6 +56,9 @@ public class TabItem {
     /** Marked as closed by setTabItemClosed(). */
     public boolean wantClose;
 
+    /** Whether the tab's contents were visible when it was last submitted. */
+    public boolean contentsIsVisible;
+
     public TabItem() {
         id = 0;
         flags = TabItemFlags.NONE;
@@ -70,5 +73,6 @@ public class TabItem {
         beginOrder = -1;
         indexDuringLayout = -1;
         wantClose = false;
+        contentsIsVisible = false;
     }
 }

@@ -400,10 +400,16 @@ class IkGuiImplTrees {
      * Check if a tree node is open, from the current window's storage.
      *
      * @param storageID The ID the open state is stored under.
+     * @param treeNodeFlags Tree node flags: leaves are always open, and default open nodes are open
+     *     until stored otherwise.
      * @return True if the node is open.
      */
-    static boolean treeNodeGetOpen(int storageID) {
-        return context.windowCurrent.currentStateStorage.getBool(storageID, false);
+    static boolean treeNodeGetOpen(int storageID, int treeNodeFlags) {
+        if ((treeNodeFlags & TreeNodeFlags.LEAF) != 0) {
+            return true;
+        }
+        return context.windowCurrent.currentStateStorage.getBool(
+                storageID, (treeNodeFlags & TreeNodeFlags.DEFAULT_OPEN) != 0);
     }
 
     /**
@@ -485,6 +491,11 @@ class IkGuiImplTrees {
         final float fontSize = IkGuiInternal.getFontSize();
 
         final boolean displayFrame = (treeNodeFlags & TreeNodeFlags.FRAMED) != 0;
+        // A framed leaf without a bullet has left-adjusted text
+        final boolean isFramedUndecorated =
+                displayFrame
+                        && (treeNodeFlags & (TreeNodeFlags.LEAF | TreeNodeFlags.BULLET))
+                                == TreeNodeFlags.LEAF;
         final float paddingX = style.framePadding.x;
         final float paddingY =
                 (displayFrame || (treeNodeFlags & TreeNodeFlags.FRAME_PADDING) != 0)
@@ -496,12 +507,13 @@ class IkGuiImplTrees {
         final Vector2f labelSize = SCRATCH_LABEL_SIZE;
         IkGuiImplUtils.calcTextSize(labelSize, displayedLabel, false, -1.0f);
 
+        final float iconWidth = isFramedUndecorated ? paddingX : fontSize + paddingX * 2;
         // Collapsing arrow width + spacing
-        final float textOffsetX = fontSize + (displayFrame ? paddingX * 3 : paddingX * 2);
+        final float textOffsetX = displayFrame ? iconWidth + paddingX : iconWidth;
         // Latch before itemSize changes it
         final float textOffsetY = Math.max(paddingY, window.baseOffsetCurrentLine);
         // Include the collapsing arrow
-        final float textWidth = fontSize + labelSize.x + paddingX * 2;
+        final float textWidth = iconWidth + labelSize.x + (displayFrame ? paddingX * 2.0f : 0.0f);
 
         // We vertically grow up to the current line height, up to the typical widget height
         final float frameHeight =
@@ -532,12 +544,6 @@ class IkGuiImplTrees {
                 window.cursorPosition.y,
                 frameMaxX,
                 window.cursorPosition.y + frameHeight);
-        if (displayFrame) {
-            // Framed headers expand a little outside the default padding
-            final float outerExtend = IkGuiInternal.truncate(window.padding.x * 0.5f);
-            frameBB.setLeft(frameBB.getLeft() - outerExtend);
-            frameBB.setRight(frameBB.getRight() + outerExtend);
-        }
 
         final float textPosX = window.cursorPosition.x + textOffsetX;
         final float textPosY = window.cursorPosition.y + textOffsetY;
@@ -808,7 +814,7 @@ class IkGuiImplTrees {
                 IkGuiImplTables.tablePopBackgroundChannel();
             }
 
-            float labelX = textPosX;
+            final float labelX = textPosX;
             if ((treeNodeFlags & TreeNodeFlags.BULLET) != 0) {
                 IkGuiInternal.renderBullet(
                         window.drawList,
@@ -823,9 +829,6 @@ class IkGuiImplTrees {
                         textColor,
                         isOpen ? Direction.DOWN : Direction.RIGHT,
                         1.0f);
-            } else {
-                // Leaf without bullet, left-adjusted text
-                labelX -= textOffsetX - paddingX;
             }
 
             float clipMaxX = frameBB.getRight();
@@ -877,7 +880,7 @@ class IkGuiImplTrees {
             } else if (!isLeaf) {
                 IkGuiInternal.renderArrow(
                         window.drawList,
-                        textPosX - textOffsetX + paddingX,
+                        textPosX + fontSize * 0.15f - textOffsetX + paddingX,
                         textPosY + fontSize * 0.15f,
                         textColor,
                         isOpen ? Direction.DOWN : Direction.RIGHT,

@@ -24,6 +24,12 @@ public class NextWindowData {
     public float backgroundAlpha;
 
     /**
+     * The borders (bits 0-3) and corner grips (bits 4-7) that can resize the window, from
+     * setNextWindowAllowResizeFlags().
+     */
+    public int allowResizeFlagsValue;
+
+    /**
      * @see com.ikalagaming.graphics.gui.flags.ChildFlags
      */
     public int childFlags;

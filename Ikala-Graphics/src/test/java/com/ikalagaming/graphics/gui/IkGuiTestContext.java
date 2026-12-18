@@ -62,6 +62,12 @@ import java.util.Map;
  * </ul>
  */
 class IkGuiTestContext implements TestEngineHooks {
+    /**
+     * The imgui_test_engine commit the IkGuiSuite*Test ports are up to. The next port reviews the
+     * test suite commits after this one, see the IkGui Port design note.
+     */
+    static final String IMGUI_TEST_ENGINE_COMMIT = "b17993d806e77670f9db1ea9229f5b6971ef0ed8";
+
     /** What we know about an item from the hooks. */
     static class ItemInfo {
         /** The ID of the item. */
@@ -2370,16 +2376,16 @@ class IkGuiTestContext implements TestEngineHooks {
         }
         final int n;
         if (width < 0.0f && height < 0.0f) {
-            // The bottom right grip
-            n = 0;
+            // The lower-right grip
+            n = 7;
         } else if (width < 0.0f) {
             // The right border
-            n = 4 + Direction.RIGHT.ordinal();
+            n = Direction.RIGHT.ordinal();
         } else {
             // The bottom border
-            n = 4 + Direction.DOWN.ordinal();
+            n = Direction.DOWN.ordinal();
         }
-        itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, n));
+        itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, n));
         yieldFrames(2);
     }
 

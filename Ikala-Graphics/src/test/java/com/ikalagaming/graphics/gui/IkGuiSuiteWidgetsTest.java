@@ -720,6 +720,67 @@ class IkGuiSuiteWidgetsTest {
         }
     }
 
+    /** widgets_dragslider_wrap: drags with SliderFlags.WRAP_AROUND (#7749, #9612). */
+    @Test
+    void testDragSliderWrap() {
+        final int[] int1 = {0};
+        final float[] float1 = {0};
+        ctx.setGui(
+                () -> {
+                    final int flags = SliderFlags.WRAP_AROUND;
+                    IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS);
+                    IkGui.dragInt("i 0..100", int1, 0.1f, 0, 100, null, flags);
+                    IkGui.dragInt("i 100..200", int1, 0.1f, 100, 200, null, flags);
+                    IkGui.dragFloat("f 0..100", float1, 0.1f, 0.0f, 100.0f, null, flags);
+                    IkGui.dragFloat("f 100..200", float1, 0.1f, 100.0f, 200.0f, null, flags);
+                    IkGui.end();
+                });
+        ctx.setRef("Test Window");
+
+        // Upstream notes the delta will break once factors are scaled by resolution or DPI
+        final float dxOne = 10.0f;
+
+        int1[0] = 1;
+        ctx.itemDragWithDelta("i 0..100", -dxOne, 0);
+        assertEquals(0, int1[0]);
+        ctx.itemDragWithDelta("i 0..100", -dxOne, 0);
+        assertEquals(100, int1[0]);
+        ctx.itemDragWithDelta("i 0..100", -dxOne, 0);
+        assertEquals(99, int1[0]);
+        ctx.itemDragWithDelta("i 0..100", dxOne * 100 * 10, 0); // #9612
+        assertEquals(99 - 10, int1[0]);
+        ctx.itemDragWithDelta("i 0..100", -dxOne * 100 * 10, 0); // #9612
+        assertEquals(99, int1[0]);
+
+        ctx.itemDragWithDelta("i 100..200", -dxOne, 0);
+        assertEquals(199, int1[0]);
+        ctx.itemDragWithDelta("i 100..200", +dxOne, 0);
+        assertEquals(200, int1[0]);
+        ctx.itemDragWithDelta("i 100..200", +dxOne, 0);
+        assertEquals(100, int1[0]);
+        ctx.itemDragWithDelta("i 100..200", +dxOne * 101 * 10, 0); // #9612
+        assertEquals(100, int1[0]);
+
+        float1[0] = 1;
+        ctx.itemDragWithDelta("f 0..100", -dxOne, 0);
+        assertEquals(0.0f, float1[0]);
+        ctx.itemDragWithDelta("f 0..100", -dxOne, 0);
+        assertEquals(99.0f, float1[0]);
+        ctx.itemDragWithDelta("f 0..100", -dxOne, 0);
+        assertEquals(98.0f, float1[0]);
+        ctx.itemDragWithDelta("f 0..100", dxOne * 100 * 10, 0); // #9612
+        assertEquals(98.0f, float1[0]);
+        ctx.itemDragWithDelta("f 0..100", -dxOne * 100 * 10, 0); // #9612
+        assertEquals(98.0f, float1[0]);
+
+        ctx.itemDragWithDelta("f 100..200", -dxOne, 0);
+        assertEquals(197.0f, float1[0]);
+        ctx.itemDragWithDelta("f 100..200", +dxOne, 0);
+        assertEquals(198.0f, float1[0]);
+        ctx.itemDragWithDelta("f 100..200", +dxOne * 100 * 10, 0); // #9612
+        assertEquals(198.0f, float1[0]);
+    }
+
     /** widgets_hover: isItemHovered() on child windows and multi-line text inputs. */
     @Test
     void testHover() {

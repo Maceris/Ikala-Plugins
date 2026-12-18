@@ -13,6 +13,7 @@ way, so later work doesn't undo a choice without knowing what it was for. Plans 
 | [Particles](Particles.md) | GPU particles, lighting once per particle, volumetric smoke, weather, moving emitters |
 | [Deformable Surfaces](Deformable%20Surfaces.md) | Soft surface layers, the deformation field, patches near the camera, rising tops, pressed looks and glints |
 | [Water](Water.md) | Water tiles, the bio-optical model, waves, flow, sides, underwater, spray and rain rings |
+| [IkGui Port](IkGui%20Port.md) | Which Dear ImGui and test suite commits IkGui matches, how to port later ones, what is left out |
 | [Retained UI](Retained%20UI.md) | The retained layer over IkGui, layout, themes, specs, scripting, ownership |
 | [Preview Views](Preview%20Views.md) | Small scenes drawn into textures, one a frame, and what they leave alone |
 | [Graph Editor](Graph%20Editor.md) | Editing node graphs whose types the caller gives: linking, history, the file format |

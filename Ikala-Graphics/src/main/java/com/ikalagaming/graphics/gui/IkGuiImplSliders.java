@@ -1813,13 +1813,13 @@ class IkGuiImplSliders {
 
         if (value != current && isBounded) {
             if (isWrapped) {
-                // Wrap values
-                if (current < min) {
-                    current += max - min;
+                // Wrap values, however far past the limits a fast drag went
+                final double range = max - min;
+                double offset = (current - min) % range;
+                if (offset < 0) {
+                    offset += range;
                 }
-                if (current > max) {
-                    current -= max - min;
-                }
+                current = min + offset;
             } else {
                 current = MathUtil.clamp(current, min, max);
             }
@@ -1889,12 +1889,11 @@ class IkGuiImplSliders {
 
         if (value != current && isBounded) {
             if (isWrapped) {
-                // Wrap values
-                if (current < min) {
-                    current += max - min + 1;
-                }
-                if (current > max) {
-                    current -= max - min + 1;
+                // Wrap values, however far past the limits a fast drag went. The range only
+                // overflows to 0 or less for the whole 64-bit range, where nothing wraps.
+                final long range = max - min + 1;
+                if (range > 0) {
+                    current = min + Math.floorMod(current - min, range);
                 }
             } else {
                 // Clamp values, handling overflow

@@ -300,7 +300,7 @@ class IkGuiImplMiscWidgets {
                     checkBB.getRight() - pad,
                     checkBB.getBottom() - pad,
                     checkColor,
-                    style.frameRounding);
+                    0.0f); // Never rounded, so it doesn't look like a radio button
         } else if (active.get()) {
             final float pad = Math.max(1.0f, IkGuiInternal.truncate(squareSize / 6.0f));
             IkGuiInternal.renderCheckMark(

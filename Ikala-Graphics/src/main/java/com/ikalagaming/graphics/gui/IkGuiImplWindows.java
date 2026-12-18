@@ -13,7 +13,6 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -30,27 +29,50 @@ class IkGuiImplWindows {
      */
     static final long WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER = 40;
 
-    /** Corner definitions for resize grips: corner position (normalized) and inner direction. */
-    private static final float[][] RESIZE_GRIP_DEF = {
-        // cornerX, cornerY, innerDirX, innerDirY
-        {1, 1, -1, -1}, // Lower-right
-        {0, 1, +1, -1}, // Lower-left
-        {0, 0, +1, +1}, // Upper-left (unused)
-        {1, 0, -1, +1}, // Upper-right (unused)
-    };
+    /**
+     * A resize border or corner grip.
+     *
+     * @param axisMask The axes it resizes, 1 for x, 2 for y.
+     * @param mouseCursor The mouse cursor shown while hovering or dragging it.
+     * @param posX The normalized x position of the border midpoint or corner.
+     * @param posY The normalized y position of the border midpoint or corner.
+     * @param pivotX The normalized x of the default drag anchor; undriven axes keep their top/left
+     *     edge.
+     * @param pivotY The normalized y of the default drag anchor.
+     * @param innerDirX The x of the normal pointing inside the window.
+     * @param innerDirY The y of the normal pointing inside the window.
+     * @param segment1X The normalized x of the first end of the border, the corner for grips.
+     * @param segment1Y The normalized y of the first end of the border.
+     * @param segment2X The normalized x of the second end of the border.
+     * @param segment2Y The normalized y of the second end of the border.
+     */
+    private record ResizeHandleDef(
+            int axisMask,
+            @NonNull MouseCursor mouseCursor,
+            float posX,
+            float posY,
+            float pivotX,
+            float pivotY,
+            float innerDirX,
+            float innerDirY,
+            float segment1X,
+            float segment1Y,
+            float segment2X,
+            float segment2Y) {}
 
-    /** Border definitions: segment start (normalized), segment end (normalized). */
-    private static final float[][] RESIZE_BORDER_DEF = {
-        // segment1X, segment1Y, segment2X, segment2Y
-        {0, 1, 0, 0}, // Left
-        {1, 0, 1, 1}, // Right
-        {0, 0, 1, 0}, // Up
-        {1, 1, 0, 1}, // Down
-    };
-
-    /** Index of the borders, matching {@link #RESIZE_BORDER_DEF}. */
-    private static final Direction[] BORDER_DIRECTIONS = {
-        Direction.LEFT, Direction.RIGHT, Direction.UP, Direction.DOWN
+    /**
+     * Resize handles: borders 0-3 (left, right, up, down), then corner grips 4-7 (upper-left,
+     * upper-right, lower-left, lower-right).
+     */
+    private static final ResizeHandleDef[] RESIZE_HANDLE_DEFS = {
+        new ResizeHandleDef(1, MouseCursor.RESIZE_EW, 0, 0.5f, 1, 0, +1, 0, 0, 1, 0, 0),
+        new ResizeHandleDef(1, MouseCursor.RESIZE_EW, 1, 0.5f, 0, 0, -1, 0, 1, 0, 1, 1),
+        new ResizeHandleDef(2, MouseCursor.RESIZE_NS, 0.5f, 0, 0, 1, 0, +1, 0, 0, 1, 0),
+        new ResizeHandleDef(2, MouseCursor.RESIZE_NS, 0.5f, 1, 0, 0, 0, -1, 1, 1, 0, 1),
+        new ResizeHandleDef(3, MouseCursor.RESIZE_NW_SE, 0, 0, 1, 1, +1, +1, 0, 0, 0, 0),
+        new ResizeHandleDef(3, MouseCursor.RESIZE_NE_SW, 1, 0, 0, 1, -1, +1, 1, 0, 1, 0),
+        new ResizeHandleDef(3, MouseCursor.RESIZE_NE_SW, 0, 1, 1, 0, +1, -1, 0, 1, 0, 1),
+        new ResizeHandleDef(3, MouseCursor.RESIZE_NW_SE, 1, 1, 0, 0, -1, -1, 1, 1, 1, 1),
     };
 
     static Context context;
@@ -288,12 +310,17 @@ class IkGuiImplWindows {
 
         // Process setNextWindow*() calls
         boolean windowPosSetByApi = false;
+        final Vector2f windowPosAnchor = window.beginPosAnchor.set(Float.MAX_VALUE);
+        final Vector2f windowPosPivot = window.beginPosPivot.set(0, 0);
         boolean windowSizeXSetByApi = false;
         boolean windowSizeYSetByApi = false;
         if ((nextWindowData.fieldFlags & NextWindowFlags.HAS_POSITION) != 0) {
             windowPosSetByApi =
                     ConditionAllowed.shouldResolve(
                             nextWindowData.positionCondition, window.positionConditionAllowed);
+            if (windowPosSetByApi) {
+                windowPosAnchor.set(nextWindowData.positionValue);
+            }
             if (windowPosSetByApi && nextWindowData.positionPivot.lengthSquared() > 0.000_01f) {
                 // May be processed on the next frame if this is our first frame and we are
                 // measuring size
@@ -559,6 +586,7 @@ class IkGuiImplWindows {
             window.scrollbarSizes.set(0.0f, 0.0f);
 
             // Calculate auto-fit size, handle automatic resize
+            int sizeAutoFitMask = 0;
             {
                 final boolean alwaysAutoResize =
                         (windowFlags & WindowFlags.ALWAYS_AUTO_RESIZE) != 0 && !window.collapsed;
@@ -568,7 +596,6 @@ class IkGuiImplWindows {
                         !windowSizeXSetByApi && window.autoFitFramesX.get() > 0;
                 final boolean sizeAutoFitYCurrent =
                         !windowSizeYSetByApi && window.autoFitFramesY.get() > 0;
-                int sizeAutoFitMask = 0;
                 if (sizeAutoFitXAlways || sizeAutoFitXCurrent) {
                     sizeAutoFitMask |= 1;
                 }
@@ -609,7 +636,8 @@ class IkGuiImplWindows {
             }
 
             // Apply minimum/maximum window size constraints and final size
-            calcWindowSizeAfterConstraint(window, window.sizeFull, window.sizeFull);
+            calcWindowSizeAfterConstraint(
+                    window, window.sizeFull, sizeAutoFitMask, window.sizeFull);
             if (window.collapsed && (windowFlags & WindowFlags.INTERNAL_CHILD_WINDOW) == 0) {
                 window.size.set(window.sizeFull.x, window.titleBarHeight);
             } else {
@@ -647,16 +675,21 @@ class IkGuiImplWindows {
                 }
             }
 
-            final boolean windowPosWithPivot =
-                    window.setWindowPosValue.x != Float.MAX_VALUE
-                            && window.hiddenFramesCannotSkipItems.get() == 0;
-            if (windowPosWithPivot) {
+            if (window.setWindowPosValue.x != Float.MAX_VALUE) {
+                windowPosAnchor.set(window.setWindowPosValue);
+                windowPosPivot.set(window.setWindowPosPivot);
+                final float backupPosValueX = window.setWindowPosValue.x;
+                final float backupPosValueY = window.setWindowPosValue.y;
                 // Position given a pivot (e.g. for centering)
                 setWindowPos(
                         window,
                         window.setWindowPosValue.x - window.size.x * window.setWindowPosPivot.x,
                         window.setWindowPosValue.y - window.size.y * window.setWindowPosPivot.y,
                         Condition.ALWAYS);
+                if (window.hiddenFramesCannotSkipItems.get() != 0) {
+                    // Keep the request while hidden, so an updated size is accounted for
+                    window.setWindowPosValue.set(backupPosValueX, backupPosValueY);
+                }
             } else if ((windowFlags & WindowFlags.INTERNAL_CHILD_MENU) != 0
                     || ((windowFlags & WindowFlags.INTERNAL_POPUP) != 0
                             && !windowPosSetByApi
@@ -788,44 +821,31 @@ class IkGuiImplWindows {
                 window.navLayerCurrent = IkGuiImplNav.NAV_LAYER_MAIN;
             }
 
-            // Decide if we are going to handle borders and resize grips
-            boolean handleBordersAndResizeGrips =
-                    window.dockNodeAsHost != null || !window.dockIsActive;
-            if ((windowFlags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0 && parentWindow.skipItems) {
-                handleBordersAndResizeGrips = false;
-            }
+            // Decide if we are going to handle borders and resize grips. The window's skip items
+            // is not updated yet, so for child windows we rely on the parent window to avoid
+            // submitting decorations.
+            final boolean handleBordersAndResizeGrips =
+                    (window.dockNodeAsHost != null || !window.dockIsActive)
+                            && !((windowFlags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
+                                    && parentWindow.skipItems);
 
-            // Handle manual resize: resize grips, borders
-            final int[] borderHovered = window.beginBorderHovered;
-            final int[] borderHeld = window.beginBorderHeld;
-            final int[] resizeGripColors = window.beginResizeGripColors;
-            borderHovered[0] = -1;
-            borderHeld[0] = -1;
-            Arrays.fill(resizeGripColors, 0);
-            final int resizeGripCount;
-            if ((windowFlags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
-                    && (windowFlags & WindowFlags.INTERNAL_POPUP) == 0) {
-                resizeGripCount =
-                        ((window.flagsAsChildWindow & ChildFlags.RESIZE_X) != 0
-                                        && (window.flagsAsChildWindow & ChildFlags.RESIZE_Y) != 0)
-                                ? 1
-                                : 0;
-            } else {
-                resizeGripCount = context.io.configWindowsResizeFromEdges ? 2 : 1;
+            // Handle manual resize: resize grips, borders, gamepad
+            int allowResizeFlags = 0x00;
+            window.resizingThisFrame = false;
+            window.resizeHandleHovered = -1;
+            window.resizeHandleHeld = -1;
+            if (handleBordersAndResizeGrips) {
+                allowResizeFlags =
+                        updateWindowCalcAllowResizeFlags(window, windowPosAnchor, windowPosPivot);
             }
-
-            final float resizeGripDrawSize =
-                    IkGuiInternal.truncate(
-                            Math.max(fontSize * 1.10f, window.rounding + 1.0f + fontSize * 0.2f));
-            if (handleBordersAndResizeGrips && !window.collapsed) {
+            if (allowResizeFlags != 0x00) {
                 final int autoFitMask =
                         updateWindowManualResize(
                                 window,
-                                borderHovered,
-                                borderHeld,
-                                resizeGripCount,
-                                resizeGripColors,
-                                visibilityRect);
+                                allowResizeFlags,
+                                visibilityRect,
+                                windowPosAnchor,
+                                windowPosPivot);
                 if ((autoFitMask & 1) != 0) {
                     useCurrentSizeForScrollbarX = true;
                 }
@@ -833,10 +853,6 @@ class IkGuiImplWindows {
                     useCurrentSizeForScrollbarY = true;
                 }
             }
-            window.borderBeingHovered =
-                    borderHovered[0] >= 0 ? BORDER_DIRECTIONS[borderHovered[0]] : Direction.NONE;
-            window.borderBeingDragged =
-                    borderHeld[0] >= 0 ? BORDER_DIRECTIONS[borderHeld[0]] : Direction.NONE;
 
             // Synchronize window -> viewport again and one last time (clamping and manual resize
             // may have affected either)
@@ -874,6 +890,15 @@ class IkGuiImplWindows {
                         windowJustCreated ? 0 : window.contentSize.x + window.padding.x * 2.0f;
                 final float neededFromLastFrameY =
                         windowJustCreated ? 0 : window.contentSize.y + window.padding.y * 2.0f;
+
+                // Remove scrollbars immediately when enlarging. Keep the previous-size behavior
+                // when shrinking measured content.
+                if (windowSizeXSetByApi && availableFromCurrentFrameX > availableFromLastFrameX) {
+                    useCurrentSizeForScrollbarX = true;
+                }
+                if (windowSizeYSetByApi && availableFromCurrentFrameY > availableFromLastFrameY) {
+                    useCurrentSizeForScrollbarY = true;
+                }
                 final float sizeForScrollbarsX =
                         useCurrentSizeForScrollbarX
                                 ? availableFromCurrentFrameX
@@ -1015,9 +1040,7 @@ class IkGuiImplWindows {
                         titleBarRect,
                         titleBarIsHighlight,
                         handleBordersAndResizeGrips,
-                        resizeGripCount,
-                        resizeGripColors,
-                        resizeGripDrawSize);
+                        allowResizeFlags);
             }
 
             // UPDATE RECTANGLES (2 - THOSE AFFECTED BY SCROLLING)
@@ -1490,6 +1513,8 @@ class IkGuiImplWindows {
         // for a given axis when ChildFlags.RESIZE_* is set.
         final Vector2f available = context.scratch.vector();
         IkGuiImplUtils.getContentRegionAvailable(available);
+        // Clamp so a non-positive default doesn't enable auto-fit on an axis without auto resize
+        available.set(Math.max(available.x, 4.0f), Math.max(available.y, 4.0f));
         final Vector2f size = context.scratch.vector(width, height);
         IkGuiInternal.calcItemSize(
                 size,
@@ -1894,6 +1919,19 @@ class IkGuiImplWindows {
         context.nextWindowData.sizeCallback = callback;
     }
 
+    /**
+     * Select the borders and corner grips the next window can be resized with, by mouse or
+     * keyboard/gamepad. This bypasses the filtering by a setNextWindowPos() pivot, which would lock
+     * some directions.
+     *
+     * @param allowResizeFlags Bits 0-3 for the borders (left, right, up, down), bits 4-7 for the
+     *     corner grips (upper-left, upper-right, lower-left, lower-right).
+     */
+    static void setNextWindowAllowResizeFlags(int allowResizeFlags) {
+        context.nextWindowData.fieldFlags |= NextWindowFlags.HAS_ALLOW_RESIZE_FLAGS;
+        context.nextWindowData.allowResizeFlagsValue = allowResizeFlags;
+    }
+
     public static void setWindowCollapsed(boolean collapsed, @NonNull Condition condition) {
         setWindowCollapsed(context.windowCurrent, collapsed, condition);
     }
@@ -2094,11 +2132,16 @@ class IkGuiImplWindows {
      *
      * @param window The window.
      * @param sizeDesired The desired size.
+     * @param resizeAxisMask The axes driving the resize, 1 for x, 2 for y, passed on to the size
+     *     callback.
      * @param output Where to store the result, may be the same as sizeDesired.
      * @return The output vector, for convenience.
      */
     static Vector2f calcWindowSizeAfterConstraint(
-            @NonNull Window window, @NonNull Vector2f sizeDesired, @NonNull Vector2f output) {
+            @NonNull Window window,
+            @NonNull Vector2f sizeDesired,
+            int resizeAxisMask,
+            @NonNull Vector2f output) {
         float newX = sizeDesired.x;
         float newY = sizeDesired.y;
         if ((context.nextWindowData.fieldFlags & NextWindowFlags.HAS_SIZE_CONSTRAINT) != 0) {
@@ -2117,6 +2160,7 @@ class IkGuiImplWindows {
                 data.position.set(window.position);
                 data.currentSize.set(window.sizeFull);
                 data.desiredSize.set(newX, newY);
+                data.resizeAxisMask = resizeAxisMask & 0x03;
                 callback.accept(data);
                 newX = data.desiredSize.x;
                 newY = data.desiredSize.y;
@@ -2154,11 +2198,11 @@ class IkGuiImplWindows {
         final float desiredX =
                 (axisMask & 1) != 0
                         ? sizeContents.x + padX + decorationWidthWithoutScrollbars
-                        : window.size.x;
+                        : window.sizeFull.x;
         final float desiredY =
                 (axisMask & 2) != 0
                         ? sizeContents.y + padY + decorationHeightWithoutScrollbars
-                        : window.size.y;
+                        : window.sizeFull.y;
 
         // Determine the maximum window size. Child windows are laid within their parent (unless
         // they are also popups/menus) and thus have no restriction.
@@ -2194,7 +2238,8 @@ class IkGuiImplWindows {
         // screen is too small), we grow the size on the other axis to compensate for the expected
         // scrollbar
         final Vector2f sizeAutoFitAfterConstraint =
-                calcWindowSizeAfterConstraint(window, sizeAutoFit, context.scratch.vector());
+                calcWindowSizeAfterConstraint(
+                        window, sizeAutoFit, axisMask, context.scratch.vector());
         final float sizeContentsForScrollbarX =
                 (axisMask & 1) != 0 ? sizeContents.x : window.contentSize.x;
         final float sizeContentsForScrollbarY =
@@ -2369,13 +2414,15 @@ class IkGuiImplWindows {
     }
 
     /**
-     * Calculate the IDs used for resizing a window.
+     * Calculate the ID of a resize border or corner grip. For docking this only works for floating
+     * dock nodes.
      *
      * @param window The window.
-     * @param n The grip (0-3) or border (4-7) number.
+     * @param n The border (0-3: left, right, up, down) or corner grip (4-7: upper-left,
+     *     upper-right, lower-left, lower-right).
      * @return The ID.
      */
-    static int getWindowResizeID(@NonNull Window window, int n) {
+    static int getWindowResizeHandleID(@NonNull Window window, int n) {
         final int id =
                 window.dockIsActive && window.dockNode.hostWindow != null
                         ? window.dockNode.hostWindow.id
@@ -2384,69 +2431,160 @@ class IkGuiImplWindows {
     }
 
     /**
-     * Get the rectangle used for interacting with a resize border.
+     * Whether the user is resizing the window with its borders, corner grips, or keyboard/gamepad
+     * navigation this frame. Programmatic and automatic size changes are not reported, and this
+     * stays true while a handle is held even if the size did not change this frame.
      *
      * @param window The window.
-     * @param borderIndex Which border, 0-3 for left, right, up, down.
-     * @param perpendicularPadding Padding to shrink the border by along its length.
-     * @param thickness The thickness of the border on each side.
-     * @return The border rectangle.
+     * @return Whether the window is being resized manually.
      */
-    private static RectFloat getResizeBorderRect(
-            @NonNull Window window, int borderIndex, float perpendicularPadding, float thickness) {
-        RectFloat rect = context.scratch.rect();
-        rect.set(window.updateRectOuter());
-        if (thickness == 0.0f) {
-            rect.setRight(rect.getRight() - 1);
-            rect.setBottom(rect.getBottom() - 1);
-        }
-        return switch (borderIndex) {
-            case 0 ->
-                    context.scratch.rect(
-                            rect.getLeft() - thickness,
-                            rect.getTop() + perpendicularPadding,
-                            rect.getLeft() + thickness,
-                            rect.getBottom() - perpendicularPadding);
-            case 1 ->
-                    context.scratch.rect(
-                            rect.getRight() - thickness,
-                            rect.getTop() + perpendicularPadding,
-                            rect.getRight() + thickness,
-                            rect.getBottom() - perpendicularPadding);
-            case 2 ->
-                    context.scratch.rect(
-                            rect.getLeft() + perpendicularPadding,
-                            rect.getTop() - thickness,
-                            rect.getRight() - perpendicularPadding,
-                            rect.getTop() + thickness);
-            default ->
-                    context.scratch.rect(
-                            rect.getLeft() + perpendicularPadding,
-                            rect.getBottom() - thickness,
-                            rect.getRight() - perpendicularPadding,
-                            rect.getBottom() + thickness);
-        };
+    static boolean isWindowResizingManual(@NonNull Window window) {
+        return window.resizingThisFrame;
     }
 
     /**
-     * Calculate the new position and size of a window when resizing from one of the corners.
+     * Get the rectangle of a resize border or corner grip.
      *
      * @param window The window.
-     * @param cornerTargetX The target x position of the corner.
-     * @param cornerTargetY The target y position of the corner.
-     * @param cornerNormX The normalized x position of the corner (0 or 1).
-     * @param cornerNormY The normalized y position of the corner (0 or 1).
+     * @param handleIndex The handle, 0-3 for borders, 4-7 for corner grips.
+     * @param innerSize How far the handle reaches inside the window. Borders are shortened by this
+     *     much at each end.
+     * @param outerSize How far the handle reaches outside the window.
+     * @return The handle rectangle.
+     */
+    private static RectFloat getWindowResizeHandleRect(
+            @NonNull Window window, int handleIndex, float innerSize, float outerSize) {
+        final ResizeHandleDef def = RESIZE_HANDLE_DEFS[handleIndex];
+        final RectFloat rect = context.scratch.rect();
+        rect.set(window.updateRectOuter());
+        if (def.axisMask == 0x03) {
+            // Corner grip
+            final float cornerX = lerp(rect.getLeft(), rect.getRight(), def.posX);
+            final float cornerY = lerp(rect.getTop(), rect.getBottom(), def.posY);
+            final float x1 = cornerX - def.innerDirX * outerSize;
+            final float y1 = cornerY - def.innerDirY * outerSize;
+            final float x2 = cornerX + def.innerDirX * innerSize;
+            final float y2 = cornerY + def.innerDirY * innerSize;
+            return context.scratch.rect(
+                    Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
+        }
+        // Border
+        if (outerSize == 0.0f) {
+            rect.setRight(rect.getRight() - 1);
+            rect.setBottom(rect.getBottom() - 1);
+        }
+        final float paddingX = def.axisMask == 0x01 ? outerSize : -innerSize;
+        final float paddingY = def.axisMask == 0x01 ? -innerSize : outerSize;
+        return context.scratch.rect(
+                lerp(rect.getLeft(), rect.getRight(), Math.min(def.segment1X, def.segment2X))
+                        - paddingX,
+                lerp(rect.getTop(), rect.getBottom(), Math.min(def.segment1Y, def.segment2Y))
+                        - paddingY,
+                lerp(rect.getLeft(), rect.getRight(), Math.max(def.segment1X, def.segment2X))
+                        + paddingX,
+                lerp(rect.getTop(), rect.getBottom(), Math.max(def.segment1Y, def.segment2Y))
+                        + paddingY);
+    }
+
+    /**
+     * Clamp a value like ImClamp: values below the minimum become the minimum, even when the
+     * minimum is above the maximum.
+     */
+    private static float clampLowFirst(float value, float min, float max) {
+        if (value < min) {
+            return min;
+        }
+        return Math.min(value, max);
+    }
+
+    /**
+     * Apply the size constraints to a desired size, keeping the anchor at the pivot, or the window
+     * position when there is no anchor.
+     *
+     * @param window The window.
+     * @param sizeDesiredX The desired width.
+     * @param sizeDesiredY The desired height.
+     * @param resizeAxisMask Which axes are being resized, 1 for x, 2 for y.
+     * @param anchorX The x of the anchor, {@link Float#MAX_VALUE} for none.
+     * @param anchorY The y of the anchor.
+     * @param pivotX The normalized x of the pivot that stays at the anchor.
+     * @param pivotY The normalized y of the pivot that stays at the anchor.
      * @param outPosition The resulting position.
      * @param outSize The resulting size.
      */
-    private static void calcResizePosSizeFromAnyCorner(
+    private static void calcResizePosSizeAfterConstraint(
             @NonNull Window window,
-            float cornerTargetX,
-            float cornerTargetY,
-            float cornerNormX,
-            float cornerNormY,
+            float sizeDesiredX,
+            float sizeDesiredY,
+            int resizeAxisMask,
+            float anchorX,
+            float anchorY,
+            float pivotX,
+            float pivotY,
             @NonNull Vector2f outPosition,
             @NonNull Vector2f outSize) {
+        outSize.set(sizeDesiredX, sizeDesiredY);
+        calcWindowSizeAfterConstraint(window, outSize, resizeAxisMask, outSize);
+        if (anchorX != Float.MAX_VALUE) {
+            outPosition.set(anchorX - outSize.x * pivotX, anchorY - outSize.y * pivotY);
+        } else {
+            outPosition.set(window.position);
+        }
+    }
+
+    /**
+     * Calculate the new position and size of a window when moving one of its borders or corners to
+     * a target position.
+     *
+     * @param window The window.
+     * @param targetPosX The target x position of the border or corner.
+     * @param targetPosY The target y position of the border or corner.
+     * @param cornerNormX The normalized x position of the border or corner.
+     * @param cornerNormY The normalized y position of the border or corner.
+     * @param resizeAxisMask The axes being dragged, 1 for x, 2 for y. Constraints on the other axis
+     *     keep its top/left edge unless anchored.
+     * @param clampRect The rectangle the handle must stay within reach of.
+     * @param anchorX The x of the anchor, {@link Float#MAX_VALUE} to keep the opposite edge.
+     * @param anchorY The y of the anchor.
+     * @param pivotX The normalized x of the pivot that stays at the anchor.
+     * @param pivotY The normalized y of the pivot that stays at the anchor.
+     * @param outPosition The resulting position.
+     * @param outSize The resulting size.
+     */
+    private static void calcResizePosSizeForLocation(
+            @NonNull Window window,
+            float targetPosX,
+            float targetPosY,
+            float cornerNormX,
+            float cornerNormY,
+            int resizeAxisMask,
+            @NonNull RectFloat clampRect,
+            float anchorX,
+            float anchorY,
+            float pivotX,
+            float pivotY,
+            @NonNull Vector2f outPosition,
+            @NonNull Vector2f outSize) {
+        // Keep the selected handle within reach. For bottom-right resizing we need position + size
+        // >= the clamp rect minimum.
+        final boolean windowMoveFromTitleBar =
+                context.io.configWindowsMoveFromTitleBarOnly
+                        && (window.flags & WindowFlags.NO_TITLE_BAR) == 0;
+        final boolean resizeX = (resizeAxisMask & 0x01) != 0;
+        final boolean resizeY = (resizeAxisMask & 0x02) != 0;
+        final float clampMinX =
+                resizeX && cornerNormX == 1.0f ? clampRect.getLeft() : -Float.MAX_VALUE;
+        final float clampMinY =
+                resizeY && (cornerNormY == 1.0f || windowMoveFromTitleBar)
+                        ? clampRect.getTop()
+                        : -Float.MAX_VALUE;
+        final float clampMaxX =
+                resizeX && cornerNormX == 0.0f ? clampRect.getRight() : Float.MAX_VALUE;
+        final float clampMaxY =
+                resizeY && cornerNormY == 0.0f ? clampRect.getBottom() : Float.MAX_VALUE;
+        float targetX = clampLowFirst(targetPosX, clampMinX, clampMaxX);
+        float targetY = clampLowFirst(targetPosY, clampMinY, clampMaxY);
+
         if ((window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0) {
             // Clamp resizing of children within the parent
             final Window parentWindow = window.parentWindow;
@@ -2461,37 +2599,45 @@ class IkGuiImplWindows {
                                             | WindowFlags.ALWAYS_HORIZONTAL_SCROLLBAR))
                             == 0
                     || (parentFlags & WindowFlags.NO_SCROLLBAR) != 0) {
-                cornerTargetX =
-                        MathUtil.clamp(
-                                cornerTargetX,
-                                limitRect.getLeft(),
-                                Math.max(limitRect.getLeft(), limitRect.getRight()));
+                targetX = clampLowFirst(targetX, limitRect.getLeft(), limitRect.getRight());
             }
             if ((parentFlags & WindowFlags.NO_SCROLLBAR) != 0) {
-                cornerTargetY =
-                        MathUtil.clamp(
-                                cornerTargetY,
-                                limitRect.getTop(),
-                                Math.max(limitRect.getTop(), limitRect.getBottom()));
+                targetY = clampLowFirst(targetY, limitRect.getTop(), limitRect.getBottom());
             }
         }
-        // Expected window upper-left
-        final float posMinX = lerp(cornerTargetX, window.position.x, cornerNormX);
-        final float posMinY = lerp(cornerTargetY, window.position.y, cornerNormY);
-        // Expected window lower-right
-        final float posMaxX = lerp(window.position.x + window.size.x, cornerTargetX, cornerNormX);
-        final float posMaxY = lerp(window.position.y + window.size.y, cornerTargetY, cornerNormY);
-        final Vector2f sizeExpected = context.scratch.vector(posMaxX - posMinX, posMaxY - posMinY);
-        final Vector2f sizeConstrained =
-                calcWindowSizeAfterConstraint(window, sizeExpected, context.scratch.vector());
-        outPosition.set(posMinX, posMinY);
-        if (cornerNormX == 0.0f) {
-            outPosition.x -= sizeConstrained.x - sizeExpected.x;
+
+        // Use the requested anchor, or keep the opposite edge/corner
+        final boolean hasAnchor = anchorX != Float.MAX_VALUE;
+        final float usedPivotX = hasAnchor ? pivotX : (resizeX ? 1.0f - cornerNormX : 0.0f);
+        final float usedPivotY = hasAnchor ? pivotY : (resizeY ? 1.0f - cornerNormY : 0.0f);
+        final float usedAnchorX =
+                hasAnchor ? anchorX : window.position.x + window.size.x * usedPivotX;
+        final float usedAnchorY =
+                hasAnchor ? anchorY : window.position.y + window.size.y * usedPivotY;
+
+        // Solve target = anchor + size * (corner - pivot). Handles coinciding with the position
+        // pivot are disabled by updateWindowCalcAllowResizeFlags(). Anchored resizing can amplify
+        // floating point error near a pinned edge, so round the driven dimensions to pixels before
+        // constraints can truncate a value just below an integer.
+        float sizeExpectedX = window.size.x;
+        float sizeExpectedY = window.size.y;
+        if (resizeX && cornerNormX != usedPivotX) {
+            sizeExpectedX = Math.round((targetX - usedAnchorX) / (cornerNormX - usedPivotX));
         }
-        if (cornerNormY == 0.0f) {
-            outPosition.y -= sizeConstrained.y - sizeExpected.y;
+        if (resizeY && cornerNormY != usedPivotY) {
+            sizeExpectedY = Math.round((targetY - usedAnchorY) / (cornerNormY - usedPivotY));
         }
-        outSize.set(sizeConstrained);
+        calcResizePosSizeAfterConstraint(
+                window,
+                sizeExpectedX,
+                sizeExpectedY,
+                resizeAxisMask,
+                usedAnchorX,
+                usedAnchorY,
+                usedPivotX,
+                usedPivotY,
+                outPosition,
+                outSize);
     }
 
     private static float lerp(float a, float b, float t) {
@@ -2499,50 +2645,116 @@ class IkGuiImplWindows {
     }
 
     /**
-     * Handle manual resizing with resize grips and borders.
+     * Figure out which borders and corner grips can resize the window.
      *
      * @param window The window.
-     * @param borderHovered Output for which border is hovered (single element array), -1 if none.
-     * @param borderHeld Output for which border is held (single element array), -1 if none.
-     * @param resizeGripCount The number of resize grips.
-     * @param resizeGripColors Output colors for each resize grip.
+     * @param posAnchor The position the window is anchored at by setNextWindowPos(), x is {@link
+     *     Float#MAX_VALUE} for none.
+     * @param posPivot The pivot of the anchor.
+     * @return Bits 0-3 for the borders (left, right, up, down), bits 4-7 for the corner grips
+     *     (upper-left, upper-right, lower-left, lower-right).
+     */
+    private static int updateWindowCalcAllowResizeFlags(
+            @NonNull Window window, @NonNull Vector2f posAnchor, @NonNull Vector2f posPivot) {
+        final int flags = window.flags;
+        if (window.collapsed || !window.wasActive) {
+            return 0x00;
+        }
+        // If only one axis auto-fits, it is filtered in updateWindowManualResize()
+        if ((flags & WindowFlags.NO_RESIZE) != 0
+                || (window.autoFitFramesX.get() > 0 && window.autoFitFramesY.get() > 0)) {
+            return 0x00;
+        }
+        if ((flags & WindowFlags.ALWAYS_AUTO_RESIZE) != 0
+                && (window.flagsAsChildWindow & (ChildFlags.RESIZE_X | ChildFlags.RESIZE_Y)) == 0) {
+            return 0x00;
+        }
+
+        if ((context.nextWindowData.fieldFlags & NextWindowFlags.HAS_ALLOW_RESIZE_FLAGS) != 0) {
+            return context.nextWindowData.allowResizeFlagsValue;
+        }
+
+        // Child windows can only be resized when they have the flags set. The corner grip resizes
+        // in both directions, so it only appears when both flags are set.
+        int allowResizeFlags;
+        if ((flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0) {
+            allowResizeFlags =
+                    ((window.flagsAsChildWindow & ChildFlags.RESIZE_X) != 0 ? 0x02 : 0)
+                            | ((window.flagsAsChildWindow & ChildFlags.RESIZE_Y) != 0 ? 0x08 : 0);
+        } else {
+            allowResizeFlags = context.io.configWindowsResizeFromEdges ? 0x0F : 0x00;
+        }
+        if ((flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
+                && (flags & WindowFlags.INTERNAL_POPUP) == 0) {
+            allowResizeFlags |=
+                    ((window.flagsAsChildWindow & ChildFlags.RESIZE_X) != 0
+                                    && (window.flagsAsChildWindow & ChildFlags.RESIZE_Y) != 0)
+                            ? 0x80
+                            : 0x00;
+        } else {
+            // Allow resizing from the lower-left if we have the mouse cursor feedback for it
+            allowResizeFlags |= 0x80 | (context.io.configWindowsResizeFromEdges ? 0x40 : 0x00);
+        }
+
+        // Disable the borders and grips which cannot move away from the positioning pivot
+        if (posAnchor.x != Float.MAX_VALUE) {
+            if (posPivot.x == 0.0f) {
+                allowResizeFlags &= ~0x51; // Left, upper-left, lower-left
+            }
+            if (posPivot.x == 1.0f) {
+                allowResizeFlags &= ~0xA2; // Right, upper-right, lower-right
+            }
+            if (posPivot.y == 0.0f) {
+                allowResizeFlags &= ~0x34; // Top, upper-left, upper-right
+            }
+            if (posPivot.y == 1.0f) {
+                allowResizeFlags &= ~0xC8; // Bottom, lower-left, lower-right
+            }
+        }
+
+        // Disable the borders during single-axis auto-fit, updateWindowManualResize() filters the
+        // corner grip axes
+        if (window.autoFitFramesX.get() > 0) {
+            allowResizeFlags &= ~0x03;
+        }
+        if (window.autoFitFramesY.get() > 0) {
+            allowResizeFlags &= ~0x0C;
+        }
+        return allowResizeFlags;
+    }
+
+    /**
+     * Handle manual resizing with resize grips, borders, and keyboard/gamepad navigation.
+     *
+     * @param window The window.
+     * @param allowResizeFlags The borders and grips that are allowed, from {@link
+     *     #updateWindowCalcAllowResizeFlags(Window, Vector2f, Vector2f)}.
      * @param visibilityRect The rect the window must stay visible within.
+     * @param posAnchor The position the window is anchored at by setNextWindowPos(), x is {@link
+     *     Float#MAX_VALUE} for none.
+     * @param posPivot The pivot of the anchor.
      * @return A mask of which axes were auto-fit (1 for x, 2 for y), when double-clicking.
      */
     private static int updateWindowManualResize(
             @NonNull Window window,
-            int[] borderHovered,
-            int[] borderHeld,
-            int resizeGripCount,
-            int[] resizeGripColors,
-            @NonNull RectFloat visibilityRect) {
-        final int flags = window.flags;
-
-        if ((flags & WindowFlags.NO_RESIZE) != 0
-                || window.autoFitFramesX.get() > 0
-                || window.autoFitFramesY.get() > 0) {
-            return 0;
-        }
-        if ((flags & WindowFlags.ALWAYS_AUTO_RESIZE) != 0
-                && (window.flagsAsChildWindow & (ChildFlags.RESIZE_X | ChildFlags.RESIZE_Y)) == 0) {
-            return 0;
-        }
-        if (!window.wasActive) {
-            // Early out to avoid running this code for e.g. a hidden implicit/fallback window
-            return 0;
-        }
-
-        int returnAutoFitMask = 0;
+            int allowResizeFlags,
+            @NonNull RectFloat visibilityRect,
+            @NonNull Vector2f posAnchor,
+            @NonNull Vector2f posPivot) {
         final float fontSize = IkGuiInternal.getFontSize();
-
-        // Resize grips and borders are on the menu layer
-        window.navLayerCurrent = IkGuiImplNav.NAV_LAYER_MENU;
         final float gripDrawSize =
                 IkGuiInternal.truncate(
-                        Math.max(fontSize * 1.35f, window.rounding + 1.0f + fontSize * 0.2f));
+                        Math.max(fontSize * 1.10f, window.rounding + 1.0f + fontSize * 0.2f));
         final float gripHoverInnerSize =
-                resizeGripCount > 0 ? IkGuiInternal.truncate(gripDrawSize * 0.75f) : 0.0f;
+                (allowResizeFlags & 0xF0) != 0 ? IkGuiInternal.truncate(gripDrawSize * 0.75f) : 0;
         final float gripHoverOuterSize = context.windowBorderHoverPadding;
+
+        // Keep the handles available, but only let manual input drive the axes that are not
+        // auto-fitting
+        final int allowResizeAxisMask =
+                (window.autoFitFramesX.get() > 0 ? 0x00 : 0x01)
+                        | (window.autoFitFramesY.get() > 0 ? 0x00 : 0x02);
+        int returnAutoFitMask = 0;
 
         final RectFloat clampRect = context.scratch.rect();
         clampRect.set(visibilityRect);
@@ -2553,8 +2765,11 @@ class IkGuiImplWindows {
             clampRect.setTop(clampRect.getTop() - window.titleBarHeight);
         }
 
+        // Resize grips and borders are on the menu layer
+        window.navLayerCurrent = IkGuiImplNav.NAV_LAYER_MENU;
         final Vector2f positionTarget = context.scratch.vector(Float.MAX_VALUE, Float.MAX_VALUE);
         final Vector2f sizeTarget = context.scratch.vector(Float.MAX_VALUE, Float.MAX_VALUE);
+        final boolean hasPosAnchor = posAnchor.x != Float.MAX_VALUE;
 
         // Clip mouse interaction rectangles within the viewport rectangle. We only clip
         // interaction so we overwrite the clip rect, the draw list is not set up yet. When the
@@ -2572,245 +2787,199 @@ class IkGuiImplWindows {
         final IkBoolean hovered = RESIZE_HOVERED.with(false);
         final IkBoolean held = RESIZE_HELD.with(false);
 
-        // Manual resize grips
-        for (int gripIndex = 0; gripIndex < resizeGripCount; ++gripIndex) {
-            final float[] def = RESIZE_GRIP_DEF[gripIndex];
-            final float cornerX =
-                    lerp(window.position.x, window.position.x + window.size.x, def[0]);
-            final float cornerY =
-                    lerp(window.position.y, window.position.y + window.size.y, def[1]);
-
-            // Using the flatten children flag we make the resize button accessible even if we are
-            // hovering over a child window
-            final float x1 = cornerX - def[2] * gripHoverOuterSize;
-            final float y1 = cornerY - def[3] * gripHoverOuterSize;
-            final float x2 = cornerX + def[2] * gripHoverInnerSize;
-            final float y2 = cornerY + def[3] * gripHoverInnerSize;
-            final RectFloat resizeRect =
-                    context.scratch.rect(
-                            Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
-            final int resizeGripID = getWindowResizeID(window, gripIndex);
-            IkGuiInternal.itemAdd(resizeRect, resizeGripID, null, ItemFlags.NO_NAV);
-            IkGuiInternal.buttonBehavior(
-                    resizeRect,
-                    resizeGripID,
-                    hovered,
-                    held,
-                    ButtonFlags.INTERNAL_FLATTEN_CHILDREN | ButtonFlags.INTERNAL_NO_NAV_FOCUS);
-            if (hovered.get() || held.get()) {
-                context.mouseCursor =
-                        (gripIndex & 1) != 0 ? MouseCursor.RESIZE_NE_SW : MouseCursor.RESIZE_NW_SE;
-            }
-
-            if (held.get() && context.io.getMouseDoubleClicked(MouseButton.LEFT)) {
-                // Auto-fit when double-clicking
-                final Vector2f sizeAutoFit =
-                        calcWindowAutoFitSize(
-                                window, window.contentSizeIdeal, ~0, context.scratch.vector());
-                calcWindowSizeAfterConstraint(window, sizeAutoFit, sizeTarget);
-                returnAutoFitMask = 0x03;
-                IkGuiInternal.clearActiveID();
-            } else if (held.get()) {
-                // Resize from any of the four corners. We don't use an incremental mouse delta but
-                // rather compute an absolute target size based on mouse position.
-                final float clampMinX = def[0] == 1.0f ? clampRect.getLeft() : -Float.MAX_VALUE;
-                final float clampMinY =
-                        (def[1] == 1.0f || (def[1] == 0.0f && windowMoveFromTitleBar))
-                                ? clampRect.getTop()
-                                : -Float.MAX_VALUE;
-                final float clampMaxX = def[0] == 0.0f ? clampRect.getRight() : Float.MAX_VALUE;
-                final float clampMaxY = def[1] == 0.0f ? clampRect.getBottom() : Float.MAX_VALUE;
-                // Corner of the window corresponding to our corner grip
-                float cornerTargetX =
-                        context.io.mousePosition.x
-                                - context.activeIDClickOffset.x
-                                + lerp(
-                                        def[2] * gripHoverOuterSize,
-                                        def[2] * -gripHoverInnerSize,
-                                        def[0]);
-                float cornerTargetY =
-                        context.io.mousePosition.y
-                                - context.activeIDClickOffset.y
-                                + lerp(
-                                        def[3] * gripHoverOuterSize,
-                                        def[3] * -gripHoverInnerSize,
-                                        def[1]);
-                cornerTargetX =
-                        MathUtil.clamp(cornerTargetX, clampMinX, Math.max(clampMinX, clampMaxX));
-                cornerTargetY =
-                        MathUtil.clamp(cornerTargetY, clampMinY, Math.max(clampMinY, clampMaxY));
-                calcResizePosSizeFromAnyCorner(
-                        window,
-                        cornerTargetX,
-                        cornerTargetY,
-                        def[0],
-                        def[1],
-                        positionTarget,
-                        sizeTarget);
-            }
-
-            // Only lower-left grip is visible before hovering/activating
-            final boolean resizeGripVisible =
-                    held.get()
-                            || hovered.get()
-                            || (gripIndex == 0
-                                    && (window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) == 0);
-            if (resizeGripVisible) {
-                resizeGripColors[gripIndex] =
-                        IkGuiImplUtils.getColorWithGlobalAlpha(
-                                held.get()
-                                        ? ColorType.RESIZE_GRIP_ACTIVE
-                                        : hovered.get()
-                                                ? ColorType.RESIZE_GRIP_HOVERED
-                                                : ColorType.RESIZE_GRIP);
-            }
-        }
-
-        int resizeBorderMask = 0;
-        if ((window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0) {
-            resizeBorderMask |= (window.flagsAsChildWindow & ChildFlags.RESIZE_X) != 0 ? 0x02 : 0;
-            resizeBorderMask |= (window.flagsAsChildWindow & ChildFlags.RESIZE_Y) != 0 ? 0x08 : 0;
-        } else {
-            resizeBorderMask = context.io.configWindowsResizeFromEdges ? 0x0F : 0x00;
-        }
-        for (int borderIndex = 0; borderIndex < 4; ++borderIndex) {
-            if ((resizeBorderMask & (1 << borderIndex)) == 0) {
+        // Manual resize grips and borders. Process the grips first to keep their priority at
+        // overlapping corners.
+        for (int n = 0; n < 8; ++n) {
+            // Grips 4-7, then borders 0-3
+            final int handleIndex = (n + 4) & 7;
+            if ((allowResizeFlags & (1 << handleIndex)) == 0) {
                 continue;
             }
-            final float[] def = RESIZE_BORDER_DEF[borderIndex];
-            final boolean axisX = borderIndex == 0 || borderIndex == 1;
+            final ResizeHandleDef def = RESIZE_HANDLE_DEFS[handleIndex];
+            final boolean isBorder = def.axisMask != 0x03;
 
-            final RectFloat borderRect =
-                    getResizeBorderRect(
-                            window,
-                            borderIndex,
-                            gripHoverInnerSize,
-                            context.windowBorderHoverPadding);
-            final int borderID = getWindowResizeID(window, borderIndex + 4);
-            IkGuiInternal.itemAdd(borderRect, borderID, null, ItemFlags.NO_NAV);
+            // Using the flatten children flag we make the resize handle accessible even if we are
+            // hovering over a child window
+            final RectFloat handleRect =
+                    getWindowResizeHandleRect(
+                            window, handleIndex, gripHoverInnerSize, gripHoverOuterSize);
+            final int handleID = getWindowResizeHandleID(window, handleIndex);
+            IkGuiInternal.itemAdd(handleRect, handleID, null, ItemFlags.NO_NAV);
             IkGuiInternal.buttonBehavior(
-                    borderRect,
-                    borderID,
+                    handleRect,
+                    handleID,
                     hovered,
                     held,
                     ButtonFlags.INTERNAL_FLATTEN_CHILDREN | ButtonFlags.INTERNAL_NO_NAV_FOCUS);
-            if (hovered.get()
+
+            if (isBorder
+                    && hovered.get()
                     && context.hoveredIDTimer <= WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER) {
                 hovered.set(false);
             }
             if (hovered.get() || held.get()) {
-                context.mouseCursor = axisX ? MouseCursor.RESIZE_EW : MouseCursor.RESIZE_NS;
+                context.mouseCursor = def.mouseCursor;
             }
-            if (held.get() && context.io.getMouseDoubleClicked(MouseButton.LEFT)) {
-                // Double-clicking bottom or right border auto-fits on this axis
-                if (borderIndex == 1 || borderIndex == 3) {
-                    final Vector2f sizeAutoFit =
-                            calcWindowAutoFitSize(
-                                    window,
-                                    window.contentSizeIdeal,
-                                    axisX ? 1 : 2,
-                                    context.scratch.vector());
-                    final Vector2f constrained =
-                            calcWindowSizeAfterConstraint(
-                                    window, sizeAutoFit, context.scratch.vector());
-                    if (axisX) {
-                        sizeTarget.x = constrained.x;
-                    } else {
-                        sizeTarget.y = constrained.y;
-                    }
-                    returnAutoFitMask |= axisX ? 1 : 2;
-                    // So the border doesn't show highlighted at the new position
-                    hovered.set(false);
-                    held.set(false);
+            if (hovered.get()) {
+                window.resizeHandleHovered = handleIndex;
+            }
+            if (!held.get()) {
+                continue;
+            }
+
+            // Enable feedback regardless of being limited
+            window.resizingThisFrame = true;
+            window.resizeHandleHeld = handleIndex;
+            int resizeAxisMask = def.axisMask & allowResizeAxisMask;
+            if (resizeAxisMask == 0x00) {
+                continue;
+            }
+
+            // Account for pixel-rounded positioning in the grab offset, keeping the correction
+            // fixed for this drag
+            if (context.activeIDIsJustActivated && hasPosAnchor) {
+                if ((def.axisMask & 1) != 0) {
+                    context.activeIDClickOffset.x +=
+                            window.position.x - (posAnchor.x - window.size.x * posPivot.x);
                 }
+                if ((def.axisMask & 2) != 0) {
+                    context.activeIDClickOffset.y +=
+                            window.position.y - (posAnchor.y - window.size.y * posPivot.y);
+                }
+            }
+
+            if (context.io.getMouseDoubleClicked(MouseButton.LEFT)) {
+                // Auto-fit when double-clicking. Double-clicking a border auto-fits its axis,
+                // keeping the requested anchor or the opposite edge. Corner grips auto-fit the
+                // available axes, keeping the requested anchor or the top-left corner.
+                final float pivotX = hasPosAnchor ? posPivot.x : (isBorder ? def.pivotX : 0);
+                final float pivotY = hasPosAnchor ? posPivot.y : (isBorder ? def.pivotY : 0);
+                final float anchorX =
+                        hasPosAnchor ? posAnchor.x : window.position.x + window.size.x * pivotX;
+                final float anchorY =
+                        hasPosAnchor ? posAnchor.y : window.position.y + window.size.y * pivotY;
+                final Vector2f sizeDesired =
+                        calcWindowAutoFitSize(
+                                window,
+                                window.contentSizeIdeal,
+                                resizeAxisMask,
+                                context.scratch.vector());
+                if ((resizeAxisMask & 0x01) == 0) {
+                    sizeDesired.x = window.sizeFull.x;
+                }
+                if ((resizeAxisMask & 0x02) == 0) {
+                    sizeDesired.y = window.sizeFull.y;
+                }
+                calcResizePosSizeAfterConstraint(
+                        window,
+                        sizeDesired.x,
+                        sizeDesired.y,
+                        resizeAxisMask,
+                        anchorX,
+                        anchorY,
+                        pivotX,
+                        pivotY,
+                        positionTarget,
+                        sizeTarget);
+                returnAutoFitMask |= resizeAxisMask;
+                if (sizeTarget.x != window.sizeFull.x) {
+                    returnAutoFitMask |= 0x01;
+                }
+                if (sizeTarget.y != window.sizeFull.y) {
+                    returnAutoFitMask |= 0x02;
+                }
+                // So the handle doesn't show highlighted at the new position
+                window.resizeHandleHovered = -1;
+                window.resizeHandleHeld = -1;
                 IkGuiInternal.clearActiveID();
-            } else if (held.get()) {
-                // Switch to relative resizing mode when border geometry moved (e.g. resizing a
-                // child altering parent scroll), in order to avoid a resizing feedback loop
+            } else {
+                // Switch to relative resizing mode when the handle geometry moved (e.g. resizing
+                // a child altering parent scroll), in order to avoid a resizing feedback loop.
+                // Only used for resizable child windows, where the problem is more noticeable.
                 final boolean justScrolledManuallyWhileResizing =
                         context.windowWheeling != null
                                 && context.windowWheelingScrolledFrame == context.frameCount
                                 && IkGuiInternal.isWindowChildOf(
                                         window, context.windowWheeling, false, true);
                 if (context.activeIDIsJustActivated || justScrolledManuallyWhileResizing) {
-                    context.windowResizeBorderExpectedRect.set(borderRect);
+                    context.windowResizeHandleExpectedRect.set(handleRect);
                     context.windowResizeRelativeMode = false;
                 }
                 if ((window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) != 0
-                        && !context.windowResizeBorderExpectedRect.equals(borderRect)) {
+                        && !context.windowResizeHandleExpectedRect.equals(handleRect)) {
                     context.windowResizeRelativeMode = true;
                 }
 
-                final float borderCurrent =
-                        axisX
-                                ? window.position.x + Math.min(def[0], def[2]) * window.size.x
-                                : window.position.y + Math.min(def[1], def[3]) * window.size.y;
-                final float mouseDelta = axisX ? context.io.mouseDelta.x : context.io.mouseDelta.y;
-                final float borderTargetRelative = borderCurrent + mouseDelta;
-                final float borderTargetAbsolute =
-                        (axisX ? context.io.mousePosition.x : context.io.mousePosition.y)
-                                - (axisX
-                                        ? context.activeIDClickOffset.x
-                                        : context.activeIDClickOffset.y)
-                                + context.windowBorderHoverPadding;
+                // Resize from any of the four corners or borders. We don't use an incremental
+                // mouse delta but rather compute an absolute target based on mouse position.
+                final float targetOffsetX =
+                        lerp(window.position.x, window.position.x + window.size.x, def.posX)
+                                - handleRect.getLeft();
+                final float targetOffsetY =
+                        lerp(window.position.y, window.position.y + window.size.y, def.posY)
+                                - handleRect.getTop();
+                final float targetAbsoluteX =
+                        context.io.mousePosition.x - context.activeIDClickOffset.x + targetOffsetX;
+                final float targetAbsoluteY =
+                        context.io.mousePosition.y - context.activeIDClickOffset.y + targetOffsetY;
+                float targetX = targetAbsoluteX;
+                float targetY = targetAbsoluteY;
 
-                // Use absolute mode position
-                float borderTargetX = window.position.x;
-                float borderTargetY = window.position.y;
-                if (axisX) {
-                    borderTargetX = borderTargetAbsolute;
-                } else {
-                    borderTargetY = borderTargetAbsolute;
-                }
-
-                // Use relative mode target for child window, ignore resize when moving back
-                // toward the ideal absolute position
-                boolean ignoreResize = false;
+                // Keep the opposite corner/edge even if relative resizing suppresses movement on
+                // one axis
+                final float pivotX = hasPosAnchor ? posPivot.x : def.pivotX;
+                final float pivotY = hasPosAnchor ? posPivot.y : def.pivotY;
+                final float anchorX =
+                        hasPosAnchor ? posAnchor.x : window.position.x + window.size.x * pivotX;
+                final float anchorY =
+                        hasPosAnchor ? posAnchor.y : window.position.y + window.size.y * pivotY;
                 if (context.windowResizeRelativeMode) {
-                    if (axisX) {
-                        borderTargetX = borderTargetRelative;
-                    } else {
-                        borderTargetY = borderTargetRelative;
+                    // Relative resizing uses the same logical handle position as the absolute
+                    // target, reconstructed from the anchor and pivot
+                    final float deltaX = context.io.mouseDelta.x;
+                    final float deltaY = context.io.mouseDelta.y;
+                    targetX = anchorX + (def.posX - pivotX) * window.size.x + deltaX;
+                    targetY = anchorY + (def.posY - pivotY) * window.size.y + deltaY;
+
+                    // Ignore each axis independently when moving back toward the ideal absolute
+                    // position
+                    if (deltaX == 0.0f
+                            || (targetX != targetAbsoluteX
+                                    && (deltaX > 0.0f) == (targetX > targetAbsoluteX))) {
+                        resizeAxisMask &= ~0x01;
                     }
-                    if (mouseDelta == 0.0f
-                            || (mouseDelta > 0.0f)
-                                    == (borderTargetRelative > borderTargetAbsolute)) {
-                        ignoreResize = true;
+                    if (deltaY == 0.0f
+                            || (targetY != targetAbsoluteY
+                                    && (deltaY > 0.0f) == (targetY > targetAbsoluteY))) {
+                        resizeAxisMask &= ~0x02;
                     }
                 }
 
                 // Clamp, apply
-                final float clampMinX = borderIndex == 1 ? clampRect.getLeft() : -Float.MAX_VALUE;
-                final float clampMinY =
-                        (borderIndex == 3 || (borderIndex == 2 && windowMoveFromTitleBar))
-                                ? clampRect.getTop()
-                                : -Float.MAX_VALUE;
-                final float clampMaxX = borderIndex == 0 ? clampRect.getRight() : Float.MAX_VALUE;
-                final float clampMaxY = borderIndex == 2 ? clampRect.getBottom() : Float.MAX_VALUE;
-                borderTargetX =
-                        MathUtil.clamp(borderTargetX, clampMinX, Math.max(clampMinX, clampMaxX));
-                borderTargetY =
-                        MathUtil.clamp(borderTargetY, clampMinY, Math.max(clampMinY, clampMaxY));
-                if (!ignoreResize) {
-                    calcResizePosSizeFromAnyCorner(
+                if (resizeAxisMask != 0x00) {
+                    calcResizePosSizeForLocation(
                             window,
-                            borderTargetX,
-                            borderTargetY,
-                            Math.min(def[0], def[2]),
-                            Math.min(def[1], def[3]),
+                            targetX,
+                            targetY,
+                            def.posX,
+                            def.posY,
+                            resizeAxisMask,
+                            clampRect,
+                            anchorX,
+                            anchorY,
+                            pivotX,
+                            pivotY,
                             positionTarget,
                             sizeTarget);
                 }
             }
-            if (hovered.get()) {
-                borderHovered[0] = borderIndex;
-            }
-            if (held.get()) {
-                borderHeld[0] = borderIndex;
-            }
         }
 
-        // Navigation resize (keyboard/gamepad), with Ctrl+Tab held and Shift+arrows
+        // Restore the nav layer
+        window.navLayerCurrent = IkGuiImplNav.NAV_LAYER_MAIN;
+
+        // Navigation resize (keyboard/gamepad), with Ctrl+Tab held and Shift+arrows. This runs
+        // during begin(), where this window's size constraints and callback are available.
         if (context.navWindowingTarget != null
                 && context.navWindowingTarget.rootWindowDockTree == window) {
             float resizeX = 0.0f;
@@ -2832,26 +3001,111 @@ class IkGuiImplWindows {
                         (io.getKeyDown(Key.GAMEPAD_DPAD_DOWN) ? 1.0f : 0.0f)
                                 - (io.getKeyDown(Key.GAMEPAD_DPAD_UP) ? 1.0f : 0.0f);
             }
+
+            // Prefer the lower-right grip, then another available grip. Otherwise select a border
+            // on each axis.
+            final int navResizeGrip;
+            if ((allowResizeFlags & 0x80) != 0) {
+                navResizeGrip = 3;
+            } else if ((allowResizeFlags & 0x40) != 0) {
+                navResizeGrip = 2;
+            } else if ((allowResizeFlags & 0x20) != 0) {
+                navResizeGrip = 1;
+            } else if ((allowResizeFlags & 0x10) != 0) {
+                navResizeGrip = 0;
+            } else {
+                navResizeGrip = -1;
+            }
+            // Right or left, down or up
+            final int navResizeBorderX = (allowResizeFlags & 0x02) != 0 ? 1 : 0;
+            final int navResizeBorderY = (allowResizeFlags & 0x08) != 0 ? 3 : 2;
+            final float navResizeCornerX =
+                    navResizeGrip != -1
+                            ? RESIZE_HANDLE_DEFS[navResizeGrip + 4].posX
+                            : (navResizeBorderX == 1 ? 1.0f : 0.0f);
+            final float navResizeCornerY =
+                    navResizeGrip != -1
+                            ? RESIZE_HANDLE_DEFS[navResizeGrip + 4].posY
+                            : (navResizeBorderY == 3 ? 1.0f : 0.0f);
+            final Vector2f accum = context.navWindowingAccumulatedDeltaSize;
+            if ((allowResizeAxisMask & 0x01) == 0
+                    || (allowResizeFlags & 0xF3) == 0
+                    || (hasPosAnchor && navResizeCornerX == posPivot.x)) {
+                resizeX = 0.0f;
+                accum.x = 0.0f;
+            }
+            if ((allowResizeAxisMask & 0x02) == 0
+                    || (allowResizeFlags & 0xFC) == 0
+                    || (hasPosAnchor && navResizeCornerY == posPivot.y)) {
+                resizeY = 0.0f;
+                accum.y = 0.0f;
+            }
             if (resizeX != 0.0f || resizeY != 0.0f) {
+                // Arrows move the selected handle: moving a left/top handle right/down shrinks
+                // the window. Grips keep their opposite corner, borders keep the other axis's
+                // top/left edge.
+                final float resizePivotX =
+                        hasPosAnchor
+                                ? posPivot.x
+                                : (navResizeGrip != -1 || resizeX != 0.0f)
+                                        ? 1.0f - navResizeCornerX
+                                        : 0.0f;
+                final float resizePivotY =
+                        hasPosAnchor
+                                ? posPivot.y
+                                : (navResizeGrip != -1 || resizeY != 0.0f)
+                                        ? 1.0f - navResizeCornerY
+                                        : 0.0f;
+                final float resizeAnchorX =
+                        hasPosAnchor
+                                ? posAnchor.x
+                                : window.position.x + window.size.x * resizePivotX;
+                final float resizeAnchorY =
+                        hasPosAnchor
+                                ? posAnchor.y
+                                : window.position.y + window.size.y * resizePivotY;
+                resizeX *= navResizeCornerX > resizePivotX ? 1.0f : -1.0f;
+                resizeY *= navResizeCornerY > resizePivotY ? 1.0f : -1.0f;
                 final float navResizeSpeed = 600.0f;
                 final float resizeStep = navResizeSpeed * io.deltaTime / 1000.0f;
-                final Vector2f accum = context.navWindowingAccumulatedDeltaSize;
                 accum.add(resizeX * resizeStep, resizeY * resizeStep);
-                // We need position + size >= the clamp rect min
-                accum.x =
-                        Math.max(accum.x, clampRect.getLeft() - window.position.x - window.size.x);
-                accum.y = Math.max(accum.y, clampRect.getTop() - window.position.y - window.size.y);
                 context.navWindowingToggleLayer = false;
                 context.navHighlightItemUnderNav = true;
-                resizeGripColors[0] = IkGuiImplUtils.getColor(ColorType.RESIZE_GRIP_ACTIVE);
+                if (navResizeGrip != -1) {
+                    window.resizeHandleHeld = navResizeGrip + 4;
+                } else {
+                    window.resizeHandleHeld = resizeX != 0.0f ? navResizeBorderX : navResizeBorderY;
+                }
+                window.resizingThisFrame = true;
                 final float flooredX = IkGuiInternal.truncate(accum.x);
                 final float flooredY = IkGuiInternal.truncate(accum.y);
                 if (flooredX != 0.0f || flooredY != 0.0f) {
-                    final Vector2f newSize =
-                            context.scratch.vector(
-                                    window.sizeFull.x + flooredX, window.sizeFull.y + flooredY);
-                    calcWindowSizeAfterConstraint(window, newSize, newSize);
-                    sizeTarget.set(newSize);
+                    // FIXME-NAV: Should store and accumulate into a separate size buffer to handle
+                    // sizing constraints properly, right now a constraint will make us stuck.
+                    final int resizeAxisMask =
+                            (flooredX != 0.0f ? 0x01 : 0x00) | (flooredY != 0.0f ? 0x02 : 0x00);
+                    final float cornerTargetX =
+                            resizeAnchorX
+                                    + (window.sizeFull.x + flooredX)
+                                            * (navResizeCornerX - resizePivotX);
+                    final float cornerTargetY =
+                            resizeAnchorY
+                                    + (window.sizeFull.y + flooredY)
+                                            * (navResizeCornerY - resizePivotY);
+                    calcResizePosSizeForLocation(
+                            window,
+                            cornerTargetX,
+                            cornerTargetY,
+                            navResizeCornerX,
+                            navResizeCornerY,
+                            resizeAxisMask,
+                            clampRect,
+                            resizeAnchorX,
+                            resizeAnchorY,
+                            resizePivotX,
+                            resizePivotY,
+                            positionTarget,
+                            sizeTarget);
                     accum.sub(flooredX, flooredY);
                 }
             }
@@ -2883,17 +3137,16 @@ class IkGuiImplWindows {
             IkGuiInternal.markIniSettingsDirty(window);
         }
 
-        // Recalculate next expected border coordinates
-        if (borderHeld[0] != -1) {
-            context.windowResizeBorderExpectedRect.set(
-                    getResizeBorderRect(
+        // Recalculate the next expected handle coordinates after applying the resize
+        if (window.resizeHandleHeld != -1) {
+            context.windowResizeHandleExpectedRect.set(
+                    getWindowResizeHandleRect(
                             window,
-                            borderHeld[0],
+                            window.resizeHandleHeld,
                             gripHoverInnerSize,
-                            context.windowBorderHoverPadding));
+                            gripHoverOuterSize));
         }
 
-        window.navLayerCurrent = IkGuiImplNav.NAV_LAYER_MAIN;
         return returnAutoFitMask;
     }
 
@@ -2985,24 +3238,15 @@ class IkGuiImplWindows {
                 renderWindowOuterSingleBorder(window, 3, borderColor, borderSize);
             }
         }
-        if (window.borderBeingHovered != Direction.NONE
-                || window.borderBeingDragged != Direction.NONE) {
-            final Direction border =
-                    window.borderBeingDragged != Direction.NONE
-                            ? window.borderBeingDragged
-                            : window.borderBeingHovered;
+        final boolean borderHovered =
+                window.resizeHandleHovered >= 0 && window.resizeHandleHovered <= 3;
+        final boolean borderHeld = window.resizeHandleHeld >= 0 && window.resizeHandleHeld <= 3;
+        if (borderHovered || borderHeld) {
             final int borderIndex =
-                    switch (border) {
-                        case LEFT -> 0;
-                        case RIGHT -> 1;
-                        case UP -> 2;
-                        default -> 3;
-                    };
+                    borderHeld ? window.resizeHandleHeld : window.resizeHandleHovered;
             final int resizingColor =
                     IkGuiImplUtils.getColorWithGlobalAlpha(
-                            window.borderBeingDragged != Direction.NONE
-                                    ? ColorType.SEPARATOR_ACTIVE
-                                    : ColorType.SEPARATOR_HOVERED);
+                            borderHeld ? ColorType.SEPARATOR_ACTIVE : ColorType.SEPARATOR_HOVERED);
             // Thicker than usual
             renderWindowOuterSingleBorder(
                     window, borderIndex, resizingColor, Math.max(2.0f, window.borderSize));
@@ -3031,18 +3275,15 @@ class IkGuiImplWindows {
      * @param titleBarRect The rectangle of the title bar.
      * @param titleBarIsHighlight Whether the title bar should be highlighted (focused).
      * @param handleBordersAndResizeGrips Whether to draw borders and resize grips.
-     * @param resizeGripCount The number of resize grips.
-     * @param resizeGripColors The colors of the resize grips.
-     * @param resizeGripDrawSize The size of the resize grips.
+     * @param allowResizeFlags The borders (bits 0-3) and corner grips (bits 4-7) that can resize
+     *     the window.
      */
     private static void renderWindowDecorations(
             @NonNull Window window,
             @NonNull RectFloat titleBarRect,
             boolean titleBarIsHighlight,
             boolean handleBordersAndResizeGrips,
-            int resizeGripCount,
-            int[] resizeGripColors,
-            float resizeGripDrawSize) {
+            int allowResizeFlags) {
         final StyleVariables style = context.style.variable;
         final int flags = window.flags;
 
@@ -3286,27 +3527,54 @@ class IkGuiImplWindows {
 
             // Render resize grips (after their input handling so we don't have a frame of
             // latency)
-            if (handleBordersAndResizeGrips && (flags & WindowFlags.NO_RESIZE) == 0) {
+            if ((allowResizeFlags & 0xF0) != 0) {
+                final float fontSize = IkGuiInternal.getFontSize();
+                final float gripDrawSize =
+                        IkGuiInternal.truncate(
+                                Math.max(
+                                        fontSize * 1.10f,
+                                        window.rounding + 1.0f + fontSize * 0.2f));
                 final float borderInner = Math.round(windowBorderSize * 0.5f);
-                for (int gripIndex = 0; gripIndex < resizeGripCount; ++gripIndex) {
-                    final int color = resizeGripColors[gripIndex];
+                for (int gripIndex = 0; gripIndex < 4; ++gripIndex) {
+                    if ((allowResizeFlags & (1 << (gripIndex + 4))) == 0) {
+                        continue;
+                    }
+                    // Only the lower-right grip is visible before hovering/activating
+                    final boolean isHeld = window.resizeHandleHeld == gripIndex + 4;
+                    final boolean isHovered = window.resizeHandleHovered == gripIndex + 4;
+                    final boolean isVisible =
+                            isHeld
+                                    || isHovered
+                                    || (gripIndex == 3
+                                            && (window.flags & WindowFlags.INTERNAL_CHILD_WINDOW)
+                                                    == 0);
+                    if (!isVisible) {
+                        continue;
+                    }
+                    final int color =
+                            IkGuiImplUtils.getColorWithGlobalAlpha(
+                                    isHeld
+                                            ? ColorType.RESIZE_GRIP_ACTIVE
+                                            : isHovered
+                                                    ? ColorType.RESIZE_GRIP_HOVERED
+                                                    : ColorType.RESIZE_GRIP);
                     if ((color & 0xFF) == 0) {
                         continue;
                     }
-                    final float[] def = RESIZE_GRIP_DEF[gripIndex];
+                    final ResizeHandleDef def = RESIZE_HANDLE_DEFS[gripIndex + 4];
                     final float cornerX =
-                            lerp(window.position.x, window.position.x + window.size.x, def[0]);
+                            lerp(window.position.x, window.position.x + window.size.x, def.posX);
                     final float cornerY =
-                            lerp(window.position.y, window.position.y + window.size.y, def[1]);
-                    final float cornerInnerX = cornerX + def[2] * borderInner;
-                    final float cornerInnerY = cornerY + def[3] * borderInner;
+                            lerp(window.position.y, window.position.y + window.size.y, def.posY);
+                    final float cornerInnerX = cornerX + def.innerDirX * borderInner;
+                    final float cornerInnerY = cornerY + def.innerDirY * borderInner;
                     window.drawList.addTriangleFilled(
                             cornerInnerX,
                             cornerInnerY,
-                            cornerInnerX + def[2] * resizeGripDrawSize,
+                            cornerInnerX + def.innerDirX * gripDrawSize,
                             cornerInnerY,
                             cornerInnerX,
-                            cornerInnerY + def[3] * resizeGripDrawSize,
+                            cornerInnerY + def.innerDirY * gripDrawSize,
                             color);
                 }
             }

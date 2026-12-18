@@ -321,13 +321,14 @@ class IkGuiImplUtils {
                             + " the debug log.");
         }
 
-        // Exactly one option of each of these groups must be selected
+        // At most one option of each of these groups may be selected; a missing one uses the
+        // default
         for (int mask : COLOR_EDIT_MASKS) {
             final int selected = context.io.configColorEditFlags & mask;
-            if (Integer.bitCount(selected) != 1) {
+            if (Integer.bitCount(selected) > 1) {
                 IkGuiImplDebugTools.reportError(
                         log,
-                        "io.configColorEditFlags must have exactly one option of each group set");
+                        "io.configColorEditFlags must have at most one option of each group set");
                 context.io.configColorEditFlags =
                         (context.io.configColorEditFlags & ~mask)
                                 | (ColorEditFlags.DEFAULT_OPTIONS & mask);
@@ -1628,6 +1629,10 @@ class IkGuiImplUtils {
 
     public static boolean isItemEdited() {
         return (context.lastItemData.statusFlags & ItemStatusFlags.EDITED) != 0;
+    }
+
+    public static boolean isItemDisabled() {
+        return (context.lastItemData.itemFlags & ItemFlags.DISABLED) != 0;
     }
 
     public static boolean isItemFocused() {

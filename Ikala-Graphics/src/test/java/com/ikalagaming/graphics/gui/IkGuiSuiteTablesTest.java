@@ -48,6 +48,10 @@ import java.util.List;
  *
  * <p>Upstream discards each table's instance and settings on the first frame of many tests, so
  * other tests don't affect them. Every test here starts with a fresh context, so that's left out.
+ *
+ * <p>Upstream's table_draw_calls tests (table_draw_calls, table_draw_calls_2) count how ImDrawCmd
+ * entries merge across clip rect changes. Our SDF draw lists add one command per shape and have no
+ * clip rect merging, so those tests are not ported.
  */
 class IkGuiSuiteTablesTest {
     private IkGuiTestContext ctx;
@@ -718,10 +722,66 @@ class IkGuiSuiteTablesTest {
         ctx.setRef("Test window 1");
         final Table table = findTable("table2");
         ctx.windowResize("", 800, 200);
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(ctx.getWindowByRef(""), 0));
+        ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(ctx.getWindowByRef(""), 7));
         assertTrue(
                 table.columns[1].widthGiven
                         >= IkGui.calcTextSize("A very long text that may not fit.").x);
+    }
+
+    /**
+     * table_width_autofit_stretch_prop: with TableFlags.SIZING_STRETCH_PROP, provisional stretch
+     * weights don't increase the reported ideal width.
+     */
+    @Test
+    void testTableWidthAutofitStretchProp() {
+        final int[] step = {0};
+        ctx.setGui(
+                () -> {
+                    final boolean showB = step[0] != 1;
+                    float autoFitWidth = -1.0f;
+                    IkGui.begin(
+                            "Test window 1",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS | WindowFlags.ALWAYS_AUTO_RESIZE);
+                    IkGui.pushStyleVarFloat2(StyleVariable.CELL_PADDING, 0, 0);
+                    if (IkGui.beginTable(
+                            step[0] == 0 ? "table_new" : "table_enable",
+                            2,
+                            TableFlags.SIZING_STRETCH_PROP | TableFlags.NO_SAVED_SETTINGS)) {
+                        IkGui.tableSetupColumn("A", TableColumnFlags.WIDTH_STRETCH);
+                        IkGui.tableSetupColumn(
+                                "B",
+                                TableColumnFlags.WIDTH_STRETCH
+                                        | (showB ? 0 : TableColumnFlags.DISABLED));
+                        IkGui.tableNextRow();
+                        IkGui.tableSetColumnIndex(0);
+                        IkGui.dummy(100, 20);
+                        if (IkGui.tableSetColumnIndex(1)) {
+                            IkGui.dummy(20, 20);
+                        }
+                        final Table table = IkGuiInternal.context.currentTable;
+                        IkGui.endTable();
+
+                        autoFitWidth = table.columnsAutoFitWidth;
+                    }
+                    IkGui.popStyleVar();
+                    IkGui.end();
+
+                    // Without the fix, the table reports an ideal width of 200 when both columns
+                    // are unmeasured, or 150 when enabling B after A has been measured.
+                    ctx.checkEquals(
+                            showB ? 120.0f : 100.0f,
+                            autoFitWidth,
+                            "step " + step[0] + " auto-fit width");
+                });
+        // Both columns initially unmeasured, then measured.
+        ctx.yieldFrames(2);
+        step[0] = 1;
+        // A new table with only A enabled; allow A to be measured.
+        ctx.yieldFrames(2);
+        step[0] = 2;
+        // Enable the still-unmeasured B, then let its weight settle.
+        ctx.yieldFrames(2);
     }
 
     /** table_padding: cell padding and borders. */

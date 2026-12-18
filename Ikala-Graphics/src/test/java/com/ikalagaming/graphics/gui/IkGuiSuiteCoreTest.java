@@ -25,11 +25,15 @@ import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.data.WindowSettings;
 import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.enums.Condition;
+import com.ikalagaming.graphics.gui.enums.Direction;
+import com.ikalagaming.graphics.gui.enums.GuiInputSource;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.StyleVariable;
+import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ChildFlags;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
+import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.InputFlags;
 import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.ItemFlags;
@@ -362,9 +366,9 @@ class IkGuiSuiteCoreTest {
         ctx.yieldFrames(4);
     }
 
-    /** window_size_scrollbar_xy: the effect of the horizontal scrollbar on vertical scrolling. */
+    /** window_size_scrollbar: the effect of the horizontal scrollbar on vertical scrolling. */
     @Test
-    void testWindowSizeScrollbarXY() {
+    void testWindowSizeScrollbar() {
         final Vector2f windowSize = new Vector2f();
         final Vector2f itemSize = new Vector2f();
         ctx.setGui(
@@ -399,6 +403,184 @@ class IkGuiSuiteCoreTest {
         ctx.yieldFrames(2);
         assertTrue(window.scrollbarX);
         assertTrue(window.scrollbarY);
+    }
+
+    /** The state of window_size_scrollbar_2. */
+    private static class SizeScrollbarVars {
+        boolean isChild = false;
+        boolean setSize = false;
+        boolean checkUncollapsedScrollbar = false;
+
+        /**
+         * 0 = measured fixed content, 1 = explicit fixed content, 2/3/4 = available space
+         * -100/0/+100.
+         */
+        int contentMode = 0;
+
+        int axis = 0;
+        final Vector2f size = new Vector2f();
+        final Vector2f itemSize = new Vector2f(50, 50);
+        int windowFlags = 0;
+    }
+
+    /**
+     * window_size_scrollbar_2: scrollbar visibility on the first frame of a programmatic resize.
+     * Upstream issues #8020 and #7252.
+     */
+    @Test
+    void testWindowSizeScrollbar2() {
+        final SizeScrollbarVars vars = new SizeScrollbarVars();
+        ctx.setGui(
+                () -> {
+                    if (vars.isChild) {
+                        IkGui.setNextWindowSize(600, 600);
+                        IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS);
+                    } else {
+                        IkGui.setNextWindowSize(100, 100, Condition.APPEARING);
+                    }
+                    if (vars.setSize) {
+                        IkGui.setNextWindowSize(vars.size.x, vars.size.y);
+                        vars.setSize = false;
+                    }
+                    if (vars.contentMode == 1) {
+                        IkGui.setNextWindowContentSize(vars.itemSize.x, vars.itemSize.y);
+                    }
+                    final int windowFlags =
+                            WindowFlags.NO_SAVED_SETTINGS
+                                    | WindowFlags.HORIZONTAL_SCROLLBAR
+                                    | vars.windowFlags;
+                    if (vars.isChild) {
+                        IkGui.beginChild(
+                                "Child",
+                                100,
+                                100,
+                                ChildFlags.BORDERS | ChildFlags.RESIZE_X | ChildFlags.RESIZE_Y,
+                                windowFlags);
+                    } else {
+                        IkGui.begin("Test Window", null, windowFlags);
+                    }
+                    final Window window = IkGuiInternal.getCurrentWindow();
+                    if (vars.checkUncollapsedScrollbar && !window.collapsed) {
+                        ctx.check(!window.scrollbarY, "uncollapsed scrollbar");
+                    }
+                    final Vector2f itemSize = new Vector2f(vars.itemSize);
+                    if (vars.contentMode >= 2) {
+                        final float[] offsets = {-100.0f, 0.0f, 100.0f};
+                        itemSize.setComponent(
+                                vars.axis,
+                                IkGui.getContentRegionAvailable().get(vars.axis)
+                                        + offsets[vars.contentMode - 2]);
+                    }
+                    IkGui.dummy(itemSize);
+                    if (vars.isChild) {
+                        IkGui.endChild();
+                    }
+                    IkGui.end();
+                });
+        for (boolean isChild : new boolean[] {false, true}) {
+            for (int axis = 0; axis < 2; ++axis) {
+                for (int contentMode = 0; contentMode < 5; contentMode++) {
+                    final String d =
+                            "child " + isChild + ", axis " + axis + ", content mode " + contentMode;
+                    vars.isChild = isChild;
+                    vars.axis = axis;
+                    vars.contentMode = contentMode;
+                    vars.itemSize.setComponent(axis, 300.0f);
+                    vars.itemSize.setComponent(axis ^ 1, 50.0f);
+                    vars.size.setComponent(axis, 200.0f);
+                    vars.size.setComponent(axis ^ 1, 50.0f);
+                    vars.setSize = true;
+                    // Settle contents and clear horizontal scrollbar stabilization history between
+                    // cases
+                    ctx.yieldFrames(8);
+                    final Window window =
+                            isChild
+                                    ? ctx.windowInfo("//Test Window/Child")
+                                    : ctx.getWindowByRef("//Test Window");
+                    assertNotNull(window, d);
+                    assertEquals(200.0f, window.size.get(axis), d);
+                    ctx.checkEquals(
+                            contentMode < 2 || contentMode == 4,
+                            axis == 0 ? window.scrollbarX : window.scrollbarY,
+                            d + ", 200");
+
+                    vars.size.setComponent(axis, 400.0f);
+                    vars.setSize = true;
+                    // Check the first resized frame, without waiting for scrollbar visibility to
+                    // catch up
+                    ctx.yieldFrame();
+                    assertEquals(400.0f, window.size.get(axis), d);
+                    ctx.checkEquals(
+                            false,
+                            axis == 0 ? window.scrollbarX : window.scrollbarY,
+                            d + ", first frame at 400");
+                    ctx.yieldFrame();
+
+                    // Available + 100 always overflows: since 1.93.2 (19312), the enlargement
+                    // heuristic creates a 1->0->1 transition.
+                    ctx.checkEquals(
+                            contentMode == 4,
+                            axis == 0 ? window.scrollbarX : window.scrollbarY,
+                            d + ", 400");
+
+                    // Explicit contents use the new size immediately. Measured contents use the
+                    // previous size when shrinking, avoiding a false scrollbar when both the
+                    // window and content filling its available space get smaller.
+                    vars.size.setComponent(axis, 200.0f);
+                    vars.setSize = true;
+                    ctx.yieldFrame();
+                    assertEquals(200.0f, window.size.get(axis), d);
+                    ctx.checkEquals(
+                            contentMode == 1 || contentMode == 4,
+                            axis == 0 ? window.scrollbarX : window.scrollbarY,
+                            d + ", first frame back at 200");
+                    ctx.yieldFrame();
+                    ctx.checkEquals(
+                            contentMode < 2 || contentMode == 4,
+                            axis == 0 ? window.scrollbarX : window.scrollbarY,
+                            d + ", back at 200");
+                }
+            }
+        }
+
+        // Both programmatic auto-fit and ALWAYS_AUTO_RESIZE select the current size on their
+        // auto-fitted axes
+        vars.isChild = false;
+        vars.contentMode = 0;
+        final Window window = ctx.getWindowByRef("//Test Window");
+        assertNotNull(window);
+        for (int axis = 0; axis < 2; ++axis) {
+            for (boolean alwaysAutoResize : new boolean[] {false, true}) {
+                vars.windowFlags = 0;
+                vars.itemSize.set(200, 200);
+                vars.size.set(100, 100);
+                vars.setSize = true;
+                ctx.yieldFrames(8);
+                if (alwaysAutoResize) {
+                    vars.windowFlags = WindowFlags.ALWAYS_AUTO_RESIZE;
+                } else {
+                    vars.size.setComponent(axis, 0.0f);
+                    vars.setSize = true;
+                }
+                ctx.yieldFrame();
+                final String d = "axis " + axis + ", always auto resize " + alwaysAutoResize;
+                assertTrue(window.size.get(axis) > 200.0f, d);
+                ctx.checkEquals(false, axis == 0 ? window.scrollbarX : window.scrollbarY, d);
+            }
+        }
+
+        // Expanding selects the current height even without an API size or auto-fit request
+        vars.windowFlags = 0;
+        vars.size.set(500, 500);
+        vars.setSize = true;
+        ctx.yieldFrames(2);
+        ctx.windowCollapse("//Test Window", true);
+        assertTrue(window.collapsed);
+        // Check in the UI code so windowCollapse() cannot skip a transient scrollbar
+        vars.checkUncollapsedScrollbar = true;
+        ctx.windowCollapse("//Test Window", false);
+        assertFalse(window.collapsed);
+        ctx.check(!window.scrollbarY, "scrollbar after expanding");
     }
 
     /** window_size_unrounded: non-integer sizes and positions are rounded down without drifting. */
@@ -478,6 +660,672 @@ class IkGuiSuiteCoreTest {
         }
     }
 
+    /**
+     * window_size_constraints_2: constrained border and corner resizing, including shrinking and a
+     * stationary mouse. Upstream issues #6210 and #8028.
+     */
+    @Test
+    void testWindowSizeConstraints2() {
+        final float[] aspectRatio = {1.0f};
+        final int[] resizeAxisMask = {-1};
+        final int[] seenMasks = {0};
+        ctx.setGui(
+                () -> {
+                    seenMasks[0] = 0;
+                    // Aspect ratio constraint
+                    IkGui.setNextWindowSizeConstraints(
+                            0,
+                            0,
+                            Float.MAX_VALUE,
+                            Float.MAX_VALUE,
+                            data -> {
+                                ctx.check(
+                                        data.resizeAxisMask >= 0 && data.resizeAxisMask <= 3,
+                                        "resize axis mask " + data.resizeAxisMask);
+                                resizeAxisMask[0] = data.resizeAxisMask;
+                                seenMasks[0] |= 1 << data.resizeAxisMask;
+                                if (data.resizeAxisMask == 2) {
+                                    data.desiredSize.x = data.desiredSize.y * aspectRatio[0];
+                                } else if (data.resizeAxisMask == 1
+                                        || data.desiredSize.x / aspectRatio[0]
+                                                > data.desiredSize.y) {
+                                    data.desiredSize.y = data.desiredSize.x / aspectRatio[0];
+                                } else {
+                                    data.desiredSize.x = data.desiredSize.y * aspectRatio[0];
+                                }
+                            });
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS | WindowFlags.NO_SCROLLBAR);
+                    IkGui.dummy(10, 10);
+                    IkGui.end();
+                });
+        ctx.context.io.configWindowsResizeFromEdges = true;
+
+        final Window window = ctx.getWindowByRef("Test Window");
+        final Vector2f initialPos = new Vector2f(IkGui.getMainViewport().position).add(200, 150);
+        // {grab x, grab y, axis mask}
+        final float[][] testDatas = {
+            // Left: keep right/top fixed, change height at bottom
+            {0, 0.5f, 1},
+            // Right: keep left/top fixed, change height at bottom
+            {1, 0.5f, 1},
+            // Top: keep left/bottom fixed, change width at right
+            {0.5f, 0, 2},
+            // Bottom: keep left/top fixed, change width at right
+            {0.5f, 1, 2},
+            // Lower-left: keep the opposite corner fixed
+            {0, 1, 3},
+            // Lower-right (upper corner grips are not enabled)
+            {1, 1, 3},
+        };
+        // Square, landscape, portrait
+        final float[] aspectRatios = {1.0f, 2.0f, 0.5f};
+        for (float ratio : aspectRatios) {
+            for (float[] testData : testDatas) {
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    final float grabX = testData[0];
+                    final float grabY = testData[1];
+                    final int axisMask = (int) testData[2];
+                    final String d =
+                            "ratio "
+                                    + ratio
+                                    + ", grip/border ("
+                                    + grabX
+                                    + ","
+                                    + grabY
+                                    + "), "
+                                    + "direction "
+                                    + sign;
+                    aspectRatio[0] = ratio;
+                    final Vector2f initialSize = new Vector2f(240 * ratio, 240);
+                    IkGuiImplWindows.setWindowPos(
+                            window, initialPos.x, initialPos.y, Condition.ALWAYS);
+                    IkGuiImplWindows.setWindowSize(
+                            window, initialSize.x, initialSize.y, Condition.ALWAYS);
+                    ctx.yieldFrames(2);
+                    // Ordinary constraint evaluation has no directional preference
+                    assertEquals(1 << 0, seenMasks[0], d);
+
+                    final Vector2f mousePos =
+                            new Vector2f(initialSize).mul(grabX, grabY).add(initialPos);
+                    if (axisMask == 3) {
+                        mousePos.add(grabX == 0 ? 2.0f : -2.0f, -2.0f);
+                    }
+                    final Vector2f delta = new Vector2f();
+                    delta.x = (axisMask & 1) != 0 ? 40 * ratio * sign : 0;
+                    delta.y = (axisMask & 2) != 0 ? (axisMask == 3 ? 20.0f : 40.0f) * sign : 0;
+                    if (grabX == 0) {
+                        delta.x = -delta.x;
+                    }
+                    if (grabY == 0) {
+                        delta.y = -delta.y;
+                    }
+                    final float expectedHeight =
+                            240 + ((axisMask == 3 && sign < 0) ? -20.0f : 40.0f * sign);
+                    final Vector2f expectedSize =
+                            new Vector2f(expectedHeight * ratio, expectedHeight);
+                    final Vector2f expectedPos = new Vector2f(initialPos);
+                    if (grabX == 0) {
+                        expectedPos.x += initialSize.x - expectedSize.x;
+                    }
+                    if (grabY == 0) {
+                        expectedPos.y += initialSize.y - expectedSize.y;
+                    }
+
+                    ctx.mouseMoveToPos(mousePos.x, mousePos.y);
+                    ctx.mouseDown(MouseButton.LEFT);
+                    ctx.mouseMoveToPos(mousePos.x + delta.x, mousePos.y + delta.y);
+                    for (int frame = 0; frame < 4; frame++) {
+                        assertEquals(expectedSize, window.size, d);
+                        assertEquals(expectedPos, window.position, d);
+                        assertEquals(axisMask, resizeAxisMask[0], d);
+                        assertEquals((1 << 0) | (1 << axisMask), seenMasks[0], d);
+                        // Check each stationary frame: a two-frame oscillation must not go
+                        // unnoticed
+                        ctx.yieldFrame();
+                    }
+                    ctx.mouseUp(MouseButton.LEFT);
+                    ctx.yieldFrame();
+                    // The drag's mask must not leak into subsequent sizing calls
+                    assertEquals(1 << 0, seenMasks[0], d);
+                    assertEquals(expectedSize, window.size, d);
+                    assertEquals(expectedPos, window.position, d);
+                }
+            }
+        }
+    }
+
+    /**
+     * window_size_constraints_autofit: double clicking a border applies the callback's complete
+     * result, on the double click frame itself.
+     */
+    @Test
+    void testWindowSizeConstraintsAutofit() {
+        ctx.setGui(
+                () -> {
+                    IkGui.setNextWindowSizeConstraints(
+                            0,
+                            0,
+                            Float.MAX_VALUE,
+                            Float.MAX_VALUE,
+                            data -> {
+                                final float max = Math.max(data.desiredSize.x, data.desiredSize.y);
+                                data.desiredSize.set(max, max);
+                            });
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS | WindowFlags.NO_SCROLLBAR);
+                    IkGui.dummy(600, 550);
+                    if (IkGui.isMouseDoubleClicked(MouseButton.LEFT)) {
+                        final Vector2f size = IkGui.getWindowSize();
+                        // A later begin() could otherwise repair the discarded dimension and hide
+                        // the bug
+                        ctx.checkEquals(size.x, size.y, "double click size");
+                        ctx.check(size.x > 400.0f, "double click width " + size.x);
+                    }
+                    IkGui.end();
+                });
+        ctx.context.io.configWindowsResizeFromEdges = true;
+        final Window window = ctx.getWindowByRef("Test Window");
+        // {grab x, grab y, pivot x, pivot y}
+        final float[][] testCases = {
+            // Left
+            {0, 0.5f, 1, 0},
+            // Right
+            {1, 0.5f, 0, 0},
+            // Top
+            {0.5f, 0, 0, 1},
+            // Bottom
+            {0.5f, 1, 0, 0},
+        };
+        for (float[] testCase : testCases) {
+            final Vector2f initialPos =
+                    new Vector2f(IkGui.getMainViewport().position).add(500, 350);
+            IkGuiImplWindows.setWindowPos(window, initialPos.x, initialPos.y, Condition.ALWAYS);
+            IkGuiImplWindows.setWindowSize(window, 400, 400, Condition.ALWAYS);
+            ctx.yieldFrames(2);
+            ctx.mouseTeleportToPos(
+                    window.position.x + window.size.x * testCase[0],
+                    window.position.y + window.size.y * testCase[1],
+                    true);
+            ctx.mouseDoubleClick(MouseButton.LEFT);
+            assertEquals(
+                    new Vector2f(400, 400)
+                            .sub(window.size)
+                            .mul(testCase[2], testCase[3])
+                            .add(initialPos),
+                    window.position,
+                    "grab " + testCase[0] + "," + testCase[1]);
+        }
+    }
+
+    /** The state of window_size_with_pos_pivot. */
+    private static class WindowPosPivotResizeVars {
+        final Vector2f anchor = new Vector2f(800, 500);
+        final Vector2f pivot = new Vector2f();
+        Condition cond = Condition.ALWAYS;
+        boolean setPos = true;
+
+        /** 0: none, 1: square, 2: steps of 7 pixels. */
+        int constraint = 0;
+    }
+
+    /** A resize handle of window_size_with_pos_pivot. */
+    private record WindowPosPivotResizeHandle(float grabPosX, float grabPosY, int axisMask) {
+        float grabPos(int axis) {
+            return axis == 0 ? grabPosX : grabPosY;
+        }
+
+        boolean isPinned(Vector2f pivot) {
+            return ((axisMask & 1) != 0 && grabPosX == pivot.x)
+                    || ((axisMask & 2) != 0 && grabPosY == pivot.y);
+        }
+
+        Vector2f calcPos(Window window) {
+            final Vector2f mousePos =
+                    new Vector2f(window.size).mul(grabPosX, grabPosY).add(window.position);
+            if (axisMask == 3) {
+                mousePos.add(grabPosX == 0 ? 2.0f : -2.0f, -2.0f);
+            }
+            return mousePos;
+        }
+    }
+
+    private static final WindowPosPivotResizeHandle[] WINDOW_POS_PIVOT_RESIZE_HANDLES = {
+        // Left, Right borders
+        new WindowPosPivotResizeHandle(0.0f, 0.5f, 1),
+        new WindowPosPivotResizeHandle(1.0f, 0.5f, 1),
+        // Upper, Bottom borders
+        new WindowPosPivotResizeHandle(0.5f, 0.0f, 2),
+        new WindowPosPivotResizeHandle(0.5f, 1.0f, 2),
+        // Lower-Left, Lower-Right
+        new WindowPosPivotResizeHandle(0.0f, 1.0f, 3),
+        new WindowPosPivotResizeHandle(1.0f, 1.0f, 3),
+    };
+
+    /** Truncate a vector's components toward zero, like upstream's ImTrunc(). */
+    private static Vector2f trunc(Vector2f v) {
+        return new Vector2f((int) v.x, (int) v.y);
+    }
+
+    /**
+     * window_size_with_pos_pivot: setNextWindowPos() anchors manual resizing at its pivot, only on
+     * frames where its condition is honored. Upstream issues #9037 and #5053.
+     */
+    @Test
+    void testWindowSizeWithPosPivot() {
+        final WindowPosPivotResizeVars vars = new WindowPosPivotResizeVars();
+        ctx.setGui(
+                () -> {
+                    if (vars.setPos) {
+                        IkGui.setNextWindowPos(
+                                vars.anchor.x,
+                                vars.anchor.y,
+                                vars.cond,
+                                vars.pivot.x,
+                                vars.pivot.y);
+                    }
+                    if (vars.constraint != 0) {
+                        IkGui.setNextWindowSizeConstraints(
+                                0,
+                                0,
+                                Float.MAX_VALUE,
+                                Float.MAX_VALUE,
+                                data -> {
+                                    if (vars.constraint == 1) {
+                                        // Square
+                                        if (data.resizeAxisMask == 2) {
+                                            data.desiredSize.x = data.desiredSize.y;
+                                        } else {
+                                            data.desiredSize.y = data.desiredSize.x;
+                                        }
+                                    } else {
+                                        // A step that doesn't align with the tested pivots
+                                        data.desiredSize.x =
+                                                (float) Math.floor(data.desiredSize.x / 7.0f + 0.5f)
+                                                        * 7.0f;
+                                        data.desiredSize.y =
+                                                (float) Math.floor(data.desiredSize.y / 7.0f + 0.5f)
+                                                        * 7.0f;
+                                    }
+                                });
+                    }
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS
+                                    | WindowFlags.NO_MOVE
+                                    | WindowFlags.NO_SCROLLBAR);
+                    IkGui.dummy(40, 40);
+                    if (vars.setPos && vars.cond == Condition.ALWAYS) {
+                        // Check the resize frame itself, before the next begin() can repair
+                        // positioning
+                        ctx.checkEquals(
+                                trunc(
+                                        new Vector2f(vars.anchor)
+                                                .sub(IkGui.getWindowSize().mul(vars.pivot))),
+                                IkGui.getWindowPos(),
+                                "anchored position");
+                    }
+                    IkGui.end();
+                });
+
+        final var g = ctx.context;
+        g.io.configWindowsResizeFromEdges = true;
+        final Window window = ctx.getWindowByRef("Test Window");
+        vars.anchor.set(IkGui.getMainViewport().position).add(800, 500);
+        // Set to true for the original exhaustive drag, auto-fit and rounding matrices
+        final boolean fullMatrix = false;
+        // {pivot x, pivot y, drag mask unconstrained, drag mask square, auto-fit mask}. Mask bits
+        // index the six handles above: left, right, top, bottom, lower-left, lower-right.
+        final float[][] testCases = {
+            // Pinned left/top; auto-fit opposite handles
+            {0.0f, 0.0f, 0x05, 0x00, 0x2A},
+            // Pinned corner activates adjacent border, with square constraint
+            {1.0f, 0.0f, 0x00, 0x20, 0x10},
+            // Fully pinned lower-left corner
+            {0.0f, 1.0f, 0x10, 0x00, 0x00},
+            // Pinned right/bottom/corner; top/left auto-fit
+            {1.0f, 1.0f, 0x2A, 0x00, 0x05},
+            // Every handle, both directions
+            {0.5f, 0.5f, 0x3F, 0x00, 0x3F},
+            // One pinned axis with constrained resizing of the other
+            {0.0f, 0.5f, 0x00, 0x10, 0x00},
+            // Every handle with asymmetric pivot and square constraint
+            {0.25f, 0.75f, 0x00, 0x3F, 0x00},
+        };
+        for (float[] testCase : testCases) {
+            for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
+                for (int square = 0; square < 2; square++) {
+                    for (int sign = -1; sign <= 1; sign += 2) {
+                        if (!fullMatrix && ((int) testCase[2 + square] & (1 << handleN)) == 0) {
+                            continue;
+                        }
+                        final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
+                        final WindowPosPivotResizeHandle testData =
+                                WINDOW_POS_PIVOT_RESIZE_HANDLES[handleN];
+                        final String d =
+                                "pivot "
+                                        + pivot
+                                        + ", handle "
+                                        + handleN
+                                        + ", square "
+                                        + square
+                                        + ", direction "
+                                        + sign;
+                        vars.pivot.set(pivot);
+                        vars.constraint = square;
+                        final Vector2f initialSize =
+                                new Vector2f(240, square != 0 ? 240.0f : 200.0f);
+                        IkGuiImplWindows.setWindowSize(
+                                window, initialSize.x, initialSize.y, Condition.ALWAYS);
+                        ctx.yieldFrames(2);
+                        final boolean pinned = testData.isPinned(pivot);
+                        final Vector2f mousePos = testData.calcPos(window);
+                        final Vector2f delta = new Vector2f();
+                        final Vector2f expectedSize = new Vector2f(initialSize);
+                        for (int axis = 0; axis < 2; axis++) {
+                            if ((testData.axisMask() & (1 << axis)) != 0) {
+                                delta.setComponent(
+                                        axis,
+                                        40.0f * sign * (testData.grabPos(axis) - pivot.get(axis)));
+                                if (!pinned) {
+                                    expectedSize.setComponent(
+                                            axis, expectedSize.get(axis) + 40.0f * sign);
+                                } else {
+                                    // Attempt to drag a pinned handle, too
+                                    delta.setComponent(axis, 40.0f * sign);
+                                }
+                            }
+                        }
+                        if (square != 0 && !pinned) {
+                            expectedSize.x = expectedSize.y = 240.0f + 40.0f * sign;
+                        }
+                        ctx.mouseMoveToPos(mousePos.x, mousePos.y);
+                        ctx.mouseDown(MouseButton.LEFT);
+                        if (pinned && g.activeID != 0) {
+                            // A disabled corner grip may be covered by its enabled adjacent border
+                            assertEquals(3, testData.axisMask(), d);
+                            final int axis = (testData.grabPosX() == pivot.x) ? 1 : 0;
+                            assertNotEquals(testData.grabPos(axis), pivot.get(axis), d);
+                            final int borderN = axis * 2 + (int) testData.grabPos(axis);
+                            assertEquals(
+                                    IkGuiInternal.getWindowResizeHandleID(window, borderN),
+                                    g.activeID,
+                                    d);
+                            expectedSize.setComponent(
+                                    axis,
+                                    expectedSize.get(axis)
+                                            + delta.get(axis)
+                                                    / (testData.grabPos(axis) - pivot.get(axis)));
+                            if (square != 0) {
+                                expectedSize.setComponent(axis ^ 1, expectedSize.get(axis));
+                            }
+                        } else if (!pinned) {
+                            assertNotEquals(0, g.activeID, d);
+                        }
+                        ctx.mouseMoveToPos(mousePos.x + delta.x, mousePos.y + delta.y);
+                        for (int frame = 0; frame < 4; frame++) {
+                            assertEquals(expectedSize, window.size, d);
+                            // Check every stationary frame to catch feedback loops
+                            ctx.yieldFrame();
+                        }
+                        ctx.mouseUp(MouseButton.LEFT);
+                        assertEquals(expectedSize, window.size, d);
+                    }
+                }
+            }
+        }
+
+        // Pixel-rounded positioning must not resize a window on click or feed back into stationary
+        // dragging.
+        // {pivot x, pivot y, handle, constraint, fractional}
+        final float[][] roundingCasesDefault = {
+            // Odd size at center pivot: border/corner, X/Y and both sides
+            {0.50f, 0.50f, 1, 0, 0},
+            {0.50f, 0.50f, 2, 0, 0},
+            {0.50f, 0.50f, 4, 0, 0},
+            {0.50f, 0.50f, 5, 0, 0},
+            // 299px regression; near-pinned edges amplify rounding errors
+            {0.99f, 0.50f, 1, 0, 0},
+            {0.99f, 0.50f, 1, 0, 1},
+            {0.01f, 0.50f, 0, 0, 1},
+            {0.50f, 0.99f, 3, 0, 1},
+            {0.50f, 0.01f, 2, 0, 1},
+            // Fractional anchors and steps on borders and corners
+            {0.25f, 0.75f, 0, 2, 1},
+            {0.25f, 0.75f, 2, 2, 1},
+            {0.25f, 0.75f, 4, 2, 1},
+            {0.25f, 0.75f, 5, 2, 1},
+            // Square constraint moving the other axis
+            {0.99f, 0.50f, 1, 1, 1},
+            {0.50f, 0.99f, 3, 1, 1},
+            {0.25f, 0.75f, 4, 1, 1},
+        };
+        final java.util.List<float[]> roundingCases = new java.util.ArrayList<>();
+        if (fullMatrix) {
+            final float[][] pivots = {
+                {0.5f, 0.5f},
+                {0.99f, 0.5f},
+                {0.5f, 0.99f},
+                {0.01f, 0.5f},
+                {0.5f, 0.01f},
+                {0, 0},
+                {1, 1},
+                {0.25f, 0.75f}
+            };
+            for (float[] pivot : pivots) {
+                for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
+                    for (int fractional = 0; fractional < 2; fractional++) {
+                        for (int constraint = 0; constraint < 3; constraint++) {
+                            roundingCases.add(
+                                    new float[] {
+                                        pivot[0], pivot[1], handleN, constraint, fractional
+                                    });
+                        }
+                    }
+                }
+            }
+        } else {
+            roundingCases.addAll(java.util.Arrays.asList(roundingCasesDefault));
+        }
+        for (float[] testCase : roundingCases) {
+            final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
+            final WindowPosPivotResizeHandle testData =
+                    WINDOW_POS_PIVOT_RESIZE_HANDLES[(int) testCase[2]];
+            final int constraint = (int) testCase[3];
+            final boolean fractional = testCase[4] != 0;
+            if (testData.isPinned(pivot)) {
+                continue;
+            }
+            final String d =
+                    "pivot "
+                            + pivot
+                            + ", handle "
+                            + (int) testCase[2]
+                            + ", fractional "
+                            + fractional
+                            + ", constraint "
+                            + constraint;
+            vars.pivot.set(pivot);
+            vars.anchor
+                    .set(IkGui.getMainViewport().position)
+                    .add(800, 500)
+                    .add(fractional ? 0.25f : 0, fractional ? 0.75f : 0);
+            vars.constraint = constraint;
+            final Vector2f initialSize =
+                    (constraint == 2)
+                            ? new Vector2f(301, 203)
+                            : (constraint == 1) ? new Vector2f(299, 299) : new Vector2f(299, 199);
+            IkGuiImplWindows.setWindowSize(window, initialSize.x, initialSize.y, Condition.ALWAYS);
+            ctx.yieldFrames(2);
+            final Vector2f mousePos = testData.calcPos(window);
+            ctx.mouseTeleportToPos(mousePos.x, mousePos.y, true);
+            ctx.mouseDown(MouseButton.LEFT);
+            // No movement: including 299px with pivot 0.99, which previously collapsed to 200px
+            assertEquals(initialSize, window.size, d);
+            ctx.yieldFrames(3);
+            assertEquals(initialSize, window.size, d);
+
+            final Vector2f delta =
+                    new Vector2f(
+                            (testData.axisMask() & 1) != 0
+                                    ? ((testData.grabPosX() == 0) ? -1.0f : 1.0f)
+                                    : 0.0f,
+                            (testData.axisMask() & 2) != 0
+                                    ? ((testData.grabPosY() == 0) ? -1.0f : 1.0f)
+                                    : 0.0f);
+            for (int sign = -1; sign <= 1; sign += 2) {
+                ctx.mouseTeleportToPos(
+                        mousePos.x + delta.x * sign, mousePos.y + delta.y * sign, true);
+                final Vector2f resized = new Vector2f(window.size);
+                for (int frame = 0; frame < 4; frame++) {
+                    ctx.yieldFrame();
+                    // Check individual frames, including with step constraints
+                    assertEquals(resized, window.size, d + ", sign " + sign);
+                }
+                if (constraint != 2) {
+                    for (int axis = 0; axis < 2; axis++) {
+                        if ((testData.axisMask() & (1 << axis)) != 0) {
+                            assertTrue(
+                                    (resized.get(axis) - initialSize.get(axis)) * sign > 0.0f,
+                                    d + ", sign " + sign + ", axis " + axis);
+                        }
+                    }
+                }
+                ctx.mouseTeleportToPos(mousePos.x, mousePos.y, true);
+                // Returning to the click location must restore the original size exactly
+                assertEquals(initialSize, window.size, d + ", sign " + sign);
+            }
+            ctx.mouseUp(MouseButton.LEFT);
+            assertEquals(initialSize, window.size, d);
+        }
+
+        vars.anchor.set(IkGui.getMainViewport().position).add(800, 500);
+
+        // Ignored conditions and omitting setNextWindowPos() must not leave a persistent anchor
+        vars.constraint = 0;
+        vars.pivot.set(0, 0);
+        final Condition[] conditions = {
+            Condition.ONCE, Condition.FIRST_USE_EVER, Condition.APPEARING, Condition.ALWAYS
+        };
+        for (Condition cond : conditions) {
+            vars.cond = cond;
+            vars.setPos = cond != Condition.ALWAYS;
+            IkGuiImplWindows.setWindowPos(
+                    window, vars.anchor.x - 240, vars.anchor.y - 200, Condition.ALWAYS);
+            IkGuiImplWindows.setWindowSize(window, 240, 200, Condition.ALWAYS);
+            ctx.yieldFrames(2);
+            final Vector2f initialPos = new Vector2f(window.position);
+            ctx.mouseMoveToPos(initialPos.x, initialPos.y + 100);
+            ctx.mouseDragWithDelta(-40, 0);
+            assertEquals(new Vector2f(280, 200), window.size, cond.toString());
+            assertEquals(new Vector2f(initialPos).sub(40, 0), window.position, cond.toString());
+        }
+
+        // Double click auto-fit must preserve the anchor on the click frame, including constraints
+        // on the other axis
+        vars.setPos = true;
+        vars.cond = Condition.ALWAYS;
+        for (float[] testCase : testCases) {
+            for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
+                for (int square = 0; square < 2; square++) {
+                    if (!fullMatrix && ((int) testCase[4] & (1 << handleN)) == 0) {
+                        continue;
+                    }
+                    final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
+                    final WindowPosPivotResizeHandle testData =
+                            WINDOW_POS_PIVOT_RESIZE_HANDLES[handleN];
+                    if (testData.isPinned(pivot)) {
+                        continue;
+                    }
+                    final String d =
+                            "auto-fit pivot "
+                                    + pivot
+                                    + ", handle "
+                                    + handleN
+                                    + ", square "
+                                    + square;
+                    vars.pivot.set(pivot);
+                    vars.constraint = square;
+                    IkGuiImplWindows.setWindowSize(window, 240, 240, Condition.ALWAYS);
+                    ctx.yieldFrames(2);
+                    final Vector2f mousePos = testData.calcPos(window);
+                    ctx.mouseTeleportToPos(mousePos.x, mousePos.y, true);
+                    ctx.mouseDoubleClick(MouseButton.LEFT);
+                    for (int axis = 0; axis < 2; axis++) {
+                        if (square != 0 || (testData.axisMask() & (1 << axis)) != 0) {
+                            assertTrue(window.size.get(axis) < 240.0f, d + ", axis " + axis);
+                        } else {
+                            assertEquals(240.0f, window.size.get(axis), d + ", axis " + axis);
+                        }
+                    }
+                    if (square != 0) {
+                        assertEquals(window.size.x, window.size.y, d);
+                    }
+                }
+            }
+        }
+
+        // Starting setNextWindowPos() or changing its pivot during a drag must immediately stop
+        // resizing a pinned handle
+        vars.constraint = 0;
+        for (float[] grabPos : new float[][] {{0, 0.5f}, {0, 1}}) {
+            for (int setPos = 0; setPos < 2; setPos++) {
+                final String d = "grab " + grabPos[0] + "," + grabPos[1] + ", set pos " + setPos;
+                vars.setPos = setPos != 0;
+                vars.pivot.set(0.5f, 0.5f);
+                IkGuiImplWindows.setWindowSize(window, 240, 200, Condition.ALWAYS);
+                ctx.yieldFrames(2);
+                final Vector2f mousePos =
+                        new Vector2f(window.size)
+                                .mul(grabPos[0], grabPos[1])
+                                .add(window.position)
+                                .add(1, -1);
+                ctx.mouseMoveToPos(mousePos.x, mousePos.y);
+                ctx.mouseDown(MouseButton.LEFT);
+                assertNotEquals(0, g.activeID, d);
+                vars.setPos = true;
+                vars.pivot.x = 0;
+                ctx.yieldFrame();
+                assertEquals(new Vector2f(240, 200), window.size, d);
+                ctx.yieldFrame();
+                // Normal active ID lifetime handling clears the skipped handle next frame
+                assertEquals(0, g.activeID, d);
+                ctx.mouseMoveToPos(mousePos.x - 40, mousePos.y - 40);
+                assertEquals(new Vector2f(240, 200), window.size, d);
+                ctx.mouseUp(MouseButton.LEFT);
+            }
+        }
+
+        // Keyboard resizing also repositions from the final constrained size
+        vars.pivot.set(0.5f, 1);
+        vars.constraint = 1;
+        IkGuiImplWindows.setWindowSize(window, 240, 240, Condition.ALWAYS);
+        ctx.yieldFrames(2);
+        g.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
+        ctx.setInputMode(GuiInputSource.KEYBOARD);
+        ctx.windowFocus("Test Window");
+        final int windowingChord = g.configNavWindowingKeyNext;
+        final int windowingMods = KeyChord.ofMods(KeyChord.getMods(windowingChord));
+        ctx.keyDown(windowingMods);
+        for (int n = 0; n < g.windowFocusOrder.size() && g.navWindowingTarget != window; n++) {
+            ctx.keyPress(KeyChord.getKey(windowingChord));
+        }
+        assertSame(window, g.navWindowingTarget);
+        ctx.keyDown(KeyChord.ofMods(KeyModFlags.SHIFT));
+        ctx.keyDown(Key.ARROW_RIGHT);
+        ctx.sleepNoSkip(0.05f, 1.0f / 60.0f);
+        ctx.keyUp(Key.ARROW_RIGHT);
+        assertTrue(window.size.x > 240.0f);
+        assertEquals(window.size.x, window.size.y);
+        ctx.keyUp(KeyChord.ofMods(KeyModFlags.SHIFT));
+        ctx.keyUp(windowingMods);
+    }
+
     /** window_size_auto_basic: basic window auto resizing. */
     @Test
     void testWindowSizeAutoBasic() {
@@ -538,7 +1386,7 @@ class IkGuiSuiteCoreTest {
         final Window window = ctx.getWindowByRef("");
         assertNotNull(window);
         // The same as resizing to (0, 0), but more explicit
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+        ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
         assertFalse(window.scrollbarX);
         assertFalse(window.scrollbarY);
         final Vector2f sizeAutoFitBoth = new Vector2f(window.size);
@@ -546,12 +1394,133 @@ class IkGuiSuiteCoreTest {
         assertFalse(window.scrollbarX);
         assertTrue(window.scrollbarY);
         // The right border
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 4 + 1));
+        ctx.itemDoubleClick(
+                IkGuiInternal.getWindowResizeHandleID(window, Direction.RIGHT.ordinal()));
         assertEquals(sizeAutoFitBoth.x + ctx.context.style.variable.scrollbarSize, window.size.x);
         assertFalse(window.scrollbarX);
         assertTrue(window.scrollbarY);
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+        ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
         assertEquals(sizeAutoFitBoth, window.size);
+    }
+
+    /** The state of window_size_auto_with_manual_resize. */
+    private static class AutoManualResizeVars {
+        int autoAxis = 0;
+        boolean explicitHandles = true;
+        final Vector2f contentSize = new Vector2f(120, 80);
+        int callbackOutputAxisMask = 0;
+    }
+
+    /**
+     * window_size_auto_with_manual_resize: resize handles stay usable on the other axis while one
+     * axis auto-fits. Upstream issue #6382.
+     */
+    @Test
+    void testWindowSizeAutoWithManualResize() {
+        final AutoManualResizeVars vars = new AutoManualResizeVars();
+        ctx.setGui(
+                () -> {
+                    final Window window = IkGuiInternal.findWindowByName("Test Window");
+                    final Vector2f size =
+                            window != null ? new Vector2f(window.sizeFull) : new Vector2f(300, 300);
+                    size.setComponent(vars.autoAxis, 0.0f);
+                    IkGui.setNextWindowSize(size.x, size.y);
+                    if (vars.explicitHandles) {
+                        IkGuiInternal.setNextWindowAllowResizeFlags(0xFF);
+                    }
+                    IkGui.setNextWindowSizeConstraints(
+                            0,
+                            0,
+                            Float.MAX_VALUE,
+                            Float.MAX_VALUE,
+                            data -> vars.callbackOutputAxisMask = data.resizeAxisMask);
+                    IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS);
+                    IkGui.dummy(vars.contentSize);
+                    IkGui.end();
+                });
+        final Window window = ctx.getWindowByRef("Test Window");
+        final var g = ctx.context;
+        assertNotNull(window);
+        // Upstream's test engine always enables gamepad navigation
+        g.io.configFlags |= ConfigFlags.NAV_ENABLE_GAMEPAD;
+        g.io.backendFlags |= BackendFlags.HAS_GAMEPAD;
+        for (int autoAxis = 0; autoAxis < 2; ++autoAxis) {
+            vars.autoAxis = autoAxis;
+            vars.explicitHandles = true;
+            for (int handle = 0; handle < 8; handle++) {
+                final String d = "auto axis " + autoAxis + ", handle " + handle;
+                vars.contentSize.set(120, 80);
+                IkGuiImplWindows.setWindowPos(window, 300, 200, Condition.ALWAYS);
+                IkGuiImplWindows.setWindowSize(window, 300, 300, Condition.ALWAYS);
+                ctx.yieldFrames(3);
+                final Vector2f beforeSize = new Vector2f(window.size);
+                final Vector2f beforePos = new Vector2f(window.position);
+                final int handleAxisMask = (handle < 2) ? 0x01 : (handle < 4) ? 0x02 : 0x03;
+                final int actionAxisMask = handleAxisMask & ~(1 << autoAxis);
+                final int handleID = IkGuiInternal.getWindowResizeHandleID(window, handle);
+                ctx.mouseMove(handleID);
+                ctx.mouseDown(MouseButton.LEFT);
+                ctx.mouseMoveToPos(g.io.mousePosition.x + 30, g.io.mousePosition.y + 40);
+                assertEquals(beforeSize.get(autoAxis), window.size.get(autoAxis), d);
+                assertEquals(beforePos.get(autoAxis), window.position.get(autoAxis), d);
+                if (actionAxisMask != 0) {
+                    assertNotEquals(beforeSize.get(autoAxis ^ 1), window.size.get(autoAxis ^ 1), d);
+                    assertEquals(actionAxisMask, vars.callbackOutputAxisMask, d);
+                } else {
+                    assertEquals(beforeSize, window.size, d);
+                }
+                final Vector2f heldSize = new Vector2f(window.size);
+                // Stationary dragging must not override auto-fit or drift on the other axis
+                ctx.yieldFrames(2);
+                assertEquals(heldSize, window.size, d);
+                vars.contentSize.setComponent(autoAxis, vars.contentSize.get(autoAxis) + 30.0f);
+                ctx.yieldFrames(2);
+                assertTrue(window.size.get(autoAxis) > heldSize.get(autoAxis), d);
+                assertEquals(heldSize.get(autoAxis ^ 1), window.size.get(autoAxis ^ 1), d);
+                ctx.mouseUp(MouseButton.LEFT);
+
+                final Vector2f beforeAutofit = new Vector2f(window.size);
+                ctx.itemDoubleClick(handleID);
+                assertEquals(beforeAutofit.get(autoAxis), window.size.get(autoAxis), d);
+                if (actionAxisMask != 0) {
+                    assertTrue(window.size.get(autoAxis ^ 1) < beforeAutofit.get(autoAxis ^ 1), d);
+                } else {
+                    assertEquals(beforeAutofit, window.size, d);
+                }
+            }
+
+            // With border resizing disabled, the default bottom-right grip still permits
+            // mouse/nav resizing on the other axis
+            final String d = "auto axis " + autoAxis;
+            vars.explicitHandles = false;
+            g.io.configWindowsResizeFromEdges = false;
+            ctx.yieldFrames(2);
+            final int gripID = IkGuiInternal.getWindowResizeHandleID(window, 7);
+            assertTrue(ctx.itemExists(gripID), d);
+            final Vector2f beforeGrip = new Vector2f(window.size);
+            ctx.itemDragWithDelta(gripID, 30, 40);
+            assertTrue(window.size.get(autoAxis ^ 1) > beforeGrip.get(autoAxis ^ 1), d);
+            assertEquals(beforeGrip.get(autoAxis), window.size.get(autoAxis), d);
+            ctx.windowFocus(window);
+            // The gamepad's menu key
+            ctx.keyDown(Key.GAMEPAD_FACE_LEFT);
+            assertSame(window, g.navWindowingTarget, d);
+            final Vector2f sizeBeforeNav = new Vector2f(window.size);
+            final Key allowedKey = (autoAxis == 0) ? Key.GAMEPAD_DPAD_DOWN : Key.GAMEPAD_DPAD_RIGHT;
+            final Key blockedKey = (autoAxis == 0) ? Key.GAMEPAD_DPAD_RIGHT : Key.GAMEPAD_DPAD_DOWN;
+            ctx.keyDown(allowedKey);
+            ctx.sleepNoSkip(0.05f, 1.0f / 60.0f);
+            assertTrue(window.size.get(autoAxis ^ 1) > sizeBeforeNav.get(autoAxis ^ 1), d);
+            assertEquals(sizeBeforeNav.get(autoAxis), window.size.get(autoAxis), d);
+            ctx.keyUp(allowedKey);
+            final Vector2f sizeAfterNav = new Vector2f(window.size);
+            ctx.keyDown(blockedKey);
+            ctx.sleepNoSkip(0.05f, 1.0f / 60.0f);
+            assertEquals(sizeAfterNav, window.size, d);
+            ctx.keyUp(blockedKey);
+            ctx.keyUp(Key.GAMEPAD_FACE_LEFT);
+            g.io.configWindowsResizeFromEdges = true;
+        }
     }
 
     /**
@@ -1989,7 +2958,7 @@ class IkGuiSuiteCoreTest {
         assertNotNull(window);
         assertNotNull(child);
         // Then auto-fit, which upstream does by resizing to (-1, -1)
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+        ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
 
         assertEquals(window.size.x - style.windowPadding.y * 2.0f, child.size.x);
         assertEquals(
@@ -2001,7 +2970,7 @@ class IkGuiSuiteCoreTest {
         count[0] = 20;
         ctx.yieldFrame();
         // Auto-fit
-        ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+        ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
         assertEquals(window.size.x - style.windowPadding.y * 2.0f, child.size.x);
         assertEquals(IkGui.getTextLineHeightWithSpacing() * 10, child.size.y);
     }
@@ -2145,6 +3114,105 @@ class IkGuiSuiteCoreTest {
 
         ctx.itemClick("Set width to 200");
         assertEquals(200.0f, child1.size.x);
+    }
+
+    /**
+     * window_child_resize_relative_mode: relative resizing mode. Parent scrolling must not feed
+     * back into border or corner resizing, including stationary dragging.
+     */
+    @Test
+    void testWindowChildResizeRelativeMode() {
+        final int[] handleVar = {7};
+        ctx.setGui(
+                () -> {
+                    IkGui.setNextWindowSize(500, 500, Condition.ALWAYS);
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS | WindowFlags.HORIZONTAL_SCROLLBAR);
+                    IkGui.setCursorPos(150, 150);
+                    IkGuiInternal.setNextWindowAllowResizeFlags(1 << handleVar[0]);
+                    IkGui.beginChild(
+                            "Child",
+                            240,
+                            200,
+                            ChildFlags.BORDERS | ChildFlags.RESIZE_X | ChildFlags.RESIZE_Y,
+                            WindowFlags.NO_SCROLLBAR);
+                    IkGui.dummy(40, 40);
+                    IkGui.endChild();
+                    IkGui.setCursorPos(800, 800);
+                    IkGui.dummy(1, 1);
+                    IkGui.end();
+                });
+        final var g = ctx.context;
+        ctx.setRef("Test Window");
+        final Window parent = ctx.getWindowByRef("");
+        final Window child = ctx.windowInfo("Child");
+        assertNotNull(parent);
+        assertNotNull(child);
+        for (int handle : new int[] {1, 3, 7}) {
+            for (int axis = 0; axis < 2; axis++) {
+                if (handle != 7 && handle / 2 != axis) {
+                    continue;
+                }
+                final String d = "handle " + handle + ", scrolling axis " + axis;
+                // Enable both axes for the setup resize
+                handleVar[0] = 7;
+                ctx.yieldFrame();
+                ctx.scrollToX(parent, 0.0f);
+                ctx.scrollToY(parent, 0.0f);
+                ctx.windowResize(child, 240, 200);
+                handleVar[0] = handle;
+                ctx.yieldFrames(2);
+                ctx.mouseMove(IkGuiInternal.getWindowResizeHandleID(child, handle));
+                ctx.mouseDown(MouseButton.LEFT);
+                assertEquals(IkGuiInternal.getWindowResizeHandleID(child, handle), g.activeID, d);
+                final Vector2f initialSize = new Vector2f(child.size);
+                // Keep the resize grip held, without focusing the window
+                if (axis == 0) {
+                    ctx.scrollToX(parent, 20.0f);
+                } else {
+                    ctx.scrollToY(parent, 20.0f);
+                }
+                for (int frame = 0; frame < 4; frame++) {
+                    ctx.yieldFrame();
+                    assertEquals(initialSize, child.size, d);
+                }
+                assertEquals(20.0f, parent.scrollPosition.get(axis), d);
+
+                // The other corner axis must still resize in either direction
+                if (handle == 7) {
+                    for (int sign : new int[] {-1, 1}) {
+                        final Vector2f delta = new Vector2f();
+                        delta.setComponent(axis ^ 1, 20.0f * sign);
+                        final Vector2f expectedSize = new Vector2f(child.size).add(delta);
+                        ctx.mouseMoveToPos(
+                                g.io.mousePosition.x + delta.x, g.io.mousePosition.y + delta.y);
+                        assertEquals(expectedSize, child.size, d + ", sign " + sign);
+                    }
+                }
+
+                // Moving toward the displaced handle must not resize it; moving away must resume
+                // resizing
+                final Vector2f delta = new Vector2f();
+                delta.setComponent(axis, -5.0f);
+                ctx.mouseMoveToPos(g.io.mousePosition.x + delta.x, g.io.mousePosition.y + delta.y);
+                assertEquals(initialSize, child.size, d);
+                delta.setComponent(axis, 5.0f);
+                ctx.mouseMoveToPos(g.io.mousePosition.x + delta.x, g.io.mousePosition.y + delta.y);
+                assertEquals(new Vector2f(initialSize).add(delta), child.size, d);
+
+                // Explicit mouse wheel scrolling restores absolute tracking instead of leaving a
+                // gap
+                ctx.mouseWheel(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1);
+                assertEquals(0.0f, parent.scrollPosition.get(axis), d);
+                for (int frame = 0; frame < 4; frame++) {
+                    assertEquals(initialSize, child.size, d);
+                    ctx.yieldFrame();
+                }
+                ctx.mouseUp(MouseButton.LEFT);
+            }
+        }
     }
 
     /** window_scroll_001: setScrollHereY() scrolls all the way, and the expected scroll max. */
@@ -2846,14 +3914,37 @@ class IkGuiSuiteCoreTest {
     void testWindowPosPivot() {
         final Vector2f pos = new Vector2f();
         final Vector2f pivot = new Vector2f();
+        final boolean[] showWindow1 = {false};
+        final Condition[] cond = {Condition.NONE};
         ctx.setGui(
                 () -> {
+                    if (!showWindow1[0]) {
+                        return;
+                    }
                     IkGui.setNextWindowSize(0, 0);
-                    IkGui.setNextWindowPos(pos.x, pos.y, Condition.ALWAYS, pivot.x, pivot.y);
+                    IkGui.setNextWindowPos(pos.x, pos.y, cond[0], pivot.x, pivot.y);
                     IkGui.begin("Movable Window", null, WindowFlags.NO_SAVED_SETTINGS);
                     IkGui.textUnformatted("Lorem ipsum dolor sit amet");
+                    if (IkGui.button("Open Popup")) {
+                        IkGui.openPopup("Pivot Popup");
+                    }
+                    IkGui.setNextWindowPos(pos.x, pos.y, cond[0], pivot.x, pivot.y);
+                    if (IkGui.beginPopupModal(
+                            "Pivot Popup",
+                            null,
+                            WindowFlags.ALWAYS_AUTO_RESIZE | WindowFlags.NO_SAVED_SETTINGS)) {
+                        IkGui.textUnformatted("Lorem ipsum dolor sit amet");
+                        if (IkGui.button("Close")) {
+                            IkGui.closeCurrentPopup();
+                        }
+                        IkGui.endPopup();
+                    }
                     IkGui.end();
                 });
+        showWindow1[0] = true;
+        cond[0] = Condition.ALWAYS;
+        ctx.yieldFrame();
+
         final Window window = ctx.getWindowByRef("Movable Window");
         // All the pivot combinations, collapsed and not
         for (int n = 0; n < 4; ++n) {
@@ -2869,6 +3960,39 @@ class IkGuiSuiteCoreTest {
                         window.position,
                         "pivot " + pivot + " collapsed " + c);
             }
+        }
+
+        // Verify conditional
+        cond[0] = Condition.APPEARING;
+        final Viewport mainViewport = IkGui.getMainViewport();
+        pos.set(mainViewport.size).mul(0.5f).add(mainViewport.position);
+        pivot.set(0.0f, 0.0f);
+        ctx.yieldFrame();
+        assertTrue(new Vector2f(window.position).sub(pos).lengthSquared() > 1.0f);
+        showWindow1[0] = false;
+        ctx.yieldFrame();
+        showWindow1[0] = true;
+        ctx.yieldFrame();
+        assertTrue(new Vector2f(window.position).sub(pos).lengthSquared() <= 1.0f);
+
+        // A conditional pivot request must survive size measurement on each popup opening
+        // (upstream issue #9568)
+        ctx.windowCollapse("Movable Window", false);
+        cond[0] = Condition.APPEARING;
+        pivot.set(1.0f, 1.0f);
+        final Vector2f[] popupPos = new Vector2f[2];
+        final Vector2f[] expectedPos = new Vector2f[2];
+        for (int n = 0; n < 2; n++) {
+            ctx.itemClick("//Movable Window/Open Popup");
+            ctx.yieldFrames(2);
+            final Window popup = ctx.getWindowByRef("Pivot Popup");
+            assertNotNull(popup);
+            popupPos[n] = new Vector2f(popup.position);
+            expectedPos[n] = new Vector2f(pos).sub(new Vector2f(popup.size).mul(pivot));
+            ctx.itemClick("//Pivot Popup/Close");
+        }
+        for (int n = 0; n < 2; n++) {
+            ctx.checkEquals(expectedPos[n], popupPos[n], "popup position " + n);
         }
     }
 
@@ -2919,6 +4043,216 @@ class IkGuiSuiteCoreTest {
             assertEquals(new Vector2f(data[6], data[7]), window.size, d);
             assertEquals(new Vector2f(data[4], data[5]), window.position, d);
         }
+    }
+
+    /** The state of window_size_with_nav_handles. */
+    private static class NavResizeVars {
+        int mask = 0xFF;
+        boolean anchored = false;
+        boolean square = false;
+        final Vector2f pivot = new Vector2f();
+    }
+
+    /**
+     * window_size_with_nav_handles: gamepad resizing follows the available mouse handles, including
+     * their direction and anchor.
+     */
+    @Test
+    void testWindowSizeWithNavHandles() {
+        final NavResizeVars vars = new NavResizeVars();
+        ctx.setGui(
+                () -> {
+                    IkGuiInternal.setNextWindowAllowResizeFlags(vars.mask);
+                    if (vars.anchored) {
+                        final Vector2f viewportPos = IkGui.getMainViewport().position;
+                        IkGui.setNextWindowPos(
+                                viewportPos.x + 800,
+                                viewportPos.y + 500,
+                                Condition.ALWAYS,
+                                vars.pivot.x,
+                                vars.pivot.y);
+                    }
+                    if (vars.square) {
+                        IkGui.setNextWindowSizeConstraints(
+                                0,
+                                0,
+                                Float.MAX_VALUE,
+                                Float.MAX_VALUE,
+                                data -> {
+                                    if (data.resizeAxisMask == 2) {
+                                        data.desiredSize.x = data.desiredSize.y;
+                                    } else {
+                                        data.desiredSize.y = data.desiredSize.x;
+                                    }
+                                });
+                    }
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS
+                                    | WindowFlags.NO_MOVE
+                                    | WindowFlags.NO_SCROLLBAR);
+                    IkGui.dummy(40, 40);
+                    IkGui.end();
+                });
+        final var g = ctx.context;
+        final Window window = ctx.getWindowByRef("Test Window");
+        // Set to true to test every anchor/constraint combination
+        final boolean fullMatrix = false;
+        // {mask, axes, corner x, corner y, anchor mode, square}, where the anchor mode is 0 for
+        // none, 1 for the center, 2 for the opposite corner
+        final float[][] testDatas = {
+            // Left: reversed X direction
+            {0x01, 1, 0, 1, 0, 0},
+            // Right: center anchor, square
+            {0x02, 1, 1, 1, 1, 1},
+            // Top: reversed Y direction, square
+            {0x04, 2, 1, 0, 0, 1},
+            // Bottom: center anchor
+            {0x08, 2, 1, 1, 1, 0},
+            // Top-left: center anchor, square
+            {0x10, 3, 0, 0, 1, 1},
+            // Top-right: opposite corner anchor, square
+            {0x20, 3, 1, 0, 2, 1},
+            // Bottom-left: square without explicit anchor
+            {0x40, 3, 0, 1, 0, 1},
+            // Bottom-right: unconstrained
+            {0x80, 3, 1, 1, 0, 0},
+            // Prefer right/bottom borders
+            {0x0F, 3, 1, 1, 2, 1},
+            // Prefer bottom-right grip
+            {0xFF, 3, 1, 1, 2, 1},
+            // No handles: neither axis resizes
+            {0x00, 0, 1, 1, 0, 0},
+        };
+        // Only test gamepad input: entering keyboard resize mode through Ctrl+Tab is awkward
+        ctx.setInputMode(GuiInputSource.GAMEPAD);
+        ctx.windowFocus(window);
+        // The gamepad's menu key
+        ctx.keyDown(Key.GAMEPAD_FACE_LEFT);
+        assertSame(window, g.navWindowingTarget);
+        for (float[] testData : testDatas) {
+            final int testMask = (int) testData[0];
+            final int testAxes = (int) testData[1];
+            final Vector2f corner = new Vector2f(testData[2], testData[3]);
+            for (int anchorMode = 0; anchorMode < 3; anchorMode++) {
+                for (int square = 0; square < 2; square++) {
+                    for (int axis = 0; axis < 2; axis++) {
+                        for (int sign = -1; sign <= 1; sign += 2) {
+                            if (!fullMatrix
+                                    && (anchorMode != (int) testData[4]
+                                            || square != (int) testData[5])) {
+                                continue;
+                            }
+                            final String d =
+                                    String.format(
+                                            "mask 0x%02X, anchor %d, square %d, axis %d,"
+                                                    + " direction %d",
+                                            testMask, anchorMode, square, axis, sign);
+                            vars.mask = testMask;
+                            vars.anchored = anchorMode != 0;
+                            if (anchorMode == 1) {
+                                vars.pivot.set(0.5f, 0.5f);
+                            } else {
+                                vars.pivot.set(1, 1).sub(corner);
+                            }
+                            vars.square = square != 0;
+                            final Vector2f viewportPos = IkGui.getMainViewport().position;
+                            IkGuiImplWindows.setWindowPos(
+                                    window,
+                                    viewportPos.x + 300,
+                                    viewportPos.y + 250,
+                                    Condition.ALWAYS);
+                            final Vector2f initialSize =
+                                    new Vector2f(240, square != 0 ? 240.0f : 200.0f);
+                            IkGuiImplWindows.setWindowSize(
+                                    window, initialSize.x, initialSize.y, Condition.ALWAYS);
+                            ctx.yieldFrames(2);
+                            final Vector2f expectedPivot =
+                                    vars.anchored
+                                            ? new Vector2f(vars.pivot)
+                                            : new Vector2f(1, 1).sub(corner);
+                            if (!vars.anchored && (vars.mask & 0xF0) == 0) {
+                                expectedPivot.setComponent(axis ^ 1, 0.0f);
+                            }
+                            final Vector2f expectedAnchor =
+                                    new Vector2f(initialSize)
+                                            .mul(expectedPivot)
+                                            .add(window.position);
+                            final Key key =
+                                    (axis == 0)
+                                            ? ((sign < 0)
+                                                    ? Key.GAMEPAD_DPAD_LEFT
+                                                    : Key.GAMEPAD_DPAD_RIGHT)
+                                            : ((sign < 0)
+                                                    ? Key.GAMEPAD_DPAD_UP
+                                                    : Key.GAMEPAD_DPAD_DOWN);
+                            ctx.keyDown(key);
+                            // Resizing accumulates elapsed time, not frames
+                            ctx.sleepNoSkip(1.0f / 60.0f, 1.0f / 60.0f);
+                            final boolean enabled = (testAxes & (1 << axis)) != 0;
+                            assertEquals(enabled, IkGuiInternal.isWindowResizingManual(window), d);
+                            if (enabled) {
+                                assertTrue(
+                                        (window.size.get(axis) - initialSize.get(axis))
+                                                        * sign
+                                                        * ((corner.get(axis) == 0) ? -1.0f : 1.0f)
+                                                > 0.0f,
+                                        d);
+                                assertTrue(window.resizeHandleHeld >= 0, d);
+                                assertTrue((vars.mask & (1 << window.resizeHandleHeld)) != 0, d);
+                            } else {
+                                assertEquals(initialSize, window.size, d);
+                            }
+                            assertEquals(
+                                    trunc(
+                                            new Vector2f(expectedAnchor)
+                                                    .sub(
+                                                            new Vector2f(window.size)
+                                                                    .mul(expectedPivot))),
+                                    window.position,
+                                    d);
+                            assertEquals(
+                                    square != 0 ? window.size.get(axis) : initialSize.get(axis ^ 1),
+                                    window.size.get(axis ^ 1),
+                                    d);
+                            ctx.keyUp(key);
+                            final Vector2f releasedSize = new Vector2f(window.size);
+                            ctx.yieldFrames(2);
+                            assertEquals(releasedSize, window.size, d);
+                            assertFalse(IkGuiInternal.isWindowResizingManual(window), d);
+                        }
+                    }
+                }
+            }
+        }
+        // Left/top borders must remain reachable when shrinking a window extending beyond the
+        // viewport
+        vars.anchored = vars.square = false;
+        for (int axis = 0; axis < 2; axis++) {
+            final String d = "axis " + axis;
+            vars.mask =
+                    (axis == 0) ? (1 << Direction.LEFT.ordinal()) : (1 << Direction.UP.ordinal());
+            final Viewport viewport = IkGui.getMainViewport();
+            final Vector2f pos = new Vector2f(viewport.workPosition).add(300, 250);
+            pos.setComponent(
+                    axis, viewport.workPosition.get(axis) + viewport.workSize.get(axis) - 40.0f);
+            IkGuiImplWindows.setWindowPos(window, pos.x, pos.y, Condition.ALWAYS);
+            IkGuiImplWindows.setWindowSize(window, 240, 200, Condition.ALWAYS);
+            ctx.yieldFrames(2);
+            final Key key = (axis == 0) ? Key.GAMEPAD_DPAD_RIGHT : Key.GAMEPAD_DPAD_DOWN;
+            ctx.keyDown(key);
+            ctx.sleepNoSkip(0.5f, 1.0f / 60.0f);
+            assertTrue(
+                    window.position.get(axis)
+                            < viewport.workPosition.get(axis) + viewport.workSize.get(axis),
+                    d);
+            final Vector2f clampedSize = new Vector2f(window.size);
+            ctx.yieldFrames(4);
+            assertEquals(clampedSize, window.size, d);
+            ctx.keyUp(key);
+        }
+        ctx.keyUp(Key.GAMEPAD_FACE_LEFT);
     }
 
     /** window_title_animation: an animated window title, updated in the window switcher. */
@@ -3343,7 +4677,7 @@ class IkGuiSuiteCoreTest {
         ctx.scrollToX("", 0.0f);
         // Upstream auto-fits by resizing to (-1, -1)
         final Runnable autoFit =
-                () -> ctx.itemDoubleClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+                () -> ctx.itemDoubleClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
 
         // Auto-resizing uses the ideal content size, which is like the content size but doesn't
         // affect the scrolling range
@@ -5094,20 +6428,31 @@ class IkGuiSuiteCoreTest {
         final Window inspect = ctx.getWindowByRef("//Inspect");
         final String listRef = "//Inspect/" + System.identityHashCode(targetDrawList[0]);
         ctx.itemOpen(listRef);
-        ctx.itemOpen(listRef + "/5");
+        // The first polygon's command, after the window decorations
+        int polygon = -1;
+        for (int n = 0; n < targetDrawList[0].getCommandCount() && polygon < 0; n++) {
+            final IkGuiTestContext.ItemInfo info = ctx.itemInfo(listRef + "/" + n);
+            if (info != null && info.label != null && info.label.contains("POLYGON BORDER")) {
+                polygon = n;
+            }
+        }
+        assertTrue(polygon >= 0, "polygon command listed");
+        ctx.itemOpen(listRef + "/" + polygon);
         ctx.scrollToY(inspect, 0.0f);
         ctx.yieldFrame();
-        final float unscrolledTop = ctx.itemInfo(listRef + "/6").rect.getTop();
+        final float unscrolledTop = ctx.itemInfo(listRef + "/" + (polygon + 1)).rect.getTop();
 
-        // Scroll so the header of command 5 is a few lines above the visible area, while most of
-        // its points are still visible
-        final float header5Top = ctx.itemInfo(listRef + "/5").rect.getTop();
+        // Scroll so the header of the polygon's command is a few lines above the visible area,
+        // while most of its points are still visible
+        final float headerTop = ctx.itemInfo(listRef + "/" + polygon).rect.getTop();
         final float scroll =
-                header5Top - inspect.rectInner.getTop() + IkGui.getTextLineHeightWithSpacing() * 4;
+                headerTop - inspect.rectInner.getTop() + IkGui.getTextLineHeightWithSpacing() * 4;
         ctx.scrollToY(inspect, scroll);
         ctx.yieldFrame();
         assertEquals(scroll, inspect.scrollPosition.y, "scroll");
         assertEquals(
-                unscrolledTop - scroll, ctx.itemInfo(listRef + "/6").rect.getTop(), "command 6");
+                unscrolledTop - scroll,
+                ctx.itemInfo(listRef + "/" + (polygon + 1)).rect.getTop(),
+                "next command");
     }
 }

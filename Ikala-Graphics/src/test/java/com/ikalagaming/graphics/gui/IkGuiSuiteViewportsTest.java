@@ -20,6 +20,7 @@ import com.ikalagaming.graphics.gui.flags.ChildFlags;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.gui.flags.ViewportFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
+import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
 import org.junit.jupiter.api.AfterEach;
@@ -130,6 +131,77 @@ class IkGuiSuiteViewportsTest {
     }
 
     /**
+     * viewport_merge_into_parent: a modal centered on a parent window with its own viewport merges
+     * into that viewport on its first frame, instead of creating a platform window (#9568).
+     *
+     * <p>Upstream resets the window class of the parent in a teardown, since setNextWindowClass()
+     * is never reset. Every test here starts with a fresh context, so that's left out.
+     */
+    @Test
+    void testViewportMergeIntoParent() {
+        ctx.setGui(
+                () -> {
+                    final WindowClass windowClass = new WindowClass();
+                    windowClass.viewportFlagsOverrideSet = ViewportFlags.NO_AUTO_MERGE;
+                    IkGui.setNextWindowClass(windowClass);
+
+                    IkGui.setNextWindowSize(500, 300);
+                    IkGui.begin("Test Window 1");
+                    if (IkGui.button("Open Modal")) {
+                        IkGui.openPopup("Test Modal #9568");
+                    }
+
+                    // Center the modal to the parent using a pivot
+                    final Vector2f parentPos = IkGui.getWindowPos();
+                    final Vector2f parentSize = IkGui.getWindowSize();
+                    final float parentCenterX = parentPos.x + parentSize.x * 0.5f;
+                    final float parentCenterY = parentPos.y + parentSize.y * 0.5f;
+
+                    IkGui.setNextWindowPos(
+                            parentCenterX, parentCenterY, Condition.ALWAYS, 0.5f, 0.5f);
+                    IkGui.setNextWindowSize(parentSize.x * 0.80f, parentSize.y * 0.80f);
+                    if (IkGui.beginPopupModal("Test Modal #9568", WindowFlags.ALWAYS_AUTO_RESIZE)) {
+                        IkGui.text(
+                                "This modal creates a 1-frame rogue OS window glitch on its first"
+                                        + " frame.");
+                        if (IkGui.button("Close")) {
+                            IkGui.closeCurrentPopup();
+                        }
+                        IkGui.endPopup();
+                    }
+                    IkGui.end();
+                });
+        final var g = IkGuiInternal.context;
+
+        IkGuiImplConfig.clearWindowSettings("Test Modal #9568");
+
+        ctx.yieldFrames(2);
+        final Viewport mainViewport = IkGui.getMainViewport();
+        ctx.windowMove(
+                "//Test Window 1",
+                mainViewport.position.x + mainViewport.size.x,
+                mainViewport.position.y + 50);
+        ctx.yieldFrame();
+
+        final int countA1 = g.viewportCreatedCount;
+        final int countB1 = g.platformWindowsCreatedCount;
+        ctx.itemClick("//Test Window 1/Open Modal");
+
+        final int countA2 = g.viewportCreatedCount;
+        final int countB2 = g.platformWindowsCreatedCount;
+        assertEquals(countA1, countA2);
+        assertEquals(countB1, countB2);
+        ctx.itemClick("//$FOCUSED/Close");
+
+        ctx.itemClick("//Test Window 1/Open Modal");
+        final int countA3 = g.viewportCreatedCount;
+        final int countB3 = g.platformWindowsCreatedCount;
+        assertEquals(countA1, countA3);
+        assertEquals(countB1, countB3);
+        ctx.itemClick("//$FOCUSED/Close");
+    }
+
+    /**
      * viewport_translate: windows hosted by the main viewport move with it, when the platform
      * window moves (#7985).
      */
@@ -157,12 +229,12 @@ class IkGuiSuiteViewportsTest {
             final Window window =
                     ctx.getWindowByRef(
                             lockedToMainViewport ? "//Test Window 2" : "//Test Window 1");
-            ctx.windowResize(window, 100, 100);
+            ctx.windowResize(window, 200, 200);
             final Vector2f pos1 =
                     new Vector2f(
                             mainViewport.position.x
                                     + mainViewport.size.x
-                                    - (fullyContained ? 150.0f : 50.0f),
+                                    - (fullyContained ? 250.0f : 150.0f),
                             mainViewport.position.y + 20);
             ctx.windowMove(window, pos1.x, pos1.y);
             if (fullyContained || lockedToMainViewport) {
@@ -177,7 +249,7 @@ class IkGuiSuiteViewportsTest {
                     new Vector2f(
                             mainViewport.position.x
                                     + mainViewport.size.x
-                                    - (fullyContained ? 150.0f : 50.0f),
+                                    - (fullyContained ? 250.0f : 150.0f),
                             mainViewport.position.y + 20);
             if (fullyContained || lockedToMainViewport) {
                 assertSame(mainViewport, window.viewport, d);
@@ -731,5 +803,51 @@ class IkGuiSuiteViewportsTest {
             ctx.yieldFrames(3);
             assertEquals(prevCount + 1, g.platformWindowsCreatedCount, d + " dock");
         }
+    }
+
+    /**
+     * viewport_owner_change_3: a dock node moved partly out of the main viewport, then both of its
+     * windows closed and one shown again, which keeps its own viewport (#9631).
+     */
+    @Test
+    void testViewportOwnerChange3() {
+        final IkBoolean showWindow1 = new IkBoolean(true);
+        final IkBoolean showWindow2 = new IkBoolean(true);
+        ctx.setGui(() -> genericGuiFuncTwoWindows(showWindow1, showWindow2));
+        showWindow1.set(true);
+        showWindow2.set(true);
+        ctx.dockClear("Window 1", "Window 2");
+        ctx.windowResize("Window 1", 800, 400);
+        ctx.windowResize("Window 2", 800, 400);
+        ctx.dockInto("Window 2", "Window 1", Direction.RIGHT);
+        final Window window1 = ctx.getWindowByRef("Window 1");
+        final Window window2 = ctx.getWindowByRef("Window 2");
+        assertNotNull(window1.dockNode);
+        final Viewport mainViewport = IkGui.getMainViewport();
+        // Upstream notes it is unclear how to move a root split dock node, so it drags it
+        // Upstream calls MouseSetViewport(window_1) first. The fake platform doesn't report a
+        // hovered viewport, so the library finds it from the mouse position instead.
+        ctx.mouseMoveToPos(window1.position.x + window1.size.x - 30, window1.position.y + 30);
+        ctx.mouseDown(MouseButton.LEFT);
+        ctx.mouseMoveToPos(
+                mainViewport.position.x + mainViewport.size.x - 50,
+                mainViewport.position.y + 50.0f);
+        ctx.mouseUp(MouseButton.LEFT);
+        assertNotSame(mainViewport, window1.viewport);
+        assertNotSame(mainViewport, window2.viewport);
+        final RectFloat mainRect = mainViewport.getMainRect(new RectFloat());
+        assertTrue(mainRect.contains(window1.getRect()));
+        assertFalse(mainRect.contains(window2.getRect()));
+        ctx.yieldFrames(2);
+        // Upstream notes that hiding through showWindow1 somehow doesn't reproduce it the same
+        // way, maybe because of viewport focus
+        ctx.windowClose("Window 1");
+        ctx.yieldFrames(2);
+        ctx.windowClose("Window 2");
+        ctx.yieldFrames(2);
+        showWindow1.set(true);
+        ctx.yieldFrames(2);
+        // Inherit full size
+        assertNotSame(mainViewport, window1.viewport);
     }
 }

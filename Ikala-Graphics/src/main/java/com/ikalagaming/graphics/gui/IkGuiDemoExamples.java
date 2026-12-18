@@ -1174,7 +1174,7 @@ final class IkGuiDemoExamples {
 
     private static final IkBoolean constrainedAutoResize = new IkBoolean(false);
     private static final IkBoolean constrainedWindowPadding = new IkBoolean(true);
-    private static final IkInt constrainedType = new IkInt(6); // Aspect Ratio
+    private static final IkInt constrainedType = new IkInt(7); // Always Square
     private static final int[] constrainedDisplayLines = {10};
 
     /**
@@ -1183,16 +1183,32 @@ final class IkGuiDemoExamples {
      */
     private static void showExampleAppConstrainedResize(IkBoolean open) {
         // Helper functions to demonstrate programmatic constraints. These don't take account of
-        // decoration size (e.g. title bar), and none of them work consistently when resizing from
-        // borders.
+        // decoration size (e.g. title bar).
         final float aspectRatio = 16.0f / 9.0f;
         final float fixedStep = 100.0f;
         final Consumer<SizeCallbackData> aspectRatioConstraint =
-                data -> data.desiredSize.y = (int) (data.desiredSize.x / aspectRatio);
+                data -> {
+                    if (data.resizeAxisMask == 2) {
+                        data.desiredSize.x = (int) (data.desiredSize.y * aspectRatio);
+                    } else if (data.resizeAxisMask == 1
+                            || data.desiredSize.x / aspectRatio > data.desiredSize.y) {
+                        data.desiredSize.y = (int) (data.desiredSize.x / aspectRatio);
+                    } else {
+                        data.desiredSize.x = (int) (data.desiredSize.y * aspectRatio);
+                    }
+                };
         final Consumer<SizeCallbackData> squareConstraint =
                 data -> {
-                    final float size = Math.max(data.desiredSize.x, data.desiredSize.y);
-                    data.desiredSize.set(size, size);
+                    // A single-axis request drives both dimensions. Otherwise, fit the requested
+                    // rectangle.
+                    if (data.resizeAxisMask == 1) {
+                        data.desiredSize.y = data.desiredSize.x;
+                    } else if (data.resizeAxisMask == 2) {
+                        data.desiredSize.x = data.desiredSize.y;
+                    } else {
+                        final float size = Math.max(data.desiredSize.x, data.desiredSize.y);
+                        data.desiredSize.set(size, size);
+                    }
                 };
         final Consumer<SizeCallbackData> stepConstraint =
                 data ->
@@ -1219,8 +1235,8 @@ final class IkGuiDemoExamples {
             case 1 -> IkGui.setNextWindowSizeConstraints(100, 100, max, max);
             case 2 -> IkGui.setNextWindowSizeConstraints(-1, 0, -1, max);
             case 3 -> IkGui.setNextWindowSizeConstraints(0, -1, max, -1);
-            case 4 -> IkGui.setNextWindowSizeConstraints(400, -1, 500, -1);
-            case 5 -> IkGui.setNextWindowSizeConstraints(-1, 400, -1, max);
+            case 4 -> IkGui.setNextWindowSizeConstraints(400, 0, 500, max);
+            case 5 -> IkGui.setNextWindowSizeConstraints(0, 400, max, max);
             case 6 -> IkGui.setNextWindowSizeConstraints(0, 0, max, max, aspectRatioConstraint);
             case 7 -> IkGui.setNextWindowSizeConstraints(0, 0, max, max, squareConstraint);
             case 8 -> IkGui.setNextWindowSizeConstraints(0, 0, max, max, stepConstraint);

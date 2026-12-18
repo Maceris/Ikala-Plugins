@@ -4017,6 +4017,16 @@ public class IkGui {
         return IkGuiImplUtils.isItemFocused();
     }
 
+    /**
+     * Check if the last item is disabled, typically by being in a beginDisabled()/endDisabled()
+     * block.
+     *
+     * @return True if the last item is disabled.
+     */
+    public static boolean isItemDisabled() {
+        return IkGuiImplUtils.isItemDisabled();
+    }
+
     public static boolean isItemHovered() {
         return IkGuiImplUtils.isItemHovered(HoveredFlags.NONE);
     }
@@ -5890,10 +5900,16 @@ public class IkGui {
     }
 
     /** The version of Dear ImGui that IkGui is ported from, which is the docking branch. */
-    public static final String DEAR_IMGUI_VERSION = "1.93.0 WIP";
+    public static final String DEAR_IMGUI_VERSION = "1.93.2 WIP";
 
     /** The version of Dear ImGui that IkGui is ported from, as a number for comparisons. */
-    public static final int DEAR_IMGUI_VERSION_NUM = 19_297;
+    public static final int DEAR_IMGUI_VERSION_NUM = 19_312;
+
+    /**
+     * The Dear ImGui docking branch commit IkGui is ported up to. The next port reviews the
+     * upstream commits after this one, see the IkGui Port design note.
+     */
+    public static final String DEAR_IMGUI_COMMIT = "59cd7cafc206d694cc0564d440778af9940ab4be";
 
     /**
      * Show the About window, with credits and build/system information. It has no close button.
@@ -6595,6 +6611,30 @@ public class IkGui {
      */
     public static boolean treeNodeEx(String stringID, int treeNodeFlags, String text) {
         return IkGuiImplTrees.treeNodeEx(stringID, treeNodeFlags, text);
+    }
+
+    /**
+     * Check if a tree node is open, from the current window's storage. Use with {@link
+     * #setNextItemStorageID(int)} to query nodes from anywhere.
+     *
+     * @param storageID The ID the open state is stored under.
+     * @return True if the node is open.
+     */
+    public static boolean treeNodeGetOpen(int storageID) {
+        return IkGuiImplTrees.treeNodeGetOpen(storageID, TreeNodeFlags.NONE);
+    }
+
+    /**
+     * Check if a tree node is open, from the current window's storage, the way a node with these
+     * flags would be: a {@link TreeNodeFlags#LEAF} is always open, and a {@link
+     * TreeNodeFlags#DEFAULT_OPEN} node is open until stored otherwise.
+     *
+     * @param storageID The ID the open state is stored under.
+     * @param treeNodeFlags Tree node flags.
+     * @return True if the node is open.
+     */
+    public static boolean treeNodeGetOpen(int storageID, int treeNodeFlags) {
+        return IkGuiImplTrees.treeNodeGetOpen(storageID, treeNodeFlags);
     }
 
     public static void treePop() {

@@ -1415,7 +1415,7 @@ class IkGuiSuiteNavTest {
 
         // Losing and restoring the focus by clicking on the resize grip
         final Window window = ctx.getWindowByRef("//Test Window");
-        ctx.itemClick(IkGuiImplWindows.getWindowResizeID(window, 0));
+        ctx.itemClick(IkGuiInternal.getWindowResizeHandleID(window, 7));
         assertEquals(ctx.getID("//$FOCUSED/Child 3B Button 2"), g.navID);
     }
 

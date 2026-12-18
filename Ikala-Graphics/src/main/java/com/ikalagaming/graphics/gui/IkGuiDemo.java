@@ -1239,6 +1239,20 @@ class IkGuiDemo {
         vars.inputTextCursorSize =
                 styleSlider("InputTextCursorSize", vars.inputTextCursorSize, 1.0f, 4.0f, "%.0f");
 
+        IkGui.separatorText("Symbols");
+        final float[] arrowSize = {vars.symbolArrowSizeFactor.x, vars.symbolArrowSizeFactor.y};
+        if (IkGui.dragFloat2("SymbolArrowSizeFactor", arrowSize, 0.01f, 0.0f, 1.0f)) {
+            vars.symbolArrowSizeFactor.set(arrowSize[0], arrowSize[1]);
+        }
+        vars.symbolArrowThicknessFactor =
+                styleDrag(
+                        "SymbolArrowThicknessFactor",
+                        vars.symbolArrowThicknessFactor,
+                        0.01f,
+                        0.0f,
+                        0.5f,
+                        "%.3f");
+
         IkGui.separatorText("Docking");
         if (IkGui.checkbox("DockingNodeHasCloseButton", vars.dockingNodeHasCloseButton)) {
             vars.dockingNodeHasCloseButton = !vars.dockingNodeHasCloseButton;
@@ -1617,8 +1631,9 @@ class IkGuiDemo {
             IkGui.pushStyleColor(ColorType.BUTTON, Color.hsv(i / 7.0f, 0.6f, 0.6f));
             IkGui.pushStyleColor(ColorType.BUTTON_HOVERED, Color.hsv(i / 7.0f, 0.7f, 0.7f));
             IkGui.pushStyleColor(ColorType.BUTTON_ACTIVE, Color.hsv(i / 7.0f, 0.8f, 0.8f));
+            IkGui.pushStyleColor(ColorType.TEXT, 1.0f, 1.0f, 1.0f, 1.0f);
             IkGui.button("Click");
-            IkGui.popStyleColor(3);
+            IkGui.popStyleColor(4);
             IkGui.popID();
         }
 
@@ -4577,6 +4592,7 @@ class IkGuiDemo {
                 "%.3f",
                 flags);
         IkGui.dragInt("DragInt (0 -> 100)", flagsDragInt, 0.5f, 0, 100, "%d", flags);
+        IkGui.dragFloat("DragFloat (0 -> 100)", flagsDragFloat, 0.2f, 0, 100, "%.2f", flags);
         // Multi-component item, mostly here to document the effect of SliderFlags.COLOR_MARKERS
         IkGui.dragFloat4("DragFloat4 (0 -> 1)", flagsDragFloat4, 0.005f, 0.0f, 1.0f, "%.3f", flags);
 
@@ -4639,12 +4655,13 @@ class IkGuiDemo {
             IkGui.radioButton("Swap", dragDropMode, modeSwap);
             final int mode = dragDropMode.get();
             final String payloadType = "DND_DEMO_CELL";
+            final float sz = IkGui.getFrameHeight() * 3.0f;
             for (int n = 0; n < dragDropNames.length; ++n) {
                 IkGui.pushID(n);
                 if (n % 3 != 0) {
                     IkGui.sameLine();
                 }
-                IkGui.button(dragDropNames[n], 60, 60);
+                IkGui.button(dragDropNames[n], sz, sz);
 
                 // Our buttons are both drag sources and drag targets here
                 if (IkGui.beginDragDropSource()) {
@@ -4822,6 +4839,7 @@ class IkGuiDemo {
             IkGui.openPopup("mypicker");
             System.arraycopy(color, 0, pickerBackupColor, 0, 4);
         }
+        final float refSize = IkGui.getFrameHeight();
         if (IkGui.beginPopup("mypicker")) {
             IkGui.text("MY CUSTOM COLOR PICKER WITH AN AMAZING PALETTE!");
             IkGui.separator();
@@ -4831,21 +4849,23 @@ class IkGuiDemo {
                     baseFlags | ColorEditFlags.NO_SIDE_PREVIEW | ColorEditFlags.NO_SMALL_PREVIEW);
             IkGui.sameLine();
 
+            final float colorButtonWidth = refSize * 3.0f;
+            final float colorButtonHeight = refSize * 2.0f;
             IkGui.beginGroup(); // Lock X position
             IkGui.text("Current");
             IkGui.colorButton(
                     "##current",
                     color,
                     ColorEditFlags.NO_PICKER | ColorEditFlags.ALPHA_PREVIEW_HALF,
-                    60,
-                    40);
+                    colorButtonWidth,
+                    colorButtonHeight);
             IkGui.text("Previous");
             if (IkGui.colorButton(
                     "##previous",
                     pickerBackupColor,
                     ColorEditFlags.NO_PICKER | ColorEditFlags.ALPHA_PREVIEW_HALF,
-                    60,
-                    40)) {
+                    colorButtonWidth,
+                    colorButtonHeight)) {
                 System.arraycopy(pickerBackupColor, 0, color, 0, 4);
             }
             IkGui.separator();
@@ -4857,7 +4877,7 @@ class IkGuiDemo {
                 if ((n % 8) != 0) {
                     IkGui.sameLine(0.0f, IkGui.getContext().style.variable.itemSpacing.y);
                 }
-                if (IkGui.colorButton("##palette", pickerPalette[n], paletteButtonFlags, 20, 20)) {
+                if (IkGui.colorButton("##palette", pickerPalette[n], paletteButtonFlags)) {
                     // Preserve alpha!
                     System.arraycopy(pickerPalette[n], 0, color, 0, 3);
                 }
@@ -4885,13 +4905,14 @@ class IkGuiDemo {
         }
 
         IkGui.text("Color button only:");
+        final float colorButtonSize = refSize * 2.0f;
         IkGui.checkbox("NO_BORDER", pickerNoBorder);
         IkGui.colorButton(
                 "MyColor##3c",
                 color,
                 baseFlags | (pickerNoBorder.get() ? ColorEditFlags.NO_BORDER : 0),
-                80,
-                80);
+                colorButtonSize,
+                colorButtonSize);
 
         IkGui.separatorText("Color picker");
         IkGui.pushID("Color picker");
@@ -4957,20 +4978,15 @@ class IkGuiDemo {
                         + "per-widget basis if needed, and the user can change non-forced ones "
                         + "with the options menu.\nWe don't have a getter to avoid encouraging "
                         + "you to persistently save values that aren't forward-compatible.");
-        if (IkGui.button("Overwrite default: Uint8 + HSV + Hue Bar")) {
+        if (IkGui.button("Overwrite default: Uint8 + HSV + Hue Bar", -Float.MIN_VALUE, 0.0f)) {
             IkGui.getIO().configColorEditFlags =
                     ColorEditFlags.UINT8
                             | ColorEditFlags.DISPLAY_HSV
-                            | ColorEditFlags.PICKER_HUE_BAR
-                            | ColorEditFlags.INPUT_RGB;
+                            | ColorEditFlags.PICKER_HUE_BAR;
         }
-        if (IkGui.button("Overwrite default: Float + HDR + Hue Wheel")) {
+        if (IkGui.button("Overwrite default: Float + HDR + Hue Wheel", -Float.MIN_VALUE, 0.0f)) {
             IkGui.getIO().configColorEditFlags =
-                    ColorEditFlags.FLOAT
-                            | ColorEditFlags.HDR
-                            | ColorEditFlags.DISPLAY_RGB
-                            | ColorEditFlags.PICKER_HUE_WHEEL
-                            | ColorEditFlags.INPUT_RGB;
+                    ColorEditFlags.FLOAT | ColorEditFlags.HDR | ColorEditFlags.PICKER_HUE_WHEEL;
         }
 
         // Always display a small version of both types of pickers (that's in order to make it
@@ -5034,10 +5050,12 @@ class IkGuiDemo {
 
         IkGui.checkbox("Animate", plotAnimate);
 
+        final float plotHeight = IkGui.getFrameHeight() * 4.0f;
+
         // Plot as lines and plot as histogram
         IkGui.plotLines("Frame Times", plotArray, plotArray.length);
         IkGui.plotHistogram(
-                "Histogram", plotArray, plotArray.length, 0, null, 0.0f, 1.0f, 0, 80.0f);
+                "Histogram", plotArray, plotArray.length, 0, null, 0.0f, 1.0f, 0, plotHeight);
 
         // Fill an array of contiguous float values to plot, at a fixed 60 Hz rate for the demo.
         // The time is in milliseconds.
@@ -5067,7 +5085,7 @@ class IkGuiDemo {
                 -1.0f,
                 1.0f,
                 0,
-                80.0f);
+                plotHeight);
 
         // Use functions to generate output
         IkGui.separatorText("Functions");
@@ -5079,9 +5097,10 @@ class IkGuiDemo {
                 plotFunctionType.get() == 0
                         ? i -> (float) Math.sin(i * 0.1f)
                         : i -> (i & 1) != 0 ? 1.0f : -1.0f;
-        IkGui.plotLines("Lines##2", function, plotDisplayCount[0], 0, null, -1.0f, 1.0f, 0, 80);
+        IkGui.plotLines(
+                "Lines##2", function, plotDisplayCount[0], 0, null, -1.0f, 1.0f, 0, plotHeight);
         IkGui.plotHistogram(
-                "Histogram##2", function, plotDisplayCount[0], 0, null, -1.0f, 1.0f, 0, 80);
+                "Histogram##2", function, plotDisplayCount[0], 0, null, -1.0f, 1.0f, 0, plotHeight);
 
         IkGui.treePop();
     }
@@ -5196,10 +5215,18 @@ class IkGuiDemo {
         if (!IkGui.treeNode("Vertical Sliders")) {
             return;
         }
-        final float spacing = 4;
-        IkGui.pushStyleVarFloat2(StyleVariable.ITEM_SPACING, spacing, spacing);
 
-        IkGui.vSliderInt("##int", 18, 160, verticalInt, 0, 5);
+        final Style style = IkGui.getStyle();
+        final float sliderWidth = IkGui.getFrameHeight();
+        final float sliderHeight = IkGui.getFrameHeight() * 9;
+
+        IkGui.pushStyleVarX(
+                StyleVariable.ITEM_SPACING, (int) (style.variable.itemSpacing.x * 0.5f));
+        IkGui.pushStyleVarFloat(StyleVariable.FRAME_ROUNDING, (int) (sliderWidth * 0.25f));
+        IkGui.pushStyleVarFloat(StyleVariable.GRAB_ROUNDING, (int) (sliderWidth * 0.25f));
+        final float spacing = style.variable.itemSpacing.x;
+
+        IkGui.vSliderInt("##int", sliderWidth, sliderHeight, verticalInt, 0, 5);
         IkGui.sameLine();
 
         IkGui.pushID("set1");
@@ -5212,14 +5239,15 @@ class IkGuiDemo {
             IkGui.pushStyleColor(ColorType.FRAME_BACKGROUND, Color.hsv(hue, 0.5f, 0.5f));
             IkGui.pushStyleColor(ColorType.FRAME_BACKGROUND_HOVERED, Color.hsv(hue, 0.6f, 0.5f));
             IkGui.pushStyleColor(ColorType.FRAME_BACKGROUND_ACTIVE, Color.hsv(hue, 0.7f, 0.5f));
-            IkGui.pushStyleColor(ColorType.SLIDER_GRAB, Color.hsv(hue, 0.9f, 0.9f));
+            IkGui.pushStyleColor(ColorType.SLIDER_GRAB, Color.hsv(hue, 0.8f, 0.7f));
+            IkGui.pushStyleColor(ColorType.SLIDER_GRAB_ACTIVE, Color.hsv(hue, 0.9f, 0.9f));
             final float[] value = {verticalValues[i]};
-            IkGui.vSliderFloat("##v", 18, 160, value, 0.0f, 1.0f, "");
+            IkGui.vSliderFloat("##v", sliderWidth, sliderHeight, value, 0.0f, 1.0f, "");
             verticalValues[i] = value[0];
             if (IkGui.isItemActive() || IkGui.isItemHovered()) {
                 IkGui.setTooltip(String.format("%.3f", verticalValues[i]));
             }
-            IkGui.popStyleColor(4);
+            IkGui.popStyleColor(5);
             IkGui.popID();
         }
         IkGui.popID();
@@ -5227,7 +5255,7 @@ class IkGuiDemo {
         IkGui.sameLine();
         IkGui.pushID("set2");
         final int rows = 3;
-        final float smallHeight = (int) ((160.0f - (rows - 1) * spacing) / rows);
+        final float smallHeight = (int) ((sliderHeight - (rows - 1) * spacing) / rows);
         for (int nx = 0; nx < verticalValues2.length; ++nx) {
             if (nx > 0) {
                 IkGui.sameLine();
@@ -5236,7 +5264,7 @@ class IkGuiDemo {
             for (int ny = 0; ny < rows; ++ny) {
                 IkGui.pushID(nx * rows + ny);
                 final float[] value = {verticalValues2[nx]};
-                IkGui.vSliderFloat("##v", 18, smallHeight, value, 0.0f, 1.0f, "");
+                IkGui.vSliderFloat("##v", sliderWidth, smallHeight, value, 0.0f, 1.0f, "");
                 verticalValues2[nx] = value[0];
                 if (IkGui.isItemActive() || IkGui.isItemHovered()) {
                     IkGui.setTooltip(String.format("%.3f", verticalValues2[nx]));
@@ -5254,15 +5282,17 @@ class IkGuiDemo {
                 IkGui.sameLine();
             }
             IkGui.pushID(i);
-            IkGui.pushStyleVarFloat(StyleVariable.GRAB_MIN_SIZE, 40);
+            IkGui.pushStyleVarFloat(StyleVariable.GRAB_MIN_SIZE, sliderHeight * 0.25f);
             final float[] value = {verticalValues[i]};
-            IkGui.vSliderFloat("##v", 40, 160, value, 0.0f, 1.0f, "%.2f\nsec");
+            IkGui.vSliderFloat(
+                    "##v", sliderWidth * 2.0f, sliderHeight, value, 0.0f, 1.0f, "%.2f\nsec");
             verticalValues[i] = value[0];
             IkGui.popStyleVar();
             IkGui.popID();
         }
         IkGui.popID();
-        IkGui.popStyleVar();
+
+        IkGui.popStyleVar(3);
         IkGui.treePop();
     }
 
@@ -5871,6 +5901,7 @@ class IkGuiDemo {
                     "TreeNodeFlags.NAV_LEFT_JUMPS_TO_PARENT",
                     treeBaseFlags,
                     TreeNodeFlags.NAV_LEFT_JUMPS_TO_PARENT);
+            IkGui.checkboxFlags("TreeNodeFlags.BULLET", treeBaseFlags, TreeNodeFlags.BULLET);
 
             helpMarker("Default option for DRAW_LINES_XXX is stored in style.treeLinesFlags");
             IkGui.checkboxFlags(
@@ -5896,11 +5927,13 @@ class IkGuiDemo {
                             IkGui.treeNodeEx(
                                     "Node" + i, nodeFlags, String.format("Selectable Node %d", i));
                     treeDemoDragSource();
-                    if (i == 2 && (treeBaseFlags.get() & TreeNodeFlags.SPAN_LABEL_WIDTH) != 0) {
-                        // Item 2 has an additional inline button to help demonstrate
-                        // SPAN_LABEL_WIDTH
+                    if ((treeBaseFlags.get() & TreeNodeFlags.SPAN_LABEL_WIDTH) != 0) {
                         IkGui.sameLine();
-                        IkGui.smallButton("button");
+                        // Additional inline button to help demonstrate SPAN_LABEL_WIDTH. The
+                        // ID is pushed so the buttons on each row don't clash.
+                        IkGui.pushID(i);
+                        IkGui.smallButton("more");
+                        IkGui.popID();
                     }
                     if (isOpen) {
                         IkGui.bulletText("Blah blah\nBlah Blah");
@@ -5915,6 +5948,14 @@ class IkGuiDemo {
                     nodeFlags |= TreeNodeFlags.LEAF | TreeNodeFlags.NO_TREE_PUSH_ON_OPEN;
                     IkGui.treeNodeEx("Leaf" + i, nodeFlags, String.format("Selectable Leaf %d", i));
                     treeDemoDragSource();
+                    if ((treeBaseFlags.get() & TreeNodeFlags.SPAN_LABEL_WIDTH) != 0) {
+                        IkGui.sameLine();
+                        // Additional inline button to help demonstrate SPAN_LABEL_WIDTH. The
+                        // ID is pushed so the buttons on each row don't clash.
+                        IkGui.pushID(i);
+                        IkGui.smallButton("more");
+                        IkGui.popID();
+                    }
                 }
             }
             if (treeAlignLabel.get()) {
@@ -6016,7 +6057,12 @@ class IkGuiDemo {
         IkGui.dragFloat(firstLabel, widthsValue);
         if (widthsShowIndented.get()) {
             IkGui.indent();
-            IkGui.dragFloat("float (indented)##" + id + "b", widthsValue);
+            // The right-aligned row hides its label, like its first item
+            IkGui.dragFloat(
+                    firstLabel.startsWith("##")
+                            ? "##float" + id + "b (indented)"
+                            : "float (indented)##" + id + "b",
+                    widthsValue);
             IkGui.unindent();
         }
         IkGui.popItemWidth();
@@ -6078,6 +6124,8 @@ class IkGuiDemo {
 
         IkGui.separatorText("Child windows");
 
+        final float refSize = IkGui.getTextLineHeightWithSpacing();
+
         helpMarker(
                 "Use child windows to begin into a self-contained independent scrolling/clipping"
                         + " regions within a host window.");
@@ -6093,7 +6141,7 @@ class IkGuiDemo {
             IkGui.beginChild(
                     "ChildL",
                     IkGui.getContentRegionAvailable().x * 0.5f,
-                    260,
+                    15 * refSize,
                     ChildFlags.NONE,
                     windowFlags);
             for (int i = 0; i < 100; i++) {
@@ -6114,7 +6162,7 @@ class IkGuiDemo {
                 windowFlags |= WindowFlags.MENU_BAR;
             }
             IkGui.pushStyleVarFloat(StyleVariable.CHILD_ROUNDING, 5.0f);
-            IkGui.beginChild("ChildR", 0, 260, ChildFlags.BORDERS, windowFlags);
+            IkGui.beginChild("ChildR", 0, 15 * refSize, ChildFlags.BORDERS, windowFlags);
             if (!childDisableMenu.get() && IkGui.beginMenuBar()) {
                 if (IkGui.beginMenu("Menu")) {
                     showExampleMenuFile();
@@ -6149,7 +6197,7 @@ class IkGuiDemo {
             if (IkGui.beginChild(
                     "ResizableChild",
                     -Float.MIN_VALUE,
-                    IkGui.getTextLineHeightWithSpacing() * 8,
+                    refSize * 8,
                     ChildFlags.BORDERS | ChildFlags.RESIZE_Y)) {
                 for (int n = 0; n < 10; n++) {
                     IkGui.text(String.format("Line %04d", n));
@@ -6162,16 +6210,13 @@ class IkGuiDemo {
         // Child 4: auto-resizing height with a limit
         IkGui.separatorText("Auto-resize with constraints");
         {
-            IkGui.setNextItemWidth(IkGui.getFontSize() * 8);
+            IkGui.setNextItemWidth(refSize * 7);
             IkGui.dragInt("Lines Count", childDrawLines, 0.2f);
-            IkGui.setNextItemWidth(IkGui.getFontSize() * 8);
+            IkGui.setNextItemWidth(refSize * 7);
             IkGui.dragInt("Max Height (in Lines)", childMaxHeightInLines, 0.2f);
 
             IkGui.setNextWindowSizeConstraints(
-                    0.0f,
-                    IkGui.getTextLineHeightWithSpacing() * 1,
-                    Float.MAX_VALUE,
-                    IkGui.getTextLineHeightWithSpacing() * childMaxHeightInLines[0]);
+                    0.0f, refSize * 1, Float.MAX_VALUE, refSize * childMaxHeightInLines[0]);
             if (IkGui.beginChild(
                     "ConstrainedChild",
                     -Float.MIN_VALUE,
@@ -6195,7 +6240,7 @@ class IkGuiDemo {
         //   item from the POV of the parent window). See 'Demo->Querying Status
         //   (Edited/Active/Hovered etc.)' for details.
         {
-            IkGui.setNextItemWidth(IkGui.getFontSize() * 8);
+            IkGui.setNextItemWidth(refSize * 7);
             IkGui.dragInt("Offset X", childOffsetX, 1.0f, -1000, 1000);
             IkGui.checkbox("Override ChildBg color", childOverrideBackground);
             IkGui.checkboxFlags("BORDERS", childAdvancedFlags, ChildFlags.BORDERS);
@@ -6221,7 +6266,7 @@ class IkGuiDemo {
             if (overrideBackground) {
                 IkGui.pushStyleColor(ColorType.CHILD_BACKGROUND, Color.rgba(255, 0, 0, 100));
             }
-            IkGui.beginChild("Red", 200, 100, childFlags, WindowFlags.NONE);
+            IkGui.beginChild("Red", refSize * 12.0f, refSize * 6.0f, childFlags, WindowFlags.NONE);
             if (overrideBackground) {
                 IkGui.popStyleColor();
             }
@@ -6320,8 +6365,10 @@ class IkGuiDemo {
         }
         IkGui.popItemWidth();
 
+        final float refSize = IkGui.getTextLineHeightWithSpacing();
+
         // Dummy
-        final float buttonSize = 40;
+        final float buttonSize = refSize * 3.0f;
         IkGui.button("A", buttonSize, buttonSize);
         IkGui.sameLine();
         IkGui.dummy(buttonSize, buttonSize);
@@ -6496,9 +6543,9 @@ class IkGuiDemo {
 
             // smallButton() sets framePadding to zero. Text baseline is aligned to match baseline
             // of previous button.
-            IkGui.button("80x80", 80, 80);
+            IkGui.button("120x120", 120, 120);
             IkGui.sameLine();
-            IkGui.button("50x50", 50, 50);
+            IkGui.button("80x80", 80, 80);
             IkGui.sameLine();
             IkGui.button("Button()");
             IkGui.sameLine();
@@ -7812,12 +7859,13 @@ class IkGuiDemo {
                         SliderFlags.ALWAYS_CLAMP);
 
                 // Dummy item
+                final float refSize = IkGui.getFrameHeight() * 4.0f;
                 IkGui.colorButton(
                         "##panel",
                         new float[] {0.7f, 0.1f, 0.7f, 1.0f},
                         ColorEditFlags.NO_TOOLTIP | ColorEditFlags.NO_DRAG_DROP,
-                        128.0f,
-                        96.0f);
+                        refSize,
+                        refSize);
                 if (IkGui.isItemHovered() && captureOverrideMouse[0] != -1) {
                     IkGui.setNextFrameWantCaptureMouse(captureOverrideMouse[0] == 1);
                 }

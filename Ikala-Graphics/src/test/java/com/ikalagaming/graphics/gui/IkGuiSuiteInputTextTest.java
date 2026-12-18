@@ -261,6 +261,60 @@ class IkGuiSuiteInputTextTest {
         assertEquals("Hello, world!", str.get());
     }
 
+    /**
+     * widgets_inputtext_undo_selection: undo and redo with forward and backward selections of
+     * multi-byte UTF-8 characters keep the selection collapsed after restoring the text. Upstream
+     * notes it aimed to test an stb_textedit fix that isn't observable from the ImGui layer, since
+     * the wrapper already did that. Upstream positions are UTF-8 byte offsets (1 and 5), here they
+     * are Java chars (1 and 3).
+     */
+    @Test
+    void testUndoSelection() {
+        final IkString str1 = new IkString(256);
+        ctx.setGui(
+                () -> {
+                    IkGui.begin(
+                            "Test Window",
+                            null,
+                            WindowFlags.NO_SAVED_SETTINGS | WindowFlags.ALWAYS_AUTO_RESIZE);
+                    IkGui.inputText("Field", str1);
+
+                    // 2 bytes + 2 bytes, random characters
+                    IkGui.debugTextEncoding("\u00e9\u03a9");
+
+                    IkGui.end();
+                });
+        ctx.setRef("Test Window");
+        ctx.itemClick("Field");
+
+        ctx.keyCharsReplace("A");
+        IkGui.setClipboardText("\u00e9\u03a9");
+        ctx.keyPress(chord(KeyModFlags.CTRL, Key.V));
+
+        final InputTextState state = IkGuiImplInputText.getInputTextState(ctx.getID("Field"));
+        assertNotNull(state);
+        assertEquals("A\u00e9\u03a9", str1.get());
+        for (int reverse = 0; reverse < 2; reverse++) {
+            final String d = "reverse " + reverse;
+            ctx.keyPress(reverse != 0 ? Key.END : Key.HOME);
+            ctx.keyPress(chord(KeyModFlags.SHIFT, reverse != 0 ? Key.HOME : Key.END));
+            assertTrue(state.hasSelection(), d);
+            ctx.keyPress(chord(KeyModFlags.CTRL, Key.Z));
+            assertEquals("A", str1.get(), d);
+            assertEquals(1, state.getCursorPos(), d);
+            assertEquals(1, state.getSelectionStart(), d);
+            assertEquals(1, state.getSelectionEnd(), d);
+            ctx.keyPress(reverse != 0 ? Key.END : Key.HOME);
+            ctx.keyPress(chord(KeyModFlags.SHIFT, reverse != 0 ? Key.HOME : Key.END));
+            assertTrue(state.hasSelection(), d);
+            ctx.keyPress(chord(KeyModFlags.CTRL, Key.Y));
+            assertEquals("A\u00e9\u03a9", str1.get(), d);
+            assertEquals(3, state.getCursorPos(), d);
+            assertEquals(3, state.getSelectionStart(), d);
+            assertEquals(3, state.getSelectionEnd(), d);
+        }
+    }
+
     /** widgets_inputtext_text_ownership. */
     @Test
     void testTextOwnership() {
@@ -547,7 +601,8 @@ class IkGuiSuiteInputTextTest {
             // End of the first line
             setCursorPosition.accept(cursorPosEndOfFirstLine);
             ctx.keyPress(Key.ARROW_UP);
-            assertEquals(cursorPosEndOfFirstLine, inputState.cursor);
+            // stb_textedit 1.15: up on the first row moves to its start
+            assertEquals(0, inputState.cursor);
             setCursorPosition.accept(cursorPosEndOfFirstLine);
             ctx.keyPress(Key.ARROW_LEFT);
             assertEquals(cursorPosEndOfFirstLine - 1, inputState.cursor);
@@ -647,6 +702,49 @@ class IkGuiSuiteInputTextTest {
                     inputState.cursor);
         }
 
+        // Up/PageUp on the first line moves to its start, including when extending a selection.
+        // Upstream positions are UTF-8 byte offsets, here they are Java chars.
+        for (int utf8 = 0; utf8 < 2; utf8++) {
+            final String line = utf8 != 0 ? "\u00e9\u00e9\u00e9" : "abc";
+            ctx.keyCharsReplace(line + "\n" + line);
+            final Key[] keys = {Key.ARROW_UP, Key.PAGE_UP};
+            for (Key key : keys) {
+                for (int select = 0; select < 2; select++) {
+                    final String d = "utf8 " + utf8 + ", " + key + ", select " + select;
+                    ctx.keyPress(chord(KeyModFlags.CTRL, Key.HOME));
+                    ctx.keyPress(Key.ARROW_RIGHT, 2);
+                    final int start = inputState.getCursorPos();
+                    // Upstream expects 4 bytes for the UTF-8 line
+                    assertEquals(2, start, d);
+                    ctx.keyPress(chord(select != 0 ? KeyModFlags.SHIFT : KeyModFlags.NONE, key));
+                    assertEquals(0, inputState.getCursorPos(), d);
+                    assertEquals(select != 0, inputState.hasSelection(), d);
+                    if (select != 0) {
+                        assertEquals(start, inputState.getSelectionStart(), d);
+                        assertEquals(0, inputState.getSelectionEnd(), d);
+                    }
+                }
+            }
+        }
+
+        // UTF-8: up/down from the end of the text, with and without a trailing line feed.
+        // Upstream positions are byte offsets (6, 13, 14, 7), here they are Java chars.
+        ctx.keyCharsReplace("\u00e9\u00e9\u00e9\n\u00e9\u00e9\u00e9");
+        ctx.keyPress(chord(KeyModFlags.CTRL, Key.END));
+        ctx.keyPress(Key.ARROW_UP);
+        // End of the first line
+        assertEquals(3, inputState.getCursorPos());
+        ctx.keyPress(Key.ARROW_DOWN);
+        // End of the second line
+        assertEquals(7, inputState.getCursorPos());
+        ctx.keyChars("\n");
+        ctx.keyPress(Key.ARROW_DOWN, 2);
+        // Empty final line
+        assertEquals(8, inputState.getCursorPos());
+        ctx.keyPress(Key.ARROW_UP);
+        // Start of the second line
+        assertEquals(4, inputState.getCursorPos());
+
         // Cursor positioning after a new line, broken line indexing may cause problems here
         ctx.keyCharsReplaceEnter("foo");
         assertEquals(4, inputState.cursor);
@@ -663,6 +761,11 @@ class IkGuiSuiteInputTextTest {
         assertEquals(0, inputState.cursor);
         ctx.keyPress(Key.ARROW_RIGHT);
         assertEquals(0, inputState.cursor);
+        ctx.keyPress(Key.PAGE_UP);
+        assertEquals(0, inputState.cursor);
+        ctx.keyPress(Key.PAGE_DOWN);
+        assertEquals(0, inputState.cursor);
+        assertFalse(inputState.hasSelection());
 
         // A long line followed by a line feed, pressing down
         ctx.keyCharsReplace("Click this text then press down-arrow twice to cause an assert.\n");
@@ -2122,6 +2225,23 @@ class IkGuiSuiteInputTextTest {
         ctx.keyPress(Key.HOME);
         assertEquals(0, s.getCursorPos());
 
+        // Up from the end of the first wrapped row
+        ctx.keyPress(Key.END);
+        assertEquals(6, s.getCursorPos());
+        assertEquals(Direction.RIGHT, s.lastMoveDirectionLR);
+        ctx.keyPress(Key.ARROW_UP);
+        assertEquals(0, s.getCursorPos());
+
+        // Shift+Up from the same wrapping point, on the start side of the second row
+        ctx.keyPress(chord(KeyModFlags.CTRL, Key.HOME));
+        ctx.keyPress(Key.ARROW_DOWN);
+        assertEquals(6, s.getCursorPos());
+        assertEquals(Direction.LEFT, s.lastMoveDirectionLR);
+        ctx.keyPress(chord(KeyModFlags.SHIFT, Key.ARROW_UP));
+        assertEquals(0, s.getCursorPos());
+        assertEquals(6, s.getSelectionStart());
+        assertEquals(0, s.getSelectionEnd());
+
         // Wrapping 3
         // Aaaaa Aaaaa AAAAA    //  0..17
         //   Bbbbbbbbb_         // 18..30
@@ -2157,6 +2277,7 @@ class IkGuiSuiteInputTextTest {
         ctx.keyPress(Key.ARROW_UP);
         assertEquals(17, s.getCursorPos());
         ctx.keyPress(Key.ARROW_UP);
-        assertEquals(17, s.getCursorPos());
+        // stb_textedit 1.15: up on the first row moves to its start
+        assertEquals(0, s.getCursorPos());
     }
 }

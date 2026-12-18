@@ -2278,7 +2278,7 @@ class IkGuiImplDocking {
                     rootNode.visibleWindow = node.visibleWindow;
                 }
                 if (node.tabBar != null) {
-                    node.tabBar.visibleTabID = node.visibleWindow.idTab;
+                    node.tabBar.visibleTabContentsID = node.visibleWindow.idTab;
                 }
             }
             return;
@@ -2425,14 +2425,7 @@ class IkGuiImplDocking {
         }
 
         // Begin the tab bar
-        int tabBarFlags =
-                TabBarFlags.REORDERABLE
-                        | TabBarFlags.AUTO_SELECT_NEW_TABS
-                        | TabBarFlags.INTERNAL_SAVE_SETTINGS
-                        | TabBarFlags.INTERNAL_DOCK_NODE
-                        // Enforce the default policy
-                        | TabBarFlags.FITTING_POLICY_MIXED
-                        | TabBarFlags.DRAW_SELECTED_OVERLINE;
+        int tabBarFlags = context.configDockingTabBarFlags;
         if (!hostWindow.collapsed && isFocused) {
             tabBarFlags |= TabBarFlags.INTERNAL_IS_FOCUSED;
         }
@@ -2481,7 +2474,7 @@ class IkGuiImplDocking {
             if (!tabOpen.get()) {
                 node.wantCloseTabID = window.idTab;
             }
-            if (tabBar.visibleTabID == window.idTab) {
+            if (tabBar.visibleTabContentsID == window.idTab) {
                 node.visibleWindow = window;
             }
 

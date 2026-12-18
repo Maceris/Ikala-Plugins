@@ -371,6 +371,7 @@ class IkGuiDemoTables {
         IkGui.sameLine();
         IkGui.radioButton("FillButton", bordersContentsType, 1);
         IkGui.checkbox("Display headers", bordersDisplayHeaders);
+        IkGui.checkboxFlags("TableFlags.PAD_OUTER_X", flags, TableFlags.PAD_OUTER_X);
         IkGui.checkboxFlags("TableFlags.NO_BORDERS_IN_BODY", flags, TableFlags.NO_BORDERS_IN_BODY);
         IkGui.sameLine();
         helpMarker(
@@ -601,7 +602,7 @@ class IkGuiDemoTables {
     private static final IkInt paddingFlags2 =
             new IkInt(TableFlags.BORDERS | TableFlags.ROW_BACKGROUND);
     private static final float[] paddingCellPadding = {0.0f, 0.0f};
-    private static final IkBoolean paddingShowFrameBackground = new IkBoolean(true);
+    private static final IkBoolean paddingShowFrameBackground = new IkBoolean(false);
     private static final IkString[] paddingTexts = new IkString[3 * 5];
 
     static {
@@ -630,6 +631,7 @@ class IkGuiDemoTables {
                         + "In this demo we don't show horizontal borders to emphasize how they"
                         + " don't affect default horizontal padding.");
 
+        IkGui.pushID("flags1");
         final IkInt flags1 = paddingFlags1;
         pushStyleCompact();
         IkGui.checkboxFlags("TableFlags.PAD_OUTER_X", flags1, TableFlags.PAD_OUTER_X);
@@ -645,8 +647,10 @@ class IkGuiDemoTables {
                         + " on, single inner padding if BORDERS_OUTER_V is off)");
         IkGui.checkboxFlags("TableFlags.BORDERS_OUTER_V", flags1, TableFlags.BORDERS_OUTER_V);
         IkGui.checkboxFlags("TableFlags.BORDERS_INNER_V", flags1, TableFlags.BORDERS_INNER_V);
+        IkGui.checkboxFlags("TableFlags.BORDERS_H", flags1, TableFlags.BORDERS_H);
         IkGui.checkbox("show_headers", paddingShowHeaders);
         popStyleCompact();
+        IkGui.popID();
 
         if (IkGui.beginTable("table_padding", 3, flags1.get())) {
             if (paddingShowHeaders.get()) {
@@ -691,7 +695,9 @@ class IkGuiDemoTables {
                 StyleVariable.CELL_PADDING, paddingCellPadding[0], paddingCellPadding[1]);
         if (IkGui.beginTable("table_padding_2", 3, flags2.get())) {
             final boolean frameBackground = paddingShowFrameBackground.get();
-            if (!frameBackground) {
+            if (frameBackground) {
+                IkGui.pushStyleVarFloat(StyleVariable.FRAME_ROUNDING, 0.0f);
+            } else {
                 IkGui.pushStyleColor(ColorType.FRAME_BACKGROUND, 0);
             }
             for (int cell = 0; cell < 3 * 5; cell++) {
@@ -701,7 +707,9 @@ class IkGuiDemoTables {
                 IkGui.inputText("##cell", paddingTexts[cell]);
                 IkGui.popID();
             }
-            if (!frameBackground) {
+            if (frameBackground) {
+                IkGui.popStyleVar();
+            } else {
                 IkGui.popStyleColor();
             }
             IkGui.endTable();
@@ -1121,7 +1129,7 @@ class IkGuiDemoTables {
 
     private static final IkInt widthsFlags1 =
             new IkInt(TableFlags.BORDERS | TableFlags.NO_BORDERS_IN_BODY_UNTIL_RESIZE);
-    private static final IkInt widthsFlags2 = new IkInt(TableFlags.NONE);
+    private static final IkInt widthsFlags3 = new IkInt(TableFlags.NONE);
 
     /** Show the available width in the first row, and "Hello" in the others. */
     private static void widthRows(int rows, int columns) {
@@ -1151,15 +1159,30 @@ class IkGuiDemoTables {
                 widthsFlags1,
                 TableFlags.NO_BORDERS_IN_BODY_UNTIL_RESIZE);
         popStyleCompact();
-        if (IkGui.beginTable("table1", 3, widthsFlags1.get())) {
+        if (IkGui.beginTable("table1", 4, widthsFlags1.get())) {
             // We could also set SIZING_FIXED_FIT on the table and all columns will default to
-            // WIDTH_FIXED
+            // WIDTH_FIXED if not specified
             IkGui.tableSetupColumn("one", TableColumnFlags.WIDTH_FIXED, 100.0f);
             IkGui.tableSetupColumn("two", TableColumnFlags.WIDTH_FIXED, 200.0f);
             // Default to auto
             IkGui.tableSetupColumn("three", TableColumnFlags.WIDTH_FIXED);
+            // Default to remaining width
+            IkGui.tableSetupColumn("four", TableColumnFlags.WIDTH_STRETCH);
             IkGui.tableHeadersRow();
-            widthRows(4, 3);
+            widthRows(4, 4);
+            IkGui.endTable();
+        }
+        if (IkGui.beginTable("table2", 2, widthsFlags1.get())) {
+            // We could also set SIZING_FIXED_FIT on the table and all columns will default to
+            // WIDTH_FIXED
+            IkGui.tableSetupColumn("one", TableColumnFlags.WIDTH_STRETCH, 1.0f); // Default weight
+            IkGui.tableSetupColumn("two", TableColumnFlags.WIDTH_STRETCH, 2.0f); // Default weight
+            IkGui.tableHeadersRow();
+            for (int column = 0; column < 2; column++) {
+                if (IkGui.tableNextColumn()) {
+                    IkGui.text(String.format("Default weight %d%%", (column & 1) != 0 ? 200 : 100));
+                }
+            }
             IkGui.endTable();
         }
 
@@ -1171,12 +1194,12 @@ class IkGuiDemoTables {
         pushStyleCompact();
         IkGui.checkboxFlags(
                 "TableFlags.NO_KEEP_COLUMNS_VISIBLE",
-                widthsFlags2,
+                widthsFlags3,
                 TableFlags.NO_KEEP_COLUMNS_VISIBLE);
-        IkGui.checkboxFlags("TableFlags.BORDERS_INNER_V", widthsFlags2, TableFlags.BORDERS_INNER_V);
-        IkGui.checkboxFlags("TableFlags.BORDERS_OUTER_V", widthsFlags2, TableFlags.BORDERS_OUTER_V);
+        IkGui.checkboxFlags("TableFlags.BORDERS_INNER_V", widthsFlags3, TableFlags.BORDERS_INNER_V);
+        IkGui.checkboxFlags("TableFlags.BORDERS_OUTER_V", widthsFlags3, TableFlags.BORDERS_OUTER_V);
         popStyleCompact();
-        if (IkGui.beginTable("table2", 4, widthsFlags2.get())) {
+        if (IkGui.beginTable("table3", 4, widthsFlags3.get())) {
             // We could also set SIZING_FIXED_FIT on the table and then all columns will default
             // to WIDTH_FIXED
             IkGui.tableSetupColumn("", TableColumnFlags.WIDTH_FIXED, 100.0f);
@@ -1432,8 +1455,8 @@ class IkGuiDemoTables {
                 if (backgroundRowType.get() != 0) {
                     final int rowColor =
                             backgroundRowType.get() == 1
-                                    ? Color.rgba(0.7f, 0.3f, 0.3f, 0.65f)
-                                    : Color.rgba(0.2f + row * 0.1f, 0.2f, 0.2f, 0.65f);
+                                    ? Color.rgba(0.7f, 0.3f, 0.3f, 0.40f)
+                                    : Color.rgba(0.2f + row * 0.1f, 0.2f, 0.2f, 0.40f);
                     IkGui.tableSetBackgroundColor(
                             backgroundRowTarget.get() == 0
                                     ? TableBackgroundTarget.ROW_BACKGROUND_0

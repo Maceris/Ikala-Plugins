@@ -1594,8 +1594,8 @@ class IkGuiSuiteDockingTest {
             assertTrue(IkGuiTestContext.tabBarCompareOrder(tabBarD, "EEE", "FFF", "DDD"), d);
 
             assertTrue(tabBarA.tabs.size() >= 2, d);
-            assertEquals(tabBarA.tabs.get(1).id, tabBarA.visibleTabID, d);
-            assertEquals(tabBarD.tabs.get(1).id, tabBarD.visibleTabID, d);
+            assertEquals(tabBarA.tabs.get(1).id, tabBarA.visibleTabContentsID, d);
+            assertEquals(tabBarD.tabs.get(1).id, tabBarD.visibleTabContentsID, d);
 
             // Hide and show all the windows
             vars.setShowWindows(7, false);

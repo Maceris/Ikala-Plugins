@@ -107,6 +107,10 @@ public class Table {
     public int borderColorLight;
     public float borderX1;
     public float borderX2;
+
+    /** The border size, latched in beginTable() so every use agrees. */
+    public float borderSize;
+
     public float hostIndentX;
     public float minColumnWidth;
     public float outerPaddingX;
@@ -307,6 +311,13 @@ public class Table {
 
     public boolean isResetDisplayOrderRequest;
     public boolean isResetVisibilityRequest;
+    public boolean isResetSizesRequest;
+
+    /** Whether a stretch column has no measured automatic width yet. */
+    public boolean hasUnmeasuredStretchWidth;
+
+    /** Whether a stretch column's weight came from its automatic width. */
+    public boolean hasStretchWeightAuto;
 
     /** Set when we got past the frozen rows. */
     public boolean isUnfrozenRows;

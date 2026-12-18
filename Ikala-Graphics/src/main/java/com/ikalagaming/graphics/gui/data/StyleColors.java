@@ -419,15 +419,15 @@ public class StyleColors {
     public static void setThemeDark(@NonNull StyleColors target) {
         final Map<ColorType, float[]> c = new EnumMap<>(ColorType.class);
         c.put(ColorType.TEXT, vec(1.00f, 1.00f, 1.00f, 1.00f));
-        c.put(ColorType.TEXT_DISABLED, vec(0.50f, 0.50f, 0.50f, 1.00f));
-        c.put(ColorType.WINDOW_BACKGROUND, vec(0.06f, 0.06f, 0.06f, 0.94f));
-        c.put(ColorType.CHILD_BACKGROUND, vec(0.00f, 0.00f, 0.00f, 0.00f));
-        c.put(ColorType.POPUP_BACKGROUND, vec(0.08f, 0.08f, 0.08f, 0.94f));
+        c.put(ColorType.TEXT_DISABLED, vec(0.58f, 0.58f, 0.58f, 1.00f));
+        c.put(ColorType.WINDOW_BACKGROUND, vec(0.15f, 0.15f, 0.15f, 1.00f));
+        c.put(ColorType.CHILD_BACKGROUND, vec(0.17f, 0.17f, 0.17f, 0.00f));
+        c.put(ColorType.POPUP_BACKGROUND, vec(0.14f, 0.14f, 0.14f, 0.94f));
         c.put(ColorType.BORDER, vec(0.43f, 0.43f, 0.50f, 0.50f));
         c.put(ColorType.BORDER_SHADOW, vec(0.00f, 0.00f, 0.00f, 0.00f));
-        c.put(ColorType.FRAME_BACKGROUND, vec(0.16f, 0.29f, 0.48f, 0.54f));
-        c.put(ColorType.FRAME_BACKGROUND_HOVERED, vec(0.26f, 0.59f, 0.98f, 0.40f));
-        c.put(ColorType.FRAME_BACKGROUND_ACTIVE, vec(0.26f, 0.59f, 0.98f, 0.67f));
+        c.put(ColorType.FRAME_BACKGROUND, vec(0.10f, 0.10f, 0.10f, 1.00f));
+        c.put(ColorType.FRAME_BACKGROUND_HOVERED, vec(0.19f, 0.25f, 0.31f, 1.00f));
+        c.put(ColorType.FRAME_BACKGROUND_ACTIVE, vec(0.21f, 0.33f, 0.47f, 1.00f));
         c.put(ColorType.TITLE_BACKGROUND, vec(0.04f, 0.04f, 0.04f, 1.00f));
         c.put(ColorType.TITLE_BACKGROUND_ACTIVE, vec(0.16f, 0.29f, 0.48f, 1.00f));
         c.put(ColorType.TITLE_BACKGROUND_COLLAPSED, vec(0.00f, 0.00f, 0.00f, 0.51f));
@@ -479,14 +479,14 @@ public class StyleColors {
         c.put(
                 ColorType.DOCKING_PREVIEW,
                 multiply(c.get(ColorType.HEADER_ACTIVE), vec(1.0f, 1.0f, 1.0f, 0.7f)));
-        c.put(ColorType.DOCKING_EMPTY_BACKGROUND, vec(0.20f, 0.20f, 0.20f, 1.00f));
+        c.put(ColorType.DOCKING_EMPTY_BACKGROUND, vec(0.10f, 0.10f, 0.10f, 1.00f));
         c.put(ColorType.PLOT_LINES, vec(0.61f, 0.61f, 0.61f, 1.00f));
         c.put(ColorType.PLOT_LINES_HOVERED, vec(1.00f, 0.43f, 0.35f, 1.00f));
         c.put(ColorType.PLOT_HISTOGRAM, vec(0.90f, 0.70f, 0.00f, 1.00f));
         c.put(ColorType.PLOT_HISTOGRAM_HOVERED, vec(1.00f, 0.60f, 0.00f, 1.00f));
-        c.put(ColorType.TABLE_HEADER_BACKGROUND, vec(0.19f, 0.19f, 0.20f, 1.00f));
-        c.put(ColorType.TABLE_BORDER_STRONG, vec(0.31f, 0.31f, 0.35f, 1.00f));
-        c.put(ColorType.TABLE_BORDER_LIGHT, vec(0.23f, 0.23f, 0.25f, 1.00f));
+        c.put(ColorType.TABLE_HEADER_BACKGROUND, vec(0.28f, 0.28f, 0.29f, 1.00f));
+        c.put(ColorType.TABLE_BORDER_STRONG, vec(0.40f, 0.40f, 0.45f, 1.00f));
+        c.put(ColorType.TABLE_BORDER_LIGHT, vec(0.32f, 0.32f, 0.34f, 1.00f));
         c.put(ColorType.TABLE_ROW_BACKGROUND, vec(0.00f, 0.00f, 0.00f, 0.00f));
         c.put(ColorType.TABLE_ROW_BACKGROUND_ALT, vec(1.00f, 1.00f, 1.00f, 0.06f));
         c.put(ColorType.TEXT_LINK, c.get(ColorType.HEADER_ACTIVE));

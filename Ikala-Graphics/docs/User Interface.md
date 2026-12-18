@@ -30,7 +30,8 @@ windows.show("my-window"); // windows start hidden
 
 Its behavior is checked against a port of the
 [Dear ImGui test suite](https://github.com/ocornut/imgui_test_engine) (MIT); the test engine
-itself isn't copied.
+itself isn't copied. Which upstream commits the port matches, and how to bring later ones over, is in
+[IkGui Port](design/IkGui%20Port.md).
 
 ## Retained mode UI
 

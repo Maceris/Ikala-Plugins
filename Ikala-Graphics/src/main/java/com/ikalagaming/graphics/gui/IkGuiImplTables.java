@@ -376,25 +376,37 @@ class IkGuiImplTables {
         tempData.hostBackupColumnsOffset = outerWindow.columnsOffset;
         tempData.hostBackupItemWidth = outerWindow.currentItemWidth;
         tempData.hostBackupItemWidthStackSize = outerWindow.itemWidthStack.size();
+        tempData.hostBackupLayoutType = innerWindow.layoutType;
         innerWindow.lineSizePrevious.set(0.0f, 0.0f);
         innerWindow.lineSizeCurrent.set(0.0f, 0.0f);
+        // Cells lay out vertically even in a horizontal host, like a menu bar
+        innerWindow.layoutType = LayoutType.VERTICAL;
 
-        // Make borders not overlap our contents by offsetting the host clip rect
+        // Border size, latched once so every use agrees
+        final float borderSize = TABLE_BORDER_SIZE;
+        table.borderSize = borderSize;
+
+        // Make borders not overlap our contents by offsetting the host clip rect. A scrolling
+        // table's scrollbar already overlaps its border, so the far side is only inset without
+        // one. Non-scrolling tables apply this to the inner clip rect below instead.
+        final boolean bordersOuterV = (flags & TableFlags.BORDERS_OUTER_V) != 0;
+        final boolean bordersOuterH = (flags & TableFlags.BORDERS_OUTER_H) != 0;
+        final RectFloat borderOuterSizes = tempData.borderOuterSizes;
+        borderOuterSizes.set(
+                bordersOuterV ? borderSize : 0.0f,
+                bordersOuterH ? borderSize : 0.0f,
+                bordersOuterV && (innerWindow == outerWindow || innerWindow.decoOuterSizeX2 == 0.0f)
+                        ? borderSize
+                        : 0.0f,
+                bordersOuterH && (innerWindow == outerWindow || innerWindow.decoOuterSizeY2 == 0.0f)
+                        ? borderSize
+                        : 0.0f);
         if (innerWindow != outerWindow) {
-            final float borderSize = TABLE_BORDER_SIZE;
-            final RectFloat host = table.hostClipRect;
-            if ((flags & TableFlags.BORDERS_OUTER_V) != 0) {
-                host.setLeft(Math.min(host.getLeft() + borderSize, host.getRight()));
-                if (innerWindow.decoOuterSizeX2 == 0.0f) {
-                    host.setRight(Math.max(host.getRight() - borderSize, host.getLeft()));
-                }
-            }
-            if ((flags & TableFlags.BORDERS_OUTER_H) != 0) {
-                host.setTop(Math.min(host.getTop() + borderSize, host.getBottom()));
-                if (innerWindow.decoOuterSizeY2 == 0.0f) {
-                    host.setBottom(Math.max(host.getBottom() - borderSize, host.getTop()));
-                }
-            }
+            table.hostClipRect.shrinkClamp(
+                    borderOuterSizes.getLeft(),
+                    borderOuterSizes.getTop(),
+                    borderOuterSizes.getRight(),
+                    borderOuterSizes.getBottom());
         }
 
         // Padding and spacing
@@ -410,7 +422,7 @@ class IkGuiImplTables {
                                 || (flags & TableFlags.BORDERS_OUTER_V) != 0;
         final boolean padInnerX = (flags & TableFlags.NO_PAD_INNER_X) == 0;
         final float innerSpacingForBorder =
-                (flags & TableFlags.BORDERS_INNER_V) != 0 ? TABLE_BORDER_SIZE : 0.0f;
+                (flags & TableFlags.BORDERS_INNER_V) != 0 ? borderSize : 0.0f;
         final float innerSpacingExplicit =
                 padInnerX && (flags & TableFlags.BORDERS_INNER_V) == 0 ? style.cellPadding.x : 0.0f;
         final float innerPaddingExplicit =
@@ -419,31 +431,17 @@ class IkGuiImplTables {
         table.cellSpacingX2 = innerSpacingExplicit;
         table.cellPaddingX = innerPaddingExplicit;
 
-        final float outerPaddingForBorder =
-                (flags & TableFlags.BORDERS_OUTER_V) != 0 ? TABLE_BORDER_SIZE : 0.0f;
+        final float outerPaddingForBorder = bordersOuterV ? borderSize : 0.0f;
         final float outerPaddingExplicit = padOuterX ? style.cellPadding.x : 0.0f;
         table.outerPaddingX = outerPaddingForBorder + outerPaddingExplicit - table.cellPaddingX;
-
-        table.currentColumn = -1;
-        table.currentRow = -1;
-        table.rowBackgroundColorCounter = 0;
-        table.lastRowFlags = TableRowFlags.NONE;
-        table.innerClipRect.set(
-                innerWindow == outerWindow ? table.workRect : innerWindow.rectCurrentClip);
-        // We need this to honor the inner width
-        table.innerClipRect.clipWith(table.workRect);
-        table.innerClipRect.clipWithFull(table.hostClipRect);
-        table.innerClipRect.setBottom(
-                (flags & TableFlags.NO_HOST_EXTEND_Y) != 0
-                        ? Math.min(
-                                table.innerClipRect.getBottom(), innerWindow.rectWork.getBottom())
-                        : table.hostClipRect.getBottom());
 
         table.rowPosY1 = table.workRect.getTop();
         table.rowPosY2 = table.workRect.getTop();
         // This will be cleared again by tableBeginRow()
         table.rowTextBaseline = 0.0f;
         table.rowCellPaddingY = 0.0f;
+        table.rowBackgroundColorCounter = 0;
+        table.lastRowFlags = TableRowFlags.NONE;
         // These will be set up by tableSetupScrollFreeze(), if any
         table.freezeRowsRequest = 0;
         table.freezeRowsCount = 0;
@@ -457,6 +455,24 @@ class IkGuiImplTables {
         }
         table.angledHeadersHeight = 0.0f;
         tempData.angledHeadersExtraWidth = 0.0f;
+
+        table.currentColumn = -1;
+        table.currentRow = -1;
+        table.innerClipRect.set(
+                innerWindow == outerWindow ? table.workRect : innerWindow.rectCurrentClip);
+        if (innerWindow == outerWindow) {
+            table.innerClipRect.shrinkClamp(
+                    borderOuterSizes.getLeft(),
+                    borderOuterSizes.getTop(),
+                    borderOuterSizes.getRight(),
+                    borderOuterSizes.getBottom());
+        }
+        // We need this to honor the inner width
+        table.innerClipRect.clipWith(table.workRect);
+        table.innerClipRect.clipWithFull(table.hostClipRect);
+        if ((flags & TableFlags.NO_HOST_EXTEND_Y) == 0) {
+            table.innerClipRect.setBottom(table.hostClipRect.getBottom());
+        }
 
         // Using opaque colors facilitates overlapping lines of the grid
         table.borderColorStrong =
@@ -610,7 +626,7 @@ class IkGuiImplTables {
             }
         }
 
-        // Handle display order / visibility reset requests
+        // Handle reset requests (display order, visibility, sizes)
         if (table.isResetDisplayOrderRequest) {
             for (int n = 0; n < table.columnsCount; ++n) {
                 table.displayOrderToIndex[n] = n;
@@ -621,11 +637,16 @@ class IkGuiImplTables {
         }
         if (table.isResetVisibilityRequest) {
             for (TableColumn column : table.columns) {
-                final boolean enabled = (column.flags & TableColumnFlags.DEFAULT_HIDE) == 0;
-                column.isUserEnabled = enabled;
-                column.isUserEnabledNextFrame = enabled;
+                tableInitColumnDefaults(table, column, TableFlags.HIDEABLE);
             }
             table.isResetVisibilityRequest = false;
+            table.isSettingsDirty = true;
+        }
+        if (table.isResetSizesRequest) {
+            for (TableColumn column : table.columns) {
+                tableInitColumnDefaults(table, column, TableFlags.RESIZABLE);
+            }
+            table.isResetSizesRequest = false;
             table.isSettingsDirty = true;
         }
     }
@@ -893,6 +914,8 @@ class IkGuiImplTables {
         boolean hasResizable = false;
         float stretchSumWidthAuto = 0.0f;
         float fixedMaxWidthAuto = 0.0f;
+        table.hasUnmeasuredStretchWidth = false;
+        table.hasStretchWeightAuto = false;
         for (int order = 0; order < columnsCount; ++order) {
             final int columnIndex = table.displayOrderToIndex[order];
             final TableColumn column = table.columns[columnIndex];
@@ -987,6 +1010,7 @@ class IkGuiImplTables {
             }
             if ((column.flags & TableColumnFlags.WIDTH_STRETCH) != 0) {
                 stretchSumWidthAuto += column.widthAuto;
+                table.hasUnmeasuredStretchWidth |= column.widthAuto <= 0.0f;
                 countStretch++;
             } else {
                 fixedMaxWidthAuto = Math.max(fixedMaxWidthAuto, column.widthAuto);
@@ -1056,13 +1080,15 @@ class IkGuiImplTables {
             } else {
                 // Initialize the stretch weight
                 if (column.autoFitQueue != 0 || column.stretchWeight < 0.0f || !columnIsResizable) {
-                    if (column.initStretchWeightOrWidth > 0.0f) {
-                        column.stretchWeight = column.initStretchWeightOrWidth;
-                    } else if (tableSizingPolicy == TableFlags.SIZING_STRETCH_PROP) {
-                        column.stretchWeight =
-                                (column.widthAuto / stretchSumWidthAuto) * countStretch;
-                    } else {
-                        column.stretchWeight = 1.0f;
+                    final boolean explicitWeight = column.initStretchWeightOrWidth > 0.0f;
+                    column.stretchWeight = explicitWeight ? column.initStretchWeightOrWidth : 1.0f;
+                    if (tableSizingPolicy == TableFlags.SIZING_STRETCH_PROP && !explicitWeight) {
+                        table.hasStretchWeightAuto = true;
+                        // A column not measured yet keeps a weight of 1 instead of 0 or NaN
+                        if (stretchSumWidthAuto > 0.0f && column.widthAuto > 0.0f) {
+                            column.stretchWeight =
+                                    (column.widthAuto / stretchSumWidthAuto) * countStretch;
+                        }
                     }
                 }
 
@@ -1337,7 +1363,7 @@ class IkGuiImplTables {
             if (order < table.freezeColumnsCount) {
                 hostClipRect.setLeft(
                         MathUtil.clamp(
-                                column.maxX + TABLE_BORDER_SIZE,
+                                column.maxX + table.borderSize,
                                 hostClipRect.getLeft(),
                                 Math.max(hostClipRect.getLeft(), hostClipRect.getRight())));
             }
@@ -1381,11 +1407,25 @@ class IkGuiImplTables {
             table.flags &= ~TableFlags.NO_HOST_EXTEND_X;
         }
         if ((table.flags & TableFlags.NO_HOST_EXTEND_X) != 0) {
-            table.outerRect.setRight(unusedX1);
-            table.workRect.setRight(unusedX1);
-            table.innerClipRect.setRight(Math.min(table.innerClipRect.getRight(), unusedX1));
+            final float borderSizeOuterW =
+                    (table.flags & TableFlags.BORDERS_OUTER_V) != 0 ? table.borderSize : 0.0f;
+            final float right = Math.min(table.outerRect.getRight(), unusedX1 + borderSizeOuterW);
+            table.outerRect.setRight(right);
+            table.workRect.setRight(right);
+            table.innerClipRect.setRight(
+                    MathUtil.clamp(
+                            right - borderSizeOuterW,
+                            table.innerClipRect.getLeft(),
+                            table.innerClipRect.getRight()));
         }
+        // Used by selectable and tree node highlights, which shouldn't cover the outer border
+        final RectFloat borderOuterSizes = table.tempData.borderOuterSizes;
         table.innerWindow.rectParentWork.set(table.workRect);
+        table.innerWindow.rectParentWork.shrinkClamp(
+                borderOuterSizes.getLeft(),
+                borderOuterSizes.getTop(),
+                borderOuterSizes.getRight(),
+                borderOuterSizes.getBottom());
         table.borderX1 = table.innerClipRect.getLeft();
         table.borderX2 = table.innerClipRect.getRight();
 
@@ -1641,6 +1681,7 @@ class IkGuiImplTables {
         // Finalize the table height
         final TableInstanceData tableInstance = table.getInstanceData(table.instanceCurrent);
         innerWindow.lineSizePrevious.set(tempData.hostBackupPrevLineSize);
+        innerWindow.layoutType = tempData.hostBackupLayoutType;
         innerWindow.lineSizeCurrent.set(tempData.hostBackupCurrLineSize);
         innerWindow.cursorMaxPosition.set(tempData.hostBackupCursorMaxPos);
         // Rounding the final position is important as we currently don't round row heights
@@ -1659,7 +1700,7 @@ class IkGuiImplTables {
         // Set up the inner scrolling range
         if ((table.flags & TableFlags.SCROLL_X) != 0) {
             final float outerPaddingForBorder =
-                    (table.flags & TableFlags.BORDERS_OUTER_V) != 0 ? TABLE_BORDER_SIZE : 0.0f;
+                    (table.flags & TableFlags.BORDERS_OUTER_V) != 0 ? table.borderSize : 0.0f;
             float maxPosX = innerWindow.cursorMaxPosition.x;
             if (table.rightMostEnabledColumn != -1) {
                 maxPosX =
@@ -1696,6 +1737,14 @@ class IkGuiImplTables {
         splitter.setCurrentChannel(innerWindow.drawList, 0);
         splitter.merge(innerWindow.drawList);
 
+        // Keep measuring all contents, but defer ratio-based expansion while automatic weights are
+        // provisional. This also defers explicit weight constraints in mixed explicit/automatic
+        // tables for this layout.
+        final boolean skipStretchWeightConstraints =
+                (flags & TableFlags.INTERNAL_SIZING_MASK) == TableFlags.SIZING_STRETCH_PROP
+                        && table.hasUnmeasuredStretchWidth
+                        && table.hasStretchWeightAuto;
+
         // Update the auto-fit width to get ahead of a host using our size to auto-resize without
         // waiting for the next beginTable()
         float autoFitWidthForFixed = 0.0f;
@@ -1717,7 +1766,9 @@ class IkGuiImplTables {
                 autoFitWidthForStretched += columnWidthRequest;
             }
             if ((column.flags & TableColumnFlags.WIDTH_STRETCH) != 0
-                    && (column.flags & TableColumnFlags.NO_RESIZE) != 0) {
+                    && (column.flags & TableColumnFlags.NO_RESIZE) != 0
+                    && !skipStretchWeightConstraints) {
+                // The width the whole table needs for this column to be fully visible
                 autoFitWidthForStretchedMin =
                         Math.max(
                                 autoFitWidthForStretchedMin,
@@ -2613,7 +2664,7 @@ class IkGuiImplTables {
 
             // Decide the top border color
             int topBorderColor = 0;
-            final float borderSize = TABLE_BORDER_SIZE;
+            final float borderSize = table.borderSize;
             if (table.currentRow > 0 && (table.flags & TableFlags.BORDERS_INNER_H) != 0) {
                 topBorderColor =
                         (table.lastRowFlags & TableRowFlags.HEADERS) != 0
@@ -3257,6 +3308,14 @@ class IkGuiImplTables {
         table.backgroundClipRect.set(table.innerClipRect);
         table.background0ClipRectForDrawCommand.set(table.outerWindow.rectCurrentClip);
         table.background2ClipRectForDrawCommand.set(table.hostClipRect);
+        // Not for background 0: shapes there are already clipped on the CPU
+        final RectFloat bg2 = table.background2ClipRectForDrawCommand;
+        if ((table.flags & TableFlags.NO_HOST_EXTEND_X) != 0) {
+            bg2.setRight(Math.min(bg2.getRight(), table.backgroundClipRect.getRight()));
+        }
+        if ((table.flags & TableFlags.NO_HOST_EXTEND_Y) != 0) {
+            bg2.setBottom(Math.min(bg2.getBottom(), table.backgroundClipRect.getBottom()));
+        }
     }
 
     /**
@@ -3304,20 +3363,71 @@ class IkGuiImplTables {
         innerDrawList.pushClipRect(
                 clip.getLeft(), clip.getTop(), clip.getRight(), clip.getBottom(), false);
 
+        // Keep a non-scrolling table's shapes roughly within the visible range
+        final float borderSizeOuterW =
+                (table.flags & TableFlags.BORDERS_OUTER_V) != 0 ? table.borderSize : 0.0f;
+        final float borderSizeOuterH =
+                (table.flags & TableFlags.BORDERS_OUTER_H) != 0 ? table.borderSize : 0.0f;
+        final float borderSizeInner = table.borderSize;
+        final float drawY2Limit =
+                table.outerWindow.rectCurrentClip.getBottom()
+                        + 2.0f * Math.max(borderSizeOuterH, 1.0f);
+
+        // Draw the outer border first, so inner borders don't overshoot it. We offset it by 1,
+        // which is a simple way to display it without having it rendered behind cells or not
+        // reaching over scrollbars.
+        if ((table.flags & TableFlags.BORDERS_OUTER) != 0) {
+            final RectFloat outer = table.outerRect;
+            // Clamp, but keep the bottom border out of sight
+            final float outerBottom = Math.min(outer.getBottom(), drawY2Limit);
+            final int outerColor = table.borderColorStrong;
+            if ((table.flags & TableFlags.BORDERS_OUTER) == TableFlags.BORDERS_OUTER) {
+                innerDrawList.addRect(
+                        outer.getLeft(),
+                        outer.getTop(),
+                        outer.getRight(),
+                        outerBottom,
+                        outerColor,
+                        0.0f,
+                        DrawFlags.ROUND_CORNERS_ALL,
+                        borderSizeOuterW);
+            } else if ((table.flags & TableFlags.BORDERS_OUTER_V) != 0) {
+                innerDrawList.addLineV(
+                        outer.getLeft(), outer.getTop(), outerBottom, outerColor, borderSizeOuterW);
+                innerDrawList.addLineV(
+                        outer.getRight() - borderSizeOuterW,
+                        outer.getTop(),
+                        outerBottom,
+                        outerColor,
+                        borderSizeOuterW);
+            } else if ((table.flags & TableFlags.BORDERS_OUTER_H) != 0) {
+                innerDrawList.addLineH(
+                        outer.getLeft(),
+                        outer.getRight(),
+                        outer.getTop(),
+                        outerColor,
+                        borderSizeOuterH);
+                innerDrawList.addLineH(
+                        outer.getLeft(),
+                        outer.getRight(),
+                        outerBottom - borderSizeOuterH,
+                        outerColor,
+                        borderSizeOuterH);
+            }
+        }
+
         // Draw the inner border and resizing feedback
         final TableInstanceData tableInstance = table.getInstanceData(table.instanceCurrent);
-        final float borderSize = TABLE_BORDER_SIZE;
         final float headerTop =
                 table.freezeRowsCount >= 1 ? table.innerRect.getTop() : table.workRect.getTop();
         final float drawY1 =
                 Math.max(table.innerRect.getTop(), headerTop + table.angledHeadersHeight)
-                        + ((table.flags & TableFlags.BORDERS_OUTER_H) != 0 ? 1.0f : 0.0f);
-        final float drawY2Body = table.innerRect.getBottom();
+                        + borderSizeOuterH;
+        final float drawY2Body =
+                Math.min(table.innerRect.getBottom() - borderSizeOuterH, drawY2Limit);
         final float drawY2Head =
                 table.isUsingHeaders
-                        ? Math.min(
-                                table.innerRect.getBottom(),
-                                headerTop + tableInstance.lastTopHeadersRowHeight)
+                        ? Math.min(drawY2Body, headerTop + tableInstance.lastTopHeadersRowHeight)
                         : drawY1;
         if ((table.flags & TableFlags.BORDERS_INNER_V) != 0) {
             for (int order = 0; order < table.columnsCount; ++order) {
@@ -3337,7 +3447,15 @@ class IkGuiImplTables {
                                                 | TableColumnFlags.INTERNAL_NO_DIRECT_RESIZE))
                                 == 0;
                 final boolean isFrozenSeparator = table.freezeColumnsCount == order + 1;
-                if (column.maxX > table.innerClipRect.getRight() && !isResized) {
+
+                // Pull a resizable right-most column's border 1 pixel in, onto the clip rect, as
+                // upstream does instead of making the border size part of the layout
+                float drawX2 = column.maxX;
+                final float clipRight = table.innerClipRect.getRight();
+                if (drawX2 >= clipRight && drawX2 - 1.0f <= clipRight) {
+                    drawX2 = clipRight;
+                }
+                if (drawX2 >= clipRight && !isResized && !isHovered) {
                     continue;
                 }
 
@@ -3350,7 +3468,7 @@ class IkGuiImplTables {
                     continue;
                 }
                 // Assumes a border size of 1
-                if (column.maxX <= column.clipRect.getLeft()) {
+                if (drawX2 <= column.clipRect.getLeft()) {
                     continue;
                 }
 
@@ -3369,58 +3487,15 @@ class IkGuiImplTables {
                 }
                 if (drawY2 > drawY1) {
                     innerDrawList.addLineV(
-                            column.maxX,
+                            drawX2,
                             drawY1,
                             drawY2,
                             tableGetColumnBorderColor(table, order, columnIndex),
-                            borderSize);
+                            borderSizeInner);
                 }
             }
         }
 
-        // Draw the outer border. We offset it by 1, which is a simple way to display it without
-        // having it rendered behind cells or not reaching over scrollbars.
-        if ((table.flags & TableFlags.BORDERS_OUTER) != 0) {
-            final RectFloat outerBorder = table.outerRect;
-            final int outerColor = table.borderColorStrong;
-            if ((table.flags & TableFlags.BORDERS_OUTER) == TableFlags.BORDERS_OUTER) {
-                innerDrawList.addRect(
-                        outerBorder.getLeft(),
-                        outerBorder.getTop(),
-                        outerBorder.getRight(),
-                        outerBorder.getBottom(),
-                        outerColor,
-                        0.0f,
-                        DrawFlags.ROUND_CORNERS_ALL,
-                        borderSize);
-            } else if ((table.flags & TableFlags.BORDERS_OUTER_V) != 0) {
-                innerDrawList.addLineV(
-                        outerBorder.getLeft(),
-                        outerBorder.getTop(),
-                        outerBorder.getBottom(),
-                        outerColor,
-                        borderSize);
-                innerDrawList.addLineV(
-                        outerBorder.getRight() - borderSize,
-                        outerBorder.getTop(),
-                        outerBorder.getBottom(),
-                        outerColor,
-                        borderSize);
-            } else if ((table.flags & TableFlags.BORDERS_OUTER_H) != 0) {
-                innerDrawList.addLineH(
-                        outerBorder.getLeft(),
-                        outerBorder.getRight(),
-                        outerBorder.getTop(),
-                        outerColor,
-                        borderSize);
-                innerDrawList.addLineH(
-                        outerBorder.getLeft(),
-                        outerBorder.getRight(),
-                        outerBorder.getBottom() - borderSize,
-                        outerColor,
-                        borderSize);
-            }
-        }
         if ((table.flags & TableFlags.BORDERS_INNER_H) != 0
                 && table.rowPosY2 < table.outerRect.getBottom()) {
             // Draw the bottom-most row border between it and the outer border
@@ -3432,7 +3507,7 @@ class IkGuiImplTables {
                         table.borderX2,
                         borderY,
                         table.borderColorLight,
-                        borderSize);
+                        borderSizeInner);
             }
         }
 

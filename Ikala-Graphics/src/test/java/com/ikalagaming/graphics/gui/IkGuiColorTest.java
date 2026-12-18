@@ -301,8 +301,9 @@ class IkGuiColorTest extends IkGuiHeadless {
         final int flags = context.io.configColorEditFlags;
         assertEquals(1, Integer.bitCount(flags & ColorEditFlags.DISPLAY_MASK));
         assertEquals(ColorEditFlags.FLOAT, flags & ColorEditFlags.DATA_TYPE_MASK);
-        assertEquals(ColorEditFlags.PICKER_HUE_BAR, flags & ColorEditFlags.PICKER_MASK);
-        assertEquals(ColorEditFlags.INPUT_RGB, flags & ColorEditFlags.INPUT_MASK);
+        // Groups left empty stay empty; widgets use the default option for them
+        assertEquals(0, flags & ColorEditFlags.PICKER_MASK);
+        assertEquals(0, flags & ColorEditFlags.INPUT_MASK);
     }
 
     @Test

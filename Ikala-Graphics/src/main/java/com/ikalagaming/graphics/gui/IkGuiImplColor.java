@@ -165,7 +165,7 @@ class IkGuiImplColor {
             colorEditOptionsPopup(color, flags);
         }
 
-        // Read stored options
+        // Apply stored/default options
         flags = applyStoredOptions(flags);
 
         final boolean alpha = (flags & ColorEditFlags.NO_ALPHA) == 0;
@@ -516,7 +516,11 @@ class IkGuiImplColor {
         context.nextItemData.clearFlags();
 
         final float backupAlpha = style.alpha;
-        if (context.disabledStackSize > 0) {
+        // Only the current item flags: a beginDisabled(false) block inside a disabled one isn't
+        final boolean isDisabled =
+                (context.currentItemFlags & ItemFlags.DISABLED) != 0
+                        && context.disabledStackSize > 0;
+        if (isDisabled) {
             // Cancel out the effect of beginDisabled() for color swatches
             style.alpha = context.disabledAlphaBackup;
         }
@@ -537,7 +541,7 @@ class IkGuiImplColor {
             colorPickerOptionsPopup(color, flags);
         }
 
-        // Read stored options
+        // Apply stored/default options
         final int config = io.configColorEditFlags;
         if ((flags & ColorEditFlags.PICKER_MASK) == 0) {
             flags |=
@@ -1052,7 +1056,7 @@ class IkGuiImplColor {
         }
         IkGuiImplUtils.popID();
 
-        if (context.disabledStackSize > 0) {
+        if (isDisabled) {
             style.alpha = backupAlpha;
         }
 
@@ -1130,7 +1134,11 @@ class IkGuiImplColor {
         final boolean isMixed = (context.lastItemData.itemFlags & ItemFlags.MIXED_VALUE) != 0;
 
         final float backupAlpha = style.alpha;
-        if (context.disabledStackSize > 0) {
+        // Only the current item flags: a beginDisabled(false) block inside a disabled one isn't
+        final boolean isDisabled =
+                (context.currentItemFlags & ItemFlags.DISABLED) != 0
+                        && context.disabledStackSize > 0;
+        if (isDisabled) {
             // Cancel out the effect of beginDisabled() for color swatches
             style.alpha = context.disabledAlphaBackup;
         }
@@ -1224,7 +1232,7 @@ class IkGuiImplColor {
                         DrawFlags.ROUND_CORNERS_ALL);
             }
         }
-        if (context.disabledStackSize > 0) {
+        if (isDisabled) {
             style.alpha = backupAlpha;
         }
         IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.NONE, -1.0f);
@@ -1753,7 +1761,7 @@ class IkGuiImplColor {
 
     /**
      * Fill in any missing display, data type, picker, or input options from the stored options in
-     * IkIO.configColorEditFlags.
+     * IkIO.configColorEditFlags, or from the defaults for groups it leaves empty.
      *
      * @param colorEditFlags The flags passed in to the widget.
      * @return The flags with all options set.
@@ -1764,7 +1772,7 @@ class IkGuiImplColor {
         int allMasks = 0;
         for (int mask : STORED_OPTION_MASKS) {
             if ((flags & mask) == 0) {
-                flags |= config & mask;
+                flags |= ((config & mask) != 0 ? config : ColorEditFlags.DEFAULT_OPTIONS) & mask;
             }
             allMasks |= mask;
         }

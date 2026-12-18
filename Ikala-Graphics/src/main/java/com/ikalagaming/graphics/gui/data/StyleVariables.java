@@ -228,6 +228,18 @@ public class StyleVariables {
      */
     public final Vector2f displaySafeAreaPadding;
 
+    /**
+     * Arrow width and height, relative to half the arrow's box, between 0 and 1. Filled arrows of
+     * older Dear ImGui versions used (0.60, 0.70).
+     */
+    public final Vector2f symbolArrowSizeFactor;
+
+    /**
+     * Arrow stroke thickness, relative to half the arrow's box, between 0 and 0.5. 0 fills the
+     * arrow, as older Dear ImGui versions did.
+     */
+    public float symbolArrowThicknessFactor;
+
     /** Padding of scrollbar grab within its frame (same for both axes). */
     public float scrollbarPadding;
 
@@ -277,6 +289,7 @@ public class StyleVariables {
         windowTitleAlign = new Vector2f();
         displayWindowPadding = new Vector2f();
         displaySafeAreaPadding = new Vector2f();
+        symbolArrowSizeFactor = new Vector2f();
         setIkala(this);
     }
 
@@ -349,6 +362,8 @@ public class StyleVariables {
         target.imageRounding = 0;
         target.inputTextCursorSize = 1;
         target.displaySafeAreaPadding.set(3, 3);
+        target.symbolArrowSizeFactor.set(0.72f, 0.40f);
+        target.symbolArrowThicknessFactor = 0.30f;
         target.scrollbarPadding = 2;
         target.hoverStationaryDelay = 150;
         target.hoverDelayShort = 150;
@@ -431,6 +446,8 @@ public class StyleVariables {
         target.imageRounding = 0;
         target.inputTextCursorSize = 1;
         target.displaySafeAreaPadding.set(3, 3);
+        target.symbolArrowSizeFactor.set(0.72f, 0.40f);
+        target.symbolArrowThicknessFactor = 0.30f;
         target.scrollbarPadding = 2;
         target.hoverStationaryDelay = 150;
         target.hoverDelayShort = 150;
@@ -523,6 +540,8 @@ public class StyleVariables {
         imageRounding = other.imageRounding;
         inputTextCursorSize = other.inputTextCursorSize;
         displaySafeAreaPadding.set(other.displaySafeAreaPadding);
+        symbolArrowSizeFactor.set(other.symbolArrowSizeFactor);
+        symbolArrowThicknessFactor = other.symbolArrowThicknessFactor;
         scrollbarPadding = other.scrollbarPadding;
         hoverStationaryDelay = other.hoverStationaryDelay;
         hoverDelayShort = other.hoverDelayShort;

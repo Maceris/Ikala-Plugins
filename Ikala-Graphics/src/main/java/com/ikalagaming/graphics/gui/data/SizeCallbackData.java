@@ -19,4 +19,10 @@ public class SizeCallbackData {
      * this field to restrain resizing.
      */
     public final Vector2f desiredSize = new Vector2f();
+
+    /**
+     * The axes driving the resize request: 0 unspecified, 1 for x only, 2 for y only, 3 for both.
+     * This does not restrict which dimensions of the output may change. Read only.
+     */
+    public int resizeAxisMask;
 }
