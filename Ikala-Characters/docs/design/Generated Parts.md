@@ -167,6 +167,11 @@ The reference's seam rings are edges with no faces, which Blender's glTF export 
 edges. The graph's glb carries them as point groups in its scene's extras rather than as meshes, since the fit joins
 every mesh in a source into one figure.
 
+Only body parts are made this way. Layers, accessories and armor fit over a body that varies, each with fit steps of
+its own (forms, standoffs, cuts, sockets), which a mesh made against one reference body would skip. A hand-made
+part's slot detail, like scales or fur clumps, is baked into its own texture by the fit, so the game reads it exactly
+as it reads a generated part and needs no per-slot looks.
+
 A graph's brief can come from the graph itself: its part output says what it covers, what stays unclothed, its
 material, description and tags, and `partgen.py graph <graph>` writes that brief into a batch (`graphs` unless set),
 replacing any of the same name, keeps it and fits it at once, with no review between. The asset editor's Send to

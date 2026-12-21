@@ -127,6 +127,14 @@ Voxelize fills a part's voxels whose middles are inside a field, each with the s
 tidies and keeps voxels as a `field` part does: a rock or a root shaped smoothly still comes out on the grid at its
 part's resolution. Its box is the one set, or the field's own grown to whole voxels.
 
+Fields are a second kind of value beside parts rather than a replacement for the grid: voxels are one primitive among
+boxes, planes and lathes, and nothing outside Voxelize and Merge on grid assumes the grid. The graph has no editing
+operations on triangle meshes (extrude, bevel, subdivide, mesh booleans): they are a large body of fragile code,
+fields cover the organic shapes while grid parts cover the hard ones, and booleans happen on fields or voxels, where
+they are exact. Field nodes are fixed shapes and operations, each keeping a distance bound; a node taking a formula of
+the distance itself would lose the bound that lets meshing skip empty space, so one is added only when a part needs
+it.
+
 ### Meshing fields
 
 Mesh from Field (`model/surface`, `mesh/FieldMesher`) meshes a field off the grid, for character parts; a block output
@@ -144,7 +152,8 @@ surface cost anything. A claw tip in a finer box keeps its point to within that 
 The quads are then reduced by Ikala-Graphics' quadric simplifier (`lod/Simplifier`) up to the error, a quarter of the
 spacing unless set; vertices in finer boxes are locked, and borders between slots are seams that only slide along
 themselves. Each triangle takes the slot the field gives at its middle. Normals come from the field's gradient; texture
-coordinates are left at 0, as partgen unwraps character parts itself.
+coordinates are left at 0, as partgen unwraps character parts itself. If finer boxes ever fail to keep a tip sharp,
+dual contouring is the fallback; it isn't built, as none has needed it.
 
 ### Character parts
 
