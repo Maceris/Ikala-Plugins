@@ -269,6 +269,11 @@ class PartNodesTest {
         graph.setParam(part, PartNodes.MATERIAL, "fur");
         graph.setParam(part, PartNodes.DESCRIPTION, "a \"bird\" leg");
         graph.setParam(part, PartNodes.TAGS, "bird, leg");
+        graph.setParam(part, PartNodes.CHANNELS, "skin, eyes");
+        graph.setParam(part, PartNodes.HIDES_LAYERS, PartNodes.NONE);
+        graph.setParam(part, PartNodes.HIDES_SOCKETS, "horns");
+        graph.setParam(part, PartNodes.LOCKS, "face");
+        graph.setParam(part, PartNodes.REPLACES, "human");
         final Path file = folder.resolve("bird_leg" + ModelGraphFile.SUFFIX);
         Files.writeString(file, ModelGraphFile.write(graph, Map.of()));
         final Path brief = folder.resolve("brief.json");
@@ -288,6 +293,10 @@ class PartNodesTest {
         assertTrue(json.contains("\"unclothed\":[\"lowerLeg.L\"]"), json);
         assertTrue(json.contains("\"description\":\"a \\\"bird\\\" leg\""), json);
         assertTrue(json.contains("\"tags\":[\"bird\",\"leg\"]"), json);
+        assertTrue(json.contains("\"channels\":[\"skin\",\"eyes\"]"), json);
+        assertTrue(json.contains("\"hides\":{\"layers\":[],\"sockets\":[\"horns\"]}"), json);
+        assertTrue(json.contains("\"locks\":[\"face\"]"), json);
+        assertTrue(json.contains("\"replaces\":[\"human\"]"), json);
         final String source = file.toAbsolutePath().normalize().toString().replace('\\', '/');
         assertTrue(json.contains("\"source\":\"" + source + "\""), json);
         // A part must say what it covers, and be named as partgen names briefs

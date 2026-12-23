@@ -171,7 +171,10 @@ angle-weighted pseudonormal of the nearest face, edge or corner. Slots are joine
 separate closed pieces. A part built on the body, like a leg grown from the knee, starts where the body's seam does.
 
 The Part Output also holds what partgen's brief needs: `covers`, the mannequin's slots the part fills; `unclothed`,
-those of them clothing never covers; `material` (`fur` or `standard`); a description; and tags. `buildParts --brief
+those of them clothing never covers; `channels`, the palette channel each slot's color takes, like `skin, eyes`;
+what the part hides (`hidesLayers`, `none` for nothing its rule would hide, and `hidesSockets`); further sliders it
+`locks`; the tags of the body parts it `replaces` when worn as an item; `material` (`fur` or `standard`); a
+description; and tags. `buildParts --brief
 <file> <graph>` writes the brief, a body part whose `source` is the graph, named for it, and `partgen.py graph
 <graph>` builds and fits it at once, replacing any brief of its name in its batch.
 

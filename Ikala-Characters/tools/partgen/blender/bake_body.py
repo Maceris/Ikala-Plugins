@@ -399,6 +399,9 @@ def main():
 
     report = {"front_texels": front, "back_texels": back, "reversed_normals": reversed_, "inner_faces": inner,
               "filled_texels": filled, "defaults": defaults, "groups": groups, "detail": kept,
+              # A hand-made part's materials that show, in order: its tint groups, one each
+              "materials": None if materials is None
+              else [int(m) for m in np.unique(materials[covered])],
               "skin": skin, "caps": [c.name for c in caps], "size": args.size}
     print("[bake_body]", json.dumps(report))
     with open(out / "bake.json", "w", encoding="utf-8") as file:

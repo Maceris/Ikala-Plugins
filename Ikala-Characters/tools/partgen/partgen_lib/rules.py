@@ -8,28 +8,33 @@ import re
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 PLAN = TOOLS.parent.parent / "src/main/resources/characters/ikala/bodyPlan/biped.json"
+RIG = PLAN.parent.parent / "rig/biped.json"
+SLIDERS = PLAN.parent.parent / "slider/biped.json"
 # The keys a brief may have, and those a rule in a rule file, or a brief's "fit", may have (any
 # rule file's, as many are shared; see check_rules). A key outside them is a typo, like "hang" for
 # "hangs", which was ignored without a word
 BRIEF_KEYS = frozenset((
-    "armor", "chain", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
-    "layers", "length", "material", "oneSide", "seams", "size", "sketch", "sketchEnd",
-    "sketchStrength", "slots", "socket", "source", "tags", "unclothed"))
+    "armor", "chain", "channels", "description", "fit", "fitsOver", "fx", "hides", "id", "kind", "layer",
+    "layers", "length", "locks", "material", "oneSide", "replaces", "seams", "size", "sketch",
+    "sketchEnd", "sketchStrength", "slots", "socket", "source", "tags", "unclothed"))
 BRIEF_KINDS = ("accessory", "layer", "body", "extension")
 # The material templates a brief's "material" may name, by that name; a part is "standard" unless
 # its brief says otherwise. Fur parts are drawn as their mesh's own surface (see "Fur is the mesh's
 # own surface" in docs/design/Generated Parts.md)
 MATERIAL_TEMPLATES = {"standard": "ikala:mat/standard", "fur": "ikala:mat/fur"}
+# The palette channels a part's tint groups may take (see Palette in the plugin)
+PALETTE_CHANNELS = ("skin", "eyes", "hair", "primary", "secondary", "tertiary", "accent")
 RULE_FILES = ("layers.json", "bodyparts.json", "armor.json", "sockets.json", "extensions.json")
 RULE_KEYS = frozenset((
-    "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove", "bottomOffset",
-    "bySocket", "cavityClearance", "clear", "clearance", "contact", "covers", "cuffs", "cut",
-    "faces", "fills", "fit", "flap", "flare", "floorLeast", "floorWhole", "forms", "gap",
-    "guideEnd", "guideStrength", "hangs", "hides", "isolated", "keepThin", "legGap", "length",
-    "line", "maskDown", "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece",
-    "open", "openEnd", "order", "palette", "piece", "prompt", "reach", "reinLeast", "roll", "root",
-    "scale", "shell", "show", "side", "size", "slots", "socket", "standIn", "template", "texture",
-    "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
+    "allow", "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove",
+    "bottomOffset", "bySocket", "cavityClearance", "clear", "clearance", "contact", "covers",
+    "cuffs", "cut", "faces", "fills", "fit", "flap", "flare", "floorLeast", "floorWhole", "forms",
+    "gap", "guideEnd", "guideStrength", "hangs", "hides", "isolated", "keepShapes", "keepThin",
+    "legGap", "length", "line", "maskDown", "maskGrow", "maxSize", "maxWidth", "negative",
+    "offset", "onePiece", "open", "openEnd", "order", "palette", "piece", "prompt", "reach",
+    "reinLeast", "roll", "root", "scale", "shell", "show", "side", "size", "slots", "socket",
+    "standIn", "template", "texture", "tintSplit", "topClearance", "triangles", "up", "view",
+    "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror
@@ -206,7 +211,8 @@ def outer_seams(slots):
 def body_of(brief):
     """Where the brief's body part goes, as the slots it fills with the modes of its outer seams
     and the slots its images must leave alone, and its rule from bodyparts.json, picked by its
-    slots' names without the side."""
+    slots' names without the side. Its "paired" says whether it is on the left, with a mirrored
+    right side, or one part on the middle line, like a head."""
     plan = load_json_with_comments(PLAN)
     named = brief.get("slots")
     if not named or not isinstance(named, list):
@@ -217,14 +223,19 @@ def body_of(brief):
         if slot is None:
             raise SystemExit("The biped has no slot %s (in %s); its slots are %s"
                              % (slot_id, brief["id"], ", ".join(s["id"] for s in plan["slots"])))
-        if not slot_id.endswith(BODY_SIDE):
+        if slot.get("mirrorOf") and not slot_id.endswith(BODY_SIDE):
             raise SystemExit("%s fills %s: body parts are generated on the left side only, and "
                              "the right side is mirrored from it through the slots' mirrorOf, so "
-                             "brief %s instead" % (brief["id"], slot_id,
-                                                   slot.get("mirrorOf", "the left side")))
+                             "brief %s instead" % (brief["id"], slot_id, slot["mirrorOf"]))
         if slot in slots:
             raise SystemExit("%s lists the slot %s twice" % (brief["id"], slot_id))
         slots.append(slot)
+    # A part on the middle line, like a head, is one part; one on the left gets a mirrored right
+    # side. A part can't be both, as a mirror of it would overlap it on the middle
+    sided = [slot_id.endswith(BODY_SIDE) for slot_id in named]
+    if any(sided) and not all(sided):
+        raise SystemExit("%s fills slots on the left and on the middle line (%s); a body part is "
+                         "one or the other" % (brief["id"], ", ".join(named)))
     # The slots must hang together, each reached from the first through seams they share
     joined = [slots[0]]
     for slot in joined:
@@ -245,7 +256,8 @@ def body_of(brief):
         seams[seam] = mode
     rules = json.loads((TOOLS / "bodyparts.json").read_text(encoding="utf8"))
     rules.pop("_comment", None)
-    sideless = sorted(slot_id[:-len(BODY_SIDE)] for slot_id in named)
+    sideless = sorted(slot_id[:-len(BODY_SIDE)] if slot_id.endswith(BODY_SIDE) else slot_id
+                      for slot_id in named)
     group = next((name for name, rule in rules.items() if sorted(rule["slots"]) == sideless), None)
     if group is None:
         raise SystemExit("No body part rule fills %s yet (in %s); the rules fill %s"
@@ -254,7 +266,8 @@ def body_of(brief):
     rule = dict(rules[group], **brief.get("fit", {}))
     part = {"id": "body_" + brief["id"], "group": group, "covers": named, "seams": seams,
             "keepsOut": [s["id"] for s in plan["slots"] if s["id"] not in named],
-            "isolated": bool(rule.get("isolated")), "roll": rule.get("roll", 0),
+            "paired": all(sided), "isolated": bool(rule.get("isolated")),
+            "roll": rule.get("roll", 0),
             "show": rule.get("show"), "up": rule.get("up"), "standIn": rule.get("standIn")}
     return part, rule
 
@@ -341,6 +354,20 @@ def check_brief(brief, whole=True):
                 where, json.dumps(brief["material"]), ", ".join(MATERIAL_TEMPLATES)))
     if whole and "source" in brief and brief.get("kind") != "body":
         raise SystemExit("%s names a source mesh; only body parts are made by hand" % where)
+    if "channels" in brief:
+        if not hand_made(brief):
+            raise SystemExit("%s names its materials' \"channels\"; only a hand-made part has "
+                             "materials of its own" % where)
+        wrong = [c for c in brief["channels"] if c not in PALETTE_CHANNELS]
+        if wrong or len(brief["channels"]) > 4:
+            raise SystemExit("%s's \"channels\" are at most 4 of %s, not %s"
+                             % (where, ", ".join(PALETTE_CHANNELS), ", ".join(wrong)))
+    for key in ("channels", "locks", "replaces"):
+        if key in brief and not (isinstance(brief[key], list)
+                                 and all(isinstance(v, str) for v in brief[key])):
+            raise SystemExit("%s's \"%s\" is a list of names" % (where, key))
+    if whole and ("locks" in brief or "replaces" in brief) and brief.get("kind") != "body":
+        raise SystemExit("%s locks sliders or replaces parts; only body parts do" % where)
     fit = brief.get("fit", {})
     if not isinstance(fit, dict):
         raise SystemExit("%s's \"fit\" is an object of rule keys" % where)
@@ -440,3 +467,27 @@ def templated(brief):
     """Whether a brief's part is made from a template and its picture alone, with no mesh, like
     a cape (an extension rule's "template")."""
     return brief["kind"] == "extension" and bool(extension_of(brief)[1].get("template"))
+
+
+def folded_shapes(part, rule):
+    """The shape bones of a body part's slots whose weights go to their parent bones when it is
+    weighted, so the sliders scaling them leave it alone: all but its rule's "keepShapes", if
+    it has one (a head keeps only the cranium's, so head size still works and hats follow it);
+    none otherwise."""
+    if "keepShapes" not in rule:
+        return []
+    plan = load_json_with_comments(PLAN)
+    shapes = {bone["name"] for bone in load_json_with_comments(RIG)["bones"]
+              if bone.get("kind") == "shape"}
+    bones = [b for slot in plan["slots"] if slot["id"] in part["covers"] for b in slot["bones"]]
+    unknown = [b for b in rule["keepShapes"] if b not in shapes]
+    if unknown:
+        raise SystemExit("\"keepShapes\" names %s, which aren't shape bones" % ", ".join(unknown))
+    return [b for b in bones if b in shapes and b not in rule["keepShapes"]]
+
+
+def locked_sliders(folded):
+    """The sliders that move nothing on a part whose shape bones in folded are folded away: those
+    whose every bone is folded. The editor greys them out while the part is worn."""
+    return [slider["id"] for slider in load_json_with_comments(SLIDERS)
+            if all(b in folded for op in slider["ops"] for b in op["bones"])]

@@ -5,9 +5,9 @@ import shutil
 import subprocess
 
 from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body_of, extension_of,
-    is_armor, layer_forms, layer_limits, layer_of, layers_of, load_json_with_comments,
-    hand_made, material_template, other_side, plan_radii, rule_of, shell_slots, side_of, socket_of,
-    templated, thickest_form)
+    folded_shapes, hand_made, is_armor, layer_forms, layer_limits, layer_of, layers_of,
+    load_json_with_comments, locked_sliders, material_template, other_side, plan_radii, rule_of,
+    shell_slots, side_of, socket_of, templated, thickest_form)
 from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
     fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args, source_mesh)
 from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
@@ -46,6 +46,8 @@ LAYER_REPORTS = ["fit.json", "shape.json", "shell.json", "weights.json", "bake.j
 LAYER_EXTRA_CHANNEL = "accent"
 # The palette channel a body part's skin-like tint group takes
 SKIN_CHANNEL = "skin"
+# A hand-made part's tint mask channels, in its materials' order (see blender/tints.py)
+MASK_CHANNELS = ("r", "g", "b", "a")
 # How far a garment built from the mannequin's skin lets its baked normals lean, in degrees:
 # its smooth surface shows the crumples of TRELLIS's cloth as blotches past that
 SHELL_LEAN = 15
@@ -358,12 +360,20 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
     return part_id
 
 
-def body_slot(name, defaults, skin, rule, template):
+def body_slot(name, defaults, skin, rule, template, channels=None, materials=None):
     """A body part's material slot, of the given template: its skin-like tint group takes the
     character's skin color, its main other one the rule's palette channel, and any further ones
-    the accent, each showing the part's own color until the design colors that channel."""
+    the accent, each showing the part's own color until the design colors that channel. A
+    hand-made part may name its materials' channels instead, in its materials' order, like a
+    graph head's eyes; its tint groups are the materials that show (materials, from the bake),
+    in order (see bake_body.material_groups)."""
     slot = {"name": name, "template": template}
-    if defaults:
+    if defaults and channels and materials is not None:
+        named = [channels[m] if m < len(channels) else LAYER_EXTRA_CHANNEL for m in materials]
+        slot["channels"] = {mask: named[k] for k, mask in enumerate(MASK_CHANNELS)
+                            if mask in defaults and k < len(named)}
+        slot["defaults"] = defaults
+    elif defaults:
         others = iter([rule.get("palette", LAYER_EXTRA_CHANNEL)])
         slot["channels"] = {mask: SKIN_CHANNEL if mask == skin
                             else next(others, LAYER_EXTRA_CHANNEL)
@@ -389,11 +399,40 @@ def part_fx(brief, socket_id, mirrored):
     return uses
 
 
+def part_rules(brief, rule, folded=()):
+    """What a body part hides, locks and replaces, as its definition writes them: "hidesLayers"
+    and "hidesSockets" from its rule's "hides" with the brief's over it (a head's hides hair and
+    beards; a troll's brief can keep them), "locksSliders" from the brief's "locks" and the
+    sliders its folded shape bones leave nothing to move, and "replaces" from the brief's tags."""
+    rules = {}
+    hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
+    if hides.get("layers"):
+        rules["hidesLayers"] = list(hides["layers"])
+    if hides.get("sockets"):
+        rules["hidesSockets"] = list(hides["sockets"])
+    locks = list(brief.get("locks", []))
+    locks += [s for s in locked_sliders(folded) if s not in locks]
+    if locks:
+        rules["locksSliders"] = locks
+    if brief.get("replaces"):
+        rules["replaces"] = {"tags": list(brief["replaces"])}
+    return rules
+
+
+def body_sides(brief, part):
+    """The parts a body brief makes, as (side, part name): "l" and "r" for one on the left, whose
+    right is its mirror, or one "m" for one on the middle line, like a head, named as the brief."""
+    if part["paired"]:
+        return [(side, "%s_%s" % (brief["id"], side)) for side in ("l", "r")]
+    return [("m", brief["id"])]
+
+
 def write_body_part(config, batch, brief, part, rule):
     """Put a fitted body part in the content folder as two body parts, the left (as generated)
     and the right (mirrored, re-welded to the right side's rings by blender/variant_body.py),
-    each with a male mesh, a female one and their tint masks, and their definitions. Gives the
-    parts' IDs, or None if a mesh failed."""
+    or as one for a part on the middle line, like a head, each with a male mesh, a female one
+    and their tint masks, and their definitions. Gives the parts' IDs, or None if a mesh
+    failed."""
     folder = batch.brief_folder(brief["id"])
     out = folder / "fit"
     content = pathlib.Path(config["content"])
@@ -405,8 +444,7 @@ def write_body_part(config, batch, brief, part, rule):
     definitions = []
     shaped = json.loads((out / "shape.json").read_text(encoding="utf8")).get("extents", {})
     forms = [shaped.get("form")]
-    for side in ("l", "r"):
-        name = "%s_%s" % (brief["id"], side)
+    for side, name in body_sides(brief, part):
         mirror = side == "r"
         slots = [other_side(s) if mirror else s for s in part["covers"]]
         unclothed = [other_side(s) if mirror else s for s in brief.get("unclothed", [])]
@@ -445,16 +483,19 @@ def write_body_part(config, batch, brief, part, rule):
             "fills": slots,
             "meshes": meshes,
             "materialSlots": [body_slot(brief["id"], bake["defaults"], bake.get("skin"), rule,
-                                        material_template(brief))],
+                                        material_template(brief), brief.get("channels"),
+                                        bake.get("materials"))],
             "tags": brief.get("tags", []),
-            # The other side's part, which the editor puts on along with this one
-            "pair": "%s:part/body/%s_%s" % (config["namespace"], brief["id"],
-                                          "r" if side == "l" else "l"),
         }
+        if part["paired"]:
+            # The other side's part, which the editor puts on along with this one
+            definition["pair"] = "%s:part/body/%s_%s" % (config["namespace"], brief["id"],
+                                                         "r" if side == "l" else "l")
         if any(mode != "weld" for mode in seams.values()):
             definition["seams"] = {s: mode for s, mode in seams.items() if mode != "weld"}
         if unclothed:
             definition["unclothed"] = unclothed
+        definition.update(part_rules(brief, rule, folded_shapes(part, rule)))
         definitions.append((side, name, definition))
         ids.append(part_id)
     # One size for both sides and bodies: the brief's, else the thickest any of them needs
@@ -468,7 +509,8 @@ def write_body_part(config, batch, brief, part, rule):
                 else "image %d" % brief["mesh"]["image"])
         header = ("// %s, %s side, batch %s, %s\n"
                   "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], "left" if side == "l" else "right", batch.name, made))
+                  % (brief["description"], {"l": "left", "r": "right"}.get(side, "middle"),
+                     batch.name, made))
         path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
     measure_standoffs(config, batch, brief)
     return ids
@@ -482,8 +524,7 @@ def measure_standoffs(config, batch, brief):
     folder = batch.brief_folder(brief["id"])
     content = pathlib.Path(config["content"])
     worked = True
-    for side in ("l", "r"):
-        name = "%s_%s" % (brief["id"], side)
+    for side, name in body_sides(brief, body_of(brief)[0]):
         path = content / "part" / ("%s.json" % name)
         if not path.exists():
             continue
@@ -580,7 +621,9 @@ def fit_body_part(config, batch, brief):
          + (["--outward"] if hand_made(brief) else [])
          + simplifier_args(config)),
         ("weight_body.py", "weights.json",
-         ["--shaped", out / "shaped.blend", "--out", out, "--slots", slots]),
+         ["--shaped", out / "shaped.blend", "--out", out, "--slots", slots]
+         # A head that isn't human keeps only the cranium's shape weights (see folded_shapes)
+         + (["--fold", ",".join(folded_shapes(part, fit))] if folded_shapes(part, fit) else [])),
         ("bake_body.py", "bake.json",
          ["--weighted", out / "weighted.blend", "--figure", out / "part.glb", *picture_args,
           "--out", out, "--name", brief["id"], "--slots", slots, *back_args]

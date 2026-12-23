@@ -167,6 +167,11 @@ The reference's seam rings are edges with no faces, which Blender's glTF export 
 edges. The graph's glb carries them as point groups in its scene's extras rather than as meshes, since the fit joins
 every mesh in a source into one figure.
 
+The reference keeps each slot's skin alone. The head's eyeballs and mouth sit in open sockets inside it, and the
+lips curl in through the skin itself, which turned the Body node's distance field inside out round them: closed
+by fans, the head's mouth still read as outside 5 cm inside the head, and meshing failed on it. A slot with holes
+past its seams (only the head) is filled and rebuilt from 3 mm voxels into one closed surface.
+
 Only body parts are made this way. Layers, accessories and armor fit over a body that varies, each with fit steps of
 its own (forms, standoffs, cuts, sockets), which a mesh made against one reference body would skip. A hand-made
 part's slot detail, like scales or fur clumps, is baked into its own texture by the fit, so the game reads it exactly
@@ -228,6 +233,31 @@ its own takes its colors only from each picture's object as BiRefNet cuts it out
 it: its painted area takes in the background where the mannequin's long fingers were, round a paw's short toes, which
 blurred into the toes' edges as white, and the soft shadow a picture casts on the white below it is gray enough to
 pass for the part, which colored a paw's wrist pale.
+
+## Heads are one part, pictured as a bust
+
+A head fills the middle-line `head` slot, so it is one part with no mirror. It is painted over the mannequin framed
+on its head and torso, a bust, rather than pictured on its own as limbs are: TRELLIS.2 makes whole objects far more
+readily than lone pieces (asked for one leg, it drew a whole wolf), and a bust is one object it can make, which the
+fit then cuts at the neck ring like any other part. A brief may picture it on its own instead, as a trophy head seen
+from three quarters so a snout shows its length.
+
+The words every other body part keeps out of its pictures, "head" and "face" among them, a head's rule lets back in
+(`allow`).
+
+## A head keeps only the cranium's shape weights
+
+A fitted part copies its weights from the human skin near it, so a wolf's snout took the nose, cheek and jaw shape
+bones' weights, and the face sliders made for human faces would stretch it unpredictably. A head keeps only the
+cranium's (`keepShapes`): the others' weights go to their parent bones when it is weighted, so those sliders do
+nothing on it, and its definition locks them in the editor (`locksSliders`), worked out from which sliders scale only
+folded bones. Head size still works, and hats and helmets, rigid on the head top socket that follows the cranium,
+still grow with it. A near-human face, like an orc's, can keep more. Jaw and eye bones keep their weights for facial
+animation later.
+
+A non-human head hides hair and beards by default, which a brief can undo for a troll; hats and helmets still go on,
+resting on the head's measured standoff. Its eyes are painted into its texture with the rest of it. A hand-made head
+names its materials' channels, so its eye material can take the design's eye color.
 
 ## Backs come from a back picture
 

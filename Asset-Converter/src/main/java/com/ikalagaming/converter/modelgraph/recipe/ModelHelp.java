@@ -352,6 +352,23 @@ public final class ModelHelp {
                 PartNodes.UNCLOTHED,
                 "Those of its slots clothing never covers, like a bird's scaled lower leg.");
         describeParam(
+                PartNodes.CHANNELS,
+                "The palette channel each slot's color takes, in order, like 'skin, eyes'; partgen"
+                        + " picks them if empty.");
+        describeParam(
+                PartNodes.HIDES_LAYERS,
+                "The layers the part hides, like 'hair, facialHair'; 'none' for none; the rule's"
+                        + " if empty (a head hides hair and beards).");
+        describeParam(PartNodes.HIDES_SOCKETS, "The sockets the part hides, like 'horns'.");
+        describeParam(
+                PartNodes.LOCKS,
+                "Sliders or slider groups the editor locks while the part is worn, besides those"
+                        + " that move nothing on it.");
+        describeParam(
+                PartNodes.REPLACES,
+                "The tags of the body parts it may take the place of when worn as an item, like"
+                        + " 'human' for a closed helmet.");
+        describeParam(
                 PartNodes.MATERIAL,
                 "partgen's material for the part: fur or standard; standard if empty.");
         describeParam(PartNodes.DESCRIPTION, "What the part is, for partgen's brief.");

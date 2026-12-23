@@ -37,8 +37,9 @@ between stages, so expensive steps only run on what was kept:
     python partgen.py graph <graph.modelgraph.yml> [--batch graphs]
         Fit a body part made in a geometry graph at once, as the asset editor's Send to partgen
         does: its brief comes from the graph's part output (slots it covers, unclothed slots,
-        material, description and tags), replaces any brief of its name in the batch, and is
-        kept and fitted without waiting for a review.
+        its materials' channels, what it hides, locks and replaces, material, description and
+        tags), replaces any brief of its name in the batch, and is kept and fitted without
+        waiting for a review.
 
 Every stage takes --only <id,...> to limit it, and --all to skip waiting for reviews. Paths come
 from config.json beside this file, which isn't committed: copy config.example.json to it and fill
@@ -79,6 +80,20 @@ whether it welds to the mannequin's ring there ("weld", the default) or ends in 
 shape ("open", for skeletal or mechanical ends), where the welded neighbor shows a cap. Its images
 are painted only over its slots, grown by the rule in bodyparts.json for its group of slots but
 never past an outer seam's line, so the neighboring body stays the mannequin's.
+
+A body part on the middle line, like a head, names its slot as it is and is one part, with no
+mirror:
+
+    {"id": "wolf_head", "kind": "body", "slots": ["head"],
+     "description": "a gray wolf's head with a long snout and pointed ears"}
+
+A body part may say what it hides, as a helmet does ({"hides": {"layers": [...], "sockets":
+[...]}}, each key replacing its rule's; a head hides hair and beards unless its brief sets
+"layers" to []), further sliders or slider groups the editor locks while it is worn ("locks"),
+and the tags of the body parts it may take the place of when worn as an item ("replaces", like
+["human"] for a closed helmet). A head keeps only the cranium's shape weights, so the face
+sliders but head size leave it alone and are locked on it; its "fit" may keep more with
+"keepShapes", for a near-human face.
 
 Over the body plan's clothed slots (torso, pelvis, arms and legs, not hands, feet or the head), a
 body part must fit under clothing: within its size, one of the plan's clothing forms, a share of
@@ -126,7 +141,9 @@ A body part brief may name a "source" mesh in place of pictures, a part made by 
 goes on the male mannequin, relative to the briefs file, such as "../hand/digitigrade_leg.glb":
 it skips the images and meshes stages and is fitted from its mesh, keeping its own materials'
 colors, one tint group per material (see briefs/hand_1.json and the mannequin command for a
-reference to model against). The source may be a geometry graph (*.modelgraph.yml) ending in a
+reference to model against). Its "channels" may name the palette channel each of its materials
+takes, in order, like ["primary", "eyes"] for a head whose eyes take the eye color; left out,
+the skin-like one takes skin and the others the rule's palette and the accent. The source may be a geometry graph (*.modelgraph.yml) ending in a
 part output instead, which is built into its glb, beside it, each time the part is fitted, with
 the asset editor's build in config.json's "editorSource".
 

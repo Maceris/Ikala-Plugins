@@ -22,8 +22,10 @@ BARE_SLOTS = ("head", "hand.L", "hand.R", "foot.L", "foot.R")
 REVIEW_MARGIN = 0.15
 # A body part's guides are framed on its slots with this much to spare around them, in meters
 FRAME_PAD = 0.15
-# The limbs a body part's guides are framed on whole
-LIMB_CHAINS = (("upperArm.L", "lowerArm.L", "hand.L"), ("upperLeg.L", "lowerLeg.L", "foot.L"))
+# The limbs a body part's guides are framed on whole; a head is framed with the torso it sits
+# on, as a bust, which TRELLIS meshes as one object and the fit cuts at the neck
+LIMB_CHAINS = (("upperArm.L", "lowerArm.L", "hand.L"), ("upperLeg.L", "lowerLeg.L", "foot.L"),
+               ("head", "torso"))
 # The seam rings of the mannequin the guides are rendered from, beside its glb
 SEAMS = "%s_seams.json"
 # How nearly edge on a seam's ring must be seen, as the share of its normal across the image,

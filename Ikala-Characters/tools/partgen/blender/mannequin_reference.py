@@ -7,6 +7,10 @@ its own mesh (slot_<slot>), each seam ring the slots touch as a closed loop of e
 (seam_<seam>), and each clothing form over the slots as the slots' skin pushed out from their
 bones by the form's share of each slot's radius (form_<form>_<slot>), the way clothing is fitted.
 
+A slot's mesh is its skin alone, so the Body node's distance field is inside and outside where the
+skin says: the head's eyeballs and mouth are left out, and a skin with holes past its seams (the
+head's eyes and mouth) is filled and rebuilt from voxels (see skin_only).
+
     blender -b --python mannequin_reference.py -- --body <male.blend> --slots lowerLeg.L,foot.L
         --out <reference.glb> [--forms bulky]
 """
@@ -16,6 +20,7 @@ import json
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -24,6 +29,71 @@ from fit_body import plan_forms, plan_slots, slot_radii  # noqa: E402
 from shape_layer import bone_segments, segment_distances  # noqa: E402
 
 MESH_PREFIX = "mannequin_"
+
+
+# The voxel size, in meters, a slot's skin with holes past its seams is rebuilt at
+REMESH_VOXEL = 0.003
+
+
+def skin_only(obj, seams):
+    """Make an object only its skin, as the Body node's distance field needs it: its biggest
+    loose piece, without the head's eyeballs and mouth, which sit inside it in open sockets. A
+    skin with more holes than seams (the head's eyes and mouth, whose lips curl in through
+    themselves) is filled and rebuilt from voxels, one closed surface; either way the field's
+    sign over around them was turned over. Gives whether it was rebuilt."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    pieces, seen = [], set()
+    for start in bm.verts:
+        if start in seen:
+            continue
+        seen.add(start)
+        piece, stack = [], [start]
+        while stack:
+            vertex = stack.pop()
+            piece.append(vertex)
+            for edge in vertex.link_edges:
+                other = edge.other_vert(vertex)
+                if other not in seen:
+                    seen.add(other)
+                    stack.append(other)
+        pieces.append(piece)
+    biggest = max(pieces, key=len)
+    bmesh.ops.delete(bm, geom=[v for piece in pieces if piece is not biggest for v in piece],
+                     context="VERTS")
+    open_edges = [e for e in bm.edges if e.is_boundary]
+    loops = len({frozenset(island) for island in boundary_loops(open_edges)})
+    rebuilt = loops > seams
+    if rebuilt:
+        bmesh.ops.holes_fill(bm, edges=open_edges, sides=0)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    if rebuilt:
+        remesh = obj.modifiers.new("Remesh", "REMESH")
+        remesh.mode = "VOXEL"
+        remesh.voxel_size = REMESH_VOXEL
+        remesh.adaptivity = 0.0
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=remesh.name)
+    return rebuilt
+
+
+def boundary_loops(edges):
+    """The open edges grouped by the loops they join into, as sets of vertices."""
+    left, loops = set(edges), []
+    while left:
+        loop, stack = set(), [left.pop()]
+        while stack:
+            edge = stack.pop()
+            loop.update(edge.verts)
+            for vertex in edge.verts:
+                for other in vertex.link_edges:
+                    if other in left:
+                        left.discard(other)
+                        stack.append(other)
+        loops.append(loop)
+    return loops
 
 
 def mesh_object(name, points, edges=(), faces=()):
@@ -96,6 +166,7 @@ def main():
         slot.parent = None
         slot.modifiers.clear()
         bpy.context.scene.collection.objects.link(slot)
+        skin_only(slot, len(slots[name].get("seams", [])))
         made.append(slot)
         faces = [list(p.vertices) for p in source.data.polygons]
         bones = [b for b in slots[name]["bones"] if b in segments]

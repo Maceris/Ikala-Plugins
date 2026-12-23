@@ -246,12 +246,24 @@ def prompt_for(brief):
     return style.format(subject=subject, view=rule.get("view", "front"))
 
 
+def allowed(negative, rule):
+    """A negative prompt without the words a rule's "allow" lists, like "head" and "face" for a
+    head, which every other body part keeps out."""
+    drop = set(rule.get("allow", []))
+    return ", ".join(word for word in negative.split(", ") if word not in drop)
+
+
 def negative_for(brief):
     if isolated(brief):
         # A rule can keep out what its part tends to drag in, like the whole fox around a tail
-        extra = rule_of(brief)[1].get("negative")
-        base = ARMOR_NEGATIVE if is_armor(brief) else ISOLATED_NEGATIVE
+        rule = rule_of(brief)[1]
+        extra = rule.get("negative")
+        base = allowed(ARMOR_NEGATIVE if is_armor(brief) else ISOLATED_NEGATIVE, rule)
         return base + (", " + extra if extra else "")
+    if brief["kind"] == "body" and not is_armor(brief):
+        rule = rule_of(brief)[1]
+        extra = rule.get("negative")
+        return allowed(BODY_NEGATIVE, rule) + (", " + extra if extra else "")
     if is_armor(brief):
         return NEGATIVE
     if brief["kind"] == "accessory":

@@ -52,6 +52,24 @@ public final class PartNodes {
     /** The slots a part leaves unclothed, for partgen's brief. */
     public static final String UNCLOTHED = "unclothed";
 
+    /** The palette channel each slot's color takes, in order, like skin or eyes. */
+    public static final String CHANNELS = "channels";
+
+    /** The layers a part hides, like hair on a wolf's head; none for "none". */
+    public static final String HIDES_LAYERS = "hidesLayers";
+
+    /** The sockets a part hides, like horns under a closed helmet. */
+    public static final String HIDES_SOCKETS = "hidesSockets";
+
+    /** Further sliders or slider groups a part locks in the editor. */
+    public static final String LOCKS = "locks";
+
+    /** The tags of the body parts a part may take the place of when worn as an item. */
+    public static final String REPLACES = "replaces";
+
+    /** What a brief's hides names for a part that hides nothing its rule would. */
+    public static final String NONE = "none";
+
     /** The part's material template in partgen, like fur. */
     public static final String MATERIAL = "material";
 
@@ -110,6 +128,11 @@ public final class PartNodes {
                         ModelLibrary.PARAMETERS,
                         COVERS,
                         UNCLOTHED,
+                        CHANNELS,
+                        HIDES_LAYERS,
+                        HIDES_SOCKETS,
+                        LOCKS,
+                        REPLACES,
                         MATERIAL,
                         DESCRIPTION,
                         TAGS),
@@ -289,6 +312,33 @@ public final class PartNodes {
         final List<String> unclothed = names(settings.getOrDefault(UNCLOTHED, ""));
         if (!unclothed.isEmpty()) {
             out.append(',').append(json("unclothed")).append(':').append(jsonList(unclothed));
+        }
+        final List<String> channels = names(settings.getOrDefault(CHANNELS, ""));
+        if (!channels.isEmpty()) {
+            out.append(',').append(json("channels")).append(':').append(jsonList(channels));
+        }
+        final String layers = settings.getOrDefault(HIDES_LAYERS, "").strip();
+        final List<String> sockets = names(settings.getOrDefault(HIDES_SOCKETS, ""));
+        if (!layers.isEmpty() || !sockets.isEmpty()) {
+            final StringBuilder hides = new StringBuilder("{");
+            if (!layers.isEmpty()) {
+                hides.append(json("layers"))
+                        .append(':')
+                        .append(jsonList(NONE.equals(layers) ? List.of() : names(layers)));
+            }
+            if (!sockets.isEmpty()) {
+                if (hides.length() > 1) {
+                    hides.append(',');
+                }
+                hides.append(json("sockets")).append(':').append(jsonList(sockets));
+            }
+            out.append(',').append(json("hides")).append(':').append(hides).append('}');
+        }
+        for (String key : List.of(LOCKS, REPLACES)) {
+            final List<String> named = names(settings.getOrDefault(key, ""));
+            if (!named.isEmpty()) {
+                out.append(',').append(json(key)).append(':').append(jsonList(named));
+            }
         }
         out.append(',')
                 .append(json("source"))

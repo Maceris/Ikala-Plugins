@@ -10,11 +10,15 @@ vertices welded to the mannequin's seams keep the ring's weights exactly, so the
 the neighbor does. Weights are limited to the four strongest per vertex, as characters are drawn
 with.
 
+--fold names shape bones whose weights go to their parents instead, like a wolf's head's nose
+and chin: copied from the human face nearby, they would stretch its snout unpredictably when the
+face sliders move them, and folded, those sliders don't move the part at all.
+
 The check poses the rig (see weight_layer.POSES) and measures how far each welded
 seam's vertices move from the neighbor's ring: a seam that holds stays at 0.
 
     blender -b --python weight_body.py -- --shaped <shaped.blend> --out <folder>
-        --slots lowerArm.L
+        --slots lowerArm.L [--fold face.nose,face.chin]
 
 writes weighted.glb (the part and its caps, skinned to the rig), weighted.blend, weights.json
 and renders pose_0.png to pose_3.png of the part in each pose.
@@ -148,21 +152,34 @@ def limited(weights):
     return out / np.maximum(out.sum(1, keepdims=True), 1e-12)
 
 
-def skin_part(part, slot_objects, armature, own):
+def folded(weights, bones, fold):
+    """Weights with each folded bone's moved to the bone it maps to."""
+    out = weights.copy()
+    for bone, into in fold.items():
+        if bone in bones:
+            out[:, bones.index(into)] += out[:, bones.index(bone)]
+            out[:, bones.index(bone)] = 0
+    return out
+
+
+def skin_part(part, slot_objects, armature, own, fold=None):
     """Give a part the weights of the slot meshes it replaces (see the module's comment), its
     ring vertices (in SEAM_GROUP) keeping theirs, and skin it to the armature; own are the slots'
-    bones, for pieces with no weights. Gives which vertices are the ring's, how many took their
-    weights from the skin or the ring, and which took their nearest bone."""
+    bones, for pieces with no weights; fold maps shape bones to the bones their weights go to.
+    Gives which vertices are the ring's, how many took their weights from the skin or the ring,
+    and which took their nearest bone."""
+    fold = fold or {}
     segments = bone_segments(armature)
     bones = sorted({g.name for o in slot_objects for g in o.vertex_groups}
-                   | {g.name for g in part.vertex_groups if g.name != SEAM_GROUP})
+                   | {g.name for g in part.vertex_groups if g.name != SEAM_GROUP}
+                   | set(fold.values()))
     # The ring vertices' weights, already on the part from the weld
     ring = np.zeros(len(part.data.vertices), dtype=bool)
     if SEAM_GROUP in part.vertex_groups:
         seam_index = part.vertex_groups[SEAM_GROUP].index
         for vertex in part.data.vertices:
             ring[vertex.index] = any(g.group == seam_index for g in vertex.groups)
-    ring_weights = weights_of(part, bones)
+    ring_weights = folded(weights_of(part, bones), bones, fold)
 
     weights, known = transfer(part, source_weights(slot_objects, bones), bones)
     weights[ring] = ring_weights[ring]
@@ -183,7 +200,7 @@ def skin_part(part, slot_objects, armature, own):
         nearest_bone = np.array(own)[np.argmin(distances, axis=0)]
         for k, index in enumerate(np.flatnonzero(empty)):
             weights[index, bones.index(nearest_bone[k])] = 1.0
-    weights = limited(weights)
+    weights = limited(folded(weights, bones, fold))
     weights[ring] = ring_weights[ring]
 
     for group in list(part.vertex_groups):
@@ -209,6 +226,8 @@ def main():
     parser.add_argument("--shaped", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--slots", required=True, help="Comma-separated slots the part fills.")
+    parser.add_argument("--fold", default="",
+                        help="Comma-separated shape bones whose weights go to their parent bones.")
     args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     names = [s for s in args.slots.split(",") if s]
@@ -226,7 +245,8 @@ def main():
     slot_objects = [bpy.data.objects[PREFIX + n] for n in names]
     own = [b for n in names for b in slots[n]["bones"] if b in segments]
 
-    ring, taken, empty = skin_part(part, slot_objects, armature, own)
+    fold = {b: armature.data.bones[b].parent.name for b in args.fold.split(",") if b}
+    ring, taken, empty = skin_part(part, slot_objects, armature, own, fold)
     # Each part ring vertex's twin on the neighbor across the seam, the same point at rest
     others = [o for o in bpy.data.objects
               if o.type == "MESH" and o.name.startswith(PREFIX) and CAP_INFIX not in o.name
@@ -258,7 +278,7 @@ def main():
 
     report = {"vertices": len(ring), "from_skin": taken - int(ring.sum()),
               "ring": int(ring.sum()), "twins": len(twins), "filled": len(ring) - taken,
-              "nearest_bone": int(empty.sum()), "poses": {}}
+              "nearest_bone": int(empty.sum()), "folded": sorted(fold), "poses": {}}
     armature.data.pose_position = "POSE"
     for k, (label, turns) in enumerate(POSES):
         pose(armature, turns)
