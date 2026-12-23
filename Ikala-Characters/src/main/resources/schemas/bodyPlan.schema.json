@@ -455,6 +455,13 @@
           "minItems": 3,
           "maxItems": 3,
           "description": "Which way they move out from it, in the character's space at rest: x across, y up, z forward, like [0, 0, -1] for the back."
+        },
+        "grows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The character's axes, of \"x\", \"y\" and \"z\", along which they grow as far as the body part there is wider than the reference body, like [\"x\", \"z\"] for hats. Left out, they don't grow."
         }
       },
       "required": [

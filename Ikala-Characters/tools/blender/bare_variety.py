@@ -549,7 +549,9 @@ def definitions(variants, slots, measured, namespace, folder, plan):
                     {"name": SKIN_MATERIALS[band(variant)], "template": TEMPLATE,
                      "channels": dict(SKIN_CHANNELS)},
                 ],
-                "tags": ["bare", name],
+                # Human, so closed helmets and other parts made for human heads and limbs
+                # may take their place (a part's "replaces")
+                "tags": ["bare", "human", name],
             }
             if slot == "head":
                 part["materialSlots"].append(

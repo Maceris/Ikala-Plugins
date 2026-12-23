@@ -27,14 +27,14 @@ PALETTE_CHANNELS = ("skin", "eyes", "hair", "primary", "secondary", "tertiary", 
 RULE_FILES = ("layers.json", "bodyparts.json", "armor.json", "sockets.json", "extensions.json")
 RULE_KEYS = frozenset((
     "allow", "anchor", "behind", "bend", "beyond", "bone", "bothSides", "bottomAbove",
-    "bottomOffset", "bySocket", "cavityClearance", "clear", "clearance", "contact", "covers",
-    "cuffs", "cut", "faces", "fills", "fit", "flap", "flare", "floorLeast", "floorWhole", "forms",
-    "gap", "guideEnd", "guideStrength", "hangs", "hides", "isolated", "keepShapes", "keepThin",
-    "legGap", "length", "line", "maskDown", "maskGrow", "maxSize", "maxWidth", "negative",
-    "offset", "onePiece", "open", "openEnd", "order", "palette", "piece", "prompt", "reach",
-    "reinLeast", "roll", "root", "scale", "shell", "show", "side", "size", "slots", "socket",
-    "standIn", "template", "texture", "tintSplit", "topClearance", "triangles", "up", "view",
-    "voxel", "wholeMask", "wrap"))
+    "bottomBelow", "bottomOffset", "bySocket", "cavityClearance", "clear", "clearance", "contact",
+    "covers", "cuffs", "cut", "darkInside", "eyesAt", "faces", "fills", "fit", "flap", "flare",
+    "floorLeast", "floorWhole", "forms", "gap", "guideEnd", "guideStrength", "hangs", "hides",
+    "isolated", "keepShapes", "keepThin", "legGap", "length", "line", "locks", "maskDown",
+    "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd", "order",
+    "palette", "piece", "prompt", "reach", "reinLeast", "replaces", "roll", "root", "scale",
+    "shell", "show", "side", "size", "slots", "socket", "standIn", "template", "texture",
+    "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror
@@ -142,6 +142,8 @@ def replacing_armor_of(brief, rules):
     rule.update(brief.get("fit", {}))
     plan = load_json_with_comments(PLAN)
     known = {s["id"] for s in plan["slots"]}
+    # Seams on the middle line, like the neck, keep their names; the others are the left's
+    seams = {seam for s in plan["slots"] for seam in s.get("seams", [])}
     covers = [s if s in known else s + BODY_SIDE for s in rule["slots"]]
     fills = [s if s in known else s + BODY_SIDE for s in rule["fills"]]
     covered = [s if s in known else s + BODY_SIDE for s in rule.get("covers", [])]
@@ -151,7 +153,8 @@ def replacing_armor_of(brief, rules):
             "covers": covers, "keepsOut": [s for s in known if s not in covers],
             "isolated": rule["fit"] == "limb", "roll": rule.get("roll", 0),
             "body": {"fills": fills, "covers": covered,
-                     "open": [s + BODY_SIDE for s in rule.get("open", [])]}}
+                     "open": [s if s in seams else s + BODY_SIDE
+                              for s in rule.get("open", [])]}}
     return part, rule
 
 

@@ -278,13 +278,14 @@ final class ShownSync {
             // The socket the mesh is on, whichever of the sockets it fits that is
             BodyPlan.Socket socket =
                     session.plan.socketOnBone(character.skeleton().name(part.joints()[0]));
-            Vector3f push =
-                    AccessoryRests.push(
+            AccessoryRests.Resting resting =
+                    AccessoryRests.resting(
                             session.plan, socket, wornParts, session.prepared.design().variant());
-            Vector3f last = session.rested.get(index);
-            if (last == null ? push.lengthSquared() > 0 : !push.equals(last)) {
-                session.rested.put(index, push);
-                session.shown.replaceVertices(index, AccessoryRests.moved(part, push));
+            AccessoryRests.Resting last = session.rested.get(index);
+            if (last == null ? !resting.none() : !resting.equals(last)) {
+                session.rested.put(index, resting);
+                session.shown.replaceVertices(
+                        index, AccessoryRests.rested(part, resting, character.skeleton()));
             }
         }
     }

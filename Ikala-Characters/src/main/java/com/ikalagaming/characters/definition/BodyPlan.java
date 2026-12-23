@@ -415,6 +415,8 @@ public record BodyPlan(
      * @param slot The body slot they rest on.
      * @param out Which way they move out from it, in the character's space at rest (x across, y up,
      *     z forward); its length doesn't matter.
+     * @param grows The character's axes, of x, y and z, along which they grow as far as the body
+     *     part there is wider than the reference body; empty for none.
      */
     @Doc("Where accessories on a socket rest on the body.")
     public record Rest(
@@ -422,7 +424,20 @@ public record BodyPlan(
             @Doc(
                             "Which way they move out from it, in the character's space at rest:"
                                     + " x across, y up, z forward, like [0, 0, -1] for the back.")
-                    Vec3 out) {
+                    Vec3 out,
+            @Doc(
+                            "The character's axes, of \"x\", \"y\" and \"z\", along which they"
+                                    + " grow as far as the body part there is wider than the"
+                                    + " reference body, like [\"x\", \"z\"] for hats. Left out,"
+                                    + " they don't grow.")
+                    @Optional
+                    List<String> grows) {
+        /** The axes a rest may grow along. */
+        public static final List<String> AXES = List.of("x", "y", "z");
+
+        /** The field for the axes it grows along. */
+        public static final String FIELD_GROWS = "grows";
+
         /** The field for the slot. */
         public static final String FIELD_SLOT = "slot";
 
@@ -1328,6 +1343,13 @@ public record BodyPlan(
                     checks.error(
                             JsonPath.field(restPath, Rest.FIELD_OUT),
                             "A resting direction can't be zero");
+                }
+                for (int g = 0; g < rest.grows().size(); ++g) {
+                    if (!Rest.AXES.contains(rest.grows().get(g))) {
+                        checks.error(
+                                JsonPath.index(JsonPath.field(restPath, Rest.FIELD_GROWS), g),
+                                "An axis is one of " + String.join(", ", Rest.AXES));
+                    }
                 }
             }
         }

@@ -403,19 +403,21 @@ def part_rules(brief, rule, folded=()):
     """What a body part hides, locks and replaces, as its definition writes them: "hidesLayers"
     and "hidesSockets" from its rule's "hides" with the brief's over it (a head's hides hair and
     beards; a troll's brief can keep them), "locksSliders" from the brief's "locks" and the
-    sliders its folded shape bones leave nothing to move, and "replaces" from the brief's tags."""
+    sliders its folded shape bones leave nothing to move, and "replaces" from the brief's tags.
+    A rule's own "locks" and "replaces", as a closed helmet's has, are the brief's defaults."""
     rules = {}
     hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
     if hides.get("layers"):
         rules["hidesLayers"] = list(hides["layers"])
     if hides.get("sockets"):
         rules["hidesSockets"] = list(hides["sockets"])
-    locks = list(brief.get("locks", []))
+    locks = list(brief.get("locks", rule.get("locks", [])))
     locks += [s for s in locked_sliders(folded) if s not in locks]
     if locks:
         rules["locksSliders"] = locks
-    if brief.get("replaces"):
-        rules["replaces"] = {"tags": list(brief["replaces"])}
+    replaces = brief.get("replaces", rule.get("replaces"))
+    if replaces:
+        rules["replaces"] = {"tags": list(replaces)}
     return rules
 
 
@@ -546,10 +548,11 @@ def measure_standoffs(config, batch, brief):
             continue
         measured = json.loads(out.read_text(encoding="utf8"))
         definition["standoff"] = measured["standoff"]
-        if measured.get("standoffSides"):
-            definition["standoffSides"] = measured["standoffSides"]
-        else:
-            definition.pop("standoffSides", None)
+        for key in ("standoffSides", "rests"):
+            if measured.get(key):
+                definition[key] = measured[key]
+            else:
+                definition.pop(key, None)
         path.write_text(header + json.dumps(definitions, indent=2) + "\n", encoding="utf8")
         print("standoff", name, json.dumps(measured))
     return worked
@@ -1162,11 +1165,8 @@ def fit_armor(config, batch, brief):
             if not body["covers"]:
                 # Filling its slots only, nothing goes under it to fit over
                 definition.pop("fitsOver", None)
-        hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
-        if hides.get("layers"):
-            definition["hidesLayers"] = hides["layers"]
-        if hides.get("sockets"):
-            definition["hidesSockets"] = hides["sockets"]
+        # What it hides, and for one taking a body part's place, what it locks and replaces
+        definition.update(part_rules(brief, rule, folded_shapes(part, rule) if body else ()))
         formed = renders.with_name(name) / "form" / "form.json"
         if formed.exists():
             report = json.loads(formed.read_text(encoding="utf8"))

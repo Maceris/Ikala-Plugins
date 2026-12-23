@@ -55,6 +55,8 @@ import java.util.Set;
  * @param standoffSides For body parts, how far it stands out on each side round a body slot (see
  *     {@link BodyPlan.Slot#sides()}), as a share of the slot's radius. Sides and slots left out
  *     take its standoff over the slot.
+ * @param rests For body parts, how accessories on the plan's sockets resting on its slots move and
+ *     grow to rest on it rather than on the reference body, by socket.
  * @param covers For layers, the body slots it really covers, or empty for all its layers cover; for
  *     body parts, slots it covers beyond those it fills, like a knee boot over the lower leg.
  * @param fitsOver For parts that cover slots, the thickest clothing form a body part under it may
@@ -173,6 +175,13 @@ public record Part(
                                 + " the torso.")
                 @Optional
                 Map<String, Map<String, Float>> standoffSides,
+        @Doc(
+                        "For body parts: how accessories on sockets resting on its slots (see the"
+                                + " plan's socket rests) move and grow to rest on it rather than on"
+                                + " the reference body, by socket, like a hat on a wolf's wider and"
+                                + " higher crown. Sockets left out take its standoff over the slot.")
+                @Optional
+                Map<String, SocketRest> rests,
         @Doc(
                         "For layers: the body slots it really covers, like a t-shirt leaving the"
                                 + " arms bare; left out, all its layers cover. For body parts:"
@@ -296,6 +305,9 @@ public record Part(
     /** The field for the standoff on each side of a slot. */
     public static final String FIELD_STANDOFF_SIDES = "standoffSides";
 
+    /** The field for how accessories rest on it. */
+    public static final String FIELD_RESTS = "rests";
+
     /** Joins a body slot and one of its sides in a key, like "lowerArm.L:lateral". */
     public static final String SIDE_SEPARATOR = ":";
 
@@ -343,6 +355,36 @@ public record Part(
                     List<String> tags) {
         /** The field for the tags. */
         public static final String FIELD_TAGS = "tags";
+    }
+
+    /**
+     * How accessories on a socket move and grow to rest on a body part, as partgen measures it.
+     *
+     * @param out How much further the part's surface lies than the reference body's along the
+     *     socket's resting direction, as a share of its slot's radius; below 0 for a part lower
+     *     there.
+     * @param scale How much accessories there grow along the character's axes about the socket, or
+     *     null for not at all.
+     */
+    @Doc("How accessories on a socket move and grow to rest on a body part.")
+    public record SocketRest(
+            @Doc(
+                            "How much further its surface lies than the reference body's along"
+                                    + " the socket's resting direction, as a share of the slot's"
+                                    + " radius.")
+                    @Default("0")
+                    float out,
+            @Doc(
+                            "How much accessories there grow about the socket along x, y and z"
+                                    + " (across, up, forward), as far as it is wider than the"
+                                    + " reference body.")
+                    @Optional
+                    Vec3 scale) {
+        /** The field for the move out. */
+        public static final String FIELD_OUT = "out";
+
+        /** The field for the scale. */
+        public static final String FIELD_SCALE = "scale";
     }
 
     /** What sort of part this is. */
@@ -830,6 +872,7 @@ public record Part(
             checks.error(JsonPath.at(FIELD_STANDOFF), "Only body parts and layers have a standoff");
         }
         checkStandoffSides(checks, body);
+        checkRests(checks, body);
         if (!covers.isEmpty() && kind == PartKind.ACCESSORY) {
             checks.error(
                     JsonPath.at(FIELD_COVERS),
@@ -1063,6 +1106,40 @@ public record Part(
                                     checks.error(at, "A standoff can't be below 0");
                                 }
                             });
+                });
+    }
+
+    /**
+     * Check how accessories rest on it: only for body parts, on the plan's resting sockets, with
+     * scales above 0.
+     *
+     * @param checks Where problems go.
+     * @param body The plan, or null if it is missing.
+     */
+    private void checkRests(Checks checks, BodyPlan body) {
+        if (rests.isEmpty()) {
+            return;
+        }
+        if (kind != PartKind.BODY) {
+            checks.error(
+                    JsonPath.at(FIELD_RESTS), "Only body parts say how accessories rest on them");
+            return;
+        }
+        rests.forEach(
+                (socketName, rest) -> {
+                    String path = JsonPath.field(JsonPath.at(FIELD_RESTS), socketName);
+                    BodyPlan.Socket socket = body == null ? null : body.socket(socketName);
+                    if (body != null && (socket == null || socket.rests() == null)) {
+                        checks.error(
+                                path, "The plan has no socket '" + socketName + "' that rests");
+                        return;
+                    }
+                    Vec3 scale = rest == null ? null : rest.scale();
+                    if (scale != null && !(scale.x() > 0 && scale.y() > 0 && scale.z() > 0)) {
+                        checks.error(
+                                JsonPath.field(path, SocketRest.FIELD_SCALE),
+                                "A scale must be above 0");
+                    }
                 });
     }
 

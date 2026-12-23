@@ -11,8 +11,6 @@ import com.ikalagaming.characters.view.PartForms;
 import com.ikalagaming.characters.view.PartRegions;
 import com.ikalagaming.characters.view.ShownCharacter;
 
-import org.joml.Vector3f;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,7 +63,7 @@ final class EditorSession {
      * How far each shown accessory is moved out to rest on what is worn under it, by part index, to
      * move one again only when that changes; see {@link AccessoryRests}.
      */
-    final Map<Integer, Vector3f> rested = new HashMap<>();
+    final Map<Integer, AccessoryRests.Resting> rested = new HashMap<>();
 
     /** The decal last shown, see {@link ShownSync}'s showDecal. */
     DecalUse shownDecal;

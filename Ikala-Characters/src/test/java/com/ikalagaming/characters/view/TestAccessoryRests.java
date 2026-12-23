@@ -1,13 +1,17 @@
 package com.ikalagaming.characters.view;
 
 import com.ikalagaming.characters.data.DataFormat;
+import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.JsonText;
 import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.design.WearRules;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
+import com.ikalagaming.characters.pose.Skeleton;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -52,7 +56,11 @@ class TestAccessoryRests {
               "sockets": [
                 { "id": "back", "bone": "socket.back", "type": "back.large",
                   "rests": { "slot": "torso", "out": [0, 0, -2] } },
-                { "id": "grip.R", "bone": "hand.R", "type": "grip.1h" } ] }
+                { "id": "grip.R", "bone": "hand.R", "type": "grip.1h" },
+                { "id": "head_top", "bone": "socket.head_top", "type": "head_top",
+                  "rests": { "slot": "head", "out": [0, 1, 0], "grows": ["x", "z"] } },
+                { "id": "horns", "bone": "head", "type": "horns",
+                  "rests": { "slot": "head", "out": [0, 1, 0] } } ] }
             """;
 
     /** Collects the problems reading reports. */
@@ -332,6 +340,93 @@ class TestAccessoryRests {
                 EPSILON);
         Assertions.assertEquals(
                 0, AccessoryRests.push(plan, null, List.of(ROBOT), "male").length());
+    }
+
+    /**
+     * A wolf's head, standing far out at its snout but only a little higher and wider at its crown,
+     * raises a hat by how much higher it is there rather than by its standoff, and widens it along
+     * the axes the socket's rest grows along; a socket whose rest doesn't grow moves it only.
+     */
+    @Test
+    void headRests() {
+        BodyPlan plan = read(PLAN, BodyPlan.class);
+        Part wolf =
+                part(
+                        "wolf",
+                        "\"kind\": \"body\", \"fills\": [\"head\"], \"standoff\": {"
+                                + " \"head\": 1.7 }, \"rests\": { \"head_top\": { \"out\":"
+                                + " 0.4, \"scale\": [1.3, 1.1, 1.2] }, \"horns\": {"
+                                + " \"out\": 0.4, \"scale\": [2, 2, 2] } }");
+        BodyPlan.Socket top = plan.socket("head_top");
+        AccessoryRests.Resting hat = AccessoryRests.resting(plan, top, List.of(wolf), "male");
+        Assertions.assertEquals(0.024f, hat.push().y(), EPSILON);
+        Assertions.assertEquals(new Vector3f(1.3f, 1, 1.2f), hat.scale());
+        AccessoryRests.Resting horns =
+                AccessoryRests.resting(plan, plan.socket("horns"), List.of(wolf), "male");
+        Assertions.assertEquals(new Vector3f(1), horns.scale());
+        Assertions.assertEquals(0.024f, horns.push().y(), EPSILON);
+        // A hood over the head pushes the hat out further, without growing it more
+        Part hood = part("hood", "\"kind\": \"layer\", \"fills\": [\"hood\"]");
+        AccessoryRests.Resting hooded =
+                AccessoryRests.resting(plan, top, List.of(wolf, hood), "male");
+        Assertions.assertEquals(0.042f, hooded.push().y(), EPSILON);
+        Assertions.assertEquals(hat.scale(), hooded.scale());
+        // A head lower at the crown lowers the hat
+        Part bald =
+                part(
+                        "bald",
+                        "\"kind\": \"body\", \"fills\": [\"head\"], \"rests\": {"
+                                + " \"head_top\": { \"out\": -0.1 } }");
+        Assertions.assertEquals(
+                -0.006f,
+                AccessoryRests.resting(plan, top, List.of(bald), "male").push().y(),
+                EPSILON);
+        // The reference head leaves it where it was fitted
+        Part head = part("head", "\"kind\": \"body\", \"fills\": [\"head\"]");
+        Assertions.assertSame(
+                AccessoryRests.Resting.NONE,
+                AccessoryRests.resting(plan, top, List.of(head), "male"));
+    }
+
+    /**
+     * A rested mesh grows about its socket, the bone with the most weight over it, after moving.
+     */
+    @Test
+    void rested() {
+        Skeleton skeleton =
+                new Skeleton(
+                        new Rig(
+                                Id.parse("t:rig"),
+                                List.of(
+                                        new Rig.Bone("root", null, Rig.BoneKind.DEFORM),
+                                        new Rig.Bone("socket", "root", Rig.BoneKind.SOCKET))),
+                        Map.of(
+                                "root",
+                                new Skeleton.Rest(new Vector3f(), new Quaternionf()),
+                                "socket",
+                                new Skeleton.Rest(new Vector3f(0, 1, 0), new Quaternionf())));
+        float[] vertices = new float[STRIDE];
+        vertices[0] = 0.1f;
+        vertices[1] = 1;
+        vertices[4] = 1;
+        ImportedCharacter.Part mesh =
+                new ImportedCharacter.Part(
+                        "hat",
+                        vertices,
+                        new int[] {1, 0, 0, 0},
+                        new float[] {1, 0, 0, 0},
+                        new int[0],
+                        -1,
+                        new Vector3f(0.1f, 1, 0),
+                        new Vector3f(0.1f, 1, 0));
+        AccessoryRests.Resting resting =
+                new AccessoryRests.Resting(new Vector3f(0, 0.05f, 0), new Vector3f(2, 1, 1));
+        ImportedCharacter.Part rested = AccessoryRests.rested(mesh, resting, skeleton);
+        Assertions.assertEquals(0.2f, rested.vertices()[0], EPSILON);
+        Assertions.assertEquals(1.05f, rested.vertices()[1], EPSILON);
+        Assertions.assertEquals(1, rested.vertices()[4], EPSILON);
+        Assertions.assertSame(
+                mesh, AccessoryRests.rested(mesh, AccessoryRests.Resting.NONE, skeleton));
     }
 
     /** An accessory goes on the first socket it fits, by name or type. */

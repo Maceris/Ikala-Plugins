@@ -112,13 +112,23 @@ no other bone, so a hat on its socket under the head bone stayed put while the s
 instead name a shape bone it follows, and its bone then takes that bone's scale about the shape bone's own frame:
 the hat grows and rises exactly as the skull under it does, in the skinning palette, with no work per mesh. Only a
 socket on a bone of its own may follow, or everything else on its bone would be scaled too; that is also why
-helmets are weighted to the head_top socket's bone rather than the head's. A bigger head from a head body part,
-none of which exist yet, would still need the hat widened by the part's standoffs.
+helmets are weighted to the head_top socket's bone rather than the head's.
+
+A head body part rests a hat by its own measures at the socket, not its standoff. A head's standoff is how far its
+furthest point stands out, which on a wolf is the snout tip, nearly twice the head's radius: a hat raised by it
+floated a head's height above the crown. Its standoffs by side don't serve either, since they lie round the head's
+up axis and the snout is on its front side, at the height of the mouth rather than the brim. So partgen measures,
+for each socket resting on a slot the part fills, how much higher the part is than the mannequin along the socket's
+resting direction (the highest of rays round the socket's line, so a crest counts) and how much wider it is
+across, at a height halfway from the slot's middle to the socket. The plan's rest says which axes accessories on it
+grow along: hats across and front to back, glasses across, horns not at all, as the horns socket sits on the head
+bone in the middle of the head, where the head is widest by its snout. The growth is about the socket, after the
+accessory's own placement, in the character's axes.
 
 Horns are an accessory on the head's `horns` socket, and hats and helmets hide that socket, as a helmet hides hair.
 Fitting a hat round horns would be the same n x m problem again, with shapes far more varied than heads; a look
 that wants both, like a horned helm, is one accessory with its horns built in. The socket sits on the head bone and
-rests on the head slot, so horns already move out for a bigger head the way hats do.
+rests on the head slot, so horns move out for a higher head the way hats do.
 
 ## The covering decides what it hides
 

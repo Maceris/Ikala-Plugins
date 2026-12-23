@@ -821,6 +821,29 @@ def cavity_profile(high):
     return axis, inner_top, directions, walls
 
 
+# A closed helmet's eye slits: the first run of heights, going down from its cavity's top, where
+# rays out of its front, within SLIT_FAN degrees of straight ahead, mostly (SLIT_OPEN of them)
+# leave through an opening, looked for in SLIT_STEPS steps down its cavity
+SLIT_FAN = 30
+SLIT_OPEN = 0.5
+SLIT_STEPS = 120
+
+
+def slit_depth(directions, walls, depth_range):
+    """How far below a helmet's cavity top the middle of its eye slits is, in its own units, or
+    None if no opening shows from its front (see SLIT_FAN). Front is -Y."""
+    front = np.degrees(np.arctan2(directions[:, 1], directions[:, 0]))
+    ahead = np.abs(((front + 90) + 180) % 360 - 180) <= SLIT_FAN
+    run = []
+    for depth in np.linspace(0, depth_range, SLIT_STEPS)[1:]:
+        is_open = np.mean(np.isinf(walls(depth)[ahead])) >= SLIT_OPEN
+        if is_open:
+            run.append(depth)
+        elif run:
+            break
+    return float(np.mean(run)) if run else None
+
+
 def skull_reach(head, z, center, directions):
     """How far the head reaches from a center point in each direction at a height, or None if
     the head doesn't reach that height."""
@@ -856,6 +879,12 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     depths = np.arange(CAVITY_START, head_top - float(skull[:, 2].min()), CAVITY_STEP)
     reaches = [(d, skull_reach(head, head_top - d, center, directions)) for d in depths]
     reaches = [(d, r) for d, r in reaches if r is not None]
+    if rule.get("cavityDownTo"):
+        # A closed helmet takes the head's place: only the skull above this bone has to fit in
+        # it. Held round the jaw and chin too, where a great helm's face plate narrows, it grew
+        # until it rested on the shoulders with its eye slits at the mouth
+        lowest = (armature.matrix_world @ bones[rule["cavityDownTo"]].head_local).z
+        reaches = [(d, r) for d, r in reaches if head_top - d >= lowest]
     clearance = rule.get("cavityClearance", 1.05)
     top_gap = rule["topClearance"]
 
@@ -875,6 +904,19 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     for _ in range(30):
         middle = (small + large) / 2
         small, large = (small, middle) if holds(middle) else (middle, large)
+    held = large
+    if rule.get("eyesAt"):
+        # A closed helmet takes the head's place, so what matters is that its eye slits are at the
+        # eyes, its top over the crown: sized to hold the skull, a great helm with a long face
+        # plate had its slits at the mouth
+        eyes = (armature.matrix_world @ bones[rule["eyesAt"]].head_local).z
+        slits = slit_depth(directions, walls, (inner_top - float(vertices(high)[:, 2].min())) * 0.8)
+        if slits is None:
+            print("[fit] warning: no eye slits found; sized to hold the skull")
+        else:
+            large = (head_top + top_gap - eyes) / slits
+            print("[fit] eye slits %.3f below the cavity top; scale %.4f, %.4f to hold the skull"
+                  % (slits, large, held))
     scale = large * rule.get("scale", 1.0)
     # What held it back: each checked depth's tightest direction, wall over reach
     binding = []
@@ -900,6 +942,40 @@ def place_enclose_cavity(high, mannequin, armature, rule):
         print("[fit] warning: the helmet ends %.3f m above the brow" % (bottom - brow))
     print("[fit] round the head by its inside:", json.dumps(report))
     return report
+
+
+# A closed helmet's inside, seen through its visor with no head in it, is this much of its baked
+# color, like the shadow inside a worn one; the inside is the surface facing the head's middle
+# more than INSIDE_FACING (the cosine between its normal and the way to the middle)
+INSIDE_DARK = 0.04
+INSIDE_FACING = 0.3
+
+
+def darken_inside(image, original, surface, center):
+    """Darken a texture where its surface faces a point, the inside of a closed helmet round the
+    head's middle: after tinting, so the dark is in the detail every tint multiplies and the
+    inside isn't a tint group of its own. original, the untinted colors, is darkened alike. Gives
+    how many texels were."""
+    position, normal = surface
+    toward = np.asarray(center, dtype=np.float32) - position
+    lengths = np.linalg.norm(toward, axis=1) * np.linalg.norm(normal, axis=1)
+    facing = (normal * toward).sum(1) / np.maximum(lengths, 1e-9)
+    inside = texels.on_mesh(normal) & (facing > INSIDE_FACING)
+    pixels = texels.read(image).copy()
+    pixels[inside, :3] *= INSIDE_DARK
+    texels.write(image, pixels)
+    original[inside, :3] *= INSIDE_DARK
+    return int(inside.sum())
+
+
+def reaches_below(high, armature, bone):
+    """Stop if a placed helmet ends above a bone: a closed helmet takes the head's place, so one
+    ending above the jaw would leave a hole where the face was."""
+    bottom = float(vertices(high)[:, 2].min())
+    below = (armature.matrix_world @ armature.data.bones[bone].head_local).z
+    if bottom > below:
+        raise SystemExit("The helmet ends %.3f m above the %s bone, so it can't take the head's "
+                         "place; brief it as a helmet layer instead" % (bottom - below, bone))
 
 
 def place_enclose(high, mannequin, armature, rule):
@@ -1211,8 +1287,9 @@ def keep_near(low, high, near):
           % (near, len(far)))
 
 
-def preview(folder, low, mannequin):
-    """Front and side renders around the part, on the mannequin."""
+def preview(folder, low, mannequin, replaced=()):
+    """Front and side renders around the part, on the mannequin, without the slots it takes the
+    place of."""
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -1222,7 +1299,8 @@ def preview(folder, low, mannequin):
     scene.world.color = (0.8, 0.8, 0.8)
     for obj in bpy.data.objects:
         if obj.type == "MESH":
-            obj.hide_render = obj not in mannequin and obj != low
+            obj.hide_render = (obj not in mannequin and obj != low) or any(
+                obj.name.endswith("_" + slot) for slot in replaced)
     points = vertices(low)
     center = Vector(((points.min(0) + points.max(0)) / 2).tolist())
     size = float((points.max(0) - points.min(0)).max())
@@ -1291,6 +1369,8 @@ def main():
         if args.image:
             face_as_pictured(high, args.image)
         place_enclose(high, mannequin, armature, rule)
+        if rule.get("bottomBelow"):
+            reaches_below(high, armature, rule["bottomBelow"])
     elif rule["fit"] == "crown":
         place_bottom_crown(high, mannequin, armature, rule)
     elif rule["fit"] in ("surface", "around"):
@@ -1321,7 +1401,11 @@ def main():
     size = rule.get("texture") or texels.texture_size(low)
     base, covered = bake(high, low, args.name, size, mannequin, cage)
     surface = texels.surface_maps(low, size)
-    if not rule.get("shell") and slots:
+    # A piece filling slots round the head, a closed helmet, takes the head's place: nothing is
+    # under it to push out of, and pushed out of the head anyway, its face plate kinked round the
+    # nose and mouth
+    replaced = rule.get("fills", []) if rule["fit"] == "enclose" else []
+    if not rule.get("shell") and slots and not replaced:
         # Pushed out of the skin only after baking: pushed first, the moved vertices' bake rays
         # started off the generated surface and smeared a kettle helm's brim and emblem along
         # the bottom of its dome where it came near the ears. The texture follows the UVs
@@ -1331,6 +1415,11 @@ def main():
     out = pathlib.Path(args.out)
     defaults, original = tint_masks(base, covered, out.with_name(out.stem + MASK_FOLDER_SUFFIX),
                                     matched_tints(args.match_tints), surface)
+    if rule.get("darkInside"):
+        head = next(obj for obj in mannequin if "head" in obj.name.lower())
+        skull = vertices(head)
+        darkened = darken_inside(base, original, surface, (skull.min(0) + skull.max(0)) / 2)
+        print("[fit] darkened %d texels inside" % darkened)
     base.pack()
     if args.both_sides:
         add_mirror(low)
@@ -1353,7 +1442,7 @@ def main():
         # Previews show the part in its own colors, as it is shown untinted
         base.pixels.foreach_set(original.ravel().astype(np.float32))
         high.hide_render = True
-        preview(args.preview, low, mannequin)
+        preview(args.preview, low, mannequin, replaced)
 
 
 if __name__ == "__main__":

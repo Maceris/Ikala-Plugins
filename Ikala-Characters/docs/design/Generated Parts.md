@@ -259,6 +259,26 @@ A non-human head hides hair and beards by default, which a brief can undo for a 
 resting on the head's measured standoff. Its eyes are painted into its texture with the rest of it. A hand-made head
 names its materials' channels, so its eye material can take the design's eye color.
 
+## Closed helmets take the head's place
+
+A closed helmet, like a great helm, is a body part filling the head slot rather than a helmet layer over the head. A
+head part can be any shape, and a helmet fitted round the mannequin's head would have a wolf's snout through its
+visor; a closed helmet worn as equipment takes the place of human heads only (`replaces` their `human` tag, which
+bare parts carry) and is refused over any other. Open-faced and kettle helmets stay helmet layers, worn over any head
+that leaves room.
+
+With the head gone, the visor would show the helmet's own inside, lit as its outside is. The fit bakes the inside, the
+surface facing the head's middle, nearly black, after the tint groups are found, so the dark is in the detail every
+tint multiplies rather than a group a design could color. A closed helmet must reach below the jaw, or the fit stops:
+one ending higher would leave a hole where the face was, with nothing behind it.
+
+It isn't sized to hold the skull, as a helmet layer is. A great helm's inside narrows down its face plate, and held
+round the mannequin's jaw and chin it grew until it rested on the shoulders, 44 cm tall, its eye slits at the mouth;
+held round the skull above the brow only, it was still 39 cm. With no head in it, what has to line up is its eye
+slits with the eyes: the fit finds the first openings down its front, from rays cast out of its cavity, and sizes it
+so they are at the eye bones with the top of its inside over the crown (30 cm, the slits at the eyes). Nor is it
+pushed out of the head's skin, which bent its face plate round the nose and mouth.
+
 ## Backs come from a back picture
 
 The front picture's blur makes a garment's back a smeared copy of its front: no seams, quilting or drape of its own,

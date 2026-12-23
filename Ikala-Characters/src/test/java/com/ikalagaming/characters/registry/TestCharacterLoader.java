@@ -306,6 +306,50 @@ class TestCharacterLoader {
         Assertions.assertFalse(problems.contains(MaterialTemplate.FIELD_SUBSURFACE), problems);
     }
 
+    /**
+     * Only body parts say how accessories rest on them, on the plan's sockets that rest, with
+     * scales above 0.
+     */
+    @Test
+    void testRestProblems() throws Exception {
+        Path root = copy();
+        write(
+                root.resolve("part/rests.json"),
+                """
+                [
+                  {
+                    "id": "ikala:part/biped/wide_chest",
+                    "plan": "ikala:biped",
+                    "kind": "body",
+                    "fills": ["torso"],
+                    "meshes": { "*": "chest.glb" },
+                    "rests": {
+                      "back": { "out": 0.4, "scale": [1.3, 1, 0] },
+                      "head_top": { "out": 0.1 }
+                    }
+                  },
+                  {
+                    "id": "ikala:part/biped/resting_hat",
+                    "plan": "ikala:biped",
+                    "kind": "accessory",
+                    "fits": ["head_top"],
+                    "meshes": { "*": "hat.glb#hat" },
+                    "rests": { "back": { "out": 0.1 } }
+                  }
+                ]
+                """);
+        CharacterLoader.Result result =
+                CharacterLoader.load(List.of(new ContentSource("ikala", root)));
+        String problems = text(result);
+        // The test plan's head_top socket doesn't rest
+        Assertions.assertTrue(
+                problems.contains("The plan has no socket 'head_top' that rests"), problems);
+        Assertions.assertTrue(problems.contains("rests.back.scale"), problems);
+        Assertions.assertFalse(problems.contains("rests.back:"), problems);
+        Assertions.assertTrue(
+                problems.contains("Only body parts say how accessories rest on them"), problems);
+    }
+
     /** Placements are for accessories only, and their scale must be above 0. */
     @Test
     void testPlacementProblems() throws Exception {

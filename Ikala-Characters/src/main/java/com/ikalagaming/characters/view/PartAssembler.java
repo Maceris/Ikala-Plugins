@@ -376,10 +376,10 @@ public final class PartAssembler {
         // Placements turn about the sockets of the rig's rest skeleton, built when first needed
         Skeleton[] restSkeleton = {null};
         for (Part part : parts) {
-            Vector3f push =
+            AccessoryRests.Resting push =
                     allForms || part.kind() != Part.PartKind.ACCESSORY
-                            ? null
-                            : AccessoryRests.push(
+                            ? AccessoryRests.Resting.NONE
+                            : AccessoryRests.resting(
                                     plan, AccessoryRests.socketOf(plan, part), parts, variant);
             String worn = allForms ? null : formShown(part, variant, forms.get(part.id()), plan);
             addMesh(
@@ -401,7 +401,7 @@ public final class PartAssembler {
                             part,
                             meshFor(part, variant, form, plan),
                             form,
-                            null,
+                            AccessoryRests.Resting.NONE,
                             Map.of(),
                             plan,
                             variant,
@@ -422,7 +422,7 @@ public final class PartAssembler {
      * @param part The part.
      * @param mesh The mesh asset, or null to add nothing.
      * @param form The clothing form the mesh is for, or null for the part's plain mesh.
-     * @param push How far an accessory moves out to rest on what is worn, or null.
+     * @param resting How an accessory moves and grows to rest on what is worn.
      * @param caps The seams where each part shows a cap.
      * @param plan The plan.
      * @param variant The variant.
@@ -436,7 +436,7 @@ public final class PartAssembler {
             Part part,
             String mesh,
             String form,
-            Vector3f push,
+            AccessoryRests.Resting resting,
             Map<Part, List<String>> caps,
             BodyPlan plan,
             String variant,
@@ -466,14 +466,11 @@ public final class PartAssembler {
                     part.kind() == Part.PartKind.ACCESSORY
                             ? part.placementFor(variant)
                             : Part.Placement.NONE;
-            if (push != null && push.lengthSquared() > 0) {
-                placement = placement.movedBy(push);
-            }
-            if (placement != Part.Placement.NONE && restSkeleton[0] == null) {
+            if ((placement != Part.Placement.NONE || !resting.none()) && restSkeleton[0] == null) {
                 Rig rig = registry.get(Rig.class, plan.rig());
                 restSkeleton[0] = rig != null && rig.hasRest() ? rig.skeleton() : source.skeleton();
             }
-            merger.add(source, part, meshName, channels, placement, restSkeleton[0], form);
+            merger.add(source, part, meshName, channels, placement, resting, restSkeleton[0], form);
             for (String seam : caps.getOrDefault(part, List.of())) {
                 if (meshName == null) {
                     log.warn("{} has no mesh name to find its {} cap by", part.id(), seam);
@@ -485,6 +482,7 @@ public final class PartAssembler {
                         capMesh(meshName, seam),
                         channels,
                         Part.Placement.NONE,
+                        AccessoryRests.Resting.NONE,
                         null,
                         null);
             }
@@ -592,8 +590,9 @@ public final class PartAssembler {
          * @param meshName The glTF mesh's name, or null for every mesh in the file.
          * @param channelNames The palette channels tints are numbered by.
          * @param placement Where an accessory's meshes move on their socket.
+         * @param resting How an accessory's meshes move and grow to rest on what is worn.
          * @param reference The rig's rest skeleton, whose sockets placements turn about; null when
-         *     there is no placement.
+         *     there is no placement or rest.
          * @param form The clothing form the mesh is for, or null for the part's plain mesh.
          */
         void add(
@@ -602,6 +601,7 @@ public final class PartAssembler {
                 String meshName,
                 List<String> channelNames,
                 Part.Placement placement,
+                AccessoryRests.Resting resting,
                 Skeleton reference,
                 String form) {
             if (first == null) {
@@ -620,8 +620,8 @@ public final class PartAssembler {
                     continue;
                 }
                 found = true;
-                if (placement != Part.Placement.NONE) {
-                    piece = placed(piece, reference, placement);
+                if (placement != Part.Placement.NONE || !resting.none()) {
+                    piece = placed(piece, reference, placement, resting);
                 }
                 float[] chainLengths = part.chainLengths(plan);
                 if (chainLengths != null) {
@@ -842,12 +842,45 @@ public final class PartAssembler {
      */
     static ImportedCharacter.Part placed(
             ImportedCharacter.Part piece, Skeleton reference, Part.Placement placement) {
+        return placed(piece, reference, placement, AccessoryRests.Resting.NONE);
+    }
+
+    /**
+     * Move an accessory's mesh by its placement and then its rest on what is worn, both about its
+     * socket on the rig's rest skeleton (see {@link #placed(ImportedCharacter.Part, Skeleton,
+     * Part.Placement)}).
+     *
+     * @param piece The mesh.
+     * @param reference The rig's rest skeleton.
+     * @param placement The placement.
+     * @param resting How it rests on what is worn.
+     * @return The moved mesh.
+     */
+    static ImportedCharacter.Part placed(
+            ImportedCharacter.Part piece,
+            Skeleton reference,
+            Part.Placement placement,
+            AccessoryRests.Resting resting) {
         int bone = heaviestBone(piece);
         if (bone < 0) {
             return piece;
         }
         Vector3f socket = restPosition(reference, bone, new Vector3f());
         Matrix4f move = placement.matrix(socket, new Matrix4f());
+        if (!resting.none()) {
+            resting.matrix(socket, new Matrix4f()).mul(move, move);
+        }
+        return transformed(piece, move);
+    }
+
+    /**
+     * A mesh moved by a transform in model space, its normals, tangents and form targets with it.
+     *
+     * @param piece The mesh.
+     * @param move The transform.
+     * @return The moved mesh.
+     */
+    static ImportedCharacter.Part transformed(ImportedCharacter.Part piece, Matrix4f move) {
         // A scale that differs by axis leans normals the other way from the surface
         Matrix3f normals = move.normal(new Matrix3f());
         float[] vertices = piece.vertices().clone();
