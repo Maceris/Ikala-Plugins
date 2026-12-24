@@ -30,10 +30,10 @@ RULE_KEYS = frozenset((
     "bottomBelow", "bottomOffset", "bySocket", "cavityClearance", "clear", "clearance", "contact",
     "covers", "cuffs", "cut", "darkInside", "eyesAt", "faces", "fills", "fit", "flap", "flare",
     "floorLeast", "floorWhole", "forms", "gap", "guideEnd", "guideStrength", "hangs", "hides",
-    "isolated", "keepShapes", "keepThin", "legGap", "length", "line", "locks", "maskDown",
+    "isolated", "keepShapes", "keepThin", "layer", "legGap", "length", "line", "locks", "maskDown",
     "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd", "order",
     "palette", "piece", "prompt", "reach", "reinLeast", "replaces", "roll", "root", "scale",
-    "shell", "show", "side", "size", "slots", "socket", "standIn", "template", "texture",
+    "shell", "show", "side", "size", "slots", "socket", "standIn", "stretch", "template", "texture",
     "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
@@ -166,20 +166,27 @@ def side_of(name, side):
 def armor_of(brief):
     """Where an armor brief's piece goes and its rule from armor.json, or None if it isn't armor:
     a body brief naming an \"armor\" rule replaces a body part (see replacing_armor_of); a layer
-    brief is armor when its layer has a rule, else it is clothing (see layer_of). A rule fitting
+    brief is armor when it names a rule for its layer (one with a \"layer\", like closedHelm's for
+    the helmet layer) or its layer has a rule, else it is clothing (see layer_of). A rule fitting
     on a socket's surface starts from sockets.json's rule for the socket's type. Its "slots",
     named without the side, are the left side's: armor on one side is briefed on the left, and the
     right is its mirror."""
     rules = armor_rules()
-    if brief.get("armor"):
+    named = brief.get("armor")
+    if named and "layer" not in rules.get(named, {}):
         return replacing_armor_of(brief, rules)
     if brief["kind"] != "layer":
         return None
     ids = layers_of(brief)
-    if len(ids) != 1 or (ids[0] not in rules and other_side(ids[0]) not in rules):
+    if named:
+        # A rule of its own for a layer, like a closed helmet's in the helmet layer
+        if ids != [rules[named]["layer"]]:
+            raise SystemExit("%s names the armor rule %s, which is for the %s layer"
+                             % (brief["id"], named, rules[named]["layer"]))
+    elif len(ids) != 1 or (ids[0] not in rules and other_side(ids[0]) not in rules):
         return None
     layer_id = ids[0]
-    if layer_id not in rules:
+    if not named and layer_id not in rules:
         raise SystemExit("%s is in %s: armor on one side is briefed on the left, and the right "
                          "is mirrored from it, so brief %s instead"
                          % (brief["id"], layer_id, other_side(layer_id)))
@@ -187,7 +194,8 @@ def armor_of(brief):
     layer = next((l for l in plan["layers"] if l["id"] == layer_id), None)
     if layer is None:
         raise SystemExit("The biped has no layer %s" % layer_id)
-    rule = dict(rules[layer_id])
+    rule = dict(rules[named or layer_id])
+    rule.pop("layer", None)
     if rule["fit"] == "surface":
         socket = next((s for s in plan["sockets"] if s["id"] == rule["socket"]), None)
         if socket is None:
@@ -426,8 +434,8 @@ def layer_limits(brief):
     """The slots a layer brief's layers cover, and the most it may stand out over them, as a
     share of each slot's radius: the least reach of its layers that give one, or None. For armor
     replacing a body part, the slots it covers on its side, with no reach."""
-    if brief.get("armor"):
-        place, _ = armor_of(brief)
+    place = armor_of(brief)[0] if brief.get("armor") else None
+    if place is not None and place.get("body"):
         side = (brief.get("layer") or place["layer"]["id"])[-len(BODY_SIDE):]
         return [side_of(s, side) for s in place["body"]["covers"]], None
     plan = load_json_with_comments(PLAN)

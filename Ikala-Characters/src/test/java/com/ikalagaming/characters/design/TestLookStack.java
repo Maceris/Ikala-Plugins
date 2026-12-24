@@ -171,6 +171,40 @@ class TestLookStack {
     }
 
     /**
+     * A closed helmet made for human heads goes on over one, and not over a wolf's head, which
+     * stays bare; the editor locks it out over the wolf's.
+     */
+    @Test
+    void testClosedHelmOnlyOverHumanHeads() {
+        Id helm = Id.parse("ikala:part/biped/closed_helm");
+        Equipment helmed =
+                new Equipment(
+                        Map.of(
+                                "head",
+                                new Equipment.Equipped(
+                                        Id.parse("ikala:item/closed_helm"),
+                                        null,
+                                        null,
+                                        false,
+                                        Map.of())));
+        Id human = Id.parse("ikala:part/biped/head_human");
+        Id wolf = Id.parse("ikala:part/biped/head_wolf");
+        LookStack.Shown onHuman =
+                LookStack.resolve(bodyDesign(Map.of("head", human)), helmed, registry);
+        Assertions.assertEquals(helm, onHuman.worn().get("helmet"), onHuman.worn().toString());
+        Assertions.assertEquals(human, onHuman.worn().get("head"));
+        LookStack.Shown onWolf =
+                LookStack.resolve(bodyDesign(Map.of("head", wolf)), helmed, registry);
+        Assertions.assertFalse(onWolf.worn().containsValue(helm), onWolf.worn().toString());
+        Assertions.assertEquals(wolf, onWolf.worn().get("head"));
+        BodyPlan plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
+        Part helmPart = registry.get(Part.class, helm);
+        Assertions.assertTrue(WearRules.lockedOut(plan, registry.get(Part.class, wolf), helmPart));
+        Assertions.assertFalse(
+                WearRules.lockedOut(plan, registry.get(Part.class, human), helmPart));
+    }
+
+    /**
      * Locks are the editor's only: hand tape made for padded hands at most, which the editor locks
      * out over bulky claws, still goes on over them in a game build, in the claws' form.
      */

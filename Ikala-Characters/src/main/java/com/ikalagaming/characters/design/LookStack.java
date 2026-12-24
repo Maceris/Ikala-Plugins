@@ -142,7 +142,7 @@ public final class LookStack {
                         sides.add(pair);
                     }
                     for (Part side : sides) {
-                        if (canReplace(worn, side, registry)) {
+                        if (canReplace(worn, side, plan, registry)) {
                             putWorn(worn, side, registry);
                             if (!equipped.dye().isEmpty()) {
                                 dyes.put(side.id(), equipped.dye());
@@ -267,23 +267,30 @@ public final class LookStack {
     }
 
     /**
-     * Whether a body part can be worn over what fills its slots now: each body part there is one it
-     * can take the place of. Layers and accessories always can.
+     * Whether a part can be worn over what fills its slots now: each body part there is one a body
+     * part can take the place of, or a layer can go over in the slots it covers. Accessories always
+     * can.
      *
      * @param worn The parts worn.
      * @param part The part.
+     * @param plan The body plan, whose layers say what a layer covers.
      * @param registry The loaded definitions.
      * @return True if so.
      */
-    private static boolean canReplace(Map<String, Id> worn, Part part, CharacterRegistry registry) {
-        if (part.kind() != Part.PartKind.BODY) {
+    private static boolean canReplace(
+            Map<String, Id> worn, Part part, BodyPlan plan, CharacterRegistry registry) {
+        if (part.kind() == Part.PartKind.ACCESSORY) {
             return true;
         }
+        Set<String> slots =
+                part.kind() == Part.PartKind.BODY
+                        ? Set.copyOf(part.fills())
+                        : part.coveredSlots(plan);
         for (Id wornId : worn.values()) {
             Part beneath = registry.get(Part.class, wornId);
             if (beneath != null
                     && beneath.kind() == Part.PartKind.BODY
-                    && beneath.fills().stream().anyMatch(part.fills()::contains)
+                    && beneath.fills().stream().anyMatch(slots::contains)
                     && !part.canReplace(beneath)) {
                 return false;
             }

@@ -342,7 +342,7 @@
               "$ref": "#/$defs/Replaces"
             }
           ],
-          "description": "For body parts worn over the body design's, from an outfit or equipment: the body parts it can take the place of. A glove made for human hands doesn't go over claws. Left out, it takes the place of any."
+          "description": "For body parts worn over the body design's, from an outfit or equipment: the body parts it can take the place of. A glove made for human hands doesn't go over claws. For layers: the body parts it can go over in the slots it covers, like a closed helmet fitted round human heads, which a snout would poke through. Left out, any."
         },
         "extends": {
           "type": "string",

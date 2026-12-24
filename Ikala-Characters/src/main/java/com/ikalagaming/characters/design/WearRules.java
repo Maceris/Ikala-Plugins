@@ -79,6 +79,9 @@ public final class WearRules {
      *       forearm stump's wrist, or a layer covering only such slots.
      *   <li>By slots it leaves unclothed: a layer covering only those, like greaves over a
      *       digitigrade lower leg. A layer covering more, like pants, is worn and leaves them off.
+     *   <li>By what the layer goes over: a layer covering one of its slots that names the body
+     *       parts it goes over, none of whose tags it has, like a closed helmet made for human
+     *       heads over a wolf's.
      * </ul>
      *
      * @param plan The plan.
@@ -99,6 +102,11 @@ public final class WearRules {
             if (clothedFills(body).stream().anyMatch(covered::contains)) {
                 return true;
             }
+        }
+        if (other.kind() == Part.PartKind.LAYER
+                && !other.canReplace(body)
+                && other.coveredSlots(plan).stream().anyMatch(body.fills()::contains)) {
+            return true;
         }
         Set<String> cut = body.slotsCutOff(plan);
         if (other.kind() == Part.PartKind.BODY) {

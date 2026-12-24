@@ -13,14 +13,16 @@ sleeves ballooned while jackets barely moved.
 
 ## Replace or layer
 
-Boots, gloves and closed helmets are body parts that fill the foot, hand and head slots, not layers over them. A
-piece that encloses a slot with nothing beyond it hides the whole of what is under it, so drawing it as a layer only
-cost hidden regions, a standoff and poke-through to fix for skin no one sees; as a body part nothing is under it.
-Pieces that still show the body (shirts, belts, open helmets) stay layers. A body part can also cover slots beyond
+Boots and gloves are body parts that fill the foot and hand slots, not layers over them. A piece that encloses a slot
+with nothing beyond it hides the whole of what is under it, so drawing it as a layer only cost hidden regions, a
+standoff and poke-through to fix for skin no one sees; as a body part nothing is under it. Pieces that still show the
+body (shirts, belts, helmets) stay layers. Closed helmets are layers too: their visors show the face, and taken out,
+the head left an empty helm (see Generated Parts). A body part can also cover slots beyond
 those it fills, like a knee boot over the lower leg; on those it is clothing, stacking among the layers by its own
 order, so it tucks pants in or hangs under them. Its wrist or ankle seam stays open, hidden under the cuff or shaft,
 rather than welding to a ring no one sees. An item's body part takes a slot only where it can replace what is there
-(`replaces`, by tag), so gloves made for human hands don't go over claws; the look stack's rule is otherwise the same,
+(`replaces`, by tag), so gloves made for human hands don't go over claws, and a layer goes over only the body parts it
+names the same way, so a closed helmet made for human heads doesn't go over a snout; the look stack's rule is otherwise the same,
 so taking the boots off brings the feet back.
 
 ## Body parts have size limits

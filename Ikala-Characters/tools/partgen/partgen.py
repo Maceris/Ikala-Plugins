@@ -91,7 +91,7 @@ A body part may say what it hides, as a helmet does ({"hides": {"layers": [...],
 [...]}}, each key replacing its rule's; a head hides hair and beards unless its brief sets
 "layers" to []), further sliders or slider groups the editor locks while it is worn ("locks"),
 and the tags of the body parts it may take the place of when worn as an item ("replaces", like
-["human"] for a closed helmet). A head keeps only the cranium's shape weights, so the face
+["human"] for armored gloves). A head keeps only the cranium's shape weights, so the face
 sliders but head size leave it alone and are locked on it; its "fit" may keep more with
 "keepShapes", for a near-human face.
 
@@ -132,14 +132,13 @@ both hands or feet gets one part of the piece and its mirror; one on one side, l
 shoulderPads.L, is briefed on the left and gets a part per side, paired. A helmet brief may say
 what it hides, as {"hides": {"layers": ["hair"], "sockets": ["horns"]}}, each key replacing
 the rule's; an accessory brief may say which sockets it hides the same way, and headwear hides
-the horns socket by default (sockets.json). A closed helmet takes the head's place instead,
-briefed as a body part on armor.json's closedHelm rule:
+the horns socket by default (sockets.json). A closed helmet names armor.json's closedHelm rule:
 
-    {"id": "great_helm", "kind": "body", "armor": "closedHelm",
+    {"id": "great_helm", "kind": "layer", "layer": "helmet", "armor": "closedHelm",
      "description": "closed steel great helm with a flat top, eye slits and breathing holes"}
 
-It is fitted round the head as a helmet is but must reach below the jaw, its inside is baked
-dark for the visor to show, and it takes the place of human heads only. An accessory brief's
+It goes over the head with its eye slits at the eyes, widened and deepened as far as it must
+be to hold the head, and only over human heads. An accessory brief's
 "fx" lists effects its part
 carries, as the part format writes them ({"fx": "test:fx/motes", "offset": [...], "color":
 "accent", ...}), placed at its socket unless one names a bone or socket;

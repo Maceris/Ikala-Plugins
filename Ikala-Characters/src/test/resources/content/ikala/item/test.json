@@ -1,4 +1,4 @@
-// Test item looks: a helmet worn as a layer, gloves in place of hands, and swords held in a
+// Test item looks: a helmet and a closed helmet worn as layers, gloves in place of hands, and swords held in a
 // hand or on the back
 [
   {
@@ -7,6 +7,12 @@
     "category": "helmet.heavy",
     "looks": { "ikala:biped": { "part": "ikala:part/biped/helmet_iron", "hidesLayers": ["hair"] } },
     "dyeChannels": ["primary"]
+  },
+  {
+    "id": "ikala:item/closed_helm",
+    "slots": ["head"],
+    "category": "helmet.heavy",
+    "looks": { "ikala:biped": { "part": "ikala:part/biped/closed_helm" } }
   },
   {
     "id": "ikala:item/gloves",

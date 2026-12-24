@@ -844,6 +844,63 @@ def slit_depth(directions, walls, depth_range):
     return float(np.mean(run)) if run else None
 
 
+# How much a closed helmet's width and depth may differ from its height's scale, either way: more,
+# and rivets and slits stretch into ovals; how far it may slide front to back to clear the nose and
+# the back of the skull; and how many sizes and slides are tried
+STRETCH = 1.34
+SLIDE = 0.03
+ACROSS_STEPS = 25
+SLIDE_STEPS = 13
+
+
+def fit_across(head, head_top, center, walls, directions, top_gap, height_scale, clearance,
+               stretch):
+    """The width and depth scales and front-to-back slide at which a helmet, its height scale
+    already set, holds the head at every depth it covers: each finite wall point, scaled and slid,
+    as far from the head's middle as the head reaches that way times clearance (openings, like a
+    visor, don't count, so the face may show through them). The smallest width times depth among
+    sizes within stretch of the height's scale either way, or None if none holds."""
+    rings = []
+    for d in np.arange(CAVITY_START, head_top - float(vertices(head)[:, 2].min()), CAVITY_STEP):
+        ring = section(head, head_top - d)
+        if len(ring) < 3:
+            continue
+        wall = walls((d + top_gap) / height_scale)
+        finite = np.isfinite(wall)
+        if finite.any():
+            rings.append((ring[:, :2] - center,
+                          directions[finite, :2] * wall[finite, None]))
+    if not rings:
+        return None
+
+    def holds(sx, sy, dy):
+        for ring, points in rings:
+            placed = points * (sx, sy) + (0, dy)
+            far = np.linalg.norm(placed, axis=1)
+            ways = placed / np.maximum(far, 1e-9)[:, None]
+            reach = np.max(ring @ ways.T, axis=0)
+            if np.any(far < reach * clearance):
+                return False
+        return True
+
+    least, most = height_scale / stretch, height_scale * stretch
+    best = None
+    for dy in np.linspace(-SLIDE, SLIDE, SLIDE_STEPS):
+        for sx in np.linspace(least, most, ACROSS_STEPS):
+            if not holds(sx, most, dy):
+                continue
+            low, high = least, most
+            if holds(sx, low, dy):
+                high = low
+            else:
+                for _ in range(16):
+                    middle = (low + high) / 2
+                    low, high = (low, middle) if holds(sx, middle, dy) else (middle, high)
+            if best is None or sx * high < best[0] * best[1]:
+                best = (float(sx), float(high), float(dy))
+    return best
+
+
 def skull_reach(head, z, center, directions):
     """How far the head reaches from a center point in each direction at a height, or None if
     the head doesn't reach that height."""
@@ -897,26 +954,37 @@ def place_enclose_cavity(high, mannequin, armature, rule):
         return True
 
     small, large = 0.05, 1.0
-    while not holds(large):
+    while not holds(large) and large <= 64:
         large *= 2
-        if large > 64:
+    if large > 64:
+        if not rule.get("eyesAt"):
             raise SystemExit("No size of the helmet holds the head")
-    for _ in range(30):
-        middle = (small + large) / 2
-        small, large = (small, middle) if holds(middle) else (middle, large)
-    held = large
+        # A closed helmet is sized by its eye slits; an even size is only reported
+        held = None
+    else:
+        for _ in range(30):
+            middle = (small + large) / 2
+            small, large = (small, middle) if holds(middle) else (middle, large)
+        held = large
+    across = None
     if rule.get("eyesAt"):
-        # A closed helmet takes the head's place, so what matters is that its eye slits are at the
-        # eyes, its top over the crown: sized to hold the skull, a great helm with a long face
-        # plate had its slits at the mouth
+        # A closed helmet's eye slits go at the eyes, its inside's top over the crown, which sets
+        # its height; its width and depth are then the least that hold the head, nose and chin
+        # too. Sized evenly to hold the head, a great helm with a long face plate rested on the
+        # shoulders with its slits at the mouth; sized evenly by its slits, the face poked out
         eyes = (armature.matrix_world @ bones[rule["eyesAt"]].head_local).z
         slits = slit_depth(directions, walls, (inner_top - float(vertices(high)[:, 2].min())) * 0.8)
         if slits is None:
-            print("[fit] warning: no eye slits found; sized to hold the skull")
-        else:
-            large = (head_top + top_gap - eyes) / slits
-            print("[fit] eye slits %.3f below the cavity top; scale %.4f, %.4f to hold the skull"
-                  % (slits, large, held))
+            raise SystemExit("No eye slits found down the closed helmet's front")
+        large = (head_top + top_gap - eyes) / slits
+        across = fit_across(head, head_top, center, walls, directions, top_gap, large,
+                            clearance, rule.get("stretch", STRETCH))
+        print("[fit] eye slits %.3f below the cavity top; height scale %.4f, %s to hold the "
+              "skull evenly; width, depth, slide: %s" % (slits, large, held, across))
+        if across is None:
+            raise SystemExit("The closed helmet can't hold the head with its eye slits at the eyes "
+                             "without stretching more than %.2f times either way across"
+                             % rule.get("stretch", STRETCH))
     scale = large * rule.get("scale", 1.0)
     # What held it back: each checked depth's tightest direction, wall over reach
     binding = []
@@ -927,14 +995,17 @@ def place_enclose_cavity(high, mannequin, armature, rule):
         binding.append([round(float(d), 3), round(angle), round(float(wall[i]), 3),
                         round(float(reach[i] * clearance), 3)])
     print("[fit] cavity depth, direction, wall, needed:", json.dumps(binding))
-    high.scale = (scale, scale, scale)
-    high.location = (float(center[0] - axis[0] * scale), float(center[1] - axis[1] * scale),
+    sx, sy, slide = (scale, scale, 0.0) if across is None else across
+    high.scale = (sx, sy, scale)
+    high.location = (float(center[0] - axis[0] * sx), float(center[1] + slide - axis[1] * sy),
                      float(head_top + top_gap - inner_top * scale))
     select_only(high)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     placed = vertices(high)
     bottom = float(placed[:, 2].min())
     report = {"fit": "cavity", "scale": round(scale, 4),
+              **({} if across is None else {"across": [round(sx, 4), round(sy, 4)],
+                                            "slide": round(slide, 4)}),
               "width": round(float(np.ptp(placed[:, 0])), 4),
               "height": round(float(np.ptp(placed[:, 2])), 4),
               "below_brow": round(brow - bottom, 4)}
@@ -942,40 +1013,6 @@ def place_enclose_cavity(high, mannequin, armature, rule):
         print("[fit] warning: the helmet ends %.3f m above the brow" % (bottom - brow))
     print("[fit] round the head by its inside:", json.dumps(report))
     return report
-
-
-# A closed helmet's inside, seen through its visor with no head in it, is this much of its baked
-# color, like the shadow inside a worn one; the inside is the surface facing the head's middle
-# more than INSIDE_FACING (the cosine between its normal and the way to the middle)
-INSIDE_DARK = 0.04
-INSIDE_FACING = 0.3
-
-
-def darken_inside(image, original, surface, center):
-    """Darken a texture where its surface faces a point, the inside of a closed helmet round the
-    head's middle: after tinting, so the dark is in the detail every tint multiplies and the
-    inside isn't a tint group of its own. original, the untinted colors, is darkened alike. Gives
-    how many texels were."""
-    position, normal = surface
-    toward = np.asarray(center, dtype=np.float32) - position
-    lengths = np.linalg.norm(toward, axis=1) * np.linalg.norm(normal, axis=1)
-    facing = (normal * toward).sum(1) / np.maximum(lengths, 1e-9)
-    inside = texels.on_mesh(normal) & (facing > INSIDE_FACING)
-    pixels = texels.read(image).copy()
-    pixels[inside, :3] *= INSIDE_DARK
-    texels.write(image, pixels)
-    original[inside, :3] *= INSIDE_DARK
-    return int(inside.sum())
-
-
-def reaches_below(high, armature, bone):
-    """Stop if a placed helmet ends above a bone: a closed helmet takes the head's place, so one
-    ending above the jaw would leave a hole where the face was."""
-    bottom = float(vertices(high)[:, 2].min())
-    below = (armature.matrix_world @ armature.data.bones[bone].head_local).z
-    if bottom > below:
-        raise SystemExit("The helmet ends %.3f m above the %s bone, so it can't take the head's "
-                         "place; brief it as a helmet layer instead" % (bottom - below, bone))
 
 
 def place_enclose(high, mannequin, armature, rule):
@@ -1287,9 +1324,8 @@ def keep_near(low, high, near):
           % (near, len(far)))
 
 
-def preview(folder, low, mannequin, replaced=()):
-    """Front and side renders around the part, on the mannequin, without the slots it takes the
-    place of."""
+def preview(folder, low, mannequin):
+    """Front and side renders around the part, on the mannequin."""
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -1299,8 +1335,7 @@ def preview(folder, low, mannequin, replaced=()):
     scene.world.color = (0.8, 0.8, 0.8)
     for obj in bpy.data.objects:
         if obj.type == "MESH":
-            obj.hide_render = (obj not in mannequin and obj != low) or any(
-                obj.name.endswith("_" + slot) for slot in replaced)
+            obj.hide_render = obj not in mannequin and obj != low
     points = vertices(low)
     center = Vector(((points.min(0) + points.max(0)) / 2).tolist())
     size = float((points.max(0) - points.min(0)).max())
@@ -1369,8 +1404,6 @@ def main():
         if args.image:
             face_as_pictured(high, args.image)
         place_enclose(high, mannequin, armature, rule)
-        if rule.get("bottomBelow"):
-            reaches_below(high, armature, rule["bottomBelow"])
     elif rule["fit"] == "crown":
         place_bottom_crown(high, mannequin, armature, rule)
     elif rule["fit"] in ("surface", "around"):
@@ -1401,11 +1434,7 @@ def main():
     size = rule.get("texture") or texels.texture_size(low)
     base, covered = bake(high, low, args.name, size, mannequin, cage)
     surface = texels.surface_maps(low, size)
-    # A piece filling slots round the head, a closed helmet, takes the head's place: nothing is
-    # under it to push out of, and pushed out of the head anyway, its face plate kinked round the
-    # nose and mouth
-    replaced = rule.get("fills", []) if rule["fit"] == "enclose" else []
-    if not rule.get("shell") and slots and not replaced:
+    if not rule.get("shell") and slots:
         # Pushed out of the skin only after baking: pushed first, the moved vertices' bake rays
         # started off the generated surface and smeared a kettle helm's brim and emblem along
         # the bottom of its dome where it came near the ears. The texture follows the UVs
@@ -1415,11 +1444,6 @@ def main():
     out = pathlib.Path(args.out)
     defaults, original = tint_masks(base, covered, out.with_name(out.stem + MASK_FOLDER_SUFFIX),
                                     matched_tints(args.match_tints), surface)
-    if rule.get("darkInside"):
-        head = next(obj for obj in mannequin if "head" in obj.name.lower())
-        skull = vertices(head)
-        darkened = darken_inside(base, original, surface, (skull.min(0) + skull.max(0)) / 2)
-        print("[fit] darkened %d texels inside" % darkened)
     base.pack()
     if args.both_sides:
         add_mirror(low)
@@ -1442,7 +1466,7 @@ def main():
         # Previews show the part in its own colors, as it is shown untinted
         base.pixels.foreach_set(original.ravel().astype(np.float32))
         high.hide_render = True
-        preview(args.preview, low, mannequin, replaced)
+        preview(args.preview, low, mannequin)
 
 
 if __name__ == "__main__":

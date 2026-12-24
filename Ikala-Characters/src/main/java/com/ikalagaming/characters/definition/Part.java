@@ -71,7 +71,8 @@ import java.util.Set;
  * @param order For body parts that cover slots, where they stack among the layers over those slots,
  *     as a layer's order does.
  * @param replaces For body parts worn over the body design's, from an outfit or equipment, the body
- *     parts it can take the place of; null for any.
+ *     parts it can take the place of; for layers, the body parts it can go over in the slots it
+ *     covers; null for any.
  * @author Ches Burks
  */
 @Doc(
@@ -233,7 +234,9 @@ public record Part(
         @Doc(
                         "For body parts worn over the body design's, from an outfit or equipment:"
                                 + " the body parts it can take the place of. A glove made for human"
-                                + " hands doesn't go over claws. Left out, it takes the place of"
+                                + " hands doesn't go over claws. For layers: the body parts it can"
+                                + " go over in the slots it covers, like a closed helmet fitted"
+                                + " round human heads, which a snout would poke through. Left out,"
                                 + " any.")
                 @Optional
                 Replaces replaces)
@@ -678,7 +681,7 @@ public record Part(
 
     /**
      * Whether this body part can take the place of another, as an outfit or equipment wears it over
-     * the body design's.
+     * the body design's, or this layer can go over a body part in a slot it covers.
      *
      * @param beneath The body part beneath it.
      * @return True if it names none, or the part beneath has one of its tags.
@@ -894,8 +897,10 @@ public record Part(
                     "Only body parts that cover slots stack among layers; a layer's order is its"
                             + " layer's");
         }
-        if (replaces != null && kind != PartKind.BODY) {
-            checks.error(JsonPath.at(FIELD_REPLACES), "Only body parts take another's place");
+        if (replaces != null && kind == PartKind.ACCESSORY) {
+            checks.error(
+                    JsonPath.at(FIELD_REPLACES),
+                    "Only body parts take another's place, and layers go over others");
         }
         if (fitsOver != null) {
             if (!covering()) {

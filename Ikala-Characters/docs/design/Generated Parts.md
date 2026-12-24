@@ -259,25 +259,26 @@ A non-human head hides hair and beards by default, which a brief can undo for a 
 resting on the head's measured standoff. Its eyes are painted into its texture with the rest of it. A hand-made head
 names its materials' channels, so its eye material can take the design's eye color.
 
-## Closed helmets take the head's place
+## Closed helmets go over human heads, stretched to hold them
 
-A closed helmet, like a great helm, is a body part filling the head slot rather than a helmet layer over the head. A
-head part can be any shape, and a helmet fitted round the mannequin's head would have a wolf's snout through its
-visor; a closed helmet worn as equipment takes the place of human heads only (`replaces` their `human` tag, which
-bare parts carry) and is refused over any other. Open-faced and kettle helmets stay helmet layers, worn over any head
-that leaves room.
+A closed helmet, like a great helm, is a helmet layer, fitted round the head rather than taking its place. Taking its
+place was tried: sized by its eye slits it was the right size, but with no head in it the slits showed an empty
+inside, and from behind the neck ended in a flat cap under a floating helm. Keeping the head means the helmet has to
+hold it, nose and chin included, while its slits stay at the eyes, and one even scale can't do both: sized evenly to
+hold the head, a great helm with a long face plate was 44 cm tall, rested on the shoulders and had its slits at the
+mouth; sized evenly by its slits, the nose and lips came through its face plate.
 
-With the head gone, the visor would show the helmet's own inside, lit as its outside is. The fit bakes the inside, the
-surface facing the head's middle, nearly black, after the tint groups are found, so the dark is in the detail every
-tint multiplies rather than a group a design could color. A closed helmet must reach below the jaw, or the fit stops:
-one ending higher would leave a hole where the face was, with nothing behind it.
+So its height is set by its slits, the first openings down its front, at the eye bones and the top of its inside over
+the crown, and its width and depth are each the least that hold the head at every height, slid front to back to
+clear the nose and the back of the skull. Openings don't count, so the face shows through the visor. Width and depth
+may each differ from the height's scale by a limit (`stretch`) before rivets and slits read as ovals; a helmet that
+needs more fails its fit, to be regenerated. The first great helm needed its depth 1.47 times its height's scale.
 
-It isn't sized to hold the skull, as a helmet layer is. A great helm's inside narrows down its face plate, and held
-round the mannequin's jaw and chin it grew until it rested on the shoulders, 44 cm tall, its eye slits at the mouth;
-held round the skull above the brow only, it was still 39 cm. With no head in it, what has to line up is its eye
-slits with the eyes: the fit finds the first openings down its front, from rays cast out of its cavity, and sizes it
-so they are at the eye bones with the top of its inside over the crown (30 cm, the slits at the eyes). Nor is it
-pushed out of the head's skin, which bent its face plate round the nose and mouth.
+Fitted round the mannequin's head, a closed helmet would clip a snout or a skull's crest, so it goes over human heads
+only: a layer's `replaces` names the tags of the body parts it can go over in the slots it covers, as a body part's
+names those it can take the place of. Bare parts are tagged `human`. Equipment puts it on only over such a head, and
+the editor locks it out over others. Hats, half helms and open-faced helmets go over any head that leaves them room,
+and a monstrous head part is its own full head.
 
 ## Backs come from a back picture
 

@@ -1,5 +1,6 @@
 // Test parts for replacing: human hands, a bulky forearm, and gloves that fill a hand, cover
-// the forearm as clothing does at order 25, and take the place of human hands only
+// the forearm as clothing does at order 25, and take the place of human hands only; human and
+// wolf heads, and a closed helmet that goes over human heads only
 [
   {
     "id": "ikala:part/biped/hand_human_l",
@@ -47,5 +48,25 @@
     "replaces": { "tags": ["human"] },
     "seams": { "wrist.R": "open" },
     "pair": "ikala:part/biped/glove_l"
+  },
+  {
+    "id": "ikala:part/biped/head_human",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["head"],
+    "tags": ["human"]
+  },
+  {
+    "id": "ikala:part/biped/head_wolf",
+    "plan": "ikala:biped",
+    "kind": "body",
+    "fills": ["head"]
+  },
+  {
+    "id": "ikala:part/biped/closed_helm",
+    "plan": "ikala:biped",
+    "kind": "layer",
+    "fills": ["helmet"],
+    "replaces": { "tags": ["human"] }
   }
 ]

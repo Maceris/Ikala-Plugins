@@ -404,7 +404,8 @@ def part_rules(brief, rule, folded=()):
     and "hidesSockets" from its rule's "hides" with the brief's over it (a head's hides hair and
     beards; a troll's brief can keep them), "locksSliders" from the brief's "locks" and the
     sliders its folded shape bones leave nothing to move, and "replaces" from the brief's tags.
-    A rule's own "locks" and "replaces", as a closed helmet's has, are the brief's defaults."""
+    A rule's own "locks" and "replaces", as a closed helmet's "replaces", are the brief's
+    defaults."""
     rules = {}
     hides = dict(rule.get("hides", {}), **brief.get("hides", {}))
     if hides.get("layers"):
