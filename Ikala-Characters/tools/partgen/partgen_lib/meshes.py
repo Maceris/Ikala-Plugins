@@ -54,6 +54,9 @@ def make_meshes(config, batch, briefs, kind):
         # like them
         elif brief["kind"] == "extension" and extension_of(brief)[1].get("checkStreaks", True):
             figures += ["--object", image]
+        # Hats, helmets and armor too, with room for their own thin parts
+        elif brief["kind"] == "accessory" or is_armor(brief):
+            figures += ["--gear", image]
     trellis = pathlib.Path(config["trellis"])
     # It goes on past a mesh that fails, and says so; each made is recorded below
     subprocess.run([str(trellis / ".venv/Scripts/python.exe"), str(TOOLS / "trellis_run.py"),

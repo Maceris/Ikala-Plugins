@@ -34,11 +34,12 @@ On a figure (images named with --figure, like partgen's clothing and body parts,
 mannequin) both show in its front outline against the image's: curtains add outline the image
 doesn't have, filling in the space under the arms and between the legs, and a limb posed
 elsewhere leaves the two barely overlapping. Such a mesh is made again with the next seed, up to
---tries times, and the closest to the image kept. Objects on their own, like hats, aren't
-checked that way, since TRELLIS.2 turns them as it likes; those named with --object, like
+--tries times, and the closest to the image kept. Objects on their own aren't checked that way, since TRELLIS.2 turns them as it likes; those named with --object, like
 partgen's tails and wings, are checked for the curtains themselves instead: long thin upright
 triangles, which a clean mesh hardly has (a meter or two of them, in TRELLIS.2's 1 m box) and a
-curtained one has hundreds of meters of.
+curtained one has hundreds of meters of. Those named with --gear, like partgen's hats, helmets and
+armor, are checked the same way but may have more: their straps, prongs, ridges and rims are thin
+upright triangles too.
 """
 import argparse
 import json
@@ -60,13 +61,16 @@ CURTAINS = 0.8
 # How much a figure mesh's front outline must overlap its image's, as a share of both
 # together: good figures measure 0.23 to 0.53, an arm TRELLIS hung straight down 0.05
 MIN_OVERLAP = 0.15
-# Seeds tried at most for a figure with curtains or posed its own way
+# Seeds tried at most for a mesh that fails its check
 TRIES = 4
 # A loose part over this share of a mesh's area counts as sizable (see mesh_checks)
 LOOSE_SHARE = 0.01
 # How many meters of streak triangles an object's mesh may have before it counts as curtained:
 # clean meshes measure up to 2, curtained ones 300 or more
 STREAKS = 20.0
+# The same for gear, whose own thin parts count too: clean hats, armor and accessories measure up
+# to 243, spiky ones 401 or more
+GEAR_STREAKS = 300.0
 # A streak triangle: its longest edge within this much of upright (as the cosine), longer than
 # STREAK_MIN meters, and STREAK_THIN times longer than the triangle is wide
 STREAK_UPRIGHT = 0.95
@@ -126,10 +130,11 @@ def streaks(vertices, faces):
     return float(longest[streak].sum())
 
 
-def badness(check):
-    """How far an outline check is from passing, 1 or less if it passes."""
+def badness(check, limit=STREAKS):
+    """How far an outline check, or a streak check against its limit, is from passing: 1 or less
+    if it passes."""
     if len(check) == 1:
-        return check[0] / STREAKS
+        return check[0] / limit
     extra, overlap = check
     return max(extra / CURTAINS, MIN_OVERLAP / max(overlap, 1e-6))
 
@@ -148,8 +153,11 @@ def main():
                         help="An image of a whole figure, checked for curtains; may repeat.")
     parser.add_argument("--object", action="append", default=[],
                         help="An image of an object on its own, checked for streaks; may repeat.")
+    parser.add_argument("--gear", action="append", default=[],
+                        help="An image of something worn or carried, checked for streaks but "
+                             "allowed more; may repeat.")
     parser.add_argument("--tries", type=int, default=TRIES,
-                        help="Seeds tried at most for a figure with curtains.")
+                        help="Seeds tried at most for a mesh that fails its check.")
     parser.add_argument("--start", nargs=2, action="append", default=[],
                         metavar=("IMAGE", "SEED"), help="The first seed for one image, in "
                         "place of --seed, as for a mesh made again; may repeat.")
@@ -203,7 +211,9 @@ def main():
     print("[trellis] loaded in %.0f s" % (time.perf_counter() - start), flush=True)
 
     figures = {os.path.abspath(f) for f in args.figure}
-    objects = {os.path.abspath(f) for f in args.object}
+    # How many meters of streaks each checked object may have
+    objects = {os.path.abspath(f): STREAKS for f in args.object}
+    objects.update((os.path.abspath(f), GEAR_STREAKS) for f in args.gear)
     starts = {os.path.abspath(image): int(seed) for image, seed in args.start}
     failed = []
     for image_path, out in zip(args.pairs[0::2], args.pairs[1::2]):
@@ -252,7 +262,8 @@ def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, obje
     free = torch.cuda.mem_get_info()[0]
     held = torch.cuda.memory_allocated()
     figure = os.path.abspath(image_path) in figures
-    thing = os.path.abspath(image_path) in objects
+    limit = objects.get(os.path.abspath(image_path))
+    thing = limit is not None
     best = None
     for seed in range(first_seed, first_seed + (args.tries if figure or thing else 1)):
         last = seed
@@ -269,9 +280,10 @@ def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, obje
             check = outline_check(np.asarray(glb.vertices), Image.open(image_path))
         elif thing:
             check = (streaks(np.asarray(glb.vertices), np.asarray(glb.faces)),)
-        if best is None or (check is not None and badness(check) < badness(best[2])):
+        if best is None or (check is not None and badness(check, limit)
+                            < badness(best[2], limit)):
             best = (glb, seed, check)
-        if check is None or badness(check) <= 1:
+        if check is None or badness(check, limit) <= 1:
             break
         if thing:
             print("[trellis] %s: seed %d hung %.0f m of streaks; trying the next"
@@ -283,7 +295,7 @@ def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, obje
         del mesh
         torch.cuda.empty_cache()
     glb, seed, check = best
-    if check is not None and badness(check) > 1:
+    if check is not None and badness(check, limit) > 1:
         print("[trellis] %s: no seed tried came out clean; keeping seed %d's"
               % (os.path.basename(image_path), seed), flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

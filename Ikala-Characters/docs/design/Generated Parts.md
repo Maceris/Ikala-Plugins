@@ -69,6 +69,14 @@ and a notch in the rim, and a hood lost cloth that was never in the head.
 At 512, TRELLIS sealed a helm's narrow eye slits and painted them on, leaving no opening to fit by. Every part is
 reduced to its triangle count afterwards, so the finer mesh costs only the time to make it.
 
+## Gear may have more streaks than a tail
+
+Some TRELLIS meshes come out covered in thin upright spikes, whatever the mesh type, and a new seed clears them. Hats,
+helmets, armor and accessories are checked for them as tails and wings are, by how many meters of thin upright triangles
+the mesh has, but with a limit of 300 rather than 20. Their own prongs, straps and ridges are thin upright triangles too:
+clean ones measure up to 243, and spiky helms 401 and 3496. The limit rests on only those two spiky meshes, so move it
+if a good part is refused or a bad one gets through.
+
 ## Gray garments and the painted area
 
 Where a picture painted a garment is told by color against the gray render of the mannequin it was painted over, and a
