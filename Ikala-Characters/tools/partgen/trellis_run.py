@@ -3,7 +3,7 @@
 Run it with TRELLIS.2's own Python, which partgen.py does:
 
     <trellis>/.venv/Scripts/python.exe trellis_run.py --trellis <trellis folder>
-        [--type 512] [--seed 0] [--faces 200000] [--texture 2048] [--online]
+        [--type 1024] [--seed 0] [--faces 200000] [--texture 2048] [--online]
         [--figure <image> ...] [--object <image> ...] [--tries 4]
         <image> <out.glb> [<image> <out.glb>...]
 
@@ -137,7 +137,7 @@ def badness(check):
 def main():
     parser = argparse.ArgumentParser(description="Images to meshes with TRELLIS.2.")
     parser.add_argument("--trellis", required=True, help="The TRELLIS.2 folder.")
-    parser.add_argument("--type", default="512", choices=["512", "1024", "1024_cascade", "1536_cascade"])
+    parser.add_argument("--type", default="1024", choices=["512", "1024", "1024_cascade", "1536_cascade"])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--faces", type=int, default=200000, help="Faces the glb is decimated to.")
     parser.add_argument("--texture", type=int, default=2048, help="The glb's texture size.")

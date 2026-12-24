@@ -39,6 +39,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bodies import clearing, nearest, skin_surface  # noqa: E402
 from shell_layer import conform, push_faces, skin_shell  # noqa: E402
 import solid  # noqa: E402
 import texels  # noqa: E402
@@ -1059,12 +1060,12 @@ def place_enclose(high, mannequin, armature, rule):
 
 def push_out_of_skin(obj, mannequin, gap):
     """Move a mesh out of the body, so armor shows over it: every vertex inside the body, or
-    nearer its skin than gap, needs to go out along the skin's normal to gap from it, and the
+    nearer its skin than gap, needs to go straight out to gap from it, and the
     rest of the mesh is carried along, the moves spread over it by PUSH_SPREAD rounds of
     averaging with neighbors, so the piece moves out whole rather than its vertices each snapping
     to the nearest bit of skin and tearing it. That is done PUSH_ROUNDS times, as the carried
     vertices can need moving in turn. Gives how many vertices needed moving at first."""
-    tree = body_tree(mannequin)
+    skin = skin_surface(mannequin)
     co = vertices(obj)
     edges = np.empty(len(obj.data.edges) * 2, dtype=np.int64)
     obj.data.edges.foreach_get("vertices", edges)
@@ -1074,14 +1075,7 @@ def push_out_of_skin(obj, mannequin, gap):
     count = np.maximum(count, 1)[:, None]
     first = None
     for _ in range(PUSH_ROUNDS):
-        need = np.zeros_like(co)
-        for i, point in enumerate(co):
-            location, normal, _, _ = tree.find_nearest(Vector(point.tolist()))
-            if location is None:
-                continue
-            outside = (Vector(point.tolist()) - location).dot(normal)
-            if outside < gap:
-                need[i] = np.array(location + normal * gap) - point
+        need = clearing(co, skin, gap)
         pinned = np.linalg.norm(need, axis=1) > 0
         if first is None:
             first = int(pinned.sum())
@@ -1159,15 +1153,10 @@ def rig_skin(low, armature, mannequin, slots):
     print("[fit] weighted from the skin of %s: %s" % (", ".join(slots), ", ".join(sorted(groups))))
 
 
-def cut_inside(obj, tree, depth):
-    """Delete an object's faces whose corners are all more than depth inside the body (a BVH tree
-    of its skin), and the vertices left on no face. Gives how many faces went."""
-    points = vertices(obj)
-    inside = np.zeros(len(points), dtype=bool)
-    for i, point in enumerate(points):
-        location, normal, _, distance = tree.find_nearest(Vector(point.tolist()))
-        if location is not None and distance > depth:
-            inside[i] = (Vector(point.tolist()) - location).dot(normal) < 0
+def cut_inside(obj, skin, depth):
+    """Delete an object's faces whose corners are all more than depth inside the body (its skin
+    as a bodies.Surface), and the vertices left on no face. Gives how many faces went."""
+    inside = nearest(vertices(obj), skin)[1] < -depth
     if not inside.any():
         return 0
     mesh = bmesh.new()
@@ -1184,7 +1173,7 @@ def low_poly(high, name, triangles, body=None, simplifier=None, java="java"):
     """A closed, reduced, triangulated, unwrapped copy. Generated meshes have open edges and
     overlapping layers that stall reducing and fold it into spikes, and are often hollow, so
     the copy is filled in voxels and remeshed into one closed surface of its outside first (see
-    solid.py). Given the body (a BVH tree of its skin), what lies deep inside it is cut off
+    solid.py). Given the body (its skin as a bodies.Surface), what lies deep inside it is cut off
     before reducing (see CUT_DEPTH). It is reduced with Ikala-Graphics' simplifier given its
     classpath (see SimplifyMesh.java), else with Blender's decimation."""
     low = solid.filled_copy(high, name, max(high.dimensions) / REMESH_VOXELS)
@@ -1426,7 +1415,7 @@ def main():
         # Armor that covers the skin is pushed out over it instead; cutting would leave holes
         covers = rule["fit"] == "enclose"
         low = low_poly(high, args.name, rule["triangles"],
-                       None if covers else body_tree(mannequin), args.simplifier, args.java)
+                       None if covers else skin_surface(mannequin), args.simplifier, args.java)
     # A skin shell lies under the piece, which stands off it by up to its reach: its rays start
     # outside all of it, so they meet its outside rather than its inside
     cage = rule["shell"].get("reach", 0.0) + SHELL_BAKE_MARGIN if rule.get("shell") else None

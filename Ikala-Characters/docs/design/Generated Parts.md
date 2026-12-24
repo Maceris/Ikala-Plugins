@@ -59,6 +59,16 @@ after. Pushed first, the moved vertices' bake rays started off the generated sur
 there: a kettle helm's brim and a made-up emblem smeared along the bottom of its dome near the ears. The push only
 moves vertices, so the texture follows by the UVs.
 
+Inside is told by the surface's normal at the nearest point, taken over the whole edge or corner there
+(`bodies.Surface`), as clothing does. By the nearest face's own normal, points well clear of a thin ear counted as
+inside it: every closed helmet had its walls pulled in to the ears from up to 8 cm away, leaving a dent on each side
+and a notch in the rim, and a hood lost cloth that was never in the head.
+
+## Meshes are made at 1024
+
+At 512, TRELLIS sealed a helm's narrow eye slits and painted them on, leaving no opening to fit by. Every part is
+reduced to its triangle count afterwards, so the finer mesh costs only the time to make it.
+
 ## Gray garments and the painted area
 
 Where a picture painted a garment is told by color against the gray render of the mannequin it was painted over, and a

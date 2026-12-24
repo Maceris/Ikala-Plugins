@@ -47,6 +47,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bodies  # noqa: E402
 import fit_accessory  # noqa: E402
 import texels  # noqa: E402
 import blend  # noqa: E402
@@ -357,17 +358,10 @@ def keep_behind(high, chain, look, reach):
 def keep_clear(high, mannequin, gap):
     """Push every vertex nearer the body than gap meters, or inside it, out to gap meters off
     its surface, like a cape's collar over the shoulders. Gives how many moved."""
-    tree = fit_accessory.body_tree(mannequin)
     points = blend.vertices(high)
-    moved = 0
-    for i, point in enumerate(points):
-        found, normal, _, _ = tree.find_nearest(Vector(point.tolist()))
-        if found is None:
-            continue
-        out = Vector(point.tolist()) - found
-        if out.dot(normal) < gap:
-            points[i] = np.array(found + normal * gap)
-            moved += 1
+    moves = bodies.clearing(points, bodies.skin_surface(mannequin), gap)
+    points = points + moves
+    moved = int(moves.any(axis=1).sum())
     high.data.vertices.foreach_set("co", points.ravel().astype(np.float32))
     high.data.update()
     print("[fit] pushed %d of %d vertices %.3f m clear of the body" % (moved, len(points), gap))
@@ -490,7 +484,7 @@ def main():
     if rule.get("clear"):
         keep_clear(high, mannequin, rule["clear"])
     low = fit_accessory.low_poly(high, args.name, rule["triangles"],
-                                 fit_accessory.body_tree(mannequin), args.simplifier, args.java)
+                                 bodies.skin_surface(mannequin), args.simplifier, args.java)
     base, covered = baking.bake(high, low, args.name, rule.get("texture") or texels.texture_size(low),
                                 mannequin, from_low=True)
     out = pathlib.Path(args.out)

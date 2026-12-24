@@ -12,14 +12,20 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX  # noqa: E402
+from blend import vertices  # noqa: E402
 
 
 def body_meshes():
     """The mannequin's skin: its meshes but the eyes and the caps closing its slots' seams
     (see tools/blender/add_caps.py), which lie inside the body, across a shoulder or the waist:
     fitting clothing to those pushed it about at every seam and tore holes along them."""
-    return [o for o in bpy.data.objects if o.type == "MESH" and "eye" not in o.name.lower()
-            and CAP_INFIX not in o.name]
+    return [o for o in bpy.data.objects if is_skin(o)]
+
+
+def is_skin(obj):
+    """Whether an object is a mesh of the mannequin's skin (see body_meshes)."""
+    return (obj.type == "MESH" and "eye" not in obj.name.lower()
+            and CAP_INFIX not in obj.name)
 
 
 def world_vertices(obj):
@@ -148,6 +154,21 @@ class Surface:
         return out
 
 
+def skin_surface(objects):
+    """The skin among a mannequin's meshes as a Surface: without its eyes and caps (see
+    body_meshes), and at rest whatever its armature is posed as, as a mannequin's glb comes in
+    playing its idle clip, the arms down by its sides."""
+    points, faces, offset = [], [], 0
+    for obj in objects:
+        if not is_skin(obj):
+            continue
+        obj.data.calc_loop_triangles()
+        points.append(vertices(obj))
+        faces += [[v + offset for v in t.vertices] for t in obj.data.loop_triangles]
+        offset += len(points[-1])
+    return Surface(np.concatenate(points), faces)
+
+
 def tree(points, faces):
     """A surface for points and triangles (see Surface)."""
     return Surface(points, faces)
@@ -168,6 +189,19 @@ def nearest(points, surface):
         normal = surface.outward(closest, face)
     outside = ((points - closest) * normal).sum(1) >= 0
     return closest, np.where(outside, distance, -distance)
+
+
+def clearing(points, surface, gap):
+    """How far to move each point so none is inside a surface (a Surface) or nearer it than gap:
+    straight away from the nearest point on it, and zero for points already clear."""
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    closest, signed = nearest(points, surface)
+    moves = np.zeros_like(points)
+    # A point on the surface has no way out of its own to go by, and stays till moved with others
+    short = (signed < gap) & (np.abs(signed) > 1e-9)
+    out = (points[short] - closest[short]) / signed[short][:, None]
+    moves[short] = out * (gap - signed[short])[:, None]
+    return moves
 
 
 def signed_distances(points, body_points, body_faces):

@@ -15,7 +15,7 @@ between stages, so expensive steps only run on what was kept:
         Back pictures for picked clothing: the mannequin's back render dressed by
         Qwen-Image-Edit 2511 like the picked picture, which colors the garment's back when it is
         baked. fit makes any a garment lacks; --redo makes another for each.
-    python partgen.py meshes <batch> [--type 512]
+    python partgen.py meshes <batch> [--type 1024]
         Meshes through TRELLIS.2 from picked images, and renders of them for review.
     python partgen.py fit <batch> [--forms] [--standoff]
         Kept meshes fitted onto the mannequin: glbs and part definitions in the content folder.

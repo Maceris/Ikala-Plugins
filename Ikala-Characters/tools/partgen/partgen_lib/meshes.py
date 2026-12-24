@@ -9,7 +9,7 @@ from partgen_lib.batch import BLENDER_FLAGS, ENV, environment, ready
 
 # The TRELLIS.2 pipeline a brief's mesh is made with when neither --type nor its earlier mesh
 # says (see command_meshes)
-DEFAULT_MESH_TYPE = "512"
+DEFAULT_MESH_TYPE = "1024"
 
 
 def command_meshes(config, batch, args):
