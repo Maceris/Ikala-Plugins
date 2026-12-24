@@ -36,10 +36,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bake_body import dress_caps  # noqa: E402
 from bodies import body_meshes, merged, nearest, tree  # noqa: E402
-from fit_body import (leave_unclothed, outer_seams, plan_forms, plan_slots, seam_plane,  # noqa: E402
-                      slot_radii)
+from fit_body import (NECK, leave_unclothed, outer_seams, plan_forms, plan_slots,  # noqa: E402
+                      seam_plane, slot_radii)
 from shape_body import (bridge, close_strays, form_of, mannequin_ring, mark_rings,  # noqa: E402
-                        orient_out, slot_owners, trim, vertex_areas)
+                        meet_ring, orient_out, slot_owners, trim, vertex_areas)
 from shape_layer import bone_segments  # noqa: E402
 from variant_layer import carry, import_garment, untangle  # noqa: E402
 from weight_body import PREFIX, skin_part  # noqa: E402
@@ -137,12 +137,14 @@ def main():
         if seam in left_open:
             continue
         middle, normal, radius = seam_plane(rings[seam], inside)
-        planes[seam] = {"middle": middle, "normal": normal, "radius": radius}
+        planes[seam] = {"seam": seam, "middle": middle, "normal": normal, "radius": radius}
         planes[seam]["inset"] = trim(part, planes[seam])
     welded, bridge_failed = {}, {}
     for seam, plane in planes.items():
         slot = next(n for n in names if seam in slots[n].get("seams", []))
         ring = mannequin_ring(bpy.data.objects[PREFIX + slot], plane["middle"])
+        if seam == NECK:
+            meet_ring(part, plane, ring)
         indices, bridge_failed[seam] = bridge(part, seam, plane, ring, plane["inset"])
         welded[seam] = (indices, ring)
     dress_bridges(part, [indices for indices, _ in welded.values()])

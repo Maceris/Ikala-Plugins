@@ -57,6 +57,13 @@ TINT_DARKEST = 10.0
 # specks in the fur: after a split, each covered texel takes the group most of the covered
 # texels within this many texels of it are in
 TINT_TIDY = 2
+# A painted part, like a head, keeps its light and dark under its tints, and a texel whose hue and
+# chroma are more than this far, in Lab units, from what its group's tint makes of it keeps its own
+# color, out of the masks: a gray wolf's orange eyes and black nose were one group with its fur,
+# and all came out flat gray. Its groups' colors are taken PAINTED_REFERENCE percent up their
+# lightness, as nothing under a tint can be lighter than it
+PAINTED_APART = 14.0
+PAINTED_REFERENCE = 92
 # Relative luminance of linear sRGB
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
@@ -220,7 +227,7 @@ def saturation(linear):
 
 
 def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
-               split_share=TINT_SPLIT_SHARE, groups=None):
+               split_share=TINT_SPLIT_SHARE, groups=None, painted=False):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
@@ -230,7 +237,8 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     mesh (surface) where known. Gives the default colors, by mask channel, and the original
     pixels; adds to the list kept, if given, the channels that keep their lightness (see
     TINT_SPLIT). Given each texel's group already (groups, as for a hand-made part whose
-    materials are its groups), the colors aren't grouped at all."""
+    materials are its groups), the colors aren't grouped at all. A painted part keeps its light and
+    dark, and the colors its tints can't make (see PAINTED_APART)."""
     size = image.size[0]
     pixels = texels.read(image)
     original = pixels.copy()
@@ -254,6 +262,8 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     mask = np.zeros((len(linear), 4))
     defaults = {}
     colorful = saturation(linear)
+    own = np.zeros(len(linear), dtype=bool)
+    percent = PAINTED_REFERENCE if painted else TINT_REFERENCE
     for group in range(count):
         members = labels == group
         # A colorless group split off a colored one keeps its lightness (see TINT_SPLIT)
@@ -266,10 +276,17 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
         # blue, which a green tint then multiplies into black
         lightness = linear @ LUMINANCE
         low, high = np.percentile(lightness[members & covered],
-                                  [TINT_REFERENCE - TINT_BAND, TINT_REFERENCE + TINT_BAND])
+                                  [percent - TINT_BAND, percent + TINT_BAND])
         near = (lightness[members & covered] >= low) & (lightness[members & covered] <= high)
         reference = linear[members & covered][near].mean(0)
         level = max(float(reference @ LUMINANCE), 1e-4)
+        if painted:
+            detail = 1.0
+            tinted = np.clip(lightness / level, 0, 1)[:, None] * reference
+            apart = np.linalg.norm((lab(linear) - lab(tinted))[:, 1:], axis=1) > PAINTED_APART
+            apart = tidied(apart.astype(np.int64), covered, size, 2) == 1
+            own |= members & apart
+            members &= ~apart
         linear[members] = (np.clip(lightness[members] / level, 0, 1) ** detail)[:, None]
         mask[members, group] = 1
         rgb = np.round(linear_to_srgb(reference) * 255).astype(int)
@@ -284,7 +301,8 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     out.filepath_raw = str(folder / (image.name + ".png"))
     out.file_format = "PNG"
     out.save()
-    print("[fit] %d tint groups: %s" % (count, defaults))
+    print("[fit] %d tint groups: %s%s" % (count, defaults, ", %.1f%% keeps its own color"
+                                          % (own[covered].mean() * 100) if painted else ""))
     return defaults, original
 
 

@@ -110,6 +110,27 @@ SLOT_REACH = 0.15
 # How far from a seam ring's middle, as a share of its radius, a figure's point nearest a
 # neighbor's bones may be and still be the part's, on the part's side of the seam
 RING_REACH = 1.5
+# The seam a head may hang down in front of, as a snout or a beak does: it is cut there only
+# behind a plane leaning forward as it goes down (see front_of_neck), which starts NECK_SLACK
+# meters in front of the seam's ring and runs forward NECK_LEAN meters for each it goes down. The
+# throat, thicker than the mannequin's or not, and the chest lie behind it
+NECK = "neck"
+NECK_SLACK = 0.01
+NECK_LEAN = 0.7
+# How far past its cut a head is kept when cut out of its figure, in meters, so its solid is whole
+# where shape_body.py cuts it
+NECK_SPARE = 0.02
+# The grid a framed figure's front outline is matched to its picture's on, in cells per side, the
+# points spread over its surface to draw it, and the first and last steps of the search, in meters
+MATCH_GRID = 256
+MATCH_SAMPLES = 200000
+MATCH_STEPS = (0.016, 0.0005)
+# A head's neck is matched to the mannequin's from NECK_BAND meters below the seam up to it, over
+# the NECK_TRIM nearest share, trying depths up to NECK_SLIDE from the guess, NECK_STEP apart
+NECK_BAND = 0.04
+NECK_TRIM = 0.8
+NECK_SLIDE = 0.15
+NECK_STEP = 0.002
 
 
 def read_plan():
@@ -199,6 +220,14 @@ def seam_plane(ring, inside):
     return middle, normal, float(np.linalg.norm(ring - middle, axis=1).mean())
 
 
+def front_of_neck(points, middle, radius, spare=0.0):
+    """How far each point is in front of the plane a neck is cut behind (see NECK), along the
+    body's front, -Y; the plane is moved back by spare meters."""
+    points = np.asarray(points)
+    return ((middle[1] - radius - NECK_SLACK + spare - points[..., 1])
+            - NECK_LEAN * (middle[2] - points[..., 2]))
+
+
 def cut_part(figure, names, seams, segments, drawn=None):
     """Cut a part filling some slots out of the lined-up figure at its outer seams, and, given
     which of its vertices its picture drew (see on_picture), leaving out the rest. Gives the
@@ -218,7 +247,13 @@ def cut_part(figure, names, seams, segments, drawn=None):
         middle, normal, radius = seam_plane(seams[seam], inside)
         planes[seam] = {"middle": middle.round(4).tolist(), "normal": normal.round(4).tolist(),
                         "radius": round(radius, 4)}
-        on_side &= (points - middle) @ normal < 0
+        if seam == NECK:
+            # What hangs below the seam in front of the neck is the head's too
+            hangs = front_of_neck(points, middle, radius, NECK_SPARE) > 0
+            on_side &= ((points - middle) @ normal < NECK_SPARE) | hangs
+            near_ring |= hangs
+        else:
+            on_side &= (points - middle) @ normal < 0
         neighbor_bones = {b for s in across for b in slots[s]["bones"] if b in segments}
         near_ring |= (np.isin(nearest_bone, list(neighbor_bones))
                       & (np.linalg.norm(points - middle, axis=1) < radius * RING_REACH))
@@ -228,6 +263,26 @@ def cut_part(figure, names, seams, segments, drawn=None):
     part, faces = cut_garment(figure, keep)
     part.name = "part"
     return part, faces, planes
+
+
+def triangles_of(figure):
+    """A mesh's triangles, as vertex index triples."""
+    figure.data.calc_loop_triangles()
+    faces = np.empty(len(figure.data.loop_triangles) * 3, dtype=np.int64)
+    figure.data.loop_triangles.foreach_get("vertices", faces)
+    return faces.reshape(-1, 3)
+
+
+def spread(points, faces, count):
+    """Points spread evenly over a surface."""
+    rng = np.random.default_rng(0)
+    a, b, c = (points[faces[:, k]] for k in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    chosen = rng.choice(len(faces), count, p=area / area.sum())
+    u, v = rng.random((2, count, 1))
+    over = (u + v) > 1
+    u, v = np.where(over, 1 - u, u), np.where(over, 1 - v, v)
+    return a[chosen] + u * (b - a)[chosen] + v * (c - a)[chosen]
 
 
 def image_shown(image_path):
@@ -270,6 +325,60 @@ def framed_guess(points, guide, image_path, body):
     m[:3, :3] *= scale
     m[:3, 3] = target - scale * (low + high) / 2
     return m
+
+
+def match_picture(samples, guide, image_path, m):
+    """Scale a framed figure's guess, and move it across and up, until its front outline overlaps
+    its picture's the most: the guess goes by how far each reaches, which stray points and the
+    picture's edges throw off. Its turn stays as it is: TRELLIS keeps the picture's up and front.
+    Gives the fit and the overlap, as a share of both outlines together."""
+    shown = image_shown(image_path)
+    step = shown.shape[0] // MATCH_GRID
+    picture = shown[:step * MATCH_GRID, :step * MATCH_GRID] \
+        .reshape(MATCH_GRID, step, MATCH_GRID, step).mean((1, 3)) > 0.5
+    placed = apply(m, samples)
+    middle = placed.mean(0)
+
+    def overlap(change):
+        moved = middle + (placed - middle) * (1 + change[0]) + [change[1], 0.0, change[2]]
+        column, row = (np.floor(v).astype(int) for v in guide_pixels(moved, guide, MATCH_GRID))
+        inside = (column >= 0) & (column < MATCH_GRID) & (row >= 0) & (row < MATCH_GRID)
+        cells = np.zeros((MATCH_GRID, MATCH_GRID), dtype=bool)
+        cells[row[inside], column[inside]] = True
+        return (cells & picture).sum() / max((cells | picture).sum(), 1)
+
+    best = np.zeros(3)
+    most, size = overlap(best), MATCH_STEPS[0]
+    while size >= MATCH_STEPS[1]:
+        trials = [best + size * way * np.eye(3)[k] for k in range(3) for way in (1, -1)]
+        found = [overlap(t) for t in trials]
+        if max(found) > most:
+            most, best = max(found), trials[int(np.argmax(found))]
+        else:
+            size /= 2
+    move = np.eye(4)
+    move[:3, :3] *= 1 + best[0]
+    move[:3, 3] = middle - (1 + best[0]) * middle + [best[1], 0.0, best[2]]
+    return move @ m, float(most)
+
+
+def seat_neck(points, faces, body, ring):
+    """How far a framed head's figure moves toward the back for its neck to lie on the
+    mannequin's, and how far they are apart then, in meters. Only the mannequin's neck looks for
+    the figure's, just below the seam, so a jaw hanging there doesn't count. Fitting the whole
+    figure instead leaves the head wherever TRELLIS set it on its shoulders: up to 5 cm too far
+    forward, and pitched back by the turn that lays the chest on the mannequin's."""
+    middle, _, radius = seam_plane(ring, np.mean(ring, axis=0) + [0.0, 0.0, 1.0])
+    level = body[:, 2] - middle[2]
+    neck = body[(level > -NECK_BAND) & (level < 0.005)
+                & (np.linalg.norm((body - middle)[:, :2], axis=1) < radius * RING_REACH)]
+    surface = tree(points, faces)
+    best = (np.inf, 0.0)
+    for slide in np.arange(-NECK_SLIDE, NECK_SLIDE + NECK_STEP / 2, NECK_STEP):
+        _, signed = nearest(neck - [0.0, slide, 0.0], surface)
+        apart = np.sort(np.abs(signed))[:max(1, int(len(neck) * NECK_TRIM))].mean()
+        best = min(best, (float(apart), float(slide)))
+    return best[1], best[0]
 
 
 def principal(points):
@@ -780,7 +889,9 @@ def main():
     with open(os.path.join(os.path.dirname(os.path.abspath(args.body)),
                            variant + "_seams.json"), encoding="utf-8") as file:
         seams = json.load(file)["seams"]
-    candidates, slid, centered = None, None, None
+    candidates, slid, centered, picture_overlap = None, None, None, None
+    # A head's figure is placed by its picture and its neck, not by its body
+    head = framed and not args.isolated and not args.armor and NECK in outer_seams(list(slots))
     if args.placed:
         m, rounds, residual = np.identity(4), 0, 0.0
     elif args.armor and args.like:
@@ -803,6 +914,14 @@ def main():
         m = np.linalg.inv(shown) @ m
         m, slid, centered = reach_seams(points, m, list(slots), seams, segments,
                                         principal(chosen[0])[1])
+    elif head:
+        faces = triangles_of(figure)
+        m, picture_overlap = match_picture(spread(points, faces, MATCH_SAMPLES), guide,
+                                           args.image,
+                                           framed_guess(points, guide, args.image, body))
+        slide, residual = seat_neck(apply(m, points), faces, body, seams[NECK])
+        m[1, 3] += slide
+        rounds, slid = 0, {NECK: round(slide * 1000, 1)}
     else:
         if framed:
             m = framed_guess(points, guide, args.image, body)
@@ -827,8 +946,8 @@ def main():
 
     lined_up = points_of(figure)
     before = {name: slot_fit(lined_up, surface, segments, bones) for name, bones in slots.items()}
-    if args.placed:
-        # Made where it goes: its limbs already lie on the mannequin's
+    if args.placed or head:
+        # Made where it goes, or without limbs of its own: nothing to turn onto the mannequin's
         matched, turns = lined_up, None
     else:
         matched, turns = match_limbs(lined_up, surface_samples(body, body_faces), armature,
@@ -857,6 +976,7 @@ def main():
         "ok": bool(outline_overlap >= ISOLATED_OVERLAP if args.isolated
                    else max(abs(a) for a in turn) <= MAX_TURN),
         "outline_overlap": outline_overlap and round(outline_overlap, 3),
+        "picture_overlap": picture_overlap and round(picture_overlap, 3),
         "turn_candidates": candidates,
         "slid_to_seams_mm": slid,
         "centered_on_seams_mm": centered,

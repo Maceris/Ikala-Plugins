@@ -263,6 +263,42 @@ from three quarters so a snout shows its length.
 The words every other body part keeps out of its pictures, "head" and "face" among them, a head's rule lets back in
 (`allow`).
 
+## A head is placed by its picture and its neck
+
+Every other figure is lined up by laying it on the mannequin's skin. For a head that fits the chest well and leaves the
+head wrong: TRELLIS.2 sets it on its shoulders its own way, as much as 5 cm too far forward, and the turn that lays the
+chest on the mannequin's pitches the head back by 5 to 7 degrees, which also puts the picture's colors in the wrong
+places when they are projected back. Leaving the head out of that fit changed nothing, as the body was never what was
+off. So a head keeps the turn, size and place its picture shows it with, and only its depth is found, by sliding it
+until the figure's neck lies on the mannequin's just below the seam. Its body is thrown away, so how well that fits
+doesn't matter.
+
+The neck ring lies level with the underside of the jaw, and a snout or a beak hangs below it. Cut flat at the ring, a
+wolf lost its lower jaw and an eagle the end of its beak. The cut is flat only behind a plane that starts just in front
+of the neck and leans forward as it goes down; what hangs in front of that plane stays. It leans because a throat
+thicker than the mannequin's would otherwise keep a flap below the ring, and so that the chest always lies behind it.
+
+TRELLIS's neck is not the mannequin's either. Bridged as it was, one 3 cm short of the nape met the ring by a flat
+shelf, so the bottom of the head eases out or in to the ring first.
+
+Which way a head's faces look is found by which side of each sees out, rather than by the nearest bone as for limbs. A
+snout runs off past the head's one bone, and so does the crown at its end, and faces there turned either way left
+grooves down the snout and a knob on the crown once thickened.
+
+A head keeps its paint under its tints (`keepPaint`). Clothing's color groups are tinted flat, so a design's color is
+the one that shows, but a head's eyes are painted into its texture, and a gray wolf's orange eyes and black nose fell in
+one group with its fur and came out flat gray. A head's groups keep their light and dark, and what a group's tint can't
+make keeps its own color and isn't recolored. A gray head on a gray mannequin also looked unpainted wherever the two were
+the same gray, so all of a head's mask counts as painted (`wholeMask`).
+
+A bust's pictures show bare mannequin below the head, and some leave it running up into the head, like a gray nape
+between a lizard's green jaws. That gray is left out, and the head's own colors fill in, unless the head is mostly that
+gray itself. What is background comes from the picture's cut-out, not from being white: an eagle's white feathers went
+with the background, and the beak's yellow spread over its head in their place.
+
+TRELLIS took a gray wolf for solid metal. A brief can say how metal its part may be (`"fit": {"metal": 0}`); it is not
+a rule for every head, as a robot's is.
+
 ## A head keeps only the cranium's shape weights
 
 A fitted part copies its weights from the human skin near it, so a wolf's snout took the nose, cheek and jaw shape

@@ -34,13 +34,15 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bodies import load_body, merged, nearest, tree, world_vertices  # noqa: E402
-from fit_body import (clothed_slots, form_for, leave_unclothed, outer_seams, plan_forms, plan_slots,  # noqa: E402
-                      seam_plane, slot_radii)
+from fit_body import (NECK, NECK_LEAN, clothed_slots, form_for, front_of_neck,  # noqa: E402
+                      leave_unclothed, outer_seams, plan_forms, plan_slots, seam_plane,
+                      slot_radii)
 from shape_layer import bone_segments, points_of, reduce, set_points  # noqa: E402
 from blend import import_figure, render  # noqa: E402
 
@@ -48,6 +50,16 @@ from blend import import_figure, render  # noqa: E402
 # in voxels, so their thinnest parts survive
 VOXEL = 0.005
 THICKNESS = 2.0
+# A head's solid is first cut this far inside its neck's planes, negative being past them, in meters
+# (see cut_neck)
+NECK_ROUGH = -0.005
+# A head's neck eases to the ring it is welded to over this height, in meters, for what stands no
+# more than EASE_REACH out past it, by its angle round the neck in this many sectors
+EASE_HEIGHT = 0.05
+EASE_REACH = 0.02
+EASE_SECTORS = 72
+# How many rays from a face find which side of it sees out (see seen_out)
+SEEN_RAYS = 32
 # How far short of a welded seam's plane the solid may be cut, in meters, for the band that
 # bridges it to the ring, the nearest first. The last, nearer still, is tried only when none of
 # the others goes round the limb: a talon foot squashed to stand on its talons, carried to the
@@ -114,6 +126,48 @@ def face_out(mesh, segments, bones):
     bmesh.ops.reverse_faces(mesh, faces=inward)
 
 
+def seen_out(mesh):
+    """Turn a bmesh's faces to the side that sees out: of SEEN_RAYS rays from its middle, the
+    side more of which get away. One hidden from both sides, like the inner wall of TRELLIS's
+    sheets, looks the way the nearest seen face does. face_out() goes by the bones, but a snout or
+    a beak runs off past the head's bone: faces along it, and over the crown at the bone's end,
+    came out turned either way, and thickened in and then out they left grooves and lumps. The
+    mesh's openings must be filled already, or the inside sees out through them."""
+    mesh.verts.index_update()
+    mesh.normal_update()
+    whole = BVHTree.FromBMesh(mesh)
+    turn = np.arange(SEEN_RAYS) + 0.5
+    up = 1 - 2 * turn / SEEN_RAYS
+    across = np.sqrt(1 - up ** 2)
+    angle = np.pi * (1 + np.sqrt(5)) * turn
+    rays = np.stack([across * np.cos(angle), across * np.sin(angle), up], axis=1)
+    directions = [Vector(ray) for ray in rays]
+    seen, hidden, turned = [], [], []
+    for face in mesh.faces:
+        middle, normal = face.calc_center_median(), face.normal
+        away = [0, 0]
+        for direction in directions:
+            lean = direction.dot(normal)
+            if abs(lean) > 0.1 and whole.ray_cast(middle + direction * 1e-4, direction)[0] is None:
+                away[lean < 0] += 1
+        if away[0] == away[1]:
+            hidden.append(face)
+        else:
+            seen.append(face)
+            if away[1] > away[0]:
+                turned.append(face)
+    bmesh.ops.reverse_faces(mesh, faces=turned)
+    corners, faces, normals = [], [], []
+    for face in seen:
+        faces.append(range(len(corners), len(corners) + len(face.verts)))
+        corners.extend(v.co.copy() for v in face.verts)
+        normals.append(face.normal.copy())
+    outer = BVHTree.FromPolygons(corners, [tuple(f) for f in faces])
+    bmesh.ops.reverse_faces(mesh, faces=[
+        f for f in hidden
+        if f.normal.dot(normals[outer.find_nearest(f.calc_center_median())[2]]) < 0])
+
+
 def orient_out(mesh, segments, bones):
     """Turn a solid's faces all one way round, then outward: each connected piece whose faces
     mostly look toward the nearest of some bones, by area, is turned over. face_out() would turn
@@ -141,18 +195,21 @@ def orient_out(mesh, segments, bones):
             bmesh.ops.reverse_faces(mesh, faces=piece)
 
 
-def solidify(obj, segments, bones, outward=False):
+def solidify(obj, segments, bones, outward=False, by_sight=False):
     """Rebuild the part as a closed voxel solid, keeping its outer surface. Gives how many
     triangles it has. Its faces are first turned to look away from the nearest bone, unless they
     already look outward (a hand-made part's): a leg bent away from the human bones it fills,
     like a digitigrade one, has faces looking toward them, and turning those over left grooves
-    in the solid along the lines where they met the rest."""
+    in the solid along the lines where they met the rest. By sight, they are turned by which
+    side sees out instead (see seen_out)."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
-    if not outward:
+    if not outward and not by_sight:
         face_out(mesh, segments, bones)
     boundary = [e for e in mesh.edges if e.is_boundary]
     bmesh.ops.holes_fill(mesh, edges=boundary, sides=0)
+    if by_sight and not outward:
+        seen_out(mesh)
     mesh.to_mesh(obj.data)
     mesh.free()
     bpy.context.view_layer.objects.active = obj
@@ -164,7 +221,14 @@ def solidify(obj, segments, bones, outward=False):
     remesh.mode = "VOXEL"
     remesh.voxel_size = VOXEL
     bpy.ops.object.modifier_apply(modifier=remesh.name)
-    # Inner walls come out as closed surfaces of their own, inside the outer one
+    keep_biggest(obj)
+    obj.data.calc_loop_triangles()
+    return len(obj.data.loop_triangles)
+
+
+def keep_biggest(obj):
+    """Keep only a mesh's biggest connected piece, by area: the inner walls of a voxel solid come
+    out as closed surfaces of their own, inside the outer one."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     pieces, seen = [], set()
@@ -187,8 +251,6 @@ def solidify(obj, segments, bones, outward=False):
     bmesh.ops.delete(mesh, geom=inner, context="FACES")
     mesh.to_mesh(obj.data)
     mesh.free()
-    obj.data.calc_loop_triangles()
-    return len(obj.data.loop_triangles)
 
 
 def mannequin_ring(slot_object, middle):
@@ -239,15 +301,73 @@ def around(points, middle, normal):
     order = list(range(len(points)))
     if total < 0:
         order.reverse()
-        angles = -angles[::-1]
+        angles = angles[::-1]
     start = int(np.argmin(np.mod(angles, 2 * np.pi)))
     order = order[start:] + order[:start]
     angles = np.concatenate([angles[start:], angles[:start] + 2 * np.pi])
     return order, angles - angles[0] + np.mod(angles[0], 2 * np.pi)
 
 
+def cut_neck(data, plane, inset, spare=0.0):
+    """Cut a head inset short of the neck's plane, but only behind the plane that leans forward in
+    front of the neck (see fit_body.py's front_of_neck), so a snout or a beak hanging lower than
+    the seam stays whole. Where it runs into the throat it is cut along that plane, and closed
+    there, which leaves the neck's own edge flat, as bridge() needs it. The leaning plane is moved
+    back by spare meters."""
+    middle, normal, radius = plane["middle"], np.array(plane["normal"]), plane["radius"]
+    level = middle - normal * inset
+    mesh = bmesh.new()
+    mesh.from_mesh(data)
+    front = np.array([middle[0], middle[1] - radius, middle[2]])
+    front[1] += front_of_neck(front, middle, radius, spare)
+    for co, no in ((level, normal), (front, (0.0, 1.0, -NECK_LEAN))):
+        bmesh.ops.bisect_plane(mesh, geom=list(mesh.verts) + list(mesh.edges) + list(mesh.faces),
+                               plane_co=Vector(co), plane_no=Vector(no), dist=1e-6)
+    middles = np.array([f.calc_center_median() for f in mesh.faces])
+    past = ((middles - level) @ normal > 0) & (front_of_neck(middles, middle, radius, spare) < 1e-6)
+    bmesh.ops.delete(mesh, geom=[f for f, out in zip(mesh.faces, past) if out], context="FACES")
+
+    def level_at(vert):
+        return abs((np.array(vert.co) - level) @ normal) < 1e-5
+
+    # The edges the leaning plane left open, in runs: each a whole loop, or from the neck's edge
+    # down and back up to it. A part carried to another body may have a bit of its old ring there
+    edges = [e for e in mesh.edges if e.is_boundary and not all(level_at(v) for v in e.verts)]
+    links = {}
+    for edge in edges:
+        for vert in edge.verts:
+            links.setdefault(vert, []).append(edge)
+    left, fills = set(edges), []
+    ends = [v for v, at in links.items() if len(at) == 1]
+    for start in ends + list(links):
+        run, vert = [start], start
+        while True:
+            edge = next((e for e in links[vert] if e in left), None)
+            if edge is None:
+                break
+            left.discard(edge)
+            vert = edge.other_vert(vert)
+            if vert is start:
+                break
+            run.append(vert)
+        if len(run) > 2:
+            try:
+                fills.append(mesh.faces.new(run))
+            except ValueError:
+                pass
+    flat_fill(mesh, fills)
+    if fills:
+        bmesh.ops.recalc_face_normals(mesh, faces=mesh.faces)
+        bmesh.ops.triangulate(mesh, faces=fills)
+    mesh.to_mesh(data)
+    mesh.free()
+
+
 def cut_short(data, plane, inset):
     """Cut mesh data inset short of a seam's plane, dropping what lies past it."""
+    if plane.get("seam") == NECK:
+        cut_neck(data, plane, inset)
+        return
     middle, normal = np.array(plane["middle"]), np.array(plane["normal"])
     mesh = bmesh.new()
     mesh.from_mesh(data)
@@ -307,6 +427,61 @@ def flat_fill(mesh, faces):
             loop[layer].uv = point
 
 
+def meet_ring(obj, plane, ring):
+    """Ease a trimmed head's neck out or in to the ring it is about to be bridged to, all of the
+    way at the cut and less up to EASE_HEIGHT above it: TRELLIS gives the figure a neck of its
+    own, and one 3 cm short of the mannequin's nape was bridged to it by a flat shelf. What
+    stands out past the neck, like a jaw, stays, easing in over EASE_REACH."""
+    middle, normal = np.array(plane["middle"]), np.array(plane["normal"])
+    rounds = [(loop, way) for loop, way in cut_loops(obj.data, plane, plane["inset"])
+              if way is not None]
+    ring_way = around(np.array([r["co"] for r in ring]), middle, normal)
+    if not rounds or ring_way is None:
+        return 0.0
+    points = points_of(obj)
+    loop = points[max(rounds, key=lambda item: loop_area(points[item[0]], normal))[0]]
+    sectors = np.linspace(-np.pi, np.pi, EASE_SECTORS, endpoint=False)
+
+    def across(p):
+        return p - middle - np.outer((p - middle) @ normal, normal)
+
+    def radii(p):
+        # How far out a loop runs at each sector, along its edges: the furthest of its crossings
+        p = across(p)
+        q = np.roll(p, -1, axis=0)
+        share = np.linspace(0, 1, 16, endpoint=False)[:, None, None]
+        along = (p + share * (q - p)).reshape(-1, 3)
+        angle = angles_about(along + middle, middle, normal)
+        size = np.linalg.norm(along, axis=1)
+        near = np.abs((sectors[:, None] - angle + np.pi) % (2 * np.pi) - np.pi) \
+            < 2 * np.pi / EASE_SECTORS
+        out = np.where(near, size, 0).max(1)
+        return np.interp(sectors, sectors[out > 0], out[out > 0], period=2 * np.pi)
+
+    own = radii(loop)
+    move = radii(np.array([ring[k]["co"] for k in ring_way[0]])) - own
+    # Averaged with the sectors beside them, as the neck's edge may be ragged
+    move = sum(np.roll(move, k) for k in range(-3, 4)) / 7
+    offsets = across(points)
+    size = np.linalg.norm(offsets, axis=1)
+    angle = angles_about(points, middle, normal)
+    height = -(points - middle) @ normal - plane["inset"]
+    fall = np.clip(1 - np.abs(height) / EASE_HEIGHT, 0, 1)
+    weight = fall * fall * (3 - 2 * fall)
+    weight *= np.clip(1 - (size - np.interp(angle, sectors, own, period=2 * np.pi)
+                           - EASE_REACH) / EASE_REACH, 0, 1)
+    shift = np.interp(angle, sectors, move, period=2 * np.pi) * weight
+    points += offsets / np.maximum(size, 1e-9)[:, None] * shift[:, None]
+    set_points(obj, points)
+    return float(np.abs(move).max())
+
+
+def loop_area(points, normal):
+    """The area a loop goes round, seen along a direction."""
+    offsets = points - points.mean(0)
+    return abs(float(np.cross(offsets, np.roll(offsets, -1, axis=0)).sum(0) @ normal)) / 2
+
+
 def bridge(obj, seam, plane, ring, inset):
     """Bridge the part's edge where it was trimmed inset short of a seam to the ring: the edge
     loop on the cut that goes round the limb, any other openings the cut made being filled. It
@@ -318,7 +493,9 @@ def bridge(obj, seam, plane, ring, inset):
     rounds = [(loop, way) for loop, way in on_cut if way is not None]
     if not rounds:
         raise SystemExit("The part doesn't reach round the seam %s" % seam)
-    main_loop, (cut_order, cut_angles) = max(rounds, key=lambda item: len(item[0]))
+    main_loop, (cut_order, cut_angles) = max(
+        rounds, key=lambda item: loop_area(np.array([obj.data.vertices[i].co for i in item[0]]),
+                                           normal))
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     mesh.verts.ensure_lookup_table()
@@ -705,21 +882,30 @@ def main():
     part.select_set(True)
     bpy.context.view_layer.objects.active = part
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    rebuilt = solidify(part, segments, bones, args.outward)
+    rebuilt = solidify(part, segments, bones, args.outward, NECK in seams)
+    inside = np.mean([np.mean(segments[b], axis=0) for b in bones], axis=0)
+    if NECK in seams and NECK not in left_open:
+        # The figure's ragged cut may leave the solid open there, and its inner walls joined to
+        # the outer: cut just past where the trim will be, they come apart
+        middle, normal, radius = seam_plane(rings[NECK], inside)
+        plane = {"seam": NECK, "middle": middle, "normal": normal, "radius": radius}
+        cut_neck(part.data, plane, NECK_ROUGH, -NECK_ROUGH)
+        keep_biggest(part)
     triangles = reduce(part, args.triangles, args.simplifier, args.java)
 
-    inside = np.mean([np.mean(segments[b], axis=0) for b in bones], axis=0)
     planes = {}
     for seam in seams:
         if seam in left_open:
             continue
         middle, normal, radius = seam_plane(rings[seam], inside)
-        planes[seam] = {"middle": middle, "normal": normal, "radius": radius}
+        planes[seam] = {"seam": seam, "middle": middle, "normal": normal, "radius": radius}
         planes[seam]["inset"] = trim(part, planes[seam])
-    welded, bridge_failed = {}, {}
+    welded, bridge_failed, eased = {}, {}, None
     for seam, plane in planes.items():
         slot = next(n for n in names if seam in slots[n].get("seams", []))
         ring = mannequin_ring(bpy.data.objects["mannequin_" + slot], plane["middle"])
+        if seam == NECK:
+            eased = meet_ring(part, plane, ring)
         indices, bridge_failed[seam] = bridge(part, seam, plane, ring, plane["inset"])
         welded[seam] = (indices, ring)
     close_strays(part, [indices for indices, _ in welded.values()])
@@ -806,6 +992,7 @@ def main():
         "triangles_reduced": triangles,
         "welded": sorted(welded),
         "weld_insets_mm": {seam: round(plane["inset"] * 1000) for seam, plane in planes.items()},
+        "neck_eased_mm": None if eased is None else round(eased * 1000, 1),
         "open": sorted(left_open),
         "ring_error_mm": round(ring_error * 1000, 3),
         "bridge_failed_faces": {s: n for s, n in bridge_failed.items() if n},

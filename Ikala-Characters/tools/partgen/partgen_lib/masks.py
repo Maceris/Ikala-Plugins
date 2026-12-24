@@ -60,6 +60,9 @@ PAINT_CRUMB = 0.05
 # when the garment is colored; when it isn't, only if also this near the render's lightness
 BARE_CHROMA = 12
 BARE_LIGHTNESS = 28
+# A head more of which than this share is as gray as the bare mannequin is gray itself (see
+# less_bare_neck)
+BARE_MOST = 0.4
 # A garment is colored when the median color (RGB max less min) of the pixels surely its own,
 # differing from the render by more than GARMENT_SURE, is at least this
 COLORED = 18
@@ -157,6 +160,9 @@ def guides(config, part=None, view="front"):
         if show and view == "back":
             show = [-v for v in show]
         name = part_guide_name(part, framed, roll, show, up)
+        if view != "front" and not show:
+            # Its slots aren't turned, as for a head's bust: the camera goes round instead
+            name += "_" + view
         only = framed if part.get("isolated") else None
         if not show:
             frame = body_frame(config, framed, roll)
@@ -487,6 +493,31 @@ def painted_holes(painted):
     return float((inside & ~(np.asarray(small) > 127)).sum() / max(inside.sum(), 1))
 
 
+def less_bare_neck(whole, image, gray):
+    """A head's area in a bust's picture, less the bare mannequin's neck the picture left running
+    up into it from the body, like a lizard's gray nape between its green jaws: skin about as gray
+    and as light as the render, joined to the area's bottom edge. A head that is mostly like that
+    itself, a gray wolf's, keeps it all."""
+    import numpy as np
+    shown = whole & (np.sqrt(((image - 255) ** 2).sum(-1)) > PAINTED)
+    bare = shown & (image.max(-1) - image.min(-1) < BARE_CHROMA) \
+        & (np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS)
+    if bare.sum() > BARE_MOST * max(shown.sum(), 1):
+        return whole
+    neck = bare.copy()
+    neck[:-1] &= ~whole[1:]
+    while True:
+        more = neck.copy()
+        more[1:] |= neck[:-1]
+        more[:-1] |= neck[1:]
+        more[:, 1:] |= neck[:, :-1]
+        more[:, :-1] |= neck[:, 1:]
+        more &= bare
+        if (more == neck).all():
+            return whole & ~neck
+        neck = more
+
+
 def painted_area(config, brief, out):
     """Where the brief's picked image was painted, as a mask the guide's size: the pixels that
     differ from the mannequin's render, inside the layer's mask, with gaps closed, holes filled
@@ -504,7 +535,12 @@ def painted_area(config, brief, out):
             guide = json.loads((guides(config, layer) / "guide.json").read_text(encoding="utf8"))
             whole &= ~leg_gap(guides(config, layer), guide)
         path = out / "painted.png"
-        Image.fromarray(whole.astype(np.uint8) * 255).save(path)
+        painted = whole
+        if brief["kind"] == "body":
+            gray, image = (np.asarray(Image.open(p).convert("RGB"), dtype=float) for p in (
+                guides(config, layer) / "gray.png", fit_image(out.parent, brief)))
+            painted = less_bare_neck(whole, image, gray)
+        Image.fromarray(painted.astype(np.uint8) * 255).save(path)
         Image.fromarray(whole.astype(np.uint8) * 255).save(out / "painted_back.png")
         # Colors from the whole mask, not one left from another way of painting
         (out / COLORED_MASK).unlink(missing_ok=True)
@@ -614,7 +650,7 @@ def back_area(config, brief, out, picture):
     gives their paths."""
     from PIL import Image, ImageFilter
     import numpy as np
-    layer, _ = rule_of(brief)
+    layer, rule = rule_of(brief)
     gray = np.asarray(Image.open(guides(config, layer, "back") / "gray.png").convert("RGB"),
                       dtype=float)
     image = Image.open(picture).convert("RGB")
@@ -628,7 +664,10 @@ def back_area(config, brief, out, picture):
         part = np.sqrt(((image - 255) ** 2).sum(-1)) > PAINTED
         front = Image.open(out / "painted_back.png").convert("L").transpose(
             Image.Transpose.FLIP_LEFT_RIGHT).resize((gray.shape[1], gray.shape[0]))
-        part &= np.asarray(front.filter(ImageFilter.MaxFilter(BACK_REACH))) > 127
+        reach = np.asarray(front.filter(ImageFilter.MaxFilter(BACK_REACH))) > 127
+        # A bust's head may be as white as the background, like an eagle's, which its cut-out
+        # tells apart when it is baked
+        part = less_bare_neck(reach, image, gray) if rule.get("wholeMask") else part & reach
         mask = Image.fromarray(part.astype(np.uint8) * 255).filter(ImageFilter.MedianFilter(5))
         for name in (BACK_PAINTED, BACK_COLORED):
             mask.save(out / name)

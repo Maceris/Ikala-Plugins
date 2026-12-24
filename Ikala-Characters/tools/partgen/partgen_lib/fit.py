@@ -633,7 +633,10 @@ def fit_body_part(config, batch, brief):
           "--out", out, "--name", brief["id"], "--slots", slots, *back_args]
          # A part with a small colorless material, like a talon foot's black talons in its
          # yellow, may have it split off at a smaller share (see tints.TINT_SPLIT_SHARE)
-         + (["--tint-split", fit["tintSplit"]] if "tintSplit" in fit else [])),
+         + (["--tint-split", fit["tintSplit"]] if "tintSplit" in fit else [])
+         + (["--keep-paint"] if fit.get("keepPaint") and not hand_made(brief) else [])
+         # TRELLIS made a gray wolf's fur solid metal; a brief may say how metal its part can be
+         + (["--metal", fit["metal"]] if "metal" in fit else [])),
     ]
     reports = {}
     fresh(out, [report for _, report, _ in steps])

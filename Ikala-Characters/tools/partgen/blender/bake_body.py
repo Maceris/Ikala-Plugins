@@ -65,6 +65,8 @@ BAKE_REACH = 0.06
 # (25 out of 255): the pictures' soft drop shadows and fur's pale fringe against the white
 # still came out as pale streaks down a paw's toes at 0.1
 BACKGROUND = 0.3
+# How many pixels of a bust's cut-out are left out round its edge (see shrunk)
+CUT_EDGE = 3
 # Steps undoing a move to the floor (see unmoved); the error shrinks at least by the move's
 # scale each step
 UNMOVE_STEPS = 30
@@ -157,23 +159,45 @@ def paint_both(base_image, covered, position, normal, picked, painted, guide, ba
     guide's turned frame, taking colors only where each picture's object was cut out (cut and
     back_cut) and isn't its white background. The back guide's turn is the front's and then a
     half turn about the image's up, which turns the image left to right: its columns run the
-    other way in this frame. Gives how many texels took the front exactly and how many the back."""
+    other way in this frame. Slots shown unturned, like a head's bust, have a back guide seen from
+    behind instead, whose columns run that way already. Gives how many
+    texels took the front exactly and how many the back."""
     turn = shown_turn(guide)
-    back_turn = shown_turn(back_guide)
-    half = back_turn @ np.linalg.inv(turn)
-    if not np.allclose(half[:3, :3], np.diag([-1.0, -1.0, 1.0]), atol=1e-3):
-        raise SystemExit("The back guide isn't the front one turned round about the image's up")
+    behind = back_guide.get("from") == "back" and not back_guide.get("turn") \
+        and not guide.get("turn")
+    if not behind:
+        half = shown_turn(back_guide) @ np.linalg.inv(turn)
+        if not np.allclose(half[:3, :3], np.diag([-1.0, -1.0, 1.0]), atol=1e-3):
+            raise SystemExit("The back guide isn't the front one turned round about the image's "
+                             "up")
     position = position @ turn[:3, :3].T + turn[:3, 3]
     normal = normal @ turn[:3, :3].T
-    # A point's column in the back picture runs from half[0, 3] - x, so along -x from there
-    back_guide = dict(back_guide, turn=None, right=[-1.0, 0.0, 0.0],
-                      middleX=float(half[0, 3]) - back_guide.get("middleX", 0.0))
+    if not behind:
+        # A point's column in the back picture runs from half[0, 3] - x, so along -x from there
+        back_guide = dict(back_guide, turn=None, right=[-1.0, 0.0, 0.0],
+                          middleX=float(half[0, 3]) - back_guide.get("middleX", 0.0))
+    if behind:
+        # A bust's cut-out leaves no shadow on its background, and a head may be as white as that
+        shown, back_shown = shrunk(cut), shrunk(back_cut)
+    else:
+        shown, back_shown = cut & not_background(picked), back_cut & not_background(back_picked)
     front, back, _ = paint_from_image(
         base_image, covered, position, normal, picked, painted, dict(guide, turn=None),
-        colored=painted & cut & not_background(picked),
-        back=(back_picked, back_painted, back_painted & back_cut & not_background(back_picked),
-              back_guide))
+        colored=painted & shown,
+        back=(back_picked, back_painted, back_painted & back_shown, back_guide))
     return front, back
+
+
+def shrunk(mask):
+    """A cut-out less CUT_EDGE pixels round its edge, where its colors blend into the background."""
+    for _ in range(CUT_EDGE):
+        inner = mask.copy()
+        inner[1:] &= mask[:-1]
+        inner[:-1] &= mask[1:]
+        inner[:, 1:] &= mask[:, :-1]
+        inner[:, :-1] &= mask[:, 1:]
+        mask = inner
+    return mask
 
 
 def shape_move(out):
@@ -315,6 +339,11 @@ def main():
     parser.add_argument("--tint-split", type=float, default=tints.TINT_SPLIT_SHARE,
                         help="The share of a tint group its colorless texels must make to be "
                              "split off (see tints.TINT_SPLIT_SHARE).")
+    parser.add_argument("--keep-paint", action="store_true",
+                        help="Keep the part's light and dark under its tints, and the colors they"
+                             " can't make, like eyes (see tints.PAINTED_APART).")
+    parser.add_argument("--metal", type=float, default=1.0,
+                        help="The most metalness the part may have, 0 for fur, skin or feathers.")
     parser.add_argument("--size", type=int, default=None,
                         help="Texture size; by default from the part's area (see "
                         "texels.texture_size)")
@@ -364,6 +393,10 @@ def main():
     maps = [base_image, bpy.data.images["%s_normal" % args.name],
             bpy.data.images["%s_orm" % args.name]]
     filled = fill_missed(maps, covered, position, normal)
+    if args.metal < 1.0:
+        orm = texels.read(maps[2])
+        orm[:, 2] = np.minimum(orm[:, 2], args.metal)
+        texels.write(maps[2], orm)
     if args.image:
         with open(args.guide, encoding="utf-8") as file:
             guide = json.load(file)
@@ -389,7 +422,8 @@ def main():
     materials = None if args.image else material_groups(high, low, args.size)
     defaults, original = tints.tint_masks(base_image, covered, out / (args.name + "_masks"),
                                         surface=(position, normal), kept=kept,
-                                        split_share=args.tint_split, groups=materials)
+                                        split_share=args.tint_split, groups=materials,
+                                        painted=args.keep_paint)
     groups = tint_groups(defaults, bpy.data.images[base_image.name + "_mask"],
                          bpy.data.images["%s_orm" % args.name], covered)
     skin = skin_channel(groups, kept)
@@ -397,8 +431,8 @@ def main():
     bpy.data.objects.remove(high)
     dress_caps(low, caps)
 
-    report = {"front_texels": front, "back_texels": back, "reversed_normals": reversed_, "inner_faces": inner,
-              "filled_texels": filled, "defaults": defaults, "groups": groups, "detail": kept,
+    report = {"front_texels": front, "back_texels": back, "reversed_normals": reversed_,
+              "inner_faces": inner, "filled_texels": filled, "defaults": defaults, "groups": groups, "detail": kept,
               # A hand-made part's materials that show, in order: its tint groups, one each
               "materials": None if materials is None
               else [int(m) for m in np.unique(materials[covered])],
