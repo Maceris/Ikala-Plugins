@@ -438,6 +438,17 @@ def face_as_pictured(high, picture):
     return round(math.degrees(best[1])), round(best[0], 3)
 
 
+def turn_by_rule(high, rule):
+    """Turn a generated mesh about the vertical by the rule's "turn" (degrees, counterclockwise seen
+    from above), for one whose picture showed it from an angle."""
+    if not rule.get("turn"):
+        return
+    high.matrix_world = Matrix.Rotation(math.radians(rule["turn"]), 4, "Z") @ high.matrix_world
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    print("[fit] turned %g degrees more by its rule" % rule["turn"])
+
+
 def side_direction(rule, armature, bone, key="side"):
     """Which way, in Blender's space (the mannequin faces -Y), an accessory sits from the body,
     and which way is up for it. The rule's "side" (or another key naming a side) is back, front
@@ -1392,12 +1403,15 @@ def main():
     elif rule["fit"] == "enclose":
         if args.image:
             face_as_pictured(high, args.image)
+        turn_by_rule(high, rule)
         place_enclose(high, mannequin, armature, rule)
     elif rule["fit"] == "crown":
+        turn_by_rule(high, rule)
         place_bottom_crown(high, mannequin, armature, rule)
     elif rule["fit"] in ("surface", "around"):
         if args.image:
             face_as_pictured(high, args.image)
+        turn_by_rule(high, rule)
         if args.mirror:
             mirror_x(high)
         if rule["fit"] != "around" or place_around_limb(high, mannequin, armature, args.bone,

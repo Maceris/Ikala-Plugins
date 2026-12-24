@@ -34,7 +34,7 @@ RULE_KEYS = frozenset((
     "maskGrow", "maxSize", "maxWidth", "negative", "offset", "onePiece", "open", "openEnd", "order",
     "palette", "piece", "prompt", "reach", "reinLeast", "replaces", "roll", "root", "scale",
     "shell", "show", "side", "size", "slots", "socket", "standIn", "stretch", "template", "texture",
-    "tintSplit", "topClearance", "triangles", "up", "view", "voxel", "wholeMask", "wrap"))
+    "tintSplit", "topClearance", "triangles", "turn", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror
