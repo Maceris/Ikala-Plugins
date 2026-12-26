@@ -2,8 +2,7 @@
 
 Ultra is the path-traced quality: lighting, shadows, reflections, volumetrics and transparency answered by rays
 through hardware ray tracing, at 60 frames a second on an RTX 3080 class GPU at 1920 by 1080. Lower qualities
-stay the raster renderer and pay nothing for Ultra. The milestone plan, its steps and the frame budget are in the
-Graphics design doc's "Ultra path tracing" milestone tab.
+stay the raster renderer and pay nothing for Ultra.
 
 ## Ray queries from compute, not a ray tracing pipeline
 

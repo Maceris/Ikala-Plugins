@@ -65,7 +65,8 @@ belong to the game.
 
 A section's `SurfaceLayer` (snow, sand, ash) is a height field over its columns, baked into the section's opaque
 mesh as flat tops and short side faces, so far levels of detail, shadows and the occupancy volume see the
-undisturbed height without anything new. Pressed prints are only drawn near the player, see the design doc.
+undisturbed height without anything new. Pressed prints are only drawn near the player, see
+[Deformable Surfaces](Deformable%20Surfaces.md).
 
 - **The game hands in a ring of its neighbors' tops** (18 x 18 entries), as it works out face masks, so side faces
   along a section border need no grid in graphics; it rebakes a neighbor when a border column changes.

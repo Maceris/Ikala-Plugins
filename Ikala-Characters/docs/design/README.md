@@ -2,8 +2,8 @@
 
 Why Ikala-Characters is built the way it is: the decisions behind each part, and the reasons for them. The
 [Ikala-Characters README](../../README.md) says what exists and how to use it. These notes say why it was built that
-way, so later work doesn't undo a choice without knowing what it was for. Plans, loose ends and the milestone history
-live in the "Ikala Characters" Claude doc, and git history has the step-by-step record.
+way, so later work doesn't undo a choice without knowing what it was for. Git history has the step-by-step
+record.
 
 | Note | Covers |
 | --- | --- |

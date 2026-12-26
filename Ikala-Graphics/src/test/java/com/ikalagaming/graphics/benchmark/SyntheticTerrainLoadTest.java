@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The default world at view distance 12 makes the load the architecture doc expects, about 1,400
+ * The default world at view distance 12 makes the load the renderer is built for, about 1,400
  * sections with content and 3 to 8 million triangles, baked without a GPU.
  */
 @Slf4j
