@@ -42,6 +42,9 @@ public enum Kind {
     STRUCTURE("structure"),
     /** Structures placed over a grid of cells. */
     STRUCTURE_SET("structure_set"),
+
+    /** How what people build looks in some biomes. */
+    SETTLEMENT_STYLE("settlement_style"),
     /** Kinds of road between settlements. */
     ROAD("road"),
     /** What ties a world together. */

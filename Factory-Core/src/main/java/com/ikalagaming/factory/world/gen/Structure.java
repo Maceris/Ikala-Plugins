@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.List;
 import java.util.Set;
@@ -20,6 +21,9 @@ import java.util.Set;
  * @param minAir How many open blocks it needs above its anchor.
  * @param maxStep The most the ground under its footprint may rise or fall from its anchor, in
  *     blocks.
+ * @param minSpan The least the ground under its footprint must span, lowest to highest, in blocks;
+ *     above 0 asks for steep ground.
+ * @param maxSpan The most it may span; low asks for flat ground.
  * @param foundation What fills under it down to the ground, or null to leave gaps open.
  * @param foundationDepth The deepest a foundation goes, in blocks.
  * @param carveHeight How far above it the ground is cleared, in blocks.
@@ -28,6 +32,7 @@ import java.util.Set;
  * @param clearance How far around it trees and plants keep away, in blocks.
  * @param tags Its tags, such as {@code lotomation:settlements}, which {@code /locate} finds it by.
  */
+@With
 public record Structure(
         @NonNull String id,
         Template template,
@@ -37,6 +42,8 @@ public record Structure(
         boolean turns,
         int minAir,
         int maxStep,
+        int minSpan,
+        int maxSpan,
         Block foundation,
         int foundationDepth,
         int carveHeight,
@@ -56,6 +63,8 @@ public record Structure(
      * @param turns Whether it turns.
      * @param minAir Open blocks it needs.
      * @param maxStep The most the ground may step.
+     * @param minSpan The least the ground must span.
+     * @param maxSpan The most it may span.
      * @param foundation What fills under it.
      * @param foundationDepth The deepest a foundation goes.
      * @param carveHeight How far above it is cleared.
@@ -74,6 +83,14 @@ public record Structure(
                 || fillBudget < 0
                 || clearance < 0) {
             throw new IllegalArgumentException("A structure's limits can't be below 0");
+        }
+        if (minSpan < 0 || minSpan > maxSpan) {
+            throw new IllegalArgumentException("height_span must be lowest first, from 0");
+        }
+        if ((minSpan > 0 || maxSpan < Integer.MAX_VALUE) && (group != null || village != null)) {
+            throw new IllegalArgumentException(
+                    "height_span is for single structures; give it to a group's or village's"
+                            + " pieces");
         }
         if ((template != null ? 1 : 0)
                         + (building != null ? 1 : 0)

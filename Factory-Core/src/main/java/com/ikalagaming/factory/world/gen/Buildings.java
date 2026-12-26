@@ -22,8 +22,10 @@ import java.util.*;
  * of its door, at the south, which step up a block a row: ground higher than the floor is cut away
  * in steps, so there is always a way up to the door. Its bottom layer is its sill and ground floor,
  * sunk into the ground. Each storey is a floor and the room above it, and the roof's slopes rise
- * from the top of the walls, west and east, to a ridge running north and south. Rooms own the wall
- * on their west and north sides, so walls between rooms are one block thick.
+ * from the top of the walls, west and east, to a ridge running north and south, or it is a flat
+ * deck inside a low wall. A raised building's ground floor stands on posts, with the ground under it
+ * left as it is and steps up to its door. Rooms own the wall on their west and north sides, so walls
+ * between rooms are one block thick.
  */
 public final class Buildings {
 
@@ -56,6 +58,12 @@ public final class Buildings {
 
     /** The salt of each room's furnishing. */
     private static final long SALT_FURNISH = 4;
+
+    /** How far apart the posts under a raised building are, in blocks. */
+    private static final int POST_SPACING = 4;
+
+    /** How many layers a flat roof has: its deck and the low wall around it. */
+    private static final int FLAT_LAYERS = 2;
 
     /** The four sides, as offsets in x and z, in the order of {@link OrientKind#SIDES}. */
     private static final int[][] SIDES = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -99,13 +107,35 @@ public final class Buildings {
     }
 
     /**
+     * How many blocks a roof's slope rises over one of its columns: a steep one rises two and one in
+     * turn, up to its ridge.
+     *
+     * @param roof The roof's shape.
+     * @param width The width it is over.
+     * @param column How many columns in from the wall.
+     * @return The rise.
+     */
+    private static int rise(BuildingPlan.Roof roof, int width, int column) {
+        final boolean ridge = column == width - 1 - column;
+        return roof == BuildingPlan.Roof.STEEP && column % 2 == 0 && !ridge ? 2 : 1;
+    }
+
+    /**
      * How many layers a roof over a width takes.
      *
+     * @param roof The roof's shape.
      * @param width The width.
      * @return Its layers.
      */
-    private static int roofLayers(int width) {
-        return (width + 1) / 2;
+    private static int roofLayers(BuildingPlan.Roof roof, int width) {
+        if (roof == BuildingPlan.Roof.FLAT) {
+            return FLAT_LAYERS;
+        }
+        int layers = 0;
+        for (int column = 0; column < (width + 1) / 2; ++column) {
+            layers += rise(roof, width, column);
+        }
+        return layers;
     }
 
     /**
@@ -126,7 +156,9 @@ public final class Buildings {
      * @return Its y size.
      */
     public static int sizeY(@NonNull BuildingPlan plan, @NonNull Size size) {
-        return size.storeys() * plan.storeyHeight() + roofLayers(size.width());
+        return plan.raise()
+                + size.storeys() * plan.storeyHeight()
+                + roofLayers(plan.roof(), size.width());
     }
 
     /**
@@ -263,7 +295,9 @@ public final class Buildings {
             for (int y = 1; y < height; ++y) {
                 for (int z = 0; z < sizeZ; ++z) {
                     final int row = z - BACK_YARD - depth + 1;
-                    if (row > 0 && y < row) {
+                    // Under a raised floor the ground stays as it is
+                    final boolean under = y < plan.raise() && row <= 0 && z >= BACK_YARD;
+                    if (under || row > 0 && y < row) {
                         continue;
                     }
                     for (int x = 0; x < width; ++x) {
@@ -277,12 +311,14 @@ public final class Buildings {
          * Set a block, in the building's own blocks.
          *
          * @param x The x.
-         * @param y The y.
+         * @param y The y, 0 at the ground floor.
          * @param z The z, 0 at the north wall.
          * @param block The block.
          */
         private void set(int x, int y, int z, Block block) {
-            cells[(y * (depth + BACK_YARD + FRONT_YARD) + z + BACK_YARD) * width + x] = block;
+            cells[((y + plan.raise()) * (depth + BACK_YARD + FRONT_YARD) + z + BACK_YARD) * width
+                            + x] =
+                    block;
         }
 
         /**
@@ -304,12 +340,17 @@ public final class Buildings {
          */
         Template build(String id) {
             shell();
-            roof();
+            if (plan.roof() == BuildingPlan.Roof.FLAT) {
+                flatRoof();
+            } else {
+                roof();
+            }
             final Storey[] each = new Storey[storeys];
             for (int s = 0; s < storeys; ++s) {
                 each[s] = new Storey(s);
             }
             placeDoor(each[0]);
+            raise();
             placeLadder(each);
             for (Storey level : each) {
                 level.join();
@@ -322,7 +363,10 @@ public final class Buildings {
             for (Template.Anchor anchor : anchors) {
                 out.add(
                         new Template.Anchor(
-                                anchor.name(), anchor.x(), anchor.y(), anchor.z() + BACK_YARD));
+                                anchor.name(),
+                                anchor.x(),
+                                anchor.y() + plan.raise(),
+                                anchor.z() + BACK_YARD));
             }
             return new Template(id, width, height, depth + BACK_YARD + FRONT_YARD, 1, cells, out);
         }
@@ -348,7 +392,7 @@ public final class Buildings {
                             set(x, base, z, floor);
                             continue;
                         }
-                        if (base == 0) {
+                        if (base == 0 && plan.raise() == 0) {
                             set(x, base, z, sill);
                         } else {
                             set(x, base, z, corner ? post : along ? beamX : beamZ);
@@ -361,6 +405,54 @@ public final class Buildings {
             }
         }
 
+        /** What a raised building stands on, and the steps up to its door. */
+        private void raise() {
+            final int raise = plan.raise();
+            if (raise == 0) {
+                return;
+            }
+            final MaterialSet m = plan.materials();
+            final Block post = withState(m.get(MaterialSet.FRAME), OrientKind.KEY_AXIS, "y");
+            for (int z = 0; z < depth; ++z) {
+                for (int x = 0; x < width; ++x) {
+                    if ((x % POST_SPACING == 0 || x == width - 1)
+                            && (z % POST_SPACING == 0 || z == depth - 1)) {
+                        for (int y = -raise; y < 0; ++y) {
+                            set(x, y, z, post);
+                        }
+                    }
+                }
+            }
+            // A step down for each block of height, a row farther from the door each
+            final Block sill = m.get(MaterialSet.SILL);
+            final Block steps = m.get(MaterialSet.STEPS);
+            for (int row = 1; row <= raise; ++row) {
+                for (int x = Math.max(0, doorX - 1); x <= Math.min(width - 1, doorX + 1); ++x) {
+                    for (int y = -raise; y < 1 - row; ++y) {
+                        set(x, y, depth - 1 + row, sill);
+                    }
+                    set(x, 1 - row, depth - 1 + row, steps);
+                }
+            }
+        }
+
+        /** A flat roof: a deck over the walls with a low wall around it. */
+        private void flatRoof() {
+            final MaterialSet m = plan.materials();
+            final Block deck = m.get(MaterialSet.ROOF);
+            final Block wall = m.get(MaterialSet.WALL);
+            final Block parapet = m.get(MaterialSet.PARAPET);
+            final int top = storeys * storey;
+            for (int z = 0; z < depth; ++z) {
+                for (int x = 0; x < width; ++x) {
+                    set(x, top, z, outer(x, z) ? wall : deck);
+                    if (outer(x, z)) {
+                        set(x, top + 1, z, parapet);
+                    }
+                }
+            }
+        }
+
         /** The roof: stairs up from the east and west walls to a ridge, gables at the ends. */
         private void roof() {
             final MaterialSet m = plan.materials();
@@ -368,24 +460,32 @@ public final class Buildings {
             final Block east = Template.turnBlock(west, 2);
             final Block slab = m.get(MaterialSet.ROOF_SLAB);
             final Block gable = m.get(MaterialSet.GABLE);
-            final int top = storeys * storey;
-            for (int i = 0; i < roofLayers(width); ++i) {
-                final int y = top + i;
-                final int low = i;
-                final int high = width - 1 - i;
-                for (int z = 0; z < depth; ++z) {
+            final Block whole = m.get(MaterialSet.ROOF);
+            final int eaves = plan.roof() == BuildingPlan.Roof.STEEP ? 1 : 0;
+            int y = storeys * storey;
+            for (int low = 0; low < (width + 1) / 2; ++low) {
+                final int high = width - 1 - low;
+                final int top = y + rise(plan.roof(), width, low) - 1;
+                for (int z = -eaves; z < depth + eaves; ++z) {
                     if (low == high) {
-                        set(low, y, z, slab);
+                        set(low, top, z, slab);
                         continue;
                     }
-                    set(low, y, z, west);
-                    set(high, y, z, east);
+                    for (int at = y; at < top; ++at) {
+                        set(low, at, z, whole);
+                        set(high, at, z, whole);
+                    }
+                    set(low, top, z, west);
+                    set(high, top, z, east);
                     if (z == 0 || z == depth - 1) {
-                        for (int x = low + 1; x < high; ++x) {
-                            set(x, y, z, gable);
+                        for (int at = y; at <= top; ++at) {
+                            for (int x = low + 1; x < high; ++x) {
+                                set(x, at, z, gable);
+                            }
                         }
                     }
                 }
+                y = top + 1;
             }
         }
 
@@ -764,6 +864,9 @@ public final class Buildings {
                     if (kind == null) {
                         continue;
                     }
+                    if (kind.open()) {
+                        openRoof(rooms.get(r));
+                    }
                     for (Furnishing item : kind.items()) {
                         final int count =
                                 item.minCount()
@@ -771,6 +874,23 @@ public final class Buildings {
                         for (int n = 0; n < count; ++n) {
                             place(r, item, random);
                         }
+                    }
+                }
+            }
+
+            /**
+             * Open the flat roof over a room to the sky, but for a beam across every other row.
+             *
+             * @param room The room.
+             */
+            private void openRoof(Room room) {
+                final Block beam =
+                        withState(
+                                plan.materials().get(MaterialSet.FRAME), OrientKind.KEY_AXIS, "x");
+                for (int z = room.minZ() + 1; z < room.maxZ(); ++z) {
+                    final boolean open = (z - room.minZ()) % 2 == 1;
+                    for (int x = room.minX() + 1; x < room.maxX(); ++x) {
+                        set(x, base + storey, z, open ? World.AIR : beam);
                     }
                 }
             }
@@ -789,9 +909,10 @@ public final class Buildings {
                 final int area = rooms.get(r).area();
                 double total = 0;
                 final List<RoomKind> kinds = plan.kinds();
+                final double[] weights = number == 0 ? plan.weights() : plan.upperWeights();
                 for (int k = 0; k < kinds.size(); ++k) {
                     if (fits(kinds.get(k), area)) {
-                        total += plan.weights()[k];
+                        total += weights[k];
                     }
                 }
                 double roll = random.nextDouble() * total;
@@ -799,7 +920,7 @@ public final class Buildings {
                     if (!fits(kinds.get(k), area)) {
                         continue;
                     }
-                    roll -= plan.weights()[k];
+                    roll -= weights[k];
                     if (roll < 0) {
                         return kinds.get(k);
                     }
@@ -814,7 +935,11 @@ public final class Buildings {
              * @param area The room's floor area.
              * @return True if it fits.
              */
-            private static boolean fits(RoomKind kind, int area) {
+            private boolean fits(RoomKind kind, int area) {
+                if (kind.open()
+                        && (plan.roof() != BuildingPlan.Roof.FLAT || number != storeys - 1)) {
+                    return false;
+                }
                 return area >= kind.minArea() && area <= kind.maxArea();
             }
 

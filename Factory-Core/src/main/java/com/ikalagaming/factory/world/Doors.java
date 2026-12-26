@@ -13,7 +13,8 @@ import java.util.List;
  * door hinges on, the half above a placed door, and what opening or closing one changes. A door is
  * a block of the {@link OrientKind#DOOR} kind, two cells tall, both halves holding the same {@code
  * facing}, {@code hinge} and {@code open}. Two doors side by side, facing the same way with their
- * hinges on the outside, are a double door, and open and close together. See the Block States
+ * hinges on the outside, are a double door, and open and close together. A gate, of the {@link
+ * OrientKind#GATE} kind, is a door of one cell with no hinge or pair. See the Block States
  * design doc, "Doors". Immutable.
  */
 public final class Doors {
@@ -40,17 +41,20 @@ public final class Doors {
     }
 
     /**
-     * Whether a block is a door, either half.
+     * Whether a block is a door, either half, or a gate.
      *
      * @param block The block, or null where the blocks aren't known.
-     * @return True for a block of the door kind.
+     * @return True for a block of the door or gate kind.
      */
     public boolean isDoor(Block block) {
         if (block == null) {
             return false;
         }
         return states.definition(block.getName())
-                .map(definition -> definition.states().orient() == OrientKind.DOOR)
+                .map(
+                        definition ->
+                                definition.states().orient() == OrientKind.DOOR
+                                        || definition.states().orient() == OrientKind.GATE)
                 .orElse(false);
     }
 
@@ -148,12 +152,20 @@ public final class Doors {
             return List.of();
         }
         final int id = states.id(block);
+        final String value = open ? OrientKind.OPEN : OrientKind.CLOSED;
+        final String hinge = states.value(id, OrientKind.KEY_HINGE);
+        if (hinge == null) {
+            // A gate
+            return value.equals(states.value(id, OrientKind.KEY_OPEN))
+                    ? List.of()
+                    : List.of(
+                            new Placing.Change(x, y, z, with(id, OrientKind.KEY_OPEN, value)));
+        }
         final int lowerY =
                 OrientKind.UPPER.equals(states.value(id, OrientKind.KEY_HALF)) ? y - 1 : y;
         final List<Placing.Change> out = new ArrayList<>(4);
         setOpen(x, lowerY, z, open, blocks, out);
         final int facing = OrientKind.SIDES.indexOf(states.value(id, OrientKind.KEY_FACING));
-        final String hinge = states.value(id, OrientKind.KEY_HINGE);
         final boolean left = OrientKind.LEFT.equals(hinge);
         // The other door of a double door is on the side away from the hinge
         final int side = left ? (facing + 1) % 4 : (facing + 3) % 4;
@@ -161,6 +173,7 @@ public final class Doors {
         final int pairZ = z + SIDE_Z[side];
         final Block pair = blocks.block(pairX, lowerY, pairZ);
         if (isDoor(pair)) {
+            // A gate has no half, so it is never a pair
             final int pairId = states.id(pair);
             if (OrientKind.LOWER.equals(states.value(pairId, OrientKind.KEY_HALF))
                     && OrientKind.SIDES

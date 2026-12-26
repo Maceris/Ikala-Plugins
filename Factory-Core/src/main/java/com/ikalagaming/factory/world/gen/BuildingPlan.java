@@ -3,8 +3,10 @@ package com.ikalagaming.factory.world.gen;
 import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -22,13 +24,18 @@ import java.util.Map;
  * @param splitChance The chance a room that may split does.
  * @param first The kind of the room the door opens into.
  * @param kinds The kinds the other rooms are chosen from.
- * @param weights How likely each of {@code kinds} is.
+ * @param weights How likely each of {@code kinds} is on the ground storey.
+ * @param upperWeights How likely each of {@code kinds} is on the storeys above it.
  * @param windowSpacing How far apart windows are along an outer wall, in blocks; 0 for none.
  * @param households How many households live in the whole building; 0 when nobody lives there, as
  *     in a barn or an inn.
  * @param householdsPerStorey How many more households live on each storey, as lodgers above a shop
  *     or a family to each floor of a town house.
+ * @param roof What its roof is shaped like.
+ * @param raise How high its ground floor stands above the ground on posts, in blocks; 0 to sit on
+ *     it.
  */
+@With
 public record BuildingPlan(
         int @NonNull [] width,
         int @NonNull [] depth,
@@ -41,9 +48,53 @@ public record BuildingPlan(
         @NonNull RoomKind first,
         @NonNull List<RoomKind> kinds,
         double @NonNull [] weights,
+        double @NonNull [] upperWeights,
         int windowSpacing,
         int households,
-        int householdsPerStorey) {
+        int householdsPerStorey,
+        @NonNull Roof roof,
+        int raise) {
+
+    /** The shapes a roof can have. */
+    public enum Roof {
+        /** Slopes up from the east and west walls to a ridge, a block up for each block in. */
+        GABLE,
+        /**
+         * A steeper gable, rising two blocks and one in turn, whose ends stand out a block past the
+         * walls as eaves.
+         */
+        STEEP,
+        /** A flat deck inside a low wall. */
+        FLAT;
+
+        /**
+         * How data files name it.
+         *
+         * @return The name.
+         */
+        public String getId() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /**
+         * Find a shape by name.
+         *
+         * @param id The name.
+         * @param fallback The shape for any other name.
+         * @return The shape.
+         */
+        public static Roof named(@NonNull String id, Roof fallback) {
+            for (Roof roof : values()) {
+                if (roof.getId().equals(id)) {
+                    return roof;
+                }
+            }
+            return fallback;
+        }
+    }
+
+    /** The highest a building may be raised, so its steps fit in its front yard. */
+    public static final int MAX_RAISE = 2;
 
     /** The smallest a building may be across, so it has a room inside its walls. */
     public static final int MIN_ACROSS = 4;
@@ -73,10 +124,13 @@ public record BuildingPlan(
      * @param splitChance The chance to split.
      * @param first The door's room.
      * @param kinds The other rooms' kinds.
-     * @param weights Their weights.
+     * @param weights Their weights on the ground storey.
+     * @param upperWeights Their weights on the storeys above.
      * @param windowSpacing Window spacing.
      * @param households Households in the whole building.
      * @param householdsPerStorey Households on each storey.
+     * @param roof The roof's shape.
+     * @param raise How high it is raised.
      */
     public BuildingPlan {
         kinds = List.copyOf(kinds);
@@ -94,7 +148,7 @@ public record BuildingPlan(
         if (!(splitChance >= 0 && splitChance <= 1)) {
             throw new IllegalArgumentException("split_chance must be from 0 to 1");
         }
-        if (kinds.size() != weights.length) {
+        if (kinds.size() != weights.length || kinds.size() != upperWeights.length) {
             throw new IllegalArgumentException("Each room kind needs a weight");
         }
         if (windowSpacing < 0) {
@@ -106,6 +160,44 @@ public record BuildingPlan(
         if (storeys[1] > 1 && materials.get(MaterialSet.LADDER) == null) {
             throw new IllegalArgumentException("A building of more than one storey needs a ladder");
         }
+        if (raise < 0 || raise > MAX_RAISE) {
+            throw new IllegalArgumentException("raise must be from 0 to " + MAX_RAISE);
+        }
+        if (raise > 0 && materials.get(MaterialSet.STEPS) == null) {
+            throw new IllegalArgumentException("A raised building needs steps");
+        }
+    }
+
+    /**
+     * This plan with other rooms to choose from.
+     *
+     * @param kinds The rooms' kinds.
+     * @param weights How likely each is on the ground storey.
+     * @param upperWeights How likely each is above it.
+     * @return The new plan.
+     */
+    BuildingPlan withRooms(
+            @NonNull List<RoomKind> kinds,
+            double @NonNull [] weights,
+            double @NonNull [] upperWeights) {
+        return new BuildingPlan(
+                width,
+                depth,
+                storeys,
+                storeyHeight,
+                materials,
+                minRoom,
+                maxRoom,
+                splitChance,
+                first,
+                kinds,
+                weights,
+                upperWeights,
+                windowSpacing,
+                households,
+                householdsPerStorey,
+                roof,
+                raise);
     }
 
     /**
@@ -178,8 +270,20 @@ public record BuildingPlan(
         public static final String LADDER = "ladder";
 
         /**
+         * Whole blocks of roof: what a steep roof has under its stairs, and what a flat one is laid
+         * with.
+         */
+        public static final String ROOF = "roof";
+
+        /** The low wall around a flat roof. */
+        public static final String PARAPET = "parapet";
+
+        /** The steps up to a raised building's door: stairs, written rising to the north. */
+        public static final String STEPS = "steps";
+
+        /**
          * Every role. A wall and a floor are needed; the others fall back to another role, except
-         * windows, the door and ladders, which are left out when not given.
+         * windows, the door, ladders and steps, which are left out when not given.
          */
         public static final List<String> ROLES =
                 List.of(
@@ -193,7 +297,10 @@ public record BuildingPlan(
                         ROOF_SLAB,
                         WINDOW,
                         DOOR,
-                        LADDER);
+                        LADDER,
+                        ROOF,
+                        PARAPET,
+                        STEPS);
 
         /** What each role falls back to when a set leaves it out. */
         private static final Map<String, String> FALLBACKS =
@@ -203,7 +310,9 @@ public record BuildingPlan(
                         INNER_WALL, WALL,
                         GABLE, WALL,
                         ROOF_STAIRS, WALL,
-                        ROOF_SLAB, ROOF_STAIRS);
+                        ROOF_SLAB, ROOF_STAIRS,
+                        ROOF, WALL,
+                        PARAPET, WALL);
 
         /**
          * Check the set.
@@ -285,9 +394,15 @@ public record BuildingPlan(
      * @param minArea The least floor it needs, in blocks.
      * @param maxArea The most floor it may have.
      * @param items What goes in it, in order: earlier items get the first pick of the room.
+     * @param open Whether it is open to the sky but for beams across it, as a courtyard: only a
+     *     room of a flat-roofed building's top storey can be one.
      */
     public record RoomKind(
-            @NonNull String id, int minArea, int maxArea, @NonNull List<Furnishing> items) {
+            @NonNull String id,
+            int minArea,
+            int maxArea,
+            @NonNull List<Furnishing> items,
+            boolean open) {
 
         /**
          * Check the area.
@@ -296,6 +411,7 @@ public record BuildingPlan(
          * @param minArea The least floor.
          * @param maxArea The most floor.
          * @param items What goes in it.
+         * @param open Whether it is open to the sky.
          */
         public RoomKind {
             items = List.copyOf(items);

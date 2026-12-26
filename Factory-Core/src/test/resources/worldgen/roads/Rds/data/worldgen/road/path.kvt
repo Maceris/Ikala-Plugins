@@ -1,3 +1,4 @@
-/* Paths from each smaller place to the nearest post */
+/* Paths from each smaller place to the nearest post, with an inn at each end */
 {sites:[T;"rds:smalls"], link:"nearest", to:[T;"rds:posts"], max_length:600, width:1,
- surface:"test:path", fill:"test:dirt", max_grade:0.2, priority:10}
+ surface:"test:path", fill:"test:dirt", max_grade:0.2, priority:10,
+ stops:{structures:[N;{id:"rds:inn", at:"end"}]}}

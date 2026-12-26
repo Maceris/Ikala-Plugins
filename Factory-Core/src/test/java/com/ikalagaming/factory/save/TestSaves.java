@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Weather;
+import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 
 import org.junit.jupiter.api.Test;
@@ -174,5 +176,41 @@ class TestSaves {
         assertEquals(new SpawnFinder.Spawn(4, 70, -9, true), info.spawn());
         assertEquals(OVERWORLD, info.worldType());
         assertEquals(1L, info.seed());
+        assertEquals(Settlements.NORMAL, info.settlements());
+    }
+
+    @Test
+    void testSettlementsAreKept() throws IOException {
+        for (Settlements level : Settlements.values()) {
+            final SaveSummary save =
+                    Saves.create(
+                            saves,
+                            new NewGame(level.getId(), OVERWORLD, "1", level),
+                            "0.0.1",
+                            new SplittableRandom(1),
+                            at(1));
+            final Path folder = saves.resolve(save.folder());
+            final String world = save.worlds().getFirst();
+            assertEquals(level, Saves.readWorld(folder, world).orElseThrow().settlements());
+        }
+    }
+
+    @Test
+    void testWorldsFromBeforeSettlementsAreNormal() throws IOException {
+        final SaveSummary save = create("Old", "1", 1);
+        final String world = save.worlds().getFirst();
+        final Path file =
+                saves.resolve(save.folder())
+                        .resolve(Saves.WORLDS_FOLDER)
+                        .resolve(world)
+                        .resolve(Saves.WORLD_FILE);
+        final Node node = new Node();
+        node.add(Saves.KEY_WORLD_TYPE, OVERWORLD);
+        node.add(Saves.KEY_SEED, 1L);
+        Saves.write(node, file);
+
+        assertEquals(
+                Settlements.NORMAL,
+                Saves.readWorld(saves.resolve(save.folder()), world).orElseThrow().settlements());
     }
 }

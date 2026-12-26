@@ -102,6 +102,12 @@ final class Roads {
     /** Salt for where along the road each stop falls. */
     private static final long SALT_STOP_ALONG = 0x5370_0001L;
 
+    /** Salt for the stops at a road's ends, added to the end's number. */
+    private static final long SALT_STOP_END = 0x5370_3001L;
+
+    /** How far along a road from each end what stands there is, in points. */
+    private static final int STOP_END_AT = 24;
+
     /** Salt for what each stop is. */
     private static final long SALT_STOP_KIND = 0x5370_1001L;
 
@@ -1150,6 +1156,7 @@ final class Roads {
         final int points = route.xs().length;
         final int look = plan.look();
         final List<Structures.Placement> out = new ArrayList<>();
+        addEnd(out, key, plan, 0);
         for (int i = 1; i <= plan.ats().length; ++i) {
             final int at = plan.ats()[i - 1];
             // Only the roads near where it falls, so a long road's stops don't route every road
@@ -1195,7 +1202,38 @@ final class Roads {
                 out.add(stop);
             }
         }
+        addEnd(out, key, plan, 1);
         return List.copyOf(out);
+    }
+
+    /**
+     * Fit what stands beside one end of a road, if anything does and it fits.
+     *
+     * @param out The road's stops, which it is added to.
+     * @param key The road.
+     * @param plan Where its stops fall.
+     * @param end Which end: 0 for its first, 1 for its last.
+     */
+    private void addEnd(List<Structures.Placement> out, RoadKey key, StopPlan plan, int end) {
+        if (plan.ends().length == 0) {
+            return;
+        }
+        final RoadKind kind = kinds.get(key.kind());
+        final long salt = SALT_STOP_END + end;
+        final long hash = hash(kind, key);
+        final double roll = unit(hash, salt);
+        final Structures.Placement stop =
+                fitStop(
+                        routes.get(key),
+                        kind,
+                        kind.stops().pick(roll, RoadKind.Place.END),
+                        plan.ends()[end],
+                        roll < HALF ? -1 : 1,
+                        WorldgenHash.mix64(hash ^ (salt * SALT_STOP_SEED)),
+                        STOP_NEAR_SHIFTS);
+        if (stop != null) {
+            out.add(stop);
+        }
     }
 
     /**
@@ -1205,8 +1243,9 @@ final class Roads {
      *
      * @param ats The point each stop falls at, in order along the road.
      * @param look How far either way from there each looks for a kind of place, in points.
+     * @param ends The points of what stands at its two ends; empty for nothing.
      */
-    private record StopPlan(int[] ats, int look) {}
+    private record StopPlan(int[] ats, int look, int[] ends) {}
 
     /**
      * Work out where a road's stops fall.
@@ -1226,9 +1265,14 @@ final class Roads {
         }
         final long hash = hash(kind, key);
         final int points = route.xs().length;
-        final int count = (int) Math.ceil(route.length() / wanted.maxSpacing()) - 1;
+        final int[] ends =
+                wanted.has(RoadKind.Place.END) && points > 4 * STOP_END_AT
+                        ? new int[] {STOP_END_AT, points - 1 - STOP_END_AT}
+                        : new int[0];
+        final int count =
+                wanted.spread() ? (int) Math.ceil(route.length() / wanted.maxSpacing()) - 1 : 0;
         if (count < 1 || route.length() / (count + 1) < wanted.minSpacing()) {
-            return null;
+            return ends.length == 0 ? null : new StopPlan(new int[0], 0, ends);
         }
         final double gap = route.length() / (count + 1);
         final double sway = (gap - wanted.minSpacing()) / 2;
@@ -1237,7 +1281,7 @@ final class Roads {
             final double along = gap * i + (unit(hash, SALT_STOP_ALONG + i) * 2 - 1) * sway;
             ats[i - 1] = (int) Math.clamp(Math.round(along), STOP_AIM, points - 1L - STOP_AIM);
         }
-        return new StopPlan(ats, (int) Math.max(sway, STOP_LOOK));
+        return new StopPlan(ats, (int) Math.max(sway, STOP_LOOK), ends);
     }
 
     /**
@@ -1264,10 +1308,15 @@ final class Roads {
                                     + 2 * Math.max(structure.largestX(), structure.largestZ()));
         }
         final long out = (kind.width() + 1) / 2 + HOUSE_CLEAR + widest + 2L;
-        final int reach = plan.look() + STOP_SHIFTS * STOP_SHIFT;
         final int points = route.xs().length;
         final List<Structures.Footprint> windows = new ArrayList<>();
-        for (int at : plan.ats()) {
+        final int spread = plan.ats().length;
+        for (int n = 0; n < spread + plan.ends().length; ++n) {
+            final int at = n < spread ? plan.ats()[n] : plan.ends()[n - spread];
+            final int reach =
+                    n < spread
+                            ? plan.look() + STOP_SHIFTS * STOP_SHIFT
+                            : STOP_NEAR_SHIFTS * STOP_SHIFT;
             double minX = Double.MAX_VALUE;
             double minZ = Double.MAX_VALUE;
             double maxX = -Double.MAX_VALUE;

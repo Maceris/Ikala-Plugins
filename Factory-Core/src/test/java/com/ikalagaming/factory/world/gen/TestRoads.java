@@ -62,6 +62,9 @@ class TestRoads {
     /** How near its ends a road may pass between its own settlement's houses, in blocks. */
     private static final double ENDS = 32;
 
+    /** How far from a road's end a stop there may be: 24 points in, two shifts of 32, and beside it. */
+    private static final double END_NEAR = 100;
+
     /** The fixture road's tunnels' lights. */
     private static final String LAMP = "test:lamp";
 
@@ -97,6 +100,30 @@ class TestRoads {
 
     /** How far each way from the origin to look for roads, in blocks. */
     private static final long AREA = 1024;
+
+    /** The middle of the waters mod's lake: x. */
+    private static final long LAKE = 768;
+
+    /** How far from its middle the lake is certainly water, in blocks. */
+    private static final int LAKE_HALF = 18;
+
+    /** The middle of the waters mod's puddle: x. */
+    private static final long PUDDLE = 256;
+
+    /** How far from its middle the puddle is certainly water, in blocks. */
+    private static final int PUDDLE_HALF = 18;
+
+    /** The middle of the scarp mod's slope: x. */
+    private static final long SCARP = 738;
+
+    /** How far from its middle the slope runs, in blocks. */
+    private static final int SCARP_HALF = 30;
+
+    /** How far the slope rises, in blocks. */
+    private static final int SCARP_RISE = 30;
+
+    /** The middle of the sea mod's sea: x. */
+    private static final long SEA = 760;
 
     /** How many threads generate at once. */
     private static final int THREADS = 4;
@@ -681,6 +708,31 @@ class TestRoads {
         assertTrue(count > 0, "No road has a stop, so this tests nothing");
     }
 
+    /** Stops at a road's ends stand near its first and last points, at most one each. */
+    @Test
+    void testStopsAtEnds() {
+        final Roads roads = roads();
+        int count = 0;
+        for (Roads.RoadKey key : keys(roads, PATH_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            final List<Structures.Placement> stops = roads.stopsOf(key);
+            assertTrue(stops.size() <= 2, "More stops than ends");
+            for (Structures.Placement stop : stops) {
+                final Structures.Instance piece = stop.instance();
+                final long midX = piece.x() + piece.sizeX() / 2;
+                final long midZ = piece.z() + piece.sizeZ() / 2;
+                final int last = route.xs().length - 1;
+                final double nearest =
+                        Math.min(
+                                Math.hypot(route.xs()[0] - midX, route.zs()[0] - midZ),
+                                Math.hypot(route.xs()[last] - midX, route.zs()[last] - midZ));
+                assertTrue(nearest <= END_NEAR, "A stop " + nearest + " from its road's ends");
+                ++count;
+            }
+        }
+        assertTrue(count > 0, "No path has a stop at an end, so this tests nothing");
+    }
+
     /** A stop that stands at bridges is beside a bridge's end. */
     @Test
     void testTollHousesAtBridges() {
@@ -717,6 +769,131 @@ class TestRoads {
             }
         }
         assertTrue(tolls > 0, "No toll house stands at a bridge, so this tests nothing");
+    }
+
+    /**
+     * The built roads crossing a line along z, over the roads mod and one that changes the ground.
+     *
+     * @param generator The generator.
+     * @param x The line's x.
+     * @return The routes, which cross it.
+     */
+    private static List<Roads.Route> crossing(WorldGenerator generator, long x) {
+        final Roads roads = generator.getStructures().roads();
+        final List<Roads.Route> out = new ArrayList<>();
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Route route = roads.routeOf(key);
+            if (route.built()
+                    && (route.xs()[0] < x) != (route.xs()[route.xs().length - 1] < x)) {
+                out.add(route);
+            }
+        }
+        return out;
+    }
+
+    /** A lake too deep to ford is bridged from shore to shore, its deck over the water. */
+    @Test
+    void testLakeIsBridged() {
+        final WorldGenerator generator = TestStructures.generator("roads", "waters");
+        final List<Roads.Route> routes = crossing(generator, LAKE);
+        assertFalse(routes.isEmpty(), "No road crosses the lake, so this tests nothing");
+        for (Roads.Route route : routes) {
+            for (int i = 0; i < route.xs().length; ++i) {
+                if (Math.abs(route.xs()[i] - LAKE) > LAKE_HALF) {
+                    continue;
+                }
+                assertTrue(route.bridges()[i], "Not a bridge at " + route.xs()[i]);
+                assertTrue(route.beds()[i] > 0, "The deck is under the water");
+                if (Math.abs(route.xs()[i] - LAKE) < 1) {
+                    final Block deck =
+                            block(
+                                    generator,
+                                    Math.round(route.xs()[i]),
+                                    route.beds()[i] - 1L,
+                                    Math.round(route.zs()[i]));
+                    assertEquals(DECK, deck.getName());
+                }
+            }
+        }
+    }
+
+    /** A puddle a block deep is forded: no bridge, the road's bed on its floor or just over it. */
+    @Test
+    void testPuddleIsForded() {
+        final List<Roads.Route> routes =
+                crossing(TestStructures.generator("roads", "waters"), PUDDLE);
+        assertFalse(routes.isEmpty(), "No road crosses the puddle, so this tests nothing");
+        for (Roads.Route route : routes) {
+            for (int i = 0; i < route.xs().length; ++i) {
+                if (Math.abs(route.xs()[i] - PUDDLE) <= PUDDLE_HALF) {
+                    assertFalse(route.bridges()[i], "A bridge over a puddle");
+                    assertTrue(
+                            Math.abs(route.beds()[i]) <= 2,
+                            "The bed is at " + route.beds()[i] + " over the puddle");
+                }
+            }
+        }
+    }
+
+    /**
+     * A road up a slope far steeper than its grade folds back and forth up it: on the slope it is
+     * about as long as the climb needs, and it keeps its grade.
+     */
+    @Test
+    void testSteepSlopeGetsSwitchbacks() {
+        final List<Roads.Route> routes =
+                crossing(TestStructures.generator("roads", "scarp"), SCARP);
+        assertFalse(routes.isEmpty(), "No road climbs the slope, so this tests nothing");
+        for (Roads.Route route : routes) {
+            int first = -1;
+            int last = -1;
+            int turns = 0;
+            double way = 0;
+            for (int i = 1; i < route.xs().length; ++i) {
+                if (Math.abs(route.xs()[i] - SCARP) > SCARP_HALF) {
+                    continue;
+                }
+                if (first < 0) {
+                    first = i;
+                }
+                last = i;
+                final double dz = route.zs()[i] - route.zs()[i - 1];
+                // Which way along the slope it runs, where it clearly does
+                if (Math.abs(dz) > 0.5 && Math.signum(dz) != way) {
+                    turns += way == 0 ? 0 : 1;
+                    way = Math.signum(dz);
+                }
+            }
+            assertTrue(last - first > SCARP_RISE / ROAD_GRADE * 0.75, "Too short for the climb");
+            assertTrue(turns >= 1, "It never turns back");
+            final int span = World.CHUNK_SIZE;
+            for (int i = first + span; i <= last; ++i) {
+                final int rise = Math.abs(route.beds()[i] - route.beds()[i - span]);
+                assertTrue(rise <= Math.ceil(ROAD_GRADE * span) + 1, "Climbs " + rise);
+            }
+        }
+    }
+
+    /** Two sites with a sea between them aren't joined, and the road says why. */
+    @Test
+    void testSeaLeavesSitesUnjoined() {
+        final Roads roads = TestStructures.generator("roads", "sea").getStructures().roads();
+        int cut = 0;
+        for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
+            final Roads.Site a = roads.site(key.setA(), key.ax(), key.az());
+            final Roads.Site b = roads.site(key.setB(), key.bx(), key.bz());
+            final Roads.Route route = roads.routeOf(key);
+            if ((a.x() < SEA) == (b.x() < SEA)) {
+                continue;
+            }
+            assertFalse(route.built(), "A road crosses the sea");
+            assertEquals(RoadRouter.NO_WAY, route.reason());
+            ++cut;
+        }
+        assertTrue(cut > 0, "No sites have the sea between them, so this tests nothing");
+        assertTrue(
+                keys(roads, ROAD_KIND).stream().anyMatch(key -> roads.routeOf(key).built()),
+                "Roads on one shore are still built");
     }
 
     /** Every road's stops are the same whichever roads are worked out first. */

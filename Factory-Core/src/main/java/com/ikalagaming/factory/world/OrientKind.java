@@ -51,7 +51,13 @@ public enum OrientKind {
      * and {@code part} {@code foot} or {@code head}, which is also the form. The head is the cell
      * ahead of the foot.
      */
-    BED;
+    BED,
+    /**
+     * Gates, a door of one cell in a fence: {@code facing} as {@link #FACING}, with the gate across
+     * it, and {@code open}, which picks the {@code closed} or {@code opened} form. Fences join its
+     * two ends.
+     */
+    GATE;
 
     /** The state key of facing. */
     public static final String KEY_FACING = "facing";
@@ -208,6 +214,15 @@ public enum OrientKind {
     /** A straight fence's sides as written: north and south. */
     private static final int FENCE_STRAIGHT = 0b0101;
 
+    /** A closed gate's form. */
+    public static final String GATE_CLOSED = "closed";
+
+    /** An open gate's form. */
+    public static final String GATE_OPENED = "opened";
+
+    /** The forms gates need. */
+    public static final Set<String> GATE_FORMS = Set.of(GATE_CLOSED, GATE_OPENED);
+
     /** What a torch may be fixed to. */
     public static final List<String> ATTACHMENTS = List.of(FLOOR, WALL);
 
@@ -292,6 +307,14 @@ public enum OrientKind {
                         ? problem
                         : Optional.of("Beds need the forms foot and head");
             }
+            case GATE -> {
+                final Optional<String> problem =
+                        needs(states, KEY_FACING, SIDES)
+                                .or(() -> needs(states, KEY_OPEN, OPEN_VALUES));
+                yield problem.isPresent() || forms.containsAll(GATE_FORMS)
+                        ? problem
+                        : Optional.of("Gates need the forms closed and opened");
+            }
         };
     }
 
@@ -355,7 +378,7 @@ public enum OrientKind {
                 yield Orientation.aboutUp(left ? 1 : 3).then(facing);
             }
             case FENCE -> Orientation.aboutUp(fenceTurn(fenceSides(states, state)));
-            case BED -> facing(states, state);
+            case BED, GATE -> facing(states, state);
         };
     }
 
@@ -378,6 +401,9 @@ public enum OrientKind {
         }
         if (this == BED) {
             return HEAD.equals(states.value(state, KEY_PART)) ? HEAD : FOOT;
+        }
+        if (this == GATE) {
+            return OPEN.equals(states.value(state, KEY_OPEN)) ? GATE_OPENED : GATE_CLOSED;
         }
         if (this == FENCE) {
             final int sides = fenceSides(states, state);

@@ -39,6 +39,9 @@ class TestFencePlacing {
     /** The fence. */
     private static final String FENCE = "test:fence";
 
+    /** The gate. */
+    private static final String GATE = "test:gate";
+
     /** A fence missing a form. */
     private static final String BROKEN = "test:broken";
 
@@ -93,7 +96,7 @@ class TestFencePlacing {
     }
 
     /**
-     * Load stone, a post, a fence, and a fence missing its cross form.
+     * Load stone, a post, a fence, a gate, and a fence missing its cross form.
      *
      * @param base A temporary folder.
      * @return The definitions.
@@ -126,6 +129,14 @@ class TestFencePlacing {
                                 OrientKind.STRAIGHT,
                                 OrientKind.CORNER,
                                 OrientKind.TEE)));
+        block(
+                folder,
+                "gate",
+                "{states:{facing:[T;\"north\", \"east\", \"south\", \"west\"],"
+                        + " open:[T;\"false\", \"true\"]}, orient:\"gate\","
+                        + " place:\"facing_player\", forms:{"
+                        + " closed:{collision:[N;{from:[I;0, 0, 6], to:[I;16, 16, 10]}]},"
+                        + " opened:{collision:\"none\"}}}");
         final Registries registries = new Registries();
         DefinitionLoader.loadAll(List.of(folder), registries);
         return registries;
@@ -263,5 +274,49 @@ class TestFencePlacing {
         final Placing.BlockAt unknown = (x, y, z) -> x == 0 && y == 0 && z == 0 ? placed : null;
         assertNull(rules.reshaped(0, 0, 0, unknown));
         assertTrue(rules.placeable(FENCE));
+    }
+
+    /**
+     * A gate opens and closes alone, picking its form, and fences join its ends but not its front.
+     *
+     * @param base A temporary folder.
+     * @throws IOException If the files can't be written.
+     */
+    @Test
+    void testGate(@TempDir Path base) throws IOException {
+        final Registries registries = load(base);
+        final Placing rules = Placing.of(registries);
+        final StateTable states = StateTable.of(registries.getBlockRegistry());
+        final Doors doors = rules.getDoors();
+        final Map<List<Integer>, Block> world = new HashMap<>();
+        final Placing.BlockAt blocks =
+                (x, y, z) -> world.getOrDefault(List.of(x, y, z), World.AIR);
+
+        final Block closed = states.block(GATE, "facing=north,open=false");
+        world.put(List.of(0, 0, 0), closed);
+        // One over it and one beside it stay as they are
+        world.put(List.of(0, 1, 0), closed);
+        world.put(List.of(1, 0, 0), closed);
+        assertTrue(doors.isDoor(closed));
+        assertFalse(doors.isOpen(closed));
+        assertNull(doors.upperOf(closed), "A gate is one cell");
+        assertEquals(OrientKind.GATE_CLOSED, states.form(states.id(closed)));
+        final List<Placing.Change> changes = doors.toggled(0, 0, 0, blocks);
+        assertEquals(1, changes.size());
+        final Block open = changes.getFirst().block();
+        assertTrue(doors.isOpen(open));
+        assertEquals("north", states.value(states.id(open), OrientKind.KEY_FACING));
+        assertEquals(OrientKind.GATE_OPENED, states.form(states.id(open)));
+        assertTrue(doors.opened(0, 0, 0, false, blocks).isEmpty(), "Already closed");
+
+        // The gate lies east to west: a fence to its west joins it, one to its south doesn't
+        world.remove(List.of(1, 0, 0));
+        final Block lone = states.block(FENCE, "east=false,north=false,south=false,west=false");
+        world.put(List.of(-1, 0, 0), lone);
+        world.put(List.of(0, 0, 1), lone);
+        final Block joined = rules.reshaped(-1, 0, 0, blocks);
+        assertNotNull(joined);
+        assertEquals("true", states.value(states.id(joined), "east"));
+        assertNull(rules.reshaped(0, 0, 1, blocks));
     }
 }

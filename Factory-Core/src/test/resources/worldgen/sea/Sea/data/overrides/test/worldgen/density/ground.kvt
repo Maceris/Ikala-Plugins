@@ -1,0 +1,5 @@
+/* Two shores with a sea 300 blocks wide along z between them, wider than any bridge */
+{type:"add", args:[N;
+  {type:"spline", interp:"linear", arg:{type:"axis", axis:"x"},
+   points:[N;{x:600.0, y:6.0}, {x:620.0, y:-20.0}, {x:900.0, y:-20.0}, {x:920.0, y:6.0}]},
+  {type:"neg", arg:{type:"axis", axis:"y"}}]}

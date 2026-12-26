@@ -5,6 +5,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.gen.BiomeSelector;
 import com.ikalagaming.factory.world.gen.Locator;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.Stage;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
@@ -34,6 +35,7 @@ public final class WorldgenTool {
     private static final String USAGE =
             """
             Usage: worldgen <command> [options]
+              Every command that takes --world also takes --settlements none|sparse|normal|dense.
               check <dataFolder>...
                   Check data for errors. Exits non-zero if there are any. Blocks are checked
                   against the blocks the data folders define, when they define any.
@@ -264,6 +266,21 @@ public final class WorldgenTool {
         }
 
         /**
+         * How settled the world is.
+         *
+         * @return The {@code --settlements}, or normal.
+         */
+        Settlements settlements() {
+            final String name = get("settlements", Settlements.NORMAL.getId());
+            final Settlements level = Settlements.named(name, Settlements.NORMAL);
+            if (!level.getId().equals(name)) {
+                throw new IllegalArgumentException(
+                        "--settlements is none, sparse, normal or dense, not " + name);
+            }
+            return level;
+        }
+
+        /**
          * The blocks the data folders define.
          *
          * @return The block IDs, or null if no folder defines blocks, to only check their format.
@@ -318,9 +335,10 @@ public final class WorldgenTool {
         final WorldgenDebug.LoadResult result =
                 WorldgenDebug.load(
                         options.get("world", null),
-                        options.dataFolders(),
+                        WorldgenData.load(options.dataFolders()),
                         options.seed(),
-                        options.blocks());
+                        options.blocks(),
+                        options.settlements());
         result.diagnostics().forEach(out::println);
         return result.debug()
                 .orElseThrow(() -> new IllegalArgumentException("The world type has errors"));

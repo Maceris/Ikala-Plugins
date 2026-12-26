@@ -30,6 +30,7 @@ import java.util.List;
  * @param structureSets The structure sets whose biomes include any of this world type's, by ID.
  * @param roads The kinds of road whose sets are all among its structure sets, in the order they are
  *     joined: by priority, then by ID.
+ * @param styles How what people build looks in some biomes; no two share a biome.
  */
 public record WorldType(
         @NonNull String id,
@@ -46,7 +47,8 @@ public record WorldType(
         @NonNull SpawnRule spawn,
         @NonNull List<PlacedFeature> features,
         @NonNull List<StructureSet> structureSets,
-        @NonNull List<RoadKind> roads) {
+        @NonNull List<RoadKind> roads,
+        @NonNull List<SettlementStyle> styles) {
 
     /**
      * The largest border the engine allows on any axis, well inside the int range so chunk, cell

@@ -5,4 +5,5 @@
  bridge:{deck:"test:deck", pier:"test:pier", railing:"test:rail", max_span:64},
  tunnel:{lining:"test:lining", light:"test:lamp[facing=north]", light_spacing:16},
  stops:{structures:[N;{id:"rds:inn"}, {id:"rds:toll", at:"bridge"}],
-        spacing:[I;150,300]}}
+        spacing:[I;150,300]},
+ settlements:{sparse:{max_length:2400, stop_spacing:[I;400,700]}, dense:{max_length:900}}}

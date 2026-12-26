@@ -212,7 +212,8 @@ public final class WorldGenerator {
                                 this::biomeId,
                                 fluidBlocks(),
                                 worldType.roads(),
-                                probe(worldType));
+                                probe(worldType),
+                                worldType.styles());
         large =
                 largeFeatures.isEmpty()
                         ? null
@@ -426,26 +427,52 @@ public final class WorldGenerator {
                         ++cx) {
                     final Structures.Placement placement = structures.placement(s, cx, cz);
                     final String prefix = String.format("%s cell %d %d: ", set.id(), cx, cz);
+                    final int at = out.size();
                     if (placement.structure() == null) {
                         out.add(prefix + "none: " + placement.reason());
                     } else if (!placement.structure().members().isEmpty()) {
                         out.add(
                                 String.format(
-                                        "%s%s, %d pieces, %d households",
+                                        "%s%s, %d pieces, %d households%s",
                                         prefix,
                                         placement.structure().id(),
                                         placement.pieces().size(),
-                                        Structures.households(placement)));
+                                        Structures.households(placement),
+                                        style(placement)));
                         for (Structures.Instance instance : placement.pieces()) {
                             describe(out, "  ", instance);
                         }
+                        for (Structures.Lane lane : placement.lanes()) {
+                            for (int i = 1; i < lane.decks().length; ++i) {
+                                if (lane.decks()[i] && !lane.decks()[i - 1]) {
+                                    out.add(
+                                            String.format(
+                                                    "  bridge at %d %d %d",
+                                                    lane.xs()[i], lane.ys()[i], lane.zs()[i]));
+                                }
+                            }
+                        }
                     } else {
                         describe(out, prefix, placement.instance());
+                        if (!style(placement).isEmpty()) {
+                            out.set(at, out.get(at) + style(placement));
+                        }
                     }
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * Name the style a placement is built in, for the command line tools.
+     *
+     * @param placement The placement, which holds a structure.
+     * @return What goes after its line; empty when it is in none.
+     */
+    private String style(Structures.Placement placement) {
+        final String style = structures.styleOf(placement.structure());
+        return style == null ? "" : ", in style " + style;
     }
 
     /**

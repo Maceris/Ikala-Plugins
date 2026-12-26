@@ -44,7 +44,7 @@ class TestStructures {
      * @param name The folder under {@code /worldgen}.
      * @return The data folder.
      */
-    private static Path mod(String name) {
+    static Path mod(String name) {
         try {
             return Path.of(
                     TestStructures.class
@@ -67,6 +67,11 @@ class TestStructures {
             case "features" -> "Feat";
             case "hamlets" -> "Ham";
             case "villages" -> "Vil";
+            case "lanes" -> "Lan";
+            case "spans" -> "Spn";
+            case "waters" -> "Wat";
+            case "scarp" -> "Scp";
+            case "sea" -> "Sea";
             case "towns" -> "Tow";
             case "roads" -> "Rds";
             case "tunnels" -> "Tun";

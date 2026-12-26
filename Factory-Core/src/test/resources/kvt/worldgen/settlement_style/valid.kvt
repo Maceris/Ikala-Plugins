@@ -1,0 +1,2 @@
+{biomes:[T;"#test:dry"], materials:[N;{from:"test:timber", to:"test:mud"}], blocks:[N;{from:"test:log", to:"test:pole"}],
+ roof:"flat", raise:0, rooms:[N;{id:"test:courtyard", weight:2}]}

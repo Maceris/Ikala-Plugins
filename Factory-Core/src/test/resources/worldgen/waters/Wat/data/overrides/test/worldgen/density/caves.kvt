@@ -1,0 +1,2 @@
+/* No caves, whose pits roads would bridge */
+{type:"constant", value:40.0}

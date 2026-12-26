@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,7 +53,10 @@ import java.util.List;
  *     to the north; null for steps of the square's own block.
  * @param backLanes Whether side lanes run behind the rows of houses along the main lanes, with a
  *     second row of houses along them, as a town's back lanes.
+ * @param works How lanes and door paths get over rough ground and water, or null to lie on the
+ *     ground as it is and stop where it is too steep or wet.
  */
+@With
 public record StructureVillage(
         @NonNull Structure center,
         @NonNull List<Structure> around,
@@ -87,10 +91,11 @@ public record StructureVillage(
         int coreRadius,
         int coreGap,
         Block squareSteps,
-        boolean backLanes) {
+        boolean backLanes,
+        LaneWorks works) {
 
     /** The most houses or outskirts a village can have. */
-    public static final int MAX_PIECES = 512;
+    public static final int MAX_PIECES = 1024;
 
     /** The most lanes or side lanes a village can have. */
     public static final int MAX_LANES = 32;
@@ -138,6 +143,7 @@ public record StructureVillage(
      * @param coreGap How far apart core houses keep.
      * @param squareSteps The square's steps.
      * @param backLanes Whether it has back lanes.
+     * @param works How lanes get over rough ground.
      */
     public StructureVillage {
         around = List.copyOf(around);

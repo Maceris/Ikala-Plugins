@@ -5,6 +5,7 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.BiomeSelector;
 import com.ikalagaming.factory.world.gen.BlockRules;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.Stage;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
 import com.ikalagaming.factory.world.gen.debug.SliceImages;
@@ -118,6 +119,10 @@ public final class WorldgenLab implements AutoCloseable {
     /** The space between a legend swatch and its label, in UI units. */
     private static final float SWATCH_GAP = 6;
 
+    /** The levels of settlement the controls offer, in the enum's order. */
+    private static final String[] SETTLEMENT_LABELS =
+            Arrays.stream(Settlements.values()).map(Settlements::getId).toArray(String[]::new);
+
     /** The colormaps the controls offer, in combo order. */
     private static final String[] COLORMAPS = {"diverging", "sequential"};
 
@@ -173,6 +178,9 @@ public final class WorldgenLab implements AutoCloseable {
 
     /** The seed. */
     private final IkString seedText;
+
+    /** How settled the world is, by its place in the enum. */
+    private final IkInt settlementsIndex;
 
     /** The target. */
     private final IkString targetText = new IkString("", 256);
@@ -261,6 +269,7 @@ public final class WorldgenLab implements AutoCloseable {
                         1024);
         worldTypeText = new IkString(settings.worldType(), 256);
         seedText = new IkString(Long.toString(settings.seed()), 32);
+        settlementsIndex = new IkInt(settings.settlements().ordinal());
         session = new LabSession(loaded -> post(() -> onLoaded(loaded)));
         renderer = new LabRenderer(graphics, drawn -> post(() -> onFrame(drawn)));
         nodeTree = new NodeTree(renderer, this::post, this::viewNode);
@@ -485,6 +494,12 @@ public final class WorldgenLab implements AutoCloseable {
             reload();
         }
         IkGui.sameLine();
+        label("Settlements");
+        IkGui.setNextItemWidth(NARROW_FIELD);
+        if (IkGui.combo("##settlements", settlementsIndex, SETTLEMENT_LABELS)) {
+            reload();
+        }
+        IkGui.sameLine();
         if (IkGui.button("Load")) {
             reload();
         }
@@ -612,7 +627,8 @@ public final class WorldgenLab implements AutoCloseable {
                     new LabSession.Settings(
                             folders,
                             worldTypeText.get().trim(),
-                            Long.parseLong(seedText.get().trim())));
+                            Long.parseLong(seedText.get().trim()),
+                            Settlements.values()[settlementsIndex.get()]));
         } catch (NumberFormatException e) {
             exportMessage = "The seed must be a whole number";
         }

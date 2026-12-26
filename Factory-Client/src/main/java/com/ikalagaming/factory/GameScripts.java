@@ -17,6 +17,7 @@ import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.StateList;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.graphics.GraphicsManager;
@@ -171,6 +172,18 @@ public final class GameScripts {
      * @return Whether it was made; why not is logged.
      */
     public static boolean newWorld(String name, String seed) {
+        return newWorld(name, seed, Settlements.NORMAL.getId());
+    }
+
+    /**
+     * Make a new single player world with a level of settlement and start playing it.
+     *
+     * @param name The save's name.
+     * @param seed The seed, as the New Game screen takes it; blank for a random one.
+     * @param settlements How settled it is: none, sparse, normal or dense.
+     * @return Whether it was made; why not is logged.
+     */
+    public static boolean newWorld(String name, String seed, String settlements) {
         final List<String> types =
                 WorldgenData.load(ContentFolders.installed()).all(Kind.WORLD_TYPE).stream()
                         .map(WorldgenData.DataFile::id)
@@ -189,7 +202,11 @@ public final class GameScripts {
             save =
                     Saves.create(
                             SaveUtil.savesFolder(),
-                            new NewGame(name, types.getFirst(), seed),
+                            new NewGame(
+                                    name,
+                                    types.getFirst(),
+                                    seed,
+                                    Settlements.named(settlements, Settlements.NORMAL)),
                             version,
                             new SecureRandom(),
                             Clock.systemUTC());

@@ -3,12 +3,17 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.world.Chunk;
+import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.density.DensityNode;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Tests for how high a structure set looks for the ground. */
 class TestStructureHeights {
@@ -36,6 +41,21 @@ class TestStructureHeights {
 
     /** How far below the floor the probes look. */
     private static final int PROBE_BOTTOM = -148;
+
+    /** How many cells across are looked at for structures that ask for flat or steep ground. */
+    private static final int SPAN_CELLS = 24;
+
+    /** How far over the hut's bottom its anchor is. */
+    private static final int HUT_GROUND = 1;
+
+    /** How far over or under its anchor the ground under it may be. */
+    private static final int SPAN_STEP = 24;
+
+    /** The most the ground spans under the fixture that asks for flat ground, in blocks. */
+    private static final int FLAT_SPAN = 1;
+
+    /** The least it spans under the one that asks for steep ground. */
+    private static final int STEEP_SPAN = 3;
 
     /** How many cells each way from the origin are compared. */
     private static final int CELLS = 3;
@@ -80,7 +100,8 @@ class TestStructureHeights {
                 type.spawn(),
                 type.features(),
                 sets,
-                type.roads());
+                type.roads(),
+                type.styles());
     }
 
     /**
@@ -188,6 +209,80 @@ class TestStructureHeights {
             }
         }
         assertTrue(found > 0, "No ground found, so this tests nothing");
+    }
+
+    /** Structures that ask for flat or steep ground only stand on it. */
+    @Test
+    void testHeightSpan() {
+        final WorldGenerator generator = TestStructures.generator("structures", "spans");
+        // The same ground with nothing built on it
+        final WorldGenerator bare = TestStructures.generator();
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final Structures structures = generator.getStructures();
+        final int[] placed = new int[structures.sets().size()];
+        for (int set = 0; set < placed.length; ++set) {
+            final String id = structures.sets().get(set).id();
+            final boolean flat = "spn:flat".equals(id);
+            if (!flat && !"spn:steep".equals(id)) {
+                continue;
+            }
+            int refused = 0;
+            for (int cell = 0; cell < SPAN_CELLS * SPAN_CELLS; ++cell) {
+                final Structures.Placement placement =
+                        structures.placement(
+                                set,
+                                cell % SPAN_CELLS - SPAN_CELLS / 2,
+                                cell / SPAN_CELLS - SPAN_CELLS / 2);
+                if (placement.structure() == null) {
+                    if ((flat ? "ground not flat enough" : "ground too flat")
+                            .equals(placement.reason())) {
+                        ++refused;
+                    }
+                    continue;
+                }
+                ++placed[set];
+                final long span = span(bare, chunks, placement.pieces().getFirst());
+                assertTrue(flat ? span <= FLAT_SPAN : span >= STEEP_SPAN, id + " spans " + span);
+            }
+            assertTrue(placed[set] > 0, "No " + id + " stands, so this tests nothing");
+            assertTrue(refused > 0, "No " + id + " was refused, so this tests nothing");
+        }
+    }
+
+    /**
+     * How far the ground under a piece spans, from lowest to highest.
+     *
+     * @param bare The world with nothing built in it.
+     * @param chunks Its chunks so far.
+     * @param piece The piece.
+     * @return The span, in blocks.
+     */
+    private static long span(
+            WorldGenerator bare, Map<ChunkPos, Chunk> chunks, Structures.Instance piece) {
+        final int mask = World.CHUNK_SIZE - 1;
+        long least = Long.MAX_VALUE;
+        long most = Long.MIN_VALUE;
+        for (int z = 0; z < piece.sizeZ(); ++z) {
+            for (int x = 0; x < piece.sizeX(); ++x) {
+                final long blockX = piece.x() + x;
+                final long blockZ = piece.z() + z;
+                // Down from as far over its anchor as the ground may be
+                long ground = piece.y() + HUT_GROUND + SPAN_STEP;
+                while (World.AIR.equals(
+                        chunks.computeIfAbsent(
+                                        ChunkPos.containing(blockX, ground - 1, blockZ),
+                                        bare::generate)
+                                .getBlock(
+                                        (int) blockX & mask,
+                                        (int) (ground - 1) & mask,
+                                        (int) blockZ & mask))) {
+                    --ground;
+                }
+                least = Math.min(least, ground);
+                most = Math.max(most, ground);
+            }
+        }
+        return most - least;
     }
 
     /**

@@ -3,6 +3,7 @@ package com.ikalagaming.factory.world.gen;
 import com.ikalagaming.factory.world.Block;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.List;
  * @param path What paths are made of, or null for no paths.
  * @param pathWidth How wide paths are, in blocks.
  */
+@With
 public record StructureGroup(
         Structure center,
         @NonNull List<Structure> always,
@@ -36,7 +38,8 @@ public record StructureGroup(
         int maxRadius,
         int gap,
         Block path,
-        int pathWidth) {
+        int pathWidth,
+        Block steps) {
 
     /** The most pieces a group can have. */
     public static final int MAX_PIECES = 64;
@@ -58,6 +61,7 @@ public record StructureGroup(
      * @param gap How far apart pieces keep.
      * @param path What paths are made of.
      * @param pathWidth How wide paths are.
+     * @param steps The stairs where paths climb.
      */
     public StructureGroup {
         always = List.copyOf(always);

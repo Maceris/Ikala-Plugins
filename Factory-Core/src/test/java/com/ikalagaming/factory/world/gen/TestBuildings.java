@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
@@ -37,7 +38,8 @@ class TestBuildings {
                     + " sill:\"test:stone\", roof_stairs:\"test:thatch_stairs[facing=east]\","
                     + " roof_slab:\"test:thatch_slab\", window:\"test:window[facing=north]\","
                     + " door:\"test:door[facing=north,half=lower]\","
-                    + " ladder:\"test:ladder[facing=north]\"}";
+                    + " ladder:\"test:ladder[facing=north]\", roof:\"test:thatch\","
+                    + " steps:\"test:steps[facing=north]\"}";
 
     /** A bed, its head at the north, with somewhere to sleep. */
     private static final String BED_TEMPLATE =
@@ -384,6 +386,154 @@ class TestBuildings {
                                                 "window_spacing:3, households:-1,"))
                                         .compileAll())
                         .isEmpty());
+    }
+
+    /**
+     * The house with more fields.
+     *
+     * @param fields The fields, each followed by a comma.
+     * @return The plan.
+     */
+    private static BuildingPlan house(String fields) {
+        return plan(HOUSE.replace("window_spacing:3,", "window_spacing:3, " + fields));
+    }
+
+    /** A flat roof is a deck a layer over the top storey, inside a low wall, with open sky above. */
+    @Test
+    void testFlatRoof() {
+        final BuildingPlan plan = house("roof:\"flat\",");
+        for (long seed = 0; seed < SEEDS; ++seed) {
+            final Buildings.Size size = Buildings.size(plan, seed);
+            final Template house = Buildings.make("test:house", plan, seed);
+            final int top = size.storeys() * plan.storeyHeight();
+            assertEquals(top + 2, house.sizeY());
+            for (int z = 1; z <= size.depth(); ++z) {
+                for (int x = 0; x < size.width(); ++x) {
+                    final boolean edge =
+                            x == 0 || x == size.width() - 1 || z == 1 || z == size.depth();
+                    assertEquals(edge ? "test:planks" : "test:thatch", name(house.at(x, top, z)));
+                    assertEquals(
+                            edge ? new Block("test:planks", null) : World.AIR,
+                            house.at(x, top + 1, z));
+                }
+            }
+        }
+    }
+
+    /** A steep roof closes over every width, climbs higher than a gable and has eaves at its ends. */
+    @Test
+    void testSteepRoof() {
+        final BuildingPlan plan = house("roof:\"steep\",");
+        final BuildingPlan gable = plan(HOUSE);
+        for (long seed = 0; seed < SEEDS; ++seed) {
+            final Buildings.Size size = Buildings.size(plan, seed);
+            final Template house = Buildings.make("test:house", plan, seed);
+            assertTrue(house.sizeY() > Buildings.sizeY(gable, size));
+            final int top = size.storeys() * plan.storeyHeight();
+            for (int x = 0; x < size.width(); ++x) {
+                for (int z = 0; z <= size.depth() + 1; ++z) {
+                    int roofs = 0;
+                    for (int y = top; y < house.sizeY(); ++y) {
+                        roofs += World.AIR.equals(house.at(x, y, z)) ? 0 : 1;
+                    }
+                    assertTrue(roofs > 0, "Open to the sky at " + x + " " + z);
+                }
+            }
+            // The highest layer is the ridge, not empty
+            assertNotEquals(World.AIR, house.at(size.width() / 2, house.sizeY() - 1, 2));
+        }
+    }
+
+    /**
+     * A raised building stands on posts with the ground under it left alone, steps go down from its
+     * door a block a row, and everything in it is still reached.
+     */
+    @Test
+    void testRaised() {
+        final BuildingPlan plan = house("raise:2,");
+        for (long seed = 0; seed < SEEDS; ++seed) {
+            final Buildings.Size size = Buildings.size(plan, seed);
+            final Template house = Buildings.make("test:house", plan, seed);
+            assertEquals("test:log", name(house.at(0, 0, 1)));
+            assertEquals("test:log", name(house.at(0, 1, 1)));
+            assertNull(house.at(1, 0, 2), "The ground under it is kept");
+            assertNull(house.at(1, 1, 2));
+            final Template.Anchor door =
+                    house.anchors().stream()
+                            .filter(a -> Buildings.ANCHOR_DOOR.equals(a.name()))
+                            .findFirst()
+                            .orElseThrow();
+            assertEquals(3, door.y());
+            assertEquals("test:door", name(house.at(door.x(), door.y(), door.z())));
+            assertEquals("test:steps", name(house.at(door.x(), 2, size.depth() + 1)));
+            assertEquals("test:steps", name(house.at(door.x(), 1, size.depth() + 2)));
+            final boolean[] seen = walk(house);
+            for (Template.Anchor anchor : house.anchors()) {
+                if ("sleep".equals(anchor.name()) || "eat".equals(anchor.name())) {
+                    assertTrue(besideSeen(house, seen, anchor), "Seed " + seed + ": " + anchor);
+                }
+            }
+        }
+    }
+
+    /** Only the top storey under a flat roof has courtyards, open but for a beam every other row. */
+    @Test
+    void testCourtyards() {
+        final String rooms = "kinds:[N;{id:\"test:court\"}]}}";
+        final String building = HOUSE.substring(0, HOUSE.indexOf("kinds:")) + rooms;
+        int open = 0;
+        for (String roof : List.of("flat", "gable")) {
+            final WorldgenCompiler compiler =
+                    data(building.replace(
+                                    "window_spacing:3,",
+                                    "window_spacing:3, roof:\"" + roof + "\","))
+                            .add(Kind.ROOM, "test:court", "{open:true, items:[N;]}")
+                            .compileAll();
+            assertTrue(errors(compiler).isEmpty(), () -> errors(compiler).toString());
+            final BuildingPlan plan = compiler.building("test:house", null).orElseThrow();
+            for (long seed = 0; seed < SEEDS; ++seed) {
+                final Buildings.Size size = Buildings.size(plan, seed);
+                final Template house = Buildings.make("test:house", plan, seed);
+                for (int s = 1; s <= size.storeys(); ++s) {
+                    int beams = 0;
+                    for (int z = 2; z < size.depth(); ++z) {
+                        for (int x = 1; x < size.width() - 1; ++x) {
+                            final Block block = house.at(x, s * plan.storeyHeight(), z);
+                            beams += "test:log".equals(name(block)) ? 1 : 0;
+                        }
+                    }
+                    if (s < size.storeys() || "gable".equals(roof)) {
+                        assertEquals(0, beams);
+                    }
+                    open += beams > 0 ? 1 : 0;
+                }
+            }
+        }
+        assertTrue(open > SEEDS / 2, "Many flat-roofed houses have a courtyard");
+    }
+
+    /** A room kind can be left out of the ground storey or of the ones above. */
+    @Test
+    void testRoomsByStorey() {
+        final BuildingPlan plan =
+                plan(
+                        HOUSE.replace("weight:2", "weight:0, upper_weight:2")
+                                .replace("{id:\"test:hall\"}", "{id:\"test:hall\", upper_weight:0}"));
+        int beds = 0;
+        for (long seed = 0; seed < SEEDS; ++seed) {
+            for (Template.Anchor anchor : Buildings.make("test:house", plan, seed).anchors()) {
+                if ("sleep".equals(anchor.name())) {
+                    ++beds;
+                    assertTrue(anchor.y() > plan.storeyHeight(), "Beds are upstairs");
+                } else if ("eat".equals(anchor.name())) {
+                    assertTrue(anchor.y() < plan.storeyHeight(), "Tables are downstairs");
+                }
+            }
+        }
+        assertTrue(beds > SEEDS);
+        assertFalse(
+                errors(data(HOUSE.replace("weight:2", "weight:0")).compileAll()).isEmpty(),
+                "Never on any storey is a mistake");
     }
 
     /** A building of more than one storey needs a ladder, and ranges must be in order. */

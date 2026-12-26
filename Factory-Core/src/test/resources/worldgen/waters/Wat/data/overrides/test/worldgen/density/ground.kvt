@@ -1,0 +1,8 @@
+/* A plain just over the water, with two bands of water along z: a puddle a block deep at x 256,
+   for roads to ford, and a lake 9 blocks deep and about 45 wide at x 768, for them to bridge */
+{type:"add", args:[N;
+  {type:"spline", interp:"linear", arg:{type:"axis", axis:"x"},
+   points:[N;{x:136.0, y:6.0}, {x:236.0, y:-1.5}, {x:276.0, y:-1.5}, {x:376.0, y:6.0},
+             {x:690.0, y:6.0}, {x:745.0, y:0.5}, {x:750.0, y:-9.0}, {x:786.0, y:-9.0},
+             {x:791.0, y:0.5}, {x:846.0, y:6.0}]},
+  {type:"neg", arg:{type:"axis", axis:"y"}}]}

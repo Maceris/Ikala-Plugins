@@ -488,7 +488,8 @@ public final class Placing {
      *
      * @param beside The block on that side.
      * @param side The side, as an index in {@link OrientKind#SIDES}.
-     * @return True for another fence, or a block whose face toward the fence is solid.
+     * @return True for another fence, the end of a gate, or a block whose face toward the fence is
+     *     solid.
      */
     private boolean joinsFence(Block beside, int side) {
         final int id = states.id(beside);
@@ -498,6 +499,12 @@ public final class Placing {
         if (states.definition(beside.getName()).orElseThrow().states().orient()
                 == OrientKind.FENCE) {
             return true;
+        }
+        if (states.definition(beside.getName()).orElseThrow().states().orient()
+                == OrientKind.GATE) {
+            // A gate's ends are to the left and right of the way it faces
+            final int facing = OrientKind.SIDES.indexOf(states.value(id, OrientKind.KEY_FACING));
+            return (facing + side) % 2 == 1;
         }
         // The face of the block beside that touches the fence is the opposite one
         final int face = OrientKind.faceOf(OrientKind.SIDES.get(side)) ^ 1;

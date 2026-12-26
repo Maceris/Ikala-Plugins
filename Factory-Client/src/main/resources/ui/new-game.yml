@@ -1,4 +1,4 @@
-# The New Game screen: the save's name, its world type and an optional seed. The world type
+# The New Game screen: the save's name, its world type, how settled it is and an optional seed. The world type
 # dropdown lists the world types the data defines. The values, handlers and @ text come from
 # GameMenus.java and the plugin's strings.properties.
 surface:
@@ -28,6 +28,13 @@ content:
           options: "{worldTypes}"
           selected: "{worldType.selected}"
           onChange: choose-world-type
+        - { type: label, id: settlements-label, text: "@MENU_NEW_GAME_SETTLEMENTS" }
+        - type: dropdown
+          id: settlements
+          width: grow
+          options: "{settlements}"
+          selected: "{settlements.selected}"
+          onChange: choose-settlements
         - { type: label, id: seed-label, text: "@MENU_NEW_GAME_SEED" }
         - { type: text-input, id: seed, width: grow }
         - { type: label, id: seed-hint, text: "@MENU_NEW_GAME_SEED_HINT", classes: [muted] }

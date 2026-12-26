@@ -2,4 +2,5 @@
 {structures:[N;{id:"rds:post"}],
  spacing:512, separation:128, chance:1.0, priority:-10,
  biomes:[T;"test:plains"],
- y_range:[I;-64,128]}
+ y_range:[I;-64,128],
+ settlements:{sparse:{spacing:1024, separation:256}, dense:{separation:300, chance:0.5}}}

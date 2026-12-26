@@ -1,0 +1,9 @@
+/* The villages test mod's village, small, with lanes that are cut, banked, stepped and bridged */
+{type:"village",
+ village:{center:"vil:post", green:8, houses:[N;{id:"vil:house"}], count:[I;1,8],
+          lanes:[I;5,5], length:[I;120,160], branches:[I;0,0],
+          lane:"test:lane", lane_width:3, path:"test:path", path_width:1,
+          works:{steps:"test:steps[facing=north]", fill:"test:fill", deck:"test:deck",
+                 railing:"test:railing", max_bridge:48, max_cut:3},
+          gap:2, setback:1},
+ anchor:{max_step:24}, clearance:2}

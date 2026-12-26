@@ -79,6 +79,12 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** The blocks that exist, or null to only check the ID format. */
     private final Set<String> knownBlocks;
 
+    /** How settled the world is. */
+    private final Settlements settlements;
+
+    /** The structure sets that are places people live, by ID. */
+    private final Set<String> settled = new HashSet<>();
+
     /** Every problem found, starting with those from reading the files. */
     private final List<Diagnostic> diagnostics = new ArrayList<>();
 
@@ -202,6 +208,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
     /** Where each density node came from, as {@code label#path}, for tracing. */
     private final Map<DensityNode, String> origins = new IdentityHashMap<>();
 
+    /** The settlement styles already reported for sharing a biome. */
+    private final Set<String> clashes = new HashSet<>();
+
     /** How deep the density tree being read is. */
     private int depth;
 
@@ -216,6 +225,23 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      * @param knownBlocks The block IDs that exist, or null to only check their format.
      */
     public WorldgenCompiler(@NonNull WorldgenData data, long seed, Set<String> knownBlocks) {
+        this(data, seed, knownBlocks, Settlements.NORMAL);
+    }
+
+    /**
+     * Set up a compiler for a world with a level of settlement.
+     *
+     * @param data The data.
+     * @param seed The world seed.
+     * @param knownBlocks The block IDs that exist, or null to only check their format.
+     * @param settlements How settled the world is.
+     */
+    public WorldgenCompiler(
+            @NonNull WorldgenData data,
+            long seed,
+            Set<String> knownBlocks,
+            @NonNull Settlements settlements) {
+        this.settlements = settlements;
         this.data = data;
         this.seed = seed;
         this.knownBlocks = knownBlocks;
@@ -291,6 +317,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     case BUILDING -> building(file.id(), null);
                     case STRUCTURE -> structure(file.id(), null);
                     case STRUCTURE_SET -> structureSet(file.id(), null);
+                    case SETTLEMENT_STYLE -> settlementStyle(file.id(), null);
                     case ROAD -> road(file.id(), null);
                 }
             }
@@ -1038,6 +1065,10 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         for (WorldgenData.DataFile file : data.all(Kind.STRUCTURE_SET)) {
             structureSet(file.id(), null)
                     .filter(set -> !Collections.disjoint(set.biomes(), biomeIds))
+                    .filter(
+                            set ->
+                                    settlements != Settlements.NONE
+                                            || !settled.contains(set.id()))
                     .ifPresent(structureSets::add);
         }
         structureSets.sort(
@@ -1067,7 +1098,168 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 root.has("spawn") ? spawnRule(root.get("spawn")) : SpawnRule.DEFAULT,
                 List.copyOf(features),
                 List.copyOf(structureSets),
-                List.copyOf(roads));
+                List.copyOf(roads),
+                styles(biomeIds));
+    }
+
+    /**
+     * Every settlement style for any of some biomes, leaving out one that shares a biome with one
+     * before it.
+     *
+     * @param biomeIds The biomes.
+     * @return The styles, by ID.
+     */
+    private List<SettlementStyle> styles(Set<String> biomeIds) {
+        final List<SettlementStyle> out = new ArrayList<>();
+        final List<WorldgenData.DataFile> files =
+                new ArrayList<>(data.all(Kind.SETTLEMENT_STYLE));
+        files.sort(Comparator.comparing(WorldgenData.DataFile::id));
+        for (WorldgenData.DataFile file : files) {
+            final SettlementStyle style = settlementStyle(file.id(), null).orElse(null);
+            if (style == null || Collections.disjoint(style.biomes(), biomeIds)) {
+                continue;
+            }
+            SettlementStyle rival = null;
+            for (SettlementStyle other : out) {
+                if (!Collections.disjoint(style.biomes(), other.biomes())) {
+                    rival = other;
+                }
+            }
+            if (rival == null) {
+                out.add(style);
+            } else if (clashes.add(style.id())) {
+                final Set<String> shared = new TreeSet<>(style.biomes());
+                shared.retainAll(rival.biomes());
+                report(
+                        label(Kind.SETTLEMENT_STYLE, style.id()),
+                        FIELD_BIOMES,
+                        Diagnostic.Severity.ERROR,
+                        "WORLDGEN_STYLE_CLASH",
+                        rival.id(),
+                        String.join(", ", shared));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * A settlement style file.
+     *
+     * @param id The ID.
+     * @param from The referencing field, or null.
+     * @return The style, if the file is good.
+     */
+    public Optional<SettlementStyle> settlementStyle(@NonNull String id, FieldReader from) {
+        return compileFile(Kind.SETTLEMENT_STYLE, id, from, root -> buildStyle(id, root));
+    }
+
+    /**
+     * Build a settlement style: what it changes, and the biomes it changes it in.
+     *
+     * @param id The ID.
+     * @param root The file.
+     * @return The style, or null after an error.
+     */
+    private SettlementStyle buildStyle(@NonNull String id, @NonNull FieldReader root) {
+        root.warnUnknownFields(WorldgenSchemas.SETTLEMENT_STYLE);
+        boolean good = true;
+        final Map<String, BuildingPlan.MaterialSet> materials = new HashMap<>();
+        for (FieldReader entry : entries(root, "materials")) {
+            entry.warnUnknownFields(WorldgenSchemas.STYLE_MATERIALS);
+            final FieldReader fromField = entry.get(WorldgenSchemas.FIELD_FROM);
+            final FieldReader toField = entry.get(WorldgenSchemas.FIELD_TO);
+            final Optional<BuildingPlan.MaterialSet> before =
+                    materialSet(fromField.string(), fromField);
+            final Optional<BuildingPlan.MaterialSet> after =
+                    materialSet(toField.string(), toField);
+            if (before.isEmpty() || after.isEmpty()) {
+                good = false;
+            } else {
+                materials.put(before.get().id(), after.get());
+            }
+        }
+        final Map<String, String> blocks = new HashMap<>();
+        for (FieldReader entry : entries(root, "blocks")) {
+            entry.warnUnknownFields(WorldgenSchemas.STYLE_BLOCK);
+            blocks.put(
+                    stateBlock(entry.get(WorldgenSchemas.FIELD_FROM)).getName(),
+                    stateBlock(entry.get(WorldgenSchemas.FIELD_TO)).getName());
+        }
+        final List<BuildingPlan.RoomKind> kinds = new ArrayList<>();
+        final List<Double> weights = new ArrayList<>();
+        for (FieldReader entry : entries(root, "rooms")) {
+            entry.warnUnknownFields(WorldgenSchemas.STYLE_ROOM);
+            final FieldReader idField = entry.get("id");
+            final Optional<BuildingPlan.RoomKind> kind = room(idField.string(), idField);
+            final FieldReader weightField = entry.get(FIELD_WEIGHT);
+            final double weight = weightField.number(1);
+            if (weight <= 0) {
+                weightField.error(ERROR_NOT_POSITIVE);
+                good = false;
+            } else if (kind.isEmpty()) {
+                good = false;
+            } else {
+                kinds.add(kind.get());
+                weights.add(weight);
+            }
+        }
+        final Set<String> biomes = biomeSet(root.get(FIELD_BIOMES));
+        final BuildingPlan.Roof roof = roof(root, null);
+        if (!good) {
+            return null;
+        }
+        try {
+            return new SettlementStyle(
+                    id,
+                    biomes,
+                    materials,
+                    blocks,
+                    roof,
+                    root.get(WorldgenSchemas.FIELD_RAISE).integer(-1),
+                    kinds,
+                    weights.stream().mapToDouble(Double::doubleValue).toArray());
+        } catch (IllegalArgumentException e) {
+            root.error(ERROR_BAD_BUILDING, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A list of objects, or none if it isn't given.
+     *
+     * @param field The field holding the list.
+     * @param name The list's name.
+     * @return Its entries.
+     */
+    private static List<FieldReader> entries(FieldReader field, String name) {
+        return field.has(name) ? field.get(name).list() : List.of();
+    }
+
+    /**
+     * Read a roof's shape.
+     *
+     * @param root The file it is in.
+     * @param fallback The shape when it isn't given, or null.
+     * @return The shape.
+     */
+    private static BuildingPlan.Roof roof(FieldReader root, BuildingPlan.Roof fallback) {
+        final FieldReader field = root.get(WorldgenSchemas.FIELD_ROOF);
+        if (!field.exists()) {
+            return fallback;
+        }
+        final BuildingPlan.Roof roof = BuildingPlan.Roof.named(field.string(), null);
+        if (roof == null) {
+            field.error(
+                    ERROR_UNKNOWN_TYPE,
+                    field.string(),
+                    String.join(
+                            ", ",
+                            Arrays.stream(BuildingPlan.Roof.values())
+                                    .map(BuildingPlan.Roof::getId)
+                                    .toList()));
+            return fallback;
+        }
+        return roof;
     }
 
     /**
@@ -1611,7 +1803,13 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         budget.warnUnknownFields(WorldgenSchemas.BUDGET);
         final Block foundationBlock =
                 foundation.has(FIELD_BLOCK) ? stateBlock(foundation.get(FIELD_BLOCK)) : null;
-        if (template.isEmpty() && building.isEmpty() && group == null && village == null) {
+        final int[] span =
+                range(
+                        anchor,
+                        WorldgenSchemas.FIELD_HEIGHT_SPAN,
+                        WorldgenSchemas.DEFAULT_HEIGHT_SPAN);
+        if (span == null
+                || template.isEmpty() && building.isEmpty() && group == null && village == null) {
             return null;
         }
         try {
@@ -1624,6 +1822,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     ROTATION_RANDOM.equals(rotation),
                     anchor.get(FIELD_MIN_AIR).integer(WorldgenSchemas.DEFAULT_MIN_AIR),
                     anchor.get("max_step").integer(WorldgenSchemas.DEFAULT_MAX_STEP),
+                    span[0],
+                    span[1],
                     foundationBlock,
                     foundation.get("max_depth").integer(WorldgenSchemas.DEFAULT_FOUNDATION_DEPTH),
                     carve.get("max_height").integer(WorldgenSchemas.DEFAULT_CARVE_HEIGHT),
@@ -1708,7 +1908,8 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     radius[1],
                     field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP),
                     path,
-                    field.get("path_width").integer(WorldgenSchemas.DEFAULT_PATH_WIDTH));
+                    field.get("path_width").integer(WorldgenSchemas.DEFAULT_PATH_WIDTH),
+                    optionalBlock(field, WorldgenSchemas.FIELD_STEPS));
         } catch (IllegalArgumentException e) {
             field.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
@@ -1799,7 +2000,12 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             return null;
         }
         try {
-            return new BuildingPlan.RoomKind(id, area[0], area[1], items);
+            return new BuildingPlan.RoomKind(
+                    id,
+                    area[0],
+                    area[1],
+                    items,
+                    root.get(WorldgenSchemas.FIELD_OPEN).bool(false));
         } catch (IllegalArgumentException e) {
             root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
@@ -1895,11 +2101,42 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     field.get("core_gap")
                             .integer(field.get("gap").integer(WorldgenSchemas.DEFAULT_GROUP_GAP)),
                     squareSteps,
-                    field.get("back_lanes").bool(false));
+                    field.get("back_lanes").bool(false),
+                    field.has(WorldgenSchemas.FIELD_WORKS)
+                            ? works(field.get(WorldgenSchemas.FIELD_WORKS))
+                            : null);
         } catch (IllegalArgumentException e) {
             field.error(ERROR_BAD_STRUCTURE, e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Read how lanes get over rough ground.
+     *
+     * @param field The field.
+     * @return The works.
+     */
+    private LaneWorks works(@NonNull FieldReader field) {
+        field.warnUnknownFields(WorldgenSchemas.LANE_WORKS);
+        return new LaneWorks(
+                optionalBlock(field, WorldgenSchemas.FIELD_STEPS),
+                stateBlock(field.get("fill")),
+                optionalBlock(field, "deck"),
+                optionalBlock(field, "railing"),
+                field.get("max_bridge").integer(WorldgenSchemas.DEFAULT_MAX_BRIDGE),
+                field.get("max_cut").integer(WorldgenSchemas.DEFAULT_MAX_CUT));
+    }
+
+    /**
+     * Read a block that may be left out.
+     *
+     * @param field The field holding it.
+     * @param name Its name.
+     * @return The block, or null.
+     */
+    private Block optionalBlock(FieldReader field, String name) {
+        return field.has(name) ? stateBlock(field.get(name)) : null;
     }
 
     /**
@@ -1996,6 +2233,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         final Optional<BuildingPlan.RoomKind> first = room(firstField.string(), firstField);
         final List<BuildingPlan.RoomKind> kinds = new ArrayList<>();
         final List<Double> weights = new ArrayList<>();
+        final List<Double> upperWeights = new ArrayList<>();
         boolean good = true;
         if (rooms.has("kinds")) {
             for (FieldReader entry : rooms.get("kinds").list()) {
@@ -2004,7 +2242,9 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 final Optional<BuildingPlan.RoomKind> kind = room(idField.string(), idField);
                 final FieldReader weightField = entry.get(FIELD_WEIGHT);
                 final double weight = weightField.number(1);
-                if (weight <= 0) {
+                final double upper = entry.get(WorldgenSchemas.FIELD_UPPER_WEIGHT).number(weight);
+                // Never on one of the ground or the upper storeys is fine, but not on both
+                if (weight < 0 || upper < 0 || weight + upper == 0) {
                     weightField.error(ERROR_NOT_POSITIVE);
                     good = false;
                     continue;
@@ -2015,6 +2255,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 }
                 kinds.add(kind.get());
                 weights.add(weight);
+                upperWeights.add(upper);
             }
         }
         final int[] width = intRange(root.get("width"), 0, 0);
@@ -2041,9 +2282,12 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     first.get(),
                     kinds,
                     weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                    upperWeights.stream().mapToDouble(Double::doubleValue).toArray(),
                     root.get("window_spacing").integer(WorldgenSchemas.DEFAULT_WINDOW_SPACING),
                     root.get("households").integer(0),
-                    root.get("households_per_storey").integer(0));
+                    root.get("households_per_storey").integer(0),
+                    roof(root, BuildingPlan.Roof.GABLE),
+                    root.get(WorldgenSchemas.FIELD_RAISE).integer(0));
         } catch (IllegalArgumentException e) {
             root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
@@ -2095,6 +2339,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                         case WorldgenSchemas.STOP_CROSSING -> RoadKind.Place.CROSSING;
                         case WorldgenSchemas.STOP_BRIDGE -> RoadKind.Place.BRIDGE;
                         case WorldgenSchemas.STOP_PASS -> RoadKind.Place.PASS;
+                        case WorldgenSchemas.STOP_END -> RoadKind.Place.END;
                         default -> RoadKind.Place.ANYWHERE;
                     });
         }
@@ -2102,7 +2347,12 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             field.get("structures").error(ERROR_EMPTY_LIST);
             return null;
         }
-        final double[] spacing = field.get(FIELD_SPACING).numbers(RANGE_LENGTH);
+        // Stops at the ends alone aren't spread along the road
+        final boolean ends = places.stream().allMatch(place -> place == RoadKind.Place.END);
+        final double[] spacing =
+                good && ends && !field.has(FIELD_SPACING)
+                        ? new double[] {1, 1}
+                        : field.get(FIELD_SPACING).numbers(RANGE_LENGTH);
         if (!good) {
             return null;
         }
@@ -2176,16 +2426,31 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                 "nearest".equals(root.get("link").string(WorldgenSchemas.LINK_NEIGHBORS))
                         ? RoadKind.Link.NEAREST
                         : RoadKind.Link.NEIGHBORS;
-        if (!good) {
+        final int maxLength =
+                root.get(WorldgenSchemas.FIELD_MAX_LENGTH)
+                        .integer(WorldgenSchemas.DEFAULT_ROAD_LENGTH);
+        final FieldReader levels = root.get(WorldgenSchemas.FIELD_SETTLEMENTS);
+        if (levels.exists()) {
+            levels.warnUnknownFields(WorldgenSchemas.ROAD_LEVELS);
+        }
+        final RoadLevel sparse = roadLevel(levels, Settlements.SPARSE, maxLength, stops);
+        final RoadLevel dense = roadLevel(levels, Settlements.DENSE, maxLength, stops);
+        if (!good || sparse == null || dense == null) {
             return null;
         }
+        final RoadLevel level =
+                switch (settlements) {
+                    case SPARSE -> sparse;
+                    case DENSE -> dense;
+                    case NONE, NORMAL -> new RoadLevel(maxLength, stops);
+                };
         try {
             return new RoadKind(
                     id,
                     sites,
                     link,
                     to,
-                    root.get("max_length").integer(WorldgenSchemas.DEFAULT_ROAD_LENGTH),
+                    level.maxLength(),
                     root.get("width").integer(WorldgenSchemas.DEFAULT_ROAD_WIDTH),
                     surface,
                     edge,
@@ -2193,11 +2458,64 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                     root.get("max_grade").number(WorldgenSchemas.DEFAULT_ROAD_GRADE),
                     bridge,
                     tunnel,
-                    stops,
+                    level.stops(),
                     root.get(FIELD_PRIORITY).integer(0),
                     WorldgenHash.seed(seed, Kind.ROAD.getFolder() + "/" + id));
         } catch (IllegalArgumentException e) {
             root.error("WORLDGEN_BAD_ROAD", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * What of a road differs with the level of settlement.
+     *
+     * @param maxLength The longest it runs.
+     * @param stops Its stops, or null.
+     */
+    private record RoadLevel(int maxLength, RoadKind.Stops stops) {}
+
+    /**
+     * Read how a road runs at a level of settlement. Every level is read whichever the world has,
+     * so a mistake in one shows in all.
+     *
+     * @param levels The road's {@code settlements} field.
+     * @param at The level.
+     * @param maxLength The road's own longest.
+     * @param stops The road's own stops, or null.
+     * @return How it runs, or null after an error.
+     */
+    private RoadLevel roadLevel(
+            @NonNull FieldReader levels,
+            @NonNull Settlements at,
+            int maxLength,
+            RoadKind.Stops stops) {
+        if (!levels.exists() || !levels.has(at.getId())) {
+            return new RoadLevel(maxLength, stops);
+        }
+        final FieldReader field = levels.get(at.getId());
+        field.warnUnknownFields(WorldgenSchemas.ROAD_LEVEL);
+        final int length = field.get(WorldgenSchemas.FIELD_MAX_LENGTH).integer(maxLength);
+        if (length < 1) {
+            field.get(WorldgenSchemas.FIELD_MAX_LENGTH).error(ERROR_NOT_POSITIVE);
+            return null;
+        }
+        if (stops == null || !field.has(WorldgenSchemas.FIELD_STOP_SPACING)) {
+            return new RoadLevel(length, stops);
+        }
+        final FieldReader spacingField = field.get(WorldgenSchemas.FIELD_STOP_SPACING);
+        final double[] spacing = spacingField.numbers(RANGE_LENGTH);
+        try {
+            return new RoadLevel(
+                    length,
+                    new RoadKind.Stops(
+                            stops.structures(),
+                            stops.weights(),
+                            stops.places(),
+                            (int) spacing[0],
+                            (int) spacing[1]));
+        } catch (IllegalArgumentException e) {
+            spacingField.error("WORLDGEN_BAD_ROAD", e.getMessage());
             return null;
         }
     }
@@ -2258,23 +2576,48 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         if (!good) {
             return null;
         }
-        try {
-            return new StructureSet(
-                    id,
-                    structures,
-                    weights.stream().mapToDouble(Double::doubleValue).toArray(),
-                    root.get(FIELD_SPACING).integer(),
-                    root.get("separation").integer(0),
-                    root.get(FIELD_CHANCE).number(1),
-                    biomes,
-                    (int) yRange[0],
-                    (int) yRange[1],
-                    root.get(FIELD_PRIORITY).integer(0),
-                    WorldgenHash.seed(seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
-        } catch (IllegalArgumentException e) {
-            root.error("WORLDGEN_BAD_STRUCTURE_SET", e.getMessage());
-            return null;
+        final FieldReader levels = root.get(WorldgenSchemas.FIELD_SETTLEMENTS);
+        if (levels.exists()) {
+            levels.warnUnknownFields(WorldgenSchemas.SET_LEVELS);
+            settled.add(id);
         }
+        // Every level is built whichever the world has, so a mistake in one shows in all
+        StructureSet chosen = null;
+        for (Settlements at : Settlements.values()) {
+            final boolean changed = levels.exists() && levels.has(at.getId());
+            final FieldReader level = changed ? levels.get(at.getId()) : root;
+            if (changed) {
+                level.warnUnknownFields(WorldgenSchemas.SET_LEVEL);
+            } else if (at != settlements) {
+                continue;
+            }
+            final int spacing = root.get(FIELD_SPACING).integer();
+            final int separation = root.get(WorldgenSchemas.FIELD_SEPARATION).integer(0);
+            final double chance = root.get(FIELD_CHANCE).number(1);
+            try {
+                final StructureSet set =
+                        new StructureSet(
+                                id,
+                                structures,
+                                weights.stream().mapToDouble(Double::doubleValue).toArray(),
+                                level.get(FIELD_SPACING).integer(spacing),
+                                level.get(WorldgenSchemas.FIELD_SEPARATION).integer(separation),
+                                level.get(FIELD_CHANCE).number(chance),
+                                biomes,
+                                (int) yRange[0],
+                                (int) yRange[1],
+                                root.get(FIELD_PRIORITY).integer(0),
+                                WorldgenHash.seed(
+                                        seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
+                if (at == settlements) {
+                    chosen = set;
+                }
+            } catch (IllegalArgumentException e) {
+                level.error("WORLDGEN_BAD_STRUCTURE_SET", e.getMessage());
+                return null;
+            }
+        }
+        return chosen;
     }
 
     /**

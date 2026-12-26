@@ -1,0 +1,5 @@
+/* A hut that asks for flat ground */
+{type:"template", template:"struct:hut", rotation:"random",
+ anchor:{max_step:24, height_span:[I;0,1]},
+ adapt:{foundation:{block:"test:stone", max_depth:24}, carve:{max_height:24},
+        budget:{cut:4000, fill:4000}}}

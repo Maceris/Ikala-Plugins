@@ -6,6 +6,7 @@ import com.ikalagaming.factory.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
 
@@ -82,6 +83,10 @@ public final class Saves {
     static final String KEY_WORLDS = "worlds";
     static final String KEY_WORLD_TYPE = "worldType";
     static final String KEY_SEED = "seed";
+
+    /** The world file's key for how settled it is; missing in worlds from before it was asked. */
+    static final String KEY_SETTLEMENTS = "settlements";
+
     static final String KEY_SPAWN = "spawn";
     static final String KEY_TIME = "time";
     static final String KEY_SPAWN_PLATFORM = "spawnPlatform";
@@ -119,6 +124,7 @@ public final class Saves {
      * @param folder The world's folder name.
      * @param worldType Its world type, or blank if it can't be read.
      * @param seed Its seed.
+     * @param settlements How settled it is.
      * @param spawn Where new players start, or null if it hasn't been found yet.
      * @param time The world's clock, in ticks (see {@link WorldTime}).
      */
@@ -126,6 +132,7 @@ public final class Saves {
             @NonNull String folder,
             @NonNull String worldType,
             long seed,
+            @NonNull Settlements settlements,
             SpawnFinder.Spawn spawn,
             long time) {}
 
@@ -172,6 +179,7 @@ public final class Saves {
         worldNode.add(KEY_VERSION, FORMAT_VERSION);
         worldNode.add(KEY_WORLD_TYPE, game.worldType());
         worldNode.add(KEY_SEED, seed);
+        worldNode.add(KEY_SETTLEMENTS, game.settlements().getId());
         worldNode.add(KEY_TIME, WorldTime.START_TICKS);
         Saves.write(
                 worldNode, saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
@@ -548,6 +556,9 @@ public final class Saves {
                         world,
                         Saves.string(node.get(), KEY_WORLD_TYPE, ""),
                         Saves.number(node.get(), KEY_SEED, 0L),
+                        Settlements.named(
+                                Saves.string(node.get(), KEY_SETTLEMENTS, null),
+                                Settlements.NORMAL),
                         spawn,
                         Saves.number(node.get(), KEY_TIME, WorldTime.START_TICKS)));
     }

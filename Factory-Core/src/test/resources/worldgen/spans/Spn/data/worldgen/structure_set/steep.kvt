@@ -1,0 +1,3 @@
+/* Often enough that some cells suit it and some don't */
+{structures:[N;{id:"spn:steep"}], spacing:64, separation:16, chance:1.0,
+ biomes:[T;"test:plains"], y_range:[I;-64,128]}

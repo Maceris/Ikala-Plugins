@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.lab;
 
 import com.ikalagaming.factory.registry.DefinitionLoader;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.factory.world.gen.debug.WorldgenDebug;
@@ -35,8 +36,25 @@ public final class LabSession {
      * @param dataFolders The data folders, in load order.
      * @param worldType The world type's ID.
      * @param seed The world seed.
+     * @param settlements How settled the world is.
      */
-    public record Settings(@NonNull List<Path> dataFolders, @NonNull String worldType, long seed) {
+    public record Settings(
+            @NonNull List<Path> dataFolders,
+            @NonNull String worldType,
+            long seed,
+            @NonNull Settlements settlements) {
+
+        /**
+         * Settings for a normally settled world.
+         *
+         * @param dataFolders The data folders, in load order.
+         * @param worldType The world type's ID.
+         * @param seed The world seed.
+         */
+        public Settings(@NonNull List<Path> dataFolders, @NonNull String worldType, long seed) {
+            this(dataFolders, worldType, seed, Settlements.NORMAL);
+        }
+
         /**
          * The same settings with another seed.
          *
@@ -44,7 +62,7 @@ public final class LabSession {
          * @return The new settings.
          */
         public Settings withSeed(long newSeed) {
-            return new Settings(dataFolders, worldType, newSeed);
+            return new Settings(dataFolders, worldType, newSeed, settlements);
         }
     }
 
@@ -104,7 +122,12 @@ public final class LabSession {
         stamps = stamp(settings.dataFolders());
         final WorldgenData data = WorldgenData.load(settings.dataFolders());
         final WorldgenDebug.LoadResult result =
-                WorldgenDebug.load(settings.worldType(), data, settings.seed(), blocks(settings));
+                WorldgenDebug.load(
+                        settings.worldType(),
+                        data,
+                        settings.seed(),
+                        blocks(settings),
+                        settings.settlements());
         final State previous = state;
         final boolean failed = result.debug().isEmpty();
         // A failed load keeps the last good world only if it is the same world type and seed
@@ -113,7 +136,8 @@ public final class LabSession {
                         && previous != null
                         && previous.debug() != null
                         && previous.settings().worldType().equals(settings.worldType())
-                        && previous.settings().seed() == settings.seed();
+                        && previous.settings().seed() == settings.seed()
+                        && previous.settings().settlements() == settings.settlements();
         final State next =
                 new State(
                         settings,

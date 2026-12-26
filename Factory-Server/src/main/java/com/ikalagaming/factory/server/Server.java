@@ -26,6 +26,7 @@ import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.Weather;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
 import com.ikalagaming.factory.world.gen.WorldType;
@@ -219,7 +220,8 @@ public class Server {
                             .orElseThrow(
                                     () -> new IOException("Can't read the world " + worldFolder));
 
-            final WorldGenerator generator = generator(info.worldType(), info.seed());
+            final WorldGenerator generator =
+                    generator(info.worldType(), info.seed(), info.settlements());
             SpawnFinder.Spawn spawn = info.spawn();
             if (spawn == null) {
                 final long started = System.nanoTime();
@@ -571,15 +573,20 @@ public class Server {
      *
      * @param worldType The world type's ID.
      * @param seed The world's seed.
+     * @param settlements How settled the world is.
      * @return The generator.
      * @throws IOException If the world type doesn't compile.
      */
-    private static WorldGenerator generator(@NonNull String worldType, long seed)
+    private static WorldGenerator generator(
+            @NonNull String worldType, long seed, @NonNull Settlements settlements)
             throws IOException {
         final List<Path> folders = ContentFolders.installed();
         final WorldgenCompiler compiler =
                 new WorldgenCompiler(
-                        WorldgenData.load(folders), seed, DefinitionLoader.blockIds(folders));
+                        WorldgenData.load(folders),
+                        seed,
+                        DefinitionLoader.blockIds(folders),
+                        settlements);
         final WorldType type =
                 compiler.worldType(worldType, null)
                         .orElseThrow(

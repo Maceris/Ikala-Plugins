@@ -6,6 +6,7 @@ import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.BiomeSelector;
 import com.ikalagaming.factory.world.gen.Parameter;
 import com.ikalagaming.factory.world.gen.Stage;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
 import com.ikalagaming.factory.world.gen.WorldType;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
@@ -130,7 +131,7 @@ public final class WorldgenDebug {
     }
 
     /**
-     * Load already-read data.
+     * Load already-read data for a normally settled world.
      *
      * @param worldType The world type's ID.
      * @param data The data.
@@ -143,7 +144,26 @@ public final class WorldgenDebug {
             @NonNull WorldgenData data,
             long seed,
             Set<String> knownBlocks) {
-        WorldgenCompiler compiler = new WorldgenCompiler(data, seed, knownBlocks);
+        return load(worldType, data, seed, knownBlocks, Settlements.NORMAL);
+    }
+
+    /**
+     * Load already-read data.
+     *
+     * @param worldType The world type's ID.
+     * @param data The data.
+     * @param seed The world seed.
+     * @param knownBlocks The block IDs that exist, or null to only check their format.
+     * @param settlements How settled the world is.
+     * @return The debug context if the world type compiled, and every problem found.
+     */
+    public static LoadResult load(
+            @NonNull String worldType,
+            @NonNull WorldgenData data,
+            long seed,
+            Set<String> knownBlocks,
+            @NonNull Settlements settlements) {
+        WorldgenCompiler compiler = new WorldgenCompiler(data, seed, knownBlocks, settlements);
         final Optional<WorldType> type = compiler.worldType(worldType, null);
         if (type.isEmpty() && data.get(Kind.WORLD_TYPE, worldType).isEmpty()) {
             compiler.report(

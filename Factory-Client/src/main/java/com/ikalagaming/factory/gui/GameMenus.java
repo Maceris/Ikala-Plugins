@@ -7,6 +7,7 @@ import com.ikalagaming.factory.save.NewGame;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.saves.SaveUtil;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -37,6 +38,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.MissingResourceException;
@@ -95,6 +97,9 @@ public class GameMenus {
     /** The prefix of the strings that name world types, followed by the ID with : and / as _. */
     static final String WORLD_TYPE_KEY_PREFIX = "WORLD_TYPE_";
 
+    /** The prefix of the strings that name levels of settlement, followed by the level's name. */
+    static final String SETTLEMENTS_KEY_PREFIX = "SETTLEMENTS_";
+
     /** Shows dates in the save list. */
     private static final DateTimeFormatter PLAYED_FORMAT =
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT);
@@ -134,6 +139,10 @@ public class GameMenus {
 
     /** Which world type the dropdown shows as chosen, or -1 for none. */
     private final Observable<Integer> selectedWorldType = Observable.of(-1);
+
+    /** Which level of settlement the dropdown shows as chosen, by its place in the enum. */
+    private final Observable<Integer> selectedSettlements =
+            Observable.of(Settlements.NORMAL.ordinal());
 
     /** Why the last Create failed, or blank. */
     private final Observable<String> error = Observable.of("");
@@ -247,10 +256,13 @@ public class GameMenus {
                         new SpecBindings()
                                 .bundle(bundle)
                                 .handler("choose-world-type", this::chooseWorldType)
+                                .handler("choose-settlements", this::chooseSettlements)
                                 .handler("cancel", this::showSinglePlayer)
                                 .handler("create", this::create)
                                 .value("worldTypes", worldTypeNames)
                                 .value("worldType.selected", selectedWorldType)
+                                .value("settlements", Observable.of(settlementNames()))
+                                .value("settlements.selected", selectedSettlements)
                                 .value("newGame.error", error)
                                 .value("newGame.hasError", hasError));
         show(MAIN_MENU);
@@ -458,6 +470,7 @@ public class GameMenus {
         textInput(NAME_INPUT)
                 .text(SafeResourceLoader.getString("MENU_NEW_GAME_DEFAULT_NAME", bundle));
         textInput(SEED_INPUT).text("");
+        selectedSettlements.set(Settlements.NORMAL.ordinal());
         setError("");
         show(NEW_GAME);
     }
@@ -493,6 +506,37 @@ public class GameMenus {
     }
 
     /**
+     * Choose the level of settlement the player picked in the dropdown.
+     *
+     * @param event The choice, whose value is the index.
+     */
+    private void chooseSettlements(@NonNull SpecEvent event) {
+        try {
+            int index = Integer.parseInt(event.value());
+            if (index >= 0 && index < Settlements.values().length) {
+                selectedSettlements.set(index);
+            }
+        } catch (NumberFormatException e) {
+            log.warn("The settlements dropdown sent {}, not an index", event.value());
+        }
+    }
+
+    /**
+     * The names of the levels of settlement, in the enum's order.
+     *
+     * @return The names.
+     */
+    static List<String> settlementNames() {
+        final ResourceBundle bundle = FactoryClientPlugin.getResourceBundle();
+        return Arrays.stream(Settlements.values())
+                .map(
+                        level ->
+                                SafeResourceLoader.getString(
+                                        SETTLEMENTS_KEY_PREFIX + level.getId(), bundle))
+                .toList();
+    }
+
+    /**
      * The name to show for a world type: its string if the bundle has one, otherwise its ID.
      *
      * @param worldType The world type's ID, such as {@code lotomation:overworld}.
@@ -523,7 +567,11 @@ public class GameMenus {
             name = SafeResourceLoader.getString("MENU_NEW_GAME_DEFAULT_NAME", bundle);
         }
         NewGame game =
-                new NewGame(name, worldTypes.get(worldTypeIndex), textInput(SEED_INPUT).getText());
+                new NewGame(
+                        name,
+                        worldTypes.get(worldTypeIndex),
+                        textInput(SEED_INPUT).getText(),
+                        Settlements.values()[selectedSettlements.get()]);
         final SaveSummary save;
         try {
             save =

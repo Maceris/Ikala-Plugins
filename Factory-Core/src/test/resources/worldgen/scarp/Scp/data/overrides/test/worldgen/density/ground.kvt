@@ -1,0 +1,6 @@
+/* A plain and a plateau 30 blocks over it, with a slope along z between them five times steeper
+   than a road climbs, which no tunnel gets past, for roads to fold back and forth up */
+{type:"add", args:[N;
+  {type:"spline", interp:"linear", arg:{type:"axis", axis:"x"},
+   points:[N;{x:708.0, y:8.0}, {x:768.0, y:38.0}]},
+  {type:"neg", arg:{type:"axis", axis:"y"}}]}

@@ -143,6 +143,15 @@ public record RoadKind(
         }
 
         /**
+         * Whether any stop is spread along the road, rather than standing at its ends.
+         *
+         * @return True if some structure stands anywhere but an end.
+         */
+        public boolean spread() {
+            return places.stream().anyMatch(place -> place != Place.END);
+        }
+
+        /**
          * Whether any stop stands at a kind of place.
          *
          * @param place The place.
@@ -194,7 +203,12 @@ public record RoadKind(
         /** At the end of a bridge, such as a toll house. */
         BRIDGE,
         /** At the top of a climb over high ground, such as a fort watching the pass. */
-        PASS
+        PASS,
+        /**
+         * Beside each of its ends, just outside the settlements it joins, whatever the spacing, such
+         * as a signpost.
+         */
+        END
     }
 
     /** How a kind of road chooses which sites to join. */

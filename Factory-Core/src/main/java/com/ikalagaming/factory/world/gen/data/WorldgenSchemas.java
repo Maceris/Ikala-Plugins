@@ -1,6 +1,8 @@
 package com.ikalagaming.factory.world.gen.data;
 
 import com.ikalagaming.factory.world.gen.BuildingPlan;
+import com.ikalagaming.factory.world.gen.LaneWorks;
+import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.StructureGroup;
 import com.ikalagaming.factory.world.gen.StructureVillage;
 import com.ikalagaming.factory.world.gen.Template;
@@ -11,6 +13,7 @@ import com.ikalagaming.util.schema.Variants;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,6 +84,12 @@ public final class WorldgenSchemas {
 
     /** The field named {@code center}. */
     public static final String FIELD_CENTER = "center";
+
+    /** How far the ground under a structure spans when it doesn't say: any distance. */
+    public static final List<Double> DEFAULT_HEIGHT_SPAN = List.of(0.0, (double) Integer.MAX_VALUE);
+
+    /** How far the ground under a structure must span. */
+    public static final String FIELD_HEIGHT_SPAN = "height_span";
 
     /** The field named {@code radius}. */
     public static final String FIELD_RADIUS = "radius";
@@ -526,6 +535,15 @@ public final class WorldgenSchemas {
                     Field.numbers(
                             FIELD_COUNT, List.of(1.0, 1.0), "How many of it, fewest and most"));
 
+    /** Whether a room is open to the sky. */
+    public static final String FIELD_OPEN = "open";
+
+    /** The shape of a building's roof. */
+    public static final String FIELD_ROOF = "roof";
+
+    /** How high a building stands on posts. */
+    public static final String FIELD_RAISE = "raise";
+
     /** A room kind. */
     public static final Schema ROOM =
             Schema.of(
@@ -535,12 +553,38 @@ public final class WorldgenSchemas {
                             List.of(0.0, (double) Integer.MAX_VALUE),
                             "The floor it may have, in blocks, least and most"),
                     WorldgenFields.objects(
-                            "items", FURNISHING, "What goes in it; earlier items pick first"));
+                            "items", FURNISHING, "What goes in it; earlier items pick first"),
+                    Field.flag(
+                            FIELD_OPEN,
+                            false,
+                            "Whether it is a courtyard, open to the sky but for beams: only the"
+                                    + " top storey under a flat roof has such rooms"));
+
+    /** How likely a room kind is above the ground storey. */
+    public static final String FIELD_UPPER_WEIGHT = "upper_weight";
 
     /** One of a building's room kinds. */
     static final Schema ROOM_ENTRY =
             Schema.of(
                     "room entry",
+                    WorldgenFields.id("id", Kind.ROOM, "The room kind"),
+                    Field.number(
+                            FIELD_WEIGHT,
+                            1,
+                            0,
+                            Double.MAX_VALUE,
+                            "How likely it is on the ground storey; 0 for never"),
+                    Field.number(
+                            FIELD_UPPER_WEIGHT,
+                            1,
+                            0,
+                            Double.MAX_VALUE,
+                            "How likely it is on the storeys above; the weight when not given"));
+
+    /** One of a style's room kinds. */
+    static final Schema STYLE_ROOM =
+            Schema.of(
+                    "style room",
                     WorldgenFields.id("id", Kind.ROOM, "The room kind"),
                     Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT));
 
@@ -594,6 +638,14 @@ public final class WorldgenSchemas {
                             0,
                             BuildingPlan.MAX_ACROSS,
                             "How far apart windows are; 0 for none"),
+                    roof(BuildingPlan.Roof.GABLE.getId(), "Its roof's shape"),
+                    Field.integer(
+                            FIELD_RAISE,
+                            0,
+                            0,
+                            BuildingPlan.MAX_RAISE,
+                            "How high it stands on posts, in blocks; its materials then need"
+                                    + " steps"),
                     Field.integer(
                             "households",
                             0,
@@ -663,7 +715,13 @@ public final class WorldgenSchemas {
                             DEFAULT_MAX_STEP,
                             0,
                             Integer.MAX_VALUE,
-                            "The most the ground under it may rise or fall, in blocks"));
+                            "The most the ground under it may rise or fall, in blocks"),
+                    Field.numbers(
+                            FIELD_HEIGHT_SPAN,
+                            DEFAULT_HEIGHT_SPAN,
+                            "How far the ground under it must span from lowest to highest, least"
+                                    + " and most: a high least asks for steep ground, a low most"
+                                    + " for flat ground"));
 
     /** What fills under a structure. */
     static final Schema FOUNDATION =
@@ -720,6 +778,12 @@ public final class WorldgenSchemas {
                     WorldgenFields.id("id", Kind.STRUCTURE, "The structure"),
                     Field.number(FIELD_WEIGHT, 1, Double.MIN_VALUE, Double.MAX_VALUE, DESC_WEIGHT));
 
+    /** The stairs where paths or lanes climb. */
+    public static final String FIELD_STEPS = "steps";
+
+    /** How a village's lanes get over rough ground. */
+    public static final String FIELD_WORKS = "works";
+
     /** A group's pieces around its middle, fewest and most, when it doesn't say. */
     public static final List<Double> DEFAULT_GROUP_COUNT = List.of(3.0, 6.0);
 
@@ -774,7 +838,43 @@ public final class WorldgenSchemas {
                             DEFAULT_PATH_WIDTH,
                             1,
                             StructureGroup.MAX_PATH_WIDTH,
-                            "How wide the paths are, in blocks"));
+                            "How wide the paths are, in blocks"),
+                    Field.text(
+                            FIELD_STEPS,
+                            null,
+                            "The stairs where the paths climb, written rising to the north; none"
+                                    + " leaves steps of the ground"));
+
+    /** The longest a lane's bridge is, when a village doesn't say. */
+    public static final int DEFAULT_MAX_BRIDGE = 24;
+
+    /** The deepest a lane's cutting is, when a village doesn't say. */
+    public static final int DEFAULT_MAX_CUT = 3;
+
+    /** How a village's lanes get over rough ground and water. */
+    static final Schema LANE_WORKS =
+            Schema.of(
+                    "lane works",
+                    Field.text(
+                            FIELD_STEPS,
+                            null,
+                            "The stairs where lanes and paths climb, written rising to the north;"
+                                    + " none leaves steps of the ground"),
+                    Field.text("fill", null, "What banks under lanes are made of").asRequired(),
+                    Field.text("deck", null, "What footbridges are made of; none for no bridges"),
+                    Field.text("railing", null, "What runs along bridges' edges"),
+                    Field.integer(
+                            "max_bridge",
+                            DEFAULT_MAX_BRIDGE,
+                            0,
+                            LaneWorks.MAX_BRIDGE,
+                            "The longest a bridge is, in blocks"),
+                    Field.integer(
+                            "max_cut",
+                            DEFAULT_MAX_CUT,
+                            0,
+                            LaneWorks.MAX_CUT,
+                            "The deepest cutting and the highest bank, in blocks"));
 
     /** A village's houses, fewest and most, when it doesn't say. */
     public static final List<Double> DEFAULT_VILLAGE_COUNT = List.of(40.0, 80.0);
@@ -912,6 +1012,12 @@ public final class WorldgenSchemas {
                             "Whether side lanes run behind the rows of houses along every lane,"
                                     + " joined to them at both ends, with a second row of houses"
                                     + " along them"),
+                    Field.object(
+                            FIELD_WORKS,
+                            LANE_WORKS,
+                            "How lanes and door paths get over rough ground and water; without"
+                                    + " it they lie on the ground as it is and stop where it is"
+                                    + " too steep or wet"),
                     WorldgenFields.optional(
                             WorldgenFields.objects(
                                     "core",
@@ -1035,6 +1141,9 @@ public final class WorldgenSchemas {
     /** A stop that stands at the top of a climb. */
     public static final String STOP_PASS = "pass";
 
+    /** A stop that stands beside each of a road's ends. */
+    public static final String STOP_END = "end";
+
     /** One of a road's stops. */
     static final Schema STOP_ENTRY =
             Schema.of(
@@ -1045,12 +1154,73 @@ public final class WorldgenSchemas {
                             "at",
                             STOP_ANYWHERE,
                             "Where it stands: wherever the stop falls when nothing else lies near,"
-                                    + " where another road crosses, at a bridge's end, or at the"
-                                    + " top of a climb",
+                                    + " where another road crosses, at a bridge's end, at the"
+                                    + " top of a climb, or beside each of its ends, just outside"
+                                    + " the settlements, whatever the spacing",
                             STOP_ANYWHERE,
                             STOP_CROSSING,
                             STOP_BRIDGE,
-                            STOP_PASS));
+                            STOP_PASS,
+                            STOP_END));
+
+    /** The field holding what changes with the world's {@code settlements} option. */
+    public static final String FIELD_SETTLEMENTS = "settlements";
+
+    /** The field named {@code separation}. */
+    public static final String FIELD_SEPARATION = "separation";
+
+    /** The field named {@code max_length}. */
+    public static final String FIELD_MAX_LENGTH = "max_length";
+
+    /** The field for how far apart a road's stops are at a level of settlement. */
+    public static final String FIELD_STOP_SPACING = "stop_spacing";
+
+    /** How a structure set is placed at one level of settlement. */
+    public static final Schema SET_LEVEL =
+            Schema.of(
+                    "settlement level",
+                    Field.integer(
+                            FIELD_SPACING,
+                            256,
+                            1,
+                            Integer.MAX_VALUE,
+                            "Its cells' size across, in blocks; the set's own when not given"),
+                    Field.integer(
+                            FIELD_SEPARATION,
+                            0,
+                            0,
+                            Integer.MAX_VALUE,
+                            "How far apart structures in neighboring cells keep, in blocks; the"
+                                    + " set's own when not given"),
+                    Field.number(
+                            FIELD_CHANCE,
+                            1,
+                            0,
+                            1,
+                            "How likely each cell is to try one; the set's own when not given"));
+
+    /** How a road runs at one level of settlement. */
+    public static final Schema ROAD_LEVEL =
+            Schema.of(
+                    "settlement level",
+                    Field.integer(
+                            FIELD_MAX_LENGTH,
+                            DEFAULT_ROAD_LENGTH,
+                            1,
+                            Integer.MAX_VALUE,
+                            "The farthest apart two settlements it joins are, in blocks; the"
+                                    + " road's own when not given"),
+                    Field.numbers(
+                            FIELD_STOP_SPACING,
+                            List.of(4000.0, 8000.0),
+                            "How far apart along the road its stops are, least and most, in"
+                                    + " blocks; the road's own when not given"));
+
+    /** What a structure set changes with the world's {@code settlements} option. */
+    public static final Schema SET_LEVELS = levels(SET_LEVEL);
+
+    /** What a road changes with the world's {@code settlements} option. */
+    public static final Schema ROAD_LEVELS = levels(ROAD_LEVEL);
 
     /** A road's stops' fields. */
     public static final Schema STOPS =
@@ -1058,10 +1228,12 @@ public final class WorldgenSchemas {
                     "stops",
                     WorldgenFields.objects(
                             "structures", STOP_ENTRY, "What a stop can be, chosen by weight"),
-                    WorldgenFields.range(
-                            FIELD_SPACING,
-                            "How far apart along the road its stops and the settlements at its"
-                                    + " ends are, least and most, in blocks"));
+                    WorldgenFields.optional(
+                            WorldgenFields.range(
+                                    FIELD_SPACING,
+                                    "How far apart along the road its stops and the settlements at"
+                                            + " its ends are, least and most, in blocks; needed"
+                                            + " unless every stop is at an end")));
 
     /** A kind of road's fields. */
     public static final Schema ROAD =
@@ -1084,7 +1256,7 @@ public final class WorldgenSchemas {
                             WorldgenFields.folder(Kind.STRUCTURE_SET),
                             "For nearest: the sets each settlement joins the nearest of"),
                     Field.integer(
-                            "max_length",
+                            FIELD_MAX_LENGTH,
                             DEFAULT_ROAD_LENGTH,
                             1,
                             Integer.MAX_VALUE,
@@ -1123,7 +1295,11 @@ public final class WorldgenSchemas {
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
                             "When it is joined among the other kinds, low first, ties by ID; a"
-                                    + " pair an earlier kind joined isn't joined again"));
+                                    + " pair an earlier kind joined isn't joined again"),
+                    Field.object(
+                            FIELD_SETTLEMENTS,
+                            ROAD_LEVELS,
+                            "What differs with the world's settlements option"));
 
     /** A structure set. */
     public static final Schema STRUCTURE_SET =
@@ -1139,7 +1315,7 @@ public final class WorldgenSchemas {
                                     "Its cells' size across, in blocks")
                             .asRequired(),
                     Field.integer(
-                            "separation",
+                            FIELD_SEPARATION,
                             0,
                             0,
                             Integer.MAX_VALUE,
@@ -1169,7 +1345,110 @@ public final class WorldgenSchemas {
                             Integer.MIN_VALUE,
                             Integer.MAX_VALUE,
                             "When it is placed among the other sets, low first, ties by ID; later"
-                                    + " sets' structures give way to it"));
+                                    + " sets' structures give way to it"),
+                    Field.object(
+                            FIELD_SETTLEMENTS,
+                            SET_LEVELS,
+                            "Marks its structures as places people live: left out of worlds"
+                                    + " without settlements, and what differs in sparse and"
+                                    + " dense ones"));
+
+    /** What a style changes. */
+    public static final String FIELD_FROM = "from";
+
+    /** What a style uses instead. */
+    public static final String FIELD_TO = "to";
+
+    /** A material set a style uses in place of another. */
+    static final Schema STYLE_MATERIALS =
+            Schema.of(
+                    "style materials",
+                    WorldgenFields.id(FIELD_FROM, Kind.MATERIAL_SET, "The set buildings name"),
+                    WorldgenFields.id(FIELD_TO, Kind.MATERIAL_SET, "The set used instead"));
+
+    /** A block a style uses in place of another. */
+    static final Schema STYLE_BLOCK =
+            Schema.of(
+                    "style block",
+                    WorldgenFields.block(FIELD_FROM, "The block templates and foundations name"),
+                    WorldgenFields.block(
+                            FIELD_TO, "The block used instead, with the other's states"));
+
+    /** How what people build looks in some biomes. */
+    public static final Schema SETTLEMENT_STYLE =
+            Schema.of(
+                    "settlement style",
+                    Field.union(
+                                    FIELD_BIOMES,
+                                    "The biomes it is for: an ID or #tag, or a list of them; no"
+                                            + " two styles share one",
+                                    Field.reference(
+                                            "id",
+                                            WorldgenFields.folder(Kind.BIOME),
+                                            null,
+                                            DESC_BIOME),
+                                    Field.textList(
+                                            "list", WorldgenFields.folder(Kind.BIOME), "Biomes"))
+                            .asRequired(),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "materials",
+                                    STYLE_MATERIALS,
+                                    "The material sets buildings use instead of their own")),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "blocks",
+                                    STYLE_BLOCK,
+                                    "The blocks templates, foundations and squares use instead of"
+                                            + " their own")),
+                    WorldgenFields.optional(
+                            roof(
+                                    BuildingPlan.Roof.GABLE.getId(),
+                                    "Its buildings' roofs; each building's own when not given")),
+                    WorldgenFields.optional(
+                            Field.integer(
+                                    FIELD_RAISE,
+                                    0,
+                                    0,
+                                    BuildingPlan.MAX_RAISE,
+                                    "How high its buildings stand on posts, in blocks; each"
+                                            + " building's own when not given")),
+                    WorldgenFields.optional(
+                            WorldgenFields.objects(
+                                    "rooms",
+                                    STYLE_ROOM,
+                                    "More kinds its buildings' rooms are chosen from")));
+
+    /**
+     * A field naming a roof's shape.
+     *
+     * @param fallback The shape when it isn't given.
+     * @param description What it is.
+     * @return The field.
+     */
+    private static Field roof(@NonNull String fallback, @NonNull String description) {
+        return Field.choice(
+                FIELD_ROOF,
+                fallback,
+                description,
+                Arrays.stream(BuildingPlan.Roof.values())
+                        .map(BuildingPlan.Roof::getId)
+                        .toArray(String[]::new));
+    }
+
+    /**
+     * The levels of settlement that can differ from the way a file is written, which is the normal
+     * one.
+     *
+     * @param level A level's fields.
+     * @return The schema.
+     */
+    private static Schema levels(@NonNull Schema level) {
+        return Schema.of(
+                FIELD_SETTLEMENTS,
+                Field.object(Settlements.SPARSE.getId(), level, "In a sparsely settled world"),
+                Field.object(Settlements.DENSE.getId(), level, "In a densely settled world"));
+    }
 
     /**
      * A material set's fields: one block per role.
@@ -1243,6 +1522,7 @@ public final class WorldgenSchemas {
             case BUILDING -> Field.object(name, BUILDING, "A building");
             case STRUCTURE -> Field.object(name, STRUCTURE, "A structure");
             case STRUCTURE_SET -> Field.object(name, STRUCTURE_SET, "A structure set");
+            case SETTLEMENT_STYLE -> Field.object(name, SETTLEMENT_STYLE, "A settlement style");
             case ROAD -> Field.object(name, ROAD, "A kind of road");
         };
     }
