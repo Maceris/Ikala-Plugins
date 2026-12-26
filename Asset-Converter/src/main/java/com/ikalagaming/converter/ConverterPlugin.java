@@ -3,6 +3,7 @@ package com.ikalagaming.converter;
 import com.ikalagaming.converter.gui.DebugToolbar;
 import com.ikalagaming.converter.gui.window.LodPrototype;
 import com.ikalagaming.converter.gui.window.MainMenu;
+import com.ikalagaming.converter.music.MusicTool;
 import com.ikalagaming.converter.workbench.ContainerViewer;
 import com.ikalagaming.converter.workbench.Workbench;
 import com.ikalagaming.event.Listener;
@@ -124,6 +125,7 @@ public class ConverterPlugin extends Plugin {
         ui.addStyles(ContainerViewer.styles());
         lodPrototype = new LodPrototype(graphics);
         ui.registerTool(LodPrototype.TOOL_ID, LodPrototype.LABEL, lodPrototype::open);
+        MusicTool.install(graphics, guiManager);
         workbench = new Workbench(graphics, ui, () -> ui.setVisible(MainMenu.SURFACE_ID, true));
         workbench.install();
         new MainMenu(ui, () -> workbench.setVisible(true)).open();

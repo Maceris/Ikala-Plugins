@@ -1,0 +1,22 @@
+# Lo-fi techno: a muffled steady kick, dub chords and hiss, for machinery at work.
+name: Lo-fi techno
+family: loop
+tempo: [116, 128]
+volume: -1.2
+swing: 1.15
+scales: [dorian, minor, phrygian]
+chordSize: 4
+barsPerChord: 4
+loopLength: 4
+harmony: minor
+habits: {stay: 1.1, contrast: 1, return: 1}
+parts:
+  pad: {patch: warm_pad, style: held, energy: [0, 7], range: [50, 69], level: 0.4, reverb: 0.4, duck: 0.6}
+  kick: {patch: kick_dusty, style: pattern, energy: [1, 10], level: 0.95, reverb: 0.02, patterns: [{energy: 3, grid: "x...x...x...x..."}]}
+  bass: {patch: round_bass, style: riff, energy: [1.5, 10], range: [33, 47], level: 1.3, reverb: 0, duck: 0.5, patterns: [{energy: 3, grid: "..x...x...x..x.."}, {energy: 7, grid: "..x..xx...x.x.x."}]}
+  keys: {patch: dub_stab, style: stabs, energy: [2, 10], range: [55, 74], level: 0.8, reverb: 0.4, delay: 0.55, pan: -0.15, duck: 0.4, patterns: [{energy: 2, grid: "......x...............x..x......"}, {energy: 5, grid: "...x..x...x........x..x......x.."}, {energy: 8, grid: "..x..x..x..x..x...x..x....x..x.x"}]}
+  hats: {patch: hat_soft, alt: hat_soft_open, style: pattern, energy: [2.5, 10], level: 0.92, pan: 0.2, patterns: [{energy: 3, grid: "..a...a...a...a."}, {energy: 7, grid: "o.axo.axo.axo.ax"}]}
+  arp: {patch: mallet, style: riff, energy: [3.5, 10], range: [62, 80], level: 0.8, reverb: 0.35, delay: 0.5, pan: 0.35, duck: 0.3, patterns: [{energy: 4, grid: "x..x....x..x...."}, {energy: 7, grid: "x..x..x.x..x..x."}]}
+  perc: {patch: shaker, alt: rim, style: pattern, energy: [4.5, 10], level: 0.41, pan: -0.3, patterns: [{energy: 5, grid: "x.xax.xox.x.xaxo"}]}
+  snare: {patch: clap, style: pattern, energy: [5, 10], level: 0.4, reverb: 0.25, patterns: [{energy: 5, grid: "....x.......x..."}]}
+  lead: {patch: synth_pluck, style: motif, energy: [4, 10], range: [62, 82], level: 0.8, reverb: 0.3, delay: 0.4, pan: 0.15}

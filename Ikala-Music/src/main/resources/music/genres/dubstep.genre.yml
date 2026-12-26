@@ -1,0 +1,20 @@
+# Half-time drums with a bass that wobbles.
+name: Dubstep
+family: loop
+tempo: [136, 142]
+volume: -1.1
+scales: [dorian, minor, phrygian]
+chordSize: 3
+barsPerChord: 2
+loopLength: 4
+harmony: minor
+melodyBars: 2
+habits: {stay: 1, contrast: 1, return: 1.1}
+parts:
+  pad: {patch: wide_saws, style: held, energy: [0, 6.5], range: [50, 69], level: 0.35, reverb: 0.4, duck: 0.4}
+  bass: {patch: growl_bass, style: kick, energy: [1.5, 10], range: [29, 41], level: 1, reverb: 0, duck: 0.4}
+  kick: {patch: kick_hard, style: pattern, energy: [2, 10], level: 1, reverb: 0.03, patterns: [{energy: 3, grid: "x..............."}, {energy: 6, grid: "x.........x....."}, {energy: 9, grid: "x..x......x..x.."}]}
+  snare: {patch: snare_big, style: pattern, energy: [2, 10], level: 0.85, reverb: 0.3, patterns: [{energy: 5, grid: "........x......."}]}
+  hats: {patch: hat_tight, alt: hat_open, style: pattern, energy: [3, 10], level: 0.32, pan: 0.2, patterns: [{energy: 4, grid: "x..x..x...x..x.."}, {energy: 8, grid: "x.oxx.oax.oxx.ax"}]}
+  arp: {patch: bell, style: updown, energy: [3.5, 10], range: [67, 88], level: 0.3, reverb: 0.4, delay: 0.35, pan: -0.25, patterns: [{energy: 4, grid: "x.....x.....x..."}]}
+  lead: {patch: square_lead, style: motif, energy: [4.5, 10], range: [62, 82], level: 0.4, reverb: 0.3, delay: 0.35}

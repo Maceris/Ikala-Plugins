@@ -1,0 +1,19 @@
+# Driving eighth-note bass under wide synths.
+name: Synthwave
+family: song
+tempo: [88, 116]
+volume: 1
+scales: [major, dorian, minor, harmonic_minor]
+chordSize: 3
+barsPerChord: 1
+loopLength: 4
+harmony: minor
+habits: {stay: 1, contrast: 1.1, return: 1.2}
+parts:
+  pad: {patch: wide_saws, style: held, energy: [0, 10], range: [50, 70], level: 0.42, reverb: 0.35, duck: 0.4}
+  bass: {patch: saw_bass, style: eighths, energy: [1, 10], range: [33, 45], level: 0.8, reverb: 0, duck: 0.2}
+  arp: {patch: synth_pluck, style: updown, energy: [2.5, 10], range: [60, 84], level: 0.95, reverb: 0.2, delay: 0.3, pan: 0.25, patterns: [{energy: 3, grid: "x.x.x.x.x.x.x.x."}, {energy: 7, grid: "xxxxxxxxxxxxxxxx"}]}
+  kick: {patch: kick_hard, style: pattern, energy: [3, 10], level: 0.9, reverb: 0.02, patterns: [{energy: 4, grid: "x.......x......."}, {energy: 7, grid: "x...x...x...x..."}]}
+  snare: {patch: snare_big, style: pattern, energy: [3.5, 10], level: 0.6, reverb: 0.4, patterns: [{energy: 5, grid: "....x.......x..."}]}
+  hats: {patch: hat_tight, alt: hat_open, style: pattern, energy: [4, 10], level: 0.30, pan: 0.2, patterns: [{energy: 5, grid: "x.x.x.x.x.x.x.a."}, {energy: 8, grid: "x.a.x.a.x.a.x.a."}]}
+  lead: {patch: saw_lead, style: motif, energy: [4.5, 10], range: [64, 84], level: 0.6, reverb: 0.3, delay: 0.3}

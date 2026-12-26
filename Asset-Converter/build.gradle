@@ -56,8 +56,10 @@ configurations {
 dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Ikala-Graphics')
-	// Only for reading game content, like block looks, when Factory-Core is loaded
+	// Soft dependencies: game content, like block looks, and the music panel
 	compileOnly project(':Factory-Core')
+	compileOnly project(':Ikala-Audio')
+	compileOnly project(':Ikala-Music')
 	// Ikala-Core includes SnakeYAML, so it is there at runtime without shipping it again
 	compileOnly "org.yaml:snakeyaml:${snakeYamlVersion}"
 	
@@ -76,6 +78,8 @@ dependencies {
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Ikala-Graphics')
 	testImplementation project(':Factory-Core')
+	testImplementation project(':Ikala-Audio')
+	testImplementation project(':Ikala-Music')
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	

@@ -1,0 +1,111 @@
+# Instruments, by name. Times are in seconds and pitches in hertz unless noted.
+#
+# kind: subtractive  wave (saw, square, triangle, sine), detune (cents), sub (level an octave down),
+#                    noise, cutoff (hertz), track (0 to 1, how far the filter follows the note),
+#                    resonance, sweep (octaves the envelope opens the filter), sweepTime, attack,
+#                    decay, sustain (0 to 1), release, drive, vibrato (cents), wobble (octaves),
+#                    wobbleRate (per beat)
+# kind: fm           ratio, bend (how bright), bendTime, attack, decay, sustain, release
+# kind: pluck        damp (0 to 1, darker), decay (seconds to fade), partials (overtones to start
+#                    with, fewer is softer), position (0 to 0.5, where it is plucked), cutoff
+#                    (hertz), body (0 to 1), release, drive, twice (cents apart, to play it once on
+#                    each side)
+# kind: piano        decay, top (brightness), knock (hammer noise), all 1 for a plain piano; release
+# kind: measured     spectrum (whose overtones, from spectra.yml), players, spread (cents apart),
+#                    vibrato (cents), attack, release, swell (how much a note grows and falls),
+#                    follows (how much louder is brighter), noise (bow or breath), noiseLow,
+#                    noiseHigh (hertz), scoop (cents below its pitch a note starts), shimmer (how
+#                    much overtones waver, each on its own), tremolo (times a second), tremoloDepth,
+#                    bloom (for a bow: seconds the string takes to get going under it, instead of
+#                    attack unless the note is very short), breathy (1 for a reed,
+#                    whose air is heard before its tone), apart (most seconds players start apart),
+#                    bite (how much noisier the start is)
+# kind: thump        from, to (hertz), drop (seconds to fall), decay, click, drive
+# kind: kettledrum   decay, high (hertz kept of the thud), thud (how loud it is)
+# kind: noise        low, high (hertz kept), decay, tone (hertz), toneLevel, bursts, metal (how loud
+#                    a cymbal rings), ringLow, ringHigh (hertz), ring (seconds), stick (a harder
+#                    start), rise (1 to swell up over the whole note)
+
+# Held chords
+warm_pad: {kind: subtractive, wave: saw, detune: 9, sub: 0.2, cutoff: 700, track: 0.4, resonance: 0.8, sweep: 0.8, sweepTime: 2.5, attack: 0.9, decay: 1, sustain: 0.85, release: 1.8}
+glass_pad: {kind: subtractive, wave: triangle, detune: 6, sub: 0.1, cutoff: 2400, track: 0.5, resonance: 0.7, attack: 1.2, decay: 1, sustain: 0.8, release: 2.5, vibrato: 4}
+strings: {kind: subtractive, wave: saw, detune: 7, cutoff: 1500, track: 0.6, resonance: 0.7, sweep: 0.4, sweepTime: 0.6, attack: 0.25, decay: 0.5, sustain: 0.85, release: 0.7, vibrato: 5}
+wide_saws: {kind: subtractive, wave: saw, detune: 14, sub: 0.15, cutoff: 1600, track: 0.4, resonance: 0.8, sweep: 1, sweepTime: 0.8, attack: 0.05, decay: 0.6, sustain: 0.75, release: 0.6}
+organ: {kind: subtractive, wave: triangle, detune: 3, sub: 0.6, cutoff: 2600, track: 0.5, resonance: 0.7, attack: 0.01, decay: 0.1, sustain: 0.95, release: 0.1, vibrato: 7}
+
+# Struck and plucked
+soft_piano: {kind: fm, ratio: 1, bend: 1.1, bendTime: 0.5, attack: 0.004, decay: 2.6, sustain: 0, release: 0.35}
+grand_piano: {kind: piano, decay: 1, top: 1, knock: 1, release: 0.45}
+epiano: {kind: fm, ratio: 1, bend: 1.7, bendTime: 0.9, attack: 0.004, decay: 2.8, sustain: 0.1, release: 0.3}
+bell: {kind: fm, ratio: 3.5, bend: 1.8, bendTime: 1.6, attack: 0.002, decay: 3.2, sustain: 0, release: 1.8}
+mallet: {kind: fm, ratio: 4, bend: 0.8, bendTime: 0.08, attack: 0.002, decay: 0.7, sustain: 0, release: 0.3}
+bronze_key: {kind: fm, ratio: 2.76, bend: 1.1, bendTime: 0.7, attack: 0.002, decay: 1.8, sustain: 0, release: 0.7}
+gong: {kind: fm, ratio: 1.41, bend: 2.2, bendTime: 2.5, attack: 0.01, decay: 6, sustain: 0, release: 4}
+nylon: {kind: pluck, damp: 0.6, decay: 3.2, partials: 7, position: 0.32, cutoff: 2300, body: 0.25, release: 0.5}
+harp: {kind: pluck, damp: 0.45, decay: 4, partials: 9, position: 0.45, cutoff: 3600, body: 0.15, release: 1.2}
+synth_pluck: {kind: subtractive, wave: saw, detune: 6, cutoff: 500, track: 0.5, resonance: 1.4, sweep: 2.6, sweepTime: 0.16, attack: 0.003, decay: 0.3, sustain: 0.1, release: 0.2}
+stab: {kind: subtractive, wave: saw, detune: 10, cutoff: 700, track: 0.3, resonance: 1.1, sweep: 1.8, sweepTime: 0.2, attack: 0.004, decay: 0.35, sustain: 0.1, release: 0.18}
+dub_stab: {kind: subtractive, wave: saw, detune: 13, noise: 0.03, cutoff: 480, track: 0.3, resonance: 1.6, sweep: 2.3, sweepTime: 0.22, attack: 0.004, decay: 0.45, sustain: 0.08, release: 0.3}
+
+# Bowed, by one player or a section, with overtones measured from real ones
+violin: {kind: measured, spectrum: violin, vibrato: 13, swell: 0.3, follows: 0.8, noise: 0.09, noiseLow: 300, noiseHigh: 3000, shimmer: 0.2, bloom: 0.23, attack: 0.11, release: 0.3}
+viola: {kind: measured, spectrum: viola, vibrato: 12, swell: 0.3, follows: 0.8, noise: 0.09, noiseLow: 220, noiseHigh: 2400, shimmer: 0.2, bloom: 0.24, scoop: 25, attack: 0.13, release: 0.32}
+cello: {kind: measured, spectrum: cello, vibrato: 10, swell: 0.3, follows: 0.8, noise: 0.14, noiseLow: 110, noiseHigh: 1300, shimmer: 0.22, bloom: 0.25, scoop: 38, attack: 0.14, release: 0.35}
+short_viola: {kind: measured, spectrum: viola, follows: 0.8, noise: 0.1, noiseLow: 220, noiseHigh: 2400, shimmer: 0.2, bloom: 0.1, attack: 0.055, release: 0.28}
+short_violin: {kind: measured, spectrum: violin, follows: 0.8, noise: 0.1, noiseLow: 300, noiseHigh: 3000, shimmer: 0.2, bloom: 0.1, attack: 0.045, release: 0.24}
+string_section: {kind: measured, spectrum: viola, players: 6, spread: 13, vibrato: 11, swell: 0.3, follows: 0.4, noise: 0.05, noiseLow: 220, noiseHigh: 2400, shimmer: 0.2, bloom: 0.25, attack: 0.3, release: 0.7}
+high_strings: {kind: measured, spectrum: violin, players: 5, spread: 12, vibrato: 12, swell: 0.3, follows: 0.4, noise: 0.06, noiseLow: 300, noiseHigh: 3000, shimmer: 0.2, bloom: 0.14, attack: 0.13, release: 0.4}
+low_strings: {kind: measured, spectrum: cello, players: 4, spread: 9, vibrato: 8, swell: 0.3, follows: 0.4, noise: 0.07, noiseLow: 110, noiseHigh: 1300, shimmer: 0.2, bloom: 0.15, scoop: 30, attack: 0.12, release: 0.35}
+quick_strings: {kind: measured, spectrum: violin_section, players: 8, spread: 24, follows: 0.5, noise: 0.18, noiseLow: 300, noiseHigh: 2800, bite: 3, shimmer: 0.25, bloom: 0.1, attack: 0.16, apart: 0.06, release: 0.8}
+
+# Blown
+oboe: {kind: measured, spectrum: oboe, vibrato: 9, swell: 0.25, follows: 0.5, noise: 0.01, noiseLow: 1000, noiseHigh: 4000, scoop: 6, shimmer: 0.08, attack: 0.045, release: 0.12}
+horns: {kind: measured, spectrum: horn, players: 3, spread: 7, vibrato: 3, swell: 0.3, follows: 1, noise: 0.01, noiseLow: 300, noiseHigh: 1500, shimmer: 0.08, attack: 0.07, release: 0.25}
+harmonica: {kind: measured, spectrum: harmonica, vibrato: 4, swell: 0.2, follows: 0.12, breathy: 1, noise: 0.2, noiseLow: 500, noiseHigh: 9000, scoop: 70, shimmer: 0.15, tremolo: 5.2, tremoloDepth: 0.25, attack: 0.1, release: 0.18}
+
+# Tunes
+flute: {kind: subtractive, wave: triangle, detune: 0, noise: 0.05, cutoff: 1800, track: 0.8, resonance: 0.6, attack: 0.07, decay: 0.2, sustain: 0.85, release: 0.18, vibrato: 9}
+saw_lead: {kind: subtractive, wave: saw, detune: 8, cutoff: 2200, track: 0.5, resonance: 0.9, sweep: 0.7, sweepTime: 0.3, attack: 0.01, decay: 0.3, sustain: 0.8, release: 0.2, vibrato: 7}
+square_lead: {kind: subtractive, wave: square, detune: 4, cutoff: 1700, track: 0.6, resonance: 0.9, attack: 0.01, decay: 0.3, sustain: 0.75, release: 0.18, vibrato: 6}
+acid: {kind: subtractive, wave: saw, detune: 0, cutoff: 420, track: 0.3, resonance: 5, sweep: 2.4, sweepTime: 0.14, attack: 0.003, decay: 0.25, sustain: 0.2, release: 0.08, drive: 1.5}
+guitar_lead: {kind: pluck, damp: 0.45, decay: 20, partials: 8, position: 0.38, cutoff: 3200, body: 0, release: 0.06, vibrato: 12}
+blues_lead: {kind: pluck, damp: 0.38, decay: 9, partials: 12, position: 0.24, cutoff: 5000, body: 0.05, release: 0.1, vibrato: 22}
+blues_guitar: {kind: pluck, damp: 0.5, decay: 4, partials: 11, position: 0.2, cutoff: 4000, body: 0.25, release: 0.25}
+palm_guitar: {kind: pluck, damp: 0.7, decay: 0.9, partials: 8, position: 0.14, cutoff: 2600, body: 0.35, release: 0.14}
+power_guitar: {kind: pluck, damp: 0.42, decay: 8, partials: 18, position: 0.15, cutoff: 7000, body: 0.1, release: 0.06, twice: 2}
+muted_guitar: {kind: pluck, damp: 0.8, decay: 0.4, partials: 7, position: 0.12, cutoff: 2200, body: 0.6, release: 0.04, twice: 2}
+
+# Basses
+sub_bass: {kind: subtractive, wave: triangle, detune: 0, sub: 0.3, cutoff: 260, track: 0.3, resonance: 0.7, attack: 0.012, decay: 0.3, sustain: 0.9, release: 0.09}
+rumble: {kind: subtractive, wave: triangle, detune: 0, sub: 0.6, cutoff: 170, track: 0.2, resonance: 0.9, attack: 0.012, decay: 0.14, sustain: 0.5, release: 0.06, drive: 2.5}
+round_bass: {kind: subtractive, wave: saw, detune: 0, sub: 0.4, cutoff: 300, track: 0.3, resonance: 0.9, sweep: 1.1, sweepTime: 0.2, attack: 0.006, decay: 0.4, sustain: 0.6, release: 0.09}
+saw_bass: {kind: subtractive, wave: saw, detune: 6, sub: 0.4, cutoff: 480, track: 0.3, resonance: 1, sweep: 1.2, sweepTime: 0.16, attack: 0.004, decay: 0.25, sustain: 0.55, release: 0.07}
+pick_bass: {kind: pluck, damp: 0.5, decay: 2.2, partials: 12, position: 0.15, cutoff: 1700, body: 0.5, release: 0.06, drive: 1}
+upright: {kind: pluck, damp: 0.7, decay: 1.4, partials: 5, position: 0.4, cutoff: 750, body: 0.5, release: 0.12}
+growl_bass: {kind: subtractive, wave: saw, detune: 11, sub: 0.7, cutoff: 260, track: 0.2, resonance: 2, attack: 0.008, decay: 0.3, sustain: 0.9, release: 0.09, drive: 3, wobble: 2.6, wobbleRate: 2}
+reese: {kind: subtractive, wave: saw, detune: 20, sub: 0.6, cutoff: 420, track: 0.2, resonance: 0.9, attack: 0.012, decay: 0.3, sustain: 0.9, release: 0.1, drive: 1.4, wobble: 0.7, wobbleRate: 0.25}
+
+# Drums
+kick_soft: {kind: thump, from: 110, to: 46, drop: 0.045, decay: 0.3, click: 0.1}
+kick_dusty: {kind: thump, from: 140, to: 50, drop: 0.038, decay: 0.3, click: 0.2, drive: 0.8}
+kick_hard: {kind: thump, from: 230, to: 47, drop: 0.04, decay: 0.36, click: 0.5, drive: 2.2}
+kick_rock: {kind: thump, from: 160, to: 58, drop: 0.025, decay: 0.2, click: 0.8}
+tom: {kind: thump, from: 190, to: 95, drop: 0.07, decay: 0.32, click: 0.2}
+drum_low: {kind: thump, from: 120, to: 66, drop: 0.09, decay: 0.7, click: 0.15}
+timpani: {kind: kettledrum, decay: 1.2, high: 500, thud: 0.5}
+rim: {kind: noise, low: 1200, high: 5000, decay: 0.025, tone: 820, toneLevel: 0.8}
+snare_soft: {kind: noise, low: 900, high: 6000, decay: 0.13, tone: 190, toneLevel: 0.35}
+snare_tight: {kind: noise, low: 700, high: 9500, decay: 0.17, tone: 195, toneLevel: 0.7}
+snare_roll: {kind: noise, low: 1100, high: 8000, decay: 0.1, tone: 220, toneLevel: 0.4}
+snare_big: {kind: noise, low: 700, high: 8000, decay: 0.24, tone: 175, toneLevel: 0.6}
+snare_field: {kind: noise, low: 1300, high: 8500, decay: 0.12, tone: 210, toneLevel: 0.4}
+clap: {kind: noise, low: 900, high: 5500, decay: 0.16, bursts: 3}
+brush: {kind: noise, low: 1500, high: 7000, decay: 0.2}
+hat_soft: {kind: noise, low: 6500, high: 11000, decay: 0.04}
+hat_tight: {kind: noise, low: 6000, high: 14000, decay: 0.045, metal: 0.35, ringLow: 3000, ringHigh: 13000, ring: 0.08}
+hat_open: {kind: noise, low: 5000, high: 13000, decay: 0.24, metal: 0.4, ringLow: 2500, ringHigh: 12000, ring: 0.5}
+hat_soft_open: {kind: noise, low: 4000, high: 9500, decay: 0.17, metal: 0.3, ringLow: 2000, ringHigh: 9000, ring: 0.35}
+ride: {kind: noise, low: 1800, high: 4800, decay: 0.3, metal: 0.6, ringLow: 400, ringHigh: 6500, ring: 1.6, stick: 0.5}
+shaker: {kind: noise, low: 4500, high: 10000, decay: 0.06}
+crash: {kind: noise, low: 1800, high: 11000, decay: 1.6, metal: 0.4, ringLow: 350, ringHigh: 10000, ring: 2.8, stick: 0.3}
+riser: {kind: noise, low: 400, high: 9000, rise: 1}

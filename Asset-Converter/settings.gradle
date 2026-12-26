@@ -7,5 +7,9 @@ include ':Factory-Core'
 project(':Factory-Core').projectDir = new File('../Factory-Core')
 include ':Ikala-Graphics'
 project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')
+include ':Ikala-Audio'
+project(':Ikala-Audio').projectDir = new File('../Ikala-Audio')
+include ':Ikala-Music'
+project(':Ikala-Music').projectDir = new File('../Ikala-Music')
 include ':Random'
 project(':Random').projectDir = new File('../Random')

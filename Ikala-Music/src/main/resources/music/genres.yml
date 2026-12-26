@@ -1,0 +1,3 @@
+# The plugin's genres, calmest first. Each is genres/<name>.genre.yml.
+genres: [ambient, pastoral, bronze, waltz, piano, quartet, orchestra, jazz, blues,
+  lofi, downtempo, synthwave, dusty_techno, techno, rock, dubstep, dnb]

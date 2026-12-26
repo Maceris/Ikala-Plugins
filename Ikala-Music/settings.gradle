@@ -1,0 +1,5 @@
+rootProject.name = 'Ikala-Music'
+include ':Ikala-Core'
+project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Audio'
+project(':Ikala-Audio').projectDir = new File('../Ikala-Audio')

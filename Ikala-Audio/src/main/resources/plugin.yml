@@ -1,0 +1,9 @@
+---
+name: Ikala-Audio
+version: 0.0.1-alpha
+description: Plays and mixes audio streams
+authors: [maceris]
+main-class: com.ikalagaming.audio.AudioPlugin
+dependencies: []
+soft-dependencies: []
+libraries: []

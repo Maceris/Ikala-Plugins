@@ -1,0 +1,18 @@
+# Atmosphere before rhythm: slow chords, bells and long gaps.
+name: Ambient
+family: process
+tempo: [56, 72]
+pulse: false
+scales: [lydian, major, dorian, minor, phrygian]
+chordSize: 4
+barsPerChord: 2
+loopLength: 4
+harmony: vamp
+restful: true
+habits: {stay: 1.4, contrast: 0.7, return: 0.8}
+parts:
+  pad: {patch: warm_pad, style: held, energy: [0, 10], range: [48, 72], level: 0.65, reverb: 0.5}
+  keys: {patch: bell, style: drops, energy: [2, 10], range: [64, 88], level: 0.6, reverb: 0.6, delay: 0.4, pan: 0.3}
+  bass: {patch: sub_bass, style: held, energy: [2.5, 10], range: [33, 48], level: 0.75, reverb: 0.05}
+  lead: {patch: glass_pad, style: motif, energy: [3, 10], range: [62, 84], level: 0.8, reverb: 0.6, delay: 0.3, pan: -0.15}
+  arp: {patch: harp, style: updown, energy: [5, 10], range: [55, 79], level: 0.7, reverb: 0.5, delay: 0.3, pan: -0.3, patterns: [{energy: 5, grid: "x...x...x...x..."}, {energy: 8, grid: "x.x.x.x.x.x.x.x."}]}

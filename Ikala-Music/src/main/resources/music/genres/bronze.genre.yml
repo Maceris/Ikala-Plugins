@@ -1,0 +1,18 @@
+# Interlocking struck bronze over slow gongs. It borrows methods from Javanese and Balinese
+# gamelan (a slow core tune, faster parts around it, gongs marking the cycle); it isn't gamelan.
+name: Bronze
+family: process
+tempo: [60, 84]
+volume: 5
+scales: [slendro]
+barsPerChord: 8
+loopLength: 1
+harmony: vamp
+habits: {stay: 1.5, contrast: 0.8, return: 1}
+parts:
+  pad: {patch: gong, style: cycle, energy: [0, 10], range: [33, 45], level: 0.75, reverb: 0.4}
+  lead: {patch: bronze_key, style: motif, energy: [0, 10], range: [55, 72], level: 0.7, reverb: 0.3}
+  keys: {patch: bronze_key, style: interlock, energy: [2, 10], range: [67, 84], level: 0.42, reverb: 0.3, pan: -0.35, patterns: [{energy: 2, grid: "x..x..x.x..x..x."}]}
+  arp: {patch: mallet, style: interlock, energy: [5, 10], range: [79, 91], level: 0.4, reverb: 0.25, pan: 0.35, patterns: [{energy: 5, grid: ".xx.xx.x.xx.xx.x"}]}
+  kick: {patch: drum_low, style: pattern, energy: [4, 10], level: 0.55, reverb: 0.2, patterns: [{energy: 4, grid: "x.....x...x....."}, {energy: 8, grid: "x..x..x.x..x.xx."}]}
+  perc: {patch: rim, style: pattern, energy: [7, 10], level: 0.3, pan: 0.2, patterns: [{energy: 7, grid: "x.xxx.x.x.xxx.x."}]}

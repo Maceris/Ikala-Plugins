@@ -1,0 +1,23 @@
+# Strings, horns, an oboe and kettledrums, from a quiet held chord to everyone at once.
+name: Orchestra
+family: theme
+tempo: [72, 138]
+volume: -5.4
+scales: [major, major, minor, harmonic_minor]
+chordSize: 3
+barsPerChord: 1
+cadence: true
+harmony: classical
+borrowing: classical
+modulates: true
+expression: 0.5
+habits: {stay: 0.9, contrast: 1.1, return: 1.3}
+parts:
+  pad: {patch: string_section, style: held, energy: [0, 10], range: [50, 74], level: 0.42, reverb: 0.45}
+  bass: {patch: low_strings, style: line, energy: [1, 10], range: [31, 50], level: 0.9, reverb: 0.3, pan: 0.25}
+  lead: {patch: high_strings, alt: oboe, style: motif, energy: [1, 10], range: [65, 90], level: 1.0, reverb: 0.4, pan: -0.15}
+  arp: {patch: quick_strings, style: repeated, energy: [4, 10], range: [55, 79], level: 1.25, reverb: 0.42, pan: -0.3, patterns: [{energy: 4, grid: "x.x.x.x.x.x.x.x."}, {energy: 7, grid: "x.xxx.xxx.xxx.xx"}, {energy: 9, grid: "xxxxxxxxxxxxxxxx"}]}
+  keys: {patch: horns, style: stabs, energy: [3.5, 10], range: [48, 67], level: 0.6, reverb: 0.45, pan: 0.2, patterns: [{energy: 3.5, grid: "x..............."}, {energy: 6, grid: "x...........x..."}, {energy: 9, grid: "x.....x.....x..."}]}
+  kick: {patch: timpani, style: timpani, energy: [5, 10], range: [40, 53], level: 0.85, reverb: 0.35, pan: 0.1, patterns: [{energy: 5, grid: "x..............................."}, {energy: 7, grid: "x.......................x......."}, {energy: 9, grid: "x...........x...x.............xx"}]}
+  snare: {patch: snare_field, style: field, energy: [6, 10], level: 0.45, reverb: 0.35, pan: -0.1}
+  perc: {patch: crash, style: pattern, energy: [8.5, 10], level: 0.35, reverb: 0.4, patterns: [{energy: 9, grid: "x..............................................................................................................................."}]}

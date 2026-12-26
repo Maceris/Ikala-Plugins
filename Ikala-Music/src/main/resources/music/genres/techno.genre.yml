@@ -1,0 +1,21 @@
+# A hard kick with a rumble behind it, open hats, stabs and an acid line whose filter never sits still.
+name: Techno
+family: loop
+tempo: [126, 144]
+volume: -2
+scales: [dorian, minor, phrygian]
+chordSize: 3
+barsPerChord: 8
+loopLength: 2
+harmony: vamp
+habits: {stay: 1.2, contrast: 0.9, return: 0.9}
+parts:
+  pad: {patch: wide_saws, style: held, energy: [0, 6], range: [50, 69], level: 0.4, reverb: 0.45, duck: 0.8}
+  kick: {patch: kick_hard, style: pattern, energy: [1, 10], level: 0.85, reverb: 0.03, patterns: [{energy: 5, grid: "x...x...x...x..."}]}
+  bass: {patch: rumble, style: rumble, energy: [1.5, 10], range: [29, 41], level: 1.8, reverb: 0.06, duck: 0.75}
+  hats: {patch: hat_tight, alt: hat_open, style: pattern, energy: [2, 10], level: 0.48, pan: 0.12, patterns: [{energy: 2, grid: "..a...a...a...a."}, {energy: 5, grid: "x.a.x.axx.a.x.ax"}, {energy: 8, grid: "xxaxxxaxxxaxxxax"}]}
+  arp: {patch: acid, style: riff, energy: [3, 10], range: [41, 62], level: 1.9, reverb: 0.12, delay: 0.25, duck: 0.35, patterns: [{energy: 4, grid: "x..x..x.x..xx.x."}, {energy: 8, grid: "x.xxx.xxx.xx.xxx"}]}
+  keys: {patch: stab, style: stabs, energy: [3.5, 10], range: [55, 72], level: 0.95, reverb: 0.35, delay: 0.45, pan: -0.2, duck: 0.4, patterns: [{energy: 4, grid: "...x..........x....x............"}, {energy: 7, grid: "..x..x.....x..x...x..x..x....x.."}]}
+  snare: {patch: clap, style: pattern, energy: [3.5, 10], level: 0.55, reverb: 0.25, patterns: [{energy: 5, grid: "....x.......x..."}, {energy: 9, grid: "....x..o....x.o."}]}
+  perc: {patch: tom, alt: ride, style: pattern, energy: [5, 10], level: 0.38, pan: -0.25, patterns: [{energy: 6, grid: "...x..x..x....x...x..x....x..x.."}, {energy: 9, grid: "a..xa.x.ax..a.x.a.x.ax..a..xa.x."}]}
+  lead: {patch: synth_pluck, style: motif, energy: [7, 10], range: [62, 82], level: 0.8, reverb: 0.3, delay: 0.45}

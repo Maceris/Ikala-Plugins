@@ -12,8 +12,10 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Factory-Client` - The client-side part of a factory game.
 * `Factory-Core` - The core of a factory game.
 * `Factory-Server` - The server-side part of a factory game.
+* `Ikala-Audio` - Plays and mixes streams of audio.
 * `Ikala-Characters` - Character and animal design: body plans with swappable parts, sliders, palettes and FX, plus their animation.
 * `Ikala-Graphics` - Proivides utilities for graphics, using LWJGL.
+* `Ikala-Music` - Composes music as it plays, from genres kept as data.
 * `Ikala-Permissions` - Provides role-based permissions to provide fine-grained control over what can and can't be done in a game.
 * `RPG-GUI` (Deprecated) - A Graphical User Interface relating to RPGs.
 * `RPG-Inventory` (Deprecated) - An RPG inventory system, using items from the item plugin.

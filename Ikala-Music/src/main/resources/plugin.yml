@@ -1,0 +1,9 @@
+---
+name: Ikala-Music
+version: 0.0.1-alpha
+description: Composes and plays music as it goes
+authors: [maceris]
+main-class: com.ikalagaming.music.MusicPlugin
+dependencies: [Ikala-Audio]
+soft-dependencies: []
+libraries: []

@@ -1,0 +1,20 @@
+# A piano trio with a walking bass.
+name: Jazz trio
+family: solo
+tempo: [96, 168]
+volume: 1.2
+stepsPerBeat: 3
+swing: 2
+scales: [major, dorian, minor]
+chordSize: 4
+barsPerChord: 1
+loopLength: 4
+harmony: jazz
+habits: {stay: 0.8, contrast: 1.2, return: 1.2}
+parts:
+  bass: {patch: upright, style: walk, energy: [0, 10], range: [33, 52], level: 1, reverb: 0.1}
+  keys: {patch: soft_piano, style: stabs, energy: [0.5, 10], range: [52, 70], level: 0.5, reverb: 0.2, patterns: [{energy: 2, grid: "x....x......"}, {energy: 5, grid: "..x..x...x.."}, {energy: 8, grid: "x.x..x..x..x"}]}
+  lead: {patch: soft_piano, style: motif, energy: [2, 10], range: [64, 86], level: 0.8, reverb: 0.2, pan: 0.1}
+  hats: {patch: ride, style: pattern, energy: [2, 10], level: 0.39, pan: 0.25, patterns: [{energy: 3, grid: "x..x.ox..x.o"}, {energy: 7, grid: "x..X.xx..X.x"}]}
+  snare: {patch: brush, style: pattern, energy: [3, 10], level: 0.3, patterns: [{energy: 4, grid: "...x.....x.."}, {energy: 8, grid: "..ox..o..x.o"}]}
+  kick: {patch: kick_soft, style: pattern, energy: [6.5, 10], level: 0.4, patterns: [{energy: 6, grid: "x.....o....."}, {energy: 9, grid: "x....xo...o."}]}

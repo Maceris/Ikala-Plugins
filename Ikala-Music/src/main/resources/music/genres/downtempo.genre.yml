@@ -1,0 +1,21 @@
+# Relaxed beats, deep bass and echo.
+name: Downtempo
+family: loop
+tempo: [82, 96]
+volume: -1
+swing: 1.15
+scales: [mixolydian, dorian, minor, phrygian]
+chordSize: 4
+barsPerChord: 2
+loopLength: 2
+harmony: vamp
+habits: {stay: 1.2, contrast: 0.9, return: 1}
+parts:
+  pad: {patch: warm_pad, style: held, energy: [0, 10], range: [50, 70], level: 0.6, reverb: 0.35, duck: 0.35}
+  bass: {patch: sub_bass, style: kick, energy: [1, 10], range: [33, 47], level: 0.95, reverb: 0}
+  keys: {patch: epiano, style: stabs, energy: [2, 10], range: [55, 74], level: 0.5, reverb: 0.25, delay: 0.35, pan: -0.2, patterns: [{energy: 3, grid: "......x........."}, {energy: 6, grid: "...x..x...x....."}]}
+  kick: {patch: kick_soft, style: pattern, energy: [2.5, 10], level: 0.9, reverb: 0.02, patterns: [{energy: 3, grid: "x.........x....."}, {energy: 6, grid: "x..x......x..x.."}]}
+  snare: {patch: snare_soft, style: pattern, energy: [3, 10], level: 0.55, reverb: 0.15, patterns: [{energy: 4, grid: "....x.......x..."}]}
+  hats: {patch: hat_soft, style: pattern, energy: [3.5, 10], level: 0.66, pan: 0.25, patterns: [{energy: 4, grid: "..x...x...x...x."}, {energy: 7, grid: "x.xxx.x.x.xxx.xo"}]}
+  lead: {patch: square_lead, style: motif, energy: [4, 10], range: [62, 82], level: 0.4, reverb: 0.3, delay: 0.35, pan: 0.15}
+  perc: {patch: shaker, style: pattern, energy: [6, 10], level: 0.42, pan: -0.3, patterns: [{energy: 6, grid: "x.oxx.oxx.oxx.ox"}]}

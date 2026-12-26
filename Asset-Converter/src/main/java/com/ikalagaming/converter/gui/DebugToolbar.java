@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.gui;
 
 import com.ikalagaming.converter.ConverterPlugin;
+import com.ikalagaming.converter.music.MusicTool;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.WindowManager;
 import com.ikalagaming.graphics.gui.component.Checkbox;
@@ -42,6 +43,9 @@ public class DebugToolbar extends MainToolbar {
             if (IkGui.beginMenu("Windows")) {
                 ikDemoWindow.draw(width, height);
                 graphicsWindow.draw(width, height);
+                if (MusicTool.available() && IkGui.menuItem(MusicTool.LABEL)) {
+                    MusicTool.open(windowManager);
+                }
                 IkGui.endMenu();
             }
             IkGui.pushStyleColor(ColorType.TEXT, Color.rgba(1f, 0.1f, 0.1f, 1.0f));
