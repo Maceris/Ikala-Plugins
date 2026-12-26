@@ -52,8 +52,8 @@ import javax.annotation.Nullable;
  * vec4 positionLow;   // xyz: low part of the world position, w: the slot's generation plus 1,
  *                     //    as int bits, so a new instance in a slot takes no old motion
  * vec4 rotation;      // quaternion x, y, z, w
- * uvec4 info;         // x: flags (FLAG_ALIVE, FLAG_MOVING, visibility mask in bits 8-15,
- *                     //    view in bits 16-31),
+ * uvec4 info;         // x: flags (FLAG_ALIVE, FLAG_MOVING, camera fade in bits 2-7,
+ *                     //    visibility mask in bits 8-15, view in bits 16-31),
  *                     // y: first model mesh, z: mesh count, w: first override
  * </pre>
  *
@@ -92,6 +92,15 @@ public class InstanceTable {
      * the sky occlusion map, kept from frame to frame, leaves it out.
      */
     public static final int FLAG_MOVING = 2;
+
+    /**
+     * Where the camera fade starts in the flags: how much of the instance the camera sees through,
+     * from 0 to {@link #CAMERA_FADE_GONE}. Everything but the camera's own view ignores it.
+     */
+    public static final int CAMERA_FADE_SHIFT = 2;
+
+    /** The camera fade of an instance the camera doesn't draw at all, and the bits it takes. */
+    public static final int CAMERA_FADE_GONE = 0x3F;
 
     /** Where the visibility mask starts in the flags, for ray tracing to filter instances by. */
     public static final int VISIBILITY_MASK_SHIFT = 8;
@@ -272,6 +281,7 @@ public class InstanceTable {
      * @param overrideFirst Where its material overrides start in the override list.
      * @param moving Whether it is moving, see {@link #FLAG_MOVING}.
      * @param view The view that draws it, {@link InstanceRegistry#WORLD_VIEW} for the world.
+     * @param cameraFade How much of it the camera sees through, 0 to 1.
      */
     public static void writeEntry(
             @NonNull ByteBuffer out,
@@ -284,7 +294,8 @@ public class InstanceTable {
             int meshCount,
             int overrideFirst,
             boolean moving,
-            int view) {
+            int view,
+            float cameraFade) {
         final int base = out.position();
         out.putFloat(base + POSITION_HIGH_OFFSET, high(position.x()));
         out.putFloat(base + POSITION_HIGH_OFFSET + Float.BYTES, high(position.y()));
@@ -305,6 +316,7 @@ public class InstanceTable {
                 alive
                         ? FLAG_ALIVE
                                 | (moving ? FLAG_MOVING : 0)
+                                | packCameraFade(cameraFade) << CAMERA_FADE_SHIFT
                                 | rays << VISIBILITY_MASK_SHIFT
                                 | view << VIEW_SHIFT
                         : 0;
@@ -312,6 +324,23 @@ public class InstanceTable {
         out.putInt(base + INFO_OFFSET + Integer.BYTES, alive ? meshFirst : 0);
         out.putInt(base + INFO_OFFSET + 2 * Integer.BYTES, alive ? meshCount : 0);
         out.putInt(base + INFO_OFFSET + 3 * Integer.BYTES, alive ? overrideFirst : 0);
+    }
+
+    /**
+     * A camera fade as the flags hold it. Only a fade of exactly 0 is drawn whole and only one of
+     * exactly 1 is left out, so an instance on its way between them is always dithered.
+     *
+     * @param fade From 0 to 1.
+     * @return From 0 to {@link #CAMERA_FADE_GONE}.
+     */
+    static int packCameraFade(float fade) {
+        if (fade <= 0) {
+            return 0;
+        }
+        if (fade >= 1) {
+            return CAMERA_FADE_GONE;
+        }
+        return Math.clamp(Math.round(fade * CAMERA_FADE_GONE), 1, CAMERA_FADE_GONE - 1);
     }
 
     /**
@@ -461,7 +490,9 @@ public class InstanceTable {
                 int overrideFirst,
                 @Nullable Model model,
                 boolean moving,
-                int view) {
+                int view,
+                float cameraFade,
+                boolean fadeOnly) {
             writeEntry(
                     instanceEntries.next(changed),
                     generation,
@@ -473,7 +504,12 @@ public class InstanceTable {
                     meshCount,
                     overrideFirst,
                     moving,
-                    view);
+                    view,
+                    cameraFade);
+            if (fadeOnly) {
+                // What the camera sees through still casts, so the sky map is still right
+                return;
+            }
             // Previews' models cast nothing into the world's sky map
             skyCasters.changed(
                     changed,

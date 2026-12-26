@@ -501,7 +501,8 @@ public class InstanceDrawUpdate implements RenderStage {
 
         final InstanceTable.Snapshot snapshot = instances.getSnapshot();
         if (vulkanState.pointShadows.getMapCount() > 0) {
-            vulkanState.pointShadows.setDynamics(dynamics(snapshot.models(), instances));
+            vulkanState.pointShadows.setDynamics(
+                    dynamics(snapshot.models(), instances, scene.getMaterialCache()));
         }
         final MeshRegistry meshes = vulkanState.geometry.getRegistry();
         final MeshRegistry bakedMeshes = vulkanState.bakedGeometry.getRegistry();
@@ -1025,10 +1026,13 @@ public class InstanceDrawUpdate implements RenderStage {
      *
      * @param models The models with instances.
      * @param instances The instance table.
+     * @param cache Looks up material indices.
      * @return The instances.
      */
     private static List<PointShadows.Dynamic> dynamics(
-            @NonNull List<InstanceTable.ModelCount> models, @NonNull InstanceTable instances) {
+            @NonNull List<InstanceTable.ModelCount> models,
+            @NonNull InstanceTable instances,
+            @NonNull MaterialCache cache) {
         final List<PointShadows.Dynamic> out = new ArrayList<>();
         for (InstanceTable.ModelCount modelCount : models) {
             final Model model = modelCount.model();
@@ -1036,11 +1040,17 @@ public class InstanceDrawUpdate implements RenderStage {
                 continue;
             }
             final List<MeshHandle> meshes = new ArrayList<>();
+            // Where each mesh is in the model, and its own material
+            final List<Integer> meshIndices = new ArrayList<>();
+            final List<Integer> ownMaterials = new ArrayList<>();
             double reach = 0;
-            for (MeshData mesh : model.getMeshDataList()) {
+            for (int i = 0; i < model.getMeshDataList().size(); ++i) {
+                final MeshData mesh = model.getMeshDataList().get(i);
                 final MeshHandle handle = mesh.getMesh();
                 if (handle != null && handle.kind() == MeshKind.STANDARD) {
                     meshes.add(handle);
+                    meshIndices.add(i);
+                    ownMaterials.add(cache.getMaterialIndex(mesh.getMaterial()));
                     reach =
                             Math.max(
                                     reach,
@@ -1053,15 +1063,50 @@ public class InstanceDrawUpdate implements RenderStage {
             final double modelReach = reach;
             instances
                     .getRegistry()
-                    .visitTransforms(
+                    .visitPlaced(
                             model,
-                            (slot, alive, position, rotation, scale) ->
+                            (slot, position, scale, overrides) ->
                                     out.add(
                                             new PointShadows.Dynamic(
                                                     slot,
                                                     new Vector3d(position),
                                                     modelReach * scale,
-                                                    meshes)));
+                                                    meshes,
+                                                    materialsOf(
+                                                            meshIndices,
+                                                            ownMaterials,
+                                                            overrides,
+                                                            cache))));
+        }
+        return out;
+    }
+
+    /**
+     * The material index each of an instance's meshes is drawn with: its override, or the mesh's
+     * own where it has none.
+     *
+     * @param meshIndices Where each mesh is in the model.
+     * @param own Each mesh's own material index.
+     * @param overrides The instance's override for each of the model's meshes, null for none.
+     * @param cache Looks up material indices.
+     * @return The indices; {@code own} itself if nothing is overridden.
+     */
+    static List<Integer> materialsOf(
+            @NonNull List<Integer> meshIndices,
+            @NonNull List<Integer> own,
+            @NonNull Material[] overrides,
+            @NonNull MaterialCache cache) {
+        List<Integer> out = own;
+        for (int i = 0; i < own.size(); ++i) {
+            final int mesh = meshIndices.get(i);
+            // As cull.comp does, an override that isn't in the cache counts as none
+            final int index = mesh < overrides.length ? cache.getMaterialIndex(overrides[mesh]) : 0;
+            if (index != 0) {
+                if (out == own) {
+                    out = new ArrayList<>(own);
+                }
+                out.set(i, index);
+            }
         }
         return out;
     }

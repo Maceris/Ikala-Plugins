@@ -62,6 +62,7 @@ class InstanceTableTest {
                     2,
                     9,
                     true,
+                    0,
                     0);
             assertEquals(InstanceTable.ENTRY_SIZE, out.position(), "The position is unchanged");
 
@@ -98,13 +99,13 @@ class InstanceTableTest {
             assertEquals(0, out.getInt(InstanceTable.INFO_OFFSET));
 
             InstanceTable.writeEntry(
-                    out, 7, false, new Vector3d(), new Quaternionf(), 0, 5, 2, 9, true, 0);
+                    out, 7, false, new Vector3d(), new Quaternionf(), 0, 5, 2, 9, true, 0, 1);
             assertEquals(0, out.getInt(base + InstanceTable.INFO_OFFSET), "Not alive");
             assertEquals(0, out.getInt(base + InstanceTable.INFO_OFFSET + 4), "No meshes");
 
             // A preview's instance keeps its view and is hidden from the world's ray queries
             InstanceTable.writeEntry(
-                    out, 0, true, new Vector3d(), new Quaternionf(), 1, 5, 2, 9, false, 0xFFFF);
+                    out, 0, true, new Vector3d(), new Quaternionf(), 1, 5, 2, 9, false, 0xFFFF, 0);
             flags = out.getInt(base + InstanceTable.INFO_OFFSET);
             assertEquals(0xFFFF, flags >>> InstanceTable.VIEW_SHIFT);
             assertEquals(0, flags >>> InstanceTable.VISIBILITY_MASK_SHIFT & 0xFF);
@@ -112,5 +113,32 @@ class InstanceTableTest {
         } finally {
             MemoryUtil.memFree(out);
         }
+    }
+
+    @Test
+    void cameraFadeSharesTheFlagsWithoutTouchingTheRest() {
+        ByteBuffer out = MemoryUtil.memCalloc(InstanceTable.ENTRY_SIZE);
+        try {
+            InstanceTable.writeEntry(
+                    out, 0, true, new Vector3d(), new Quaternionf(), 1, 5, 2, 9, true, 7, 1);
+            final int flags = out.getInt(InstanceTable.INFO_OFFSET);
+            assertEquals(
+                    InstanceTable.CAMERA_FADE_GONE,
+                    flags >>> InstanceTable.CAMERA_FADE_SHIFT & InstanceTable.CAMERA_FADE_GONE);
+            assertEquals(InstanceTable.FLAG_ALIVE | InstanceTable.FLAG_MOVING, flags & 3);
+            assertEquals(0, flags >>> InstanceTable.VISIBILITY_MASK_SHIFT & 0xFF);
+            assertEquals(7, flags >>> InstanceTable.VIEW_SHIFT);
+        } finally {
+            MemoryUtil.memFree(out);
+        }
+    }
+
+    @Test
+    void onlyTheEndsOfACameraFadeAreWholeOrGone() {
+        assertEquals(0, InstanceTable.packCameraFade(0));
+        assertEquals(1, InstanceTable.packCameraFade(1e-6f));
+        assertEquals(32, InstanceTable.packCameraFade(0.5f));
+        assertEquals(InstanceTable.CAMERA_FADE_GONE - 1, InstanceTable.packCameraFade(1 - 1e-6f));
+        assertEquals(InstanceTable.CAMERA_FADE_GONE, InstanceTable.packCameraFade(1));
     }
 }

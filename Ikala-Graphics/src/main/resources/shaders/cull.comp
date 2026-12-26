@@ -146,6 +146,13 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 const uint FLAG_ALIVE = 1;
 // Set in the flags of instances that are moving, which the sky map leaves out
 const uint FLAG_MOVING = 2;
+// Where how much of an instance the camera sees through starts in its flags, how many bits it takes,
+// and its value for one the camera doesn't draw at all, see InstanceTable
+const int CAMERA_FADE_SHIFT = 2;
+const int CAMERA_FADE_BITS = 6;
+const uint CAMERA_FADE_GONE = 63;
+// Where the scene lists carry it above the material index, see scene_vertex.glsl
+const uint VISIBLE_FADE_SHIFT = 26;
 
 // A model mesh whose mesh isn't registered
 const uint NO_MESH = 0xFFFFFFFFu;
@@ -298,6 +305,10 @@ void main()
     if ((instance.info.x & FLAG_ALIVE) == 0 || (instance.info.x >> VIEW_SHIFT) != view.viewID) {
         return;
     }
+    // Only the camera's pass sees through instances; they still cast into the others
+    uint fade = pass == 0
+        ? bitfieldExtract(instance.info.x, CAMERA_FADE_SHIFT, CAMERA_FADE_BITS)
+        : 0u;
     mat4 model = matrices.matrices[slot];
     // Transforming a box: the center moves, and the extents grow by the absolute rotation and scale
     mat3 absolute = mat3(abs(model[0].xyz), abs(model[1].xyz), abs(model[2].xyz));
@@ -325,7 +336,8 @@ void main()
         bool kept = modelMesh.kind != KIND_STANDARD || pass == PASS_SKY;
         uint planes = pass > 0 && kept ? PASS_COUNT + pass : pass;
         bool inView = inFrustum(planes, center, extents)
-            && (pass != PASS_SKY || (instance.info.x & FLAG_MOVING) == 0);
+            && (pass != PASS_SKY || (instance.info.x & FLAG_MOVING) == 0)
+            && fade != CAMERA_FADE_GONE;
         uint entry = instance.info.w + i;
         uint material = overrides.overrides[entry];
         if (material == 0) {
@@ -347,7 +359,8 @@ void main()
                     draw(LIST_TRANSLUCENT_SHADOW, modelMesh.kind, modelMesh.slot, slot, material);
                 }
             }
-            if (phase == PHASE_LATE && pass == 0 && inView) {
+            // Blending has no dither to fade by, so it goes halfway
+            if (phase == PHASE_LATE && pass == 0 && inView && fade * 2 < CAMERA_FADE_GONE) {
                 if ((view.flags & FLAG_PYRAMID_VALID) != 0 && occluded(center, extents)) {
                     atomicAdd(counters.counters[COUNTER_OCCLUDED], 1u);
                 } else {
@@ -364,7 +377,8 @@ void main()
             if (pass == 0) {
                 // With occlusion on, what wasn't visible last frame waits for the late test
                 if ((view.flags & FLAG_OCCLUSION) == 0 || history.history[entry] != 0) {
-                    draw(LIST_SCENE_EARLY, modelMesh.kind, modelMesh.slot, slot, material);
+                    draw(LIST_SCENE_EARLY, modelMesh.kind, modelMesh.slot, slot,
+                        material | fade << VISIBLE_FADE_SHIFT);
                 }
             } else {
                 draw(LIST_FIRST_CASCADE + pass - 1, modelMesh.kind, modelMesh.slot, slot, material);
@@ -380,7 +394,8 @@ void main()
         bool drawnEarly = history.history[entry] != 0;
         history.history[entry] = seen ? 1u : 0u;
         if (seen && !drawnEarly) {
-            draw(LIST_SCENE_LATE, modelMesh.kind, modelMesh.slot, slot, material);
+            draw(LIST_SCENE_LATE, modelMesh.kind, modelMesh.slot, slot,
+                material | fade << VISIBLE_FADE_SHIFT);
         }
     }
 }

@@ -17,7 +17,8 @@ layout(location = 5) in vec4 outWorldPosition;
 layout(location = 6) flat in uint outMaterialIdx;
 // A model instance's material remaps, from in the low 16 bits and to in the high, see scene_lod.vert
 layout(location = 7) flat in uvec4 outRemaps;
-// A seed per triangle for a shell's threshold, its first vertex's index, see scene_lod.vert
+// A seed per triangle for a shell's threshold, its first vertex's index, see scene_lod.vert; without
+// TRIPLANAR, how much of the instance the camera sees through, 0 to 63, see scene_vertex.glsl
 layout(location = 8) flat in uint outShellSeed;
 // Tint colors, packed sRGB, one per tint mask channel, white for none; read only when TINTED
 layout(location = 9) flat in uvec4 outTint;
@@ -62,6 +63,9 @@ layout(push_constant) uniform SceneConstants {
     // Nonzero to color sections' cut out meshes by source, see DebugVisualizers.volumeSources
     uint debugSources;
 };
+
+// The camera fade of an instance that isn't drawn, see InstanceTable
+const float CAMERA_FADE_GONE = 63.0;
 
 // The flat color sections' cut out meshes take when colored by source
 const vec3 MESH_SOURCE_COLOR = vec3(0.0, 0.8, 0.8);
@@ -271,6 +275,12 @@ void main() {
         if (!covered) {
             discard;
         }
+    }
+    // An instance the camera partly sees through leaves out a share of its pixels, different ones
+    // each frame, which temporal antialiasing blends
+    if (ALPHA_TEST && !TRIPLANAR && outShellSeed > 0u
+            && volumeDither(gl_FragCoord.xy, frame) < float(outShellSeed) / CAMERA_FADE_GONE) {
+        discard;
     }
     if (VOLUME_FADE && volumeTakes(gl_FragCoord.xy, frame, length(outViewPosition.xyz),
             volumeFadeStart, volumeFadeLength)) {

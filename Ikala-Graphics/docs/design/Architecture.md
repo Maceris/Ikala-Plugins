@@ -109,6 +109,20 @@ With many tiny meshes, the cost is draw calls, not triangles, so the GPU decides
 - Path tracing is kept possible: culling only shapes the raster draw lists, the instance table holds every
   instance, and the arena and mesh table are readable by device address.
 
+## Seeing past what is in the way
+
+A camera looking into a room from outside needs its ceiling and near walls gone, without the room filling with
+daylight. `Instances.setCameraFade` says how much of an instance the camera sees through, and nothing else:
+
+- **It still casts shadows, blocks sky light and shows in traced rays.** Removing the instance would light the room as
+  if it had no roof.
+- **The caller decides what is in the way.** That depends on what the pieces mean, which Graphics doesn't know.
+- **A partial fade is dithered,** and TAA blends it. Real transparency would move a wall to another pass and change its
+  lighting halfway through the fade. See-through meshes are simply dropped at half.
+- **Changing only the fade doesn't count as moving,** so shadow maps and the sky map kept from frame to frame stay valid.
+- **Skinned and animated instances ignore it, and baked sections aren't instances a caller can fade.** Pieces that need to
+  fade are placed as plain instances.
+
 ## Platform: MoltenVK
 
 macOS runs through MoltenVK, so the design avoids what it lacks (as known when written; check current MoltenVK):

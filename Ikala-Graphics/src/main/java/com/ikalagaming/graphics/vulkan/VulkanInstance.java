@@ -2103,6 +2103,11 @@ public class VulkanInstance {
                         "shaders/point_shadow.vert",
                         ShaderVulkan.Type.VERTEX,
                         ShaderVulkan.Location.BUNDLED));
+        pointModules.add(
+                new ShaderVulkan.ShaderModuleData(
+                        SHADOW_CUTOUT_FRAGMENT,
+                        ShaderVulkan.Type.FRAGMENT,
+                        ShaderVulkan.Location.BUNDLED));
         shaderMap.addShader(RenderStage.Type.POINT_SHADOW, new ShaderVulkan(pointModules, state));
 
         List<ShaderVulkan.ShaderModuleData> pointBakedModules = new ArrayList<>();

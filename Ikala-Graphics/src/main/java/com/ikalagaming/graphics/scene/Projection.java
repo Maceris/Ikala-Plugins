@@ -9,8 +9,14 @@ import org.joml.Matrix4f;
  */
 @Getter
 public class Projection {
-    /** The field of view in radians. */
-    private static final float FOV = (float) Math.toRadians(60.0f);
+    /** The vertical field of view until another is set, in radians. */
+    public static final float DEFAULT_FIELD_OF_VIEW = (float) Math.toRadians(60.0f);
+
+    /** The narrowest vertical field of view, in radians. */
+    public static final float MIN_FIELD_OF_VIEW = (float) Math.toRadians(5.0f);
+
+    /** The widest vertical field of view, in radians. */
+    public static final float MAX_FIELD_OF_VIEW = (float) Math.toRadians(120.0f);
 
     /** The far clipping plane distance, in world units. */
     public static final float Z_FAR = 1000.f;
@@ -47,6 +53,13 @@ public class Projection {
      * @return The inverse jittered projection matrix.
      */
     private final Matrix4f inverseJitteredProjectionMatrix;
+
+    /**
+     * How much the camera sees from bottom to top.
+     *
+     * @return The vertical field of view, in radians.
+     */
+    private float fieldOfView = DEFAULT_FIELD_OF_VIEW;
 
     /** The screen's width in pixels. */
     private int width;
@@ -91,11 +104,30 @@ public class Projection {
     public void updateProjMatrix(int width, int height) {
         // Vulkan clip space depth is [0, 1]
         projectionMatrix.setPerspective(
-                Projection.FOV, (float) width / height, Projection.Z_NEAR, Projection.Z_FAR, true);
+                fieldOfView, (float) width / height, Projection.Z_NEAR, Projection.Z_FAR, true);
         inverseProjectionMatrix.set(projectionMatrix).invert();
         this.width = width;
         this.height = height;
         setJitter(jitterX, jitterY);
+    }
+
+    /**
+     * Change how much the camera sees from bottom to top. Render thread only, such as in a frame
+     * task.
+     *
+     * @param radians The vertical field of view, in radians, kept within {@link #MIN_FIELD_OF_VIEW}
+     *     and {@link #MAX_FIELD_OF_VIEW}.
+     * @throws IllegalArgumentException If it isn't a finite number.
+     */
+    public void setFieldOfView(float radians) {
+        if (!Float.isFinite(radians)) {
+            throw new IllegalArgumentException("Field of view " + radians + " is not finite");
+        }
+        final float next = Math.clamp(radians, MIN_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW);
+        if (next != fieldOfView) {
+            fieldOfView = next;
+            updateProjMatrix(width, height);
+        }
     }
 
     /**

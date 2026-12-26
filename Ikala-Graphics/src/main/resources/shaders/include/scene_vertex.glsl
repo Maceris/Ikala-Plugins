@@ -29,7 +29,8 @@ layout(location = 6) flat out uint outMaterialIdx;
 #ifndef SCENE_TRANSPARENT
 // A model instance's material remaps, see scene_lod.vert; none here
 layout(location = 7) flat out uvec4 outRemaps;
-// A seed per triangle for a shell's threshold, see scene_lod.vert; no shells here
+// A seed per triangle for a shell's threshold in scene_lod.vert; there are no shells here, so this
+// is how much of the instance the camera sees through, 0 to 63, for scene.frag to dither
 layout(location = 8) flat out uint outShellSeed;
 // No tint: scene.frag reads these only for skinned meshes, see scene_skinned.vert, but Vulkan
 // wants every input it declares written
@@ -63,7 +64,8 @@ layout(std430, set = SCENE_SET, binding = 2) readonly buffer Materials {
 };
 
 // What this pass draws, written by the culling pass: (instance slot, material) per instance,
-// grouped by mesh. Each draw command's first instance points at its mesh's group.
+// grouped by mesh. Each draw command's first instance points at its mesh's group. The scene's lists
+// carry how much of the instance the camera sees through in the material's top bits.
 layout(std430, set = SCENE_SET, binding = 3) readonly buffer Visible {
     uvec2 visible[];
 };
@@ -73,6 +75,11 @@ layout(std430, set = SCENE_SET, binding = 3) readonly buffer Visible {
 layout(std430, set = SCENE_SET, binding = 4) readonly buffer PreviousMatrices {
     mat4 previousModelMatrices[];
 };
+#endif
+
+#ifndef SCENE_TRANSPARENT
+// Where the camera fade starts above the material index, see cull.comp
+const uint VISIBLE_FADE_SHIFT = 26u;
 #endif
 
 void main()
@@ -86,8 +93,9 @@ void main()
     uvec2 instance = visible[gl_InstanceIndex];
     outMaterialIdx = instance.y;
 #ifndef SCENE_TRANSPARENT
+    outMaterialIdx = instance.y & ((1u << VISIBLE_FADE_SHIFT) - 1u);
     outRemaps = uvec4(0xFFFFFFFFu);
-    outShellSeed = 0u;
+    outShellSeed = instance.y >> VISIBLE_FADE_SHIFT;
     outTint = uvec4(0xFFFFFFFFu);
     outTintMask = 0u;
     outDecalCoord = vec4(0.0);

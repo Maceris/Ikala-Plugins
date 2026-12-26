@@ -96,6 +96,8 @@ class InstanceRegistryTest {
         final Map<Model, Integer> models = new LinkedHashMap<>();
         final Map<Integer, Boolean> movingSlots = new LinkedHashMap<>();
         final Map<Integer, Integer> views = new LinkedHashMap<>();
+        final Map<Integer, Float> cameraFades = new LinkedHashMap<>();
+        final Map<Integer, Boolean> fadeOnly = new LinkedHashMap<>();
         InstanceRegistry.Capacities capacities;
 
         @Override
@@ -111,10 +113,14 @@ class InstanceRegistryTest {
                 int overrideFirst,
                 Model model,
                 boolean moving,
-                int view) {
+                int view,
+                float cameraFade,
+                boolean onlyFaded) {
             instances.add(new Change(slot, alive, new Vector3d(position), scale));
             movingSlots.put(slot, moving);
             views.put(slot, view);
+            cameraFades.put(slot, cameraFade);
+            fadeOnly.put(slot, onlyFaded);
             instanceLists.add(new int[] {meshFirst, meshCount, overrideFirst});
         }
 
@@ -148,6 +154,48 @@ class InstanceRegistryTest {
         List<Integer> slots = new ArrayList<>();
         registry.visit(model, (slot, materials, animation) -> slots.add(slot));
         return slots.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    @Test
+    void cameraFadeIsHandedOverWithoutCountingAsAMove() {
+        InstanceHandle a = place("p", ball, 1);
+        Recorded placed = take();
+        assertEquals(0f, placed.cameraFades.get(a.slot()));
+        assertEquals(Boolean.FALSE, placed.fadeOnly.get(a.slot()), "New, so it casts anew");
+
+        assertTrue(registry.setCameraFade("p", a, 0.5f));
+        Recorded faded = take();
+        assertEquals(0.5f, faded.cameraFades.get(a.slot()));
+        assertEquals(Boolean.TRUE, faded.fadeOnly.get(a.slot()));
+        assertEquals(Boolean.FALSE, faded.movingSlots.get(a.slot()));
+
+        assertTrue(registry.setCameraFade("p", a, 0.5f));
+        assertTrue(take().instances.isEmpty(), "Nothing changed");
+
+        // Moved and faded in one frame: what it casts changed too
+        registry.setCameraFade("p", a, 1);
+        registry.transform("p", a, new Vector3d(9, 0, 0), null, Float.NaN);
+        Recorded both = take();
+        assertEquals(1f, both.cameraFades.get(a.slot()));
+        assertEquals(Boolean.FALSE, both.fadeOnly.get(a.slot()));
+
+        // A new instance in the slot isn't faded
+        registry.free(registry.remove("p", a));
+        InstanceHandle b = place("p", ball, 2);
+        assertEquals(a.slot(), b.slot());
+        assertEquals(0f, take().cameraFades.get(b.slot()));
+        assertFalse(registry.setCameraFade("p", a, 1), "Stale");
+        assertFalse(registry.setCameraFade("other", b, 1), "Not theirs");
+        assertTrue(take().instances.isEmpty());
+    }
+
+    @Test
+    void cameraFadeOutOfRangeIsRefused() {
+        InstanceHandle a = place("p", ball, 1);
+        for (float fade : new float[] {-0.1f, 1.1f, Float.NaN}) {
+            assertThrows(
+                    IllegalArgumentException.class, () -> registry.setCameraFade("p", a, fade));
+        }
     }
 
     @Test
@@ -248,6 +296,27 @@ class InstanceRegistryTest {
         assertArrayEquals(new int[] {c.slot()}, slotsOf(ball));
         assertEquals(2, registry.removeAllOf(ball).size() + registry.removeAllOf(cube).size());
         assertEquals(0, registry.getInstanceCount());
+    }
+
+    @Test
+    void placedInstancesAreVisitedWithTheirMaterials() {
+        final Material paper = new Material();
+        final InstanceHandle plain = place("p", ball, 1);
+        final InstanceHandle changed = place("p", ball, 2);
+        registry.setMaterial("p", changed, 0, paper);
+        final Map<Integer, Material> materials = new LinkedHashMap<>();
+        final Map<Integer, Float> scales = new LinkedHashMap<>();
+
+        registry.visitPlaced(
+                ball,
+                (slot, position, scale, overrides) -> {
+                    materials.put(slot, overrides[0]);
+                    scales.put(slot, scale);
+                });
+
+        assertEquals(List.of(plain.slot(), changed.slot()), List.copyOf(scales.keySet()));
+        assertNull(materials.get(plain.slot()));
+        assertSame(paper, materials.get(changed.slot()));
     }
 
     @Test

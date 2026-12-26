@@ -124,12 +124,15 @@ public class PointShadows {
      * @param position Where it is, in the world.
      * @param radius How far its meshes reach from there, in meters.
      * @param meshes Its standard meshes.
+     * @param materials The material index of each of those meshes, whose texture can cut holes in
+     *     its shadow. Shared between instances, so don't change it.
      */
     public record Dynamic(
             int slot,
             @NonNull Vector3dc position,
             double radius,
-            @NonNull List<MeshHandle> meshes) {}
+            @NonNull List<MeshHandle> meshes,
+            @NonNull List<Integer> materials) {}
 
     /**
      * One face to draw this frame.

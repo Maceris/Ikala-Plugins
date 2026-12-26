@@ -152,6 +152,28 @@ public final class Instances {
     }
 
     /**
+     * Change how much of an instance the camera sees through, to look past what is in the way, like
+     * the roof over a room. Only the camera's own view changes: the instance still casts shadows,
+     * still keeps out the sky's light and still shows in traced reflections, so what is behind it
+     * is lit as if it were there.
+     *
+     * <p>Between 0 and 1, that share of the instance's pixels is left out, picked by a dither that
+     * temporal anti-aliasing blends, so this is for going from one end to the other over a few
+     * frames. See-through meshes don't blend; they are drawn until halfway. Animated models and
+     * skinned characters ignore it.
+     *
+     * @param instance The instance.
+     * @param fade From 0, drawn whole, to 1, not drawn.
+     * @throws IllegalArgumentException If the fade is outside 0 to 1.
+     */
+    public void setCameraFade(@Nullable InstanceHandle instance, float fade) {
+        InstanceRegistry registry = registry();
+        if (registry != null && !registry.setCameraFade(owner(), instance, fade)) {
+            ignored(registry, instance, "fade");
+        }
+    }
+
+    /**
      * Change an instance's animation.
      *
      * @param instance The instance.

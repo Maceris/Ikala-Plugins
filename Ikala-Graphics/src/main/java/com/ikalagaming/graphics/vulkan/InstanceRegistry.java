@@ -107,6 +107,8 @@ public class InstanceRegistry {
          * @param moving Whether it moved within the last {@link #SETTLE_ROUNDS} rounds of changes,
          *     so maps kept from frame to frame leave it out.
          * @param view The view that draws it, {@link #WORLD_VIEW} for the world.
+         * @param cameraFade How much of it the camera sees through, 0 to 1.
+         * @param fadeOnly Whether nothing but the fade changed, so it casts what it did.
          */
         void instance(
                 int slot,
@@ -120,7 +122,9 @@ public class InstanceRegistry {
                 int overrideFirst,
                 @Nullable Model model,
                 boolean moving,
-                int view);
+                int view,
+                float cameraFade,
+                boolean fadeOnly);
 
         /**
          * A model mesh list entry changed.
@@ -227,6 +231,9 @@ public class InstanceRegistry {
     /** The view each slot is drawn in, {@link #WORLD_VIEW} for the world. */
     private int[] views = new int[0];
 
+    /** How much of each slot's instance the camera sees through, 0 to 1. */
+    private float[] cameraFades = new float[0];
+
     /** Slots that are free to reuse, taken lowest first, which keeps the table compact. */
     private final BitSet freeSlots = new BitSet();
 
@@ -235,6 +242,9 @@ public class InstanceRegistry {
 
     /** Slots whose GPU copy is out of date. */
     private final BitSet changed = new BitSet();
+
+    /** Changed slots where more than the camera fade changed. */
+    private final BitSet recast = new BitSet();
 
     /** Each model that has instances. */
     private final Map<Model, ModelState> byModel = new HashMap<>();
@@ -318,6 +328,7 @@ public class InstanceRegistry {
         try {
             final int slot = takeSlot();
             views[slot] = view;
+            cameraFades[slot] = 0;
             final InstanceHandle handle = new InstanceHandle(slot, generations[slot], model);
             owners[slot] = owner;
             handles[slot] = handle;
@@ -341,7 +352,7 @@ public class InstanceRegistry {
             moving.clear(slot);
             overrideFirsts[slot] = allocate(overrides, meshCount);
             changedOverrides.set(slot);
-            changed.set(slot);
+            changeLocked(slot);
             liveCount += 1;
             return handle;
         } finally {
@@ -384,7 +395,7 @@ public class InstanceRegistry {
                 moving.set(slot);
                 movedRounds[slot] = round;
             }
-            changed.set(slot);
+            changeLocked(slot);
             return true;
         } finally {
             lock.unlock();
@@ -419,7 +430,37 @@ public class InstanceRegistry {
             slotMaterials[meshIndex] = material;
             changedOverrides.set(handle.slot());
             // Handed over again too, so maps kept from frame to frame draw it again
-            changed.set(handle.slot());
+            changeLocked(handle.slot());
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Change how much of an instance the camera sees through.
+     *
+     * @param owner The key of the plugin asking, which must own it, or null to skip the check.
+     * @param handle The instance.
+     * @param fade From 0, drawn whole, to 1, not drawn.
+     * @return False if the handle is stale or owned by another plugin.
+     * @throws IllegalArgumentException If the fade is outside 0 to 1.
+     */
+    public boolean setCameraFade(
+            @Nullable String owner, @Nullable InstanceHandle handle, float fade) {
+        if (!(fade >= 0 && fade <= 1)) {
+            throw new IllegalArgumentException("Camera fade " + fade + " is outside 0 to 1");
+        }
+        lock.lock();
+        try {
+            if (!isOwnedLocked(owner, handle)) {
+                return false;
+            }
+            final int slot = handle.slot();
+            if (cameraFades[slot] != fade) {
+                cameraFades[slot] = fade;
+                changed.set(slot);
+            }
             return true;
         } finally {
             lock.unlock();
@@ -613,7 +654,7 @@ public class InstanceRegistry {
             for (int slot = moving.nextSetBit(0); slot >= 0; slot = moving.nextSetBit(slot + 1)) {
                 if (round - movedRounds[slot] > SETTLE_ROUNDS) {
                     moving.clear(slot);
-                    changed.set(slot);
+                    changeLocked(slot);
                 }
             }
             for (int slot = changed.nextSetBit(0); slot >= 0; slot = changed.nextSetBit(slot + 1)) {
@@ -632,7 +673,9 @@ public class InstanceRegistry {
                             overrideFirsts[slot],
                             handle.model(),
                             moving.get(slot),
-                            views[slot]);
+                            views[slot],
+                            cameraFades[slot],
+                            !recast.get(slot));
                     reported.set(slot);
                 } else {
                     changes.instance(
@@ -647,10 +690,13 @@ public class InstanceRegistry {
                             0,
                             null,
                             false,
-                            WORLD_VIEW);
+                            WORLD_VIEW,
+                            0,
+                            false);
                 }
             }
             changed.clear();
+            recast.clear();
             // Most frames change no models, so no iterator is made for them
             for (Model model :
                     changedModels.isEmpty()
@@ -748,6 +794,41 @@ public class InstanceRegistry {
         }
     }
 
+    /** Receives an instance's place and what its meshes are drawn with. */
+    @FunctionalInterface
+    public interface PlacedVisitor {
+        /**
+         * Visit an instance. Don't keep or change what is passed.
+         *
+         * @param slot The instance's slot.
+         * @param position Where it is, in the world.
+         * @param scale Its scale.
+         * @param materials The material override for each mesh, null entries for none.
+         */
+        void visit(
+                int slot, @NonNull Vector3d position, float scale, @NonNull Material[] materials);
+    }
+
+    /**
+     * Visit where every instance of a model is and what its meshes are drawn with.
+     *
+     * @param model The model.
+     * @param visitor Receives each instance.
+     */
+    public void visitPlaced(@NonNull Model model, @NonNull PlacedVisitor visitor) {
+        lock.lock();
+        try {
+            ModelState state = byModel.get(model);
+            if (state != null) {
+                for (int slot : state.slots()) {
+                    visitor.visit(slot, positions[slot], scales[slot], materials[slot]);
+                }
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /**
      * How many instances a model has.
      *
@@ -832,6 +913,7 @@ public class InstanceRegistry {
             animations = Arrays.copyOf(animations, newLength);
             generations = Arrays.copyOf(generations, newLength);
             views = Arrays.copyOf(views, newLength);
+            cameraFades = Arrays.copyOf(cameraFades, newLength);
             overrideFirsts = Arrays.copyOf(overrideFirsts, newLength);
             movedRounds = Arrays.copyOf(movedRounds, newLength);
             for (int added = oldLength; added < newLength; ++added) {
@@ -860,6 +942,17 @@ public class InstanceRegistry {
             throw new IllegalStateException("No room for " + length + " more list entries");
         }
         return first;
+    }
+
+    /**
+     * Note that a slot's GPU copy is out of date, in more than its camera fade. The lock must be
+     * held.
+     *
+     * @param slot The slot.
+     */
+    private void changeLocked(int slot) {
+        changed.set(slot);
+        recast.set(slot);
     }
 
     /**
@@ -918,7 +1011,7 @@ public class InstanceRegistry {
         generations[slot] += 1;
         reported.clear(slot);
         moving.clear(slot);
-        changed.set(slot);
+        changeLocked(slot);
         liveCount -= 1;
         return slot;
     }

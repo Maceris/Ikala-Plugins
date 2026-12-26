@@ -143,6 +143,9 @@ the visibility sampler like any light.
   view distance) moving things get about 20 cm texels, which shows as diagonal bands near a turned crate's
   contact edge. Starting the spacing at 1 m (splits 8.7, 38 and 192 m) removed them but cost the shadow stage
   0.47 to 0.83 ms at the 95th percentile and 1.7 to 2.7 ms worst on a TERRAIN walk, so the bands were left.
+- **Moving meshes are alpha tested in point light shadows,** as in the sun's, so a flat cut out figure casts its own shape
+  rather than its quad's. Every standard mesh goes through the one alpha testing pipeline, as in the cascades. Baked
+  sections aren't, so their leaves still cast the shadows of whole quads from point lights.
 - Lights past the shadow budget would shine through walls, which a block game shows at once, so occupancy rays stop
   them (below).
 

@@ -164,7 +164,7 @@ public class ShadowRender implements RenderStage {
      */
     private long bakedCutoutPipeline;
 
-    /** The shader for standard meshes in a point light shadow face. */
+    /** The shader for standard meshes in a point light shadow face, which alpha tests them. */
     @NonNull private final ShaderVulkan pointShader;
 
     /** VkPipeline for standard meshes in a point light shadow face. */
@@ -305,7 +305,7 @@ public class ShadowRender implements RenderStage {
                         vulkanState, patchShader, false, false, false, false, false, false, true);
         cutoutPipeline = createPipeline(vulkanState, cutoutShader, false, false, true);
         bakedCutoutPipeline = createPipeline(vulkanState, bakedCutoutShader, true, false, true);
-        pointPipeline = createPipeline(vulkanState, pointShader, false, false, false);
+        pointPipeline = createPipeline(vulkanState, pointShader, false, false, true);
         pointBakedPipeline = createPipeline(vulkanState, pointBakedShader, true, false, false);
         scrollPipeline = createScrollPipeline(vulkanState);
         skinnedPipeline = createSkinnedPipeline(vulkanState);
@@ -622,7 +622,8 @@ public class ShadowRender implements RenderStage {
                     VK_PIPELINE_BIND_POINT_GRAPHICS,
                     pipelineLayout,
                     0,
-                    descriptorSets[state.frameIndex]);
+                    descriptorSets[state.frameIndex],
+                    state.bindlessTextures.getDescriptorSet());
             final GeometryArena arena = dynamics ? state.geometry : state.bakedGeometry;
             vkCmdBindPipeline(
                     commandBuffer,
@@ -670,15 +671,19 @@ public class ShadowRender implements RenderStage {
                 if (dynamics) {
                     for (PointShadows.Dynamic dynamic : points.dynamics(face.map())) {
                         pushConstants.putInt(POINT_PLACE_OFFSET, dynamic.slot());
-                        vkCmdPushConstants(
-                                commandBuffer,
-                                pipelineLayout,
-                                VK_SHADER_STAGE_VERTEX_BIT,
-                                0,
-                                pushConstants);
-                        for (MeshHandle mesh : dynamic.meshes()) {
+                        for (int i = 0; i < dynamic.meshes().size(); ++i) {
+                            final MeshHandle mesh = dynamic.meshes().get(i);
                             final MeshRegistry.Location at = registry.locate(mesh);
                             if (at != null) {
+                                pushConstants.putInt(
+                                        POINT_PLACE_OFFSET + Integer.BYTES,
+                                        dynamic.materials().get(i));
+                                vkCmdPushConstants(
+                                        commandBuffer,
+                                        pipelineLayout,
+                                        VK_SHADER_STAGE_VERTEX_BIT,
+                                        0,
+                                        pushConstants);
                                 vkCmdDrawIndexed(
                                         commandBuffer,
                                         mesh.indexCount(),

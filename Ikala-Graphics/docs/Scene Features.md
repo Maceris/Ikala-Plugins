@@ -66,6 +66,14 @@ graphics.surfaces().stamp(SurfaceStamp.ellipse(x, top, z, 0.14f, 0.06f, heading,
         .withRim(0.04f, 0.015f));
 ```
 
+## Camera
+
+`scene.getProjection().setFieldOfView(radians)` sets the vertical field of view, 60 degrees unless set and kept within 5 to
+120. `graphics.instances().setCameraFade(instance, 1)` hides an instance from the camera alone: it
+still casts shadows and keeps sky light out, so a room can be seen without its ceiling and stay as dark as it was.
+Values between dissolve it. `scene.setViewDistance` also decides how far the sun's shadow maps are spread, so a small scene
+looks sharper with a short one.
+
 ## Level of detail
 
 `lods().fromSections()` makes a live LOD world that the plugin's sections
