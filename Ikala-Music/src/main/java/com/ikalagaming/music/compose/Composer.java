@@ -118,6 +118,18 @@ public final class Composer {
     /** Quieter than this, a layer is gone. */
     private static final double GONE = 0.01;
 
+    /** Bars drums and hit chords take to leave, and what waits for them to be gone waits. */
+    private static final int HANDOVER = 2;
+
+    /** Phrases without a new theme until one is twice as likely. */
+    private static final double RESTLESS = 10;
+
+    /** Themes that may share a rhythm before the next has to find another. */
+    private static final int SHARED_RHYTHM = 2;
+
+    /** Phrases a theme has played in before it need not be stated plainly when it returns. */
+    private static final int WELL_KNOWN = 4;
+
     /** Bars an ending takes. */
     private static final int OUTRO = 8;
 
@@ -225,6 +237,9 @@ public final class Composer {
 
     /** Themes made so far, for naming them. */
     private int made;
+
+    /** The phrase the latest theme was made for. */
+    private long madeAt;
 
     /** The phrase playing. */
     private Phrase phrase;
@@ -493,6 +508,12 @@ public final class Composer {
                 .toList();
     }
 
+    /** Whether the music has yet to come down to a much lower energy, from the next phrase. */
+    private boolean calming;
+
+    /** Whether this phrase comes down, so parts leave it one after another. */
+    private boolean falling;
+
     /** Whether what is wanted has moved too far to wait for the phrase to end. */
     private boolean jumped() {
         return madeFor != null
@@ -530,11 +551,12 @@ public final class Composer {
         // The chords go on from where the phrase really ends
         chordBar -= phrase.bars() - bars;
         final boolean louder = jumped() && target.energy() - madeFor.energy() >= JUMP;
+        calming = !target.silent() && madeFor.energy() - target.energy() >= JUMP;
         // A new genre alone comes in gradually, so the energy stays where it was going
         Phrase.PhraseBuilder changed = phrase.toBuilder().bars(bars).building(false);
         if (target.silent()) {
             changed = phrase.toBuilder().bars(bars).building(false).ending(true);
-        } else if (jumped()) {
+        } else if (jumped() && !calming) {
             hold();
             ceiling = MOST;
             sitsOut.clear();
@@ -559,7 +581,8 @@ public final class Composer {
     // Phrases
 
     private void begin() {
-        final boolean jump = jumped();
+        final boolean jump = jumped() || calming;
+        calming = false;
         madeFor = target;
         if (segue != null || ended) {
             ended = true;
@@ -609,6 +632,7 @@ public final class Composer {
             end();
             return;
         }
+        falling = jump && energy - target.energy() >= JUMP;
         final Section last = section;
         chooseSection(jump);
         final double raised = section == Section.LIFT ? LIFTED : 0;
@@ -618,6 +642,8 @@ public final class Composer {
             take(step);
         } else {
             chooseScale();
+            // Coming down to a new tune would sound like another piece
+            keepTheme |= falling;
             chooseTheme();
         }
         chooseRests(jump, aim);
@@ -642,6 +668,7 @@ public final class Composer {
                         || last == Section.BREAK && section != Section.BREAK;
         entering = false;
         make(length, before, aim, lift, immediate);
+        falling = false;
         startCrossfade();
     }
 
@@ -904,6 +931,13 @@ public final class Composer {
                             wanted.add(layer.key());
                             layers.add(layer);
                         });
+        final List<Role> leavers =
+                held.values().stream()
+                        .map(Layer::role)
+                        .filter(role -> falling && !playing.containsKey(role))
+                        .distinct()
+                        .sorted(Comparator.comparingInt(LEAVING::indexOf))
+                        .toList();
         for (Layer old : held.values()) {
             if (wanted.contains(old.key())) {
                 continue;
@@ -913,20 +947,33 @@ public final class Composer {
             if (swapped || immediate && old.role().isDrum()) {
                 continue;
             }
-            final int bars = old.role().isDrum() ? 2 : 4;
+            final Genre next = playing.containsKey(old.role()) ? sources.get(old.role()) : null;
+            final boolean quick = old.role().isDrum() || clashes(old, next);
+            final int bars = Math.max(1, Math.min(length, quick ? HANDOVER : 4));
+            // All leaving together would sound like a cut
+            final int turn = leavers.indexOf(old.role());
+            final int wait = turn < 1 ? 0 : turn * (length - bars) / (leavers.size() - 1);
             layers.add(
                     new Layer(
                             old.role(),
                             old.genre(),
                             stretches.getOrDefault(old.genre().id(), 1.0),
-                            start,
-                            Math.max(1, Math.min(length, bars)),
+                            start + wait,
+                            bars,
                             old.levelFrom(),
                             0,
                             old.openFrom(),
                             MUFFLED));
         }
         return List.copyOf(layers);
+    }
+
+    /** Whether two versions of a part would hit chords in different rhythms if both played. */
+    private static boolean clashes(Layer old, Genre next) {
+        return next != null
+                && next != old.genre()
+                && old.genre().parts().get(old.role()).style() == Style.STABS
+                && next.parts().get(old.role()).style() == Style.STABS;
     }
 
     /** Whether what is wanted is too urgent for a slow start. */
@@ -961,7 +1008,11 @@ public final class Composer {
             final int joins = JOINERS.contains(role) ? 1 : GATHER;
             return new Layer(role, source, 1, start + joins, GATHER, 0, 1, 1, 1);
         }
-        final int wait = now == null && !swaps && !immediate && sliding ? 2 : 0;
+        final boolean clash =
+                now == null
+                        && held.values().stream()
+                                .anyMatch(old -> old.role() == role && clashes(old, source));
+        final int wait = now == null && !swaps && !immediate && (sliding || clash) ? HANDOVER : 0;
         return new Layer(
                 role,
                 source,
@@ -1233,6 +1284,7 @@ public final class Composer {
     /** Makes a theme: new chords, and the best of many motifs tried over them. */
     private Theme invent(Theme parent) {
         ++made;
+        madeAt = phrases;
         final String name = name(made);
         final Random random = Rand.of(seed, "theme", made);
         final boolean keepChords = parent != null && random.nextDouble() < 0.15;
@@ -1251,6 +1303,19 @@ public final class Composer {
             for (int i = 0; i < TRIES; ++i) {
                 tries.add(Motif.invent(random, slots));
             }
+        } else if (themes.stream()
+                        .filter(known -> known.motif.starts().equals(parent.motif.starts()))
+                        .count()
+                >= SHARED_RHYTHM) {
+            // Tunes that all move alike are heard as one tune
+            while (tries.size() < TRIES) {
+                final Motif tried = Motif.invent(random, slots);
+                if (themes.stream()
+                        .noneMatch(known -> known.motif.starts().equals(tried.starts()))) {
+                    tries.add(tried);
+                }
+            }
+            origin = "with a new rhythm";
         } else {
             tries.add(parent.motif.inverted());
             tries.add(parent.reply);
@@ -1262,8 +1327,9 @@ public final class Composer {
         final Motif motif =
                 Rand.best(random, tries, tried -> tried.score() - 0.1 * fit(tried, chords));
         final List<Motif> replies = new ArrayList<>(List.of(motif.inverted()));
-        for (int i = 0; i < TRIES / 4; ++i) {
+        for (int i = 0; i < TRIES / 8; ++i) {
             replies.add(motif.sameRhythm(random));
+            replies.add(motif.nearbyRhythm(random));
         }
         final Motif reply =
                 Rand.best(random, replies, tried -> tried.score() - 0.1 * fit(tried, chords));
@@ -1322,7 +1388,8 @@ public final class Composer {
         options.add(
                 new Decision.Option(
                         "stay", genre.stay() * (1.3 - known) + random.nextDouble() * 0.25));
-        final double crowd = themes.size() < 3 ? 1 : 0.5;
+        // The longer nothing new has come, the likelier it gets
+        final double crowd = themes.size() < 3 ? 1 : 0.5 + (phrases - madeAt) / RESTLESS;
         options.add(
                 new Decision.Option(
                         "new", genre.contrast() * known * crowd + random.nextDouble() * 0.25));
@@ -1395,7 +1462,8 @@ public final class Composer {
     private boolean returned;
 
     private Treatment treatment() {
-        final boolean plain = returned || theme.plays < 2 || blend != null;
+        final boolean plain =
+                theme.plays < 2 || returned && theme.plays < WELL_KNOWN || blend != null;
         returned = false;
         if (plain) {
             return Treatment.PLAIN;

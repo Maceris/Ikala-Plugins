@@ -109,6 +109,23 @@ record Motif(List<Integer> starts, List<Integer> contour, int slots) {
         return new Motif(starts, contour(random, starts.size()), slots);
     }
 
+    /** A new line in nearly the same rhythm, with one note moved. */
+    Motif nearbyRhythm(Random random) {
+        final List<Integer> free = new ArrayList<>();
+        for (int i = 1; i < slots; ++i) {
+            if (!starts.contains(i)) {
+                free.add(i);
+            }
+        }
+        if (free.isEmpty() || starts.size() < 2) {
+            return sameRhythm(random);
+        }
+        final List<Integer> moved = new ArrayList<>(starts);
+        moved.set(1 + random.nextInt(starts.size() - 1), free.get(random.nextInt(free.size())));
+        java.util.Collections.sort(moved);
+        return new Motif(List.copyOf(moved), contour(random, moved.size()), slots);
+    }
+
     /** The line turned upside down. */
     Motif inverted() {
         return new Motif(starts, contour.stream().map(step -> -step).toList(), slots);

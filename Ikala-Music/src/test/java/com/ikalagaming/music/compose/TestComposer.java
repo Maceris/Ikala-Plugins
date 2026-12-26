@@ -555,4 +555,78 @@ class TestComposer {
         final Bar bar = composer.next();
         assertFalse(bar.sources().containsKey(Role.KICK));
     }
+
+    /** After a fight, parts leave one after another instead of all together. */
+    @ParameterizedTest
+    @ValueSource(ints = {30, 31, 32, 33})
+    void calmsDownInStages(int fight) {
+        final Composer composer = new Composer(LIBRARY, 448_829, target("techno", 9));
+        composer.setControls(Controls.DEFAULT.withGaps(false));
+        final Bar loudest = bars(composer, fight).getLast();
+        composer.setTarget(target("techno", 2));
+        final List<Bar> bars = bars(composer, 12);
+
+        final Map<Role, Long> gone = new java.util.EnumMap<>(Role.class);
+        for (Bar bar : bars) {
+            bar.mix().stream()
+                    .filter(mix -> mix.levelStart() > 0 && mix.levelEnd() == 0)
+                    .forEach(mix -> gone.put(mix.role(), bar.index()));
+        }
+        assertTrue(gone.size() >= 4, "Too few leave: " + gone);
+        assertTrue(new HashSet<>(gone.values()).size() >= 3, "Too many leave at once: " + gone);
+        assertEquals(loudest.theme(), bars.get(4).theme());
+        assertTrue(bars.getLast().energy() < 4, "Still loud at " + bars.getLast().energy());
+    }
+
+    /** Over ten minutes tunes don't all move alike. */
+    @ParameterizedTest
+    @ValueSource(strings = {"pastoral", "downtempo", "techno", "rock"})
+    void tunesFindNewRhythms(String genre) {
+        for (int seed = 0; seed < SEEDS; ++seed) {
+            final Composer composer = new Composer(LIBRARY, seed, target(genre, 7));
+            composer.setControls(Controls.DEFAULT.withGaps(false));
+            final Map<List<Double>, Long> rhythms =
+                    bars(composer, 240).stream()
+                            .map(
+                                    bar ->
+                                            bar.notes().stream()
+                                                    .filter(note -> note.role() == Role.LEAD)
+                                                    .map(note -> Math.rint(note.beat() * 2) / 2)
+                                                    .distinct()
+                                                    .toList())
+                            .filter(starts -> !starts.isEmpty())
+                            .collect(
+                                    Collectors.groupingBy(starts -> starts, Collectors.counting()));
+            final long tunes = rhythms.values().stream().mapToLong(count -> count).sum();
+            final long most = java.util.Collections.max(rhythms.values());
+            assertTrue(most < tunes * 0.45, genre + " " + seed + ": " + most + " of " + tunes);
+        }
+    }
+
+    /** Chords hit in rhythm stay sparse and clear on the way from one genre to another. */
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2, 3, 448_829})
+    void hitChordsStayClear(long seed) {
+        final Composer composer = new Composer(LIBRARY, seed, target("downtempo", 4));
+        composer.setControls(Controls.DEFAULT.withGaps(false));
+        bars(composer, 42);
+        composer.setTarget(new Target("dnb", 9, 7, false));
+        for (Bar bar : bars(composer, 60)) {
+            final Map<Double, List<Double>> hits =
+                    bar.notes().stream()
+                            .filter(note -> note.role() == Role.KEYS)
+                            .collect(
+                                    Collectors.groupingBy(
+                                            Note::beat,
+                                            Collectors.mapping(Note::pitch, Collectors.toList())));
+            assertTrue(bar.bpm() < 160 || hits.size() <= 4, bar.index() + ": " + hits.keySet());
+            for (List<Double> chord : hits.values()) {
+                final List<Double> rising = chord.stream().distinct().sorted().toList();
+                for (int i = 1; i < rising.size(); ++i) {
+                    assertTrue(
+                            rising.get(i) - rising.get(i - 1) > 1.5, bar.index() + ": " + rising);
+                }
+            }
+        }
+    }
 }

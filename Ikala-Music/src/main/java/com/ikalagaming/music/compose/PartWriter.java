@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.stream.IntStream;
 
 /** Writes the notes of a bar from its phrase. The same phrase always gives the same notes. */
 final class PartWriter {
@@ -302,15 +303,37 @@ final class PartWriter {
             // Each stroke means something, so none come and go by chance
             return marks;
         }
+        final int most = part.style() == Style.STABS ? played(marks) + 1 : marks.length;
         for (int back = KEPT - 1; back >= 0; --back) {
             edit(part.role(), marks, phrase.number() - back, 0);
+            thin(marks, most, phrase.number() - back);
         }
         if (written % 4 == 3) {
             // The bar that closes each group of four turns the corner
             edit(part.role(), marks, phrase.number(), 1);
             edit(part.role(), marks, phrase.number(), 2);
+            thin(marks, most, phrase.number());
         }
         return marks;
+    }
+
+    private static int played(char[] marks) {
+        int played = 0;
+        for (char mark : marks) {
+            played += mark == '.' ? 0 : 1;
+        }
+        return played;
+    }
+
+    /** Takes hits away until there are few enough, since small changes can pile up. */
+    private void thin(char[] marks, int most, long generation) {
+        final Random random = Rand.of(phrase.seed(), layer.key(), "thin", generation);
+        while (played(marks) > most) {
+            final int step = 1 + random.nextInt(marks.length - 1);
+            if (marks[step] == 'x') {
+                marks[step] = '.';
+            }
+        }
     }
 
     /** Adds or takes away one step. The first step and the drums that hold the beat stay. */
@@ -480,6 +503,9 @@ final class PartWriter {
     /** Beats a second guitar strums on in a chorus. */
     private static final double[] STRUMS = {0, 1.5, 3};
 
+    /** Notes no further apart than this rub against each other, in semitones. */
+    private static final double RUBS = 1.5;
+
     /** Bars an orchestra swells over before it arrives. */
     private static final int SWELLS = 2;
 
@@ -499,7 +525,7 @@ final class PartWriter {
                         ? new double[] {
                             root, fifthAbove(root, phrase.chord(bar).root()), root + Scale.OCTAVE
                         }
-                        : voicing(part);
+                        : clear(voicing(part));
         final List<Hit> hits = hits(part);
         for (int i = 0; i < hits.size(); ++i) {
             final Hit hit = hits.get(i);
@@ -518,6 +544,20 @@ final class PartWriter {
                         loudness(hit));
             }
         }
+    }
+
+    /**
+     * Leaves out a loop's chord notes that are right under another, usually a seventh under the
+     * root. Held they are color, but hit again and again they are only harsh.
+     */
+    private double[] clear(double[] voicing) {
+        if (layer.genre().family() != Family.LOOP) {
+            return voicing;
+        }
+        return IntStream.range(0, voicing.length)
+                .filter(i -> i + 1 == voicing.length || voicing[i + 1] - voicing[i] > RUBS)
+                .mapToDouble(i -> voicing[i])
+                .toArray();
     }
 
     private double fifthAbove(double pitch, int root) {
