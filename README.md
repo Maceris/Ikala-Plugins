@@ -17,11 +17,6 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Ikala-Graphics` - Proivides utilities for graphics, using LWJGL.
 * `Ikala-Music` - Composes music as it plays, from genres kept as data.
 * `Ikala-Permissions` - Provides role-based permissions to provide fine-grained control over what can and can't be done in a game.
-* `RPG-GUI` (Deprecated) - A Graphical User Interface relating to RPGs.
-* `RPG-Inventory` (Deprecated) - An RPG inventory system, using items from the item plugin.
-* `RPG-Item` (Deprecated) - An extensible item plugin for RPGs.
-* `RPG-Logic` (Deprecated) - Game logic for RPGs.
-* `RPG-World` (Deprecated) - A RPG world with maps and their contents.
 * `Random` - Provides random generation utilities.
 * `TestPlugins` - An assortment of plugins for unit testing the Plugin Management system.
 
