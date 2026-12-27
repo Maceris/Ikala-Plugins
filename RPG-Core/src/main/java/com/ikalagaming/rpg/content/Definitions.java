@@ -78,6 +78,55 @@ public record Definitions(
     }
 
     /**
+     * Whether a kind of thing can be in a state.
+     *
+     * @param blueprint The kind of thing.
+     * @param state The state.
+     * @return True if it can.
+     */
+    public boolean canBe(@NonNull Blueprint blueprint, @NonNull State state) {
+        return has(state) && states.get(state.group()).isFor(blueprint);
+    }
+
+    /**
+     * Whether a kind of thing is another, or builds on it.
+     *
+     * @param blueprint The kind of thing.
+     * @param id The ID of the other.
+     * @return True if it does.
+     */
+    public boolean isA(@NonNull Blueprint blueprint, @NonNull String id) {
+        Blueprint next = blueprint;
+        while (next != null && !next.id().equals(id)) {
+            next = next.parent() == null ? null : blueprints.get(next.parent());
+        }
+        return next != null;
+    }
+
+    /**
+     * What a kind of thing turns into, because of what it is made of.
+     *
+     * @param blueprint The kind of thing.
+     * @param event What happens to it, such as {@code broken}.
+     * @return The ID of a blueprint, or null if it turns into nothing.
+     */
+    public String product(@NonNull Blueprint blueprint, @NonNull String event) {
+        return blueprint.material() == null
+                ? null
+                : materials.find(blueprint.material()).orElseThrow().products().get(event);
+    }
+
+    /**
+     * Tags with the tags they are under.
+     *
+     * @param names Names of tags.
+     * @return The names and those above them.
+     */
+    public SortedSet<String> withParents(@NonNull Collection<String> names) {
+        return withParents(tags, names);
+    }
+
+    /**
      * Whether there is such a state.
      *
      * @param state The state.

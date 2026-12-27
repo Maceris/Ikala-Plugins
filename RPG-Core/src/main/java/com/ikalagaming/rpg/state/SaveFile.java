@@ -54,7 +54,8 @@ import java.util.TreeMap;
  *   <li>{@code things}: those that differ. Each has its {@code thing}, and {@code gone}, or any of:
  *       {@code made} with its blueprint if it was made in play; {@code map}, {@code at}, {@code up}
  *       and {@code turn} if it moved, together with {@code how}, {@code holder}, {@code offset} and
- *       {@code turned} if it is on something; and the {@code states} that changed
+ *       {@code turned} if it is on something; the {@code states} that changed; and what is {@code
+ *       lost} from its pools
  *   <li>{@code ground}: the cells that differ
  * </ul>
  */
@@ -81,6 +82,7 @@ public final class SaveFile {
     private static final String KEY_OFFSET = "offset";
     private static final String KEY_TURNED = "turned";
     private static final String KEY_STATES = "states";
+    private static final String KEY_LOST = "lost";
     private static final String KEY_GROUND = "ground";
     private static final String KEY_TERRAIN = "terrain";
     private static final String KEY_HEIGHT = "height";
@@ -324,6 +326,12 @@ public final class SaveFile {
                 writePlace(state, entity, node);
             }
             writeStates(state, entity, start, node);
+            final Lost lost = state.get(GameState.LOST, entity);
+            if (!lost.pools().isEmpty()) {
+                final Node pools = new Node();
+                lost.pools().forEach(pools::add);
+                node.add(KEY_LOST, pools);
+            }
             if (!node.getKeys().isEmpty()) {
                 node.add(KEY_THING, kind.id().toString());
                 out.put(kind.id().toString(), node);
@@ -457,6 +465,7 @@ public final class SaveFile {
                 (node, entity) -> {
                     readHolder(state, entity, node, name, notes);
                     readStates(state, entity, node, name, notes);
+                    readLost(state, entity, node, name, notes);
                 });
         gone.forEach(state::remove);
         for (Node node : SaveFile.<Node>list(root, KEY_GROUND)) {
@@ -591,6 +600,34 @@ public final class SaveFile {
                 state.set(entity, State.parse(text).orElseThrow(IllegalArgumentException::new));
             } catch (IllegalArgumentException e) {
                 notes.add(name, "", ProblemKind.SAVE_STATE_GONE, node.get(KEY_THING), text);
+            }
+        }
+    }
+
+    /**
+     * Take what a thing had lost off its pools.
+     *
+     * @param state The playthrough.
+     * @param entity Its entity.
+     * @param node What the save says about it.
+     * @param name What to call the save in messages.
+     * @param notes Told about pools that no longer exist.
+     */
+    private static void readLost(
+            @NonNull GameState state,
+            long entity,
+            @NonNull Node node,
+            @NonNull String name,
+            @NonNull Problems notes) {
+        if (!node.hasChild(KEY_LOST)) {
+            return;
+        }
+        final Node pools = node.get(KEY_LOST);
+        for (String pool : pools.getKeys()) {
+            if (state.getPacks().rules().isPool(pool)) {
+                state.lose(entity, pool, pools.<Integer>get(pool));
+            } else {
+                notes.add(name, "", ProblemKind.SAVE_POOL_GONE, node.get(KEY_THING), pool);
             }
         }
     }

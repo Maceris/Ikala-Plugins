@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.server;
 
+import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.map.Shape;
@@ -7,11 +8,13 @@ import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.server.space.PathFinder;
 import com.ikalagaming.rpg.server.space.Sight;
 import com.ikalagaming.rpg.server.space.Solid;
 import com.ikalagaming.rpg.server.space.Space;
 import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 
@@ -21,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -64,6 +68,9 @@ final class Actions {
     /** Told why characters stop. */
     private final Party party;
 
+    /** Works out what comes of what they do. */
+    private final Happenings happenings;
+
     /** How many steps of time a round has. */
     private final int stepsPerRound;
 
@@ -87,6 +94,7 @@ final class Actions {
      * @param time Which step of time it is.
      */
     void act(long who, long time) {
+        recover(who);
         final Orders orders = state.get(Parts.ORDERS, who);
         if (orders.steps().isEmpty() || orders.held()) {
             return;
@@ -95,7 +103,26 @@ final class Actions {
             case Step.WalkTo walk -> walkTo(who, walk, time);
             case Step.GoTo go -> goTo(who, go.thing(), time);
             case Step.Follow follow -> follow(who, follow.whom(), time);
+            case Step.Act act -> act(who, act, time);
             case Step.Leave leave -> leave(who, leave, time);
+        }
+    }
+
+    /**
+     * Bring a creature one step of time closer to doing the next thing. In turns, it is the round
+     * that has to pass.
+     *
+     * @param who The creature.
+     */
+    private void recover(long who) {
+        final Rest rest = state.get(Parts.REST, who);
+        if (rest == null || state.get(Parts.IN_TURNS, who) != null) {
+            return;
+        }
+        if (rest.steps() > 1) {
+            state.attach(Parts.REST, who, new Rest(rest.steps() - 1));
+        } else {
+            state.detach(Parts.REST, who);
         }
     }
 
@@ -224,27 +251,156 @@ final class Actions {
      * @param time Which step of time it is.
      */
     private void goTo(long who, @NonNull ThingId thing, long time) {
+        if (reach(who, thing, time)) {
+            finish(who);
+        }
+    }
+
+    /**
+     * Go on walking until something can be touched, or give up if that can't be.
+     *
+     * @param who The character.
+     * @param thing What.
+     * @param time Which step of time it is.
+     * @return True once it can be.
+     */
+    private boolean reach(long who, @NonNull ThingId thing, long time) {
         final ToClient.Value value = new ToClient.Value(MessageIds.THING, thing.toString());
         final Knowledge knowledge = state.get(Parts.KNOWLEDGE, who);
         final ThingView root = root(knowledge, thing);
         if (root == null) {
             fail(who, MessageIds.THING_GONE, value);
-            return;
+            return false;
         }
         final Position at = state.whereIs(who);
         if (!at.map().equals(root.at().map())) {
             fail(who, MessageIds.WALK_OTHER_MAP);
-            return;
+            return false;
         }
         if (!isInReach(who, root, at.at(), REACH) && !approach(who, root, time)) {
+            return false;
+        }
+        // It may be gone since the character last looked
+        if (knowledge.view(thing).inSight() && state.find(thing).isPresent()) {
+            return true;
+        }
+        state.attach(Parts.KNOWLEDGE, who, knowledge.without(thing));
+        fail(who, MessageIds.THING_GONE, value);
+        return false;
+    }
+
+    /**
+     * Go on doing something to a thing.
+     *
+     * @param who The character.
+     * @param step What it does.
+     * @param time Which step of time it is.
+     */
+    private void act(long who, @NonNull Step.Act step, long time) {
+        final ActionKind action = state.getPacks().rules().actions().get(step.action());
+        if (action == null) {
+            fail(who, MessageIds.ACTION_UNKNOWN);
             return;
         }
-        if (knowledge.view(thing).inSight()) {
-            finish(who);
-        } else {
-            state.attach(Parts.KNOWLEDGE, who, knowledge.without(thing));
-            fail(who, MessageIds.THING_GONE, value);
+        if (!reach(who, step.patient(), time)) {
+            return;
         }
+        final long patient = state.find(step.patient()).orElseThrow();
+        final ToClient.Value value =
+                new ToClient.Value(MessageIds.THING, step.patient().toString());
+        if (isCarriedByOther(who, patient)) {
+            fail(who, MessageIds.ACTION_CARRIED, value);
+            return;
+        }
+        if (patient == who || !happenings.fits(action.patient(), patient)) {
+            fail(who, MessageIds.ACTION_CANNOT, value);
+            return;
+        }
+        final long instrument = instrument(who, step);
+        if (instrument < 0 || instrument == patient) {
+            fail(
+                    who,
+                    MessageIds.ACTION_NOT_HELD,
+                    new ToClient.Value(MessageIds.INSTRUMENT, step.instrument().toString()));
+            return;
+        }
+        if (!spend(who, action.cost())) {
+            return;
+        }
+        if (!happenings.perform(who, action, instrument, patient)) {
+            finish(who);
+        }
+    }
+
+    /**
+     * Whether another creature holds or wears a thing, or something it is in.
+     *
+     * @param who The character.
+     * @param thing The thing.
+     * @return True if one does.
+     */
+    private boolean isCarriedByOther(long who, long thing) {
+        Held held = state.get(GameState.HELD, thing);
+        while (held != null) {
+            if (held.holder() != who
+                    && (held.relation() == Relation.HELD_BY
+                            || held.relation() == Relation.WORN_BY)) {
+                return true;
+            }
+            held = state.get(GameState.HELD, held.holder());
+        }
+        return false;
+    }
+
+    /**
+     * What a character does something with.
+     *
+     * @param who The character.
+     * @param step What it does.
+     * @return The thing in its hands, the character itself for bare hands, or -1 if it doesn't hold
+     *     what it should.
+     */
+    private long instrument(long who, @NonNull Step.Act step) {
+        if (step.instrument() == null) {
+            return who;
+        }
+        final OptionalLong found = state.find(step.instrument());
+        if (found.isEmpty()) {
+            return -1;
+        }
+        final Held held = state.get(GameState.HELD, found.getAsLong());
+        return held != null && held.holder() == who && held.relation() == Relation.HELD_BY
+                ? found.getAsLong()
+                : -1;
+    }
+
+    /**
+     * Use some of the actions a character has in a round, if there are enough.
+     *
+     * @param who The character.
+     * @param cost How many.
+     * @return False if it has to wait.
+     */
+    private boolean spend(long who, int cost) {
+        final InTurns turns = state.get(Parts.IN_TURNS, who);
+        if (turns == null) {
+            if (state.get(Parts.REST, who) != null) {
+                return false;
+            }
+            final int actions = state.getPacks().definitions().turns().actions();
+            final int steps = Math.ceilDiv(cost * stepsPerRound, actions);
+            if (steps > 0) {
+                state.attach(Parts.REST, who, new Rest(steps));
+            }
+            return true;
+        }
+        if (turns.actionsLeft() < cost) {
+            party.hold(who);
+            party.tell(who, MessageIds.ACTION_OUT_OF_ACTIONS);
+            return false;
+        }
+        state.attach(Parts.IN_TURNS, who, turns.acted(cost));
+        return true;
     }
 
     /**

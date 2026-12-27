@@ -18,11 +18,13 @@ import java.util.OptionalLong;
  *
  * @param session What there is one of.
  * @param encounters The encounters.
+ * @param rolls Where the dice are.
  * @param characters The characters that are in the party or have something to do.
  */
 record SavedGame(
         @NonNull Session session,
         @NonNull Encounters encounters,
+        @NonNull Rolls rolls,
         @NonNull List<SavedCharacter> characters) {
 
     /** Makes the list unchangeable. */
@@ -37,6 +39,7 @@ record SavedGame(
      * @param control Who is in charge of it, or null.
      * @param orders What it has to do.
      * @param turns That it takes turns, or null.
+     * @param rest For how many steps of time it can't do the next thing.
      * @param known What it knows.
      */
     record SavedCharacter(
@@ -44,6 +47,7 @@ record SavedGame(
             Control control,
             @NonNull Orders orders,
             InTurns turns,
+            int rest,
             @NonNull List<Knowledge.Known> known) {
         /** Makes the list unchangeable. */
         SavedCharacter {
@@ -61,16 +65,21 @@ record SavedGame(
     static SavedGame of(@NonNull GameState state, @NonNull Surroundings surroundings) {
         final List<SavedCharacter> characters = new ArrayList<>();
         for (long who : surroundings.sorted(state.having(Parts.ORDERS))) {
+            final Rest rest = state.get(Parts.REST, who);
             characters.add(
                     new SavedCharacter(
                             surroundings.id(who),
                             state.get(Parts.CONTROL, who),
                             state.get(Parts.ORDERS, who),
                             state.get(Parts.IN_TURNS, who),
+                            rest == null ? 0 : rest.steps(),
                             List.copyOf(state.get(Parts.KNOWLEDGE, who).things().values())));
         }
         return new SavedGame(
-                state.shared(Parts.SESSION), state.shared(Parts.ENCOUNTERS), characters);
+                state.shared(Parts.SESSION),
+                state.shared(Parts.ENCOUNTERS),
+                state.shared(Parts.ROLLS),
+                characters);
     }
 
     /**
@@ -82,6 +91,7 @@ record SavedGame(
     void restore(@NonNull GameState state) {
         state.share(Parts.SESSION, session);
         state.share(Parts.ENCOUNTERS, encounters);
+        state.share(Parts.ROLLS, rolls);
         for (SavedCharacter character : characters) {
             final OptionalLong found = state.find(character.who());
             if (found.isEmpty()) {
@@ -101,6 +111,9 @@ record SavedGame(
                 }
             }
             state.attach(Parts.KNOWLEDGE, who, new Knowledge(known));
+            if (character.rest() > 0) {
+                state.attach(Parts.REST, who, new Rest(character.rest()));
+            }
             if (character.control() != null) {
                 state.attach(Parts.CONTROL, who, character.control());
             }

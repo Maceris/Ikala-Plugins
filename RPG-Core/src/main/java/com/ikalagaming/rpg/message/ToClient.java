@@ -64,6 +64,7 @@ public sealed interface ToClient {
      * @param mode What the clock is doing for it.
      * @param round Which round of its encounter it is, or 0 without one.
      * @param moveLeft How far it can still walk this turn, in thousandths of a meter.
+     * @param actionsLeft How many actions it still has this turn.
      * @param ended Whether its player has ended the turn.
      */
     record Member(
@@ -72,6 +73,7 @@ public sealed interface ToClient {
             @NonNull Mode mode,
             int round,
             int moveLeft,
+            int actionsLeft,
             boolean ended) {}
 
     /**

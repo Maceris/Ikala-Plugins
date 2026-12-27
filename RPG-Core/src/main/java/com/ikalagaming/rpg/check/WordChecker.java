@@ -12,6 +12,8 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Outcome;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -52,6 +54,9 @@ final class WordChecker {
 
     /** The file with what to say about a state no description told. */
     private static final String REMARKS_FILE = "remarks.yml";
+
+    /** The file with what rules say. */
+    private static final String MESSAGES_FILE = "messages.yml";
 
     private static final String KEY_PACK = "pack";
     private static final String KEY_MAPS = "maps";
@@ -138,6 +143,7 @@ final class WordChecker {
     /** Check every pack. */
     void check() {
         final Set<String> remarked = new TreeSet<>();
+        final Set<String> written = new TreeSet<>();
         for (PackManifest pack : packs.packs().packs()) {
             boolean hasSource = false;
             for (Path language : languages(pack)) {
@@ -145,9 +151,11 @@ final class WordChecker {
                 hasSource |= isSource;
                 checkNames(pack, language, isSource);
                 checkDescriptions(pack, language);
+                final Set<String> messages = checkMessages(pack, language);
                 final Set<String> found = checkRemarks(pack, language);
                 if (isSource) {
                     remarked.addAll(found);
+                    written.addAll(messages);
                 }
             }
             if (!hasSource) {
@@ -155,6 +163,63 @@ final class WordChecker {
             }
         }
         checkStatesRemarked(remarked);
+        for (ActionKind action : packs.rules().actions().values()) {
+            action.outcomes().values().forEach(said -> checkSaid(action.file(), said, written));
+        }
+        packs.rules().rules().forEach(rule -> checkSaid(rule.file(), rule.outcome(), written));
+    }
+
+    /**
+     * Check that what an outcome says is written somewhere.
+     *
+     * @param file The file it is in.
+     * @param outcome The outcome.
+     * @param written The IDs of all messages.
+     */
+    private void checkSaid(
+            @NonNull PackFile file, @NonNull Outcome outcome, @NonNull Set<String> written) {
+        if (outcome.say() != null && !written.contains(outcome.say())) {
+            problems.add(file, "say", ProblemKind.MESSAGE_MISSING, outcome.say());
+        }
+    }
+
+    /**
+     * Check what rules say in a language.
+     *
+     * @param pack The pack.
+     * @param language The language's folder.
+     * @return The IDs of the messages.
+     */
+    private Set<String> checkMessages(@NonNull PackManifest pack, @NonNull Path language) {
+        final Path path = language.resolve(MESSAGES_FILE);
+        if (!Files.isRegularFile(path)) {
+            return Set.of();
+        }
+        final Set<String> said = new TreeSet<>();
+        for (ActionKind action : packs.rules().actions().values()) {
+            action.outcomes().values().forEach(outcome -> said.add(String.valueOf(outcome.say())));
+        }
+        packs.rules().rules().forEach(rule -> said.add(String.valueOf(rule.outcome().say())));
+        final Set<String> out = new TreeSet<>();
+        final PackFile file = pack.file(path);
+        PackYaml.read(file, problems)
+                .orElse(Map.of())
+                .forEach(
+                        (message, raw) -> {
+                            final String id = pack.id() + ":" + message;
+                            out.add(id);
+                            if (!said.contains(id)) {
+                                problems.add(
+                                        file,
+                                        message,
+                                        ProblemKind.MESSAGE_UNUSED,
+                                        References.suggestion(message, own(pack, said)));
+                            }
+                            if (fields(file, message, raw) instanceof Map<String, Object> fields) {
+                                checkPool(file, message, fields, List.of());
+                            }
+                        });
+        return out;
     }
 
     /**

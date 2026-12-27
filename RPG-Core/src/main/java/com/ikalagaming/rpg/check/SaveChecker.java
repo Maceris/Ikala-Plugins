@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.Stat;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -77,6 +78,11 @@ final class SaveChecker {
             final State now = state.get(GameState.STATES, entity).of(group.name());
             final int next = (group.states().indexOf(now.value()) + 1) % group.states().size();
             state.set(entity, new State(group.name(), group.states().get(next)));
+        }
+        for (Stat stat : packs.rules().stats().values()) {
+            if (stat.isPool()) {
+                state.lose(entity, stat.name(), 1);
+            }
         }
         if (!blueprint.size().isOpening()) {
             final Position at = state.whereIs(entity);
@@ -217,6 +223,7 @@ final class SaveChecker {
         return sameHolder
                 && before.get(GameState.KIND, entity).equals(after.get(GameState.KIND, other))
                 && before.get(GameState.STATES, entity).equals(after.get(GameState.STATES, other))
+                && before.get(GameState.LOST, entity).equals(after.get(GameState.LOST, other))
                 && before.whereIs(entity).equals(after.whereIs(other));
     }
 }

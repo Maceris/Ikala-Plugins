@@ -19,6 +19,7 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.Getter;
 import lombok.NonNull;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,10 +64,14 @@ public final class DefinitionReader {
     /** The file that says how time and moving work. */
     public static final String TURNS_FILE = "turns.yml";
 
+    /** The field with the stats a material or a blueprint says itself. */
+    public static final String KEY_PROPERTIES = ContentLoader.KEY_PROPERTIES;
+
     private static final String KEY_FOR = "for";
     private static final String KEY_MOVE = "move";
     private static final String KEY_CLIMB = "climb";
     private static final String KEY_NEAR = "near";
+    private static final String KEY_ACTIONS = "actions";
     private static final String KEY_STATES = "states";
     private static final String KEY_MATERIAL = "material";
     private static final String KEY_HEIGHT = "height";
@@ -80,6 +85,9 @@ public final class DefinitionReader {
     private static final String KEY_UP = "up";
     private static final String KEY_BLOCKS = "blocks";
     private static final String KEY_STATE = "state";
+
+    /** The most actions a ruleset can give a creature in a round. */
+    private static final int MOST_ACTIONS = 100;
 
     /** The biggest anything can be, in meters. */
     private static final double BIGGEST = 1000;
@@ -123,7 +131,15 @@ public final class DefinitionReader {
                     length(KEY_HEIGHT, "How high it is"),
                     length(KEY_UP, "How far above the floor an opening starts"),
                     Field.flag(KEY_BLOCKS, false, "Whether creatures have to walk around it"),
-                    Field.textList(KEY_STATE, null, "The states it starts in"));
+                    Field.textList(KEY_STATE, null, "The states it starts in"),
+                    Field.map(
+                            KEY_PROPERTIES,
+                            Field.union(
+                                    "property",
+                                    "A stat",
+                                    Field.number("number", 0, -BIGGEST, BIGGEST, "A number"),
+                                    Field.text("dice", null, "Dice, like 1d6")),
+                            "Its stats that aren't its material's"));
 
     /** What a turns file may hold. */
     private static final Schema TURNS =
@@ -135,7 +151,9 @@ public final class DefinitionReader {
                     length(KEY_CLIMB, "The highest step a creature can take, in meters")
                             .asRequired(),
                     length(KEY_NEAR, "How close to someone taking turns the world waits, in meters")
-                            .asRequired());
+                            .asRequired(),
+                    Field.integer(
+                            KEY_ACTIONS, 1, 1, MOST_ACTIONS, "How much a creature does a round"));
 
     /** The packs. */
     private final PackSet packs;
@@ -154,6 +172,9 @@ public final class DefinitionReader {
 
     /** The materials there are files for, even ones that couldn't be read. */
     private final Set<String> materialNames = new TreeSet<>();
+
+    /** The files of materials. */
+    private final SortedMap<String, PackFile> materialFiles = new TreeMap<>();
 
     /** The states read so far. */
     private final SortedMap<String, StateGroup> states = new TreeMap<>();
@@ -210,7 +231,7 @@ public final class DefinitionReader {
         final SortedMap<String, Surface> ceilings = readSurfaces(CEILINGS_FOLDER);
         final SortedMap<String, WallKind> walls = readWalls();
         final SortedMap<String, Blueprint> blueprints = readBlueprints();
-        checkProducts(productFiles);
+        checkProducts(productFiles, blueprints);
         return new Definitions(
                 tags, materials, states, terrain, ceilings, walls, blueprints, readTurns());
     }
@@ -234,7 +255,8 @@ public final class DefinitionReader {
                                 neededLength(file, values, KEY_ROUND),
                                 neededLength(file, values, KEY_MOVE),
                                 neededLength(file, values, KEY_CLIMB),
-                                neededLength(file, values, KEY_NEAR));
+                                neededLength(file, values, KEY_NEAR),
+                                (int) values.number(KEY_ACTIONS));
             }
         }
         return out;
@@ -247,6 +269,43 @@ public final class DefinitionReader {
      */
     public Collection<String> blueprintIds() {
         return blueprintFiles.keySet();
+    }
+
+    /**
+     * The file of a blueprint.
+     *
+     * @param id The blueprint's ID.
+     * @return Its file.
+     */
+    public PackFile blueprintFile(@NonNull String id) {
+        return blueprintFiles.get(id);
+    }
+
+    /**
+     * The file of a material.
+     *
+     * @param name The material's name.
+     * @return Its file.
+     */
+    public PackFile materialFile(@NonNull String name) {
+        return materialFiles.get(name);
+    }
+
+    /**
+     * Read a state a file names.
+     *
+     * @param file The file.
+     * @param field The field it is in.
+     * @param text The state as written.
+     * @return The state, or null if there is none, which is noted.
+     */
+    public State state(@NonNull PackFile file, @NonNull String field, @NonNull String text) {
+        final State state = State.parse(text).orElse(null);
+        if (state == null) {
+            problems.add(file, field, ProblemKind.STATE_NOT_WRITTEN, text);
+            return null;
+        }
+        return checkState(file, field, state, states) ? state : null;
     }
 
     /**
@@ -289,7 +348,7 @@ public final class DefinitionReader {
      * @param names The tags.
      * @return The good ones.
      */
-    private List<String> knownTags(
+    public List<String> knownTags(
             @NonNull PackFile file, @NonNull String field, @NonNull List<String> names) {
         final List<String> out = new ArrayList<>();
         for (String name : names) {
@@ -333,7 +392,7 @@ public final class DefinitionReader {
      * @return Each material's file.
      */
     private SortedMap<String, PackFile> readMaterials() {
-        final SortedMap<String, PackFile> files = new TreeMap<>();
+        final SortedMap<String, PackFile> files = materialFiles;
         PackFiles.list(packs, ContentLoader.MATERIALS_FOLDER, problems)
                 .forEach(
                         (id, file) -> {
@@ -384,8 +443,11 @@ public final class DefinitionReader {
      * Check that what materials turn into exists.
      *
      * @param files Each material's file.
+     * @param blueprints The blueprints that are good.
      */
-    private void checkProducts(@NonNull SortedMap<String, PackFile> files) {
+    private void checkProducts(
+            @NonNull SortedMap<String, PackFile> files,
+            @NonNull SortedMap<String, Blueprint> blueprints) {
         for (String name : new TreeSet<>(materials.getNames())) {
             final Material material = materials.find(name).orElseThrow();
             material.products()
@@ -394,12 +456,21 @@ public final class DefinitionReader {
                                 final Material parent = material.parent();
                                 if (parent == null
                                         || !product.equals(parent.products().get(event))) {
+                                    final String field = ContentLoader.KEY_PRODUCTS + "." + event;
                                     references.check(
                                             files.get(material.name()),
-                                            ContentLoader.KEY_PRODUCTS + "." + event,
+                                            field,
                                             product,
                                             blueprintFiles.keySet(),
                                             BLUEPRINTS_FOLDER);
+                                    if (blueprints.containsKey(product)
+                                            && !blueprints.get(product).canBeMade()) {
+                                        problems.add(
+                                                files.get(material.name()),
+                                                field,
+                                                ProblemKind.PRODUCT_NOT_MADE,
+                                                product);
+                                    }
                                 }
                             });
         }
@@ -657,7 +728,10 @@ public final class DefinitionReader {
             // A new shape replaces all of the old one, but a height can carry over
             values.keySet().removeAll(List.of(KEY_SIZE, KEY_ROUND, KEY_WIDTH, KEY_UP));
         }
+        final Map<String, Object> properties = new TreeMap<>(properties(values));
+        properties.putAll(properties(given));
         values.putAll(given);
+        values.put(KEY_PROPERTIES, properties);
         for (String text : own.texts(KEY_STATE)) {
             State.parse(text)
                     .filter(state -> checkState(file, KEY_STATE, state, states))
@@ -671,6 +745,35 @@ public final class DefinitionReader {
                             });
         }
         return new Unfinished(values, allTags, allStates);
+    }
+
+    /**
+     * The stats a blueprint says itself.
+     *
+     * @param values What it says.
+     * @return The stats by name.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> properties(@NonNull Map<String, Object> values) {
+        return (Map<String, Object>) values.getOrDefault(KEY_PROPERTIES, Map.of());
+    }
+
+    /**
+     * Stats as text.
+     *
+     * @param properties The stats, as numbers or text.
+     * @return The same as text.
+     */
+    private static SortedMap<String, String> texts(@NonNull Map<String, Object> properties) {
+        final SortedMap<String, String> out = new TreeMap<>();
+        properties.forEach(
+                (name, value) ->
+                        out.put(
+                                name,
+                                value instanceof Number number
+                                        ? BigDecimal.valueOf(number.doubleValue()).toPlainString()
+                                        : String.valueOf(value)));
+        return out;
     }
 
     /**
@@ -780,7 +883,8 @@ public final class DefinitionReader {
                         allTags,
                         size,
                         values.flag(KEY_BLOCKS),
-                        List.copyOf(all.states().values()));
+                        List.copyOf(all.states().values()),
+                        texts(properties(all.values())));
         for (State state : out.states()) {
             if (!states.get(state.group()).isFor(out) && !out.isAbstract()) {
                 problems.add(

@@ -9,5 +9,6 @@ package com.ikalagaming.rpg.content;
  * @param climb The highest step a creature can take, in thousandths of a meter.
  * @param near How close to someone taking turns the world waits for them, in thousandths of a
  *     meter.
+ * @param actions How many actions a creature has in a round.
  */
-public record TurnRules(int round, int move, int climb, int near) {}
+public record TurnRules(int round, int move, int climb, int near, int actions) {}

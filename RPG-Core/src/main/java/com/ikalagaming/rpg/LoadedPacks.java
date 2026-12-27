@@ -10,6 +10,8 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.RuleReader;
+import com.ikalagaming.rpg.rules.Rules;
 
 import lombok.NonNull;
 
@@ -23,11 +25,13 @@ import java.util.TreeMap;
  * @param packs The packs.
  * @param definitions What things can be.
  * @param maps The maps by ID.
+ * @param rules How things work.
  */
 public record LoadedPacks(
         @NonNull PackSet packs,
         @NonNull Definitions definitions,
-        @NonNull SortedMap<String, GameMap> maps) {
+        @NonNull SortedMap<String, GameMap> maps,
+        @NonNull Rules rules) {
 
     /** Makes the maps unchangeable. */
     public LoadedPacks {
@@ -60,12 +64,21 @@ public record LoadedPacks(
     public static LoadedPacks read(@NonNull PackSet packs, @NonNull Problems problems) {
         final DefinitionReader reader = new DefinitionReader(packs, problems);
         if (!reader.readWords()) {
-            return new LoadedPacks(packs, Definitions.NONE, Collections.emptySortedMap());
+            return new LoadedPacks(
+                    packs,
+                    Definitions.NONE,
+                    Collections.emptySortedMap(),
+                    Rules.none(Definitions.NONE));
         }
         final Definitions definitions = reader.read();
         final SortedMap<String, GameMap> maps =
                 new MapReader(packs, definitions, reader, problems).read();
-        final LoadedPacks out = new LoadedPacks(packs, definitions, maps);
+        final LoadedPacks out =
+                new LoadedPacks(
+                        packs,
+                        definitions,
+                        maps,
+                        new RuleReader(packs, definitions, maps, reader, problems).read());
         packs.campaign()
                 .ifPresent(
                         campaign -> {

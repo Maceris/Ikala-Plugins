@@ -58,6 +58,9 @@ public final class GameState {
     public static final ComponentType<States> STATES =
             ComponentType.simulated("rpg:states", States.class);
 
+    /** What is missing from a thing's pools. Every thing has it, if only an empty one. */
+    public static final ComponentType<Lost> LOST = ComponentType.simulated("rpg:lost", Lost.class);
+
     /** The group of states that says whether an opening can be gone through. */
     public static final String OPENNESS = "openness";
 
@@ -70,7 +73,7 @@ public final class GameState {
 
     /** The components only this class may change, since they have to fit together. */
     private static final Set<ComponentType<?>> OWN =
-            Set.of(KIND, POSITION, HELD, STATES, OPEN_MAPS);
+            Set.of(KIND, POSITION, HELD, STATES, LOST, OPEN_MAPS);
 
     /** Everything that is a thing. */
     private static final Query THINGS = Query.of(KIND);
@@ -243,6 +246,7 @@ public final class GameState {
         final long entity = world.create();
         world.set(KIND, entity, new Kind(id, blueprint));
         world.set(STATES, entity, states);
+        world.set(LOST, entity, Lost.NOTHING);
         entities.put(id, entity);
         return entity;
     }
@@ -420,6 +424,25 @@ public final class GameState {
     }
 
     /**
+     * Take something off a pool of a thing, such as its hit points. It can go below zero.
+     *
+     * @param entity The thing's entity.
+     * @param pool The pool.
+     * @param amount How much, in thousandths. Less than nothing puts some back, but not more than
+     *     was missing.
+     * @throws IllegalArgumentException If there is no such pool.
+     */
+    public void lose(long entity, @NonNull String pool, int amount) {
+        checkExists(entity);
+        if (!packs.rules().isPool(pool)) {
+            throw new IllegalArgumentException("There is no pool " + pool);
+        }
+        final Lost lost = world.get(LOST, entity);
+        final long now = Math.clamp((long) lost.of(pool) + amount, 0, Integer.MAX_VALUE);
+        world.set(LOST, entity, lost.with(pool, (int) now));
+    }
+
+    /**
      * Make a new thing.
      *
      * @param blueprint The ID of the kind of thing.
@@ -454,7 +477,7 @@ public final class GameState {
      */
     long remake(@NonNull ThingId id, @NonNull String blueprint, @NonNull Position position) {
         final Blueprint kind = packs.blueprint(blueprint);
-        if (kind.isAbstract() || kind.size().isOpening()) {
+        if (!kind.canBeMade()) {
             throw new IllegalArgumentException(blueprint + " can't be made");
         }
         open(position.map());

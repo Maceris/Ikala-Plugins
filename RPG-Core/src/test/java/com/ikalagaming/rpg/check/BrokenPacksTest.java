@@ -44,6 +44,7 @@ class BrokenPacksTest {
                     ProblemKind.SAVE_THING_GONE,
                     ProblemKind.SAVE_STATE_GONE,
                     ProblemKind.SAVE_HOLDER_GONE,
+                    ProblemKind.SAVE_POOL_GONE,
                     ProblemKind.SAVE_MAP_GONE);
 
     @TempDir private Path folder;
@@ -135,6 +136,73 @@ class BrokenPacksTest {
                 broken(ProblemKind.TURNS_MISSING, "needs").remove("rules/turns.yml"),
                 broken(ProblemKind.FIELD_BAD, "climb")
                         .write("rules/turns.yml", "{ round: 6, move: 9, near: 4 }"),
+                broken(ProblemKind.SIZES_BAD, "")
+                        .write("rules/sizes.yml", "{ small: { up_to: 0.5, grit: 2 } }"),
+                broken(ProblemKind.STAT_BAD_NAME, "height")
+                        .write(
+                                "rules/stats.yml",
+                                "{ height: 2, toughness: 1, grit: { pool: true, usual: 1 } }"),
+                broken(ProblemKind.STAT_LOOP, "grit")
+                        .change("rules/stats.yml", "toughness: 1", "toughness: self.full_grit"),
+                broken(ProblemKind.STAT_UNKNOWN, "properties.toughnes")
+                        .change("rules/materials/stone.yml", "toughness", "toughnes"),
+                broken(ProblemKind.STAT_UNKNOWN, "properties.gritt")
+                        .write(
+                                "rules/blueprints/ash.yml",
+                                "{ round: 0.2, height: 0.02, properties: { gritt: 3 } }"),
+                broken(ProblemKind.POOL_UNKNOWN, "crumbles.on.lowered")
+                        .change(TestPacks.RULES_FILE, "lowered: grit", "lowered: toughness"),
+                broken(ProblemKind.FORMULA_BAD, "total")
+                        .change("rules/checks/luck.yml", "2d6", "2d6 +"),
+                broken(ProblemKind.FORMULA_NAME, "shrugs_off.when.test")
+                        .change(TestPacks.RULES_FILE, "patient.toughness", "patient.tuffness"),
+                broken(ProblemKind.FORMULA_NAME, "crumbles.when.test")
+                        .change(TestPacks.RULES_FILE, "patient.grit <= 0", "kick <= 0"),
+                broken(ProblemKind.CHECK_NO_DEFAULT, "degrees")
+                        .change("rules/checks/luck.yml", "otherwise", "total < against"),
+                broken(ProblemKind.DEGREE_UNKNOWN, "then.god")
+                        .change("rules/actions/kick.yml", "good:", "god:"),
+                broken(ProblemKind.ACTION_OUTCOMES, "check")
+                        .change("rules/actions/kick.yml", "check: rules:luck", ""),
+                broken(ProblemKind.ACTION_TOO_DEAR, "cost")
+                        .change("rules/actions/kick.yml", "check:", "cost: 2\ncheck:"),
+                broken(ProblemKind.ID_UNKNOWN, "check")
+                        .change("rules/actions/kick.yml", "rules:luck", "rules:lick"),
+                broken(ProblemKind.RULE_NOT_FIELDS, "hurts")
+                        .write(TestPacks.RULES_FILE, "hurts: a lot"),
+                broken(ProblemKind.TRIGGER_BAD, "crumbles.on")
+                        .change(TestPacks.RULES_FILE, "{ lowered: grit }", "{}"),
+                broken(ProblemKind.RULE_THING, "hurts.when.patient.thing")
+                        .change(
+                                TestPacks.RULES_FILE,
+                                "{ tag: solid } }\n",
+                                "{ thing: inn:room/x } }\n"),
+                broken(ProblemKind.EFFECT_ONE, "crumbles.do")
+                        .change(
+                                TestPacks.RULES_FILE,
+                                "keep: fire } }",
+                                "keep: fire }, destroy: true }"),
+                broken(ProblemKind.STATES_UNKNOWN, "crumbles.do.replace.keep")
+                        .change(TestPacks.RULES_FILE, "keep: fire", "keep: water"),
+                broken(ProblemKind.PRODUCT_UNKNOWN, "crumbles.do.replace.with")
+                        .change(TestPacks.RULES_FILE, "with: burnt", "with: burned"),
+                broken(ProblemKind.PRODUCT_NOT_MADE, "products.burnt")
+                        .change("rules/materials/wood.yml", "rules:ash", "rules:door"),
+                broken(ProblemKind.PRODUCT_NOT_MADE, "crumbles.do.replace.with")
+                        .change(TestPacks.RULES_FILE, "with: burnt", "with: rules:furniture"),
+                broken(ProblemKind.RULES_CLASH, "shrugs_off")
+                        .change(
+                                TestPacks.RULES_FILE,
+                                "{ tag: solid }, test",
+                                "{ tag: flammable }, test"),
+                broken(ProblemKind.RULE_NEVER, "hurts")
+                        .change("rules/actions/kick.yml", "kick: 2", "kik: 2"),
+                broken(ProblemKind.APPLY_UNANSWERED, "")
+                        .change("rules/actions/kick.yml", "kick: 2", "kik: 2"),
+                broken(ProblemKind.MESSAGE_MISSING, "say")
+                        .change("rules/actions/kick.yml", "say: missed", "say: mised"),
+                broken(ProblemKind.MESSAGE_UNUSED, "missed")
+                        .change("rules/actions/kick.yml", "say: missed", "say: mised"),
                 broken(ProblemKind.PACK_START_NOWHERE, "start")
                         .change("inn/pack.yml", "area: corner", "area: attic"),
                 broken(ProblemKind.PACK_RULESET_NEEDS, "needs")

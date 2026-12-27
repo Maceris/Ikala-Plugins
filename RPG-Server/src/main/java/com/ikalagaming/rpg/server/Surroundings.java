@@ -157,7 +157,8 @@ final class Surroundings {
                     || size == null
                     || size.isOpening()
                     || !(creature ? others : kind.blocks())
-                    || isInside(entity)) {
+                    || isInside(entity)
+                    || isCarried(entity)) {
                 continue;
             }
             final Position at = state.whereIs(entity);
@@ -187,6 +188,24 @@ final class Surroundings {
         Held held = state.get(GameState.HELD, entity);
         while (held != null) {
             if (held.relation() == Relation.IN) {
+                return true;
+            }
+            held = state.get(GameState.HELD, held.holder());
+        }
+        return false;
+    }
+
+    /**
+     * Whether a creature holds or wears a thing, or something it is on or in. It isn't in anyone's
+     * way then, least of all in that of who carries it.
+     *
+     * @param entity The thing.
+     * @return True if one does.
+     */
+    private boolean isCarried(long entity) {
+        Held held = state.get(GameState.HELD, entity);
+        while (held != null) {
+            if (held.relation() == Relation.HELD_BY || held.relation() == Relation.WORN_BY) {
                 return true;
             }
             held = state.get(GameState.HELD, held.holder());

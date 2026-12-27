@@ -25,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -117,7 +118,13 @@ public final class Game {
                             }
                         });
         turns = new Turns(state, surroundings, party, stepsPerRound);
-        actions = new Actions(state, surroundings, party, stepsPerRound);
+        actions =
+                new Actions(
+                        state,
+                        surroundings,
+                        party,
+                        new Happenings(state, surroundings, party),
+                        stepsPerRound);
         perception = new Perception(state, surroundings);
     }
 
@@ -129,9 +136,22 @@ public final class Game {
      * @return The game, without anyone in the party.
      */
     public static Game start(@NonNull LoadedPacks packs, @NonNull String host) {
+        return start(packs, host, new SecureRandom().nextLong());
+    }
+
+    /**
+     * Start a new playthrough whose dice are known.
+     *
+     * @param packs The packs, with a campaign among them.
+     * @param host The ID of the player whose game it is.
+     * @param seed Decides all rolls. The same things done with the same seed go the same way.
+     * @return The game, without anyone in the party.
+     */
+    public static Game start(@NonNull LoadedPacks packs, @NonNull String host, long seed) {
         final GameState state = new GameState(packs);
         state.share(Parts.SESSION, new Session(host, 0, false, false));
         state.share(Parts.ENCOUNTERS, new Encounters(List.of(), 0));
+        state.share(Parts.ROLLS, new Rolls(seed));
         return new Game(state);
     }
 
@@ -429,6 +449,7 @@ public final class Game {
                 switch (step) {
                     case Step.GoTo(ThingId to) -> to;
                     case Step.Follow(ThingId whom) -> whom;
+                    case Step.Act act -> act.patient();
                     case Step.WalkTo walk -> null;
                     case Step.Leave leave -> null;
                 };
@@ -583,6 +604,7 @@ public final class Game {
                                 ToClient.Mode.REAL_TIME,
                                 0,
                                 0,
+                                0,
                                 false));
                 continue;
             }
@@ -602,6 +624,7 @@ public final class Game {
                             mode,
                             encounter.round(),
                             own.moveLeft(),
+                            own.actionsLeft(),
                             own.ended()));
         }
         return new ToClient.Situation(session().paused(), session().hostPauses(), members);

@@ -153,6 +153,15 @@ class SaveFileTest {
 
     /** What an update took away is reported, and what was on it stays where it was. */
     @Test
+    void lostPoolsComeBack() throws IOException, PackException {
+        state.lose(find("table"), "grit", 2500);
+        assertEquals(2500, reload().get(GameState.LOST, find("table")).of("grit"));
+        SaveFile.save(state, file);
+        packs.write("rules/stats.yml", "{ toughness: 1, grit: 5 }").remove(TestPacks.RULES_FILE);
+        assertEquals(List.of(ProblemKind.SAVE_POOL_GONE), notesAfterLoading());
+    }
+
+    @Test
     void missingThingsAreReported() throws IOException, PackException {
         state.set(find("cook"), new State("mood", "angry"));
         state.put(find("goose"), new Held(Relation.ON, find("table"), new Point(100, 0), 0));
@@ -167,6 +176,7 @@ class SaveFileTest {
                 .change("rules/states.yml", "[unlit, burning, burnt_out]", "[unlit, burning]")
                 .change("road/maps/lane.yml", ",.^^", ",.^")
                 .write("rules/materials/wood.yml", "tags: [solid, flammable]")
+                .remove(TestPacks.RULES_FILE)
                 .write("rules/blueprints/ash.yml", "{ width: 1, height: 1 }");
         assertEquals(
                 List.of(

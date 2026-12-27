@@ -31,6 +31,17 @@ public sealed interface Step {
     record Follow(@NonNull ThingId whom) implements Step {}
 
     /**
+     * Walk up to something and do something to it, again and again if the action goes on.
+     *
+     * @param action The ID of the action.
+     * @param patient What to do it to, which the character has to know about.
+     * @param instrument What to do it with, which the character has to hold, or null for bare
+     *     hands.
+     */
+    record Act(@NonNull String action, @NonNull ThingId patient, ThingId instrument)
+            implements Step {}
+
+    /**
      * Go to another map.
      *
      * @param map The map the link is on, which has to be the one the character is on by then.

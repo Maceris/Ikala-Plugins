@@ -4,7 +4,9 @@ import lombok.NonNull;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.SortedMap;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -19,6 +21,7 @@ import java.util.TreeSet;
  * @param size How much room it takes up. Only null if it is abstract.
  * @param blocks Whether creatures have to walk around it.
  * @param states The states it starts in where they aren't a group's first.
+ * @param properties The stats it says itself, by name, as its file has them.
  */
 public record Blueprint(
         @NonNull String id,
@@ -28,12 +31,14 @@ public record Blueprint(
         @NonNull SortedSet<String> tags,
         Size size,
         boolean blocks,
-        @NonNull List<State> states) {
+        @NonNull List<State> states,
+        @NonNull SortedMap<String, String> properties) {
 
     /** Makes the collections unchangeable. */
     public Blueprint {
         tags = Collections.unmodifiableSortedSet(new TreeSet<>(tags));
         states = List.copyOf(states);
+        properties = Collections.unmodifiableSortedMap(new TreeMap<>(properties));
     }
 
     /**
@@ -44,5 +49,14 @@ public record Blueprint(
      */
     public boolean has(@NonNull String tag) {
         return tags.contains(tag);
+    }
+
+    /**
+     * Whether there can be new ones in play.
+     *
+     * @return False if it is only for others to build on, or an opening, which only maps can have.
+     */
+    public boolean canBeMade() {
+        return !isAbstract && !size.isOpening();
     }
 }

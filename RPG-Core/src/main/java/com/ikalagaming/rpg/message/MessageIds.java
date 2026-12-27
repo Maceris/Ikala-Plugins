@@ -24,6 +24,30 @@ public final class MessageIds {
     /** The thing isn't where the character thought it was. */
     public static final String THING_GONE = "thing.gone";
 
+    /** The value for what something is done with. */
+    public static final String INSTRUMENT = "instrument";
+
+    /** The value for the total of a check. */
+    public static final String TOTAL = "total";
+
+    /** The value for what the total of a check was compared with. */
+    public static final String AGAINST = "against";
+
+    /** There is no such action. */
+    public static final String ACTION_UNKNOWN = "action.unknown";
+
+    /** The action doesn't make sense with such a thing. */
+    public static final String ACTION_CANNOT = "action.cannot";
+
+    /** Someone else has the thing. */
+    public static final String ACTION_CARRIED = "action.carried";
+
+    /** The character doesn't hold what it was meant to use. */
+    public static final String ACTION_NOT_HELD = "action.not_held";
+
+    /** The character can't do any more this turn. */
+    public static final String ACTION_OUT_OF_ACTIONS = "action.out_of_actions";
+
     /** There is no way there. */
     public static final String WALK_NO_WAY = "walk.no_way";
 

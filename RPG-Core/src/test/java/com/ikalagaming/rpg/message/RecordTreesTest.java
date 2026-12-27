@@ -28,6 +28,7 @@ class RecordTreesTest {
                 new ToServer.Order(GOOSE, new Step.WalkTo("inn:room", new Point(-5, 2350)), true),
                 new ToServer.Order(GOOSE, new Step.GoTo(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
+                new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Leave("inn:room", "road:way_out"), false),
                 new ToServer.Stop(GOOSE),
                 new ToServer.CarryOn(GOOSE),
@@ -60,8 +61,11 @@ class RecordTreesTest {
                         false,
                         List.of(
                                 new ToClient.Member(
-                                        GOOSE, "first", ToClient.Mode.TURN, 2, 900, true))),
-                new ToClient.Plan(GOOSE, List.of(new Step.GoTo(GOOSE)), true),
+                                        GOOSE, "first", ToClient.Mode.TURN, 2, 900, 1, true))),
+                new ToClient.Plan(
+                        GOOSE,
+                        List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),
+                        true),
                 new ToClient.Told(
                         "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString()))));
     }

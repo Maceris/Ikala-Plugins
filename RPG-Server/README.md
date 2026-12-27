@@ -3,8 +3,8 @@
 Runs a playthrough of the RPG: players and their characters, orders, walking, turns, pausing, and what each player is told.
 It has no graphics, and a single player's game uses it too.
 
-How it behaves, and why, is described in the [RPG repository](https://github.com/Maceris/RPG)'s `docs/design/Time and
-control.md`.
+How it behaves, and why, is described in the [RPG repository](https://github.com/Maceris/RPG)'s `docs/design`
+(`Time and control.md` and `Rules.md`).
 
 ## Running a game
 
@@ -26,7 +26,7 @@ game.tick();
 
 | Package | Holds |
 | --- | --- |
-| `server` | The game, the party, orders, encounters, what characters know, and telling players |
+| `server` | The game, the party, orders, encounters, carrying out rules, what characters know, and telling players |
 | `server.space` | Where creatures can walk, shortest paths, and what can be seen |
 
 ## Rules for changes
@@ -34,4 +34,5 @@ game.tick();
 - **All that goes to a player goes through `Teller`,** out of what their characters know.
 - **State belongs in components** (`Parts`), as records, so that snapshots and saves have it. `SavedGame` writes them.
 - **Go through characters and things sorted by ID.** Their numbers are different after loading.
+- **All dice come from `Rolls`,** which is saved, so that loading and doing the same again goes the same way.
 - **No clock, no unseeded random numbers, and `StrictMath` instead of `Math`** for anything that isn't exact.

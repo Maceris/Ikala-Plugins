@@ -153,7 +153,13 @@ final class Turns {
             state.attach(
                     Parts.IN_TURNS,
                     member,
-                    new InTurns(id, true, party.isOf(member, player), false, rules().move()));
+                    new InTurns(
+                            id,
+                            true,
+                            party.isOf(member, player),
+                            false,
+                            rules().move(),
+                            actions(member)));
             party.hold(member);
             party.tell(member, MessageIds.TURNS_STARTED);
         }
@@ -195,20 +201,40 @@ final class Turns {
         }
         final boolean untouched =
                 !encounter(turns.encounter()).worldTurn()
-                        && members.stream()
-                                .map(member -> state.get(Parts.IN_TURNS, member))
-                                .allMatch(
-                                        one ->
-                                                !one.joined()
-                                                        || !one.ended()
-                                                                && one.moveLeft()
-                                                                        == rules().move());
+                        && members.stream().allMatch(this::isUntouched);
         if (untouched) {
             release(members);
             state.share(Parts.ENCOUNTERS, encounters().with(turns.encounter(), null));
         } else {
             members.forEach(this::end);
         }
+    }
+
+    /**
+     * Whether a character hasn't done anything in its turn.
+     *
+     * @param member The character.
+     * @return True if so.
+     */
+    private boolean isUntouched(long member) {
+        final InTurns turns = state.get(Parts.IN_TURNS, member);
+        return !turns.joined()
+                || !turns.ended()
+                        && turns.moveLeft() == rules().move()
+                        && turns.actionsLeft() == actions(member);
+    }
+
+    /**
+     * How many actions a character has when it starts to take turns. What it did just before
+     * counts.
+     *
+     * @param who The character.
+     * @return The number.
+     */
+    private int actions(long who) {
+        final Rest rest = state.get(Parts.REST, who);
+        final int all = rules().actions();
+        return rest == null ? all : all - Math.ceilDiv(rest.steps() * all, stepsPerRound);
     }
 
     /**
@@ -261,7 +287,7 @@ final class Turns {
                 final Encounter near = around(who);
                 if (near != null) {
                     state.attach(
-                            Parts.IN_TURNS, who, new InTurns(near.id(), false, false, false, 0));
+                            Parts.IN_TURNS, who, new InTurns(near.id(), false, false, false, 0, 0));
                     party.hold(who);
                     party.tell(who, MessageIds.TURNS_JOINING);
                 }
@@ -313,6 +339,8 @@ final class Turns {
      */
     private void nextRound(@NonNull Encounter encounter) {
         final List<Long> left = new ArrayList<>(members(encounter.id()));
+        // A whole round has passed
+        left.forEach(member -> state.detach(Parts.REST, member));
         final List<List<Long>> groups = new ArrayList<>();
         while (!left.isEmpty()) {
             // A bit further than for joining, so nobody goes in and out all the time
@@ -355,7 +383,8 @@ final class Turns {
                 state.attach(
                         Parts.IN_TURNS,
                         member,
-                        state.get(Parts.IN_TURNS, member).fresh(id, rules().move()));
+                        state.get(Parts.IN_TURNS, member)
+                                .fresh(id, rules().move(), rules().actions()));
             }
         }
         if (!isKept) {

@@ -62,7 +62,28 @@ public final class TestPacks {
         write(
                 "rules/materials/wood.yml",
                 "{ tags: [solid, flammable], products: { burnt: rules:ash } }");
-        write("rules/materials/stone.yml", "tags: [solid]");
+        write("rules/materials/stone.yml", "{ tags: [solid], properties: { toughness: 3 } }");
+        write("rules/sizes.yml", "{ small: { up_to: 0.5, grit: 2 }, big: { grit: 7 } }");
+        write(
+                "rules/stats.yml",
+                """
+                toughness: 1
+                grit: { pool: true, usual: self.size.grit * self.toughness }
+                """);
+        write(
+                "rules/checks/luck.yml",
+                "{ total: 2d6, against: 7, degrees: { good: total >= against, bad: otherwise } }");
+        write(
+                "rules/actions/kick.yml",
+                """
+                patient: { tag: solid }
+                check: rules:luck
+                then: { good: { do: { apply: { kick: 2 } } }, bad: { say: missed } }
+                """);
+        write(RULES_FILE, RULES_TEXT);
+        write(
+                "rules/lang/en/messages.yml",
+                "missed: { note: A kick that missed., lines: [\"{Who} {misses}.\"] }");
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
         write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
@@ -152,6 +173,25 @@ public final class TestPacks {
                 areas: { lane: { verge: { name: the verge } } }
                 """);
     }
+
+    /** The file with {@link #RULES_TEXT}. */
+    public static final String RULES_FILE = "rules/rules/kicking.yml";
+
+    /** The rules. */
+    public static final String RULES_TEXT =
+            """
+            hurts:
+              on: kick
+              when: { patient: { tag: solid } }
+              do: { lower: { grit: kick } }
+            shrugs_off:
+              on: kick
+              when: { patient: { tag: solid }, test: kick < patient.toughness }
+            crumbles:
+              on: { lowered: grit }
+              when: { patient: { has_product: burnt }, test: patient.grit <= 0 }
+              do: { replace: { with: burnt, keep: fire } }
+            """;
 
     /** The file of {@link #ROOM}. */
     public static final String ROOM_FILE = "inn/maps/room.yml";

@@ -94,6 +94,7 @@ public final class PackChecker {
         for (GameMap map : loaded.maps().values()) {
             new MapChecker(loaded, map, found).check();
         }
+        new RuleChecker(loaded, found).check();
         new WordChecker(loaded, found).check();
         packs.campaign()
                 .ifPresent(

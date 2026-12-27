@@ -149,6 +149,52 @@ public enum ProblemKind {
     LINK_AREA_OR_ANCHOR(true),
     /** An anchor that isn't on the map. */
     ANCHOR_UNKNOWN(true),
+    /** Sizes that don't cover everything. */
+    SIZES_BAD(true),
+    /** Something a stat can't be called. */
+    STAT_BAD_NAME(true),
+    /** Stats that need each other. */
+    STAT_LOOP(true),
+    /** A property nothing uses. */
+    STAT_UNKNOWN(false),
+    /** A stat that doesn't go down, or doesn't exist. */
+    POOL_UNKNOWN(true),
+    /** A formula that isn't one. */
+    FORMULA_BAD(true),
+    /** A name in a formula that means nothing there. */
+    FORMULA_NAME(true),
+    /** A check that may not say how it went. */
+    CHECK_NO_DEFAULT(true),
+    /** An outcome for a degree a check doesn't have. */
+    DEGREE_UNKNOWN(true),
+    /** Outcomes where an action doesn't look for them. */
+    ACTION_OUTCOMES(true),
+    /** An action nobody can ever do. */
+    ACTION_TOO_DEAR(true),
+    /** A rule that isn't written as fields. */
+    RULE_NOT_FIELDS(true),
+    /** A rule that nothing, or several things, set off. */
+    TRIGGER_BAD(true),
+    /** A rule about a thing that isn't on any map. */
+    RULE_THING(true),
+    /** An effect that does nothing or several things. */
+    EFFECT_ONE(true),
+    /** A group of states nobody declares. */
+    STATES_UNKNOWN(true),
+    /** A product no material has. */
+    PRODUCT_UNKNOWN(true),
+    /** Something that can't be made in play. */
+    PRODUCT_NOT_MADE(true),
+    /** Two rules, and nothing says which goes first. */
+    RULES_CLASH(false),
+    /** A rule nothing sets off. */
+    RULE_NEVER(false),
+    /** Something is done to things and nothing comes of it. */
+    APPLY_UNANSWERED(false),
+    /** A message nobody wrote. */
+    MESSAGE_MISSING(false),
+    /** A message no rule says. */
+    MESSAGE_UNUSED(false),
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),
     /** An area without any floor. */
@@ -209,6 +255,8 @@ public enum ProblemKind {
     SAVE_THING_GONE(false),
     /** A state a save has that no longer exists. */
     SAVE_STATE_GONE(false),
+    /** A pool a save has that no longer exists. */
+    SAVE_POOL_GONE(false),
     /** What something was on no longer exists. */
     SAVE_HOLDER_GONE(false),
     /** A map a save has that no longer exists. */

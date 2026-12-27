@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.rpg.message.MessageIds;
+import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.ThingId;
@@ -10,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /** The characters players are in charge of. */
 @RequiredArgsConstructor
@@ -95,5 +98,32 @@ final class Party {
         values.add(new ToClient.Value(MessageIds.WHO, surroundings.id(who).toString()));
         values.addAll(List.of(more));
         narrator.tell(control.player(), new ToClient.Told(message, values));
+    }
+
+    /**
+     * Tell every player about something that is done, if a character of theirs does it or sees it.
+     *
+     * @param actor Who does it.
+     * @param thing What it is done to.
+     * @param message The ID of the message.
+     * @param more What else it is about.
+     */
+    void tellAround(
+            long actor, long thing, @NonNull String message, @NonNull List<ToClient.Value> more) {
+        final List<ToClient.Value> values = new ArrayList<>();
+        values.add(new ToClient.Value(MessageIds.WHO, surroundings.id(actor).toString()));
+        values.addAll(more);
+        final SortedSet<String> players = new TreeSet<>();
+        for (long member : members()) {
+            if (member == actor || isWatching(member, actor) || isWatching(member, thing)) {
+                players.add(state.get(Parts.CONTROL, member).player());
+            }
+        }
+        players.forEach(player -> narrator.tell(player, new ToClient.Told(message, values)));
+    }
+
+    private boolean isWatching(long who, long thing) {
+        final ThingView view = state.get(Parts.KNOWLEDGE, who).view(surroundings.id(thing));
+        return view != null && view.inSight();
     }
 }

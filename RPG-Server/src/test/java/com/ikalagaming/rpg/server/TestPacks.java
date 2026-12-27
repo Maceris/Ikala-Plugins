@@ -38,29 +38,94 @@ public final class TestPacks {
         write("rules/pack.yml", "{ id: rules, kind: ruleset, version: 1.0.0 }");
         write(
                 "rules/tags.yml",
-                "{ creature: , container: , openable: , see_through: , supporter: }");
+                "{ creature: , container: , openable: , see_through: , solid: , supporter: }");
         write(
                 "rules/states.yml",
                 """
                 openness: { for: openable, states: [closed, open] }
                 mood: { for: creature, states: [calm, angry] }
+                shape: { for: solid, states: [whole, bent, ruined] }
+                paint: { for: solid, states: [plain, red] }
                 """);
-        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
-        write("rules/materials/wood.yml", "");
+        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4, actions: 3 }");
+        write("rules/materials/wood.yml", "{ tags: [solid], products: { ruined: rules:rubble } }");
+        write("rules/materials/rock.yml", "{ tags: [solid], properties: { stubborn: 9 } }");
+        // As unlike the shipped ruleset as can be
+        write(
+                "rules/stats.yml",
+                "{ stubborn: 0, strength: 2, grit: { pool: true, usual: 6 * self.longest } }");
+        write(
+                "rules/checks/try.yml",
+                "{ total: 2d6, against: 5, degrees: { well: total >= against, badly: otherwise } }");
+        write(
+                "rules/actions/shove.yml",
+                """
+                patient: { tag: solid }
+                until: shape!ruined
+                check: rules:try
+                then:
+                  well: { do: { apply: { shove: actor.strength + instrument.stubborn } }, say: well }
+                  badly: { say: badly }
+                """);
+        write(
+                "rules/actions/heave.yml",
+                "{ patient: { tag: solid }, cost: 3, do: { set_state: paint!red } }");
+        write(
+                "rules/rules/shoving.yml",
+                """
+                wears_down:
+                  on: shove
+                  do: { lower: { grit: shove } }
+                too_stubborn:
+                  on: shove
+                  when: { test: shove < patient.stubborn }
+                  do: { stop: true }
+                  say: too_stubborn
+                bends:
+                  on: { lowered: grit }
+                  when: { patient: { state: shape!whole } }
+                  do: { set_state: shape!bent }
+                falls_apart:
+                  on: { lowered: grit }
+                  when: { test: patient.grit <= 0 }
+                  over: bends
+                  do: { set_state: shape!ruined }
+                rubble:
+                  on: { becomes: shape!ruined }
+                  when: { patient: { has_product: ruined } }
+                  do: { replace: { with: ruined, count: 2, keep: paint } }
+                  say: ruined
+                gate:
+                  on: { becomes: shape!ruined }
+                  when: { patient: { has_product: ruined, opening: true } }
+                  do: [{ set_state: openness!open }, { spawn: { what: ruined } }]
+                echo:
+                  on: { becomes: paint!red }
+                  do: { apply: { echo: 1 } }
+                echoes:
+                  on: echo
+                  do: { apply: { echo: echo } }
+                """);
+        write("rules/blueprints/rubble.yml", "{ tags: [solid], round: 0.2, height: 0.1 }");
+        write(
+                "rules/blueprints/boulder.yml",
+                "{ material: rock, blocks: true, round: 0.5, height: 1 }");
         write("rules/terrain/grass.yml", "");
         write("rules/ceilings/beams.yml", "material: wood");
         write("rules/walls/planks.yml", "{ material: wood, height: 2.5, thick: 0.2 }");
         write("rules/walls/fence.yml", "{ material: wood, height: 1, thick: 0.1 }");
         write(
                 "rules/blueprints/table.yml",
-                "{ tags: [supporter], blocks: true, size: [2, 1, 0.8] }");
+                "{ tags: [supporter], material: wood, blocks: true, size: [2, 1, 0.8] }");
         write(
                 "rules/blueprints/crate.yml",
                 "{ tags: [container, supporter], blocks: true, size: [1, 1, 1] }");
         write("rules/blueprints/mug.yml", "{ tags: [container], round: 0.05, height: 0.1 }");
         write("rules/blueprints/person.yml", "{ tags: [creature], round: 0.3, height: 1.7 }");
         write("rules/blueprints/goose.yml", "{ tags: [creature], round: 0.2, height: 0.8 }");
-        write("rules/blueprints/door.yml", "{ tags: [openable], width: 1, height: 2 }");
+        write(
+                "rules/blueprints/door.yml",
+                "{ tags: [openable], material: wood, width: 1, height: 2 }");
         write(
                 "rules/blueprints/window.yml",
                 "{ tags: [openable, see_through], width: 1, height: 1, up: 1 }");

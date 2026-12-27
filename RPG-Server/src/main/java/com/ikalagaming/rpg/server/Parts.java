@@ -20,6 +20,12 @@ final class Parts {
     static final ComponentType<InTurns> IN_TURNS =
             ComponentType.simulated("rpg:in_turns", InTurns.class);
 
+    /** That a creature can't do the next thing yet. */
+    static final ComponentType<Rest> REST = ComponentType.simulated("rpg:rest", Rest.class);
+
+    /** Where the dice are. */
+    static final ComponentType<Rolls> ROLLS = ComponentType.simulated("rpg:rolls", Rolls.class);
+
     /** What there is one of. */
     static final ComponentType<Session> SESSION =
             ComponentType.simulated("rpg:session", Session.class);
