@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -79,7 +80,21 @@ public final class TagFile {
             log.warn("{} must map tag names to the tags under them", file);
             return out;
         }
-        collect(map, null, file, out);
+        return declarations(map, problem -> log.warn("{}: {}", file, problem));
+    }
+
+    /**
+     * The tags a file that was already parsed declares, for callers that report problems their own
+     * way. What is skipped is the same as in {@link #read}.
+     *
+     * @param root What the file holds: tag names and the tags under each.
+     * @param problems Told about each tag that was skipped.
+     * @return The declarations in the file's order, so each parent comes before its children.
+     */
+    public static List<Declaration> declarations(
+            @NonNull Map<?, ?> root, @NonNull Consumer<String> problems) {
+        final List<Declaration> out = new ArrayList<>();
+        collect(root, null, problems, out);
         return out;
     }
 
@@ -88,28 +103,28 @@ public final class TagFile {
      *
      * @param level The tags at this level and what is under each.
      * @param parent The tag they are under, or null at the top.
-     * @param file The file, for warnings.
+     * @param problems Told about each tag that was skipped.
      * @param out Where to add them.
      */
     private static void collect(
             @NonNull Map<?, ?> level,
             String parent,
-            @NonNull Path file,
+            @NonNull Consumer<String> problems,
             @NonNull List<Declaration> out) {
         for (Map.Entry<?, ?> entry : level.entrySet()) {
             final String name = String.valueOf(entry.getKey());
             if (!NAME.matcher(name).matches()) {
-                log.warn(ContentStrings.format("TAG_BAD_NAME", name, file));
+                problems.accept(ContentStrings.format("TAG_BAD_NAME", name));
                 continue;
             }
             final Object under = entry.getValue();
             if (under != null && !(under instanceof Map<?, ?>)) {
-                log.warn(ContentStrings.format("TAG_BAD_VALUE", name, file));
+                problems.accept(ContentStrings.format("TAG_BAD_VALUE", name));
                 continue;
             }
             out.add(new Declaration(name, parent));
             if (under instanceof Map<?, ?> children) {
-                collect(children, name, file, out);
+                collect(children, name, problems, out);
             }
         }
     }

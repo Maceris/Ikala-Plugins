@@ -112,10 +112,25 @@ public final class ContentLoader {
      */
     public static void loadMaterials(
             @NonNull List<Path> folders, @NonNull MaterialRegistry materialRegistry) {
-        final SortedMap<String, Node> materials = shared(folders, MATERIALS_FOLDER);
-        for (String name : parentsFirst(materials, ContentLoader::parentOf)) {
+        final SortedMap<String, Schema.Values> materials = new TreeMap<>();
+        shared(folders, MATERIALS_FOLDER)
+                .forEach((name, root) -> materials.put(name, KvtSchemas.read(root, MATERIAL)));
+        addMaterials(materials, materialRegistry);
+    }
+
+    /**
+     * Register materials that were read through {@link #MATERIAL}, whatever format their files are
+     * in, each after its parent. One with errors is left out, with a warning.
+     *
+     * @param materials The materials' values by name.
+     * @param materialRegistry Where we are registering materials.
+     */
+    public static void addMaterials(
+            @NonNull Map<String, Schema.Values> materials,
+            @NonNull MaterialRegistry materialRegistry) {
+        for (String name : parentsFirst(materials, values -> values.text(KEY_PARENT))) {
             try {
-                final Schema.Values values = read(materials.get(name), MATERIAL, name);
+                final Schema.Values values = checked(materials.get(name), MATERIAL, name);
                 materialRegistry.addMaterial(
                         name,
                         values.texts(KEY_TAGS),

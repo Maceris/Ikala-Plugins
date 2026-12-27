@@ -44,7 +44,8 @@ Properties are numbers, and products are what it turns into. What the names mean
 
 `ContentLoader` also has what loading a game's own kinds needs: `read` for a file and for its values through a `Schema`
 (Ikala-Core's `util.schema`), `checked` for values read from another format, and `parentsFirst` for definitions that
-name parents.
+name parents. Games whose files aren't KVT parse them their own way, then use `TagFile.declarations` and
+`ContentLoader.addMaterials`.
 
 ## KVT
 

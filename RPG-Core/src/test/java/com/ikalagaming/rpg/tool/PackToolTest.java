@@ -1,0 +1,137 @@
+package com.ikalagaming.rpg.tool;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ikalagaming.rpg.TestPacks;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.imageio.ImageIO;
+
+/** Tests the pack command. */
+class PackToolTest {
+
+    @TempDir private Path folder;
+    private TestPacks packs;
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    @BeforeAll
+    static void noScreen() {
+        System.setProperty("java.awt.headless", "true");
+    }
+
+    @BeforeEach
+    void setUp() {
+        packs = new TestPacks(folder.resolve("packs"));
+    }
+
+    private int run(String... args) {
+        out.reset();
+        err.reset();
+        final List<String> all = new ArrayList<>(List.of(args));
+        all.addAll(List.of("--packs", folder.resolve("packs").toString()));
+        return PackTool.run(
+                all,
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+    }
+
+    private String said(ByteArrayOutputStream stream) {
+        return stream.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Arguments that make no sense get told how to use it. */
+    @Test
+    void nonsenseGetsUsage() {
+        for (String[] args :
+                new String[][] {
+                    {},
+                    {"dance"},
+                    {"list", "all"},
+                    {"draw"},
+                    {"draw", "room"},
+                    {"check", "--quick", "yes"},
+                    {"draw", "inn:room", "--scale", "0"},
+                    {"draw", "inn:room", "--scale", "big"}
+                }) {
+            assertEquals(PackTool.USAGE, run(args), String.join(" ", args));
+            assertTrue(said(err).startsWith("Usage:"));
+        }
+    }
+
+    /** It lists packs with their versions. */
+    @Test
+    void packsAreListed() {
+        assertEquals(PackTool.GOOD, run("list"));
+        assertEquals(3, said(out).lines().count());
+        assertTrue(said(out).startsWith("inn 0.1.0 (campaign)"));
+    }
+
+    /** Checking fails on errors, and on warnings if asked to. */
+    @Test
+    void checkingFailsOnErrors() {
+        assertEquals(PackTool.GOOD, run("check", "--strict"));
+        assertEquals("", said(err));
+        packs.write("road/links.yml", "");
+        assertEquals(PackTool.GOOD, run("check"));
+        assertTrue(said(err).startsWith("warning: road/maps/lane.yml: "), said(err));
+        assertEquals(PackTool.BAD, run("check", "--strict"));
+        assertEquals(PackTool.GOOD, run("check", "inn", "--strict"));
+        packs.change(TestPacks.ROOM_FILE, "rules:goose", "rules:gose");
+        assertEquals(PackTool.BAD, run("check"));
+        assertTrue(said(err).contains("Did you mean rules:goose?"), said(err));
+        assertEquals(PackTool.BAD, run("check", "missing"));
+    }
+
+    /** Maps are drawn at the size asked for, with everything on them. */
+    @Test
+    void mapsAreDrawn() throws IOException {
+        final Path file = folder.resolve("pictures/room.png");
+        assertEquals(
+                PackTool.GOOD, run("draw", "inn:room", "--scale", "100", "-o", file.toString()));
+        final BufferedImage picture = ImageIO.read(file.toFile());
+        // 8 m of room and the margin of 0.8 m on both sides
+        assertEquals(960, picture.getWidth());
+        assertEquals(0x4A3A2E, picture.getRGB(80 + 600, 80) & 0xFFFFFF, "the top wall");
+        assertEquals(0xE0913A, picture.getRGB(80 + 800, 80 + 340) & 0xFFFFFF, "the door");
+        assertEquals(0x7FB069, picture.getRGB(80 + 85, 80 + 520) & 0xFFFFFF, "the cook");
+        assertEquals(0xD9BE94, picture.getRGB(80 + 550, 80 + 550) & 0xFFFFFF, "the floor");
+    }
+
+    /** A map with mistakes is still drawn, but says so. */
+    @Test
+    void brokenMapsAreStillDrawn() {
+        final Path file = folder.resolve("lane.png");
+        packs.change("road/maps/lane.yml", "0.5", "0.4");
+        assertEquals(PackTool.BAD, run("draw", "road:lane", "-o", file.toString()));
+        assertTrue(Files.isRegularFile(file));
+        assertTrue(said(err).contains("0.25"));
+        assertEquals(PackTool.BAD, run("draw", "road:line", "-o", file.toString()));
+        assertTrue(said(err).contains("Did you mean road:lane?"));
+    }
+
+    /** A map that would make a huge picture is refused. */
+    @Test
+    void hugePicturesAreRefused() {
+        packs.write(
+                "road/maps/lane.yml",
+                "{ rooms: { verge: { box: [0, 0, 90000, 90000], floor: rules:grass } } }");
+        final Path file = folder.resolve("lane.png");
+        assertEquals(PackTool.BAD, run("draw", "road:lane", "-o", file.toString()));
+        assertTrue(said(err).contains("--scale"), said(err));
+    }
+}

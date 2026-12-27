@@ -1,0 +1,7 @@
+---
+name: RPG-Core
+version: 0.0.1-alpha
+description: What both ends of the RPG share, its packs, maps, state and saves
+authors: [maceris]
+main-class: com.ikalagaming.rpg.RpgCorePlugin
+dependencies: [Ikala-Content, EntityComponentSystem]

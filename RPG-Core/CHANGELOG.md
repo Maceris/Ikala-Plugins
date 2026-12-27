@@ -1,0 +1,12 @@
+# Changelog
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+### Added
+- Packs: rulesets, campaigns and expansions as folders of YAML, with what they need and overrides
+- Maps of rooms, ground and things, joined by links
+- The state of a playthrough, and saves that keep what differs from the maps
+- A tool that checks packs and draws maps

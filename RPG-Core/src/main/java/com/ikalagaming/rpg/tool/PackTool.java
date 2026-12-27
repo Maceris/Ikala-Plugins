@@ -1,0 +1,280 @@
+package com.ikalagaming.rpg.tool;
+
+import com.ikalagaming.launcher.AppPaths;
+import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.RpgStrings;
+import com.ikalagaming.rpg.check.PackChecker;
+import com.ikalagaming.rpg.content.References;
+import com.ikalagaming.rpg.map.GameMap;
+import com.ikalagaming.rpg.pack.PackException;
+import com.ikalagaming.rpg.pack.PackLibrary;
+import com.ikalagaming.rpg.pack.PackSet;
+import com.ikalagaming.rpg.pack.Problem;
+import com.ikalagaming.rpg.pack.Problems;
+
+import lombok.NonNull;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
+
+/**
+ * Lists and checks packs and draws their maps, from the game's {@code bin/packs}. It runs without
+ * the game or its plugins:
+ *
+ * <pre>
+ * packs list                       shows the packs there are
+ * packs check                      checks them all
+ * packs check tavern               checks one, and what it needs
+ * packs draw tavern:taproom        draws a map to taproom.png
+ * </pre>
+ */
+public final class PackTool {
+
+    /** Everything went well. */
+    static final int GOOD = 0;
+
+    /** Something is wrong with the packs. */
+    static final int BAD = 1;
+
+    /** The command makes no sense. */
+    static final int USAGE = 2;
+
+    /** Pixels in a meter, unless told otherwise. */
+    private static final int USUAL_SCALE = 90;
+
+    /** The most pixels in a meter. */
+    private static final int BIGGEST_SCALE = 1000;
+
+    /** Where to report. */
+    private final PrintStream out;
+
+    /** Where to report what is wrong. */
+    private final PrintStream err;
+
+    /** What was asked, options left out. */
+    private final List<String> words = new ArrayList<>();
+
+    /** The folders with packs. */
+    private final List<Path> folders = new ArrayList<>();
+
+    /** Expansions to load too. */
+    private final List<String> with = new ArrayList<>();
+
+    /** Where to draw to, or null for a name from the map. */
+    private Path output;
+
+    /** Pixels in a meter. */
+    private int scale = USUAL_SCALE;
+
+    /** Whether warnings count as failing. */
+    private boolean strict;
+
+    private PackTool(@NonNull PrintStream out, @NonNull PrintStream err) {
+        this.out = out;
+        this.err = err;
+    }
+
+    /**
+     * Run from the command line. Exits with 0 if all went well, 1 if something is wrong with the
+     * packs, and 2 if the arguments make no sense.
+     *
+     * @param args The arguments, see the class description.
+     */
+    public static void main(String[] args) {
+        System.setProperty("java.awt.headless", "true");
+        System.exit(run(List.of(args), System.out, System.err));
+    }
+
+    /**
+     * Do what the arguments ask.
+     *
+     * @param args The arguments.
+     * @param out Where to report.
+     * @param err Where to report what is wrong.
+     * @return The exit code.
+     */
+    static int run(@NonNull List<String> args, @NonNull PrintStream out, @NonNull PrintStream err) {
+        final PackTool tool = new PackTool(out, err);
+        if (!tool.read(args)) {
+            err.println(RpgStrings.format("PACKS_USAGE"));
+            return USAGE;
+        }
+        return switch (tool.words.getFirst()) {
+            case "list" -> tool.list();
+            case "check" -> tool.check();
+            default -> tool.draw();
+        };
+    }
+
+    /**
+     * Read the arguments.
+     *
+     * @param args The arguments.
+     * @return False if they make no sense.
+     */
+    private boolean read(@NonNull List<String> args) {
+        for (int i = 0; i < args.size(); ++i) {
+            final String arg = args.get(i);
+            if ("--strict".equals(arg)) {
+                strict = true;
+            } else if (!arg.startsWith("-")) {
+                words.add(arg);
+            } else if (++i >= args.size() || !readOption(arg, args.get(i))) {
+                return false;
+            }
+        }
+        if (folders.isEmpty()) {
+            folders.add(AppPaths.install().resolve(PackLibrary.FOLDER));
+            folders.add(AppPaths.home().resolve(PackLibrary.FOLDER));
+        }
+        if (words.isEmpty()) {
+            return false;
+        }
+        return switch (words.getFirst()) {
+            case "list" -> words.size() == 1;
+            case "check" -> true;
+            case "draw" -> words.size() == 2 && words.get(1).indexOf(':') > 0;
+            default -> false;
+        };
+    }
+
+    /**
+     * Read an option with a value.
+     *
+     * @param option The option.
+     * @param value The value.
+     * @return False if they make no sense.
+     */
+    private boolean readOption(@NonNull String option, @NonNull String value) {
+        try {
+            switch (option) {
+                case "--packs" -> folders.add(Path.of(value));
+                case "--with" -> with.add(value);
+                case "-o" -> output = Path.of(value);
+                case "--scale" -> scale = Integer.parseInt(value);
+                default -> {
+                    return false;
+                }
+            }
+        } catch (InvalidPathException | NumberFormatException e) {
+            return false;
+        }
+        return scale > 0 && scale <= BIGGEST_SCALE;
+    }
+
+    /**
+     * Report problems.
+     *
+     * @param problems The problems.
+     */
+    private void report(@NonNull Collection<Problem> problems) {
+        problems.forEach(err::println);
+    }
+
+    /**
+     * Find the packs.
+     *
+     * @return The packs, or null if there are none, which is reported.
+     */
+    private PackLibrary find() {
+        final PackLibrary library = PackLibrary.find(folders);
+        if (library.packs().isEmpty() && library.problems().all().isEmpty()) {
+            err.println(
+                    RpgStrings.format(
+                            "PACKS_NONE",
+                            folders.stream()
+                                    .map(folder -> folder.toAbsolutePath().normalize().toString())
+                                    .collect(Collectors.joining(", "))));
+            return null;
+        }
+        return library;
+    }
+
+    private int list() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        library.packs()
+                .values()
+                .forEach(
+                        pack ->
+                                out.println(
+                                        RpgStrings.format(
+                                                "PACKS_LINE",
+                                                pack.id(),
+                                                pack.version(),
+                                                pack.kind().key(),
+                                                pack.folder())));
+        report(library.problems().all());
+        return library.problems().errors().isEmpty() ? GOOD : BAD;
+    }
+
+    private int check() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final Collection<String> ids =
+                words.size() > 1 ? words.subList(1, words.size()) : library.packs().keySet();
+        final Problems problems = PackChecker.check(library, ids);
+        report(problems.all());
+        final int errors = problems.errors().size();
+        final int warnings = problems.all().size() - errors;
+        out.println(RpgStrings.format("PACKS_CHECKED", ids.size(), errors, warnings));
+        if (errors > 0) {
+            out.println(RpgStrings.format("PACKS_AGAIN"));
+        }
+        return errors > 0 || strict && warnings > 0 ? BAD : GOOD;
+    }
+
+    private int draw() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final String id = words.get(1);
+        final List<String> ids = new ArrayList<>(with);
+        ids.add(id.substring(0, id.indexOf(':')));
+        try {
+            // A map with mistakes in it is still worth seeing
+            final Problems problems = new Problems();
+            final LoadedPacks packs = LoadedPacks.read(PackSet.resolve(library, ids), problems);
+            report(problems.all());
+            final GameMap map = packs.maps().get(id);
+            if (map == null) {
+                err.println(
+                        RpgStrings.format(
+                                "PACKS_NO_MAP",
+                                id,
+                                References.suggestion(id, packs.maps().keySet())));
+                return BAD;
+            }
+            final Path file =
+                    output == null
+                            ? Path.of(
+                                    id.substring(Math.max(id.indexOf(':'), id.lastIndexOf('/')) + 1)
+                                            + ".png")
+                            : output;
+            if (file.toAbsolutePath().getParent() != null) {
+                Files.createDirectories(file.toAbsolutePath().getParent());
+            }
+            ImageIO.write(new MapDrawing(packs, map, scale).draw(), "png", file.toFile());
+            out.println(RpgStrings.format("PACKS_DREW", id, file));
+            return problems.errors().isEmpty() ? GOOD : BAD;
+        } catch (PackException e) {
+            report(e.getProblems());
+        } catch (IllegalArgumentException | IOException e) {
+            err.println(e.getMessage());
+        }
+        return BAD;
+    }
+}

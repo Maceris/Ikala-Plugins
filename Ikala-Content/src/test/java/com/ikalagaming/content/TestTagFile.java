@@ -11,7 +11,10 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Plugins' tag files, and how their tags merge into one shared vocabulary. */
 class TestTagFile {
@@ -106,5 +109,22 @@ class TestTagFile {
         assertFalse(registry.declareTag("cold", null));
         assertFalse(registry.declareTag("frozen", "solid"));
         assertEquals("cold", parentOf(registry, "frozen"));
+    }
+
+    @Test
+    void parsedFilesReportWhatTheySkip() {
+        final Map<String, Object> root = new LinkedHashMap<>();
+        root.put("Caps", null);
+        root.put("listed", List.of("a"));
+        root.put("cold", Map.of("frozen", Map.of()));
+        final List<String> problems = new ArrayList<>();
+        assertEquals(
+                List.of(
+                        new TagFile.Declaration("cold", null),
+                        new TagFile.Declaration("frozen", "cold")),
+                TagFile.declarations(root, problems::add));
+        assertEquals(2, problems.size());
+        assertTrue(problems.getFirst().contains("Caps"));
+        assertTrue(problems.getLast().contains("listed"));
     }
 }

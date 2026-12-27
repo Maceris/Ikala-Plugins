@@ -1,0 +1,221 @@
+package com.ikalagaming.rpg.pack;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+/** What can be wrong with a pack or a save. Each has a message of the same name in the strings. */
+@Getter
+@RequiredArgsConstructor
+public enum ProblemKind {
+    /** A file or folder can't be read. */
+    FILE_UNREADABLE(true),
+    /** A file isn't valid YAML. */
+    FILE_BAD_YAML(true),
+    /** A file holds a list or a single value. */
+    FILE_NOT_FIELDS(true),
+    /** A file in a folder of definitions isn't one. */
+    FILE_NOT_YML(false),
+    /** A file's name can't be part of an ID. */
+    FILE_BAD_NAME(true),
+    /** A field's value can't be used. */
+    FIELD_BAD(true),
+    /** A field nobody reads, often a typo. */
+    FIELD_UNKNOWN(false),
+    /** A pack isn't installed. */
+    PACK_MISSING(true),
+    /** Two folders hold the same pack. */
+    PACK_TWICE(false),
+    /** A pack's ID can't be one. */
+    PACK_BAD_ID(true),
+    /** A pack's ID isn't its folder's name. */
+    PACK_NOT_FOLDER(true),
+    /** A version can't be read. */
+    PACK_BAD_VERSION(true),
+    /** A range of versions can't be read. */
+    PACK_BAD_RANGE(true),
+    /** A pack that is needed has the wrong version. */
+    PACK_WRONG_VERSION(true),
+    /** Packs need each other. */
+    PACK_LOOP(true),
+    /** A campaign doesn't say where it starts. */
+    PACK_NO_START(true),
+    /** A campaign starts somewhere that doesn't exist. */
+    PACK_START_NOWHERE(true),
+    /** A ruleset needs something other than one ruleset. */
+    PACK_RULESET_NEEDS(true),
+    /** A campaign doesn't need exactly one ruleset. */
+    PACK_CAMPAIGN_NEEDS(true),
+    /** An expansion doesn't say what it extends. */
+    PACK_EXPANSION_NEEDS(true),
+    /** More than one campaign was picked. */
+    PACK_TWO_CAMPAIGNS(true),
+    /** An ID nothing has. */
+    ID_UNKNOWN(true),
+    /** An ID from a pack this one doesn't need. */
+    ID_NOT_NEEDED(true),
+    /** An override of a pack this one doesn't need. */
+    OVERRIDE_NOT_NEEDED(true),
+    /** An override of a file that doesn't exist. */
+    OVERRIDE_NOTHING(false),
+    /** Two packs override the same file. */
+    OVERRIDE_TWICE(false),
+    /** A tag can't be declared like this. */
+    TAG_BAD(true),
+    /** Two packs put a tag under different ones. */
+    TAG_PARENT_DIFFERS(false),
+    /** A tag nobody declared. */
+    TAG_UNKNOWN(true),
+    /** A material that doesn't exist. */
+    MATERIAL_UNKNOWN(true),
+    /** Two packs have a material of the same name. */
+    MATERIAL_TWICE(false),
+    /** A group of states isn't written as one. */
+    STATES_NOT_FIELDS(true),
+    /** Two packs declare the same group of states. */
+    STATES_TWICE(true),
+    /** A group's states can't be used. */
+    STATES_BAD(true),
+    /** A state isn't written as one. */
+    STATE_NOT_WRITTEN(true),
+    /** A state that doesn't exist. */
+    STATE_UNKNOWN(true),
+    /** A state for other kinds of things. */
+    STATE_NOT_FOR(true),
+    /** Two states of one group. */
+    STATE_TWICE(true),
+    /** A blueprint and a person with the same ID. */
+    BLUEPRINT_TWICE(true),
+    /** Blueprints build on each other. */
+    BLUEPRINT_LOOP(true),
+    /** A blueprint with several sizes. */
+    SIZE_TWICE(true),
+    /** A blueprint without a size. */
+    SIZE_MISSING(true),
+    /** A length of nothing. */
+    LENGTH_NOTHING(true),
+    /** A map without anywhere to be. */
+    MAP_EMPTY(true),
+    /** A room or area without exactly one shape. */
+    SHAPE_BOX_OR_OUTLINE(true),
+    /** A box without any room in it. */
+    SHAPE_FLAT(true),
+    /** An outline that isn't one. */
+    SHAPE_CROSSES(true),
+    /** Something on a map can't be called this. */
+    LOCAL_ID_BAD(true),
+    /** Two rooms, areas or fences with one ID. */
+    AREA_TWICE(true),
+    /** An area that isn't on the map. */
+    AREA_UNKNOWN(true),
+    /** A fence that goes nowhere. */
+    FENCE_SHORT(true),
+    /** Ground that doesn't start on a whole meter. */
+    GROUND_NOT_WHOLE(true),
+    /** A character that isn't in the legend. */
+    GROUND_UNKNOWN(true),
+    /** A height between steps. */
+    GROUND_HEIGHT(true),
+    /** A legend entry that isn't one character. */
+    LEGEND_ONE_CHARACTER(true),
+    /** Two things with one ID. */
+    THING_TWICE(true),
+    /** A thing that isn't on the map. */
+    THING_UNKNOWN(true),
+    /** A thing of a kind that is only for others to build on. */
+    THING_ABSTRACT(true),
+    /** Something in a wall that isn't an opening. */
+    OPENING_NEEDS_WIDTH(true),
+    /** An opening that isn't in a wall. */
+    OPENING_NOT_IN_WALL(true),
+    /** An opening that isn't on the map. */
+    OPENING_UNKNOWN(true),
+    /** A thing in no place or several. */
+    PLACE_ONE_WAY(true),
+    /** Something hangs below the floor. */
+    PLACE_BELOW(true),
+    /** An offset from nothing. */
+    PLACE_OFFSET(true),
+    /** A height for something that isn't on the map itself. */
+    PLACE_UP(true),
+    /** Something that can't hold others. */
+    HOLDER_CANNOT(true),
+    /** Things that are on each other. */
+    HOLDER_LOOP(true),
+    /** Added links that aren't written as ones. */
+    LINKS_NOT_FIELDS(true),
+    /** An added link that doesn't leave from one place. */
+    LINK_AREA_OR_ANCHOR(true),
+    /** An anchor that isn't on the map. */
+    ANCHOR_UNKNOWN(true),
+    /** A map nobody can get to. */
+    MAP_UNREACHABLE(false),
+    /** An area without any floor. */
+    AREA_NO_FLOOR(true),
+    /** An area that goes past the floor. */
+    AREA_PAST_FLOOR(false),
+    /** Rooms that share a wall of different kinds. */
+    WALLS_DIFFER(false),
+    /** An opening that isn't on a wall. */
+    OPENING_OFF_WALL(true),
+    /** An opening that goes past its wall. */
+    OPENING_TOO_WIDE(true),
+    /** An opening that goes over its wall. */
+    OPENING_TOO_HIGH(true),
+    /** Two openings in one place. */
+    OPENINGS_OVERLAP(true),
+    /** A thing outside any floor. */
+    THING_NO_FLOOR(false),
+    /** A thing that stands in a wall. */
+    THING_IN_WALL(false),
+    /** Two things in one place. */
+    THINGS_OVERLAP(false),
+    /** A thing that goes through the ceiling. */
+    THING_IN_CEILING(false),
+    /** A thing past the edge of what it is on. */
+    THING_HANGS_OFF(false),
+    /** A ruleset with a place or a person in it. */
+    RULESET_SETTING(false),
+    /** Something without a name. */
+    NAME_MISSING(false),
+    /** A name for something that doesn't exist. */
+    NAME_UNUSED(false),
+    /** A description needs a fact nobody declares. */
+    FACT_UNKNOWN(true),
+    /** A line that can never be chosen. */
+    LINE_NEVER(false),
+    /** A line that needs a state its thing can't have. */
+    LINE_NOT_FOR(false),
+    /** A pool where no line always fits. */
+    POOL_NO_DEFAULT(true),
+    /** A description of something that doesn't exist. */
+    POOL_UNUSED(false),
+    /** A pool without a note for translators. */
+    POOL_NO_NOTE(false),
+    /** A line that isn't text or fields. */
+    LINE_BAD(true),
+    /** A state without a remark. */
+    REMARK_MISSING(false),
+    /** A playthrough that changes when it is saved and loaded. */
+    SAVE_DIFFERS(true),
+    /** A file that isn't a save. */
+    SAVE_UNREADABLE(true),
+    /** A save from a newer game. */
+    SAVE_NEWER(true),
+    /** A save from a version of a pack that can't be loaded. */
+    SAVE_PACK_VERSION(true),
+    /** Something a save changed that is no longer in the pack. */
+    SAVE_THING_GONE(false),
+    /** A state a save has that no longer exists. */
+    SAVE_STATE_GONE(false),
+    /** What something was on no longer exists. */
+    SAVE_HOLDER_GONE(false),
+    /** A map a save has that no longer exists. */
+    SAVE_MAP_GONE(false);
+
+    /**
+     * Whether it keeps the pack from being used.
+     *
+     * @return True for an error, false for a warning.
+     */
+    private final boolean error;
+}

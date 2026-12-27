@@ -143,4 +143,22 @@ class TestContentLoader {
         assertEquals(List.of(), values.problems());
         assertEquals(text, KvtSchemas.write(text, ContentLoader.MATERIAL, values.given()));
     }
+
+    @Test
+    void materialsCanComeFromValuesReadElsewhere() {
+        ContentLoader.addMaterials(
+                Map.of(
+                        "oak",
+                        ContentLoader.MATERIAL.read(Map.of("parent", "wood")),
+                        "wood",
+                        ContentLoader.MATERIAL.read(
+                                Map.of("products", Map.of("burnt", "game:ash"))),
+                        "odd",
+                        ContentLoader.MATERIAL.read(Map.of("properties", "none"))),
+                materials);
+        assertEquals(
+                Map.of("burnt", "game:ash"),
+                materials.findMaterial("oak").orElseThrow().products());
+        assertFalse(materials.containsKey("odd"));
+    }
 }

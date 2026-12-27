@@ -1,0 +1,469 @@
+package com.ikalagaming.rpg.check;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ikalagaming.rpg.TestPacks;
+import com.ikalagaming.rpg.pack.PackLibrary;
+import com.ikalagaming.rpg.pack.Problem;
+import com.ikalagaming.rpg.pack.ProblemKind;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+/**
+ * Breaks good packs in every way the check looks for, one at a time, and sees that it says so in
+ * the right place.
+ */
+class BrokenPacksTest {
+
+    /** Problems that packs can't show here, which other tests or none cover. */
+    private static final Set<ProblemKind> ELSEWHERE =
+            EnumSet.of(
+                    // Needs a disk that fails
+                    ProblemKind.FILE_UNREADABLE,
+                    // Would be a mistake in the game
+                    ProblemKind.SAVE_DIFFERS,
+                    // Needs a second folder of packs, see aPackCanOnlyBeInOnePlace
+                    ProblemKind.PACK_TWICE,
+                    // About saves, see SaveFileTest
+                    ProblemKind.SAVE_UNREADABLE,
+                    ProblemKind.SAVE_NEWER,
+                    ProblemKind.SAVE_PACK_VERSION,
+                    ProblemKind.SAVE_THING_GONE,
+                    ProblemKind.SAVE_STATE_GONE,
+                    ProblemKind.SAVE_HOLDER_GONE,
+                    ProblemKind.SAVE_MAP_GONE);
+
+    @TempDir private Path folder;
+
+    /** A way to break the packs, and what the check should say. */
+    private static final class Broken {
+        private final ProblemKind kind;
+        private final String field;
+        private final List<Consumer<TestPacks>> steps = new ArrayList<>();
+
+        private Broken(ProblemKind kind, String field) {
+            this.kind = kind;
+            this.field = field;
+        }
+
+        private Broken write(String file, String text) {
+            steps.add(packs -> packs.write(file, text));
+            return this;
+        }
+
+        private Broken change(String file, String from, String to) {
+            steps.add(packs -> packs.change(file, from, to));
+            return this;
+        }
+
+        @Override
+        public String toString() {
+            return kind + " " + field;
+        }
+    }
+
+    private static Broken broken(ProblemKind kind, String field) {
+        return new Broken(kind, field);
+    }
+
+    static Stream<Broken> brokenPacks() {
+        return Stream.of(
+                broken(ProblemKind.FILE_BAD_YAML, "")
+                        .write("inn/maps/room.yml", "rooms: { room: [1, 2 }"),
+                broken(ProblemKind.FILE_BAD_YAML, "").write("rules/tags.yml", "solid:\nsolid:\n"),
+                broken(ProblemKind.FILE_NOT_FIELDS, "").write("rules/states.yml", "- fire\n"),
+                broken(ProblemKind.FILE_NOT_YML, "")
+                        .write("rules/blueprints/notes.txt", "Remember the milk"),
+                broken(ProblemKind.FILE_BAD_NAME, "")
+                        .write("rules/blueprints/Big Table.yml", "{ round: 1, height: 1 }"),
+                broken(ProblemKind.FIELD_BAD, "size")
+                        .write("rules/blueprints/table.yml", "{ size: big }"),
+                broken(ProblemKind.FIELD_BAD, "round")
+                        .write("rules/blueprints/mug.yml", "{ round: 0.0501, height: 1 }"),
+                broken(ProblemKind.FIELD_BAD, "things.goose.at")
+                        .change(TestPacks.ROOM_FILE, "[6.35, 1.205]", "[6.35, 1.2051]"),
+                broken(ProblemKind.FIELD_UNKNOWN, "heigth")
+                        .write(
+                                "rules/blueprints/goose.yml",
+                                "{ round: 0.2, height: 0.8, heigth: 3 }"),
+                broken(ProblemKind.FIELD_UNKNOWN, "things.goose.facing")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "at: [6.35, 1.205]",
+                                "at: [6.35, 1.205], facing: 3"),
+                broken(ProblemKind.PACK_MISSING, "needs.rules").write("rules/pack.yml", ""),
+                broken(ProblemKind.PACK_BAD_ID, "id")
+                        .write(
+                                "Bad Pack/pack.yml",
+                                "{ id: Bad Pack, kind: ruleset, version: 1.0.0 }"),
+                broken(ProblemKind.PACK_NOT_FOLDER, "id")
+                        .write("other/pack.yml", "{ id: rules, kind: ruleset, version: 1.0.0 }"),
+                broken(ProblemKind.PACK_BAD_VERSION, "version")
+                        .write("rules/pack.yml", "{ id: rules, kind: ruleset, version: new }"),
+                broken(ProblemKind.PACK_BAD_RANGE, "needs.rules")
+                        .change("inn/pack.yml", ">=1 <2", "any"),
+                broken(ProblemKind.PACK_WRONG_VERSION, "needs.rules")
+                        .change("inn/pack.yml", ">=1 <2", ">=2"),
+                broken(ProblemKind.PACK_LOOP, "needs")
+                        .write(
+                                "rules/pack.yml",
+                                "{ id: rules, kind: ruleset, version: 1.0.0, needs: { inn: \"0.1.0\" } }"),
+                broken(ProblemKind.PACK_LOOP, "needs")
+                        .write(
+                                "rules/pack.yml",
+                                "{ id: rules, kind: ruleset, version: 1.0.0, needs: { rules: \"1.0\" } }"),
+                broken(ProblemKind.PACK_NO_START, "start")
+                        .change("inn/pack.yml", "start: { map: inn:room, area: corner }", ""),
+                broken(ProblemKind.PACK_START_NOWHERE, "start")
+                        .change("inn/pack.yml", "area: corner", "area: attic"),
+                broken(ProblemKind.PACK_RULESET_NEEDS, "needs")
+                        .write(
+                                "more/pack.yml",
+                                "{ id: more, kind: expansion, version: 1.0.0, needs: { base: \"1\" } }")
+                        .write("base/pack.yml", "{ id: base, kind: ruleset, version: 1.0.0 }")
+                        .write(
+                                "rules/pack.yml",
+                                "{ id: rules, kind: ruleset, version: 1.0.0, needs: { more: \"1\" } }"),
+                broken(ProblemKind.PACK_CAMPAIGN_NEEDS, "needs")
+                        .change("inn/pack.yml", "needs: { rules: \">=1 <2\" }", ""),
+                broken(ProblemKind.PACK_EXPANSION_NEEDS, "needs")
+                        .write("road/pack.yml", "{ id: road, kind: expansion, version: 0.1.0 }"),
+                broken(ProblemKind.PACK_TWO_CAMPAIGNS, "")
+                        .write(
+                                "two/pack.yml",
+                                "{ id: two, kind: campaign, version: 1.0.0, needs: { rules: \">=1\" }, start: { map: two:x, area: y } }")
+                        .write(
+                                "road/pack.yml",
+                                "{ id: road, kind: expansion, version: 0.1.0, needs: { inn: \">=0\", two: \">=0\" } }"),
+                broken(ProblemKind.ID_UNKNOWN, "parent")
+                        .write("rules/blueprints/table.yml", "parent: rules:furnitur"),
+                broken(ProblemKind.ID_UNKNOWN, "products.burnt")
+                        .write(
+                                "rules/materials/wood.yml",
+                                "{ tags: [solid, flammable], products: { burnt: rules:soot } }"),
+                broken(ProblemKind.ID_UNKNOWN, "rooms.room.walls")
+                        .change(TestPacks.ROOM_FILE, "rules:planks", "planks"),
+                broken(ProblemKind.ID_UNKNOWN, "things.goose.is")
+                        .change(TestPacks.ROOM_FILE, "rules:goose", "rules:gander"),
+                broken(ProblemKind.ID_UNKNOWN, "inn:room.way_out.to")
+                        .change("road/links.yml", "to: road:lane", "to: road:line"),
+                broken(ProblemKind.ID_NOT_NEEDED, "things.goose.is")
+                        .write("extra/pack.yml", "{ id: extra, kind: ruleset, version: 1.0.0 }")
+                        .write("extra/blueprints/swan.yml", "{ round: 0.2, height: 1 }")
+                        .write(
+                                "road/pack.yml",
+                                "{ id: road, kind: expansion, version: 0.1.0, needs: { inn: \">=0\", extra: \"1\" } }")
+                        .change(TestPacks.ROOM_FILE, "rules:goose", "extra:swan"),
+                broken(ProblemKind.OVERRIDE_NOT_NEEDED, "")
+                        .write("rules/overrides/inn/people/cook.yml", "{ round: 0.3, height: 1 }"),
+                broken(ProblemKind.OVERRIDE_NOTHING, "")
+                        .write(
+                                "inn/overrides/rules/blueprints/swan.yml",
+                                "{ round: 0.3, height: 1 }"),
+                broken(ProblemKind.OVERRIDE_TWICE, "")
+                        .write(
+                                "inn/overrides/rules/blueprints/ash.yml",
+                                "{ round: 0.3, height: 1 }")
+                        .write(
+                                "road/overrides/rules/blueprints/ash.yml",
+                                "{ round: 0.3, height: 1 }"),
+                broken(ProblemKind.TAG_BAD, "").write("inn/tags.yml", "Big Tag:\n"),
+                broken(ProblemKind.TAG_PARENT_DIFFERS, "brittle")
+                        .write("inn/tags.yml", "creature:\n  brittle:\n"),
+                broken(ProblemKind.TAG_UNKNOWN, "tags")
+                        .write(
+                                "rules/blueprints/goose.yml",
+                                "{ tags: [creatur], round: 0.2, height: 0.8 }"),
+                broken(ProblemKind.MATERIAL_UNKNOWN, "material")
+                        .write("rules/terrain/boards.yml", "material: rules:wood"),
+                broken(ProblemKind.MATERIAL_UNKNOWN, "parent")
+                        .write("rules/materials/stone.yml", "parent: rock"),
+                broken(ProblemKind.MATERIAL_TWICE, "")
+                        .write("inn/materials/wood.yml", "tags: [solid]"),
+                broken(ProblemKind.STATES_NOT_FIELDS, "fire")
+                        .write("rules/states.yml", "fire: [unlit, burning]"),
+                broken(ProblemKind.STATES_TWICE, "mood")
+                        .write("inn/states.yml", "mood: { for: creature, states: [good, bad] }"),
+                broken(ProblemKind.STATES_BAD, "mood.states")
+                        .write("rules/states.yml", "mood: { for: creature, states: [calm] }"),
+                broken(ProblemKind.STATE_NOT_WRITTEN, "things.mug.state")
+                        .change(TestPacks.ROOM_FILE, "fire!burning", "burning"),
+                broken(ProblemKind.STATE_NOT_WRITTEN, "state")
+                        .write(
+                                "rules/blueprints/mug.yml",
+                                "{ material: wood, round: 1, height: 1, state: [burning] }"),
+                broken(ProblemKind.STATE_UNKNOWN, "things.mug.state")
+                        .change(TestPacks.ROOM_FILE, "fire!burning", "fire!burnin"),
+                broken(ProblemKind.STATE_NOT_FOR, "things.mug.state")
+                        .change(TestPacks.ROOM_FILE, "fire!burning", "mood!angry"),
+                broken(ProblemKind.STATE_NOT_FOR, "state")
+                        .write(
+                                "rules/blueprints/goose.yml",
+                                "{ tags: [creature], round: 0.2, height: 0.8, state: [fire!burning] }"),
+                broken(ProblemKind.STATE_TWICE, "things.mug.state")
+                        .change(TestPacks.ROOM_FILE, "fire!burning", "fire!burning, fire!unlit"),
+                broken(ProblemKind.BLUEPRINT_TWICE, "")
+                        .write("inn/blueprints/cook.yml", "{ round: 0.2, height: 0.8 }"),
+                broken(ProblemKind.BLUEPRINT_LOOP, "parent")
+                        .write(
+                                "rules/blueprints/furniture.yml",
+                                "{ parent: rules:table, abstract: true }"),
+                broken(ProblemKind.SIZE_TWICE, "")
+                        .write(
+                                "rules/blueprints/mug.yml",
+                                "{ round: 0.05, size: [1, 1, 1], height: 0.1 }"),
+                broken(ProblemKind.SIZE_MISSING, "")
+                        .write("rules/blueprints/mug.yml", "round: 0.05"),
+                broken(ProblemKind.LENGTH_NOTHING, "height")
+                        .write("rules/walls/planks.yml", "{ height: 0, thick: 0.2 }"),
+                broken(ProblemKind.MAP_EMPTY, "").write("inn/maps/void.yml", ""),
+                broken(ProblemKind.SHAPE_BOX_OR_OUTLINE, "areas.corner")
+                        .change(TestPacks.ROOM_FILE, "corner: { box: [0, 0, 2, 2] }", "corner: {}"),
+                broken(ProblemKind.SHAPE_FLAT, "areas.corner.box")
+                        .change(TestPacks.ROOM_FILE, "[0, 0, 2, 2]", "[0, 0, 0, 2]"),
+                broken(ProblemKind.SHAPE_CROSSES, "areas.corner.outline")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "box: [0, 0, 2, 2]",
+                                "outline: [[0, 0], [2, 2], [2, 0], [0, 2]]"),
+                broken(ProblemKind.LOCAL_ID_BAD, "things.The Goose")
+                        .change(TestPacks.ROOM_FILE, "goose: { is", "The Goose: { is"),
+                broken(ProblemKind.AREA_TWICE, "areas.room")
+                        .change(TestPacks.ROOM_FILE, "corner: {", "room: {"),
+                broken(ProblemKind.AREA_UNKNOWN, "anchors.street.area")
+                        .change(TestPacks.ROOM_FILE, "area: room", "area: rom"),
+                broken(ProblemKind.AREA_UNKNOWN, "inn:room.way_out.arrive")
+                        .change("road/links.yml", "arrive: verge", "arrive: ditch"),
+                broken(ProblemKind.FENCE_SHORT, "fences.short.line")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "things:",
+                                "fences: { short: { line: [[1, 1]], walls: rules:planks } }\nthings:"),
+                broken(ProblemKind.GROUND_NOT_WHOLE, "ground.from")
+                        .change("road/maps/lane.yml", "[-2, 0]\n", "[-2.5, 0]\n"),
+                broken(ProblemKind.GROUND_UNKNOWN, "ground.rows")
+                        .change("road/maps/lane.yml", ",.^^", ",.~~"),
+                broken(ProblemKind.GROUND_HEIGHT, "ground.legend.^.height")
+                        .change("road/maps/lane.yml", "0.5", "0.4"),
+                broken(ProblemKind.LEGEND_ONE_CHARACTER, "ground.legend.up")
+                        .change("road/maps/lane.yml", "\"^\"", "up"),
+                broken(ProblemKind.THING_TWICE, "things.front")
+                        .change(TestPacks.ROOM_FILE, "goose: { is", "front: { is"),
+                broken(ProblemKind.THING_UNKNOWN, "things.mug.on")
+                        .change(TestPacks.ROOM_FILE, "on: table", "on: tabel"),
+                broken(ProblemKind.THING_ABSTRACT, "things.goose.is")
+                        .change(TestPacks.ROOM_FILE, "rules:goose", "rules:furniture"),
+                broken(ProblemKind.OPENING_NEEDS_WIDTH, "in_walls.pane")
+                        .change(TestPacks.ROOM_FILE, "rules:window", "rules:goose"),
+                broken(ProblemKind.OPENING_NOT_IN_WALL, "things.goose")
+                        .change(TestPacks.ROOM_FILE, "rules:goose", "rules:door"),
+                broken(ProblemKind.OPENING_UNKNOWN, "anchors.street.through")
+                        .change(TestPacks.ROOM_FILE, "through: front", "through: goose"),
+                broken(ProblemKind.PLACE_ONE_WAY, "things.goose")
+                        .change(TestPacks.ROOM_FILE, ", at: [6.35, 1.205]", ""),
+                broken(ProblemKind.PLACE_ONE_WAY, "things.mug")
+                        .change(TestPacks.ROOM_FILE, "on: table", "on: table, in: table"),
+                broken(ProblemKind.PLACE_BELOW, "things.goose.up")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "at: [6.35, 1.205]",
+                                "at: [6.35, 1.205], up: -1"),
+                broken(ProblemKind.PLACE_OFFSET, "things.goose.offset")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "at: [6.35, 1.205]",
+                                "at: [6.35, 1.205], offset: [1, 1]"),
+                broken(ProblemKind.PLACE_UP, "things.mug.up")
+                        .change(TestPacks.ROOM_FILE, "on: table", "on: table, up: 1"),
+                broken(ProblemKind.HOLDER_CANNOT, "things.mug.on")
+                        .change(TestPacks.ROOM_FILE, "on: table", "on: goose"),
+                broken(ProblemKind.HOLDER_LOOP, "things.mug.in")
+                        .change(TestPacks.ROOM_FILE, "on: table", "in: small_mug"),
+                broken(ProblemKind.LINKS_NOT_FIELDS, "inn:room")
+                        .write("road/links.yml", "inn:room: [street]"),
+                broken(ProblemKind.LINK_AREA_OR_ANCHOR, "inn:room.way_out")
+                        .change("road/links.yml", "anchor: street", "anchor: street, area: room"),
+                broken(ProblemKind.ANCHOR_UNKNOWN, "inn:room.way_out.anchor")
+                        .change("road/links.yml", "anchor: street", "anchor: stret"),
+                broken(ProblemKind.MAP_UNREACHABLE, "").write("road/links.yml", ""),
+                broken(ProblemKind.AREA_NO_FLOOR, "areas.corner")
+                        .change(TestPacks.ROOM_FILE, "[0, 0, 2, 2]", "[20, 20, 22, 22]"),
+                broken(ProblemKind.AREA_PAST_FLOOR, "areas.corner")
+                        .change(TestPacks.ROOM_FILE, "[0, 0, 2, 2]", "[-2, 0, 2, 2]"),
+                broken(ProblemKind.WALLS_DIFFER, "rooms.second")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "in_walls:",
+                                "  second: { box: [0, 6, 8, 9], floor: rules:boards, walls: rules:bricks }\nin_walls:"),
+                broken(ProblemKind.OPENING_OFF_WALL, "in_walls.front")
+                        .change(TestPacks.ROOM_FILE, "at: [8, 3]", "at: [7.9, 3]"),
+                broken(ProblemKind.OPENING_TOO_WIDE, "in_walls.front")
+                        .change(TestPacks.ROOM_FILE, "at: [8, 3]", "at: [8, 0.4]"),
+                broken(ProblemKind.OPENING_TOO_HIGH, "in_walls.pane")
+                        .write("rules/blueprints/window.yml", "{ width: 1, height: 1, up: 2 }"),
+                broken(ProblemKind.OPENINGS_OVERLAP, "in_walls.pane")
+                        .change(TestPacks.ROOM_FILE, "at: [2, 0]", "at: [8, 3.9]"),
+                broken(ProblemKind.THING_NO_FLOOR, "things.goose")
+                        .change(TestPacks.ROOM_FILE, "[6.35, 1.205]", "[20, 20]"),
+                broken(ProblemKind.THING_IN_WALL, "things.goose")
+                        .change(TestPacks.ROOM_FILE, "[6.35, 1.205]", "[7.75, 1]"),
+                broken(ProblemKind.THING_IN_WALL, "things.goose")
+                        .change(TestPacks.ROOM_FILE, "[6.35, 1.205]", "[2, 0.2]"),
+                broken(ProblemKind.THINGS_OVERLAP, "things.goose")
+                        .change(TestPacks.ROOM_FILE, "[6.35, 1.205]", "[4.6, 2.9]"),
+                broken(ProblemKind.THING_IN_CEILING, "things.goose")
+                        .change(
+                                TestPacks.ROOM_FILE,
+                                "at: [6.35, 1.205]",
+                                "at: [6.35, 1.205], up: 2"),
+                broken(ProblemKind.THING_HANGS_OFF, "things.mug")
+                        .change(TestPacks.ROOM_FILE, "[0.5, 0.25]", "[0.5, 0.6]"),
+                broken(ProblemKind.RULESET_SETTING, "")
+                        .write("rules/people/king.yml", "{ round: 0.3, height: 1.7 }"),
+                broken(ProblemKind.NAME_MISSING, "things.cook")
+                        .change("inn/lang/en/names.yml", "things: { cook: { name: cook } }", ""),
+                broken(ProblemKind.NAME_MISSING, "areas.room.corner")
+                        .change("inn/lang/en/names.yml", ", corner: { name: the corner }", ""),
+                broken(ProblemKind.NAME_MISSING, "pack")
+                        .change("road/lang/en/names.yml", "pack: { name: The Road }", ""),
+                broken(ProblemKind.NAME_UNUSED, "things.cok")
+                        .change(
+                                "inn/lang/en/names.yml",
+                                "{ cook: {",
+                                "{ cok: { name: x }, cook: {"),
+                broken(ProblemKind.NAME_UNUSED, "on_maps.room.back")
+                        .change("inn/lang/en/names.yml", "front: {", "back: {"),
+                broken(ProblemKind.FACT_UNKNOWN, "thing.goose.lines[1].when")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "mood!cross"),
+                broken(ProblemKind.FACT_UNKNOWN, "thing.goose.lines[1].when")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "new:wears", "new:wears:crown"),
+                broken(ProblemKind.FACT_UNKNOWN, "mood!cross")
+                        .change("rules/lang/en/remarks.yml", "mood!angry", "mood!cross"),
+                broken(ProblemKind.LINE_NEVER, "thing.goose.lines[1]")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "mood!angry, mood!calm"),
+                broken(ProblemKind.LINE_NEVER, "thing.goose.lines[1]")
+                        .change(
+                                TestPacks.DESCRIPTIONS_FILE,
+                                "\"new:wears\"",
+                                "\"new:wears\", \"gone:wears\""),
+                broken(ProblemKind.LINE_NOT_FOR, "thing.goose.lines[1]")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "fire!burning"),
+                broken(ProblemKind.POOL_NO_DEFAULT, "thing.goose")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "    - \"A goose.\"\n", ""),
+                broken(ProblemKind.POOL_UNUSED, "thing.gose")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "thing.goose", "thing.gose"),
+                broken(ProblemKind.POOL_NO_NOTE, "thing.goose")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "  note: Looking at the goose.\n", ""),
+                broken(ProblemKind.LINE_BAD, "thing.goose.lines[0]")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "\"A goose.\"", "[A goose]"),
+                broken(ProblemKind.REMARK_MISSING, "mood!angry")
+                        .change(
+                                "rules/lang/en/remarks.yml",
+                                "mood!angry: { lines: [\"{It} {is} angry.\"] }",
+                                ""));
+    }
+
+    private static List<Problem> check(TestPacks packs) {
+        final PackLibrary library = packs.library();
+        return PackChecker.check(library, library.packs().keySet()).all();
+    }
+
+    /** The packs the others are made from have nothing wrong with them. */
+    @Test
+    void goodPacksHaveNoProblems() {
+        assertEquals(List.of(), check(new TestPacks(folder)));
+    }
+
+    /**
+     * Each problem is found, where it is, and with a message that has all of its values.
+     *
+     * @param broken How to break the packs.
+     */
+    @ParameterizedTest
+    @MethodSource("brokenPacks")
+    void problemsAreFound(Broken broken) {
+        final TestPacks packs = new TestPacks(folder);
+        broken.steps.forEach(step -> step.accept(packs));
+        final List<Problem> found = check(packs);
+        assertTrue(
+                found.stream()
+                        .anyMatch(
+                                problem ->
+                                        problem.kind() == broken.kind
+                                                && problem.field().equals(broken.field)),
+                () -> "Only found " + found);
+        for (Problem problem : found) {
+            assertFalse(problem.toString().contains("{}"), problem::toString);
+        }
+    }
+
+    /**
+     * One mistake doesn't lead to a flood of messages about whatever uses the broken thing.
+     *
+     * @param broken How to break the packs.
+     */
+    @ParameterizedTest
+    @MethodSource("brokenPacks")
+    void oneMistakeGivesFewMessages(Broken broken) {
+        final TestPacks packs = new TestPacks(folder);
+        broken.steps.forEach(step -> step.accept(packs));
+        final List<Problem> found = check(packs);
+        assertTrue(found.size() <= 4, () -> found.size() + " problems: " + found);
+    }
+
+    /** Every kind of problem is in the list above, or says why not. */
+    @Test
+    void everyKindOfProblemIsTested() {
+        final Set<ProblemKind> left = EnumSet.allOf(ProblemKind.class);
+        left.removeAll(ELSEWHERE);
+        brokenPacks().forEach(broken -> left.remove(broken.kind));
+        assertEquals(Set.of(), left);
+    }
+
+    /** Messages about names that don't exist list the ones that would do there. */
+    @Test
+    void messagesListWhatWouldDo() {
+        final TestPacks packs =
+                new TestPacks(folder)
+                        .change(TestPacks.ROOM_FILE, "turn: 90", "trun: 90")
+                        .change(TestPacks.ROOM_FILE, "fire!burning", "fire!burnin")
+                        .change("road/maps/lane.yml", "height: 0.5", "heigth: 0.5");
+        final List<String> messages = check(packs).stream().map(Problem::toString).toList();
+        assertEquals(3, messages.size(), messages::toString);
+        assertTrue(messages.stream().anyMatch(message -> message.contains("fire!burning, ")));
+        assertTrue(messages.stream().anyMatch(message -> message.contains(", turn,")));
+        assertTrue(messages.stream().anyMatch(message -> message.contains(": terrain, height")));
+    }
+
+    /** If two folders have the same pack, the first is used. */
+    @Test
+    void aPackCanOnlyBeInOnePlace() {
+        new TestPacks(folder.resolve("shipped"));
+        new TestPacks(folder.resolve("own"));
+        final PackLibrary library =
+                PackLibrary.find(
+                        List.of(
+                                folder.resolve("shipped"),
+                                folder.resolve("own"),
+                                folder.resolve("none")));
+        assertEquals(3, library.packs().size());
+        assertTrue(
+                library.pack("inn").orElseThrow().folder().startsWith(folder.resolve("shipped")));
+        assertEquals(
+                List.of(ProblemKind.PACK_TWICE, ProblemKind.PACK_TWICE, ProblemKind.PACK_TWICE),
+                library.problems().all().stream().map(Problem::kind).toList());
+    }
+}
