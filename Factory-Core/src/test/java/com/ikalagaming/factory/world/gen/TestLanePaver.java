@@ -43,9 +43,7 @@ class TestLanePaver {
     /** Nothing belongs to anything else. */
     private static final LanePaver.Columns NOWHERE = (x, z) -> false;
 
-    /**
-     * How high the ground is in a column.
-     */
+    /** How high the ground is in a column. */
     @FunctionalInterface
     private interface Hill {
         /**
@@ -260,8 +258,7 @@ class TestLanePaver {
         assertEquals(STEPS, name(out, 0, 10, 2));
         assertEquals("south", facing(out.get(List.of(0L, 10L, 2L))));
         assertEquals(LANE.getName(), name(out, 0, 10, 3));
-        assertEquals(
-                1, out.values().stream().filter(b -> STEPS.equals(b.getName())).count());
+        assertEquals(1, out.values().stream().filter(b -> STEPS.equals(b.getName())).count());
     }
 
     /** Where there is no way, nothing is laid. */
@@ -327,7 +324,8 @@ class TestLanePaver {
                     ++bridges;
                 }
                 assertFalse(
-                        lane.decks().length > 1 && lane.decks()[0], "A lane sets out from a bridge");
+                        lane.decks().length > 1 && lane.decks()[0],
+                        "A lane sets out from a bridge");
             }
         }
         assertTrue(bridges > 0, "No lane met water, so this tests nothing");

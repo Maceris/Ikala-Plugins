@@ -13,6 +13,8 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,7 +28,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-/** Tests for the roads between settlements, over the fixture's terrain. */
+/**
+ * Tests for the roads between settlements, over the fixture's terrain. Every test makes its own
+ * generator, so they can run at the same time.
+ */
+@Execution(ExecutionMode.CONCURRENT)
 class TestRoads {
 
     /** The fixture's road surface. */
@@ -62,7 +68,9 @@ class TestRoads {
     /** How near its ends a road may pass between its own settlement's houses, in blocks. */
     private static final double ENDS = 32;
 
-    /** How far from a road's end a stop there may be: 24 points in, two shifts of 32, and beside it. */
+    /**
+     * How far from a road's end a stop there may be: 24 points in, two shifts of 32, and beside it.
+     */
     private static final double END_NEAR = 100;
 
     /** The fixture road's tunnels' lights. */
@@ -278,6 +286,7 @@ class TestRoads {
     @Test
     void testRoadIsLaid() {
         final WorldGenerator generator = TestStructures.generator("roads");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final Roads roads = generator.getStructures().roads();
         int checked = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
@@ -296,7 +305,7 @@ class TestRoads {
                     continue;
                 }
                 final int bed = route.beds()[i];
-                final String below = block(generator, x, bed - 1L, z).getName();
+                final String below = block(generator, chunks, x, bed - 1L, z).getName();
                 if (below.startsWith("rds:") || "test:stone".equals(below)) {
                     continue;
                 }
@@ -310,7 +319,7 @@ class TestRoads {
                                 + z
                                 + ", found "
                                 + below);
-                assertEquals(World.AIR, block(generator, x, bed, z), "The bed isn't open");
+                assertEquals(World.AIR, block(generator, chunks, x, bed, z), "The bed isn't open");
                 ++checked;
             }
         }
@@ -549,6 +558,7 @@ class TestRoads {
     @Test
     void testTunnelIsLaid() {
         final WorldGenerator generator = TestStructures.generator("roads", "tunnels");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final Roads roads = generator.getStructures().roads();
         final double half = 3 / 2.0;
         int checked = 0;
@@ -566,19 +576,19 @@ class TestRoads {
                 final long x = Math.round(route.xs()[i]);
                 final long z = Math.round(route.zs()[i]);
                 final int bed = route.beds()[i];
-                final String below = block(generator, x, bed - 1L, z).getName();
+                final String below = block(generator, chunks, x, bed - 1L, z).getName();
                 assertTrue(
                         ROAD.equals(below) || EDGE.equals(below),
                         "Expected the road under the tunnel's bed at " + x + " " + bed + " " + z);
                 for (int y = bed; y < bed + Roads.HEADROOM; ++y) {
-                    final Block inside = block(generator, x, y, z);
+                    final Block inside = block(generator, chunks, x, y, z);
                     assertTrue(
                             World.AIR.equals(inside) || LAMP.equals(inside.getName()),
                             "The tunnel isn't open at " + x + " " + y + " " + z);
                 }
                 assertEquals(
                         LINING,
-                        block(generator, x, (long) bed + Roads.HEADROOM, z).getName(),
+                        block(generator, chunks, x, (long) bed + Roads.HEADROOM, z).getName(),
                         "No ceiling at " + x + " " + z);
                 ++checked;
                 // Look across for the walls and any light
@@ -590,14 +600,15 @@ class TestRoads {
                     for (int k = 1; k <= (int) half + 4 && !wall; ++k) {
                         final long wx = acrossX ? x + side * k : x;
                         final long wz = acrossX ? z : z + side * k;
-                        wall = LINING.equals(block(generator, wx, bed, wz).getName());
+                        wall = LINING.equals(block(generator, chunks, wx, bed, wz).getName());
                         final Block light =
-                                block(generator, wx, (long) bed + Roads.LIGHT_HEIGHT, wz);
+                                block(generator, chunks, wx, (long) bed + Roads.LIGHT_HEIGHT, wz);
                         if (LAMP.equals(light.getName())) {
                             assertEquals(
                                     LINING,
                                     block(
                                                     generator,
+                                                    chunks,
                                                     acrossX ? wx + side : wx,
                                                     (long) bed + Roads.LIGHT_HEIGHT,
                                                     acrossX ? wz : wz + side)
@@ -664,6 +675,7 @@ class TestRoads {
     @Test
     void testRoadStops() {
         final WorldGenerator generator = TestStructures.generator("roads");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final Roads roads = generator.getStructures().roads();
         final RoadKind.Stops wanted = roads.kinds().get(ROAD_KIND).stops();
         assertNotNull(wanted, "The fixture's roads have stops");
@@ -700,7 +712,7 @@ class TestRoads {
                         "A stop at " + midX + " " + midZ + " is " + nearest + " from its road");
                 assertEquals(
                         INN,
-                        block(generator, midX, piece.y() + INN_ROOF, midZ).getName(),
+                        block(generator, chunks, midX, piece.y() + INN_ROOF, midZ).getName(),
                         "The stop's roof isn't in the world at " + midX + " " + midZ);
                 ++count;
             }
@@ -783,8 +795,7 @@ class TestRoads {
         final List<Roads.Route> out = new ArrayList<>();
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
             final Roads.Route route = roads.routeOf(key);
-            if (route.built()
-                    && (route.xs()[0] < x) != (route.xs()[route.xs().length - 1] < x)) {
+            if (route.built() && (route.xs()[0] < x) != (route.xs()[route.xs().length - 1] < x)) {
                 out.add(route);
             }
         }
@@ -795,6 +806,7 @@ class TestRoads {
     @Test
     void testLakeIsBridged() {
         final WorldGenerator generator = TestStructures.generator("roads", "waters");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final List<Roads.Route> routes = crossing(generator, LAKE);
         assertFalse(routes.isEmpty(), "No road crosses the lake, so this tests nothing");
         for (Roads.Route route : routes) {
@@ -808,6 +820,7 @@ class TestRoads {
                     final Block deck =
                             block(
                                     generator,
+                                    chunks,
                                     Math.round(route.xs()[i]),
                                     route.beds()[i] - 1L,
                                     Math.round(route.zs()[i]));
@@ -1043,16 +1056,19 @@ class TestRoads {
     }
 
     /**
-     * The block at a position, generating its chunk.
+     * The block at a position, generating its chunk the first time.
      *
      * @param generator The generator.
+     * @param chunks The chunks generated so far.
      * @param x The x.
      * @param y The y.
      * @param z The z.
      * @return The block.
      */
-    private static Block block(WorldGenerator generator, long x, long y, long z) {
-        final Chunk chunk = generator.generate(ChunkPos.containing(x, y, z));
+    private static Block block(
+            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
+        final Chunk chunk =
+                chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate);
         final int mask = World.CHUNK_SIZE - 1;
         return chunk.getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }

@@ -398,7 +398,9 @@ class TestBuildings {
         return plan(HOUSE.replace("window_spacing:3,", "window_spacing:3, " + fields));
     }
 
-    /** A flat roof is a deck a layer over the top storey, inside a low wall, with open sky above. */
+    /**
+     * A flat roof is a deck a layer over the top storey, inside a low wall, with open sky above.
+     */
     @Test
     void testFlatRoof() {
         final BuildingPlan plan = house("roof:\"flat\",");
@@ -420,7 +422,9 @@ class TestBuildings {
         }
     }
 
-    /** A steep roof closes over every width, climbs higher than a gable and has eaves at its ends. */
+    /**
+     * A steep roof closes over every width, climbs higher than a gable and has eaves at its ends.
+     */
     @Test
     void testSteepRoof() {
         final BuildingPlan plan = house("roof:\"steep\",");
@@ -476,7 +480,9 @@ class TestBuildings {
         }
     }
 
-    /** Only the top storey under a flat roof has courtyards, open but for a beam every other row. */
+    /**
+     * Only the top storey under a flat roof has courtyards, open but for a beam every other row.
+     */
     @Test
     void testCourtyards() {
         final String rooms = "kinds:[N;{id:\"test:court\"}]}}";
@@ -518,7 +524,9 @@ class TestBuildings {
         final BuildingPlan plan =
                 plan(
                         HOUSE.replace("weight:2", "weight:0, upper_weight:2")
-                                .replace("{id:\"test:hall\"}", "{id:\"test:hall\", upper_weight:0}"));
+                                .replace(
+                                        "{id:\"test:hall\"}",
+                                        "{id:\"test:hall\", upper_weight:0}"));
         int beds = 0;
         for (long seed = 0; seed < SEEDS; ++seed) {
             for (Template.Anchor anchor : Buildings.make("test:house", plan, seed).anchors()) {

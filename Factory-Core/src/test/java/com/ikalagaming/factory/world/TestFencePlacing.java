@@ -289,8 +289,7 @@ class TestFencePlacing {
         final StateTable states = StateTable.of(registries.getBlockRegistry());
         final Doors doors = rules.getDoors();
         final Map<List<Integer>, Block> world = new HashMap<>();
-        final Placing.BlockAt blocks =
-                (x, y, z) -> world.getOrDefault(List.of(x, y, z), World.AIR);
+        final Placing.BlockAt blocks = (x, y, z) -> world.getOrDefault(List.of(x, y, z), World.AIR);
 
         final Block closed = states.block(GATE, "facing=north,open=false");
         world.put(List.of(0, 0, 0), closed);

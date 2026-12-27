@@ -59,8 +59,7 @@ public record SettlementStyle(
             throw new IllegalArgumentException("Each room kind needs a weight");
         }
         if (raise > BuildingPlan.MAX_RAISE) {
-            throw new IllegalArgumentException(
-                    "raise must be from 0 to " + BuildingPlan.MAX_RAISE);
+            throw new IllegalArgumentException("raise must be from 0 to " + BuildingPlan.MAX_RAISE);
         }
         for (MaterialSet set : materials.values()) {
             if (raise > 0 && set.get(MaterialSet.STEPS) == null) {

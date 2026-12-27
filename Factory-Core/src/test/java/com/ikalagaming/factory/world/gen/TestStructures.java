@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -124,18 +125,19 @@ class TestStructures {
     }
 
     /**
-     * The block at a position, generating its chunk.
+     * The block at a position, generating its chunk the first time.
      *
      * @param generator The generator.
+     * @param chunks The chunks generated so far.
      * @param x The x.
      * @param y The y.
      * @param z The z.
      * @return The block.
      */
-    private static Block blockAt(WorldGenerator generator, long x, long y, long z) {
+    private static Block blockAt(
+            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
         final int mask = World.CHUNK_SIZE - 1;
-        return generator
-                .generate(ChunkPos.containing(x, y, z))
+        return chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate)
                 .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }
 
@@ -217,6 +219,7 @@ class TestStructures {
     @Test
     void testPlaced() {
         final WorldGenerator generator = generator("structures");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final Structures structures = generator.getStructures();
         assertNotNull(structures);
         final List<Structures.Instance> huts = instances(structures);
@@ -234,7 +237,12 @@ class TestStructures {
                         if (want != null) {
                             assertEquals(
                                     want,
-                                    blockAt(generator, hut.x() + tx, hut.y() + ty, hut.z() + tz));
+                                    blockAt(
+                                            generator,
+                                            chunks,
+                                            hut.x() + tx,
+                                            hut.y() + ty,
+                                            hut.z() + tz));
                         }
                     }
                 }
@@ -244,7 +252,8 @@ class TestStructures {
                 for (int tx = 0; tx < template.sizeX(); ++tx) {
                     final long ground = hut.grounds()[tz * template.sizeX() + tx];
                     for (long y = ground; y < hut.y(); ++y) {
-                        assertEquals(STONE, blockAt(generator, hut.x() + tx, y, hut.z() + tz));
+                        assertEquals(
+                                STONE, blockAt(generator, chunks, hut.x() + tx, y, hut.z() + tz));
                     }
                 }
             }
@@ -292,6 +301,7 @@ class TestStructures {
     @Test
     void testFootprintsKeptClear() {
         final WorldGenerator generator = generator("structures", "trees", "features");
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         final List<Structures.Instance> huts = instances(generator.getStructures());
         final Block log = new Block("test:log", null);
         final Block leaves = new Block("test:leaves", null);
@@ -301,7 +311,7 @@ class TestStructures {
             for (long y = footprint.minY(); y <= footprint.maxY(); ++y) {
                 for (long z = footprint.minZ(); z <= footprint.maxZ(); ++z) {
                     for (long x = footprint.minX(); x <= footprint.maxX(); ++x) {
-                        final Block block = blockAt(generator, x, y, z);
+                        final Block block = blockAt(generator, chunks, x, y, z);
                         assertFalse(
                                 block.equals(log)
                                         || block.equals(leaves)

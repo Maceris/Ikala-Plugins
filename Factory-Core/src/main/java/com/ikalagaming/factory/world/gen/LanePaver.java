@@ -219,8 +219,7 @@ final class LanePaver {
             final long dz = lane.zs()[i + 1] - lane.zs()[i];
             final long dy = lane.ys()[i + 1] - lane.ys()[i];
             final long count = Math.max(Math.abs(dx), Math.abs(dz));
-            final int way =
-                    Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : 3) : (dz >= 0 ? 2 : 0);
+            final int way = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : 3) : (dz >= 0 ? 2 : 0);
             // Each segment after the first starts where the last ended
             for (long step = i == 0 ? 0 : 1; step <= count; ++step) {
                 final double t = count == 0 ? 0 : (double) step / count;
@@ -373,9 +372,7 @@ final class LanePaver {
             final long[] at = way.get(i);
             final long[] next = i + 1 < n ? way.get(i + 1) : errand.end();
             final long[] last =
-                    i > 0
-                            ? way.get(i - 1)
-                            : new long[] {errand.x(), errand.z(), errand.level()};
+                    i > 0 ? way.get(i - 1) : new long[] {errand.x(), errand.z(), errand.level()};
             final int on = i + 1 < n ? towards(at, next) : i > 0 ? towards(last, at) : LEVEL;
             final int back = i > 0 ? towards(at, last) : LEVEL;
             final int ahead = on == LEVEL ? towards(at, errand.end()) : on;
@@ -483,8 +480,7 @@ final class LanePaver {
                 if (here == Structures.NO_GROUND || here == Structures.UNDER_WATER) {
                     continue;
                 }
-                final int cost =
-                        at.cost() + 1 + CLIMB_COST * (int) Math.abs(here - at.height());
+                final int cost = at.cost() + 1 + CLIMB_COST * (int) Math.abs(here - at.height());
                 final List<Long> key = List.of(x, z);
                 if (cost >= costs.getOrDefault(key, Integer.MAX_VALUE)) {
                     continue;

@@ -205,8 +205,8 @@ public record RoadKind(
         /** At the top of a climb over high ground, such as a fort watching the pass. */
         PASS,
         /**
-         * Beside each of its ends, just outside the settlements it joins, whatever the spacing, such
-         * as a signpost.
+         * Beside each of its ends, just outside the settlements it joins, whatever the spacing,
+         * such as a signpost.
          */
         END
     }

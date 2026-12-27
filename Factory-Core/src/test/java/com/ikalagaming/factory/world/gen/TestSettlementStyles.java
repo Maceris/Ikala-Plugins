@@ -65,10 +65,7 @@ class TestSettlementStyles {
                         "test:post",
                         "{type:\"template\", template:\"test:post\","
                                 + " adapt:{foundation:{block:\"test:stone\"}}}")
-                .add(
-                        Kind.STRUCTURE,
-                        "test:house",
-                        "{type:\"building\", building:\"test:house\"}")
+                .add(Kind.STRUCTURE, "test:house", "{type:\"building\", building:\"test:house\"}")
                 .add(
                         Kind.STRUCTURE,
                         "test:hamlet",
@@ -240,7 +237,6 @@ class TestSettlementStyles {
                         .map(Diagnostic::code)
                         .toList());
         assertEquals(
-                1,
-                compiler.worldType(WorldgenFixtures.WORLD, null).orElseThrow().styles().size());
+                1, compiler.worldType(WorldgenFixtures.WORLD, null).orElseThrow().styles().size());
     }
 }

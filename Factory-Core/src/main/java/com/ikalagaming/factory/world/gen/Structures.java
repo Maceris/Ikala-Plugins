@@ -1371,8 +1371,7 @@ final class Structures {
      * @param z Its north edge.
      * @return Its placement, or why it doesn't fit there.
      */
-    private Placement placeGroupAt(
-            StructureSet set, Structure written, long seed, long x, long z) {
+    private Placement placeGroupAt(StructureSet set, Structure written, long seed, long x, long z) {
         final int across = written.group().across();
         final long midX = x + across / 2;
         final long midZ = z + across / 2;
@@ -2252,9 +2251,9 @@ final class Structures {
     /**
      * Walk a village lane out over the ground, a point at a time, turning a little at each. It
      * stops at its length, where the ground climbs or falls too fast or is under water and the
-     * village's {@link LaneWorks}, if any, can't cut, bank or bridge its way on, where it
-     * strays too far above or below the village's middle, or where it comes too near another lane
-     * to leave room for houses between them. A lane of one point is dropped.
+     * village's {@link LaneWorks}, if any, can't cut, bank or bridge its way on, where it strays
+     * too far above or below the village's middle, or where it comes too near another lane to leave
+     * room for houses between them. A lane of one point is dropped.
      *
      * @param walks The lanes so far, which it joins.
      * @param start Where it sets out: x, z and the ground's height.
@@ -2334,7 +2333,13 @@ final class Structures {
                 final List<long[]> bridge =
                         works == null || works.deck() == null
                                 ? List.of()
-                                : bridge(px, pz, y, h, Math.min(steps - step + 1, works.maxBridge() / LANE_STEP), cut);
+                                : bridge(
+                                        px,
+                                        pz,
+                                        y,
+                                        h,
+                                        Math.min(steps - step + 1, works.maxBridge() / LANE_STEP),
+                                        cut);
                 boolean clear = !bridge.isEmpty();
                 for (long[] point : bridge) {
                     clear &=
@@ -2377,8 +2382,7 @@ final class Structures {
      * @return Its points, the last on the far bank; empty if there is no bank near enough or
      *     something is in the way.
      */
-    private List<long[]> bridge(
-            double px, double pz, long y, double heading, int most, int cut) {
+    private List<long[]> bridge(double px, double pz, long y, double heading, int most, int cut) {
         final List<long[]> out = new ArrayList<>();
         for (int i = 1; i <= most; ++i) {
             final long x = Math.round(px + Math.cos(heading) * LANE_STEP * i);
@@ -3249,8 +3253,8 @@ final class Structures {
     }
 
     /**
-     * Lay out a path from a piece's door by the shortest easy way to where it goes, or to the
-     * first lane or square it meets.
+     * Lay out a path from a piece's door by the shortest easy way to where it goes, or to the first
+     * lane or square it meets.
      *
      * @param placement Its structure's placement.
      * @param lane The path.

@@ -1065,10 +1065,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         for (WorldgenData.DataFile file : data.all(Kind.STRUCTURE_SET)) {
             structureSet(file.id(), null)
                     .filter(set -> !Collections.disjoint(set.biomes(), biomeIds))
-                    .filter(
-                            set ->
-                                    settlements != Settlements.NONE
-                                            || !settled.contains(set.id()))
+                    .filter(set -> settlements != Settlements.NONE || !settled.contains(set.id()))
                     .ifPresent(structureSets::add);
         }
         structureSets.sort(
@@ -1111,8 +1108,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
      */
     private List<SettlementStyle> styles(Set<String> biomeIds) {
         final List<SettlementStyle> out = new ArrayList<>();
-        final List<WorldgenData.DataFile> files =
-                new ArrayList<>(data.all(Kind.SETTLEMENT_STYLE));
+        final List<WorldgenData.DataFile> files = new ArrayList<>(data.all(Kind.SETTLEMENT_STYLE));
         files.sort(Comparator.comparing(WorldgenData.DataFile::id));
         for (WorldgenData.DataFile file : files) {
             final SettlementStyle style = settlementStyle(file.id(), null).orElse(null);
@@ -1170,8 +1166,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
             final FieldReader toField = entry.get(WorldgenSchemas.FIELD_TO);
             final Optional<BuildingPlan.MaterialSet> before =
                     materialSet(fromField.string(), fromField);
-            final Optional<BuildingPlan.MaterialSet> after =
-                    materialSet(toField.string(), toField);
+            final Optional<BuildingPlan.MaterialSet> after = materialSet(toField.string(), toField);
             if (before.isEmpty() || after.isEmpty()) {
                 good = false;
             } else {
@@ -2001,11 +1996,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
         }
         try {
             return new BuildingPlan.RoomKind(
-                    id,
-                    area[0],
-                    area[1],
-                    items,
-                    root.get(WorldgenSchemas.FIELD_OPEN).bool(false));
+                    id, area[0], area[1], items, root.get(WorldgenSchemas.FIELD_OPEN).bool(false));
         } catch (IllegalArgumentException e) {
             root.error(ERROR_BAD_BUILDING, e.getMessage());
             return null;
@@ -2607,8 +2598,7 @@ public final class WorldgenCompiler implements FieldReader.Problems {
                                 (int) yRange[0],
                                 (int) yRange[1],
                                 root.get(FIELD_PRIORITY).integer(0),
-                                WorldgenHash.seed(
-                                        seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
+                                WorldgenHash.seed(seed, Kind.STRUCTURE_SET.getFolder() + "/" + id));
                 if (at == settlements) {
                     chosen = set;
                 }

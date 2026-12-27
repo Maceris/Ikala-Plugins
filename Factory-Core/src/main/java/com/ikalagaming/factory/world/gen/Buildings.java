@@ -23,9 +23,9 @@ import java.util.*;
  * in steps, so there is always a way up to the door. Its bottom layer is its sill and ground floor,
  * sunk into the ground. Each storey is a floor and the room above it, and the roof's slopes rise
  * from the top of the walls, west and east, to a ridge running north and south, or it is a flat
- * deck inside a low wall. A raised building's ground floor stands on posts, with the ground under it
- * left as it is and steps up to its door. Rooms own the wall on their west and north sides, so walls
- * between rooms are one block thick.
+ * deck inside a low wall. A raised building's ground floor stands on posts, with the ground under
+ * it left as it is and steps up to its door. Rooms own the wall on their west and north sides, so
+ * walls between rooms are one block thick.
  */
 public final class Buildings {
 
@@ -107,8 +107,8 @@ public final class Buildings {
     }
 
     /**
-     * How many blocks a roof's slope rises over one of its columns: a steep one rises two and one in
-     * turn, up to its ridge.
+     * How many blocks a roof's slope rises over one of its columns: a steep one rises two and one
+     * in turn, up to its ridge.
      *
      * @param roof The roof's shape.
      * @param width The width it is over.
@@ -316,8 +316,10 @@ public final class Buildings {
          * @param block The block.
          */
         private void set(int x, int y, int z, Block block) {
-            cells[((y + plan.raise()) * (depth + BACK_YARD + FRONT_YARD) + z + BACK_YARD) * width
-                            + x] =
+            cells[
+                            ((y + plan.raise()) * (depth + BACK_YARD + FRONT_YARD) + z + BACK_YARD)
+                                            * width
+                                    + x] =
                     block;
         }
 

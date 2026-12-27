@@ -70,8 +70,7 @@ class TestSettlements {
     @Test
     void testNone() {
         final WorldType type = world(Settlements.NONE);
-        assertEquals(
-                List.of(SMALLS), type.structureSets().stream().map(StructureSet::id).toList());
+        assertEquals(List.of(SMALLS), type.structureSets().stream().map(StructureSet::id).toList());
         assertTrue(type.roads().isEmpty());
     }
 

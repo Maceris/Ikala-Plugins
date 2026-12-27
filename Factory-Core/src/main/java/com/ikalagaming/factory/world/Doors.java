@@ -14,8 +14,8 @@ import java.util.List;
  * a block of the {@link OrientKind#DOOR} kind, two cells tall, both halves holding the same {@code
  * facing}, {@code hinge} and {@code open}. Two doors side by side, facing the same way with their
  * hinges on the outside, are a double door, and open and close together. A gate, of the {@link
- * OrientKind#GATE} kind, is a door of one cell with no hinge or pair. See the Block States
- * design doc, "Doors". Immutable.
+ * OrientKind#GATE} kind, is a door of one cell with no hinge or pair. See the Block States design
+ * doc, "Doors". Immutable.
  */
 public final class Doors {
 
@@ -158,8 +158,7 @@ public final class Doors {
             // A gate
             return value.equals(states.value(id, OrientKind.KEY_OPEN))
                     ? List.of()
-                    : List.of(
-                            new Placing.Change(x, y, z, with(id, OrientKind.KEY_OPEN, value)));
+                    : List.of(new Placing.Change(x, y, z, with(id, OrientKind.KEY_OPEN, value)));
         }
         final int lowerY =
                 OrientKind.UPPER.equals(states.value(id, OrientKind.KEY_HALF)) ? y - 1 : y;
