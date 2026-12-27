@@ -55,9 +55,6 @@ class TestMusicEngine {
             final float[] sound = Recorder.record(engine, List.of(), 20);
             final double peak = peak(sound);
             final double loudness = loudness(sound);
-            System.out.printf(
-                    "%-14s energy %.0f peak %.2f loudness %.1f dB%n",
-                    genre, energy, peak, loudness);
             assertTrue(peak < 1, genre + " clips at " + peak);
             assertTrue(loudness > -42, genre + " is too quiet at " + loudness);
         }

@@ -40,7 +40,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /** Tests for players placing and breaking blocks on the server. */
 class TestPlayerPlacing {
@@ -101,10 +100,7 @@ class TestPlayerPlacing {
             world.frame();
             final ServerPlayer player = joined[0];
             // Standing at 0.5, 64, 0.5 with the eyes at 65.62: a wall three blocks north
-            final ChunkPos here = ChunkPos.containing(0, 64, 0);
-            // The blocks to the north are in the next chunk, which may load later
-            final ChunkPos north = ChunkPos.containing(0, 64, -1);
-            tickUntil(world, () -> player.sent.contains(here) && player.sent.contains(north));
+            TestServerWorld.awaitSpawnChunks(world, player);
             world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
             world.post(() -> world.setHotbarSlot(player, 3, DIRT));
             world.frame();
@@ -224,10 +220,7 @@ class TestPlayerPlacing {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            final ChunkPos here = ChunkPos.containing(0, 64, 0);
-            // The blocks to the north are in the next chunk, which may load later
-            final ChunkPos north = ChunkPos.containing(0, 64, -1);
-            tickUntil(world, () -> player.sent.contains(here) && player.sent.contains(north));
+            TestServerWorld.awaitSpawnChunks(world, player);
             world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
             world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
             world.post(() -> world.setHotbarSlot(player, 0, ladder));
@@ -322,7 +315,7 @@ class TestPlayerPlacing {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            TestServerWorld.awaitSpawnChunks(world, player);
             final Block north = states.block(stairs, "facing=north");
             world.post(() -> world.setBlock(0, 65, -1, north));
             world.frame();
@@ -399,7 +392,7 @@ class TestPlayerPlacing {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            TestServerWorld.awaitSpawnChunks(world, player);
             final Block north = states.block(ladder, "facing=north");
             world.post(
                     () -> {
@@ -463,10 +456,7 @@ class TestPlayerPlacing {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            final ChunkPos here = ChunkPos.containing(0, 64, 0);
-            // The blocks to the north are in the next chunk, which may load later
-            final ChunkPos north = ChunkPos.containing(0, 64, -1);
-            tickUntil(world, () -> player.sent.contains(here) && player.sent.contains(north));
+            TestServerWorld.awaitSpawnChunks(world, player);
             world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 65, -4, new Block(DIRT, null)));
             world.frame();
@@ -532,10 +522,7 @@ class TestPlayerPlacing {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            final ChunkPos here = ChunkPos.containing(0, 64, 0);
-            // The blocks to the north are in the next chunk, which may load later
-            final ChunkPos north = ChunkPos.containing(0, 64, -1);
-            tickUntil(world, () -> player.sent.contains(here) && player.sent.contains(north));
+            TestServerWorld.awaitSpawnChunks(world, player);
             world.post(() -> world.setBlock(0, 63, 0, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 64, -1, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 65, -1, new Block(STONE, null)));
@@ -692,18 +679,5 @@ class TestPlayerPlacing {
                 .map(BlockChanges.class::cast)
                 .toList()
                 .getLast();
-    }
-
-    /** Run frames until a condition holds, failing after a while. */
-    private static void tickUntil(ServerWorld world, java.util.function.BooleanSupplier done)
-            throws InterruptedException {
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        while (!done.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("Timed out");
-            }
-            world.frame();
-            Thread.sleep(1);
-        }
     }
 }

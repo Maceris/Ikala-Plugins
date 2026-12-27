@@ -19,7 +19,6 @@ java {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
     withSourcesJar()
-    withJavadocJar()
 }
 
 def resourcesDir = sourceSets.main.resources.srcDirs.first()
@@ -76,6 +75,8 @@ tasks.register('delombok', DelombokTask) {
 	description = 'Delomboks the source code'
     ext.outputDir = file('build/src-delomboked')
     outputs.dir(outputDir)
+    // It reads the jars of other projects, so they have to be built first
+    inputs.files(configurations.compileClasspath)
     sourceSets.main.java.srcDirs.each { 
         inputs.dir(it)
         args(it, "-d", outputDir)
@@ -128,16 +129,20 @@ tasks.named('check') {
 }
 
 spotless {
+	// Only files that differ from the last commit, so a build doesn't format everything again
+	ratchetFrom 'HEAD'
 	java {
 		target fileTree('.') {
 			include '**/*.java'
 			exclude '**/build/**', '**/build-*/**'
 		}
-		cleanthat().sourceCompatibility('21')
+		cleanthat().version('2.26').sourceCompatibility('21')
 			.addMutator('SafeAndConsensual')
 			.addMutator('SafeButNotConsensual')
 			.addMutator('SafeButControversial')
 			.excludeMutator('AvoidInlineConditionals')
+			// It turns !(a > b) into a <= b, which is different for NaN
+			.excludeMutator('SimplifyBooleanExpression')
 			.includeDraft(false)
 		googleJavaFormat('1.21.0').aosp()
 		// eclipse('4.27').configFile('formatting.xml')

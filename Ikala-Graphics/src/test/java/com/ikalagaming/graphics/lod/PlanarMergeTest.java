@@ -355,7 +355,6 @@ class PlanarMergeTest {
         final LodMesh merged = PlanarMerge.merge(input);
         assertSameSurface(input, merged);
         final double smallest = smallestAngle(merged);
-        System.out.printf("Merged 8x8 grid: smallest angle %.1f degrees%n", smallest);
         assertTrue(smallest > 5, "Smallest angle " + smallest);
     }
 
@@ -372,7 +371,6 @@ class PlanarMergeTest {
             before += input.getTriangleCount();
             after += merged.getTriangleCount();
         }
-        System.out.printf("Terrain leaves: %,d triangles merged to %,d%n", before, after);
         assertTrue(after < before, before + " to " + after);
     }
 }

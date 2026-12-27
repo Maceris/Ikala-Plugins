@@ -10,7 +10,6 @@ import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.Movement;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -25,7 +24,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -129,8 +127,7 @@ class TestServerCreatures {
                     });
             world.frame();
             final ServerPlayer owner = players[0];
-            world.chunk(ChunkPos.containing(0, 63, 0)).get(30, TimeUnit.SECONDS);
-            world.frame();
+            TestServerWorld.awaitSpawnChunks(world, owner);
 
             assertEquals(
                     "There's no creature kind named wolf.",

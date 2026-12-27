@@ -45,7 +45,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Tests for doors on the server: a player places both halves at once, opens and closes a door with
@@ -215,7 +214,7 @@ class TestServerDoors {
             final ServerPlayer player = joined[0];
             // Standing at 0.5, 64, 0.5 with the eyes at 65.62: a wall three blocks north, and a
             // step for the door to stand on in front of it
-            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            TestServerWorld.awaitSpawnChunks(world, player);
             world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 64, -2, new Block(STONE, null)));
             world.post(() -> world.setHotbarSlot(player, 0, DOOR));
@@ -353,7 +352,7 @@ class TestServerDoors {
             world.post(() -> joined[0] = world.join(account, client));
             world.frame();
             final ServerPlayer player = joined[0];
-            tickUntil(world, () -> player.sent.contains(ChunkPos.containing(0, 64, 0)));
+            TestServerWorld.awaitSpawnChunks(world, player);
             // A stone floor, the world being empty, and a door on it two blocks north, its panel's
             // face 1.5 m from the creatures
             for (int z = -2; z <= 0; ++z) {
@@ -459,24 +458,5 @@ class TestServerDoors {
                 .map(BlockChanges.class::cast)
                 .toList()
                 .getLast();
-    }
-
-    /**
-     * Run frames until a condition holds, failing after a while.
-     *
-     * @param world The world.
-     * @param done The condition.
-     * @throws InterruptedException If interrupted while waiting.
-     */
-    private static void tickUntil(ServerWorld world, java.util.function.BooleanSupplier done)
-            throws InterruptedException {
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        while (!done.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("Timed out");
-            }
-            world.frame();
-            Thread.sleep(1);
-        }
     }
 }

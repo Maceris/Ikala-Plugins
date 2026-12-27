@@ -107,13 +107,9 @@ public class TreeRequestSerialization {
                                         .getActualTypeArguments()[0];
                 if (entryType.isEnum()) {
                     List<?> list = (List<?>) value;
-                    var enumSubclass = (Class<? extends Enum>) entryType;
-
                     value =
                             list.stream()
-                                    .map(
-                                            enumValue ->
-                                                    Enum.valueOf(enumSubclass, (String) enumValue))
+                                    .map(constant -> enumValue(entryType, (String) constant))
                                     .toList();
                 }
             }
@@ -127,6 +123,18 @@ public class TreeRequestSerialization {
         }
 
         return result;
+    }
+
+    /**
+     * Look up an enum constant when the enum's type is only known at runtime.
+     *
+     * @param type The enum class.
+     * @param name The name of the constant.
+     * @return The constant.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Object enumValue(@NonNull Class<?> type, @NonNull String name) {
+        return Enum.valueOf((Class) type, name);
     }
 
     /**
@@ -150,12 +158,11 @@ public class TreeRequestSerialization {
                     NoSuchMethodException {
 
         if (type.isEnum()) {
-            var enumSubclass = (Class<? extends Enum>) type;
             String value = tree.get(fieldName);
             if (value == null) {
                 return null;
             }
-            return (T) Enum.valueOf(enumSubclass, value);
+            return type.cast(enumValue(type, value));
         }
         T result = tree.get(fieldName);
         if (result != null) {
@@ -179,6 +186,7 @@ public class TreeRequestSerialization {
      * @return If we found a value that could be mapped.
      * @throws IllegalAccessException If we have issues casting things.
      */
+    @SuppressWarnings("unchecked") // The entry type is checked before each cast
     private static boolean fetchListFromObject(
             Object input, Node node, Class<?> type, String name, Field field)
             throws IllegalAccessException {
@@ -224,8 +232,7 @@ public class TreeRequestSerialization {
             return true;
         }
         if (entryType.isEnum()) {
-            var enumList = (Class<List<? extends Enum<?>>>) type;
-            var value = enumList.cast(field.get(input)).stream().map(Enum::name).toList();
+            var value = list.stream().map(constant -> ((Enum<?>) constant).name()).toList();
             node.addStringArray(name, value);
             return true;
         }
@@ -288,9 +295,7 @@ public class TreeRequestSerialization {
             return true;
         }
         if (type.isEnum()) {
-            var enumSubclass = (Class<? extends Enum<?>>) type;
-            var value = enumSubclass.cast(field.get(input)).name();
-            node.addString(name, value);
+            node.addString(name, ((Enum<?>) field.get(input)).name());
             return true;
         }
         if (type == Node.class || type == KVT.class) {

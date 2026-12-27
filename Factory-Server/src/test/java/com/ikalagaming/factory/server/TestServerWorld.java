@@ -36,8 +36,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -64,6 +66,25 @@ class TestServerWorld {
                 compiler.worldType("t:world", null)
                         .orElseThrow(() -> new AssertionError(compiler.getDiagnostics()));
         return new WorldGenerator(type, 1);
+    }
+
+    /**
+     * Run frames until a player has every chunk around the corner at 0, 64, 0. A block set in a
+     * chunk that hasn't loaded is lost, and a player is only told about chunks they have, so tests
+     * that build around the spawn wait for these first.
+     *
+     * @param world The world.
+     * @param player The player.
+     * @throws InterruptedException If interrupted while waiting.
+     */
+    static void awaitSpawnChunks(ServerWorld world, ServerPlayer player)
+            throws InterruptedException {
+        final Set<ChunkPos> around = new HashSet<>();
+        for (int corner = 0; corner < 8; ++corner) {
+            around.add(
+                    ChunkPos.containing(-(corner & 1), 64 - (corner >> 1 & 1), -(corner >> 2 & 1)));
+        }
+        tickUntil(world, () -> player.sent.containsAll(around));
     }
 
     /** Where a road with ends runs, in a line of {@link WorldGenerator#describeRoads}. */

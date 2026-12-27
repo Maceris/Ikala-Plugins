@@ -60,7 +60,7 @@ public final class CoverageShells {
      * Steps between rays' start points on a face, the R2 sequence's (Roberts 2018), so they spread
      * evenly over it.
      */
-    private static final double[] R2 = {0.7548776662466927, 0.5698402909980532};
+    private static final double[] R2 = {0.754_877_666_246_692_7, 0.569_840_290_998_053_2};
 
     /** The step between rays' distances from the normal, apart from the others'. */
     private static final double SPREAD_STEP = Math.sqrt(2) - 1;

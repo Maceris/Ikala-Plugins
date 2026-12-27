@@ -68,6 +68,16 @@ class TestKvtEdit {
         return (Map<String, Object>) at;
     }
 
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> copyOf(Map<String, Object> values) {
+        return (Map<String, Object>) copy(values);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> list(Map<String, Object> values, String key) {
+        return (List<Object>) values.get(key);
+    }
+
     private static String edit(Map<String, Object> before, Map<String, Object> after) {
         return KvtSchemas.edit(HEIGHT, ROOT, before, after, NodeType.DOUBLE);
     }
@@ -75,7 +85,7 @@ class TestKvtEdit {
     @Test
     void aChangedNumberChangesOnlyItsText() {
         final Map<String, Object> before = read(HEIGHT);
-        final Map<String, Object> after = (Map<String, Object>) copy(before);
+        final Map<String, Object> after = copyOf(before);
         at(after, "args", 0, "points", 1).put("y", -5.0);
         assertEquals(HEIGHT.replace("y:-4.0", "y:-5.0"), edit(before, after));
     }
@@ -83,7 +93,7 @@ class TestKvtEdit {
     @Test
     void aKeyIsTakenOutWithItsComma() {
         final Map<String, Object> before = read(HEIGHT);
-        final Map<String, Object> after = (Map<String, Object>) copy(before);
+        final Map<String, Object> after = copyOf(before);
         at(after, "args", 1).remove("falloff");
         assertEquals(HEIGHT.replace(", falloff:0.3", ""), edit(before, after));
     }
@@ -91,8 +101,8 @@ class TestKvtEdit {
     @Test
     void aNewTypeRewritesOnlyItsNode() {
         final Map<String, Object> before = read(HEIGHT);
-        final Map<String, Object> after = (Map<String, Object>) copy(before);
-        final List<Object> args = (List<Object>) after.get("args");
+        final Map<String, Object> after = copyOf(before);
+        final List<Object> args = list(after, "args");
         args.set(1, Map.of("type", "constant", "value", 2.0));
         assertEquals(
                 HEIGHT.replace(
@@ -105,8 +115,8 @@ class TestKvtEdit {
     @Test
     void aLongerListIsRewrittenInPlace() {
         final Map<String, Object> before = read(HEIGHT);
-        final Map<String, Object> after = (Map<String, Object>) copy(before);
-        final List<Object> points = (List<Object>) at(after, "args", 0).get("points");
+        final Map<String, Object> after = copyOf(before);
+        final List<Object> points = list(at(after, "args", 0), "points");
         points.add(Map.of("x", 2.0, "y", 100.0));
         assertEquals(
                 HEIGHT.replace("{x:1.0, y:96.0}]", "{x:1.0, y:96.0}, {x:2.0, y:100.0}]"),
