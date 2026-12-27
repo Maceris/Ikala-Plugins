@@ -1,0 +1,12 @@
+# Changelog
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+### Added
+- Games for several players, who are told only what their characters could know
+- Orders for characters: walking around what is in the way, up to things, after others, and to other maps
+- Real time, turns that cover only the encounter, and pausing
+- Saves at any moment

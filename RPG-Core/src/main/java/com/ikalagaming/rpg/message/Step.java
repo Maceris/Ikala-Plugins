@@ -1,0 +1,40 @@
+package com.ikalagaming.rpg.message;
+
+import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.state.ThingId;
+
+import lombok.NonNull;
+
+/** One thing for a character to do. Typing, clicking and menus all end up as these. */
+public sealed interface Step {
+
+    /**
+     * Walk somewhere.
+     *
+     * @param map The map the place is on, which has to be the one the character is on by then.
+     * @param at The place.
+     */
+    record WalkTo(@NonNull String map, @NonNull Point at) implements Step {}
+
+    /**
+     * Walk up to something, close enough to touch.
+     *
+     * @param thing What, which the character has to know about.
+     */
+    record GoTo(@NonNull ThingId thing) implements Step {}
+
+    /**
+     * Stay close to someone until told otherwise. It does nothing during turns.
+     *
+     * @param whom Who, which the character has to know about.
+     */
+    record Follow(@NonNull ThingId whom) implements Step {}
+
+    /**
+     * Go to another map.
+     *
+     * @param map The map the link is on, which has to be the one the character is on by then.
+     * @param link The ID of the link.
+     */
+    record Leave(@NonNull String map, @NonNull String link) implements Step {}
+}

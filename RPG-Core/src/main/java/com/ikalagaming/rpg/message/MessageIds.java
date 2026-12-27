@@ -1,0 +1,87 @@
+package com.ikalagaming.rpg.message;
+
+/** What {@link ToClient.Told} can say, and what its values are called. */
+public final class MessageIds {
+
+    /** The value for a character. */
+    public static final String WHO = "who";
+
+    /** The value for a player. */
+    public static final String PLAYER = "player";
+
+    /** The value for a thing. */
+    public static final String THING = "thing";
+
+    /** Someone else is in charge of the character. */
+    public static final String ORDER_NOT_YOURS = "order.not_yours";
+
+    /** The character has too much to do already. */
+    public static final String ORDER_TOO_MANY = "order.too_many";
+
+    /** The character doesn't know of such a thing. */
+    public static final String THING_UNKNOWN = "thing.unknown";
+
+    /** The thing isn't where the character thought it was. */
+    public static final String THING_GONE = "thing.gone";
+
+    /** There is no way there. */
+    public static final String WALK_NO_WAY = "walk.no_way";
+
+    /** Someone is in the way and doesn't move. */
+    public static final String WALK_BLOCKED = "walk.blocked";
+
+    /** The character can't walk any further this turn. */
+    public static final String WALK_OUT_OF_MOVE = "walk.out_of_move";
+
+    /** The place is on a map the character isn't on. */
+    public static final String WALK_OTHER_MAP = "walk.other_map";
+
+    /** There is no such way out, or it leads nowhere. */
+    public static final String LEAVE_NOWHERE = "leave.nowhere";
+
+    /** The way out is closed. */
+    public static final String LEAVE_CLOSED = "leave.closed";
+
+    /** There is no room to stand on the other side. */
+    public static final String LEAVE_FULL = "leave.full";
+
+    /** The character takes turns from now on. */
+    public static final String TURNS_STARTED = "turns.started";
+
+    /** The character joins others who take turns when their round ends. */
+    public static final String TURNS_JOINING = "turns.joining";
+
+    /** The character no longer takes turns. */
+    public static final String TURNS_OVER = "turns.over";
+
+    /** A player paused. */
+    public static final String PAUSE_ON = "pause.on";
+
+    /** A player let time go on. */
+    public static final String PAUSE_OFF = "pause.off";
+
+    /** Only the host may do that. */
+    public static final String HOST_ONLY = "host.only";
+
+    /** The host keeps pausing to themselves. */
+    public static final String PAUSE_KEPT = "pause.kept";
+
+    /** Anyone may pause again. */
+    public static final String PAUSE_SHARED = "pause.shared";
+
+    /** A player is now in charge of the character. */
+    public static final String GIVEN = "give.done";
+
+    /** There is no such player to give the character to. */
+    public static final String GIVE_NOBODY = "give.nobody";
+
+    /** A player joined. */
+    public static final String PLAYER_JOINED = "player.joined";
+
+    /** A player left. */
+    public static final String PLAYER_LEFT = "player.left";
+
+    private MessageIds() {
+        throw new UnsupportedOperationException("This utility class should not be instantiated");
+    }
+}

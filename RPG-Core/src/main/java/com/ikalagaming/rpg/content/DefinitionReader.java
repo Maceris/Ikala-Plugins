@@ -60,7 +60,13 @@ public final class DefinitionReader {
     /** The folder with people, who are blueprints too. */
     public static final String PEOPLE_FOLDER = "people";
 
+    /** The file that says how time and moving work. */
+    public static final String TURNS_FILE = "turns.yml";
+
     private static final String KEY_FOR = "for";
+    private static final String KEY_MOVE = "move";
+    private static final String KEY_CLIMB = "climb";
+    private static final String KEY_NEAR = "near";
     private static final String KEY_STATES = "states";
     private static final String KEY_MATERIAL = "material";
     private static final String KEY_HEIGHT = "height";
@@ -118,6 +124,18 @@ public final class DefinitionReader {
                     length(KEY_UP, "How far above the floor an opening starts"),
                     Field.flag(KEY_BLOCKS, false, "Whether creatures have to walk around it"),
                     Field.textList(KEY_STATE, null, "The states it starts in"));
+
+    /** What a turns file may hold. */
+    private static final Schema TURNS =
+            Schema.of(
+                    "turns",
+                    length(KEY_ROUND, "How long a round is, in seconds").asRequired(),
+                    length(KEY_MOVE, "How far a creature may walk in a turn, in meters")
+                            .asRequired(),
+                    length(KEY_CLIMB, "The highest step a creature can take, in meters")
+                            .asRequired(),
+                    length(KEY_NEAR, "How close to someone taking turns the world waits, in meters")
+                            .asRequired());
 
     /** The packs. */
     private final PackSet packs;
@@ -193,7 +211,33 @@ public final class DefinitionReader {
         final SortedMap<String, WallKind> walls = readWalls();
         final SortedMap<String, Blueprint> blueprints = readBlueprints();
         checkProducts(productFiles);
-        return new Definitions(tags, materials, states, terrain, ceilings, walls, blueprints);
+        return new Definitions(
+                tags, materials, states, terrain, ceilings, walls, blueprints, readTurns());
+    }
+
+    /**
+     * Read how time and moving work. A pack that says so replaces what the ones before it said.
+     *
+     * @return The rules, or null if no pack has any.
+     */
+    private TurnRules readTurns() {
+        TurnRules out = null;
+        for (PackManifest pack : packs.packs()) {
+            final Path path = pack.folder().resolve(TURNS_FILE);
+            if (Files.isRegularFile(path)) {
+                final PackFile file = pack.file(path);
+                // One that can't be read still counts, so only its own problems are noted
+                final Schema.Values values =
+                        PackYaml.read(file, TURNS, problems).orElseGet(() -> TURNS.read(Map.of()));
+                out =
+                        new TurnRules(
+                                neededLength(file, values, KEY_ROUND),
+                                neededLength(file, values, KEY_MOVE),
+                                neededLength(file, values, KEY_CLIMB),
+                                neededLength(file, values, KEY_NEAR));
+            }
+        }
+        return out;
     }
 
     /**
@@ -462,21 +506,21 @@ public final class DefinitionReader {
                                     new WallKind(
                                             id,
                                             knownMaterial(file, values.text(KEY_MATERIAL)),
-                                            wallLength(file, values, KEY_HEIGHT),
-                                            wallLength(file, values, KEY_THICK)));
+                                            neededLength(file, values, KEY_HEIGHT),
+                                            neededLength(file, values, KEY_THICK)));
                         });
         return out;
     }
 
     /**
-     * A length a wall can't do without. One that is missing was already noted.
+     * A length a file can't do without. One that is missing was already noted.
      *
-     * @param file The wall's file.
+     * @param file The file.
      * @param values What it says.
      * @param key Which length.
      * @return The length, or 0 if it isn't good.
      */
-    private int wallLength(
+    private int neededLength(
             @NonNull PackFile file, @NonNull Schema.Values values, @NonNull String key) {
         return values.given().containsKey(key) ? length(file, key, values.get(key)) : 0;
     }

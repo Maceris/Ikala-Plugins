@@ -65,6 +65,7 @@ public final class TestPacks {
         write("rules/materials/stone.yml", "tags: [solid]");
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
+        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
         write("rules/walls/planks.yml", "{ material: wood, height: 2.5, thick: 0.2 }");
         write("rules/walls/bricks.yml", "{ material: stone, height: 2.5, thick: 0.2 }");
         write("rules/ceilings/beams.yml", "material: wood");
@@ -200,6 +201,21 @@ public final class TestPacks {
         try {
             Files.createDirectories(path.getParent());
             Files.writeString(path, text);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return this;
+    }
+
+    /**
+     * Take a file away.
+     *
+     * @param file Which, from the folder with the packs.
+     * @return These packs.
+     */
+    public TestPacks remove(@NonNull String file) {
+        try {
+            Files.delete(folder.resolve(file));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

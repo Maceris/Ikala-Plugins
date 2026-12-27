@@ -64,6 +64,11 @@ class BrokenPacksTest {
             return this;
         }
 
+        private Broken remove(String file) {
+            steps.add(packs -> packs.remove(file));
+            return this;
+        }
+
         private Broken change(String file, String from, String to) {
             steps.add(packs -> packs.change(file, from, to));
             return this;
@@ -127,6 +132,9 @@ class BrokenPacksTest {
                                 "{ id: rules, kind: ruleset, version: 1.0.0, needs: { rules: \"1.0\" } }"),
                 broken(ProblemKind.PACK_NO_START, "start")
                         .change("inn/pack.yml", "start: { map: inn:room, area: corner }", ""),
+                broken(ProblemKind.TURNS_MISSING, "needs").remove("rules/turns.yml"),
+                broken(ProblemKind.FIELD_BAD, "climb")
+                        .write("rules/turns.yml", "{ round: 6, move: 9, near: 4 }"),
                 broken(ProblemKind.PACK_START_NOWHERE, "start")
                         .change("inn/pack.yml", "area: corner", "area: attic"),
                 broken(ProblemKind.PACK_RULESET_NEEDS, "needs")

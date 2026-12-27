@@ -25,6 +25,7 @@ import java.util.TreeSet;
  * @param ceilings Kinds of ceiling.
  * @param walls Kinds of wall.
  * @param blueprints Kinds of things.
+ * @param turns How time and moving work, or null if no pack says.
  */
 public record Definitions(
         @NonNull TagRegistry tags,
@@ -33,7 +34,8 @@ public record Definitions(
         @NonNull SortedMap<String, Surface> terrain,
         @NonNull SortedMap<String, Surface> ceilings,
         @NonNull SortedMap<String, WallKind> walls,
-        @NonNull SortedMap<String, Blueprint> blueprints) {
+        @NonNull SortedMap<String, Blueprint> blueprints,
+        TurnRules turns) {
 
     /** No definitions at all. */
     public static final Definitions NONE = none();
@@ -61,7 +63,8 @@ public record Definitions(
                 new TreeMap<>(),
                 new TreeMap<>(),
                 new TreeMap<>(),
-                new TreeMap<>());
+                new TreeMap<>(),
+                null);
     }
 
     /**

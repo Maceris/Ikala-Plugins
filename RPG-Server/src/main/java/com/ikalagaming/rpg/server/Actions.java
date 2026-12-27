@@ -1,0 +1,478 @@
+package com.ikalagaming.rpg.server;
+
+import com.ikalagaming.rpg.map.MapLink;
+import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.map.Shape;
+import com.ikalagaming.rpg.message.MessageIds;
+import com.ikalagaming.rpg.message.Step;
+import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.server.space.PathFinder;
+import com.ikalagaming.rpg.server.space.Sight;
+import com.ikalagaming.rpg.server.space.Solid;
+import com.ikalagaming.rpg.server.space.Space;
+import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Position;
+import com.ikalagaming.rpg.state.ThingId;
+
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+
+import java.util.ArrayList;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * Has characters do what they have to, one step of time after the other. It is the same for
+ * everyone and in every mode, except that in turns there is a limit to how far one can walk.
+ */
+@RequiredArgsConstructor
+final class Actions {
+
+    /** How far from something a creature can touch it, from its own edge. */
+    private static final int REACH = 500;
+
+    /** How far from something a creature stops when it walks up to it. */
+    private static final int GAP = 50;
+
+    /** How close followers stay, from edge to edge. */
+    private static final int FOLLOW = 1000;
+
+    /** How far around a place that is taken to look for one that isn't. */
+    private static final int AROUND = 1000;
+
+    /** How many free places to look for. */
+    private static final int PLACES = 8;
+
+    /** The furthest from the corner of a map a place can be. */
+    private static final int FURTHEST = 100_000_000;
+
+    /** How many steps of time to wait for someone to get out of the way. */
+    private static final int PATIENCE = 40;
+
+    /** How many steps of time are between looking for a way around them. */
+    private static final int RETRY = 10;
+
+    /** The playthrough. */
+    private final GameState state;
+
+    /** What is around characters. */
+    private final Surroundings surroundings;
+
+    /** Told why characters stop. */
+    private final Party party;
+
+    /** How many steps of time a round has. */
+    private final int stepsPerRound;
+
+    /**
+     * How far a creature walks in one step of time. It adds up to exactly what the rules say each
+     * round.
+     *
+     * @param step Which step it is. Only where it is in its round matters.
+     * @return The distance.
+     */
+    private int share(long step) {
+        final long move = state.getPacks().definitions().turns().move();
+        final long index = Math.floorMod(step, (long) stepsPerRound);
+        return (int) (move * (index + 1) / stepsPerRound - move * index / stepsPerRound);
+    }
+
+    /**
+     * Have a character go on with what it has to do for one step of time.
+     *
+     * @param who The character.
+     * @param time Which step of time it is.
+     */
+    void act(long who, long time) {
+        final Orders orders = state.get(Parts.ORDERS, who);
+        if (orders.steps().isEmpty() || orders.held()) {
+            return;
+        }
+        switch (orders.steps().getFirst()) {
+            case Step.WalkTo walk -> walkTo(who, walk, time);
+            case Step.GoTo go -> goTo(who, go.thing(), time);
+            case Step.Follow follow -> follow(who, follow.whom(), time);
+            case Step.Leave leave -> leave(who, leave, time);
+        }
+    }
+
+    /**
+     * Give up on everything a character has to do. Later steps were meant to come after this one.
+     *
+     * @param who The character.
+     * @param message Why.
+     * @param more What it is about.
+     */
+    private void fail(long who, @NonNull String message, @NonNull ToClient.Value... more) {
+        state.attach(Parts.ORDERS, who, Orders.NONE);
+        party.tell(who, message, more);
+    }
+
+    /**
+     * Go on to a character's next step.
+     *
+     * @param who The character.
+     */
+    private void finish(long who) {
+        state.attach(Parts.ORDERS, who, state.get(Parts.ORDERS, who).next());
+    }
+
+    /**
+     * Go on walking to a place.
+     *
+     * @param who The character.
+     * @param step The place.
+     * @param time Which step of time it is.
+     */
+    private void walkTo(long who, @NonNull Step.WalkTo step, long time) {
+        if (!state.whereIs(who).map().equals(step.map())) {
+            fail(who, MessageIds.WALK_OTHER_MAP);
+            return;
+        }
+        final Point to = step.at();
+        if (Math.abs((long) to.x()) > FURTHEST || Math.abs((long) to.y()) > FURTHEST) {
+            fail(who, MessageIds.WALK_NO_WAY);
+            return;
+        }
+        final Shape around =
+                Shape.box(to.plus(new Point(-AROUND, -AROUND)), to.plus(new Point(AROUND, AROUND)));
+        if (walk(
+                who,
+                time,
+                space -> space.isFree(to) ? List.of(to) : space.freeIn(around, to, PLACES),
+                end -> true)) {
+            finish(who);
+        }
+    }
+
+    /**
+     * What to walk up to for a thing: itself, or what it is on.
+     *
+     * @param knowledge What the character knows.
+     * @param thing The thing.
+     * @return What is on the floor, or null if the thing isn't known.
+     */
+    private static ThingView root(@NonNull Knowledge knowledge, @NonNull ThingId thing) {
+        ThingView out = knowledge.view(thing);
+        while (out != null && out.holder() != null && knowledge.view(out.holder()) != null) {
+            out = knowledge.view(out.holder());
+        }
+        return out;
+    }
+
+    /**
+     * What a known thing takes up.
+     *
+     * @param view What is known about it.
+     * @return What it takes up.
+     */
+    private Solid solid(@NonNull ThingView view) {
+        return surroundings.solid(
+                view.id(), state.getPacks().blueprint(view.blueprint()), view.at());
+    }
+
+    /**
+     * Whether something can be touched from a place, which it can't through a wall.
+     *
+     * @param who The character.
+     * @param root What to touch.
+     * @param from The place.
+     * @param distance How far away it can be from the character's edge.
+     * @return True if it can.
+     */
+    private boolean isInReach(
+            long who, @NonNull ThingView root, @NonNull Point from, int distance) {
+        final int radius = Surroundings.radius(state.blueprint(who));
+        if (solid(root).distance(from) > radius + distance) {
+            return false;
+        }
+        final Sight sight = surroundings.sight(root.at().map());
+        return sight.seesAny(
+                new Sight.Spot(from, surroundings.eye(who).height()),
+                surroundings.spots(
+                        sight, root.id(), state.getPacks().blueprint(root.blueprint()), root.at()));
+    }
+
+    /**
+     * Go on walking up to a thing.
+     *
+     * @param who The character.
+     * @param root What to walk to.
+     * @param time Which step of time it is.
+     * @return True once the character is there.
+     */
+    private boolean approach(long who, @NonNull ThingView root, long time) {
+        final int radius = Surroundings.radius(state.blueprint(who));
+        return walk(
+                who,
+                time,
+                space ->
+                        solid(root).beside(radius + (double) GAP).stream()
+                                .filter(place -> isInReach(who, root, place, REACH))
+                                .toList(),
+                end -> isInReach(who, root, end, REACH));
+    }
+
+    /**
+     * Go on walking up to something, wherever it goes.
+     *
+     * @param who The character.
+     * @param thing What.
+     * @param time Which step of time it is.
+     */
+    private void goTo(long who, @NonNull ThingId thing, long time) {
+        final ToClient.Value value = new ToClient.Value(MessageIds.THING, thing.toString());
+        final Knowledge knowledge = state.get(Parts.KNOWLEDGE, who);
+        final ThingView root = root(knowledge, thing);
+        if (root == null) {
+            fail(who, MessageIds.THING_GONE, value);
+            return;
+        }
+        final Position at = state.whereIs(who);
+        if (!at.map().equals(root.at().map())) {
+            fail(who, MessageIds.WALK_OTHER_MAP);
+            return;
+        }
+        if (!isInReach(who, root, at.at(), REACH) && !approach(who, root, time)) {
+            return;
+        }
+        if (knowledge.view(thing).inSight()) {
+            finish(who);
+        } else {
+            state.attach(Parts.KNOWLEDGE, who, knowledge.without(thing));
+            fail(who, MessageIds.THING_GONE, value);
+        }
+    }
+
+    /**
+     * Go on staying close to someone, which nobody does during turns.
+     *
+     * @param who The character.
+     * @param whom Who to stay close to.
+     * @param time Which step of time it is.
+     */
+    private void follow(long who, @NonNull ThingId whom, long time) {
+        if (state.get(Parts.IN_TURNS, who) != null) {
+            return;
+        }
+        final ThingView root = root(state.get(Parts.KNOWLEDGE, who), whom);
+        final Position at = state.whereIs(who);
+        if (root == null || !at.map().equals(root.at().map())) {
+            fail(who, MessageIds.THING_GONE, new ToClient.Value(MessageIds.THING, whom.toString()));
+            return;
+        }
+        if (isInReach(who, root, at.at(), FOLLOW)) {
+            final Orders orders = state.get(Parts.ORDERS, who);
+            if (!orders.path().isEmpty()) {
+                state.attach(Parts.ORDERS, who, orders.along(List.of(), 0));
+            }
+        } else {
+            approach(who, root, time);
+        }
+    }
+
+    /**
+     * Go on leaving for another map.
+     *
+     * @param who The character.
+     * @param step The way out.
+     * @param time Which step of time it is.
+     */
+    private void leave(long who, @NonNull Step.Leave step, long time) {
+        final Position from = state.whereIs(who);
+        if (!from.map().equals(step.map())) {
+            fail(who, MessageIds.WALK_OTHER_MAP);
+            return;
+        }
+        final MapLink link = surroundings.map(from.map()).links().get(step.link());
+        if (link == null || link.to() == null) {
+            fail(who, MessageIds.LEAVE_NOWHERE);
+            return;
+        }
+        final Shape area = surroundings.map(from.map()).areas().get(link.area());
+        if (!area.contains(from.at())
+                && !walk(
+                        who,
+                        time,
+                        space -> space.freeIn(area, from.at(), PLACES),
+                        area::contains)) {
+            return;
+        }
+        if (!state.isOpen(from.map(), link)) {
+            fail(who, MessageIds.LEAVE_CLOSED);
+            return;
+        }
+        final Point arrival = arrival(who, link.to(), link.arrive());
+        if (arrival == null) {
+            fail(who, MessageIds.LEAVE_FULL);
+            return;
+        }
+        final ThingId id = surroundings.id(who);
+        state.move(who, new Position(link.to(), arrival, 0, from.turn()));
+        finish(who);
+        // Those who follow come along
+        for (long other : surroundings.sorted(state.having(Parts.ORDERS))) {
+            final List<Step> steps = state.get(Parts.ORDERS, other).steps();
+            if (!steps.isEmpty()
+                    && steps.getFirst() instanceof Step.Follow(ThingId whom)
+                    && whom.equals(id)
+                    && state.whereIs(other).map().equals(from.map())) {
+                final List<Step> now = new ArrayList<>(steps);
+                now.addFirst(step);
+                state.attach(Parts.ORDERS, other, new Orders(now, List.of(), false, 0));
+            }
+        }
+    }
+
+    /**
+     * Where in an area of another map a character can stand.
+     *
+     * @param who The character.
+     * @param map The map's ID.
+     * @param area The area's name there.
+     * @return The place, or null if it is full.
+     */
+    private Point arrival(long who, @NonNull String map, @NonNull String area) {
+        state.open(map);
+        final Shape shape = surroundings.map(map).areas().get(area);
+        return place(surroundings.space(state.blueprint(who), map, who, true), shape);
+    }
+
+    /**
+     * The free place closest to the middle of an area.
+     *
+     * @param space Where the creature can stand.
+     * @param area The area.
+     * @return The place, or null if there is none.
+     */
+    static Point place(@NonNull Space space, @NonNull Shape area) {
+        final Point least = area.least();
+        final Point most = area.most();
+        final Point middle =
+                new Point(
+                        (int) (((long) least.x() + most.x()) / 2),
+                        (int) (((long) least.y() + most.y()) / 2));
+        final List<Point> places = space.freeIn(area, middle, 1);
+        return places.isEmpty() ? null : places.getFirst();
+    }
+
+    /**
+     * Go on walking, after working out the way if need be.
+     *
+     * @param who The character.
+     * @param time Which step of time it is.
+     * @param goals Gives the places that would do.
+     * @param isGood Whether the place the character is on its way to still does.
+     * @return True once the character has arrived.
+     */
+    private boolean walk(
+            long who,
+            long time,
+            @NonNull Function<Space, List<Point>> goals,
+            @NonNull Predicate<Point> isGood) {
+        final Position from = state.whereIs(who);
+        final Space space = surroundings.space(state.blueprint(who), from.map(), who, true);
+        Orders orders = state.get(Parts.ORDERS, who);
+        if (orders.path().isEmpty() || !isGood.test(orders.path().getLast())) {
+            if (orders.waited() % RETRY != 0) {
+                waitLonger(who);
+                return false;
+            }
+            final List<Point> path = PathFinder.find(space, from.at(), goals.apply(space));
+            if (path.isEmpty()) {
+                final Space empty =
+                        surroundings.space(state.blueprint(who), from.map(), who, false);
+                if (PathFinder.find(empty, from.at(), goals.apply(empty)).isEmpty()) {
+                    fail(who, MessageIds.WALK_NO_WAY);
+                } else {
+                    waitLonger(who);
+                }
+                return false;
+            }
+            orders = orders.along(path, orders.waited());
+            state.attach(Parts.ORDERS, who, orders);
+        }
+        return advance(who, time, space, orders);
+    }
+
+    /**
+     * Walk along a character's path as far as it gets in one step of time.
+     *
+     * @param who The character.
+     * @param time Which step of time it is.
+     * @param space Where it can walk.
+     * @param orders What it has to do, with the path.
+     * @return True if it reached the end.
+     */
+    private boolean advance(long who, long time, @NonNull Space space, @NonNull Orders orders) {
+        final InTurns turns = state.get(Parts.IN_TURNS, who);
+        final int may = turns == null ? share(time) : Math.min(share(time), turns.moveLeft());
+        final LinkedList<Point> path = new LinkedList<>(orders.path());
+        final Position from = state.whereIs(who);
+        Point at = from.at();
+        int left = may;
+        boolean isBlocked = false;
+        while (!path.isEmpty() && (left > 0 || at.equals(path.getFirst()))) {
+            final Point next = path.getFirst();
+            final double distance = at.distance(next);
+            final double part = distance <= left ? 1 : left / distance;
+            final Point to =
+                    new Point(
+                            (int) Math.rint(at.x() + part * ((double) next.x() - at.x())),
+                            (int) Math.rint(at.y() + part * ((double) next.y() - at.y())));
+            if (!to.equals(at) && !space.canStep(at, to)) {
+                isBlocked = true;
+                break;
+            }
+            left -= Math.min(left, (int) Math.ceil(distance));
+            at = to;
+            if (to.equals(next)) {
+                path.removeFirst();
+            }
+        }
+        final boolean isMoved = !at.equals(from.at());
+        if (isMoved) {
+            state.move(who, new Position(from.map(), at, 0, from.turn()));
+            if (turns != null) {
+                state.attach(Parts.IN_TURNS, who, turns.walked(may - left));
+            }
+        }
+        if (path.isEmpty()) {
+            state.attach(Parts.ORDERS, who, orders.along(List.of(), 0));
+            return true;
+        }
+        if (isBlocked) {
+            // Look for another way right after, unless that has just been tried
+            state.attach(Parts.ORDERS, who, orders.along(List.of(), isMoved ? 0 : orders.waited()));
+            if (!isMoved) {
+                waitLonger(who);
+            }
+            return false;
+        }
+        state.attach(Parts.ORDERS, who, orders.along(path, 0));
+        if (turns != null && may == left + turns.moveLeft()) {
+            party.hold(who);
+            party.tell(who, MessageIds.WALK_OUT_OF_MOVE);
+        }
+        return false;
+    }
+
+    /**
+     * Wait for someone to get out of the way, but not forever.
+     *
+     * @param who The character.
+     */
+    private void waitLonger(long who) {
+        final Orders orders = state.get(Parts.ORDERS, who);
+        if (orders.waited() < PATIENCE) {
+            state.attach(Parts.ORDERS, who, orders.along(List.of(), orders.waited() + 1));
+        } else if (orders.steps().getFirst() instanceof Step.Follow) {
+            state.attach(Parts.ORDERS, who, orders.along(List.of(), 0));
+        } else {
+            fail(who, MessageIds.WALK_BLOCKED);
+        }
+    }
+}

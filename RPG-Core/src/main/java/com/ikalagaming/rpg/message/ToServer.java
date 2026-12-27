@@ -1,0 +1,69 @@
+package com.ikalagaming.rpg.message;
+
+import com.ikalagaming.rpg.state.ThingId;
+
+import lombok.NonNull;
+
+/** What a player asks for. The server decides whether it happens. */
+public sealed interface ToServer {
+
+    /**
+     * Tell a character to do something.
+     *
+     * @param who The character.
+     * @param step What to do.
+     * @param then Whether to do it after what the character already has to do, rather than instead.
+     */
+    record Order(@NonNull ThingId who, @NonNull Step step, boolean then) implements ToServer {}
+
+    /**
+     * Forget everything a character has to do.
+     *
+     * @param who The character.
+     */
+    record Stop(@NonNull ThingId who) implements ToServer {}
+
+    /**
+     * Carry on with what a character was doing before turns or running out of movement stopped it.
+     *
+     * @param who The character.
+     */
+    record CarryOn(@NonNull ThingId who) implements ToServer {}
+
+    /**
+     * Take turns around a character, or no longer want to.
+     *
+     * @param who The character.
+     * @param on Whether to take turns.
+     */
+    record TakeTurns(@NonNull ThingId who, boolean on) implements ToServer {}
+
+    /**
+     * End the turn of all of the player's characters in an encounter.
+     *
+     * @param who One of them, since they can be in different encounters.
+     */
+    record EndTurn(@NonNull ThingId who) implements ToServer {}
+
+    /**
+     * Pause everything, or carry on.
+     *
+     * @param on Whether to pause.
+     */
+    record Pause(boolean on) implements ToServer {}
+
+    /**
+     * Set whether only the host may pause. Only the host may ask this.
+     *
+     * @param hostOnly True to keep it to the host.
+     */
+    record KeepPausing(boolean hostOnly) implements ToServer {}
+
+    /**
+     * Give a character to a player. The host may give anyone's.
+     *
+     * @param who The character.
+     * @param player The ID of the player to be in charge of it.
+     */
+    record Give(@NonNull ThingId who, @NonNull String player) implements ToServer {}
+}

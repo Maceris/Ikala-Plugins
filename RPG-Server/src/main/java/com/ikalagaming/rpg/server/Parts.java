@@ -1,0 +1,34 @@
+package com.ikalagaming.rpg.server;
+
+import com.ikalagaming.ecs.ComponentType;
+
+/** What the server keeps beside the state of the maps. Snapshots have it too. */
+final class Parts {
+
+    /** Who is in charge of a character. Having one is what makes it part of the party. */
+    static final ComponentType<Control> CONTROL =
+            ComponentType.simulated("rpg:control", Control.class);
+
+    /** What a character has to do. */
+    static final ComponentType<Orders> ORDERS = ComponentType.simulated("rpg:orders", Orders.class);
+
+    /** What a character knows. */
+    static final ComponentType<Knowledge> KNOWLEDGE =
+            ComponentType.simulated("rpg:knowledge", Knowledge.class);
+
+    /** That a character takes turns. */
+    static final ComponentType<InTurns> IN_TURNS =
+            ComponentType.simulated("rpg:in_turns", InTurns.class);
+
+    /** What there is one of. */
+    static final ComponentType<Session> SESSION =
+            ComponentType.simulated("rpg:session", Session.class);
+
+    /** The encounters. */
+    static final ComponentType<Encounters> ENCOUNTERS =
+            ComponentType.simulated("rpg:encounters", Encounters.class);
+
+    private Parts() {
+        throw new UnsupportedOperationException("This utility class should not be instantiated");
+    }
+}

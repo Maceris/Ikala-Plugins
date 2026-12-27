@@ -66,7 +66,18 @@ public record LoadedPacks(
         final SortedMap<String, GameMap> maps =
                 new MapReader(packs, definitions, reader, problems).read();
         final LoadedPacks out = new LoadedPacks(packs, definitions, maps);
-        packs.campaign().ifPresent(campaign -> out.checkStart(campaign, problems));
+        packs.campaign()
+                .ifPresent(
+                        campaign -> {
+                            out.checkStart(campaign, problems);
+                            if (definitions.turns() == null) {
+                                problems.add(
+                                        campaign.file(),
+                                        "needs",
+                                        ProblemKind.TURNS_MISSING,
+                                        DefinitionReader.TURNS_FILE);
+                            }
+                        });
         return out;
     }
 

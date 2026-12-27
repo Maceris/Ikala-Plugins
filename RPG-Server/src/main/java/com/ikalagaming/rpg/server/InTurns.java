@@ -1,0 +1,63 @@
+package com.ikalagaming.rpg.server;
+
+/**
+ * A character of the party that takes turns.
+ *
+ * @param encounter The number of the encounter it is in.
+ * @param joined False while it waits for the round to end to join.
+ * @param asked Whether its player wants turns, rather than just being close to someone who does.
+ * @param ended Whether its player has ended the turn.
+ * @param moveLeft How far it can still walk this turn, in thousandths of a meter.
+ */
+record InTurns(int encounter, boolean joined, boolean asked, boolean ended, int moveLeft) {
+
+    /**
+     * This with a different wish.
+     *
+     * @param now Whether its player wants turns.
+     * @return The changed one.
+     */
+    InTurns asking(boolean now) {
+        return new InTurns(encounter, joined, now, ended, moveLeft);
+    }
+
+    /**
+     * This with the turn ended.
+     *
+     * @return The changed one.
+     */
+    InTurns end() {
+        return new InTurns(encounter, joined, asked, true, moveLeft);
+    }
+
+    /**
+     * This after walking.
+     *
+     * @param far How far.
+     * @return The changed one.
+     */
+    InTurns walked(int far) {
+        return new InTurns(encounter, joined, asked, ended, moveLeft - far);
+    }
+
+    /**
+     * This, waiting to join an encounter.
+     *
+     * @param other The encounter's number.
+     * @return The changed one.
+     */
+    InTurns joining(int other) {
+        return new InTurns(other, false, asked, false, 0);
+    }
+
+    /**
+     * This at the start of a turn.
+     *
+     * @param in The number of the encounter.
+     * @param move How far it can walk.
+     * @return The changed one.
+     */
+    InTurns fresh(int in, int move) {
+        return new InTurns(in, true, asked, false, move);
+    }
+}

@@ -22,7 +22,10 @@ public record Point(int x, int y) {
      * @return The distance.
      */
     public double distance(@NonNull Point other) {
-        return Math.hypot((double) other.x - x, (double) other.y - y);
+        final double across = (double) other.x - x;
+        final double down = (double) other.y - y;
+        // The same on every computer, which Math.hypot doesn't promise
+        return Math.sqrt(across * across + down * down);
     }
 
     /**

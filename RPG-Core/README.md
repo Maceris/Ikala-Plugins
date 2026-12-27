@@ -1,6 +1,7 @@
 # RPG-Core
 
-What both ends of the RPG share: packs, maps, and the state of a playthrough with its saves. It has no graphics.
+What both ends of the RPG share: packs, maps, the state of a playthrough with its saves, and the messages between a server
+and its players. It has no graphics.
 
 The formats, and why they are as they are, are described in the [RPG repository](https://github.com/Maceris/RPG)'s
 `docs/design` (`Packs.md` and `Maps.md`), next to the packs themselves.
@@ -31,6 +32,7 @@ Anything wrong with a pack is a `Problem`: the file, the field, and a `ProblemKi
 | `content` | Tags, materials, states, blueprints and what maps are built of |
 | `map` | Maps as files describe them, shapes, and where walls stand |
 | `state` | What is where now, and saves |
+| `message` | What a server and its players tell each other, and turning records into bytes |
 | `check` | What can be wrong with packs that load |
 | `tool` | The `packs` command: listing, checking, and drawing maps from above |
 

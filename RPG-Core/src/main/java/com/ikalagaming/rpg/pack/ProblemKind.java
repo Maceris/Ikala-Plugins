@@ -41,6 +41,8 @@ public enum ProblemKind {
     PACK_NO_START(true),
     /** A campaign starts somewhere that doesn't exist. */
     PACK_START_NOWHERE(true),
+    /** A campaign's rules don't say how time and moving work. */
+    TURNS_MISSING(true),
     /** A ruleset needs something other than one ruleset. */
     PACK_RULESET_NEEDS(true),
     /** A campaign doesn't need exactly one ruleset. */

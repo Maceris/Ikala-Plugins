@@ -10,3 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Maps of rooms, ground and things, joined by links
 - The state of a playthrough, and saves that keep what differs from the maps
 - A tool that checks packs and draws maps
+- How time and moving work, from a ruleset's `turns.yml`
+- Messages between a server and its players, as bytes
+- Saves and states can hold more than what is on the maps

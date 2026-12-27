@@ -1,0 +1,9 @@
+rootProject.name = 'RPG-Server'
+include ':Ikala-Core'
+project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Content'
+project(':Ikala-Content').projectDir = new File('../Ikala-Content')
+include ':EntityComponentSystem'
+project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')
+include ':RPG-Core'
+project(':RPG-Core').projectDir = new File('../RPG-Core')

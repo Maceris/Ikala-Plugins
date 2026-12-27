@@ -93,8 +93,10 @@ public final class SaveFile {
      *
      * @param state The playthrough.
      * @param notes What the save changed that is no longer in its packs, as warnings.
+     * @param root Everything the save holds, with whatever was added to it.
      */
-    public record Loaded(@NonNull GameState state, @NonNull List<Problem> notes) {
+    public record Loaded(
+            @NonNull GameState state, @NonNull List<Problem> notes, @NonNull Node root) {
         /** Makes the notes unchangeable. */
         public Loaded {
             notes = List.copyOf(notes);
@@ -109,12 +111,24 @@ public final class SaveFile {
      * @throws IOException If it can't be written.
      */
     public static void save(@NonNull GameState state, @NonNull Path file) throws IOException {
+        save(write(state), file);
+    }
+
+    /**
+     * Save a playthrough with more in it than its state. The old save stays whole until the new one
+     * is.
+     *
+     * @param root What {@link #write} gave, and whatever was added to it.
+     * @param file Where to save it, in a folder that is made if need be.
+     * @throws IOException If it can't be written.
+     */
+    public static void save(@NonNull Node root, @NonNull Path file) throws IOException {
         final Path folder = file.toAbsolutePath().getParent();
         Files.createDirectories(folder);
         final Path temporary = Files.createTempFile(folder, file.getFileName().toString(), ".tmp");
         try {
             try (OutputStream stream = new BufferedOutputStream(Files.newOutputStream(temporary))) {
-                if (!TreeBinarySerialization.write(write(state), stream)) {
+                if (!TreeBinarySerialization.write(root, stream)) {
                     throw new IOException("Couldn't encode " + file);
                 }
             }
@@ -449,7 +463,7 @@ public final class SaveFile {
             readGround(state, node, name, notes);
         }
         state.setMade(root.<Long>get(KEY_MADE));
-        return new Loaded(state, notes.all());
+        return new Loaded(state, notes.all(), root);
     }
 
     /**

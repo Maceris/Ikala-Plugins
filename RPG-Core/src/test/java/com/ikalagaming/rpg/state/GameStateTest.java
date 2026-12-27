@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.ecs.ComponentType;
 import com.ikalagaming.ecs.Snapshot;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.TestPacks;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 /** Tests changing what is on maps. */
@@ -162,6 +164,27 @@ class GameStateTest {
                 IllegalArgumentException.class,
                 () -> state.setGround(TestPacks.LANE, gap, original));
         assertEquals(500, state.ground(TestPacks.LANE, new Cell(1, 1)).height());
+    }
+
+    /** What others keep beside the state goes with the thing, and can't be the state itself. */
+    @Test
+    void othersCanKeepThingsToo() {
+        final ComponentType<Cell> type = ComponentType.simulated("test:cell", Cell.class);
+        final long goose = find("goose");
+        state.attach(type, goose, new Cell(1, 2));
+        state.share(type, new Cell(3, 4));
+        final Snapshot before = state.snapshot();
+        assertEquals(List.of(goose), state.having(type));
+        state.remove(goose);
+        assertEquals(List.of(), state.having(type));
+        state.restore(before);
+        assertEquals(new Cell(1, 2), state.get(type, goose));
+        assertEquals(new Cell(3, 4), state.shared(type));
+        state.detach(type, goose);
+        assertEquals(List.of(), state.having(type));
+        final Position at = new Position(TestPacks.LANE, Point.ZERO, 0, 0);
+        assertThrows(
+                IllegalArgumentException.class, () -> state.attach(GameState.POSITION, goose, at));
     }
 
     /** Going back to a snapshot undoes everything, names of things included. */

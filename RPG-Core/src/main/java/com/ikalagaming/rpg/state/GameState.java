@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
@@ -66,6 +67,10 @@ public final class GameState {
     /** The maps that are open. */
     private static final ComponentType<OpenMaps> OPEN_MAPS =
             ComponentType.simulated("rpg:open_maps", OpenMaps.class);
+
+    /** The components only this class may change, since they have to fit together. */
+    private static final Set<ComponentType<?>> OWN =
+            Set.of(KIND, POSITION, HELD, STATES, OPEN_MAPS);
 
     /** Everything that is a thing. */
     private static final Query THINGS = Query.of(KIND);
@@ -560,6 +565,79 @@ public final class GameState {
         }
         final State openness = world.get(STATES, opening.getAsLong()).of(OPENNESS);
         return openness == null || OPEN.equals(openness);
+    }
+
+    /**
+     * Keep something about a thing that isn't part of the state itself, such as what a character is
+     * doing. Snapshots keep it too, and it goes when the thing does.
+     *
+     * @param type The kind of component, which isn't one of this class's.
+     * @param entity The thing's entity.
+     * @param value The value.
+     * @param <T> The type of the value.
+     */
+    public <T> void attach(@NonNull ComponentType<T> type, long entity, @NonNull T value) {
+        checkOutside(type);
+        checkExists(entity);
+        world.set(type, entity, value);
+    }
+
+    /**
+     * Drop something kept with {@link #attach}.
+     *
+     * @param type The kind of component.
+     * @param entity The thing's entity.
+     */
+    public void detach(@NonNull ComponentType<?> type, long entity) {
+        checkOutside(type);
+        world.remove(type, entity);
+    }
+
+    /**
+     * Every thing that has some kind of component.
+     *
+     * @param type The kind of component.
+     * @return The entities, in the order they were made.
+     */
+    public List<Long> having(@NonNull ComponentType<?> type) {
+        final List<Long> out = new ArrayList<>();
+        world.each(Query.of(KIND, type), out::add);
+        out.sort(null);
+        return out;
+    }
+
+    /**
+     * Something about the whole playthrough kept with {@link #share}.
+     *
+     * @param type What it is.
+     * @return The value, or null if there is none.
+     * @param <T> The type of the value.
+     */
+    public <T> T shared(@NonNull ComponentType<T> type) {
+        return world.getResource(type);
+    }
+
+    /**
+     * Keep something about the whole playthrough, such as what time it is. Snapshots keep it too.
+     *
+     * @param type What it is, which isn't one of this class's.
+     * @param value The value.
+     * @param <T> The type of the value.
+     */
+    public <T> void share(@NonNull ComponentType<T> type, @NonNull T value) {
+        checkOutside(type);
+        world.setResource(type, value);
+    }
+
+    /**
+     * Make sure a component isn't one only this class may change.
+     *
+     * @param type The kind of component.
+     */
+    private static void checkOutside(@NonNull ComponentType<?> type) {
+        if (OWN.contains(type)) {
+            throw new IllegalArgumentException(type + " is part of the state itself");
+        }
     }
 
     /**
