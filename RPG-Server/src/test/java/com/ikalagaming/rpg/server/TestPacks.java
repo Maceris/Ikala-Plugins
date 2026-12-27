@@ -53,7 +53,7 @@ public final class TestPacks {
         // As unlike the shipped ruleset as can be
         write(
                 "rules/stats.yml",
-                "{ stubborn: 0, strength: 2, grit: { pool: true, usual: 6 * self.longest } }");
+                "{ bulk: 1, room: 3, stubborn: 0, strength: 2, grit: { pool: true, usual: 6 * self.longest } }");
         write(
                 "rules/checks/try.yml",
                 "{ total: 2d6, against: 5, degrees: { well: total >= against, badly: otherwise } }");
@@ -106,6 +106,32 @@ public final class TestPacks {
                   on: echo
                   do: { apply: { echo: echo } }
                 """);
+        write(
+                "rules/actions/grab.yml",
+                """
+                patient: {}
+                cost: 0
+                needs:
+                  - test: actor.carried_bulk + patient.bulk + patient.carried_bulk <= actor.room
+                    say: full
+                do: { move: { patient: { held_by: actor } } }
+                """);
+        write(
+                "rules/actions/leave.yml",
+                "{ patient: {}, cost: 0, do: { move: { patient: floor } } }");
+        write(
+                "rules/actions/store.yml",
+                "{ patient: {}, instrument: {}, cost: 0, do: { move: { instrument: { in: patient } } } }");
+        write(
+                "rules/actions/hand.yml",
+                "{ patient: {}, instrument: {}, cost: 0,"
+                        + " do: { move: { instrument: { held_by: patient } } } }");
+        write(
+                "rules/actions/unlid.yml",
+                "{ patient: { tag: openable }, cost: 0, do: { set_state: openness!open } }");
+        write(
+                "rules/blueprints/chest.yml",
+                "{ tags: [container, openable], blocks: true, size: [1, 0.5, 0.5] }");
         write("rules/blueprints/rubble.yml", "{ tags: [solid], round: 0.2, height: 0.1 }");
         write(
                 "rules/blueprints/boulder.yml",

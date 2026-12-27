@@ -45,6 +45,15 @@ public final class MessageIds {
     /** The character doesn't hold what it was meant to use. */
     public static final String ACTION_NOT_HELD = "action.not_held";
 
+    /** It takes something to do this with. */
+    public static final String ACTION_NEEDS_INSTRUMENT = "action.needs_instrument";
+
+    /** The thing is where it was meant to go already. */
+    public static final String ACTION_ALREADY = "action.already";
+
+    /** There is no free place to put the thing. */
+    public static final String ACTION_NO_ROOM = "action.no_room";
+
     /** The character can't do any more this turn. */
     public static final String ACTION_OUT_OF_ACTIONS = "action.out_of_actions";
 

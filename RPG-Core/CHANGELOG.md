@@ -14,4 +14,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages between a server and its players, as bytes
 - Saves and states can hold more than what is on the maps
 - Rules as data: numbers of things from their material and size, formulas with dice, checks, actions, and what comes of them
+- Actions that need something to be true or in hand, and that move things: taking, dropping, giving, and containers
 - Pools such as hit points, which go down and are saved

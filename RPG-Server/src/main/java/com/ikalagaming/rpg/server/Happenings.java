@@ -21,6 +21,7 @@ import com.ikalagaming.rpg.rules.Trigger;
 import com.ikalagaming.rpg.server.space.Solid;
 import com.ikalagaming.rpg.server.space.Space;
 import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
 
 import lombok.NonNull;
@@ -100,17 +101,137 @@ final class Happenings {
                 return locals.getOrDefault(name.name(), 0L);
             }
             final long entity = scene.get(name.role());
+            return name.name().startsWith(Rules.CARRIED)
+                    ? carried(entity, name.name().substring(Rules.CARRIED.length()), dice)
+                    : own(entity, name.name(), dice);
+        }
+
+        /**
+         * A number of one thing.
+         *
+         * @param entity The thing.
+         * @param name The number.
+         * @param dice Rolls dice, if the number has any.
+         * @return The number, in thousandths.
+         */
+        private long own(long entity, @NonNull String name, @NonNull Dice dice) {
             final Rules rules = state.getPacks().rules();
-            final long full = rules.number(state.blueprint(entity), name.name(), dice);
-            return rules.isPool(name.name())
-                    ? full - state.get(GameState.LOST, entity).of(name.name())
-                    : full;
+            final long full = rules.number(state.blueprint(entity), name, dice);
+            return rules.isPool(name) ? full - state.get(GameState.LOST, entity).of(name) : full;
+        }
+
+        /**
+         * A number added up over everything that is on something.
+         *
+         * @param entity What it is on.
+         * @param name The number.
+         * @param dice Rolls dice, if the number has any.
+         * @return The sum, in thousandths.
+         */
+        private long carried(long entity, @NonNull String name, @NonNull Dice dice) {
+            long out = 0;
+            for (long thing : state.on(entity)) {
+                out += own(thing, name, dice) + carried(thing, name, dice);
+            }
+            return out;
         }
 
         @Override
         public boolean has(@NonNull String role, @NonNull String tag) {
             return state.blueprint(scene.get(role)).has(tag);
         }
+
+        @Override
+        public boolean is(@NonNull String role, @NonNull String written) {
+            final State wanted = State.parse(written).orElseThrow();
+            return wanted.equals(state.get(GameState.STATES, scene.get(role)).of(wanted.group()));
+        }
+
+        @Override
+        public boolean carries(@NonNull String holder, @NonNull String role) {
+            return isOn(state, scene.get(role), scene.get(holder));
+        }
+    }
+
+    /**
+     * Whether a thing is on another, in it, or held or worn by it, directly or not.
+     *
+     * @param state The playthrough.
+     * @param entity The thing.
+     * @param holder The other.
+     * @return True if it is.
+     */
+    private static boolean isOn(@NonNull GameState state, long entity, long holder) {
+        Held held = state.get(GameState.HELD, entity);
+        while (held != null) {
+            if (held.holder() == holder) {
+                return true;
+            }
+            held = state.get(GameState.HELD, held.holder());
+        }
+        return false;
+    }
+
+    /**
+     * Why something can't be done, before it costs anything.
+     *
+     * @param actor Who wants to.
+     * @param action What.
+     * @param instrument What with, which is the actor for bare hands.
+     * @param patient To what.
+     * @return The ID of the message about it, or null if nothing is in the way.
+     */
+    String obstacle(long actor, @NonNull ActionKind action, long instrument, long patient) {
+        final Scene scene = new Scene(actor, instrument, patient);
+        final Names names = new Names(state, scene, Map.of());
+        for (ActionKind.Need need : action.needs()) {
+            if (!need.test().isTrue(names)) {
+                return need.say();
+            }
+        }
+        for (Outcome outcome : action.outcomes().values()) {
+            for (Effect effect : outcome.effects()) {
+                final String obstacle =
+                        effect instanceof Effect.Move move ? obstacle(scene, move) : null;
+                if (obstacle != null) {
+                    return obstacle;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Why something can't be moved.
+     *
+     * @param scene Who and what is involved.
+     * @param move What is to move, and where.
+     * @return The ID of the message about it, or null if it can.
+     */
+    private String obstacle(@NonNull Scene scene, @NonNull Effect.Move move) {
+        final long what = scene.get(move.what());
+        final Blueprint kind = state.blueprint(what);
+        final Held held = state.get(GameState.HELD, what);
+        if (what == scene.actor() || kind.size() != null && kind.size().isOpening()) {
+            return MessageIds.ACTION_CANNOT;
+        }
+        if (move.relation() == null) {
+            if (held == null) {
+                return MessageIds.ACTION_ALREADY;
+            }
+            return surroundings.floorNextTo(scene.actor(), kind) == null
+                    ? MessageIds.ACTION_NO_ROOM
+                    : null;
+        }
+        final long holder = scene.get(move.holder());
+        if (held != null && held.holder() == holder && held.relation() == move.relation()) {
+            return MessageIds.ACTION_ALREADY;
+        }
+        return holder == what
+                        || isOn(state, holder, what)
+                        || !state.canHold(move.relation(), holder)
+                ? MessageIds.ACTION_CANNOT
+                : null;
     }
 
     /**
@@ -306,6 +427,20 @@ final class Happenings {
                 final Blueprint kind = made(patient, what);
                 for (int i = count(count, names); i > 0 && kind != null; --i) {
                     state.make(kind.id(), beside(scene, kind));
+                }
+            }
+            case Effect.Move move -> {
+                if (obstacle(scene, move) == null) {
+                    final long what = scene.get(move.what());
+                    if (move.relation() == null) {
+                        state.move(
+                                what,
+                                surroundings.floorNextTo(scene.actor(), state.blueprint(what)));
+                    } else {
+                        state.put(
+                                what,
+                                new Held(move.relation(), scene.get(move.holder()), Point.ZERO, 0));
+                    }
                 }
             }
             case Effect.Destroy destroy -> state.remove(patient);

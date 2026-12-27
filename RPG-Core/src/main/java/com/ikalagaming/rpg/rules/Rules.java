@@ -50,6 +50,12 @@ public record Rules(
     /** What goes before a pool's name for how much it is when full. */
     public static final String FULL = "full_";
 
+    /**
+     * What goes before a stat's name for the sum of it over everything a thing has on or in it, in
+     * its hands or on its body. Only what is happening can be asked about it, not a kind of thing.
+     */
+    public static final String CARRIED = "carried_";
+
     /** What goes before a number of the size a thing has. */
     public static final String SIZE = "size.";
 
@@ -171,6 +177,16 @@ public record Rules(
         @Override
         public boolean has(@NonNull String role, @NonNull String tag) {
             return kind.has(tag);
+        }
+
+        @Override
+        public boolean is(@NonNull String role, @NonNull String state) {
+            return false;
+        }
+
+        @Override
+        public boolean carries(@NonNull String holder, @NonNull String role) {
+            return false;
         }
     }
 

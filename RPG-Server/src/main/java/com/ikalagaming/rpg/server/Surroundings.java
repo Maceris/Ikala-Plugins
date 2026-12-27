@@ -31,6 +31,9 @@ import java.util.OptionalLong;
 @RequiredArgsConstructor
 final class Surroundings {
 
+    /** How far from something a creature can touch it, from its own edge. */
+    static final int REACH = 500;
+
     /** The tag of what is alive, which others have to walk around. */
     static final String CREATURE = "creature";
 
@@ -163,7 +166,12 @@ final class Surroundings {
             }
             final Position at = state.whereIs(entity);
             if (at.up() < Math.max(height, 1)) {
-                solids.add(Solid.of(size, at.at(), at.turn()));
+                final Solid solid = Solid.of(size, at.at(), at.turn());
+                // What something fell on can get out from under it
+                if (self < 0
+                        || solid.distance(state.whereIs(self).at()) >= radius(blueprint) / 2.0) {
+                    solids.add(solid);
+                }
             }
         }
         return new Space(
@@ -193,6 +201,88 @@ final class Surroundings {
             held = state.get(GameState.HELD, held.holder());
         }
         return false;
+    }
+
+    /**
+     * Whether a creature can look into what a thing is in. It has to be next to it, or carry it,
+     * and all of it has to be open.
+     *
+     * @param who The creature.
+     * @param entity The thing, which is inside something.
+     * @return True if nothing but walls can hide the thing from it.
+     */
+    boolean canLookInto(long who, long entity) {
+        final Held held = state.get(GameState.HELD, entity);
+        return held.relation() == Relation.IN
+                ? canLookInHere(who, held.holder())
+                : canLookInto(who, held.holder());
+    }
+
+    /**
+     * Whether a creature can look into a container.
+     *
+     * @param who The creature.
+     * @param container The container.
+     * @return True if it can.
+     */
+    boolean canLookInHere(long who, long container) {
+        if (isShut(container)) {
+            return false;
+        }
+        long root = container;
+        Held held = state.get(GameState.HELD, container);
+        while (held != null) {
+            root = held.holder();
+            if (held.relation() == Relation.IN && isShut(root)) {
+                return false;
+            }
+            if (root == who) {
+                return true;
+            }
+            if (held.relation() == Relation.HELD_BY || held.relation() == Relation.WORN_BY) {
+                return false;
+            }
+            held = state.get(GameState.HELD, root);
+        }
+        final Position at = state.whereIs(root);
+        final Position from = state.whereIs(who);
+        return at.map().equals(from.map())
+                && solid(id(root), state.blueprint(root), at).distance(from.at())
+                        <= radius(state.blueprint(who)) + (double) REACH;
+    }
+
+    private boolean isShut(long entity) {
+        final State openness = state.get(GameState.STATES, entity).of(GameState.OPENNESS);
+        return openness != null && !GameState.OPEN.equals(openness);
+    }
+
+    /**
+     * A free place on the floor for something that is put down.
+     *
+     * @param who Who puts it down, which is where it ends up close to.
+     * @param kind What kind of thing it is.
+     * @return The place, or null if there is none.
+     */
+    Position floorNextTo(long who, @NonNull Blueprint kind) {
+        final Position from = state.whereIs(who);
+        final Space space = space(kind, from.map(), -1, kind.blocks());
+        final Sight sight = sight(from.map());
+        final Sight.Spot eye = eye(who);
+        final Point place =
+                Solid.of(state.blueprint(who).size(), from.at(), from.turn())
+                        .beside(radius(kind) + 50.0)
+                        .stream()
+                        .filter(space::isFree)
+                        .filter(
+                                point ->
+                                        sight.seesAny(
+                                                eye,
+                                                List.of(
+                                                        new Sight.Spot(
+                                                                point, floor(from.map(), point)))))
+                        .findFirst()
+                        .orElse(kind.blocks() ? null : from.at());
+        return place == null ? null : new Position(from.map(), place, 0, from.turn());
     }
 
     /**

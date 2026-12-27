@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.rules;
 
+import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
 
 import lombok.NonNull;
@@ -55,6 +56,15 @@ public sealed interface Effect {
      * @param count How many.
      */
     record Spawn(@NonNull String what, @NonNull Formula count) implements Effect {}
+
+    /**
+     * Move the patient or the instrument somewhere else.
+     *
+     * @param what Which of them.
+     * @param relation How it is to be on something, or null for on the floor next to the actor.
+     * @param holder Who or what it is to be on, or null for the floor.
+     */
+    record Move(@NonNull String what, Relation relation, String holder) implements Effect {}
 
     /** Take it out of the world. */
     record Destroy() implements Effect {}

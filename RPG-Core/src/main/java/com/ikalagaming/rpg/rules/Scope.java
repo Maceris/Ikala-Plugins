@@ -22,4 +22,22 @@ public interface Scope {
      * @return True if it does.
      */
     boolean has(@NonNull String role, @NonNull String tag);
+
+    /**
+     * Whether someone or something is in a state.
+     *
+     * @param role Which one, such as {@code patient}.
+     * @param state The state as written.
+     * @return True if it is.
+     */
+    boolean is(@NonNull String role, @NonNull String state);
+
+    /**
+     * Whether one is on another, in it, or held or worn by it, directly or not.
+     *
+     * @param holder The other, such as {@code actor}.
+     * @param role The one, such as {@code patient}.
+     * @return True if it is.
+     */
+    boolean carries(@NonNull String holder, @NonNull String role);
 }

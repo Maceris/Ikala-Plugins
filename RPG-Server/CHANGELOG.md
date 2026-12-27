@@ -10,4 +10,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Orders for characters: walking around what is in the way, up to things, after others, and to other maps
 - Real time, turns that cover only the encounter, and pausing
 - Saves at any moment
+- Carrying things, and looking into containers from next to them
 - Doing things to things by the rules of the packs, with dice that are saved, the same in real time and in turns

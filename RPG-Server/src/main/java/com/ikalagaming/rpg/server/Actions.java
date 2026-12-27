@@ -35,9 +35,6 @@ import java.util.function.Predicate;
 @RequiredArgsConstructor
 final class Actions {
 
-    /** How far from something a creature can touch it, from its own edge. */
-    private static final int REACH = 500;
-
     /** How far from something a creature stops when it walks up to it. */
     private static final int GAP = 50;
 
@@ -238,9 +235,9 @@ final class Actions {
                 time,
                 space ->
                         solid(root).beside(radius + (double) GAP).stream()
-                                .filter(place -> isInReach(who, root, place, REACH))
+                                .filter(place -> isInReach(who, root, place, Surroundings.REACH))
                                 .toList(),
-                end -> isInReach(who, root, end, REACH));
+                end -> isInReach(who, root, end, Surroundings.REACH));
     }
 
     /**
@@ -277,8 +274,11 @@ final class Actions {
             fail(who, MessageIds.WALK_OTHER_MAP);
             return false;
         }
-        if (!isInReach(who, root, at.at(), REACH) && !approach(who, root, time)) {
-            return false;
+        if (!isInReach(who, root, at.at(), Surroundings.REACH)) {
+            // It only sees what is in there once it had a look
+            if (!approach(who, root, time) || !knowledge.view(thing).inSight()) {
+                return false;
+            }
         }
         // It may be gone since the character last looked
         if (knowledge.view(thing).inSight() && state.find(thing).isPresent()) {
@@ -316,12 +316,36 @@ final class Actions {
             fail(who, MessageIds.ACTION_CANNOT, value);
             return;
         }
+        if (step.instrument() == null && action.instrument() != null) {
+            fail(who, MessageIds.ACTION_NEEDS_INSTRUMENT, value);
+            return;
+        }
         final long instrument = instrument(who, step);
         if (instrument < 0 || instrument == patient) {
             fail(
                     who,
                     MessageIds.ACTION_NOT_HELD,
                     new ToClient.Value(MessageIds.INSTRUMENT, step.instrument().toString()));
+            return;
+        }
+        if (action.instrument() != null && !happenings.fits(action.instrument(), instrument)) {
+            fail(
+                    who,
+                    MessageIds.ACTION_CANNOT,
+                    new ToClient.Value(MessageIds.THING, step.instrument().toString()));
+            return;
+        }
+        final String obstacle = happenings.obstacle(who, action, instrument, patient);
+        if (obstacle != null) {
+            if (instrument == who) {
+                fail(who, obstacle, value);
+            } else {
+                fail(
+                        who,
+                        obstacle,
+                        value,
+                        new ToClient.Value(MessageIds.INSTRUMENT, step.instrument().toString()));
+            }
             return;
         }
         if (!spend(who, action.cost())) {
@@ -382,6 +406,9 @@ final class Actions {
      * @return False if it has to wait.
      */
     private boolean spend(long who, int cost) {
+        if (cost == 0) {
+            return true;
+        }
         final InTurns turns = state.get(Parts.IN_TURNS, who);
         if (turns == null) {
             if (state.get(Parts.REST, who) != null) {
@@ -389,9 +416,7 @@ final class Actions {
             }
             final int actions = state.getPacks().definitions().turns().actions();
             final int steps = Math.ceilDiv(cost * stepsPerRound, actions);
-            if (steps > 0) {
-                state.attach(Parts.REST, who, new Rest(steps));
-            }
+            state.attach(Parts.REST, who, new Rest(steps));
             return true;
         }
         if (turns.actionsLeft() < cost) {

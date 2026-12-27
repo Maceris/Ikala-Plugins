@@ -6,6 +6,7 @@ import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.content.PackFiles;
 import com.ikalagaming.rpg.content.References;
+import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.GameMap;
@@ -94,8 +95,13 @@ public final class RuleReader {
     private static final String KEY_KEEP = "keep";
     private static final String KEY_SPAWN = "spawn";
     private static final String KEY_WHAT = "what";
+    private static final String KEY_MOVE = "move";
+    private static final String KEY_NEEDS = "needs";
     private static final String KEY_DESTROY = "destroy";
     private static final String KEY_STOP = "stop";
+
+    /** Where something moves that isn't to be on anything. */
+    private static final String FLOOR = "floor";
 
     /** What the last degree of a check says instead of a formula. */
     private static final String OTHERWISE = "otherwise";
@@ -163,6 +169,17 @@ public final class RuleReader {
                                             .asRequired(),
                                     formula(KEY_COUNT, "How many")),
                             "What to make next to it"),
+                    Field.map(
+                            KEY_MOVE,
+                            Field.union(
+                                    "to",
+                                    "Where it goes",
+                                    Field.text("place", null, "The floor"),
+                                    Field.map(
+                                            "holder",
+                                            Field.text("role", null, "Who or what"),
+                                            "What it is to be on")),
+                            "What to move"),
                     Field.flag(KEY_DESTROY, false, "Takes it out of the world"),
                     Field.flag(KEY_STOP, false, "Has whoever keeps doing this give up"));
 
@@ -185,6 +202,19 @@ public final class RuleReader {
             Schema.of(
                     "an action",
                     Field.object(Rules.PATIENT, SELECTOR, "What it can be done to").asRequired(),
+                    Field.object(Rules.INSTRUMENT, SELECTOR, "What it takes to do it"),
+                    Field.list(
+                            KEY_NEEDS,
+                            Field.object(
+                                    "need",
+                                    Schema.of(
+                                            "something it needs",
+                                            Field.text(KEY_TEST, null, "What has to be true")
+                                                    .asRequired(),
+                                            Field.text(KEY_SAY, null, "What to say if it isn't")
+                                                    .asRequired()),
+                                    "One thing"),
+                            "What has to be true"),
                     Field.integer(KEY_COST, 1, 0, MOST_COST, "How many actions it takes"),
                     Field.text(KEY_UNTIL, null, "The state to go on until"),
                     Field.text(KEY_CHECK, null, "The check that says how it goes"),
@@ -427,7 +457,8 @@ public final class RuleReader {
             final String name = entry.getKey();
             if (!name.matches(NAME_FORMAT)
                     || Rules.MEASURES.contains(name)
-                    || name.startsWith(Rules.FULL)) {
+                    || name.startsWith(Rules.FULL)
+                    || name.startsWith(Rules.CARRIED)) {
                 problems.add(entry.getValue(), name, ProblemKind.STAT_BAD_NAME, name);
                 continue;
             }
@@ -529,6 +560,9 @@ public final class RuleReader {
         final SortedSet<String> known = new TreeSet<>(locals);
         for (String role : roles) {
             numbers.forEach(number -> known.add(role + "." + number));
+            if (ROLES.contains(role)) {
+                statNames.forEach(stat -> known.add(role + "." + Rules.CARRIED + stat));
+            }
         }
         boolean good = true;
         for (Formula.Name name : out.names()) {
@@ -542,19 +576,40 @@ public final class RuleReader {
                 good = false;
             }
         }
+        // Only what is happening has states and carries things, not a kind of thing
+        final Set<String> present = roles.contains(Rules.SELF) ? Set.of() : roles;
+        for (Formula.StateUse use : out.states()) {
+            good &=
+                    isRole(file, field, use.role(), present)
+                            && reader.state(file, field, use.state()) != null;
+        }
+        for (Formula.CarryUse use : out.carries()) {
+            good &=
+                    isRole(file, field, use.holder(), present)
+                            && isRole(file, field, use.role(), present);
+        }
         for (Formula.TagUse use : out.tags()) {
-            if (!roles.contains(use.role())) {
-                problems.add(
-                        file,
-                        field,
-                        ProblemKind.FORMULA_NAME,
-                        use.role(),
-                        References.suggestion(use.role(), roles));
-                good = false;
-            }
+            good &= isRole(file, field, use.role(), roles);
             good &= !reader.knownTags(file, field, List.of(use.tag())).isEmpty();
         }
         return good ? out : null;
+    }
+
+    private boolean isRole(
+            @NonNull PackFile file,
+            @NonNull String field,
+            @NonNull String role,
+            @NonNull Set<String> roles) {
+        if (roles.contains(role)) {
+            return true;
+        }
+        problems.add(
+                file,
+                field,
+                ProblemKind.FORMULA_NAME,
+                role,
+                References.suggestion(role, new TreeSet<>(roles)));
+        return false;
     }
 
     /**
@@ -741,6 +796,28 @@ public final class RuleReader {
             @NonNull SortedMap<String, Check> checks) {
         final int before = problems.errors().size();
         final Selector patient = selector(file, Rules.PATIENT, values.get(Rules.PATIENT));
+        final Selector instrument =
+                values.given().containsKey(Rules.INSTRUMENT)
+                        ? selector(file, Rules.INSTRUMENT, values.get(Rules.INSTRUMENT))
+                        : null;
+        final List<ActionKind.Need> needs = new ArrayList<>();
+        if (values.get(KEY_NEEDS) instanceof List<?> given) {
+            for (int i = 0; i < given.size(); ++i) {
+                final Map<String, Object> need = fields(given.get(i));
+                final Formula test =
+                        formula(
+                                file,
+                                KEY_NEEDS + "[" + i + "]." + KEY_TEST,
+                                need.get(KEY_TEST),
+                                ROLES,
+                                Set.of());
+                if (test != null) {
+                    needs.add(
+                            new ActionKind.Need(
+                                    test, message(file, String.valueOf(need.get(KEY_SAY)))));
+                }
+            }
+        }
         final int cost = (int) values.number(KEY_COST);
         if (definitions.turns() != null && cost > definitions.turns().actions()) {
             problems.add(
@@ -782,9 +859,32 @@ public final class RuleReader {
                                                 List.of(Check.TOTAL, Check.AGAINST)));
                             });
         }
+        if (instrument == null
+                && outcomes.values().stream().anyMatch(RuleReader::movesInstrument)) {
+            problems.add(file, KEY_MOVE, ProblemKind.MOVE_NO_INSTRUMENT);
+        }
         return problems.errors().size() == before
-                ? new ActionKind(id, file, patient, cost, state, check, outcomes)
+                ? new ActionKind(id, file, patient, instrument, needs, cost, state, check, outcomes)
                 : null;
+    }
+
+    private static boolean movesInstrument(@NonNull Outcome outcome) {
+        return outcome.effects().stream()
+                .anyMatch(
+                        effect ->
+                                effect instanceof Effect.Move move
+                                        && Rules.INSTRUMENT.equals(move.what()));
+    }
+
+    /**
+     * The ID of a message.
+     *
+     * @param file The file that says it.
+     * @param say What it says. Without a pack, it is the file's own.
+     * @return The ID.
+     */
+    private static String message(@NonNull PackFile file, @NonNull String say) {
+        return say.indexOf(':') >= 0 ? say : file.pack() + ":" + say;
     }
 
     private void checkDegree(
@@ -1057,8 +1157,7 @@ public final class RuleReader {
             }
         }
         final String say = (String) given.get(KEY_SAY);
-        return new Outcome(
-                effects, say == null || say.indexOf(':') >= 0 ? say : file.pack() + ":" + say);
+        return new Outcome(effects, say == null ? null : message(file, say));
     }
 
     private List<Effect> effects(
@@ -1131,10 +1230,48 @@ public final class RuleReader {
                     out.add(new Effect.Spawn(what, count));
                 }
             }
+            case KEY_MOVE -> {
+                final Effect.Move move = move(fields(value));
+                if (move == null) {
+                    problems.add(file, within, ProblemKind.MOVE_BAD);
+                } else {
+                    out.add(move);
+                }
+            }
             case KEY_DESTROY -> out.add(new Effect.Destroy());
             default -> out.add(new Effect.Stop());
         }
         return out;
+    }
+
+    /**
+     * Read where something moves.
+     *
+     * @param given What the file says.
+     * @return The effect, or null if it makes no sense.
+     */
+    private static Effect.Move move(@NonNull Map<String, Object> given) {
+        if (given.size() != 1) {
+            return null;
+        }
+        final String what = given.keySet().iterator().next();
+        final Object to = given.get(what);
+        if (!Rules.PATIENT.equals(what) && !Rules.INSTRUMENT.equals(what)) {
+            return null;
+        }
+        if (FLOOR.equals(to)) {
+            return new Effect.Move(what, null, null);
+        }
+        if (fields(to).size() != 1) {
+            return null;
+        }
+        final Map.Entry<String, Object> on = fields(to).entrySet().iterator().next();
+        final String holder = String.valueOf(on.getValue());
+        return ROLES.contains(holder) && !holder.equals(what)
+                ? Relation.of(on.getKey())
+                        .map(relation -> new Effect.Move(what, relation, holder))
+                        .orElse(null)
+                : null;
     }
 
     private Formula count(

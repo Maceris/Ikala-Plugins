@@ -142,6 +142,26 @@ class BrokenPacksTest {
                         .write(
                                 "rules/stats.yml",
                                 "{ height: 2, toughness: 1, grit: { pool: true, usual: 1 } }"),
+                broken(ProblemKind.STAT_BAD_NAME, "carried_toughness")
+                        .change(
+                                "rules/stats.yml",
+                                "toughness: 1",
+                                "toughness: 1\ncarried_toughness: 1"),
+                broken(ProblemKind.FORMULA_NAME, "toughness")
+                        .change(
+                                "rules/stats.yml",
+                                "toughness: 1",
+                                "toughness: is(self, fire!burning)"),
+                broken(ProblemKind.FORMULA_NAME, "needs[1].test")
+                        .change("rules/actions/grab.yml", "carries(actor", "carries(acter"),
+                broken(ProblemKind.STATE_UNKNOWN, "needs[0].test")
+                        .change("rules/actions/grab.yml", "fire!burning", "fire!freezing"),
+                broken(ProblemKind.MOVE_BAD, "do.move")
+                        .change("rules/actions/grab.yml", "on: patient", "under: patient"),
+                broken(ProblemKind.MOVE_BAD, "do.move")
+                        .change("rules/actions/grab.yml", "on: patient", "on: instrument"),
+                broken(ProblemKind.MOVE_NO_INSTRUMENT, "move")
+                        .change("rules/actions/grab.yml", "instrument: {}\n", ""),
                 broken(ProblemKind.STAT_LOOP, "grit")
                         .change("rules/stats.yml", "toughness: 1", "toughness: self.full_grit"),
                 broken(ProblemKind.STAT_UNKNOWN, "properties.toughnes")

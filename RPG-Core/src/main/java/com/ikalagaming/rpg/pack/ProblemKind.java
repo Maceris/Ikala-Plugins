@@ -251,6 +251,10 @@ public enum ProblemKind {
     SAVE_NEWER(true),
     /** A save from a version of a pack that can't be loaded. */
     SAVE_PACK_VERSION(true),
+    /** An effect that moves something nowhere. */
+    MOVE_BAD(true),
+    /** An action that moves its instrument, but works without one. */
+    MOVE_NO_INSTRUMENT(true),
     /** Something a save changed that is no longer in the pack. */
     SAVE_THING_GONE(false),
     /** A state a save has that no longer exists. */

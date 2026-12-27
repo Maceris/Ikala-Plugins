@@ -38,6 +38,7 @@ public final class Formula {
     private static final Pattern TOKEN =
             Pattern.compile(
                     "\\s*(?:(?<dice>\\d{1,4}d\\d{1,4})|(?<number>\\d{1,7}(?:\\.\\d{1,3})?)"
+                            + "|(?<state>[a-z_][a-z0-9_]*![a-z_][a-z0-9_]*)"
                             + "|(?<name>[a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)*)"
                             + "|(?<sign><=|>=|==|!=|[-+*/()<>,]))");
 
@@ -62,6 +63,22 @@ public final class Formula {
      */
     public record TagUse(@NonNull String role, @NonNull String tag) {}
 
+    /**
+     * A question about a state.
+     *
+     * @param role Whose state.
+     * @param state The state as written, such as {@code fire!burning}.
+     */
+    public record StateUse(@NonNull String role, @NonNull String state) {}
+
+    /**
+     * A question about whether one thing is on another, in it, or held or worn by it.
+     *
+     * @param holder The other.
+     * @param role The one.
+     */
+    public record CarryUse(@NonNull String holder, @NonNull String role) {}
+
     /** A part of a formula. */
     private interface Part {
         long value(@NonNull Scope scope, @NonNull Dice dice);
@@ -79,11 +96,25 @@ public final class Formula {
     /** The tags it asks about. */
     private final List<TagUse> tags;
 
-    private Formula(String text, Part root, List<Name> names, List<TagUse> tags) {
+    /** The states it asks about. */
+    private final List<StateUse> states;
+
+    /** What it asks about being on other things. */
+    private final List<CarryUse> carries;
+
+    private Formula(
+            String text,
+            Part root,
+            List<Name> names,
+            List<TagUse> tags,
+            List<StateUse> states,
+            List<CarryUse> carries) {
         this.text = text;
         this.root = root;
         this.names = List.copyOf(names);
         this.tags = List.copyOf(tags);
+        this.states = List.copyOf(states);
+        this.carries = List.copyOf(carries);
     }
 
     /**
@@ -113,6 +144,24 @@ public final class Formula {
      */
     public List<TagUse> tags() {
         return tags;
+    }
+
+    /**
+     * The states it asks about.
+     *
+     * @return The questions, in order.
+     */
+    public List<StateUse> states() {
+        return states;
+    }
+
+    /**
+     * What it asks about being on other things.
+     *
+     * @return The questions, in order.
+     */
+    public List<CarryUse> carries() {
+        return carries;
     }
 
     /**
@@ -168,6 +217,8 @@ public final class Formula {
         private final List<String> tokens = new ArrayList<>();
         private final List<Name> names = new ArrayList<>();
         private final List<TagUse> tags = new ArrayList<>();
+        private final List<StateUse> states = new ArrayList<>();
+        private final List<CarryUse> carries = new ArrayList<>();
         private int next;
 
         private Parser(String text) {
@@ -191,7 +242,7 @@ public final class Formula {
             if (next < tokens.size()) {
                 throw unexpected(tokens.get(next));
             }
-            return new Formula(text, root, names, tags);
+            return new Formula(text, root, names, tags, states, carries);
         }
 
         private static IllegalArgumentException unexpected(String token) {
@@ -383,6 +434,12 @@ public final class Formula {
             if ("has".equals(called)) {
                 return tag();
             }
+            if ("is".equals(called)) {
+                return state();
+            }
+            if ("carries".equals(called)) {
+                return carries();
+            }
             final List<Part> of = new ArrayList<>();
             do {
                 of.add(either());
@@ -418,6 +475,27 @@ public final class Formula {
             need(")");
             tags.add(new TagUse(role, tag));
             return (scope, dice) -> truth(scope.has(role, tag));
+        }
+
+        private Part state() {
+            final String role = word();
+            need(",");
+            if (next >= tokens.size() || tokens.get(next).indexOf('!') < 1) {
+                throw missing("fire!burning");
+            }
+            final String state = tokens.get(next++);
+            need(")");
+            states.add(new StateUse(role, state));
+            return (scope, dice) -> truth(scope.is(role, state));
+        }
+
+        private Part carries() {
+            final String holder = word();
+            need(",");
+            final String role = word();
+            need(")");
+            carries.add(new CarryUse(holder, role));
+            return (scope, dice) -> truth(scope.carries(holder, role));
         }
 
         private String word() {

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -44,7 +45,9 @@ final class Perception {
 
         final Set<Long> seen = new LinkedHashSet<>();
         for (long entity : surroundings.thingsOn(from.map())) {
-            if (surroundings.isInside(entity) && entity != who) {
+            if (surroundings.isInside(entity)
+                    && entity != who
+                    && !surroundings.canLookInto(who, entity)) {
                 continue;
             }
             if (isCarried(entity, who)
@@ -79,7 +82,9 @@ final class Perception {
                                             view.id(),
                                             state.getPacks().blueprint(view.blueprint()),
                                             view.at()));
-            if (inSight && (!known.watched() || isPutAway(view.id()))) {
+            if (inSight
+                    && !isStillInside(who, view)
+                    && (!known.watched() || isPutAway(view.id()))) {
                 continue;
             }
             now.put(
@@ -115,6 +120,28 @@ final class Perception {
             at = held.holder();
         }
         return true;
+    }
+
+    /**
+     * Whether a character would think that a thing it saw in something is still in there, since it
+     * can't look into it now.
+     *
+     * @param who The character.
+     * @param view How the thing was when last seen.
+     * @return True if so.
+     */
+    private boolean isStillInside(long who, @NonNull ThingView view) {
+        if (view.relation() != Relation.IN) {
+            return false;
+        }
+        final OptionalLong holder = state.find(view.holder());
+        if (holder.isEmpty()) {
+            return false;
+        }
+        final Position at = state.whereIs(holder.getAsLong());
+        return at.map().equals(view.at().map())
+                && at.at().equals(view.at().at())
+                && !surroundings.canLookInHere(who, holder.getAsLong());
     }
 
     /**

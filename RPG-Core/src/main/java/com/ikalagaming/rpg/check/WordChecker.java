@@ -13,7 +13,7 @@ import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.ActionKind;
-import com.ikalagaming.rpg.rules.Outcome;
+import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -164,22 +164,26 @@ final class WordChecker {
         }
         checkStatesRemarked(remarked);
         for (ActionKind action : packs.rules().actions().values()) {
-            action.outcomes().values().forEach(said -> checkSaid(action.file(), said, written));
+            action.messages().forEach(said -> checkSaid(action.file(), said, written));
         }
-        packs.rules().rules().forEach(rule -> checkSaid(rule.file(), rule.outcome(), written));
+        for (Rule rule : packs.rules().rules()) {
+            if (rule.outcome().say() != null) {
+                checkSaid(rule.file(), rule.outcome().say(), written);
+            }
+        }
     }
 
     /**
-     * Check that what an outcome says is written somewhere.
+     * Check that a message is written somewhere.
      *
-     * @param file The file it is in.
-     * @param outcome The outcome.
+     * @param file The file that says it.
+     * @param message Its ID.
      * @param written The IDs of all messages.
      */
     private void checkSaid(
-            @NonNull PackFile file, @NonNull Outcome outcome, @NonNull Set<String> written) {
-        if (outcome.say() != null && !written.contains(outcome.say())) {
-            problems.add(file, "say", ProblemKind.MESSAGE_MISSING, outcome.say());
+            @NonNull PackFile file, @NonNull String message, @NonNull Set<String> written) {
+        if (!written.contains(message)) {
+            problems.add(file, "say", ProblemKind.MESSAGE_MISSING, message);
         }
     }
 
@@ -197,7 +201,7 @@ final class WordChecker {
         }
         final Set<String> said = new TreeSet<>();
         for (ActionKind action : packs.rules().actions().values()) {
-            action.outcomes().values().forEach(outcome -> said.add(String.valueOf(outcome.say())));
+            said.addAll(action.messages());
         }
         packs.rules().rules().forEach(rule -> said.add(String.valueOf(rule.outcome().say())));
         final Set<String> out = new TreeSet<>();

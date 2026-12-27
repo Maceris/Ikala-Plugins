@@ -26,6 +26,16 @@ class FormulaTest {
                 public boolean has(@NonNull String role, @NonNull String tag) {
                     return "flammable".equals(tag);
                 }
+
+                @Override
+                public boolean is(@NonNull String role, @NonNull String state) {
+                    return "fire!burning".equals(state);
+                }
+
+                @Override
+                public boolean carries(@NonNull String holder, @NonNull String role) {
+                    return "actor".equals(holder);
+                }
             };
 
     /**
@@ -53,6 +63,11 @@ class FormulaTest {
                 "if(has(patient, flammable), 3, 4) | 3000",
                 "if(has(patient, wet), 3, 4) | 4000",
                 "2d6 + 1 | 13000",
+                "is(patient, fire!burning) | 1000",
+                "is(patient, fire!unlit) | 0",
+                "not carries(actor, patient) | 0",
+                "carries(patient, actor) | 0",
+                "2.5!=patient.hp | 0",
                 "999999 * 999999 | 1000000000",
             })
     void formulasGiveNumbers(String text, long expected) {
@@ -83,6 +98,9 @@ class FormulaTest {
                 "floor(1, 2)",
                 "if(1, 2)",
                 "has(patient)",
+                "is(patient, burning)",
+                "carries(actor)",
+                "fire!",
                 "and",
                 "1 = 1",
                 "1 < 2 < 3"
@@ -100,5 +118,8 @@ class FormulaTest {
                 List.of(new Formula.Name("self", "size.hp"), new Formula.Name(null, "total")),
                 formula.names());
         assertEquals(List.of(new Formula.TagUse("actor", "person")), formula.tags());
+        final Formula questions = Formula.parse("is(patient, a!b) and carries(actor, patient)");
+        assertEquals(List.of(new Formula.StateUse("patient", "a!b")), questions.states());
+        assertEquals(List.of(new Formula.CarryUse("actor", "patient")), questions.carries());
     }
 }

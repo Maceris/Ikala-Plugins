@@ -80,10 +80,21 @@ public final class TestPacks {
                 check: rules:luck
                 then: { good: { do: { apply: { kick: 2 } } }, bad: { say: missed } }
                 """);
+        write(
+                "rules/actions/grab.yml",
+                """
+                patient: { tag: solid }
+                instrument: {}
+                needs:
+                  - { test: "not is(patient, fire!burning)", say: refused }
+                  - { test: "actor.carried_toughness < 9 or carries(actor, patient)", say: refused }
+                do: { move: { instrument: { on: patient } } }
+                """);
         write(RULES_FILE, RULES_TEXT);
         write(
                 "rules/lang/en/messages.yml",
-                "missed: { note: A kick that missed., lines: [\"{Who} {misses}.\"] }");
+                "{ missed: { note: A kick that missed., lines: [\"{Who} {misses}.\"] },"
+                        + " refused: { note: It can't be grabbed., lines: [\"No.\"] } }");
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
         write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
