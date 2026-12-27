@@ -563,5 +563,11 @@ class TestBuildings {
         final WorldgenCompiler backwards =
                 data(HOUSE.replace("width:[I;7,13]", "width:[I;13,7]")).compileAll();
         assertFalse(errors(backwards).isEmpty());
+
+        final WorldgenCompiler tooWide =
+                data(HOUSE.replace("max_size:7", "max_size:65")).compileAll();
+        assertTrue(
+                errors(tooWide).stream().anyMatch(d -> "WORLDGEN_BAD_BUILDING".equals(d.code())),
+                () -> errors(tooWide).toString());
     }
 }

@@ -141,9 +141,12 @@ public record BuildingPlan(
             throw new IllegalArgumentException(
                     "storey_height must be at least " + MIN_STOREY_HEIGHT);
         }
-        if (minRoom < MIN_ROOM || maxRoom < minRoom) {
+        if (minRoom < MIN_ROOM || maxRoom < minRoom || maxRoom > MAX_ACROSS) {
             throw new IllegalArgumentException(
-                    "rooms need min_size at least " + MIN_ROOM + " and max_size at least min_size");
+                    "rooms need min_size at least "
+                            + MIN_ROOM
+                            + " and max_size from min_size to "
+                            + MAX_ACROSS);
         }
         if (!(splitChance >= 0 && splitChance <= 1)) {
             throw new IllegalArgumentException("split_chance must be from 0 to 1");

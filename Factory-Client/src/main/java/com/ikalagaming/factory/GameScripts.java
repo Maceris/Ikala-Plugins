@@ -16,6 +16,7 @@ import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.StateList;
+import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
@@ -885,6 +886,41 @@ public final class GameScripts {
      */
     public static boolean waitForBlock(int x, int y, int z, String block, int seconds) {
         return waitFor(() -> block.equals(blockAt(x, y, z)), seconds);
+    }
+
+    /**
+     * Wait for the chunks around a place, so blocks there can be changed. Chunks near the player
+     * may still be loading well after joining, above all in a settled world.
+     *
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param radius How far from it to look, in blocks, each way.
+     * @param seconds The most to wait.
+     * @return Whether they all came in time.
+     */
+    public static boolean waitForChunks(int x, int y, int z, int radius, int seconds) {
+        return waitFor(
+                () -> {
+                    final int size = World.CHUNK_SIZE;
+                    for (int cx = Math.floorDiv(x - radius, size);
+                            cx <= Math.floorDiv(x + radius, size);
+                            ++cx) {
+                        for (int cy = Math.floorDiv(y - radius, size);
+                                cy <= Math.floorDiv(y + radius, size);
+                                ++cy) {
+                            for (int cz = Math.floorDiv(z - radius, size);
+                                    cz <= Math.floorDiv(z + radius, size);
+                                    ++cz) {
+                                if (blockAt(cx * size, cy * size, cz * size).isEmpty()) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    return true;
+                },
+                seconds);
     }
 
     /**
