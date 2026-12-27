@@ -1,3 +1,7 @@
+# Tools started without the launcher log to the folder they run in
+logs/
+*.log
+
 # User-specific stuff
 .idea/**/workspace.xml
 .idea/**/tasks.xml
