@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.server.nav;
 
-import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.Block;

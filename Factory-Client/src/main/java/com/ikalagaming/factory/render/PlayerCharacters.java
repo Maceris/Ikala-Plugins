@@ -2,9 +2,10 @@ package com.ikalagaming.factory.render;
 
 import com.ikalagaming.characters.CharacterPlugin;
 import com.ikalagaming.characters.registry.ContentSource;
+import com.ikalagaming.content.ContentFolders;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.FactoryClientPlugin;
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.plugins.PluginManager;
 
@@ -55,7 +56,7 @@ public final class PlayerCharacters implements AutoCloseable {
      */
     private PlayerCharacters(@NonNull CharacterPlugin characters) {
         this.characters = characters;
-        characters.setGameFolders(characterFolders(ContentFolders.installed()));
+        characters.setGameFolders(characterFolders(FactoryPlugin.contentFolders()));
         final AtomicInteger count = new AtomicInteger();
         final ThreadFactory threads =
                 task -> {

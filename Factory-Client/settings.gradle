@@ -1,4 +1,6 @@
 rootProject.name = 'Factory-Client'
+include ':Ikala-Content'
+project(':Ikala-Content').projectDir = new File('../Ikala-Content')
 include ':Factory-Core'
 project(':Factory-Core').projectDir = new File('../Factory-Core')
 include ':Factory-Server'

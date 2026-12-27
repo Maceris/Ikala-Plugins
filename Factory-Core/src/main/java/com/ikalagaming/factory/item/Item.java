@@ -1,7 +1,7 @@
 package com.ikalagaming.factory.item;
 
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 
 import lombok.*;
 

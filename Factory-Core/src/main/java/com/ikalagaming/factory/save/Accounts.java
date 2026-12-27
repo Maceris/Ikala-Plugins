@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.save;
 
-import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.content.kvt.Node;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;

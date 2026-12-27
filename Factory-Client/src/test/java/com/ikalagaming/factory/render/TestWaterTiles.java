@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.render.looks.WaterLooks;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;

@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.auth;
 
-import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.save.Saves;
 
 import lombok.NonNull;

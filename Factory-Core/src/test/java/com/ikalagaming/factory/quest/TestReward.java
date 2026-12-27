@@ -2,13 +2,13 @@ package com.ikalagaming.factory.quest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.crafting.IngredientPower;
 import com.ikalagaming.factory.crafting.InputItem;
 import com.ikalagaming.factory.crafting.Recipe;
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.Node;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;

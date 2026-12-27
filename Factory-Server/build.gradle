@@ -55,6 +55,7 @@ configurations {
 
 dependencies {
 	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Content')
 	implementation project(':Factory-Core')
 	compileOnly project(':EntityComponentSystem')
 	compileOnly project(':Ikala-Permissions')
@@ -65,6 +66,7 @@ dependencies {
 
 	// Testing: Ikala-Core and Random are provided at runtime, so tests need them directly
 	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Content')
 	testImplementation project(':Random')
 	testImplementation project(':EntityComponentSystem')
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"

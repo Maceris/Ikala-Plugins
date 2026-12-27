@@ -5,6 +5,7 @@ description: The server side of the factory plugin
 authors: [maceris]
 main-class: com.ikalagaming.factory.FactoryServerPlugin
 dependencies:
+  - Ikala-Content
   - Factory-Core
   - EntityComponentSystem
   - Ikala-Permissions

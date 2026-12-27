@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.world;
 
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.NodeType;
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
 
 import lombok.NonNull;
 

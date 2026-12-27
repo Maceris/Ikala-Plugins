@@ -85,7 +85,7 @@ the Graph tab beside the Viewer to see both. The panel's pan, zoom and shown nod
   one preview a frame. Textures are shared, so a texture changed in place (a texture graph's live maps) shows in both.
   Opening another scene drops B.
 - **Game content is read as files.** Factory-Core is a soft dependency: when it is loaded, `BlockContent` reads looks
-  with its KVT parser and finds IDs with its content-folder rules, from the installed content folders and the folder of
+  with Ikala-Content's KVT parser and finds IDs with its content-folder rules, from the installed content folders and the folder of
   every look file opened (the editor doesn't load the game's content plugins itself). A look's model, texture, normal
   map and render material go into an ordinary imported scene, so the scene's own texture loading does the rest. Blocks
   that can't be found are gray cubes, named in the status. No hook in the game is needed, and the look hub (E8) edits

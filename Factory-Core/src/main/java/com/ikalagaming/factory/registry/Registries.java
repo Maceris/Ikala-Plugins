@@ -1,5 +1,8 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.TagRegistry;
+
 import lombok.Getter;
 
 /** All the definitions used for the game, like items, blocks, tags. */

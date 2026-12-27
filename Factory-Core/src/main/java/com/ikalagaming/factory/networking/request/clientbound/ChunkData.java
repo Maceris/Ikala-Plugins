@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.networking.request.clientbound;
 
-import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.world.ChunkCodec;
 

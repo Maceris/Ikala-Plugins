@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.render.looks;
 
-import com.ikalagaming.factory.kvt.KvtSchemas;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.content.kvt.KvtSchemas;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.registry.ContentSchemas;
 import com.ikalagaming.graphics.scene.WaterBody;
 import com.ikalagaming.util.schema.Schema;

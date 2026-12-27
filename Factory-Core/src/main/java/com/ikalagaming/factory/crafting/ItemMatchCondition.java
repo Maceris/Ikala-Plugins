@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.crafting;
 
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.factory.item.ItemStack;
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.NodeType;
 
 import lombok.NonNull;
 

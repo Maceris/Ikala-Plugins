@@ -3,6 +3,10 @@ package com.ikalagaming.factory.registry;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.Registry;
+import com.ikalagaming.content.RegistryConstants;
+import com.ikalagaming.content.TagRegistry;
 import com.ikalagaming.factory.world.BlockDefinition;
 
 import org.junit.jupiter.api.Test;

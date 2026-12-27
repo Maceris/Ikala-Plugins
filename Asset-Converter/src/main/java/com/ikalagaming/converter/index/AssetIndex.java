@@ -721,7 +721,7 @@ public final class AssetIndex {
             print.append(name).append(',');
         }
         print.append(stamp(AssetIndex.class.getName()));
-        print.append(',').append(stamp("com.ikalagaming.factory.kvt.KvtSchemas"));
+        print.append(',').append(stamp("com.ikalagaming.content.kvt.KvtSchemas"));
         print.append(',').append(com.ikalagaming.converter.content.GameContent.available());
         return print.toString();
     }

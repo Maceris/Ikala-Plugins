@@ -21,8 +21,8 @@ import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_WEIGH
 import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.FIELD_Y_RANGE;
 import static com.ikalagaming.factory.world.gen.data.WorldgenSchemas.OP_CARVE;
 
+import com.ikalagaming.content.RegistryConstants;
 import com.ikalagaming.factory.FactoryStrings;
-import com.ikalagaming.factory.registry.RegistryConstants;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.World;

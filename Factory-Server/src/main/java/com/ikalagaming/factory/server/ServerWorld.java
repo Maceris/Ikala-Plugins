@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.server;
 
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.ecs.Query;
 import com.ikalagaming.ecs.Schedule;
 import com.ikalagaming.ecs.World;
@@ -8,7 +9,6 @@ import com.ikalagaming.factory.auth.HostIdentity;
 import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.inventory.Hotbars;
-import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;

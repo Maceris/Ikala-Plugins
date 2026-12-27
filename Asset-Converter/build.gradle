@@ -56,6 +56,7 @@ dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Ikala-Graphics')
 	// Soft dependencies: game content, like block looks, and the music panel
+	compileOnly project(':Ikala-Content')
 	compileOnly project(':Factory-Core')
 	compileOnly project(':Ikala-Audio')
 	compileOnly project(':Ikala-Music')
@@ -76,6 +77,7 @@ dependencies {
 	// Testing
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Ikala-Graphics')
+	testImplementation project(':Ikala-Content')
 	testImplementation project(':Factory-Core')
 	testImplementation project(':Ikala-Audio')
 	testImplementation project(':Ikala-Music')

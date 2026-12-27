@@ -55,6 +55,7 @@ configurations {
 
 dependencies {
 	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Content')
 	compileOnly project(':Factory-Core')
 	compileOnly project(':Factory-Server')
 	compileOnly project(':Ikala-Graphics')
@@ -74,6 +75,7 @@ dependencies {
 	testImplementation project(':Ikala-Graphics')
 	testImplementation project(':Ikala-Characters')
 	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Content')
 	testImplementation project(':Factory-Core')
 	testImplementation project(':Random')
 	testImplementation project(':EntityComponentSystem')

@@ -1,9 +1,9 @@
 package com.ikalagaming.converter.index;
 
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.converter.content.BlockContent;
 import com.ikalagaming.converter.content.GameValues;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.registry.ContentSchemas;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;

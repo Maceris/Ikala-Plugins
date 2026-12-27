@@ -1,7 +1,7 @@
 package com.ikalagaming.factory.gui;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.NodeType;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.factory.save.Saves;
 
 import lombok.Getter;

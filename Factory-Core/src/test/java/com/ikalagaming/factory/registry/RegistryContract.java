@@ -2,6 +2,11 @@ package com.ikalagaming.factory.registry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.Registry;
+import com.ikalagaming.content.RegistryConstants;
+import com.ikalagaming.content.TagRegistry;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

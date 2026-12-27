@@ -1,8 +1,12 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.Registry;
+import com.ikalagaming.content.RegistryConstants;
+import com.ikalagaming.content.Tag;
+import com.ikalagaming.content.TagRegistry;
 import com.ikalagaming.factory.FactoryStrings;
 import com.ikalagaming.factory.world.BlockDefinition;
-import com.ikalagaming.factory.world.Tag;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;

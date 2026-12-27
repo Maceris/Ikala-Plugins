@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.item;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.NodeType;
-import com.ikalagaming.factory.registry.RegistryConstants;
+import com.ikalagaming.content.RegistryConstants;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
 
 import lombok.NonNull;
 
@@ -57,7 +57,7 @@ public record ItemDefinition(
     }
 
     /**
-     * Values that we expect to exist on the {@link com.ikalagaming.factory.kvt.KVT KVT} data.
+     * Values that we expect to exist on the {@link com.ikalagaming.content.kvt.KVT KVT} data.
      *
      * @param name The key name, using dot notation for specifying deeper structures.
      * @param type The type of the key.

@@ -1,7 +1,7 @@
 package com.ikalagaming.factory.world.gen.data;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.NodeType;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.Getter;

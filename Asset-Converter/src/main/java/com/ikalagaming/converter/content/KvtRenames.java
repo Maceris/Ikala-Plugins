@@ -1,7 +1,7 @@
 package com.ikalagaming.converter.content;
 
+import com.ikalagaming.content.kvt.KvtText;
 import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.factory.kvt.KvtText;
 
 import lombok.NonNull;
 

@@ -1,9 +1,10 @@
 package com.ikalagaming.factory.server;
 
+import com.ikalagaming.content.ContentLoader;
 import com.ikalagaming.event.EventHandler;
 import com.ikalagaming.event.Listener;
 import com.ikalagaming.event.Order;
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.events.*;
 import com.ikalagaming.factory.server.events.ServerLoaded;
@@ -19,7 +20,7 @@ public class ServerListener implements Listener {
     public void handleLoadingBlocks(LoadingBlocks event) {
         var registries = server.getRegistries();
         DefinitionLoader.loadBlocks(
-                ContentFolders.installed(),
+                FactoryPlugin.contentFolders(),
                 registries.getBlockRegistry(),
                 registries.getItemRegistry());
         new LoadingBlocksCompleted().fire();
@@ -29,11 +30,11 @@ public class ServerListener implements Listener {
     @EventHandler(order = Order.EARLY)
     public void handleLoadingItems(LoadingItems event) {
         DefinitionLoader.loadItems(
-                ContentFolders.installed(), server.getRegistries().getItemRegistry());
+                FactoryPlugin.contentFolders(), server.getRegistries().getItemRegistry());
         DefinitionLoader.loadMovement(
-                ContentFolders.installed(), server.getRegistries().getMovementRegistry());
+                FactoryPlugin.contentFolders(), server.getRegistries().getMovementRegistry());
         DefinitionLoader.loadCreatures(
-                ContentFolders.installed(),
+                FactoryPlugin.contentFolders(),
                 server.getRegistries().getCreatureRegistry(),
                 server.getRegistries().getMovementRegistry());
         new LoadingItemsCompleted().fire();
@@ -42,16 +43,16 @@ public class ServerListener implements Listener {
 
     @EventHandler(order = Order.EARLY)
     public void handleLoadingMaterials(LoadingMaterials event) {
-        DefinitionLoader.loadMaterials(
-                ContentFolders.installed(), server.getRegistries().getMaterialRegistry());
+        ContentLoader.loadMaterials(
+                FactoryPlugin.contentFolders(), server.getRegistries().getMaterialRegistry());
         new LoadingMaterialsCompleted().fire();
         new LoadingBlocks().fire();
     }
 
     @EventHandler(order = Order.EARLY)
     public void handleLoadingTags(LoadingTags event) {
-        DefinitionLoader.loadTags(
-                ContentFolders.installed(), server.getRegistries().getTagRegistry());
+        ContentLoader.loadTags(
+                FactoryPlugin.contentFolders(), server.getRegistries().getTagRegistry());
         new LoadingTagsCompleted().fire();
         new LoadingMaterials().fire();
     }

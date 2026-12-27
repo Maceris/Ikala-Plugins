@@ -1,8 +1,9 @@
 package com.ikalagaming.converter.content;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.content.ContentFolders;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.TextureSection;
 
@@ -83,7 +84,7 @@ public final class BlockContent {
      * @return The folders.
      */
     public static List<Path> folders() {
-        final List<Path> folders = new ArrayList<>(ContentFolders.installed());
+        final List<Path> folders = new ArrayList<>(FactoryPlugin.contentFolders());
         for (Path folder : OPENED) {
             if (!folders.contains(folder)) {
                 folders.add(folder);

@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.networking.serialization;
 
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.FactoryStrings;
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.Node;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;

@@ -5,7 +5,6 @@ import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.inventory.Hotbars;
-import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.save.NewGame;
@@ -185,7 +184,7 @@ public final class GameScripts {
      */
     public static boolean newWorld(String name, String seed, String settlements) {
         final List<String> types =
-                WorldgenData.load(ContentFolders.installed()).all(Kind.WORLD_TYPE).stream()
+                WorldgenData.load(FactoryPlugin.contentFolders()).all(Kind.WORLD_TYPE).stream()
                         .map(WorldgenData.DataFile::id)
                         .toList();
         if (types.isEmpty()) {

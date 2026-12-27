@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.client;
 
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 
@@ -56,7 +56,7 @@ public final class Definitions {
     private static Registries load() {
         try {
             final Registries registries = new Registries();
-            DefinitionLoader.loadAll(ContentFolders.installed(), registries);
+            DefinitionLoader.loadAll(FactoryPlugin.contentFolders(), registries);
             return registries;
         } catch (RuntimeException e) {
             log.warn("Could not read the game's definitions", e);

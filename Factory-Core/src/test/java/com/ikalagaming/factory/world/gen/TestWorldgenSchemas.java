@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.kvt.KvtFixtures;
-import com.ikalagaming.factory.kvt.KvtSchemas;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.content.kvt.KvtSchemas;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
+import com.ikalagaming.factory.registry.KvtFixtures;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.TypeRegistry;
 import com.ikalagaming.factory.world.gen.data.WorldgenSchemas;

@@ -5,6 +5,7 @@ description: The client side of the factory plugin
 authors: [maceris]
 main-class: com.ikalagaming.factory.FactoryClientPlugin
 dependencies:
+  - Ikala-Content
   - Factory-Core
   - EntityComponentSystem
   - Ikala-Graphics

@@ -1,7 +1,7 @@
 package com.ikalagaming.factory.save;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeBinarySerialization;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.world.ChunkPos;
 
 import lombok.Getter;

@@ -1,7 +1,7 @@
 package com.ikalagaming.factory.lab;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.world.gen.debug.WorldgenDebug;
 
 import lombok.NonNull;

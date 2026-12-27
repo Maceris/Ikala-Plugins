@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.TagFile;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
-import com.ikalagaming.factory.registry.TagFile;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Fixed;

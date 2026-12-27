@@ -1,11 +1,11 @@
 package com.ikalagaming.factory.gui;
 
+import com.ikalagaming.content.Material;
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.Tag;
+import com.ikalagaming.content.TagRegistry;
 import com.ikalagaming.factory.item.ItemDefinition;
-import com.ikalagaming.factory.registry.MaterialRegistry;
 import com.ikalagaming.factory.registry.Registries;
-import com.ikalagaming.factory.registry.TagRegistry;
-import com.ikalagaming.factory.world.Material;
-import com.ikalagaming.factory.world.Tag;
 
 import lombok.NonNull;
 

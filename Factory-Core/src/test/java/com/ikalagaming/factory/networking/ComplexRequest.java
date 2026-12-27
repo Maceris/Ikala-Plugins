@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.networking;
 
-import com.ikalagaming.factory.kvt.KVT;
+import com.ikalagaming.content.kvt.KVT;
 import com.ikalagaming.factory.networking.base.Request;
 
 import lombok.Data;

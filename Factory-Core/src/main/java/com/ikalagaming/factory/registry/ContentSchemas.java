@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.content.ContentLoader;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -66,20 +67,6 @@ public final class ContentSchemas {
     /** How a collision or selection box is described. */
     private static final String DESC_BOX = "A box within the block's cell";
 
-    /** A material: what blocks and items are made of. */
-    public static final Schema MATERIAL =
-            Schema.of(
-                    "material",
-                    Field.textList(
-                            DefinitionLoader.KEY_TAGS,
-                            DefinitionLoader.TAGS_KIND,
-                            "Its tags, like solid or flammable"),
-                    Field.reference(
-                            DefinitionLoader.KEY_PARENT,
-                            DefinitionLoader.MATERIALS_FOLDER,
-                            null,
-                            "The material this one is a kind of, whose tags it has too"));
-
     /**
      * One box of a block's collision, in 1/16 m grid steps from the low corner of its cell, 0 to
      * 16.
@@ -144,12 +131,12 @@ public final class ContentSchemas {
                     "block",
                     Field.reference(
                             DefinitionLoader.KEY_MATERIAL,
-                            DefinitionLoader.MATERIALS_FOLDER,
+                            ContentLoader.MATERIALS_FOLDER,
                             null,
                             "What it is made of"),
                     Field.textList(
-                            DefinitionLoader.KEY_TAGS,
-                            DefinitionLoader.TAGS_KIND,
+                            ContentLoader.KEY_TAGS,
+                            ContentLoader.TAGS_KIND,
                             "Its own tags, beside its material's"),
                     collision(
                             "What of it stops movement: full (the default), a whole block; none;"
@@ -290,11 +277,10 @@ public final class ContentSchemas {
                     "item",
                     Field.reference(
                             DefinitionLoader.KEY_MATERIAL,
-                            DefinitionLoader.MATERIALS_FOLDER,
+                            ContentLoader.MATERIALS_FOLDER,
                             null,
                             "What it is made of"),
-                    Field.textList(
-                            DefinitionLoader.KEY_TAGS, DefinitionLoader.TAGS_KIND, "Its tags"),
+                    Field.textList(ContentLoader.KEY_TAGS, ContentLoader.TAGS_KIND, "Its tags"),
                     Field.object(
                             DefinitionLoader.KEY_USE,
                             USE,
@@ -680,8 +666,8 @@ public final class ContentSchemas {
     /** The schemas by kind folder. */
     private static final Map<String, Schema> BY_FOLDER =
             Map.of(
-                    DefinitionLoader.MATERIALS_FOLDER,
-                    MATERIAL,
+                    ContentLoader.MATERIALS_FOLDER,
+                    ContentLoader.MATERIAL,
                     DefinitionLoader.BLOCKS_FOLDER,
                     BLOCK,
                     DefinitionLoader.ITEMS_FOLDER,

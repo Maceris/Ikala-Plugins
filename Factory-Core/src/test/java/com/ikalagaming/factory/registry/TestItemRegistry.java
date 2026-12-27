@@ -1,7 +1,10 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.content.MaterialRegistry;
+import com.ikalagaming.content.Registry;
+import com.ikalagaming.content.TagRegistry;
+import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.factory.item.ItemDefinition;
-import com.ikalagaming.factory.kvt.NodeType;
 
 import java.util.List;
 

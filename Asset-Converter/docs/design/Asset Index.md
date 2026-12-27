@@ -116,8 +116,8 @@ and folders files were opened from.
 The Details panel, a tab beside Properties, edits the values of the files selected in the Assets
 panel, where ctrl-click and shift-click pick several. Each kind of file with values has a `Schema`
 (Ikala-Core's `util.schema`): its fields, their kinds, defaults, ranges and meanings. The game's
-content kinds (tags, game materials, blocks, items, block looks, water looks) are declared in
-Factory-Core's `ContentSchemas`, beside the readers that read through them, so the game and the
+content kinds (blocks, items, block looks, water looks) are declared in Factory-Core's
+`ContentSchemas`, and game materials in Ikala-Content's `ContentLoader`, beside the readers that read through them, so the game and the
 editor read files the same way; render materials' are `MaterialText.SCHEMA`. An `AssetValues` reads
 and writes a kind: `GameValues` through `KvtSchemas` for content files, `MaterialValues` for render
 materials in either form, writing the other form the index links it to by "makes" too.

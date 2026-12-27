@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render.looks;
 
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.content.ContentFolders;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.registry.ContentSchemas;
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -160,7 +161,7 @@ public final class BlockLooks implements AutoCloseable {
      * @return The folders, in load order.
      */
     public static List<Path> defaultRoots() {
-        return ContentFolders.installed();
+        return FactoryPlugin.contentFolders();
     }
 
     /**

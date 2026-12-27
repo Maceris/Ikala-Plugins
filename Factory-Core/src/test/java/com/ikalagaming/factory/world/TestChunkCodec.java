@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeBinarySerialization;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.serialization.TreeRequestSerialization;
 

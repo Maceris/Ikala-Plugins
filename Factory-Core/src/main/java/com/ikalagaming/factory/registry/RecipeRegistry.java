@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.registry;
 
+import com.ikalagaming.content.RegistryConstants;
 import com.ikalagaming.factory.crafting.Recipe;
 
 import lombok.NonNull;

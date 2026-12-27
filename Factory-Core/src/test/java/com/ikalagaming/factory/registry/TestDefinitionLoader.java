@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.ContentFolders;
+import com.ikalagaming.content.ContentLoader;
+import com.ikalagaming.content.TagFile;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Body;
@@ -46,7 +49,7 @@ class TestDefinitionLoader {
      */
     private static void write(Path folder, String kind, String name, String text)
             throws IOException {
-        final Path file = folder.resolve(kind).resolve(name + DefinitionLoader.EXTENSION);
+        final Path file = folder.resolve(kind).resolve(name + ContentLoader.EXTENSION);
         Files.createDirectories(file.getParent());
         Files.writeString(file, text);
     }
@@ -63,8 +66,8 @@ class TestDefinitionLoader {
         Files.createDirectories(folder);
         Files.writeString(
                 folder.resolve(TagFile.FILE_NAME), "solid: # Solid things\n  aaa_rock:\nliquid:\n");
-        write(folder, DefinitionLoader.MATERIALS_FOLDER, "metal", "{tags:[T;\"solid\"]}");
-        write(folder, DefinitionLoader.MATERIALS_FOLDER, "bronze", "{parent:\"metal\"}");
+        write(folder, ContentLoader.MATERIALS_FOLDER, "metal", "{tags:[T;\"solid\"]}");
+        write(folder, ContentLoader.MATERIALS_FOLDER, "bronze", "{parent:\"metal\"}");
         write(
                 folder,
                 DefinitionLoader.BLOCKS_FOLDER,

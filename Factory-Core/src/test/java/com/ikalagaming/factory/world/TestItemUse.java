@@ -6,9 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.ContentLoader;
+import com.ikalagaming.content.TagFile;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
-import com.ikalagaming.factory.registry.TagFile;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
@@ -67,7 +68,7 @@ class TestItemUse {
         Files.createDirectories(folder);
         Files.writeString(
                 folder.resolve(TagFile.FILE_NAME), Placing.REPLACEABLE_TAG + ":\nsolid:\n");
-        write(folder, DefinitionLoader.MATERIALS_FOLDER, "flint", "{tags:[T;\"solid\"]}");
+        write(folder, ContentLoader.MATERIALS_FOLDER, "flint", "{tags:[T;\"solid\"]}");
         write(folder, DefinitionLoader.BLOCKS_FOLDER, "stone", "{}");
         write(
                 folder,

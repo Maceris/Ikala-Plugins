@@ -1,0 +1,7 @@
+---
+name: Ikala-Content
+version: 0.0.1-alpha
+description: Reads games' content folders, tags, materials and key value trees
+authors: [maceris]
+main-class: com.ikalagaming.content.ContentPlugin
+dependencies: []

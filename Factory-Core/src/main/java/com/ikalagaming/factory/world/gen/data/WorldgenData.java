@@ -1,9 +1,9 @@
 package com.ikalagaming.factory.world.gen.data;
 
+import com.ikalagaming.content.ContentFolders;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.FactoryStrings;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
-import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
 
 import lombok.NonNull;

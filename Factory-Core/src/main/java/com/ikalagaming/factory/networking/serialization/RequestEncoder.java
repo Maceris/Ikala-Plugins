@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.networking.serialization;
 
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.FactoryStrings;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.networking.RequestRegistry;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;

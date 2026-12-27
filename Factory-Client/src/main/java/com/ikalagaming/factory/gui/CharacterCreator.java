@@ -5,7 +5,7 @@ import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.design.PlayerDesigns;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.factory.registry.ContentFolders;
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.render.PlayerCharacters;
 import com.ikalagaming.factory.saves.UserDataUtil;
 import com.ikalagaming.plugins.Plugin;
@@ -44,7 +44,8 @@ public final class CharacterCreator {
             return false;
         }
         // The game's own characters, as a game loads them
-        characters.setGameFolders(PlayerCharacters.characterFolders(ContentFolders.installed()));
+        characters.setGameFolders(
+                PlayerCharacters.characterFolders(FactoryPlugin.contentFolders()));
         final Design start = startDesign(characters.getRegistry());
         if (start == null) {
             menus.showMainMenu("There is no character design to start from");

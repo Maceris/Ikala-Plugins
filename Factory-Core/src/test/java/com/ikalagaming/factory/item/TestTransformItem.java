@@ -2,9 +2,9 @@ package com.ikalagaming.factory.item;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.crafting.TransformItem;
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.Node;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

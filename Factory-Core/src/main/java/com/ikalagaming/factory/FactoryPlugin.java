@@ -1,8 +1,8 @@
 package com.ikalagaming.factory;
 
+import com.ikalagaming.content.ContentFolders;
 import com.ikalagaming.event.Listener;
 import com.ikalagaming.factory.networking.RequestRegistry;
-import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.world.gen.debug.WorldgenTool;
 import com.ikalagaming.localization.Localization;
 import com.ikalagaming.plugins.Plugin;
@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
+import java.nio.file.Path;
 import java.util.*;
 
 /**
@@ -34,6 +35,16 @@ public class FactoryPlugin extends Plugin {
      * @param resourceBundle The new bundle to use.
      */
     @Getter @Setter private static ResourceBundle resourceBundle;
+
+    /**
+     * The content folders of the enabled plugins that build on this one, such as the base game's
+     * {@code Lotomation} plugin and every mod.
+     *
+     * @return The folders, in load order, or none if no plugin manager is running.
+     */
+    public static List<Path> contentFolders() {
+        return ContentFolders.installed(PLUGIN_NAME);
+    }
 
     private Set<Listener> listeners;
 
@@ -76,7 +87,7 @@ public class FactoryPlugin extends Plugin {
         PluginManager.getInstance()
                 .registerCommand(
                         WORLDGEN_COMMAND,
-                        args -> WorldgenTool.run(args, System.out, ContentFolders.installed()),
+                        args -> WorldgenTool.run(args, System.out, contentFolders()),
                         PLUGIN_NAME);
         return true;
     }

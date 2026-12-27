@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.server;
 
+import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.FactoryServerPlugin;
 import com.ikalagaming.factory.auth.HostIdentity;
 import com.ikalagaming.factory.chat.ChatText;
@@ -10,7 +11,6 @@ import com.ikalagaming.factory.networking.base.RequestHandler;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
-import com.ikalagaming.factory.registry.ContentFolders;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.registry.events.LoadingTags;
@@ -580,7 +580,7 @@ public class Server {
     private static WorldGenerator generator(
             @NonNull String worldType, long seed, @NonNull Settlements settlements)
             throws IOException {
-        final List<Path> folders = ContentFolders.installed();
+        final List<Path> folders = FactoryPlugin.contentFolders();
         final WorldgenCompiler compiler =
                 new WorldgenCompiler(
                         WorldgenData.load(folders),

@@ -2,8 +2,8 @@ package com.ikalagaming.factory.networking.serialization;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.factory.kvt.KVT;
-import com.ikalagaming.factory.kvt.Node;
+import com.ikalagaming.content.kvt.KVT;
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.networking.ComplexRequest;
 import com.ikalagaming.factory.networking.SimpleRequest;
 

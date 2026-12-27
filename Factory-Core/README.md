@@ -9,13 +9,6 @@ as well, in the same folder that the Ikala-Plugins folder was downloaded. To
 build this you will need to run `./gradlew clean build` from the command
 line.
 
-The KVT parser is generated with antlr. See `docs` for the g4 files, when antlr is regenerated
-the scripts will need to be regenerated like
-
-```bash
-java -jar antlr-4.13.2-complete.jar -Dlanguage=Java KVTLexer.g4 KVTParser.g4
-```
-
 ## World generation
 
 World generation is data driven: KVT files under `worldgen/<kind>/` in a content folder (see
@@ -52,15 +45,17 @@ the data folders default to the installed plugins' content folders.
 ## Content
 
 Factory-Core is the engine and ships no content. Content comes from the data folders of the
-plugins that depend on it, such as the base game's `Lotomation` plugin (`ContentFolders`): a
+plugins that depend on it, such as the base game's `Lotomation` plugin
+(`FactoryPlugin.contentFolders`). Ikala-Content reads the folders, tags, materials and KVT: a
 plugin's namespace is its name in lower case, its own files sit directly in its data folder by
 kind, and `overrides/<namespace>/` replaces another plugin's files. Folders load in dependency
 order, and a later file with the same ID wins.
 
-The definitions are one KVT file each, loaded in this order by `DefinitionLoader`:
+The definitions are loaded in this order by `DefinitionLoader`, one KVT file each except for tags:
 
-- `tags/<name>.kvt`: `{parent:"cold"}`, or `{}`
-- `materials/<name>.kvt`: `{parent:"metal"}` or `{tags:[T;"solid"]}`
+- `tags.yml`: tag names nested under their parents
+- `materials/<name>.kvt`: `{parent:"metal"}` or `{tags:[T;"solid"]}`, which may also have
+  `properties` and `products`
 - `blocks/<id>.kvt`: `{material:"wood", tags:[T;"solid"], item:true, collision:"full"}`, every key
   optional (`item` defaults to true, `collision` to `full`)
 - `items/<id>.kvt`: `{material:"bronze", tags:[T;...]}`
@@ -69,7 +64,8 @@ Blocks and items are namespaced, `lotomation:stone`. Tag and gameplay material n
 every plugin, so mods agree on what `solid` means. The server, the client and the tools all read
 them the same way.
 
-Each kind's fields are declared once, in `ContentSchemas`, as a `Schema` (Ikala-Core's
+Each kind's fields are declared once, in `ContentSchemas` (materials' in Ikala-Content's
+`ContentLoader`), as a `Schema` (Ikala-Core's
 `util.schema`): each field's name, kind, default, range and meaning. The readers read through them
 (`KvtSchemas`), so a value of the wrong kind or out of range is an error naming the field, and an
 unknown field is a warning. Block looks (`looks/block`) and water looks (`looks/water`) are read by

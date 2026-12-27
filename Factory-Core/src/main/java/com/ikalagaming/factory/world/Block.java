@@ -1,6 +1,6 @@
 package com.ikalagaming.factory.world;
 
-import com.ikalagaming.factory.kvt.KVT;
+import com.ikalagaming.content.kvt.KVT;
 
 import lombok.*;
 

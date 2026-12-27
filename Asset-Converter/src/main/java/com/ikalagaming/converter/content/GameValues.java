@@ -1,13 +1,13 @@
 package com.ikalagaming.converter.content;
 
+import com.ikalagaming.content.TagFile;
+import com.ikalagaming.content.kvt.KvtSchemas;
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
+import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.AssetValues;
-import com.ikalagaming.factory.kvt.KvtSchemas;
-import com.ikalagaming.factory.kvt.Node;
-import com.ikalagaming.factory.kvt.NodeType;
-import com.ikalagaming.factory.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.registry.ContentSchemas;
-import com.ikalagaming.factory.registry.TagFile;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenFields;
 import com.ikalagaming.factory.world.gen.data.WorldgenSchemas;
@@ -138,7 +138,7 @@ public final class GameValues implements AssetValues {
     }
 
     /**
-     * Where a schema path is in the file's text, as {@link com.ikalagaming.factory.kvt.KvtText}
+     * Where a schema path is in the file's text, as {@link com.ikalagaming.content.kvt.KvtText}
      * finds values: a world generation file's paths drop its root field's name, since the file is
      * that field's value.
      *
