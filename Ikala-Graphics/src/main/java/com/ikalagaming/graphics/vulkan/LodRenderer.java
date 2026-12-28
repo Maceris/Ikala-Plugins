@@ -29,6 +29,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
@@ -961,13 +962,41 @@ public class LodRenderer {
         long lastResidency;
 
         /** The observer, from its origin, as of the last frame. Render thread. */
-        double[] eye = new double[3];
+        final double[] eye = new double[3];
 
         /**
          * Where the observers residency works from are, from its origin: the observer, or for a
          * model the observer as each of its shown instances sees it. Render thread.
          */
         double[][] eyes = {eye};
+
+        /** Every observer made for {@link #eyes} of a model so far. Render thread. */
+        final List<double[]> madeEyes = new ArrayList<>();
+
+        /** How many of them this frame's instances have. Render thread. */
+        int eyeCount;
+
+        /**
+         * Room for one more observer of a model this frame.
+         *
+         * @return Where its position goes.
+         */
+        double[] nextEye() {
+            if (eyeCount == madeEyes.size()) {
+                madeEyes.add(new double[AXES]);
+            }
+            return madeEyes.get(eyeCount++);
+        }
+
+        /** Make {@link #eyes} this frame's observers: a new array only if their number changed. */
+        void takeEyes() {
+            if (eyes.length != eyeCount || eyeCount > 0 && eyes[0] != madeEyes.get(0)) {
+                eyes = new double[eyeCount][];
+                for (int i = 0; i < eyeCount; ++i) {
+                    eyes[i] = madeEyes.get(i);
+                }
+            }
+        }
 
         /** How many clusters it has if it is a model, which only its instances draw; else -1. */
         volatile int modelClusters = -1;
@@ -1452,8 +1481,14 @@ public class LodRenderer {
     /** No instances, for views other than the world. */
     private static final List<Instance> NO_INSTANCES = List.of();
 
-    /** The eyes of a model nothing places. */
-    private static final double[][] NO_EYES = {};
+    /** The center of nothing, for {@link #invalidate} and {@link #putInstance}. */
+    private static final double[] NO_SPHERE = new double[AXES + 1];
+
+    /** A sphere being worked out, kept. Render thread. */
+    private final double[] sphereScratch = new double[AXES + 1];
+
+    /** A vector to work in, kept. Render thread. */
+    private final Vector3d vectorScratch = new Vector3d();
 
     /**
      * Give new instances their pairs and take removed ones' out. Render thread, at the start of a
@@ -1517,14 +1552,15 @@ public class LodRenderer {
         if (bound == null) {
             return;
         }
-        shadows.addLevelOfDetail(
-                new double[AXES],
-                LodCullMath.instanceSphere(
-                        bound,
-                        placement.position(),
-                        placement.rotation(),
-                        placement.scale(),
-                        instance.model.origin));
+        LodCullMath.instanceSphere(
+                bound,
+                placement.position(),
+                placement.rotation(),
+                placement.scale(),
+                instance.model.origin,
+                vectorScratch,
+                sphereScratch);
+        shadows.addLevelOfDetail(NO_SPHERE, sphereScratch);
     }
 
     /**
@@ -3991,17 +4027,10 @@ public class LodRenderer {
             final World world = all.get(worldIndex);
             // A world of another view keeps the eye its own view last gave it, and isn't drawn
             final boolean inView = world.viewID == viewID;
-            boolean eyeMoved = false;
             if (inView) {
-                // A new array only when the eye moved, as other threads read it
-                final double x = eye.x() - world.origin[0];
-                final double y = eye.y() - world.origin[1];
-                final double z = eye.z() - world.origin[2];
-                final double[] last = world.eye;
-                if (last[0] != x || last[1] != y || last[2] != z) {
-                    world.eye = new double[] {x, y, z};
-                    eyeMoved = true;
-                }
+                world.eye[0] = eye.x() - world.origin[0];
+                world.eye[1] = eye.y() - world.origin[1];
+                world.eye[2] = eye.z() - world.origin[2];
                 world.pixelsPerUnit = pixelsPerUnit;
             }
             putWorld(
@@ -4016,14 +4045,12 @@ public class LodRenderer {
                     colors);
             if (inView
                     && world.modelClusters < 0
-                    && (eyeMoved || world.eyes.length != 1 || world.eyes[0] != world.eye)) {
+                    && (world.eyes.length != 1 || world.eyes[0] != world.eye)) {
                 world.eyes = new double[][] {world.eye};
             }
+            world.eyeCount = 0;
         }
         // Each instance's entry, and its model's observers for residency
-        // Most frames place no instances, so make the map only when some are
-        final Map<World, List<double[]>> modelEyes =
-                placed.isEmpty() ? Map.of() : new java.util.IdentityHashMap<>();
         final double[] from = prepareEye;
         from[0] = eye.x();
         from[1] = eye.y();
@@ -4032,18 +4059,18 @@ public class LodRenderer {
             final Instance instance = placed.get(instanceIndex);
             final World model = instance.model;
             final Placement placement = instance.placement;
-            final double[] modelEye =
-                    LodCullMath.modelEye(
-                            from,
-                            placement.position(),
-                            placement.rotation(),
-                            placement.scale(),
-                            model.origin);
-            final List<double[]> eyes = modelEyes.computeIfAbsent(model, key -> new ArrayList<>());
             if (!instance.visible) {
                 continue;
             }
-            eyes.add(modelEye);
+            final double[] modelEye = model.nextEye();
+            LodCullMath.modelEye(
+                    from,
+                    placement.position(),
+                    placement.rotation(),
+                    placement.scale(),
+                    model.origin,
+                    vectorScratch,
+                    modelEye);
             final Piece piece = model.pieces.get(WHOLE);
             if (piece == null || instance.firstPair < 0 || !model.settled) {
                 continue;
@@ -4073,8 +4100,7 @@ public class LodRenderer {
             for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
                 final World world = all.get(worldIndex);
                 if (world.modelClusters >= 0) {
-                    final List<double[]> eyes = modelEyes.get(world);
-                    world.eyes = eyes == null ? NO_EYES : eyes.toArray(NO_EYES);
+                    world.takeEyes();
                 }
             }
         }
@@ -4095,7 +4121,7 @@ public class LodRenderer {
      * @param pixelsPerUnit Pixels per world unit at distance 1.
      * @param colors What its clusters are colored by, for debugging.
      */
-    private static void putInstance(
+    private void putInstance(
             @NonNull ByteBuffer out,
             int base,
             @NonNull Instance instance,
@@ -4107,18 +4133,19 @@ public class LodRenderer {
             float pixelsPerUnit,
             DebugVisualizers.@NonNull LodColors colors) {
         // Where the model's origin lands
-        final double[] origin =
-                LodCullMath.instanceSphere(
-                        new double[AXES + 1],
-                        placement.position(),
-                        placement.rotation(),
-                        placement.scale(),
-                        instance.model.origin);
-        final double[] at = {camera.x(), camera.y(), camera.z()};
+        final double[] origin = sphereScratch;
+        LodCullMath.instanceSphere(
+                NO_SPHERE,
+                placement.position(),
+                placement.rotation(),
+                placement.scale(),
+                instance.model.origin,
+                vectorScratch,
+                origin);
         for (int axis = 0; axis < AXES; ++axis) {
             out.putFloat(
                     base + LodCullMath.WORLD_RENDER_OFFSET_OFFSET + axis * Float.BYTES,
-                    (float) (origin[axis] - at[axis]));
+                    (float) (origin[axis] - camera.get(axis)));
             out.putFloat(
                     base + LodCullMath.WORLD_EYE_OFFSET + axis * Float.BYTES,
                     (float) modelEye[axis]);
@@ -4177,17 +4204,15 @@ public class LodRenderer {
             float thresholdPixels,
             float pixelsPerUnit,
             DebugVisualizers.@NonNull LodColors colors) {
-        final double[] at = {camera.x(), camera.y(), camera.z()};
-        final double[] from = {eye.x(), eye.y(), eye.z()};
         for (int axis = 0; axis < AXES; ++axis) {
-            final double relative = at[axis] - world.origin[axis];
+            final double relative = camera.get(axis) - world.origin[axis];
             final double step = Math.floor(relative * LodVertex.STEPS_PER_UNIT);
             out.putFloat(
                     base + LodCullMath.WORLD_RENDER_OFFSET_OFFSET + axis * Float.BYTES,
                     (float) -relative);
             out.putFloat(
                     base + LodCullMath.WORLD_EYE_OFFSET + axis * Float.BYTES,
-                    (float) (from[axis] - world.origin[axis]));
+                    (float) (eye.get(axis) - world.origin[axis]));
             out.putInt(
                     base + LodCullMath.WORLD_CAMERA_GRID_OFFSET + axis * Integer.BYTES, (int) step);
             out.putFloat(

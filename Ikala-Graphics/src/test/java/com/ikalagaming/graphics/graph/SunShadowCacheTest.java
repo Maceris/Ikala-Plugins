@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.Allocations;
 import com.ikalagaming.graphics.scene.Camera;
 import com.ikalagaming.graphics.scene.Projection;
 
@@ -12,6 +13,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
@@ -392,5 +394,39 @@ class SunShadowCacheTest {
         for (int i = 0; i < again.length; ++i) {
             assertEquals(SunShadowCache.Redraw.ALL, again[i].getRedraw());
         }
+    }
+
+    /** Following the camera allocates nothing, on the frames the maps shift along too. */
+    @Test
+    @Tag("slow")
+    void testWalkingAllocatesNothing() {
+        Allocations.requireMeaningfulCounts();
+        Frames frames = new Frames();
+        Camera camera = camera(0, 30, 0, 0.3f, 1.1f);
+        Projection projection = new Projection(WIDTH, HEIGHT);
+        int[] step = {0};
+        int[] scrolls = {0};
+        assertEquals(
+                0,
+                Allocations.perRun(
+                        () -> {
+                            step[0] += 1;
+                            camera.setPosition(step[0] * 4.0, 30, step[0] * 1.6);
+                            frames.cache.plan(
+                                    frames.cascades,
+                                    projection.getInverseProjectionMatrix(),
+                                    camera.getInvViewMatrix(),
+                                    camera.getPosition(),
+                                    SUN,
+                                    SHADOW_DISTANCE,
+                                    true);
+                            for (int i = 0; i < frames.cascades.length; ++i) {
+                                if (frames.cascades[i].getRedraw()
+                                        == SunShadowCache.Redraw.SCROLL) {
+                                    scrolls[0] += 1;
+                                }
+                            }
+                        }));
+        assertTrue(scrolls[0] > 0, "Nothing shifted");
     }
 }

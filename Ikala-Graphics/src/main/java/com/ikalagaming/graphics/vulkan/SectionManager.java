@@ -65,6 +65,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import javax.annotation.Nullable;
 
@@ -374,6 +375,65 @@ public class SectionManager {
      * @param mesh The mesh, opaque or cut out, in the baked geometry buffers.
      */
     public record Caster(@NonNull Vector3dc origin, @NonNull MeshHandle mesh) {}
+
+    /**
+     * Baked meshes that cast point light shadows, see {@link #gatherCasters}. Keeps its room, so
+     * gathering them again makes nothing.
+     */
+    public static final class Casters {
+        /** Each mesh's section's corner, in the world. */
+        private final List<Vector3dc> origins = new ArrayList<>();
+
+        /** The meshes, opaque or cut out, in the baked geometry buffers. */
+        private final List<MeshHandle> meshes = new ArrayList<>();
+
+        /** Let go of the meshes. */
+        public void clear() {
+            origins.clear();
+            meshes.clear();
+        }
+
+        /**
+         * How many there are.
+         *
+         * @return The count.
+         */
+        public int size() {
+            return meshes.size();
+        }
+
+        /**
+         * Where a mesh's section is.
+         *
+         * @param index The mesh, under {@link #size}.
+         * @return The section's corner, in the world.
+         */
+        public Vector3dc origin(int index) {
+            return origins.get(index);
+        }
+
+        /**
+         * A mesh.
+         *
+         * @param index The mesh, under {@link #size}.
+         * @return The mesh, in the baked geometry buffers.
+         */
+        public MeshHandle mesh(int index) {
+            return meshes.get(index);
+        }
+    }
+
+    /** Where {@link #gatherCasters} is gathering around. Guarded by {@link #lock}. */
+    private Vector3dc casterCenter;
+
+    /** How far from it, in meters. Guarded by {@link #lock}. */
+    private double casterRadius;
+
+    /** Where it puts the casters. Guarded by {@link #lock}. */
+    private Casters casters;
+
+    /** Gathers a section's casters, kept so going through the sections makes nothing. */
+    private final Consumer<Section> casterGatherer = this::gatherCasters;
 
     /** Finished bakes, for the render thread. */
     private final Queue<Baked> baked = new ConcurrentLinkedQueue<>();
@@ -1326,43 +1386,54 @@ public class SectionManager {
      *
      * @param center The sphere's center, in the world.
      * @param radius Its radius.
-     * @return The meshes, with their sections' corners.
+     * @param out Receives the meshes, instead of what it held.
      */
-    public List<Caster> casters(@NonNull Vector3dc center, double radius) {
-        final List<Caster> out = new ArrayList<>();
+    public void gatherCasters(@NonNull Vector3dc center, double radius, @NonNull Casters out) {
+        out.clear();
         lock.lock();
         try {
-            for (Section section : sections.values()) {
-                final Version current = section.current;
-                if (current == null) {
-                    continue;
-                }
-                final Vector3dc origin = current.origin();
-                double squared = 0;
-                for (int axis = 0; axis < AXES; ++axis) {
-                    final double low = origin.get(axis);
-                    final double d =
-                            Math.max(
-                                    0,
-                                    Math.max(
-                                            low - center.get(axis),
-                                            center.get(axis) - (low + SECTION_SIZE)));
-                    squared += d * d;
-                }
-                if (squared > radius * radius) {
-                    continue;
-                }
-                for (MeshHandle mesh : current.meshes()) {
-                    if (mesh.kind() == MeshKind.BAKED_OPAQUE
-                            || mesh.kind() == MeshKind.BAKED_CUTOUT) {
-                        out.add(new Caster(origin, mesh));
-                    }
-                }
-            }
+            casterCenter = center;
+            casterRadius = radius;
+            casters = out;
+            // Unlike an iterator, this makes no object
+            sections.values().forEach(casterGatherer);
         } finally {
+            casterCenter = null;
+            casters = null;
             lock.unlock();
         }
-        return out;
+    }
+
+    /**
+     * Gather a section's casters, if its box reaches into the sphere being gathered around. The
+     * lock must be held.
+     *
+     * @param section The section.
+     */
+    private void gatherCasters(@NonNull Section section) {
+        final Version current = section.current;
+        if (current == null) {
+            return;
+        }
+        final Vector3dc origin = current.origin();
+        double squared = 0;
+        for (int axis = 0; axis < AXES; ++axis) {
+            final double low = origin.get(axis);
+            final double at = casterCenter.get(axis);
+            final double d = Math.max(0, Math.max(low - at, at - (low + SECTION_SIZE)));
+            squared += d * d;
+        }
+        if (squared > casterRadius * casterRadius) {
+            return;
+        }
+        final List<MeshHandle> meshes = current.meshes();
+        for (int i = 0; i < meshes.size(); ++i) {
+            final MeshHandle mesh = meshes.get(i);
+            if (mesh.kind() == MeshKind.BAKED_OPAQUE || mesh.kind() == MeshKind.BAKED_CUTOUT) {
+                casters.origins.add(origin);
+                casters.meshes.add(mesh);
+            }
+        }
     }
 
     /**

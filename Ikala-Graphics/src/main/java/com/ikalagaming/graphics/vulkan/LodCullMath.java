@@ -578,10 +578,36 @@ public final class LodCullMath {
             @NonNull Quaterniondc rotation,
             double scale,
             double @NonNull [] origin) {
-        final Vector3d at =
-                new Vector3d(eye[0] - position[0], eye[1] - position[1], eye[2] - position[2]);
-        rotation.transformInverse(at).div(scale);
-        return new double[] {at.x - origin[0], at.y - origin[1], at.z - origin[2]};
+        final double[] out = new double[AXES];
+        modelEye(eye, position, rotation, scale, origin, new Vector3d(), out);
+        return out;
+    }
+
+    /**
+     * Where the observer is in a model's frame, see {@link #modelEye(double[], double[],
+     * Quaterniondc, double, double[])}, making nothing new.
+     *
+     * @param eye The observer, in the world.
+     * @param position Where the instance puts the model's frame, in the world.
+     * @param rotation The instance's turn.
+     * @param scale The instance's scale.
+     * @param origin The model's origin, in its frame.
+     * @param scratch A vector to work in.
+     * @param out Receives the observer from the model's origin, in model units.
+     */
+    public static void modelEye(
+            double @NonNull [] eye,
+            double @NonNull [] position,
+            @NonNull Quaterniondc rotation,
+            double scale,
+            double @NonNull [] origin,
+            @NonNull Vector3d scratch,
+            double @NonNull [] out) {
+        scratch.set(eye[0] - position[0], eye[1] - position[1], eye[2] - position[2]);
+        rotation.transformInverse(scratch).div(scale);
+        out[0] = scratch.x - origin[0];
+        out[1] = scratch.y - origin[1];
+        out[2] = scratch.z - origin[2];
     }
 
     /**
@@ -600,12 +626,37 @@ public final class LodCullMath {
             @NonNull Quaterniondc rotation,
             double scale,
             double @NonNull [] origin) {
-        final Vector3d at =
-                new Vector3d(origin[0] + sphere[0], origin[1] + sphere[1], origin[2] + sphere[2]);
-        rotation.transform(at.mul(scale));
-        return new double[] {
-            at.x + position[0], at.y + position[1], at.z + position[2], sphere[AXES] * scale
-        };
+        final double[] out = new double[AXES + 1];
+        instanceSphere(sphere, position, rotation, scale, origin, new Vector3d(), out);
+        return out;
+    }
+
+    /**
+     * A model's sphere where an instance puts it, see {@link #instanceSphere(double[], double[],
+     * Quaterniondc, double, double[])}, making nothing new.
+     *
+     * @param sphere The sphere, x, y, z from the model's origin, radius.
+     * @param position Where the instance puts the model's frame, in the world.
+     * @param rotation The instance's turn.
+     * @param scale The instance's scale.
+     * @param origin The model's origin, in its frame.
+     * @param scratch A vector to work in.
+     * @param out Receives the sphere in the world.
+     */
+    public static void instanceSphere(
+            double @NonNull [] sphere,
+            double @NonNull [] position,
+            @NonNull Quaterniondc rotation,
+            double scale,
+            double @NonNull [] origin,
+            @NonNull Vector3d scratch,
+            double @NonNull [] out) {
+        scratch.set(origin[0] + sphere[0], origin[1] + sphere[1], origin[2] + sphere[2]);
+        rotation.transform(scratch.mul(scale));
+        out[0] = scratch.x + position[0];
+        out[1] = scratch.y + position[1];
+        out[2] = scratch.z + position[2];
+        out[AXES] = sphere[AXES] * scale;
     }
 
     /**

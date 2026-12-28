@@ -174,6 +174,12 @@ public class SunShadowCache {
     /** The texels {@link #invalidate} works out, reused. Render thread. */
     private final int[] invalidRect = new int[RECT_VALUES];
 
+    /** How far the cascade being planned shifts, in texels, x then y. */
+    private final int[] shiftScratch = new int[2];
+
+    /** A vector {@link #shiftOf} works in. */
+    private final Vector4d shiftCorner = new Vector4d();
+
     /** A vector {@link #invalidate} works in. Render thread. */
     private final Vector4d invalidCorner = new Vector4d();
 
@@ -521,13 +527,15 @@ public class SunShadowCache {
                             || !wanted.direction.equals(placement.direction)
                             || wanted.radius != placement.radius;
             if (moved) {
-                final int[] shift =
-                        scrollable(placement, wanted) ? shiftOf(placement, wanted) : null;
+                final int[] shift = shiftScratch;
+                final boolean scrolls =
+                        scrollable(placement, wanted)
+                                && shiftOf(placement, wanted, shift, shiftCorner);
                 copy(wanted, placement);
                 placement.valid = true;
                 sunBehind[i] = !placement.direction.equals(sun);
                 sunRedrawn |= catchUp;
-                if (shift != null) {
+                if (scrolls) {
                     cascade.redraw = Redraw.SCROLL;
                     cascade.scroll[0] = shift[0];
                     cascade.scroll[1] = shift[1];
@@ -724,7 +732,10 @@ public class SunShadowCache {
                 || from.mapSize != to.mapSize) {
             return false;
         }
-        final double along = new Vector3d(to.center).sub(from.center).dot(from.direction);
+        final double along =
+                (to.center.x - from.center.x) * from.direction.x
+                        + (to.center.y - from.center.y) * from.direction.y
+                        + (to.center.z - from.center.z) * from.direction.z;
         return Math.abs(along) < from.texelSize / 2;
     }
 
@@ -735,20 +746,24 @@ public class SunShadowCache {
      *
      * @param from Where it is.
      * @param to Where it goes, {@link #scrollable} from it.
-     * @return The shift in x and y, one of them 0, or null if it can't be shifted.
+     * @param shift Receives the shift in x and y, one of them 0 if it can be shifted.
+     * @param scratch A vector to work in.
+     * @return True if it can be shifted.
      */
-    static int[] shiftOf(@NonNull Placement from, @NonNull Placement to) {
-        final double[] before = texelOf(from, from.center);
-        final double[] after = texelOf(to, from.center);
-        final int[] shift = {
-            (int) Math.rint(after[0] - before[0]), (int) Math.rint(after[1] - before[1])
-        };
-        if ((shift[0] != 0) == (shift[1] != 0)
-                || Math.abs(shift[0]) >= from.mapSize
-                || Math.abs(shift[1]) >= from.mapSize) {
-            return null;
-        }
-        return shift;
+    static boolean shiftOf(
+            @NonNull Placement from,
+            @NonNull Placement to,
+            int @NonNull [] shift,
+            @NonNull Vector4d scratch) {
+        toMap(from, from.center, scratch);
+        final double beforeX = scratch.x;
+        final double beforeY = scratch.y;
+        toMap(to, from.center, scratch);
+        shift[0] = (int) Math.rint(scratch.x - beforeX);
+        shift[1] = (int) Math.rint(scratch.y - beforeY);
+        return (shift[0] != 0) != (shift[1] != 0)
+                && Math.abs(shift[0]) < from.mapSize
+                && Math.abs(shift[1]) < from.mapSize;
     }
 
     /**
@@ -756,17 +771,14 @@ public class SunShadowCache {
      *
      * @param placement The cascade.
      * @param point The world point.
-     * @return Its texel coordinates, not rounded.
+     * @param out Receives its texel coordinates, not rounded, in x and y.
      */
-    static double[] texelOf(@NonNull Placement placement, @NonNull Vector3dc point) {
-        final Vector4d at =
-                new Vector4d(point, 1)
-                        .sub(placement.center.x, placement.center.y, placement.center.z, 0);
-        placement.fromCenter.transform(at);
-        return new double[] {
-            (at.x / at.w * 0.5 + 0.5) * placement.mapSize,
-            (at.y / at.w * 0.5 + 0.5) * placement.mapSize
-        };
+    private static void toMap(
+            @NonNull Placement placement, @NonNull Vector3dc point, @NonNull Vector4d out) {
+        out.set(point, 1).sub(placement.center.x, placement.center.y, placement.center.z, 0);
+        placement.fromCenter.transform(out);
+        out.x = (out.x / out.w * 0.5 + 0.5) * placement.mapSize;
+        out.y = (out.y / out.w * 0.5 + 0.5) * placement.mapSize;
     }
 
     /**

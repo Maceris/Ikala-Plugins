@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.Allocations;
 import com.ikalagaming.graphics.LightHandle;
 import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.lights.LightRegistry;
@@ -11,8 +12,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -130,7 +133,7 @@ class PointShadowsTest {
         torch(registry, 5, 2, 0);
         final PointShadows points = new PointShadows();
         plan(points, registry, 1);
-        final int map = points.maps().getFirst();
+        final int map = points.maps().getInt(0);
         final Vector3d center = new Vector3d(points.center(map));
         final Vector3f[] sides = {
             new Vector3f(3, 0.5f, -1),
@@ -156,10 +159,47 @@ class PointShadowsTest {
             final float z = clip.z / clip.w;
             assertTrue(Math.abs(x) < 1 && Math.abs(y) < 1, "Face " + face);
             assertTrue(z > 0 && z < 1, "Face " + face);
-            final int[] origin = PointShadows.tileOrigin(map, face);
-            assertTrue(tiles.add(origin[0] + "," + origin[1]));
-            assertTrue(origin[0] + PointShadows.TILE_SIZE <= PointShadows.ATLAS_SIZE);
-            assertTrue(origin[1] + PointShadows.TILE_SIZE <= PointShadows.ATLAS_SIZE);
+            final int tileX = PointShadows.tileX(map, face);
+            final int tileY = PointShadows.tileY(map, face);
+            assertTrue(tiles.add(tileX + "," + tileY));
+            assertTrue(tileX + PointShadows.TILE_SIZE <= PointShadows.ATLAS_SIZE);
+            assertTrue(tileY + PointShadows.TILE_SIZE <= PointShadows.ATLAS_SIZE);
         }
+    }
+
+    /**
+     * Working out the shadows of many lights allocates nothing, whether they stay where they are or
+     * one moves and comes and goes from the budget.
+     */
+    @Test
+    @Tag("slow")
+    void testAllocatesNothing() {
+        Allocations.requireMeaningfulCounts();
+        final LightRegistry registry = new LightRegistry();
+        for (int i = 0; i < 40; ++i) {
+            torch(registry, 3 + i % 7 * 4.0, 2, i / 7 * 5.0);
+        }
+        final LightHandle walking = torch(registry, 0, 2, 0);
+        final PointShadows points = new PointShadows();
+        final float[] planes = everywhere();
+        final Vector3d at = new Vector3d(0, 2, 0);
+        final ByteBuffer entries =
+                ByteBuffer.allocateDirect(PointShadows.MAX_MAPS * PointShadows.MAP_ENTRY_SIZE);
+        final int[] frame = {0};
+        assertEquals(
+                0,
+                Allocations.perRun(
+                        () -> {
+                            at.x = ++frame[0] % 60;
+                            registry.move(OWNER, walking, at);
+                            points.plan(registry, EYE, planes, EYE, 8, 2);
+                            points.setDynamics(List.of());
+                            final List<PointShadows.Face> faces = points.facesToDraw();
+                            for (int i = 0; i < faces.size(); ++i) {
+                                points.drawn(faces.get(i));
+                            }
+                            points.movingFaces();
+                            points.write(entries, EYE);
+                        }));
     }
 }

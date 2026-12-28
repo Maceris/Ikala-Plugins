@@ -10,12 +10,12 @@ import static org.lwjgl.vulkan.VK13.*;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.DeviceTable;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
-import com.ikalagaming.graphics.vulkan.MeshRegistry;
 import com.ikalagaming.graphics.vulkan.SharedBuffer;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -34,10 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Ray tracing's bottom level acceleration structures: one per mesh in the standard and baked
@@ -75,28 +72,51 @@ public class RayTracingGeometry {
     private static final int COMPACT_DELAY =
             com.ikalagaming.graphics.GraphicsManager.MAX_FRAMES_IN_FLIGHT + 1;
 
-    /**
-     * What changed about a slot, as the arena wrote its mesh table.
-     *
-     * @param resident Whether it holds a mesh that can be drawn.
-     * @param generation The slot's generation.
-     * @param vertexOffset Where its vertices start.
-     * @param firstIndex Where its indices start.
-     * @param indexCount How many indices it has.
-     */
-    private record Change(
-            boolean resident, int generation, int vertexOffset, int firstIndex, int indexCount) {}
+    /** A compaction size query, and the structure waiting for it while there is one. */
+    @RequiredArgsConstructor
+    private static final class CompactWait {
+        /** The query in the pool. */
+        private final int query;
 
-    /**
-     * A structure waiting for its compacted size.
-     *
-     * @param arena Which arena's structures it is among.
-     * @param slot Its slot.
-     * @param handle The structure, to check it wasn't replaced meanwhile.
-     * @param query Its query in the pool.
-     * @param frame The frame number it was built in.
-     */
-    private record CompactWait(Arena arena, int slot, long handle, int query, long frame) {}
+        /** Which arena's structures the structure is among. */
+        private Arena arena;
+
+        /** Its slot. */
+        private int slot;
+
+        /** The structure, to check it wasn't replaced meanwhile. */
+        private long handle;
+
+        /** The frame number it was built in. */
+        private long frame;
+    }
+
+    /** One structure to build this frame. */
+    private static final class Build {
+        /** Its arena. */
+        private Arena arena;
+
+        /** Its slot. */
+        private int slot;
+
+        /** The slot's generation. */
+        private int generation;
+
+        /** Where the mesh's vertices start. */
+        private int vertexOffset;
+
+        /** Where its indices start. */
+        private int firstIndex;
+
+        /** How many triangles it has. */
+        private int triangles;
+
+        /** How many vertices it has. */
+        private int vertexCount;
+
+        /** Where its scratch memory starts, from the start of the frame's. */
+        private long scratchOffset;
+    }
 
     /** One arena's structures and their table. */
     public static final class Arena {
@@ -125,7 +145,7 @@ public class RayTracingGeometry {
         private int[] triangles = new int[0];
 
         /** The latest change of each slot not yet acted on, in order. */
-        private final LinkedHashMap<Integer, Change> pending = new LinkedHashMap<>();
+        private final SlotChanges pending = new SlotChanges();
 
         /**
          * The GPU table. -- GETTER -- The GPU table of structure addresses.
@@ -136,9 +156,6 @@ public class RayTracingGeometry {
 
         /** Table entries changed this frame. */
         private final DeviceTable.Entries entries = new DeviceTable.Entries(ENTRY_SIZE);
-
-        /** Takes the arena's changes into {@link #pending}. */
-        private final MeshRegistry.EntryWriter listener;
 
         /**
          * Set up for one arena.
@@ -157,16 +174,6 @@ public class RayTracingGeometry {
             this.vertexFormat = vertexFormat;
             this.name = name;
             table = new DeviceTable(state, name + " acceleration structure", ENTRY_SIZE, 256);
-            listener =
-                    (slot, resident, generation, vertexOffset, firstIndex, indexCount, min, max) ->
-                            pending.put(
-                                    slot,
-                                    new Change(
-                                            resident,
-                                            generation,
-                                            vertexOffset,
-                                            firstIndex,
-                                            indexCount));
         }
 
         /**
@@ -255,11 +262,29 @@ public class RayTracingGeometry {
     /** The pool the compacted sizes are written to. */
     private final long queryPool;
 
-    /** Query indices free for use. */
-    private final ArrayDeque<Integer> freeQueries = new ArrayDeque<>();
+    /** Queries free for use. */
+    private final ArrayDeque<CompactWait> freeWaits = new ArrayDeque<>(QUERY_CAPACITY);
 
     /** Structures waiting for their compacted size, oldest first. */
-    private final ArrayDeque<CompactWait> compactWaits = new ArrayDeque<>();
+    private final ArrayDeque<CompactWait> compactWaits = new ArrayDeque<>(QUERY_CAPACITY);
+
+    /** Every build made so far, this frame's first. */
+    private final List<Build> builds = new ArrayList<>();
+
+    /** How many structures there is room to describe builds of. */
+    private int buildRoom;
+
+    /** What is built this frame, or null before the first build. */
+    private VkAccelerationStructureGeometryKHR.Buffer geometries;
+
+    /** How it is built. */
+    private VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos;
+
+    /** How much of it is built. */
+    private VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges;
+
+    /** Points at each of {@link #ranges}. */
+    private PointerBuffer rangePointers;
 
     /** Counts frames, for when compaction sizes can be read. */
     private long frame;
@@ -301,11 +326,11 @@ public class RayTracingGeometry {
             queryPool = out.get(0);
         }
         for (int i = 0; i < QUERY_CAPACITY; ++i) {
-            freeQueries.add(i);
+            freeWaits.add(new CompactWait(i));
         }
         for (Arena arena : arenas) {
-            arena.geometry.setChangeListener(arena.listener);
-            arena.geometry.getRegistry().visitAll(arena.listener);
+            arena.geometry.setChangeListener(arena.pending);
+            arena.geometry.getRegistry().visitAll(arena.pending);
         }
     }
 
@@ -362,14 +387,38 @@ public class RayTracingGeometry {
     }
 
     /**
-     * One structure to build this frame.
+     * Make room to describe a frame's builds, and clear it.
      *
-     * @param arena Its arena.
-     * @param slot Its slot.
-     * @param change What the slot holds.
-     * @param vertexCount How many vertices the mesh has.
+     * @param count How many structures are built.
      */
-    private record Build(Arena arena, int slot, Change change, int vertexCount) {}
+    private void describeBuilds(int count) {
+        if (count > buildRoom) {
+            freeBuildDescriptions();
+            buildRoom = Math.max(count, Math.max(16, 2 * buildRoom));
+            geometries = VkAccelerationStructureGeometryKHR.calloc(buildRoom);
+            infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(buildRoom);
+            ranges = VkAccelerationStructureBuildRangeInfoKHR.calloc(buildRoom);
+            rangePointers = MemoryUtil.memAllocPointer(buildRoom);
+        }
+        geometries.limit(count);
+        infos.limit(count);
+        ranges.limit(count);
+        rangePointers.limit(count);
+        MemoryUtil.memSet(geometries, 0);
+        MemoryUtil.memSet(infos, 0);
+        MemoryUtil.memSet(ranges, 0);
+    }
+
+    /** Free the memory the builds are described in. */
+    private void freeBuildDescriptions() {
+        if (buildRoom > 0) {
+            geometries.free();
+            infos.free();
+            ranges.free();
+            MemoryUtil.memFree(rangePointers);
+            buildRoom = 0;
+        }
+    }
 
     /**
      * Free removed meshes' structures and build up to the budget of new ones, all in one call.
@@ -385,193 +434,178 @@ public class RayTracingGeometry {
             int triangleBudget,
             @NonNull MemoryStack stack) {
         waiting = 0;
-        if (standard.pending.isEmpty() && baked.pending.isEmpty()) {
+        if (standard.pending.size() == 0 && baked.pending.size() == 0) {
             // Most frames, once everything is built
             lastBuiltTriangles = 0;
             return;
         }
-        final List<Build> builds = new ArrayList<>();
+        int n = 0;
         int budget = triangleBudget;
         for (Arena arena : arenas) {
-            Iterator<Map.Entry<Integer, Change>> it = arena.pending.entrySet().iterator();
-            while (it.hasNext()) {
-                final Map.Entry<Integer, Change> entry = it.next();
-                final int slot = entry.getKey();
-                final Change change = entry.getValue();
+            final SlotChanges pending = arena.pending;
+            for (int c = 0; c < pending.size(); ++c) {
+                final int slot = pending.slot(c);
                 arena.ensureSlot(slot);
-                if (!change.resident() || change.indexCount() < 3) {
+                if (!pending.resident(c) || pending.indexCount(c) < 3) {
                     release(state, arena, slot);
-                    it.remove();
+                    pending.remove(c);
                     continue;
                 }
+                final int generation = pending.generation(c);
                 final int vertexCount =
-                        arena.geometry.getRegistry().vertexCountOf(slot, change.generation());
+                        arena.geometry.getRegistry().vertexCountOf(slot, generation);
                 if (vertexCount <= 0) {
                     // Removed since, which a later change will say
-                    it.remove();
+                    pending.remove(c);
                     continue;
                 }
                 if (arena.handles[slot] != VK_NULL_HANDLE
-                        && arena.generations[slot] == change.generation()) {
+                        && arena.generations[slot] == generation) {
                     // Already built, as when the arena was visited whole at the start
-                    it.remove();
+                    pending.remove(c);
                     continue;
                 }
-                final int count = change.indexCount() / 3;
-                if (!builds.isEmpty() && count > budget) {
+                final int count = pending.indexCount(c) / 3;
+                if (n > 0 && count > budget) {
                     ++waiting;
                     continue;
                 }
                 budget -= count;
-                builds.add(new Build(arena, slot, change, vertexCount));
-                it.remove();
+                if (n == builds.size()) {
+                    builds.add(new Build());
+                }
+                final Build b = builds.get(n++);
+                b.arena = arena;
+                b.slot = slot;
+                b.generation = generation;
+                b.vertexOffset = pending.vertexOffset(c);
+                b.firstIndex = pending.firstIndex(c);
+                b.triangles = count;
+                b.vertexCount = vertexCount;
+                pending.remove(c);
             }
+            pending.squeeze();
         }
         lastBuiltTriangles = triangleBudget - budget;
-        if (builds.isEmpty()) {
+        if (n == 0) {
             return;
         }
 
-        final int n = builds.size();
-        final VkAccelerationStructureGeometryKHR.Buffer geometries =
-                VkAccelerationStructureGeometryKHR.calloc(n);
-        final VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos =
-                VkAccelerationStructureBuildGeometryInfoKHR.calloc(n);
-        final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
-                VkAccelerationStructureBuildRangeInfoKHR.calloc(n);
-        final PointerBuffer rangePointers = MemoryUtil.memAllocPointer(n);
+        describeBuilds(n);
         final VkAccelerationStructureBuildSizesInfoKHR sizes =
                 VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
         final LongBuffer handleOut = stack.mallocLong(1);
         final long alignment = state.device.physical.accelerationScratchAlignment;
-        final long[] scratchOffsets = new long[n];
-        final int[] queries = new int[n];
         long scratchBytes = 0;
-        try {
-            for (int i = 0; i < n; ++i) {
-                // Each build its own frame on the stack: hundreds can build in one frame
-                try (MemoryStack each = stack.push()) {
-                    final Build b = builds.get(i);
-                    final Arena arena = b.arena();
-                    final Change change = b.change();
-                    final GeometryArena geometry = arena.geometry;
-                    final int triangleCount = change.indexCount() / 3;
-                    final VkAccelerationStructureGeometryKHR g = geometries.get(i);
-                    g.sType$Default()
-                            .geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
-                            // Instances say whether they are opaque, see rt_instances.comp
-                            .flags(0);
-                    g.geometry()
-                            .triangles()
-                            .sType$Default()
-                            .vertexFormat(arena.vertexFormat)
-                            .vertexStride(geometry.getVertexStride())
-                            .maxVertex(b.vertexCount() - 1)
-                            .indexType(VK_INDEX_TYPE_UINT32);
-                    g.geometry()
-                            .triangles()
-                            .vertexData()
-                            .deviceAddress(
-                                    geometry.getVertices().deviceAddress
-                                            + (long) change.vertexOffset()
-                                                    * geometry.getVertexStride());
-                    g.geometry()
-                            .triangles()
-                            .indexData()
-                            .deviceAddress(
-                                    geometry.getIndices().deviceAddress
-                                            + (long) change.firstIndex() * Integer.BYTES);
-                    final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(i);
-                    info.sType$Default()
-                            .type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
-                            .flags(
-                                    VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
-                                            | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
-                            .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
-                            .geometryCount(1)
-                            .pGeometries(VkAccelerationStructureGeometryKHR.create(g.address(), 1));
-                    vkGetAccelerationStructureBuildSizesKHR(
-                            state.device.logical,
-                            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                            info,
-                            each.ints(triangleCount),
-                            sizes);
-
-                    release(state, arena, b.slot());
-                    final SharedBuffer memory =
-                            SharedBuffer.allocateDeviceLocal(
-                                    sizes.accelerationStructureSize(),
-                                    state,
-                                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-                    final long handle =
-                            createStructure(
-                                    state,
-                                    memory,
-                                    sizes.accelerationStructureSize(),
-                                    VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                    handleOut,
-                                    each);
-                    final int slot = b.slot();
-                    arena.handles[slot] = handle;
-                    arena.storage[slot] = memory;
-                    arena.addresses[slot] = structureAddress(state, handle, each);
-                    arena.generations[slot] = change.generation();
-                    arena.triangles[slot] = triangleCount;
-                    arena.writeEntry(slot);
-
-                    info.dstAccelerationStructure(handle);
-                    scratchOffsets[i] = scratchBytes;
-                    scratchBytes =
-                            SharedBuffer.align(scratchBytes + sizes.buildScratchSize(), alignment);
-                    ranges.get(i).primitiveCount(triangleCount);
-                    rangePointers.put(i, ranges.get(i).address());
-                }
-            }
-
-            final SharedBuffer buffer = scratchFor(state, scratchBytes + alignment);
-            final long base = SharedBuffer.align(buffer.deviceAddress, alignment);
-            for (int i = 0; i < n; ++i) {
-                infos.get(i).scratchData().deviceAddress(base + scratchOffsets[i]);
-            }
-            vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
-
-            // Compacted sizes, for as many structures as there are free queries
-            final LongBuffer toQuery = stack.mallocLong(1);
-            for (int i = 0; i < n; ++i) {
-                queries[i] = freeQueries.isEmpty() ? -1 : freeQueries.poll();
-            }
-            Commands.memoryBarrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                    VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-            for (int i = 0; i < n; ++i) {
-                if (queries[i] < 0) {
-                    continue;
-                }
+        for (int i = 0; i < n; ++i) {
+            // Each build its own frame on the stack: hundreds can build in one frame
+            try (MemoryStack each = stack.push()) {
                 final Build b = builds.get(i);
-                vkCmdResetQueryPool(commandBuffer, queryPool, queries[i], 1);
-                toQuery.put(0, b.arena().handles[b.slot()]);
-                vkCmdWriteAccelerationStructuresPropertiesKHR(
-                        commandBuffer,
-                        toQuery,
-                        VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
-                        queryPool,
-                        queries[i]);
-                compactWaits.add(
-                        new CompactWait(
-                                b.arena(),
-                                b.slot(),
-                                b.arena().handles[b.slot()],
-                                queries[i],
-                                frame));
+                final Arena arena = b.arena;
+                final GeometryArena geometry = arena.geometry;
+                final int triangleCount = b.triangles;
+                final VkAccelerationStructureGeometryKHR g = geometries.get(i);
+                g.sType$Default()
+                        .geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
+                        // Instances say whether they are opaque, see rt_instances.comp
+                        .flags(0);
+                g.geometry()
+                        .triangles()
+                        .sType$Default()
+                        .vertexFormat(arena.vertexFormat)
+                        .vertexStride(geometry.getVertexStride())
+                        .maxVertex(b.vertexCount - 1)
+                        .indexType(VK_INDEX_TYPE_UINT32);
+                g.geometry()
+                        .triangles()
+                        .vertexData()
+                        .deviceAddress(
+                                geometry.getVertices().deviceAddress
+                                        + (long) b.vertexOffset * geometry.getVertexStride());
+                g.geometry()
+                        .triangles()
+                        .indexData()
+                        .deviceAddress(
+                                geometry.getIndices().deviceAddress
+                                        + (long) b.firstIndex * Integer.BYTES);
+                final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(i);
+                info.sType$Default()
+                        .type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
+                        .flags(
+                                VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+                                        | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
+                        .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
+                        .geometryCount(1)
+                        .pGeometries(VkAccelerationStructureGeometryKHR.create(g.address(), 1));
+                vkGetAccelerationStructureBuildSizesKHR(
+                        state.device.logical,
+                        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                        info,
+                        each.ints(triangleCount),
+                        sizes);
+
+                release(state, arena, b.slot);
+                final SharedBuffer memory =
+                        SharedBuffer.allocateDeviceLocal(
+                                sizes.accelerationStructureSize(),
+                                state,
+                                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+                final long handle =
+                        createStructure(
+                                state,
+                                memory,
+                                sizes.accelerationStructureSize(),
+                                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                handleOut,
+                                each);
+                final int slot = b.slot;
+                arena.handles[slot] = handle;
+                arena.storage[slot] = memory;
+                arena.addresses[slot] = structureAddress(state, handle, each);
+                arena.generations[slot] = b.generation;
+                arena.triangles[slot] = triangleCount;
+                arena.writeEntry(slot);
+
+                info.dstAccelerationStructure(handle);
+                b.scratchOffset = scratchBytes;
+                scratchBytes =
+                        SharedBuffer.align(scratchBytes + sizes.buildScratchSize(), alignment);
+                ranges.get(i).primitiveCount(triangleCount);
+                rangePointers.put(i, ranges.get(i).address());
             }
-        } finally {
-            geometries.free();
-            infos.free();
-            ranges.free();
-            MemoryUtil.memFree(rangePointers);
+        }
+
+        final SharedBuffer buffer = scratchFor(state, scratchBytes + alignment);
+        final long base = SharedBuffer.align(buffer.deviceAddress, alignment);
+        for (int i = 0; i < n; ++i) {
+            infos.get(i).scratchData().deviceAddress(base + builds.get(i).scratchOffset);
+        }
+        vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
+
+        // Compacted sizes, for as many structures as there are free queries
+        final LongBuffer toQuery = stack.mallocLong(1);
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+        for (int i = 0; i < n && !freeWaits.isEmpty(); ++i) {
+            final Build b = builds.get(i);
+            final CompactWait wait = freeWaits.poll();
+            wait.arena = b.arena;
+            wait.slot = b.slot;
+            wait.handle = b.arena.handles[b.slot];
+            wait.frame = frame;
+            vkCmdResetQueryPool(commandBuffer, queryPool, wait.query, 1);
+            toQuery.put(0, wait.handle);
+            vkCmdWriteAccelerationStructuresPropertiesKHR(
+                    commandBuffer,
+                    toQuery,
+                    VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
+                    queryPool,
+                    wait.query);
+            compactWaits.add(wait);
         }
     }
 
@@ -589,26 +623,26 @@ public class RayTracingGeometry {
         final LongBuffer size = stack.mallocLong(1);
         final LongBuffer handleOut = stack.mallocLong(1);
         int copies = 0;
-        while (!compactWaits.isEmpty() && compactWaits.peek().frame() + COMPACT_DELAY <= frame) {
+        while (!compactWaits.isEmpty() && compactWaits.peek().frame + COMPACT_DELAY <= frame) {
             final CompactWait wait = compactWaits.poll();
             final int result =
                     vkGetQueryPoolResults(
                             state.device.logical,
                             queryPool,
-                            wait.query(),
+                            wait.query,
                             1,
                             size,
                             Long.BYTES,
                             VK_QUERY_RESULT_64_BIT);
-            freeQueries.add(wait.query());
-            final Arena arena = wait.arena();
+            freeWaits.add(wait);
+            final Arena arena = wait.arena;
             if (result != VK_SUCCESS
-                    || wait.slot() >= arena.handles.length
-                    || arena.handles[wait.slot()] != wait.handle()) {
+                    || wait.slot >= arena.handles.length
+                    || arena.handles[wait.slot] != wait.handle) {
                 continue;
             }
             final long compactBytes = size.get(0);
-            final SharedBuffer old = arena.storage[wait.slot()];
+            final SharedBuffer old = arena.storage[wait.slot];
             if (compactBytes <= 0 || compactBytes >= old.allocationInfo.size()) {
                 continue;
             }
@@ -631,10 +665,10 @@ public class RayTracingGeometry {
                         commandBuffer,
                         VkCopyAccelerationStructureInfoKHR.calloc(each)
                                 .sType$Default()
-                                .src(wait.handle())
+                                .src(wait.handle)
                                 .dst(handle)
                                 .mode(VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR));
-                final int slot = wait.slot();
+                final int slot = wait.slot;
                 final int generation = arena.generations[slot];
                 final int triangleCount = arena.triangles[slot];
                 release(state, arena, slot);
@@ -775,6 +809,7 @@ public class RayTracingGeometry {
                 scratch[i] = null;
             }
         }
+        freeBuildDescriptions();
         vkDestroyQueryPool(state.device.logical, queryPool, null);
     }
 }

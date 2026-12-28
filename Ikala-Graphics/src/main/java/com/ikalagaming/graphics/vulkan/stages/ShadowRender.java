@@ -29,16 +29,14 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Renders the scene depth from the directional light into each cascade shadow map. The near cascade
@@ -57,6 +55,24 @@ public class ShadowRender implements RenderStage {
     private static final int[] STORAGE_BINDINGS = {
         ShaderBindings.Shadow.MODEL_MATRICES_BINDING, ShaderBindings.Shadow.MATERIALS_BINDING
     };
+
+    /** Where the camera counts as being with no scene. */
+    private static final Vector3dc ORIGIN = new Vector3d();
+
+    /** The baked meshes near a point light, kept. Render thread. */
+    private final SectionManager.Casters casters = new SectionManager.Casters();
+
+    /** The matrix of a point light shadow face, kept. */
+    private final Matrix4f faceMatrix = new Matrix4f();
+
+    /** The planes of a point light shadow face, kept. */
+    private final float[] facePlanes = new float[FrustumPlanes.FLOATS];
+
+    /** The center of a section being culled, kept. */
+    private final Vector3f sectionCenter = new Vector3f();
+
+    /** How far a section reaches from its center. */
+    private static final Vector3fc SECTION_EXTENTS = new Vector3f(Sections.SECTION_SIZE / 2f);
 
     /** The storage buffers, kept. Render thread. */
     private final SharedBuffer[] storageBufferScratch = new SharedBuffer[2];
@@ -371,7 +387,7 @@ public class ShadowRender implements RenderStage {
                                     || !GraphicsManager.getSettings().volumeShadows
                             ? VolumeBricks.Members.NONE
                             : vulkanState.sections.getStandInSections(),
-                    scene == null ? new Vector3d() : scene.getCamera().getPosition());
+                    scene == null ? ORIGIN : scene.getCamera().getPosition());
         }
 
         // Skinned shadow casters culled into each cascade, now the cascades are placed
@@ -542,16 +558,11 @@ public class ShadowRender implements RenderStage {
             renderFaces(
                     commandBuffer, state, frameData, frameData.pointAtlas, faces, camera, false);
             endWriting(commandBuffer, frameData.pointAtlas, stack);
-            faces.forEach(points::drawn);
-        }
-        final List<PointShadows.Face> moving = new ArrayList<>();
-        for (int map : points.maps()) {
-            if (!points.dynamics(map).isEmpty()) {
-                for (int face = 0; face < PointShadows.FACES; ++face) {
-                    moving.add(new PointShadows.Face(map, face));
-                }
+            for (int i = 0; i < faces.size(); ++i) {
+                points.drawn(faces.get(i));
             }
         }
+        final List<PointShadows.Face> moving = points.movingFaces();
         if (!moving.isEmpty()) {
             beginWriting(
                     commandBuffer, frameData.pointDynamicAtlas, VK_IMAGE_LAYOUT_UNDEFINED, stack);
@@ -624,12 +635,10 @@ public class ShadowRender implements RenderStage {
             final MeshRegistry registry = arena.getRegistry();
             final ByteBuffer pushConstants =
                     stack.calloc(ShaderBindings.Shadow.PUSH_CONSTANTS_SIZE);
-            final Matrix4f matrix = new Matrix4f();
-            final float[] planes = new float[FrustumPlanes.FLOATS];
-            final Vector3f center = new Vector3f();
-            final Vector3f extents = new Vector3f();
+            final Matrix4f matrix = faceMatrix;
             final float half = Sections.SECTION_SIZE / 2f;
-            final Map<Integer, List<SectionManager.Caster>> casters = new HashMap<>();
+            // The map the casters are gathered for: a map's faces follow each other
+            int gathered = -1;
             VkViewport.Buffer viewports = VkViewport.calloc(1, stack);
             VkRect2D.Buffer scissors = VkRect2D.calloc(1, stack);
             VkClearAttachment.Buffer clear = VkClearAttachment.calloc(1, stack);
@@ -637,29 +646,26 @@ public class ShadowRender implements RenderStage {
             clear.get(0).clearValue().depthStencil().depth(1.0f);
             VkClearRect.Buffer clearRect = VkClearRect.calloc(1, stack);
             clearRect.get(0).layerCount(1);
-            for (PointShadows.Face face : faces) {
-                final int[] origin = PointShadows.tileOrigin(face.map(), face.face());
-                viewports
-                        .get(0)
-                        .x(origin[0])
-                        .y(origin[1])
-                        .width(tile)
-                        .height(tile)
-                        .minDepth(0)
-                        .maxDepth(1);
+            for (int f = 0; f < faces.size(); ++f) {
+                final PointShadows.Face face = faces.get(f);
+                final int tileX = PointShadows.tileX(face.map(), face.face());
+                final int tileY = PointShadows.tileY(face.map(), face.face());
+                viewports.get(0).x(tileX).y(tileY).width(tile).height(tile).minDepth(0).maxDepth(1);
                 vkCmdSetViewport(commandBuffer, 0, viewports);
-                scissors.get(0).offset().set(origin[0], origin[1]);
+                scissors.get(0).offset().set(tileX, tileY);
                 scissors.get(0).extent().set(tile, tile);
                 vkCmdSetScissor(commandBuffer, 0, scissors);
                 if (!dynamics) {
-                    clearRect.get(0).rect().offset().set(origin[0], origin[1]);
+                    clearRect.get(0).rect().offset().set(tileX, tileY);
                     clearRect.get(0).rect().extent().set(tile, tile);
                     vkCmdClearAttachments(commandBuffer, clear, clearRect);
                 }
                 points.faceMatrix(face.map(), face.face(), camera, matrix);
                 matrix.get(0, pushConstants);
                 if (dynamics) {
-                    for (MovingCasters.Dynamic dynamic : points.dynamics(face.map())) {
+                    final List<MovingCasters.Dynamic> inReach = points.dynamics(face.map());
+                    for (int d = 0; d < inReach.size(); ++d) {
+                        final MovingCasters.Dynamic dynamic = inReach.get(d);
                         pushConstants.putInt(POINT_PLACE_OFFSET, dynamic.slot());
                         for (int i = 0; i < dynamic.meshes().size(); ++i) {
                             final MeshHandle mesh = dynamic.meshes().get(i);
@@ -685,22 +691,23 @@ public class ShadowRender implements RenderStage {
                     }
                     continue;
                 }
-                FrustumPlanes.extract(matrix, planes);
-                final List<SectionManager.Caster> nearby =
-                        casters.computeIfAbsent(
-                                face.map(),
-                                m -> state.sections.casters(points.center(m), points.range(m)));
-                for (SectionManager.Caster caster : nearby) {
-                    final Vector3dc corner = caster.origin();
+                FrustumPlanes.extract(matrix, facePlanes);
+                if (face.map() != gathered) {
+                    gathered = face.map();
+                    state.sections.gatherCasters(
+                            points.center(gathered), points.range(gathered), casters);
+                }
+                for (int c = 0; c < casters.size(); ++c) {
+                    final MeshHandle mesh = casters.mesh(c);
+                    final Vector3dc corner = casters.origin(c);
                     final float x = (float) (corner.x() - camera.x());
                     final float y = (float) (corner.y() - camera.y());
                     final float z = (float) (corner.z() - camera.z());
-                    center.set(x + half, y + half, z + half);
-                    extents.set(half);
-                    if (!FrustumPlanes.boxInside(planes, center, extents)) {
+                    sectionCenter.set(x + half, y + half, z + half);
+                    if (!FrustumPlanes.boxInside(facePlanes, sectionCenter, SECTION_EXTENTS)) {
                         continue;
                     }
-                    final MeshRegistry.Location at = registry.locate(caster.mesh());
+                    final MeshRegistry.Location at = registry.locate(mesh);
                     if (at == null) {
                         continue;
                     }
@@ -719,7 +726,7 @@ public class ShadowRender implements RenderStage {
                             pushConstants);
                     vkCmdDrawIndexed(
                             commandBuffer,
-                            caster.mesh().indexCount(),
+                            mesh.indexCount(),
                             1,
                             at.firstIndex(),
                             at.vertexOffset(),
@@ -728,6 +735,8 @@ public class ShadowRender implements RenderStage {
             }
             vkCmdEndRendering(commandBuffer);
         }
+        // So an unloaded plugin's meshes can go
+        casters.clear();
     }
 
     /**
@@ -751,9 +760,9 @@ public class ShadowRender implements RenderStage {
         final TextureInfoVulkan copy = state.perFrameData[state.frameIndex].cascadeScrollCopy;
         final int size = SunShadowCache.STATIC_MAP_SIZE;
         // Once earlier frames are done reading the map, and the last shift is done with the copy
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {map},
+                map,
                 Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -761,9 +770,9 @@ public class ShadowRender implements RenderStage {
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 stack);
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {copy},
+                copy,
                 Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -786,9 +795,9 @@ public class ShadowRender implements RenderStage {
                 copy.texture,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 region);
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {copy},
+                copy,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 Commands.LIGHTING_STAGES,
@@ -796,9 +805,9 @@ public class ShadowRender implements RenderStage {
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                 stack);
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {map},
+                map,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -867,9 +876,9 @@ public class ShadowRender implements RenderStage {
             @NonNull TextureInfoVulkan map,
             int oldLayout,
             @NonNull MemoryStack stack) {
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {map},
+                map,
                 Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -892,9 +901,9 @@ public class ShadowRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull TextureInfoVulkan map,
             @NonNull MemoryStack stack) {
-        transitionShadowMaps(
+        transitionShadowMap(
                 commandBuffer,
-                new TextureInfoVulkan[] {map},
+                map,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
                         | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -1214,10 +1223,10 @@ public class ShadowRender implements RenderStage {
     }
 
     /**
-     * Record a barrier for all the shadow maps.
+     * Record a barrier for a shadow map.
      *
      * @param commandBuffer The command buffer to record into.
-     * @param shadowMaps The shadow maps.
+     * @param map The shadow map.
      * @param srcStage The source VkPipelineStageFlags2.
      * @param srcAccess The source VkAccessFlags2.
      * @param dstStage The destination VkPipelineStageFlags2.
@@ -1226,9 +1235,9 @@ public class ShadowRender implements RenderStage {
      * @param newLayout The layout to transition to.
      * @param stack The stack to allocate on.
      */
-    private static void transitionShadowMaps(
+    private static void transitionShadowMap(
             @NonNull VkCommandBuffer commandBuffer,
-            @NonNull TextureInfoVulkan[] shadowMaps,
+            @NonNull TextureInfoVulkan map,
             long srcStage,
             long srcAccess,
             long dstStage,
@@ -1236,20 +1245,18 @@ public class ShadowRender implements RenderStage {
             int oldLayout,
             int newLayout,
             @NonNull MemoryStack stack) {
-        final long barriers = Commands.imageBarriers(stack, shadowMaps.length);
-        for (int i = 0; i < shadowMaps.length; i++) {
-            Commands.putImageBarrier(
-                    Commands.barrierAt(barriers, i),
-                    shadowMaps[i].texture,
-                    VK_IMAGE_ASPECT_DEPTH_BIT,
-                    srcStage,
-                    srcAccess,
-                    dstStage,
-                    dstAccess,
-                    oldLayout,
-                    newLayout);
-        }
-        Commands.pipelineImageBarriers(commandBuffer, barriers, shadowMaps.length, stack);
+        final long barriers = Commands.imageBarriers(stack, 1);
+        Commands.putImageBarrier(
+                Commands.barrierAt(barriers, 0),
+                map.texture,
+                VK_IMAGE_ASPECT_DEPTH_BIT,
+                srcStage,
+                srcAccess,
+                dstStage,
+                dstAccess,
+                oldLayout,
+                newLayout);
+        Commands.pipelineImageBarriers(commandBuffer, barriers, 1, stack);
     }
 
     /**

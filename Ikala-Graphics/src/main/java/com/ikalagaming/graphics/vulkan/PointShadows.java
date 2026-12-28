@@ -2,6 +2,8 @@ package com.ikalagaming.graphics.vulkan;
 
 import com.ikalagaming.graphics.scene.lights.LightRegistry;
 import com.ikalagaming.graphics.scene.lights.LightTree;
+import com.ikalagaming.util.IntArrayList;
+import com.ikalagaming.util.LongIntMap;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -12,11 +14,8 @@ import org.joml.Vector3f;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.function.IntPredicate;
 
 /**
  * Which point lights cast shadows this frame, and their cube maps. A {@link LightTree} picks what
@@ -109,11 +108,22 @@ public class PointShadows {
         /** Whether every face has been drawn at least once. */
         boolean ready;
 
-        /** The slots of the lights that use it. */
-        int[] members = new int[0];
-
         /** The instances that move within its reach this frame. */
         final List<MovingCasters.Dynamic> dynamics = new ArrayList<>();
+
+        /**
+         * Start over for another light.
+         *
+         * @param slot The slot of the light it is drawn from.
+         */
+        void reset(int slot) {
+            representative = slot;
+            center.zero();
+            range = 0;
+            dirty = ALL_FACES;
+            ready = false;
+            dynamics.clear();
+        }
     }
 
     /**
@@ -124,14 +134,50 @@ public class PointShadows {
      */
     public record Face(int map, int face) {}
 
+    /** Every face of every map, by map and then face, so asking for some makes none. */
+    private static final Face[] ALL_MAP_FACES = new Face[MAX_MAPS * FACES];
+
+    static {
+        for (int i = 0; i < ALL_MAP_FACES.length; ++i) {
+            ALL_MAP_FACES[i] = new Face(i / FACES, i % FACES);
+        }
+    }
+
     /** The maps, by index; null where free. */
     private final CubeMap[] maps = new CubeMap[MAX_MAPS];
 
+    /** What each index's map is while it isn't free, kept so a new light makes none. */
+    private final CubeMap[] madeMaps = new CubeMap[MAX_MAPS];
+
     /** Which map each shadow-casting light uses this frame, by light slot, ready maps only. */
-    private final Map<Integer, Integer> mapOfLight = new HashMap<>();
+    private final LongIntMap mapOfLight = new LongIntMap(MAX_MAPS);
 
     /** The maps in the order the cut put them, most important first. */
-    private final List<Integer> order = new ArrayList<>();
+    private final IntArrayList order = new IntArrayList();
+
+    /** The faces to draw this frame, see {@link #facesToDraw}. */
+    private final List<Face> due = new ArrayList<>();
+
+    /** The faces something moves in this frame, see {@link #movingFaces}. */
+    private final List<Face> moving = new ArrayList<>();
+
+    /** Which map each part of the cut has, or -1. */
+    private final int[] chosen = new int[MAX_MAPS];
+
+    /** Which maps the cut keeps. */
+    private final boolean[] used = new boolean[MAX_MAPS];
+
+    /** Whether a map is drawn from the light in a slot, kept so planning makes nothing. */
+    private final IntPredicate representative = this::isRepresentative;
+
+    /** Where a face is drawn from, in render space. */
+    private final Vector3f faceEye = new Vector3f();
+
+    /** What a face looks at, in render space. */
+    private final Vector3f faceTarget = new Vector3f();
+
+    /** The matrix of the face being written. */
+    private final Matrix4f writtenMatrix = new Matrix4f();
 
     /** Faces drawn again since this was made. */
     @Getter private long faceRedraws;
@@ -146,7 +192,7 @@ public class PointShadows {
     @Getter private int shadowedLights;
 
     /** The shadow-casting lights that can reach what is seen, gathered each frame. */
-    private final List<LightTree.Light> lights = new ArrayList<>();
+    private final LightTree tree = new LightTree();
 
     /** The frustum planes the lights are gathered with. */
     private float[] gatherPlanes;
@@ -154,11 +200,11 @@ public class PointShadows {
     /** The render space origin the lights are gathered with. */
     private final Vector3d gatherCamera = new Vector3d();
 
-    /** Gathers a light, kept so gathering makes nothing for the ones that cast no shadows. */
+    /** Gathers a light, kept so gathering makes nothing. */
     private final LightRegistry.LightVisitor gatherer = this::gather;
 
     /**
-     * Add a light to {@link #lights} if it casts shadows and can reach what is seen.
+     * Add a light to {@link #tree} if it casts shadows and can reach what is seen.
      *
      * @param light The light.
      */
@@ -176,9 +222,22 @@ public class PointShadows {
                 range)) {
             return;
         }
-        lights.add(
-                new LightTree.Light(
-                        light.slot(), at.x(), at.y(), at.z(), light.intensity(), range));
+        tree.add(light.slot(), at.x(), at.y(), at.z(), light.intensity(), range);
+    }
+
+    /**
+     * Whether a map is drawn from a light.
+     *
+     * @param slot The light's slot.
+     * @return True if one is.
+     */
+    private boolean isRepresentative(int slot) {
+        for (CubeMap map : maps) {
+            if (map != null && map.representative == slot) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -198,42 +257,25 @@ public class PointShadows {
             @NonNull Vector3dc camera,
             int budget,
             double shareExtent) {
-        lights.clear();
+        tree.clear();
         gatherPlanes = planes;
         gatherCamera.set(camera);
         registry.visit(gatherer);
-        castingLights = lights.size();
-        if (lights.isEmpty()) {
-            // What an empty cut comes to, without making the tree for it every frame
-            java.util.Arrays.fill(maps, null);
-            order.clear();
-            mapOfLight.clear();
-            shadowedLights = 0;
-            mapCount = 0;
-            return;
-        }
-        final Set<Integer> kept = new HashSet<>();
-        for (CubeMap map : maps) {
-            if (map != null) {
-                kept.add(map.representative);
-            }
-        }
-        final LightTree tree = new LightTree(lights);
+        castingLights = tree.lights().size();
+        order.clear();
+        mapOfLight.reset(castingLights);
+        shadowedLights = 0;
+        tree.build();
         final List<LightTree.Node> cut =
-                tree.cut(
-                        new double[] {eye.x(), eye.y(), eye.z()},
-                        Math.clamp(budget, 0, MAX_MAPS),
-                        shareExtent,
-                        kept);
+                tree.cut(eye, Math.clamp(budget, 0, MAX_MAPS), shareExtent, representative);
 
         // Maps keep their tiles while their representative stays the same
-        final boolean[] used = new boolean[MAX_MAPS];
-        final int[] chosen = new int[cut.size()];
+        java.util.Arrays.fill(used, false);
         for (int c = 0; c < cut.size(); ++c) {
-            final int representative = tree.lights().get(cut.get(c).representative()).slot();
+            final int slot = cut.get(c).getRepresentative().getSlot();
             chosen[c] = -1;
             for (int m = 0; m < MAX_MAPS; ++m) {
-                if (maps[m] != null && !used[m] && maps[m].representative == representative) {
+                if (maps[m] != null && !used[m] && maps[m].representative == slot) {
                     chosen[c] = m;
                     used[m] = true;
                     break;
@@ -245,35 +287,34 @@ public class PointShadows {
                 maps[m] = null;
             }
         }
-        order.clear();
-        mapOfLight.clear();
-        shadowedLights = 0;
         for (int c = 0; c < cut.size(); ++c) {
             final LightTree.Node node = cut.get(c);
-            final LightTree.Light center = tree.lights().get(node.representative());
+            final LightTree.Light center = node.getRepresentative();
             int m = chosen[c];
             if (m < 0) {
                 m = freeMap();
-                maps[m] = new CubeMap();
-                maps[m].representative = center.slot();
+                if (madeMaps[m] == null) {
+                    madeMaps[m] = new CubeMap();
+                }
+                maps[m] = madeMaps[m];
+                maps[m].reset(center.getSlot());
             }
             final CubeMap map = maps[m];
-            final float range = (float) node.range();
-            if (!map.center.equals(center.x(), center.y(), center.z()) || map.range != range) {
+            final float range = (float) node.getRange();
+            if (!map.center.equals(center.getX(), center.getY(), center.getZ())
+                    || map.range != range) {
                 // Moved or reaching further: draw it all again
-                map.center.set(center.x(), center.y(), center.z());
+                map.center.set(center.getX(), center.getY(), center.getZ());
                 map.range = range;
                 map.dirty = ALL_FACES;
             }
-            map.members = new int[node.lights().length];
-            for (int i = 0; i < map.members.length; ++i) {
-                map.members[i] = tree.lights().get(node.lights()[i]).slot();
-                if (map.ready) {
-                    mapOfLight.put(map.members[i], m);
-                    shadowedLights += 1;
+            if (map.ready) {
+                for (int i = 0; i < node.getLightCount(); ++i) {
+                    mapOfLight.put(tree.light(node, i).getSlot(), m);
                 }
+                shadowedLights += node.getLightCount();
             }
-            order.add(m);
+            order.addInt(m);
         }
         mapCount = cut.size();
     }
@@ -357,7 +398,8 @@ public class PointShadows {
                 continue;
             }
             map.dynamics.clear();
-            for (MovingCasters.Dynamic dynamic : dynamics) {
+            for (int i = 0; i < dynamics.size(); ++i) {
+                final MovingCasters.Dynamic dynamic = dynamics.get(i);
                 if (dynamic.position().distance(map.center) <= map.range + dynamic.radius()) {
                     map.dynamics.add(dynamic);
                 }
@@ -368,19 +410,36 @@ public class PointShadows {
     /**
      * The faces to draw this frame, in the cut's order, up to {@link #MAX_FACE_REDRAWS_PER_FRAME}.
      *
-     * @return The faces.
+     * @return The faces, good until this is called again. Don't modify the list.
      */
     public List<Face> facesToDraw() {
-        final List<Face> faces = new ArrayList<>();
-        for (int m : order) {
+        due.clear();
+        for (int i = 0; i < order.size(); ++i) {
+            final int m = order.getInt(i);
             final CubeMap map = maps[m];
-            for (int face = 0; face < FACES && faces.size() < MAX_FACE_REDRAWS_PER_FRAME; ++face) {
+            for (int face = 0; face < FACES && due.size() < MAX_FACE_REDRAWS_PER_FRAME; ++face) {
                 if ((map.dirty & (1 << face)) != 0) {
-                    faces.add(new Face(m, face));
+                    due.add(ALL_MAP_FACES[m * FACES + face]);
                 }
             }
         }
-        return faces;
+        return due;
+    }
+
+    /**
+     * Every face of the maps with something moving in reach, in the cut's order.
+     *
+     * @return The faces, good until this is called again. Don't modify the list.
+     */
+    public List<Face> movingFaces() {
+        moving.clear();
+        for (int i = 0; i < order.size(); ++i) {
+            final int m = order.getInt(i);
+            for (int face = 0; face < FACES && !maps[m].dynamics.isEmpty(); ++face) {
+                moving.add(ALL_MAP_FACES[m * FACES + face]);
+            }
+        }
+        return moving;
     }
 
     /**
@@ -403,9 +462,9 @@ public class PointShadows {
     /**
      * The maps this frame, in the cut's order.
      *
-     * @return Their indices.
+     * @return Their indices. Don't modify the list.
      */
-    public List<Integer> maps() {
+    public IntArrayList maps() {
         return order;
     }
 
@@ -446,21 +505,29 @@ public class PointShadows {
      * @return The map, or -1 if it casts no shadows this frame.
      */
     public int mapOf(int slot) {
-        final Integer map = mapOfLight.get(slot);
-        return map == null ? -1 : map;
+        return mapOfLight.get(slot);
     }
 
     /**
-     * Where a map's face is in the atlas: its first texel, x and y, with y counting up like the
-     * light stage's map coordinates.
+     * Where a map's face starts across the atlas.
      *
      * @param map The map.
      * @param face The face.
-     * @return x and y, in texels.
+     * @return Its first texel's x.
      */
-    public static int[] tileOrigin(int map, int face) {
-        final int tile = map * FACES + face;
-        return new int[] {(tile % TILES_ACROSS) * TILE_SIZE, (tile / TILES_ACROSS) * TILE_SIZE};
+    public static int tileX(int map, int face) {
+        return (map * FACES + face) % TILES_ACROSS * TILE_SIZE;
+    }
+
+    /**
+     * Where a map's face starts down the atlas, counting up like the light stage's map coordinates.
+     *
+     * @param map The map.
+     * @param face The face.
+     * @return Its first texel's y.
+     */
+    public static int tileY(int map, int face) {
+        return (map * FACES + face) / TILES_ACROSS * TILE_SIZE;
     }
 
     /**
@@ -477,13 +544,13 @@ public class PointShadows {
             int map, int face, @NonNull Vector3dc camera, @NonNull Matrix4f dest) {
         final CubeMap cube = maps[map];
         final Vector3f eye =
-                new Vector3f(
+                faceEye.set(
                         (float) (cube.center.x - camera.x()),
                         (float) (cube.center.y - camera.y()),
                         (float) (cube.center.z - camera.z()));
         final float halfWidth = TILE_SIZE / (float) (TILE_SIZE - 2 * GUARD_TEXELS);
         final float fieldOfView = 2 * (float) Math.atan(halfWidth);
-        final Vector3f target = new Vector3f(eye).add(DIRECTIONS[face]);
+        final Vector3f target = eye.add(DIRECTIONS[face], faceTarget);
         return dest.setPerspective(fieldOfView, 1, NEAR, Math.max(cube.range, 2 * NEAR), true)
                 .lookAt(eye, target, UPS[face]);
     }
@@ -495,7 +562,6 @@ public class PointShadows {
      * @param camera The camera's world position, the render space origin.
      */
     public void write(@NonNull ByteBuffer out, @NonNull Vector3dc camera) {
-        final Matrix4f matrix = new Matrix4f();
         for (int m = 0; m < MAX_MAPS; ++m) {
             final CubeMap map = maps[m];
             if (map == null) {
@@ -503,7 +569,7 @@ public class PointShadows {
             }
             final int base = m * MAP_ENTRY_SIZE;
             for (int face = 0; face < FACES; ++face) {
-                faceMatrix(m, face, camera, matrix).get(base + face * 16 * Float.BYTES, out);
+                faceMatrix(m, face, camera, writtenMatrix).get(base + face * 16 * Float.BYTES, out);
             }
             out.putFloat(base + MAP_CENTER_OFFSET, (float) (map.center.x - camera.x()));
             out.putFloat(
