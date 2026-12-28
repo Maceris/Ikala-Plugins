@@ -354,6 +354,26 @@ public final class Navigation implements ServerWorld.ChunkListener {
         forgetIfFull();
     }
 
+    /**
+     * Stamp the level 1 boxes around changed blocks: the ones holding them, and the ones holding a
+     * leaf or a body that could reach into them. Tick thread only.
+     *
+     * @param cells The changed blocks, as x, y and z.
+     * @param stamp The version.
+     */
+    private void stampNear(List<int[]> cells, long stamp) {
+        for (int[] cell : cells) {
+            for (int dy = -ChunkGroups.BOX; dy <= ChunkGroups.BOX; dy += ChunkGroups.BOX) {
+                for (int dz = -ChunkGroups.BOX; dz <= ChunkGroups.BOX; dz += ChunkGroups.BOX) {
+                    for (int dx = -ChunkGroups.BOX; dx <= ChunkGroups.BOX; dx += ChunkGroups.BOX) {
+                        boxStamps.put(
+                                Hierarchy.boxOf(cell[0] + dx, cell[1] + dy, cell[2] + dz), stamp);
+                    }
+                }
+            }
+        }
+    }
+
     /** Forget every stamp once there are too many, so they don't pile up. Tick thread only. */
     private void forgetIfFull() {
         if (boxStamps.size() + chunkStamps.size() > MAX_STAMPS) {
@@ -874,6 +894,10 @@ public final class Navigation implements ServerWorld.ChunkListener {
                 }
             }
             if (nearEdits) {
+                if (hierarchies.isEmpty()) {
+                    // Nothing that walks has searched, but what only swims keeps to its paths too
+                    stampNear(cells, stamp);
+                }
                 forgetIfFull();
             } else {
                 stampAround(summary.pos(), stamp);

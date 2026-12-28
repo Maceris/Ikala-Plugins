@@ -148,6 +148,19 @@ class TestWorldSaving {
             }
         }
         assertEquals(Set.of(), Saves.readRoadsPending(saveFolder, "world"));
+
+        // No longer waiting for its roads, it must load with them and the change
+        try (ServerWorld world =
+                new ServerWorld(saveFolder, "world", TestServerWorld.roadWorld(), SPAWN, 1, 0)) {
+            load(world, pos);
+            assertEquals(GLASS, blockAt(world, pos, built[0], built[1], built[2]));
+            for (int[] at : road) {
+                assertEquals(
+                        after.getBlock(at[0], at[1], at[2]),
+                        blockAt(world, pos, at[0], at[1], at[2]),
+                        "The roads laid later weren't saved");
+            }
+        }
     }
 
     @Test

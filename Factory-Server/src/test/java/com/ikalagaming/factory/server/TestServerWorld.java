@@ -340,6 +340,32 @@ class TestServerWorld {
         }
     }
 
+    /**
+     * Chunks just past a player's view stay loaded for as long as their client keeps them, since
+     * the client isn't sent them again when the player walks back.
+     */
+    @Test
+    void testChunksKeptByAClientStayLoaded() throws Exception {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", emptyWorld(), spawn, 4, 0)) {
+            final Recorder client = new Recorder();
+            world.post(() -> world.setGameMode(world.join("Tester", client), GameMode.SPECTATOR));
+            world.setViewRadius(1, 1);
+            tickUntil(world, () -> client.count(ChunkData.class) >= 27);
+            final ServerPlayer player = world.players().iterator().next();
+            world.post(() -> world.teleport(player, World.CHUNK_SIZE + 0.5, 64, 0.5));
+            tickUntil(world, () -> client.count(ChunkData.class) >= 36);
+            assertEquals(0, client.count(ChunkUnload.class));
+            for (long i = 0; i < 2 * ServerWorld.IDLE_TICKS; ++i) {
+                world.upkeep();
+            }
+            assertEquals(36, player.sent.size());
+            for (ChunkPos pos : player.sent) {
+                assertTrue(world.loadedChunk(pos).isPresent(), pos + " was unloaded");
+            }
+        }
+    }
+
     @Test
     void testViewRadiusChangesWhatIsSent() throws Exception {
         SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);

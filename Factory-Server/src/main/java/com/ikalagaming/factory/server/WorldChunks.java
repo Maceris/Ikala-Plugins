@@ -203,7 +203,7 @@ final class WorldChunks {
                                             }));
                     made.exceptionally(
                             error -> {
-                                world.post(() -> chunkFailed(key, made));
+                                world.post(() -> chunkFailed(key, made, error));
                                 return null;
                             });
                     return made;
@@ -216,9 +216,29 @@ final class WorldChunks {
      *
      * @param pos The chunk.
      * @param failed The failed load.
+     * @param error Why it failed.
      */
-    private void chunkFailed(@NonNull ChunkPos pos, @NonNull CompletableFuture<Chunk> failed) {
+    private void chunkFailed(
+            @NonNull ChunkPos pos,
+            @NonNull CompletableFuture<Chunk> failed,
+            @NonNull Throwable error) {
+        if (failed.isCancelled() || error.getCause() instanceof CancellationException) {
+            // Dropped while it was being made
+            return;
+        }
+        log.warn("Chunk {} couldn't be made", pos, error);
         failedChunks.put(pos, new FailedChunk(failed, world.upkeeps() + CHUNK_RETRY_TICKS));
+    }
+
+    /**
+     * Whether loading a chunk failed and it isn't time to try again. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @return True if asking for it would only give the failure.
+     */
+    boolean isFailed(@NonNull ChunkPos pos) {
+        final FailedChunk failed = failedChunks.get(pos);
+        return failed != null && chunks.get(pos) == failed.chunk();
     }
 
     /**
@@ -351,7 +371,8 @@ final class WorldChunks {
     /**
      * Lay a chunk's roads, now they are routed: every block the roads change is changed, where the
      * chunk still has what it had without them, so nothing anyone built or broke is undone. A chunk
-     * nobody changed is then as if generated with its roads, so it isn't saved. Tick thread only.
+     * nobody changed is then as if generated with its roads, so it isn't saved, while one that was
+     * saved without them is saved again. Tick thread only.
      *
      * @param pos The chunk.
      * @param before The chunk as it was made without its roads.
@@ -361,7 +382,8 @@ final class WorldChunks {
         if (!withoutRoads.remove(pos, before) || loaded(pos).isEmpty()) {
             return;
         }
-        final boolean changed = edited.contains(pos);
+        // One saved before its roads came was changed too: its save has no roads, and is what loads
+        final boolean changed = edited.contains(pos) || roadsPending.contains(pos);
         final int size = World.CHUNK_SIZE;
         for (int y = 0; y < size; ++y) {
             for (int z = 0; z < size; ++z) {

@@ -84,7 +84,6 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -2283,7 +2282,7 @@ public final class ServerWorld implements AutoCloseable {
         final long start = System.nanoTime();
         final boolean tickDue = clock.tickDue();
         ItemEntities.step(sim, worldBlocks, this::simulatedAt, clock.worldFrames());
-        creatures.step();
+        creatures.step(clock.worldFrames());
         final long frameEnd = System.nanoTime();
         worldFrameNanos = frameEnd - start;
         if (tickDue) {
@@ -2354,7 +2353,7 @@ public final class ServerWorld implements AutoCloseable {
             if (player.pending.size() >= MAX_PENDING) {
                 return;
             }
-            if (player.sent.contains(pos) || player.pending.contains(pos)) {
+            if (player.sent.contains(pos) || player.pending.contains(pos) || chunks.isFailed(pos)) {
                 continue;
             }
             player.pending.add(pos);
@@ -2380,9 +2379,9 @@ public final class ServerWorld implements AutoCloseable {
             @NonNull ServerPlayer player, @NonNull ChunkPos pos, Encoded encoded, Throwable error) {
         player.pending.remove(pos);
         if (error != null || encoded == null) {
-            if (!(error instanceof CancellationException)
-                    && !(error != null && error.getCause() instanceof CancellationException)) {
-                log.warn("Chunk {} couldn't be made", pos, error);
+            // One that couldn't be made is logged once for everyone who asked for it
+            if (loadedChunk(pos).isPresent()) {
+                log.warn("Chunk {} couldn't be encoded", pos, error);
             }
             return;
         }
@@ -2418,6 +2417,10 @@ public final class ServerWorld implements AutoCloseable {
             for (ChunkPos pos : player.wanted) {
                 lastWanted.put(pos, now);
             }
+            // Their client still shows the ones just past its view, and isn't sent them again
+            for (ChunkPos pos : player.sent) {
+                lastWanted.put(pos, now);
+            }
         }
         final List<ChunkPos> idle = new ArrayList<>();
         for (ChunkPos pos : chunks.positions()) {
@@ -2425,13 +2428,14 @@ public final class ServerWorld implements AutoCloseable {
                 idle.add(pos);
             }
         }
+        // Of chunks that aren't loaded too, such as ones that never could be
+        lastWanted.values().removeIf(wanted -> now - wanted > IDLE_TICKS);
         if (idle.isEmpty()) {
             return;
         }
         final Map<ChunkPos, List<Long>> items = itemEntities.byChunk();
         for (ChunkPos pos : idle) {
             unload(pos, items);
-            lastWanted.remove(pos);
         }
     }
 

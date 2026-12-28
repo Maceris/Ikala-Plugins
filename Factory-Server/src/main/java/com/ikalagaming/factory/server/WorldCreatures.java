@@ -216,8 +216,11 @@ public final class WorldCreatures {
     /**
      * Give each creature where the world is simulated its input from its behavior, then step them
      * all. Part of a world frame. Tick thread only.
+     *
+     * @param worldFrame The world frame. Teleports recover by these, which run faster or slower
+     *     with the world, while behaviors think by the command frames.
      */
-    void step() {
+    void step(long worldFrame) {
         final long frame = world.getFrames();
         for (Map.Entry<Long, BotBehavior> entry : behaviors.entrySet()) {
             final long entity = entry.getKey();
@@ -234,7 +237,7 @@ public final class WorldCreatures {
                     entry.getValue().input(frame, movement, world::movementOf).sanitized());
             final TeleportRequest teleport = entry.getValue().teleport();
             if (teleport != null) {
-                teleport(entity, teleport, frame);
+                teleport(entity, teleport, worldFrame);
             }
         }
         Creatures.step(sim, worldBlocks, world::simulatedAt);

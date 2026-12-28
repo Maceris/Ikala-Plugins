@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.LongPredicate;
+import java.util.stream.LongStream;
 
 /**
  * Plain A* over the level 0 graph: places and the moves between them. It is the search for short
@@ -79,6 +80,137 @@ public final class PathSearch {
          * @return The added cost, in milliseconds, 0 or more.
          */
         long cost(long place);
+    }
+
+    /**
+     * Estimates the cost from places to the nearest of some aims. Moves cost what the way between
+     * the middles of the places takes, so for a body that moves through leaves, whose middles are
+     * up to two blocks from the cells that name them, the estimate goes by the middles too: by the
+     * cells it could be more than the way costs, and the search would settle for a longer one.
+     *
+     * @param view The world.
+     * @param profile How the body moves.
+     * @param leaves Which leaves it moves in, 0 for a body whose places are all cells.
+     * @param aims The packed aims.
+     * @param middles Every aim's middles, as x and z after each other, in half blocks.
+     * @param perBlock What going a block straight takes at the least, in milliseconds.
+     */
+    private record Estimate(
+            NavView view,
+            MovementProfile profile,
+            int leaves,
+            long[] aims,
+            long[] middles,
+            double perBlock) {
+
+        /**
+         * Estimates for a search.
+         *
+         * @param view The world.
+         * @param profile How the body moves.
+         * @param aims The packed aims, at least one.
+         * @return The estimates.
+         */
+        static Estimate of(NavView view, MovementProfile profile, long[] aims) {
+            final int leaves = NavView.leaves(profile);
+            final Estimate cells =
+                    new Estimate(
+                            view,
+                            profile,
+                            leaves,
+                            aims,
+                            new long[0],
+                            profile.cheapestMillisPerMeter());
+            if (leaves == 0) {
+                return cells;
+            }
+            final LongStream.Builder middles = LongStream.builder();
+            for (long aim : aims) {
+                final int x = NavView.unpackX(aim);
+                final int z = NavView.unpackZ(aim);
+                final int side = cells.leafSide(x, NavView.unpackY(aim), z);
+                if (side == 0 || cells.stands(x, NavView.unpackY(aim), z)) {
+                    middles.add(2L * x + 1).add(2L * z + 1);
+                }
+                if (side != 0) {
+                    middles.add(2L * x + side).add(2L * z + side);
+                }
+            }
+            return new Estimate(
+                    view, profile, leaves, aims, middles.build().toArray(), cells.perBlock);
+        }
+
+        /**
+         * The side of the leaf a cell names.
+         *
+         * @param x The cell's x.
+         * @param y The cell's y.
+         * @param z The cell's z.
+         * @return The side in blocks, or 0 if it names none the body moves in.
+         */
+        private int leafSide(int x, int y, int z) {
+            return view.corner(profile.size(), leaves, x, y, z)
+                    ? view.leafSide(profile.size(), leaves, x, y, z)
+                    : 0;
+        }
+
+        /**
+         * Whether a cell is a place to stand or cling in, whether or not it names a leaf too.
+         *
+         * @param x The cell's x.
+         * @param y The cell's y.
+         * @param z The cell's z.
+         * @return True if it is.
+         */
+        private boolean stands(int x, int y, int z) {
+            return view.holds(
+                    profile.size(), profile.climbing() != MovementProfile.Climbing.NONE, x, y, z);
+        }
+
+        /**
+         * The estimate from a place. One that is both a leaf and a place to stand is left by either
+         * middle, so it takes the nearer one.
+         *
+         * @param x The place's x.
+         * @param y The place's y.
+         * @param z The place's z.
+         * @return The estimate, in milliseconds.
+         */
+        long from(int x, int y, int z) {
+            if (leaves == 0) {
+                return estimate(x, z, aims, perBlock);
+            }
+            final int side = leafSide(x, y, z);
+            long least = Long.MAX_VALUE;
+            if (side == 0 || stands(x, y, z)) {
+                least = nearest(2L * x + 1, 2L * z + 1);
+            }
+            if (side != 0) {
+                least = Math.min(least, nearest(2L * x + side, 2L * z + side));
+            }
+            return least;
+        }
+
+        /**
+         * The estimate from a middle to the nearest aim's.
+         *
+         * @param x The middle's x, in half blocks.
+         * @param z Its z, in half blocks.
+         * @return The estimate, in milliseconds.
+         */
+        private long nearest(long x, long z) {
+            long least = Long.MAX_VALUE;
+            for (int i = 0; i < middles.length; i += 2) {
+                least =
+                        Math.min(
+                                least,
+                                estimate(
+                                        Math.abs(x - middles[i]) / 2.0,
+                                        Math.abs(z - middles[i + 1]) / 2.0,
+                                        perBlock));
+            }
+            return least;
+        }
     }
 
     /** An entry in the open list: a node at a cost, stale once the node's cost drops. */
@@ -273,7 +405,7 @@ public final class PathSearch {
             return NavPath.none();
         }
         final MoveGenerator moves = MoveGenerator.forSearch(view, profile);
-        final double perBlock = profile.cheapestMillisPerMeter();
+        final Estimate estimate = Estimate.of(view, profile, aims);
         final Map<Long, Node> nodes = new HashMap<>();
         final PriorityQueue<Entry> open =
                 new PriorityQueue<>(
@@ -289,8 +421,7 @@ public final class PathSearch {
                             return byH != 0 ? byH : Long.compare(a.order(), b.order());
                         });
         long order = 0;
-        final Node first =
-                new Node(start(view, profile, sx, sy, sz), estimate(sx, sz, aims, perBlock));
+        final Node first = new Node(start(view, profile, sx, sy, sz), estimate.from(sx, sy, sz));
         nodes.put(start, first);
         open.add(new Entry(first, 0, order++));
         Node nearest = first;
@@ -322,7 +453,7 @@ public final class PathSearch {
                 final long cost = node.cost + move.cost() + penalty.cost(key);
                 Node next = nodes.get(key);
                 if (next == null) {
-                    next = new Node(move, estimate(move.x(), move.z(), aims, perBlock));
+                    next = new Node(move, estimate.from(move.x(), move.y(), move.z()));
                     nodes.put(key, next);
                 } else if (next.closed || cost >= next.cost) {
                     continue;
@@ -335,19 +466,6 @@ public final class PathSearch {
             }
         }
         return path(nearest, false, expanded);
-    }
-
-    /**
-     * The estimate from a place to the nearest of some aims.
-     *
-     * @param x The place's x.
-     * @param z The place's z.
-     * @param aims The packed aims, at least one.
-     * @param perBlock What going a block straight takes at the least, in milliseconds.
-     * @return The least estimate, in milliseconds.
-     */
-    static long estimate(int x, int z, long[] aims, double perBlock) {
-        return estimateTo(x, z, aims, perBlock);
     }
 
     /**
@@ -385,7 +503,7 @@ public final class PathSearch {
      * @param perBlock What going a block straight takes at the least, in milliseconds.
      * @return The estimate.
      */
-    private static long estimateTo(int x, int z, long[] aims, double perBlock) {
+    static long estimate(int x, int z, long[] aims, double perBlock) {
         long least = Long.MAX_VALUE;
         for (long aim : aims) {
             least =
@@ -409,10 +527,20 @@ public final class PathSearch {
      * @return The estimate, in milliseconds.
      */
     static long estimate(int x, int z, int gx, int gz, double perBlock) {
-        final long dx = Math.abs((long) x - gx);
-        final long dz = Math.abs((long) z - gz);
-        final long straight = Math.max(dx, dz);
-        final long diagonal = Math.min(dx, dz);
+        return estimate(Math.abs((long) x - gx), Math.abs((long) z - gz), perBlock);
+    }
+
+    /**
+     * The estimate for a way across.
+     *
+     * @param dx How far it is along x, in blocks.
+     * @param dz How far along z.
+     * @param perBlock What going a block straight takes at the least, in milliseconds.
+     * @return The estimate, in milliseconds.
+     */
+    private static long estimate(double dx, double dz, double perBlock) {
+        final double straight = Math.max(dx, dz);
+        final double diagonal = Math.min(dx, dz);
         return (long) Math.floor(perBlock * (straight + DIAGONAL_EXTRA * diagonal) * SLACK);
     }
 

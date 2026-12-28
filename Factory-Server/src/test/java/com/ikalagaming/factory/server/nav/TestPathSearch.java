@@ -28,12 +28,13 @@ class TestPathSearch {
      * The cheapest cost from a place to another by Dijkstra's search, with no estimate at all.
      *
      * @param view The world.
+     * @param profile Who moves.
      * @param start The packed start.
      * @param goal The packed goal.
      * @return The cost, or -1 if the goal can't be reached.
      */
-    private static long dijkstra(NavView view, long start, long goal) {
-        final MoveGenerator generator = new MoveGenerator(view, PLAYER);
+    private static long dijkstra(NavView view, MovementProfile profile, long start, long goal) {
+        final MoveGenerator generator = MoveGenerator.forSearch(view, profile);
         final Map<Long, Long> best = new HashMap<>();
         final PriorityQueue<long[]> open = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
         best.put(start, 0L);
@@ -100,7 +101,7 @@ class TestPathSearch {
             cost += move.cost();
         }
         assertEquals(cost, path.cost());
-        assertEquals(dijkstra(view, start, goal), path.cost());
+        assertEquals(dijkstra(view, PLAYER, start, goal), path.cost());
     }
 
     /**
@@ -151,10 +152,35 @@ class TestPathSearch {
             final long goal = places.get(random.nextInt(places.size()));
             final NavPath path =
                     PathSearch.search(view, PLAYER, start, goal, PathSearch.DEFAULT_LIMIT);
-            final long best = dijkstra(view, start, goal);
+            final long best = dijkstra(view, PLAYER, start, goal);
             assertEquals(best >= 0, path.reached(), i + ": " + path.moves().getLast());
             if (best >= 0) {
                 assertEquals(best, path.cost(), String.valueOf(i));
+            }
+        }
+    }
+
+    /**
+     * On random pairs over generated terrain, a flier's path costs what Dijkstra's does: going from
+     * leaf to leaf by their middles, the estimate never says more than the way costs.
+     */
+    @Test
+    void testFliersMatchDijkstra() {
+        final Navigation over = TestHierarchy.navigation(TestHierarchy.generated(3, 5));
+        final NavView view = over.view();
+        final List<ChunkPos> middle = TestHierarchy.middle(5);
+        final List<Long> places = new ArrayList<>(TestHierarchy.places(over, middle));
+        places.addAll(TestFlying.leaves(over, middle));
+        final Random random = new Random(11);
+        for (int i = 0; i < 150; ++i) {
+            final long start = places.get(random.nextInt(places.size()));
+            final long goal = places.get(random.nextInt(places.size()));
+            final NavPath path = PathSearch.search(view, TestFlying.BIRD, start, goal, 1_000_000);
+            final long best = dijkstra(view, TestFlying.BIRD, start, goal);
+            assertEquals(best >= 0, path.reached());
+            if (best >= 0) {
+                // Costs are whole milliseconds, so each move can be off by one
+                assertTrue(path.cost() - best <= path.moves().size(), path.cost() + " for " + best);
             }
         }
     }

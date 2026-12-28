@@ -39,7 +39,7 @@ class TestFlying {
     private static final int FRAMES = 3000;
 
     /** A bird: small, flies at 6 m/s. */
-    private static final MovementProfile BIRD =
+    static final MovementProfile BIRD =
             new MovementProfile(
                     "t:bird",
                     SizeClass.SMALL,
@@ -277,7 +277,7 @@ class TestFlying {
      * @param chunks The chunks.
      * @return The packed leaves.
      */
-    private static List<Long> leaves(Navigation over, List<ChunkPos> chunks) {
+    static List<Long> leaves(Navigation over, List<ChunkPos> chunks) {
         final NavView view = over.view();
         final List<Long> leaves = new ArrayList<>();
         for (ChunkPos pos : chunks) {

@@ -212,6 +212,37 @@ class TestSwimmers {
         assertTrue(frame < 160, frame + " frames");
     }
 
+    /**
+     * A block set in a fish's way counts as a change to its path, though a fish searches no
+     * hierarchy; one far off doesn't.
+     */
+    @Test
+    void testEditsOnAFishsWay() {
+        final NavPath path =
+                navigation.search(
+                        FISH,
+                        Fixed.ONE * 3 + Fixed.ONE / 2,
+                        Fixed.ONE * 3,
+                        Fixed.ONE * 2 + Fixed.ONE / 2,
+                        8,
+                        3,
+                        7,
+                        PathSearch.DEFAULT_LIMIT);
+        assertTrue(path.reached());
+        final long version = navigation.version();
+        final ChunkPos pos = new ChunkPos(0, 0, 0);
+        NavFixtures.set(world, 1, 14, 14, NavFixtures.STONE);
+        navigation.blocksChanged(
+                Map.of(pos, world.get(pos).copy()), List.of(new int[] {1, 14, 14}));
+        assertTrue(navigation.version() > version);
+        assertFalse(navigation.changedAhead(version, path.moves(), 1));
+        final Move on = path.moves().get(1);
+        NavFixtures.set(world, on.x(), on.y(), on.z(), NavFixtures.STONE);
+        navigation.blocksChanged(
+                Map.of(pos, world.get(pos).copy()), List.of(new int[] {on.x(), on.y(), on.z()}));
+        assertTrue(navigation.changedAhead(version, path.moves(), 1));
+    }
+
     /** A fish swims across the pond but never onto the bank. */
     @Test
     void testFishStaysIn() {

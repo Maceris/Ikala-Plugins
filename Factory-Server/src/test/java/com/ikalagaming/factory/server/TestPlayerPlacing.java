@@ -526,6 +526,10 @@ class TestPlayerPlacing {
             world.post(() -> world.setBlock(0, 63, 0, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 64, -1, new Block(STONE, null)));
             world.post(() -> world.setBlock(0, 65, -1, new Block(STONE, null)));
+            // The drop is tossed a way that depends on the frame: keep it within reach
+            for (int[] wall : new int[][] {{-1, -1}, {1, -1}, {0, -2}}) {
+                world.post(() -> world.setBlock(wall[0], 65, wall[1], new Block(STONE, null)));
+            }
             world.frame();
             skip(world, 30);
 
