@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Tests for which {@link FileDialog} is open, without showing one. */
@@ -25,6 +27,21 @@ class FileDialogTest {
     private FileDialog dialog(AtomicBoolean ownerClosed) {
         return new FileDialog(
                 null, ownerClosed::get, FileDialog.Options.folder("Pick", folder), picked -> {});
+    }
+
+    /** A name that can't be a folder's isn't taken for the folder shown. */
+    @Test
+    void namesThatCannotBeFoldersAreNotPicked() {
+        List<Path> picked = new ArrayList<>();
+        FileDialog dialog =
+                new FileDialog(
+                        null,
+                        () -> false,
+                        new FileDialog.Options(
+                                FileDialog.Mode.FOLDER, "Pick", folder, List.of(), "a\0b"),
+                        picked::add);
+        dialog.ok();
+        assertTrue(picked.isEmpty(), "Picked " + picked);
     }
 
     /** A newer dialog replaces the open one, which is handed back to be canceled. */

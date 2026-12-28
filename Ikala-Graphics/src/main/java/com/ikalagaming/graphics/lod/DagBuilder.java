@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
 
@@ -803,6 +804,20 @@ public final class DagBuilder {
     }
 
     /**
+     * Give up on work whose waiting thread was interrupted: cancel it, leave the thread interrupted
+     * for whoever runs it, and make what to throw. Throwing keeps a mesh that is only partly built
+     * from being taken, and cached, as a finished one.
+     *
+     * @param futures The work.
+     * @return What to throw.
+     */
+    static CancellationException interrupted(@NonNull List<? extends Future<?>> futures) {
+        Thread.currentThread().interrupt();
+        cancelAll(futures);
+        return new CancellationException("Building level of detail was interrupted");
+    }
+
+    /**
      * Merge each input's coplanar triangles, on the workers.
      *
      * @param inputs The meshes.
@@ -820,9 +835,7 @@ public final class DagBuilder {
             try {
                 out.add(future.get());
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                cancelAll(futures);
-                throw new IllegalStateException("Interrupted merging planar triangles", e);
+                throw interrupted(futures);
             } catch (java.util.concurrent.ExecutionException e) {
                 cancelAll(futures);
                 throw new IllegalStateException("Merging planar triangles failed", e.getCause());
@@ -1012,10 +1025,7 @@ public final class DagBuilder {
                 try {
                     builts.add(future.get());
                 } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    cancelAll(futures);
-                    dag.setStopReason("interrupted");
-                    return;
+                    throw interrupted(futures);
                 } catch (ExecutionException e) {
                     cancelAll(futures);
                     throw new IllegalStateException("A LOD group failed to build", e.getCause());

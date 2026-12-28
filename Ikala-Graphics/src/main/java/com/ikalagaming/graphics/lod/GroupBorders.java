@@ -368,9 +368,7 @@ final class GroupBorders {
             try {
                 future.get();
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                DagBuilder.cancelAll(placing);
-                return new Meetings(Set.of(), index);
+                throw DagBuilder.interrupted(placing);
             } catch (ExecutionException e) {
                 DagBuilder.cancelAll(placing);
                 throw new IllegalStateException("Placing edges failed", e.getCause());
@@ -463,9 +461,7 @@ final class GroupBorders {
             try {
                 found = future.get();
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                DagBuilder.cancelAll(futures);
-                return faces;
+                throw DagBuilder.interrupted(futures);
             } catch (ExecutionException e) {
                 DagBuilder.cancelAll(futures);
                 throw new IllegalStateException("Finding face contacts failed", e.getCause());

@@ -518,9 +518,13 @@ public final class FileDialog {
     }
 
     /** Pick what the name field and selection say, or go into a folder named there. */
-    private void ok() {
+    void ok() {
         Path named = listing.resolve(name.text());
         if (options.mode() == Mode.FOLDER) {
+            if (named == null && listing.getError() != null) {
+                status.text(listing.getError());
+                return;
+            }
             Path folder = named == null ? listing.getDirectory() : named;
             if (!Files.isDirectory(folder)) {
                 status.text("There is no folder " + folder);

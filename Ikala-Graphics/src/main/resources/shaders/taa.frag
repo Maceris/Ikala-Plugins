@@ -112,9 +112,12 @@ float luma(vec3 c)
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// Sample at a pixel position, in pixels from the drawn area's corner, through linear filtering
+// Sample at a pixel position, in pixels from the drawn area's corner, through linear filtering. The
+// images can be larger than the area drawn, so it stays half a pixel inside: what lies past the
+// edge is left from before
 vec4 sampleAt(int index, vec2 pixel)
 {
+    pixel = clamp(pixel, vec2(0.5), screenSize - 0.5);
     vec2 size = vec2(textureSize(bindlessTextures[nonuniformEXT(index)], 0));
     return textureLod(bindlessTextures[nonuniformEXT(index)], pixel / size, 0.0);
 }

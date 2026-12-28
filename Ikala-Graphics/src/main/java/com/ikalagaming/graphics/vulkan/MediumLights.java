@@ -125,34 +125,32 @@ public class MediumLights {
     }
 
     /**
-     * A volume's half sizes with half its soft edge taken off, the uniform shape that holds as
-     * much.
+     * One of a volume's half sizes with half its soft edge taken off, so the uniform shape they
+     * make holds as much.
      *
      * @param volume The volume.
-     * @return Its half sizes, x, y and z, never below 0.
+     * @param half The half size.
+     * @return It, never below 0.
      */
-    private static double[] solidHalfSize(@NonNull MediumVolume volume) {
-        final double inset = 0.5 * volume.edge();
-        final Vector3fc half = volume.halfSize();
-        return new double[] {
-            Math.max(half.x() - inset, 0),
-            Math.max(half.y() - inset, 0),
-            Math.max(half.z() - inset, 0)
-        };
+    private static double solid(@NonNull MediumVolume volume, float half) {
+        return Math.max(half - 0.5 * volume.edge(), 0);
     }
 
     /**
-     * How much space a volume's medium fills, as {@link #solidHalfSize} gives its shape.
+     * How much space a volume's medium fills, without half its soft edge.
      *
      * @param volume The volume.
      * @return Its volume, in cubic meters.
      */
     public static double solidVolume(@NonNull MediumVolume volume) {
-        final double[] h = solidHalfSize(volume);
+        final Vector3fc half = volume.halfSize();
+        final double x = solid(volume, half.x());
+        final double y = solid(volume, half.y());
+        final double z = solid(volume, half.z());
         return switch (volume.shape()) {
-            case BOX -> 8 * h[0] * h[1] * h[2];
-            case SPHERE -> 4.0 / 3.0 * Math.PI * h[0] * h[0] * h[0];
-            case CYLINDER -> 2 * Math.PI * h[0] * h[0] * h[1];
+            case BOX -> 8 * x * y * z;
+            case SPHERE -> 4.0 / 3.0 * Math.PI * x * x * x;
+            case CYLINDER -> 2 * Math.PI * x * x * y;
         };
     }
 
@@ -163,11 +161,14 @@ public class MediumLights {
      * @return Its mean projected area, in square meters.
      */
     public static double meanProjectedArea(@NonNull MediumVolume volume) {
-        final double[] h = solidHalfSize(volume);
+        final Vector3fc half = volume.halfSize();
+        final double x = solid(volume, half.x());
+        final double y = solid(volume, half.y());
+        final double z = solid(volume, half.z());
         return switch (volume.shape()) {
-            case BOX -> 2 * (h[0] * h[1] + h[1] * h[2] + h[0] * h[2]);
-            case SPHERE -> Math.PI * h[0] * h[0];
-            case CYLINDER -> 0.5 * Math.PI * h[0] * h[0] + Math.PI * h[0] * h[1];
+            case BOX -> 2 * (x * y + y * z + x * z);
+            case SPHERE -> Math.PI * x * x;
+            case CYLINDER -> 0.5 * Math.PI * x * x + Math.PI * x * y;
         };
     }
 

@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NonNull;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -106,7 +107,8 @@ public class FileListing {
             directory = absolute;
             error = null;
             return true;
-        } catch (IOException | SecurityException e) {
+        } catch (IOException | UncheckedIOException | SecurityException e) {
+            // Reading on into a folder that fails partway throws the unchecked one
             error = "Can't list " + absolute + ": " + e.getMessage();
             return false;
         }

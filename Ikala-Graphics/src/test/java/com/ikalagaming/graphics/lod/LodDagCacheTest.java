@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 
 /** Tests for whole DAGs in the cache. */
 class LodDagCacheTest {
@@ -82,6 +84,22 @@ class LodDagCacheTest {
             }
         }
         assertTrue(bakes > 0, "Nothing baked");
+    }
+
+    /** A build that is interrupted gives nothing, and leaves nothing in the cache. */
+    @Test
+    void testInterruptedBuildIsNotKept(@TempDir Path folder) {
+        final List<LodMesh> meshes = List.of(AttributesTest.sphere());
+        final LodCache cache = new LodCache(folder, CAP);
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(
+                    CancellationException.class, () -> LodDagCache.build(cache, meshes, OPTIONS));
+        } finally {
+            assertTrue(Thread.interrupted(), "The thread's owner must still see the interrupt");
+        }
+        LodDagCache.build(cache, meshes, OPTIONS);
+        assertEquals(0, cache.stats().hits(), "The interrupted build was cached");
     }
 
     /** The key follows the options and the meshes; a DAG keeping its lineage isn't cached. */

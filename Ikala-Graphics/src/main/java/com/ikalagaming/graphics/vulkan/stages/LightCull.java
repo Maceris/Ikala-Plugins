@@ -203,7 +203,6 @@ public class LightCull implements RenderStage {
     private int updateLights(
             @NonNull Scene scene, @NonNull VulkanState state, @NonNull PerFrameData frameData) {
         final LightRegistry registry = scene.getLightRegistry();
-        final double[] last = lastPositions(registry);
         final Vector3dc origin = scene.getCamera().getPosition();
         cameraScratch.set(origin);
         mediumLights.gather(scene.getMediumRegistry(), cameraScratch, scene.getViewDistance());
@@ -230,70 +229,28 @@ public class LightCull implements RenderStage {
         final ByteBuffer buffer =
                 frameData.lights.mapped(slots * ShaderBindings.Light.LightStruct.SIZEOF);
         final Matrix4f viewMatrix = scene.getCamera().getViewMatrix();
-        final Vector4f scratch = new Vector4f();
         state.pointShadows.write(
                 frameData.pointShadowMaps.mapped(
                         PointShadows.MAX_MAPS * PointShadows.MAP_ENTRY_SIZE),
                 origin);
-        final int[] written = {0};
-        registry.visit(
-                light -> {
-                    if (written[0] < placed) {
-                        final int offset = written[0] * ShaderBindings.Light.LightStruct.SIZEOF;
-                        putLight(
-                                buffer,
-                                offset,
-                                light,
-                                viewMatrix,
-                                origin,
-                                scratch,
-                                state.pointShadows,
-                                scene.getPreExposure());
-                        final int flags =
-                                moved(registry, last, light)
-                                        ? ShaderBindings.Light.LightStruct.FLAG_MOVED
-                                        : 0;
-                        buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, flags);
-                        if (buildTree) {
-                            addToHierarchy(
-                                    light,
-                                    flags,
-                                    viewMatrix,
-                                    origin,
-                                    scratch,
-                                    state.pointShadows,
-                                    scene.getPreExposure());
-                        }
-                        written[0] += 1;
-                    }
-                });
+        writer.registry = registry;
+        writer.last = lastPositions(registry);
+        writer.buffer = buffer;
+        writer.viewMatrix = viewMatrix;
+        writer.origin = origin;
+        writer.shadows = state.pointShadows;
+        writer.preExposure = scene.getPreExposure();
+        writer.buildTree = buildTree;
+        writer.most = placed;
+        writer.written = 0;
+        registry.visit(writer);
         // The glowing media's stand-in lights after them, never moved: their glow doesn't need the
         // visibility filter to start over
         for (int i = 0; i < mediumLights.getCount(); ++i) {
-            final LightRegistry.View light = mediumLights.get(i);
-            final int offset = written[0] * ShaderBindings.Light.LightStruct.SIZEOF;
-            putLight(
-                    buffer,
-                    offset,
-                    light,
-                    viewMatrix,
-                    origin,
-                    scratch,
-                    state.pointShadows,
-                    scene.getPreExposure());
-            buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, 0);
-            if (buildTree) {
-                addToHierarchy(
-                        light,
-                        0,
-                        viewMatrix,
-                        origin,
-                        scratch,
-                        state.pointShadows,
-                        scene.getPreExposure());
-            }
-            written[0] += 1;
+            writer.write(mediumLights.get(i), 0);
         }
+        final int written = writer.written;
+        writer.clear();
         if (buildTree) {
             hierarchy.build();
             frameData.lightTreeRoot = hierarchy.getRoot();
@@ -303,7 +260,86 @@ public class LightCull implements RenderStage {
                             Math.max(hierarchy.getNodeCount(), 1)
                                     * ShaderBindings.LightTreeNode.SIZEOF));
         }
-        return written[0];
+        return written;
+    }
+
+    /** Writes this frame's lights, kept so that walking them makes nothing new. Render thread. */
+    private final Writer writer = new Writer();
+
+    /**
+     * Writes lights one after another into a frame's buffer, and into the light tree if it is
+     * built.
+     */
+    private final class Writer implements LightRegistry.LightVisitor {
+        /** The scene's lights. */
+        private LightRegistry registry;
+
+        /** Where they were last frame, see {@link #moved}. */
+        private double[] last;
+
+        /** The lights buffer. */
+        private ByteBuffer buffer;
+
+        /** The camera view matrix, from render space to view space. */
+        private Matrix4f viewMatrix;
+
+        /** The world position of the render space origin, the camera position. */
+        private Vector3dc origin;
+
+        /** Which point shadow map each light uses this frame. */
+        private PointShadows shadows;
+
+        /** What lights' intensities are multiplied by, see LightUnits. */
+        private float preExposure;
+
+        /** Whether the light tree is built. */
+        private boolean buildTree;
+
+        /** How many of the scene's lights there is room for. */
+        private int most;
+
+        /** How many lights are written so far. */
+        private int written;
+
+        /** A vector to do math in. */
+        private final Vector4f scratch = new Vector4f();
+
+        @Override
+        public void light(@NonNull LightRegistry.View light) {
+            if (written < most) {
+                write(
+                        light,
+                        moved(registry, last, light)
+                                ? ShaderBindings.Light.LightStruct.FLAG_MOVED
+                                : 0);
+            }
+        }
+
+        /**
+         * Write a light after the ones so far.
+         *
+         * @param light The light.
+         * @param flags Its light flags.
+         */
+        void write(@NonNull LightRegistry.View light, int flags) {
+            final int offset = written * ShaderBindings.Light.LightStruct.SIZEOF;
+            putLight(buffer, offset, light, viewMatrix, origin, scratch, shadows, preExposure);
+            buffer.putInt(offset + ShaderBindings.Light.LightStruct.FLAGS, flags);
+            if (buildTree) {
+                addToHierarchy(light, flags, viewMatrix, origin, scratch, shadows, preExposure);
+            }
+            written += 1;
+        }
+
+        /** Let go of the scene, so one that is gone isn't kept. */
+        void clear() {
+            registry = null;
+            last = null;
+            buffer = null;
+            viewMatrix = null;
+            origin = null;
+            shadows = null;
+        }
     }
 
     /**
