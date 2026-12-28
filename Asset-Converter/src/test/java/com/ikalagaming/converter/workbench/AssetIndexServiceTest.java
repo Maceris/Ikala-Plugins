@@ -51,4 +51,26 @@ class AssetIndexServiceTest {
             assertNotNull(entry, "the new file wasn't indexed");
         }
     }
+
+    /** Folders made empty change nothing indexed, but files made in them later must be seen. */
+    @Test
+    void filesInNewEmptyFoldersAreFound(@TempDir Path temp) throws Exception {
+        final Path art = Files.createDirectories(temp.resolve("art")).toAbsolutePath().normalize();
+        final Path cache = temp.resolve("asset-index.yml");
+        try (AssetIndexService service = new AssetIndexService(EditorTypes.all(), cache)) {
+            service.start(List.of(art));
+            service.scan().get(WAIT_MILLIS, TimeUnit.MILLISECONDS);
+            final Path folder = Files.createDirectories(art.resolve("models/new"));
+            service.scan().get(WAIT_MILLIS, TimeUnit.MILLISECONDS);
+
+            // Two levels down, which the root's own watch says nothing of
+            final Path made = folder.resolve("ladder.modelgraph.yml");
+            Files.writeString(made, "model graph: 1");
+            final long end = System.currentTimeMillis() + WAIT_MILLIS;
+            while (service.getSnapshot().entry(made) == null && System.currentTimeMillis() < end) {
+                Thread.sleep(50);
+            }
+            assertNotNull(service.getSnapshot().entry(made), "the new file wasn't indexed");
+        }
+    }
 }

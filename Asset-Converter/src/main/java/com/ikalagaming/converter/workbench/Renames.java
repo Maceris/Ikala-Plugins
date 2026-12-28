@@ -5,6 +5,7 @@ import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.texgraph.TextureInstance;
+import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
@@ -17,11 +18,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
@@ -39,6 +44,16 @@ public final class Renames {
                     EditorTypes.SUBGRAPH_LABEL,
                     EditorTypes.IMAGE,
                     EditorTypes.PARENT_LABEL);
+
+    /** Keys naming an image: an image node's, a texture parameter's, and a material's. */
+    private static final List<String> IMAGE_KEYS =
+            List.of(
+                    "file",
+                    "value",
+                    MaterialText.TEXTURE_BASE_COLOR,
+                    MaterialText.TEXTURE_NORMAL,
+                    MaterialText.TEXTURE_PACKED,
+                    MaterialText.TEXTURE_EMISSIVE);
 
     /** Graph and instance keys holding folders relative to the file's folder. */
     private static final List<String> FOLDER_KEYS = List.of("data", "maps");
@@ -333,9 +348,13 @@ public final class Renames {
         private void referencesTo(Path from, Path to) {
             final AssetIndex.Entry moved = snapshot.entry(from);
             final AssetIndex.Entry becomes = snapshot.classify(to);
+            // Each file once, however many times it names it
+            final Set<Path> users = new HashSet<>();
             for (AssetIndex.Link link : snapshot.usedBy(from)) {
                 final Path user = link.file();
-                if (user == null || moves.containsKey(user) && user.equals(from)) {
+                if (user == null
+                        || !users.add(user)
+                        || moves.containsKey(user) && user.equals(from)) {
                     continue;
                 }
                 final AssetIndex.Entry entry = snapshot.entry(user);
@@ -435,6 +454,13 @@ public final class Renames {
         private void byPath(AssetIndex.Entry user, AssetIndex.Ref ref, Path to) {
             final String written = ref.name();
             final Path target = ref.path();
+            if (user.file().toString().endsWith(IKA)) {
+                warnings.add(
+                        name(user.file())
+                                + " names it and isn't text, so it will lose it until the texture"
+                                + " is picked again there");
+                return;
+            }
             final String text = text(user.file());
             if (text == null || target == null) {
                 return;
@@ -444,14 +470,10 @@ public final class Renames {
             String prefix = "";
             if (RELATIVE.contains(ref.label())) {
                 final Path folder = moves.getOrDefault(user.file(), user.file()).getParent();
-                now = TextureInstance.rebase(folder, to.getParent(), to.getFileName().toString());
-                keys =
-                        switch (ref.label()) {
-                            case EditorTypes.SUBGRAPH_LABEL -> List.of("type");
-                            case EditorTypes.IMAGE -> List.of("file", "value");
-                            case EditorTypes.PARENT_LABEL -> List.of("parent");
-                            default -> List.of("");
-                        };
+                now =
+                        TextureInstance.rebase(folder, to.getParent(), to.getFileName().toString())
+                                + EditorTypes.mapOf(written);
+                keys = keysOf(ref.label(), text);
                 if (EditorTypes.SUBGRAPH_LABEL.equals(ref.label())) {
                     prefix = SUBGRAPH;
                 }
@@ -523,17 +545,12 @@ public final class Renames {
                 final Path named = moves.getOrDefault(ref.path(), ref.path());
                 final String now =
                         TextureInstance.rebase(
-                                to, named.getParent(), named.getFileName().toString());
+                                        to, named.getParent(), named.getFileName().toString())
+                                + EditorTypes.mapOf(ref.name());
                 final String prefix =
                         EditorTypes.SUBGRAPH_LABEL.equals(ref.label()) ? SUBGRAPH : "";
                 String rewritten = null;
-                for (String key :
-                        switch (ref.label()) {
-                            case EditorTypes.SUBGRAPH_LABEL -> List.of("type");
-                            case EditorTypes.IMAGE -> List.of("file", "value");
-                            case EditorTypes.PARENT_LABEL -> List.of("parent");
-                            default -> List.of("");
-                        }) {
+                for (String key : keysOf(ref.label(), text)) {
                     rewritten = replaceYaml(text, key, prefix + ref.name(), prefix + now);
                     if (rewritten != null) {
                         break;
@@ -604,6 +621,37 @@ public final class Renames {
                     List.copyOf(warnings),
                     List.copyOf(refusals));
         }
+    }
+
+    /**
+     * The keys a reference written as a relative path can be the value of.
+     *
+     * @param label The reference's label.
+     * @param text The text of the file naming it.
+     * @return The keys, to try in order; empty for a list entry.
+     */
+    private static List<String> keysOf(String label, String text) {
+        return switch (label) {
+            case EditorTypes.SUBGRAPH_LABEL -> List.of("type");
+            case EditorTypes.IMAGE -> {
+                final List<String> keys = new ArrayList<>(IMAGE_KEYS);
+                // An instance's values are under its parameters' names
+                if (new Yaml(new SafeConstructor(new LoaderOptions())).load(text)
+                                instanceof Map<?, ?> map
+                        && map.get(EditorTypes.PARAMETERS_KEY) instanceof Map<?, ?> parameters) {
+                    for (Map.Entry<?, ?> parameter : parameters.entrySet()) {
+                        if (parameter.getValue() instanceof String) {
+                            final String name = String.valueOf(parameter.getKey());
+                            keys.add(name);
+                            keys.add("'" + name + "'");
+                        }
+                    }
+                }
+                yield keys;
+            }
+            case EditorTypes.PARENT_LABEL -> List.of("parent");
+            default -> List.of("");
+        };
     }
 
     /**
@@ -770,7 +818,7 @@ public final class Renames {
                 rest = rest.substring(2);
             }
             if (!rest.startsWith(key + ":")) {
-                return null;
+                return replaceInFlow(line, key, old, now);
             }
             int value = key.length() + 1;
             while (value < rest.length() && rest.charAt(value) == ' ') {
@@ -787,6 +835,32 @@ public final class Renames {
             }
         }
         return null;
+    }
+
+    /**
+     * Replace a scalar that is a key's value inside a map written in one line, like {@code {type:
+     * texture, value: 'stone.png'}}.
+     *
+     * @param line The line, with its line ending.
+     * @param key The key.
+     * @param old The value now.
+     * @param now The new value.
+     * @return The new line, or null if no such value is in one.
+     */
+    private static @Nullable String replaceInFlow(String line, String key, String old, String now) {
+        final Matcher found =
+                Pattern.compile(
+                                "([{,]\\s*"
+                                        + Pattern.quote(key)
+                                        + ":\\s*)(['\"]?)"
+                                        + Pattern.quote(old)
+                                        + "\\2(?=\\s*[,}])")
+                        .matcher(line);
+        return found.find()
+                ? line.substring(0, found.end(2))
+                        + now
+                        + line.substring(found.end(2) + old.length())
+                : null;
     }
 
     /**

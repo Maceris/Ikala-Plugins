@@ -537,22 +537,51 @@ public class MaterialEditor {
                 slot == Slot.NORMAL && file.toString().endsWith(AssetFormat.EXTENSION)
                         ? Path.of(file + BlockContent.NORMAL_MAP)
                         : file;
-        filesOf(material)[slot.ordinal()] = wanted;
-        loader.load(
+        load(
+                placement,
+                material,
+                slot,
                 wanted,
-                slot.colorSpace,
-                loaded -> {
-                    // The scene keeps it either way, so it is released with the scene
-                    placement.adoptTexture(loaded, file.getFileName().toString());
-                    if (!wanted.equals(filesOf(material)[slot.ordinal()])) {
-                        // Changed again while this one loaded
-                        return;
-                    }
-                    texturePaths.put(loaded, wanted);
-                    slot.setter.accept(material, loaded);
+                file.getFileName().toString(),
+                () -> {
                     if (slot == Slot.BASE_COLOR) {
                         material.getBaseColor().set(1, 1, 1, material.getBaseColor().w);
                     }
+                });
+    }
+
+    /**
+     * Name a file in a texture slot and load it, giving the material the texture unless the slot
+     * names another file by the time it is here.
+     *
+     * @param placement The scene, which keeps textures loaded here.
+     * @param material The material.
+     * @param slot The slot.
+     * @param file The file, kept in the slot even if it can't load.
+     * @param shownName What the scene calls the texture.
+     * @param then Run once the material has the texture.
+     */
+    private void load(
+            ScenePlacement placement,
+            Material material,
+            Slot slot,
+            Path file,
+            String shownName,
+            Runnable then) {
+        filesOf(material)[slot.ordinal()] = file;
+        loader.load(
+                file,
+                slot.colorSpace,
+                loaded -> {
+                    // The scene keeps it either way, so it is released with the scene
+                    placement.adoptTexture(loaded, shownName);
+                    if (!file.equals(filesOf(material)[slot.ordinal()])) {
+                        // Changed again while this one loaded
+                        return;
+                    }
+                    texturePaths.put(loaded, file);
+                    slot.setter.accept(material, loaded);
+                    then.run();
                 });
     }
 
@@ -639,18 +668,8 @@ public class MaterialEditor {
             if (names[i] == null) {
                 continue;
             }
-            final Slot slot = slots[i];
             final Path image = file.toAbsolutePath().resolveSibling(names[i]).normalize();
-            // Kept even if it can't load, so the slot shows it missing and saving keeps it
-            filesOf(material)[i] = image;
-            loader.load(
-                    image,
-                    slot.colorSpace,
-                    loaded -> {
-                        placement.adoptTexture(loaded, image.getFileName().toString());
-                        texturePaths.put(loaded, image);
-                        slot.setter.accept(material, loaded);
-                    });
+            load(placement, material, slots[i], image, image.getFileName().toString(), () -> {});
         }
         fileStatus = "Opened " + file.getFileName();
         return material;

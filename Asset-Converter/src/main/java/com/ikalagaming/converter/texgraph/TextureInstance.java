@@ -406,19 +406,16 @@ public final class TextureInstance {
             final GraphParameter own = target.parameter(value.getKey());
             final GraphParameter known = own != null ? own : readable.get(value.getKey());
             // A texture's file is named from the instance's folder; the graph reads from its own
-            final String text =
-                    known != null
-                                    && known.kind() == GraphParameter.Kind.TEXTURE
-                                    && !value.getValue().isBlank()
-                                    && !Path.of(value.getValue()).isAbsolute()
-                            ? rebase(graphFolder, folder, value.getValue())
-                            : value.getValue();
-            if (own != null) {
-                target.putParameter(own.withValue(text));
-            } else if (readable.containsKey(value.getKey())) {
-                shared.put(value.getKey(), readable.get(value.getKey()).withValue(text));
-            } else {
+            if (known == null) {
                 problems.add("The graph has no parameter " + value.getKey());
+                continue;
+            }
+            final GraphParameter set =
+                    known.withValue(value.getValue()).rebased(graphFolder, folder);
+            if (own != null) {
+                target.putParameter(set);
+            } else {
+                shared.put(value.getKey(), set);
             }
         }
         target.setSharedOverrides(shared);
@@ -481,14 +478,8 @@ public final class TextureInstance {
         for (Map.Entry<String, GraphParameter> entry : after.entrySet()) {
             final GraphParameter was = before.get(entry.getKey());
             if (was != null && !was.value().equals(entry.getValue().value())) {
-                final String value = entry.getValue().value();
                 instance.setValue(
-                        entry.getKey(),
-                        entry.getValue().kind() == GraphParameter.Kind.TEXTURE
-                                        && !value.isBlank()
-                                        && !Path.of(value).isAbsolute()
-                                ? rebase(folder, graphFolder, value)
-                                : value);
+                        entry.getKey(), entry.getValue().rebased(folder, graphFolder).value());
             }
         }
         return instance;

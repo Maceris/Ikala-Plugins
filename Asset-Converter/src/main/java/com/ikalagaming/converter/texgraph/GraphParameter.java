@@ -4,11 +4,13 @@ import com.ikalagaming.graphics.Srgb;
 
 import lombok.NonNull;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 
@@ -190,6 +192,25 @@ public record GraphParameter(
             }
         }
         throw new TextureNode.NodeException("A color is #RRGGBB or #RRGGBBAA in hex, not " + text);
+    }
+
+    /**
+     * The same parameter read from another folder: a texture's relative file is named from there.
+     *
+     * @param to The folder it is read from.
+     * @param from The folder its file is named from now.
+     * @return The parameter, or this one if it names no relative file.
+     */
+    public GraphParameter rebased(@NonNull Path to, @NonNull Path from) {
+        if (kind != Kind.TEXTURE
+                || value.isBlank()
+                || Path.of(value).isAbsolute()
+                || !Objects.equals(
+                        to.toAbsolutePath().getRoot(), from.toAbsolutePath().getRoot())) {
+            return this;
+        }
+        final String moved = TextureInstance.rebase(to, from, value);
+        return moved.equals(value) ? this : withValue(moved);
     }
 
     /** Values YAML reads back as they are written, so they can go unquoted. */

@@ -59,7 +59,7 @@ public final class AssetIndex {
      * The cache file's format, raised when the types read files differently, so every file is read
      * again.
      */
-    private static final int FORMAT = 3;
+    private static final int FORMAT = 4;
 
     /** Folders never indexed. */
     private static final Set<String> SKIPPED = Set.of(".git", ".gradle", "build", "out");

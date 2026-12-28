@@ -464,6 +464,8 @@ public final class AssetBrowser implements AutoCloseable {
                             new AssetSearch.Query(text, type, namespace, folder),
                             picked == null ? null : picked.files());
         }
+        // The grid releases cells of the list they were made from, after this one replaces it
+        final List<AssetIndex.Entry> listed = shown;
         count.text(shown.size() + " files");
         // Thumbnails of files no longer shown are let go
         final Set<Path> still = new java.util.HashSet<>();
@@ -491,8 +493,8 @@ public final class AssetBrowser implements AutoCloseable {
                     public void release(int index, @NonNull Node<?> node) {
                         names.remove(index);
                         // A render not started for a tile scrolled away isn't wanted now
-                        if (studio != null && index < shown.size()) {
-                            studio.cancel(shown.get(index).file());
+                        if (studio != null) {
+                            studio.cancel(listed.get(index).file());
                         }
                     }
                 });

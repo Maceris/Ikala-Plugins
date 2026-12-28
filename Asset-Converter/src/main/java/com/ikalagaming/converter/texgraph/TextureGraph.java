@@ -257,9 +257,9 @@ public final class TextureGraph {
                 continue;
             }
             try {
-                final SharedParameters.Read read = SharedParameters.read(folder.resolve(file));
-                all.putAll(read.parameters());
-                for (String problem : read.problems()) {
+                final List<String> found = new ArrayList<>();
+                all.putAll(SharedParameters.readFor(folder.resolve(file), folder, found));
+                for (String problem : found) {
                     problems.add(file + ": " + problem);
                 }
             } catch (IOException | IllegalArgumentException e) {

@@ -232,6 +232,23 @@ class ParameterTest {
     }
 
     @Test
+    void aSharedTextureIsNamedFromItsFilesFolder(@TempDir Path temp) throws Exception {
+        Path shared = Files.createDirectories(temp.resolve("shared")).resolve("leaf.texparams.yml");
+        SharedParameters.save(
+                shared,
+                List.of(
+                        GraphParameter.of("leaf", GraphParameter.Kind.TEXTURE)
+                                .withValue("images/leaf.png")));
+        Path folder = Files.createDirectories(temp.resolve("block"));
+        TextureGraph texture = new TextureGraph(library);
+        texture.setShared(List.of("../shared/leaf.texparams.yml"));
+
+        GraphParameter read = texture.resolveParameters(folder, new ArrayList<>()).get("leaf");
+        assertEquals("../shared/images/leaf.png", read.value());
+        assertEquals("images/leaf.png", read.rebased(shared.getParent(), folder).value());
+    }
+
+    @Test
     void planeViewsMarkClippingAndMeasure() {
         Plane plane = Plane.filled(4, 4, 2);
         float[] rgba = PlaneViews.rgba(plane, TexturePins.SCALAR, true);

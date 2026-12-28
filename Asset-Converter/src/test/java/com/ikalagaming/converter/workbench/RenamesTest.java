@@ -116,6 +116,71 @@ class RenamesTest {
         assertEquals(List.of(), wrong(scan(), UnaryOperator.identity()));
     }
 
+    /** An image named by every kind of file that can name one, from folders of their own. */
+    @Test
+    void anImageIsRenamedInParametersInstancesAndMaterials() throws IOException {
+        final Path image = art.resolve("painted/moss.png");
+        Files.createDirectories(image.getParent());
+        Files.copy(art.resolve("textures/block/stone.png"), image);
+        final Path shared = art.resolve("shared/plants.texparams.yml");
+        ContentFixture.write(
+                shared,
+                """
+                texture parameters: 1
+                parameters:
+                  leaf: {type: texture, value: '../painted/moss.png'}
+                """);
+        final Path graph = art.resolve("graphs/plant.texgraph.yml");
+        ContentFixture.write(
+                graph,
+                """
+                texture graph: 1
+                shared:
+                - '../shared/plants.texparams.yml'
+                parameters:
+                  on: {type: scalar, value: 1}
+                  stem: {type: texture, value: '../painted/moss.png', group: 'maps'}
+                nodes: {}
+                """);
+        final Path instance = art.resolve("graphs/deep/fern.texinst.yml");
+        ContentFixture.write(
+                instance,
+                """
+                texture instance: 1
+                parent: '../plant.texgraph.yml'
+                parameters:
+                  leaf: '../../painted/moss.png'
+                  stem: '../../painted/moss.png'
+                """);
+        final Path material = art.resolve("render_materials/loose.material.yml");
+        ContentFixture.write(
+                material,
+                """
+                roughness: 1
+                textures:
+                  baseColor: ../painted/moss.png
+                """);
+
+        final AssetIndex.Snapshot before = scan();
+        assertEquals(5, before.usedBy(image.toAbsolutePath().normalize()).size());
+        rename(image, art.resolve("painted/deep/fern.png"));
+
+        assertTrue(Files.readString(shared).contains("value: '../painted/deep/fern.png'}"));
+        assertTrue(
+                Files.readString(graph)
+                        .contains("value: '../painted/deep/fern.png', group: 'maps'}"));
+        final String values = Files.readString(instance);
+        assertTrue(values.contains("leaf: '../../painted/deep/fern.png'"), values);
+        assertTrue(values.contains("stem: '../../painted/deep/fern.png'"), values);
+        assertTrue(Files.readString(material).contains("baseColor: ../painted/deep/fern.png"));
+
+        // Moving a file that names it keeps it named
+        rename(material, art.resolve("render_materials/deep/loose.material.yml"));
+        assertTrue(
+                Files.readString(art.resolve("render_materials/deep/loose.material.yml"))
+                        .contains("baseColor: ../../painted/deep/fern.png"));
+    }
+
     @Test
     void aTextureTakesOnlyItsOwnMaps() throws IOException {
         final Path folder = data.resolve("textures/loose");

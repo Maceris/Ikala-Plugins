@@ -285,8 +285,9 @@ public class ParameterPanel {
                 continue;
             }
             try {
-                final SharedParameters.Read read = SharedParameters.read(base.resolve(file));
-                for (GraphParameter parameter : read.parameters().values()) {
+                for (GraphParameter parameter :
+                        SharedParameters.readFor(base.resolve(file), base, new ArrayList<>())
+                                .values()) {
                     final GraphParameter edited =
                             texture.getSharedOverrides().get(parameter.name());
                     all.put(
@@ -495,7 +496,12 @@ public class ParameterPanel {
             try {
                 final Map<String, GraphParameter> parameters =
                         new LinkedHashMap<>(SharedParameters.read(file).parameters());
-                parameters.putAll(edits.getValue());
+                // Edited as the graph names them, saved as the file does
+                final Path from = file.toAbsolutePath().normalize().getParent();
+                edits.getValue()
+                        .forEach(
+                                (name, parameter) ->
+                                        parameters.put(name, parameter.rebased(from, base)));
                 SharedParameters.save(file, parameters.values());
                 iterator.remove();
                 sharedSaved.accept(file.toAbsolutePath().normalize());

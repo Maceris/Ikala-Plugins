@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,7 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *   wear: {type: scalar, value: 0.3}
  * </pre>
  *
- * Files are read again only when they change on disk. Safe from any thread.
+ * <p>A texture's file is named from the shared file's folder, whichever graph reads it.
+ *
+ * <p>Files are read again only when they change on disk. Safe from any thread.
  */
 public final class SharedParameters {
     /** What a shared parameter file's name ends with. */
@@ -83,6 +86,29 @@ public final class SharedParameters {
         final Read read = parse(Files.readString(key), changed, size);
         CACHE.put(key, read);
         return read;
+    }
+
+    /**
+     * A shared parameter file's parameters as a graph reads them, texture files named from the
+     * graph's folder.
+     *
+     * @param file The file.
+     * @param folder The graph's folder.
+     * @param problems Gets what couldn't be read in the file.
+     * @return The parameters, by name.
+     * @throws IOException If it can't be read.
+     * @throws IllegalArgumentException If it isn't a shared parameter file.
+     */
+    public static Map<String, GraphParameter> readFor(
+            @NonNull Path file, @NonNull Path folder, @NonNull List<String> problems)
+            throws IOException {
+        final Read read = read(file);
+        problems.addAll(read.problems());
+        final Path from = file.toAbsolutePath().normalize().getParent();
+        final Map<String, GraphParameter> out = new LinkedHashMap<>();
+        read.parameters()
+                .forEach((name, parameter) -> out.put(name, parameter.rebased(folder, from)));
+        return out;
     }
 
     /**

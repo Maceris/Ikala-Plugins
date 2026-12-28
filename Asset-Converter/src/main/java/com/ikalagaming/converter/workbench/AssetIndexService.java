@@ -24,8 +24,10 @@ import java.nio.file.WatchService;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -91,9 +93,6 @@ public final class AssetIndexService implements AutoCloseable {
 
     /** The folders watched, with their keys. Scanner thread. */
     private final Map<Path, WatchKey> watched = new HashMap<>();
-
-    /** The roots the folders were last watched for, or null before. Scanner thread. */
-    private @Nullable List<AssetIndex.Root> watchedFor;
 
     /** Waits for changes. */
     private @Nullable Thread watchThread;
@@ -324,20 +323,16 @@ public final class AssetIndexService implements AutoCloseable {
         scanning = true;
         try {
             final List<AssetIndex.Root> current = roots();
+            // Before reading, so a file made in a new folder meanwhile is read or seen by the
+            // watcher. Also when nothing indexed changed, or new empty folders would go unwatched
+            watchFolders(current);
             final AssetIndex.Snapshot before = snapshot;
             final AssetIndex.Snapshot scanned = index.scan(current, before);
             // Most polls find nothing new: the same snapshot kept, so those watching it see no
-            // change, no walking the folders again, no writing the cache
+            // change and the cache isn't written
             if (!scanned.sameAs(before)) {
                 snapshot = scanned;
-                watchFolders(current);
-                watchedFor = current;
                 AssetIndex.save(scanned, cacheFile);
-            } else if (!current.equals(watchedFor)) {
-                // The first scan after reading the cache usually finds nothing new, but the
-                // folders still need watching, or files made later would go unseen
-                watchFolders(current);
-                watchedFor = current;
             }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not index the asset roots: {}", e.getMessage());
@@ -371,7 +366,7 @@ public final class AssetIndexService implements AutoCloseable {
         if (watcher == null) {
             return;
         }
-        final List<Path> folders = new ArrayList<>();
+        final Set<Path> folders = new LinkedHashSet<>();
         for (AssetIndex.Root root : current) {
             if (!Files.isDirectory(root.folder())) {
                 continue;
