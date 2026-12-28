@@ -1,12 +1,10 @@
 package com.ikalagaming.graphics.ui.graph;
 
 import com.ikalagaming.graphics.gui.data.DrawList;
+import com.ikalagaming.util.FloatArrayList;
 
 import lombok.NonNull;
-import org.joml.Vector2f;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -109,15 +107,8 @@ public record PathStroke(
         }
     }
 
-    /**
-     * A straight piece of a path, to draw as one line.
-     *
-     * @param x1 The start, x.
-     * @param y1 The start, y.
-     * @param x2 The end, x.
-     * @param y2 The end, y.
-     */
-    public record Segment(float x1, float y1, float x2, float y2) {}
+    /** Numbers in a line piece: the x and y of its start, then of its end. */
+    private static final int SEGMENT_FLOATS = 4;
 
     /** How many line pieces a rounded corner or a curve is flattened into. */
     private static final int CURVE_STEPS = 8;
@@ -162,32 +153,73 @@ public record PathStroke(
         return arrowLength() - width / 2;
     }
 
+    /** The paths between a link's path and its shape, kept so working shapes out makes nothing. */
+    public static final class Scratch {
+        /** A curve as a polyline. */
+        private final Polyline flat = new Polyline();
+
+        /** The path with its corners turned. */
+        private final Polyline cornered = new Polyline();
+
+        /** The part of it lines are drawn along. */
+        private final Polyline trimmed = new Polyline();
+
+        /** One of the parallel strokes. */
+        private final Polyline offset = new Polyline();
+    }
+
     /**
      * Everything there is to draw of a path, worked out once so that a path that stays the same can
-     * be drawn every frame without working it out again.
-     *
-     * @param stroke How it is drawn.
-     * @param lines The pieces of its lines.
-     * @param arrows Its arrowheads: for each, a point it points away from, then its tip.
+     * be drawn every frame without working it out again. Working it out again reuses its room.
      */
-    public record Shape(
-            @NonNull PathStroke stroke,
-            @NonNull List<Segment> lines,
-            @NonNull List<Vector2f> arrows) {
+    public static final class Shape {
+        /** How it is drawn, or null before it is worked out. */
+        private PathStroke stroke;
+
+        /** The pieces of its lines, each the x and y of its start, then of its end. */
+        private final FloatArrayList lines = new FloatArrayList();
+
+        /** Its arrowheads, each the x and y of a point it points away from, then of its tip. */
+        private final FloatArrayList arrows = new FloatArrayList();
+
         /**
          * Draw it. This allocates nothing.
          *
          * @param drawList Where to draw.
          */
         public void draw(@NonNull DrawList drawList) {
-            for (int i = 0; i < lines.size(); ++i) {
-                final Segment line = lines.get(i);
+            for (int i = 0; i < lines.size(); i += SEGMENT_FLOATS) {
                 drawList.addLine(
-                        line.x1(), line.y1(), line.x2(), line.y2(), stroke.color, stroke.width);
+                        lines.getFloat(i),
+                        lines.getFloat(i + 1),
+                        lines.getFloat(i + 2),
+                        lines.getFloat(i + 3),
+                        stroke.color,
+                        stroke.width);
             }
-            for (int i = 0; i < arrows.size(); i += 2) {
-                stroke.drawArrow(drawList, arrows.get(i), arrows.get(i + 1), stroke.arrowLength());
+            for (int i = 0; i < arrows.size(); i += SEGMENT_FLOATS) {
+                stroke.drawArrow(
+                        drawList,
+                        arrows.getFloat(i),
+                        arrows.getFloat(i + 1),
+                        arrows.getFloat(i + 2),
+                        arrows.getFloat(i + 3),
+                        stroke.arrowLength());
             }
+        }
+
+        /**
+         * Add an arrowhead.
+         *
+         * @param path The path it is on.
+         * @param behind The point it points away from.
+         * @param tip The point its tip is at.
+         */
+        private void addArrow(@NonNull Polyline path, int behind, int tip) {
+            arrows.addFloat(path.x(behind));
+            arrows.addFloat(path.y(behind));
+            arrows.addFloat(path.x(tip));
+            arrows.addFloat(path.y(tip));
         }
     }
 
@@ -195,35 +227,35 @@ public record PathStroke(
      * Work out what to draw for a path.
      *
      * @param points The polyline, at least two points.
-     * @return What to draw, nothing for fewer points.
+     * @param scratch Paths to work in.
+     * @param out Receives what to draw, nothing for fewer points.
      */
-    public Shape shape(@NonNull List<Vector2f> points) {
+    public void shape(@NonNull Polyline points, @NonNull Scratch scratch, @NonNull Shape out) {
+        out.stroke = this;
+        out.lines.clear();
+        out.arrows.clear();
         if (points.size() < 2) {
-            return new Shape(this, List.of(), List.of());
+            return;
         }
-        List<Vector2f> path = cornered(points, corner);
-        boolean startArrow = arrow == Arrow.START || arrow == Arrow.BOTH;
-        boolean endArrow = arrow == Arrow.END || arrow == Arrow.BOTH;
-        float trim = arrowTrim();
-        List<Vector2f> lines = trimmed(path, startArrow ? trim : 0, endArrow ? trim : 0);
-        int count = Math.max(1, strokes);
-        List<Segment> pieces = new ArrayList<>();
-        for (int k = 0; k < count && lines.size() >= 2; ++k) {
-            float distance = (k - (count - 1) / 2.0f) * (width + strokeGap);
-            List<Vector2f> line = distance == 0 ? lines : offset(lines, distance);
-            pieces.addAll(segments(line, dash));
+        final Polyline path = cornered(points, corner, scratch.cornered);
+        final boolean startArrow = arrow == Arrow.START || arrow == Arrow.BOTH;
+        final boolean endArrow = arrow == Arrow.END || arrow == Arrow.BOTH;
+        final float trim = arrowTrim();
+        final Polyline line =
+                trimmed(path, startArrow ? trim : 0, endArrow ? trim : 0, scratch.trimmed);
+        final int count = Math.max(1, strokes);
+        for (int k = 0; k < count && line.size() >= 2; ++k) {
+            final float distance = (k - (count - 1) / 2.0f) * (width + strokeGap);
+            addSegments(
+                    distance == 0 ? line : offset(line, distance, scratch.offset), dash, out.lines);
         }
         // The arrowheads point along the untrimmed ends, with their tips on the path's ends
-        List<Vector2f> arrows = new ArrayList<>();
         if (endArrow) {
-            arrows.add(path.get(path.size() - 2));
-            arrows.add(path.getLast());
+            out.addArrow(path, path.size() - 2, path.size() - 1);
         }
         if (startArrow) {
-            arrows.add(path.get(1));
-            arrows.add(path.getFirst());
+            out.addArrow(path, 1, 0);
         }
-        return new Shape(this, pieces, arrows);
     }
 
     /**
@@ -232,81 +264,93 @@ public record PathStroke(
      * @param points The polyline.
      * @param fromStart How much to cut off the start.
      * @param fromEnd How much to cut off the end.
-     * @return The shorter polyline, or an empty list if nothing is left.
+     * @param out Receives the shorter polyline, if anything is cut off.
+     * @return The shorter polyline, empty if nothing is left; the one given if nothing is cut off.
      */
-    public static List<Vector2f> trimmed(
-            @NonNull List<Vector2f> points, float fromStart, float fromEnd) {
+    static Polyline trimmed(
+            @NonNull Polyline points, float fromStart, float fromEnd, @NonNull Polyline out) {
         if (fromStart <= 0 && fromEnd <= 0) {
             return points;
         }
+        out.clear();
         float total = 0;
         for (int i = 0; i + 1 < points.size(); ++i) {
-            total += points.get(i).distance(points.get(i + 1));
+            total += points.length(i);
         }
-        float start = Math.max(0, fromStart);
-        float end = total - Math.max(0, fromEnd);
+        final float start = Math.max(0, fromStart);
+        final float end = total - Math.max(0, fromEnd);
         if (end - start <= 1e-4f) {
-            return List.of();
+            return out;
         }
-        List<Vector2f> result = new ArrayList<>();
         float walked = 0;
         for (int i = 0; i + 1 < points.size(); ++i) {
-            Vector2f from = points.get(i);
-            Vector2f to = points.get(i + 1);
-            float length = from.distance(to);
-            float next = walked + length;
+            final float length = points.length(i);
+            final float next = walked + length;
             if (next > start && walked < end && length > 0) {
-                if (result.isEmpty()) {
-                    result.add(new Vector2f(from).lerp(to, Math.max(0, start - walked) / length));
+                if (out.size() == 0) {
+                    addBetween(points, i, Math.max(0, start - walked) / length, out);
                 }
-                result.add(new Vector2f(from).lerp(to, (Math.min(end, next) - walked) / length));
+                addBetween(points, i, (Math.min(end, next) - walked) / length, out);
             }
             walked = next;
         }
-        return result;
+        return out;
+    }
+
+    /**
+     * Add a point between a point of a polyline and the next.
+     *
+     * @param points The polyline.
+     * @param index The point.
+     * @param t How far toward the next, from 0 to 1.
+     * @param out Receives the point.
+     */
+    private static void addBetween(
+            @NonNull Polyline points, int index, float t, @NonNull Polyline out) {
+        out.add(
+                points.x(index) + (points.x(index + 1) - points.x(index)) * t,
+                points.y(index) + (points.y(index + 1) - points.y(index)) * t);
     }
 
     /**
      * Work out what to draw for a cubic bezier curve, flattened so it can be dashed and stroked
      * like any path.
      *
-     * @param start The start.
-     * @param control1 The first control point.
-     * @param control2 The second control point.
-     * @param end The end.
-     * @return What to draw.
+     * @param curve The start, the two control points and the end.
+     * @param scratch Paths to work in.
+     * @param out Receives what to draw.
      */
-    public Shape curve(
-            @NonNull Vector2f start,
-            @NonNull Vector2f control1,
-            @NonNull Vector2f control2,
-            @NonNull Vector2f end) {
-        return shape(flattenCubic(start, control1, control2, end, CURVE_STEPS * 3));
+    public void curve(@NonNull Polyline curve, @NonNull Scratch scratch, @NonNull Shape out) {
+        flattenCubic(curve, CURVE_STEPS * 3, scratch.flat);
+        shape(scratch.flat, scratch, out);
     }
 
     /**
      * Draw an arrowhead pointing from one point toward another, with its tip at the second.
      *
      * @param drawList Where to draw.
-     * @param from A point behind the tip, giving the direction.
-     * @param tip The tip.
+     * @param fromX The x of a point behind the tip, giving the direction.
+     * @param fromY Its y.
+     * @param tipX The tip's x.
+     * @param tipY The tip's y.
      * @param size The arrowhead's length.
      */
-    private void drawArrow(DrawList drawList, Vector2f from, Vector2f tip, float size) {
-        float dx = tip.x - from.x;
-        float dy = tip.y - from.y;
+    private void drawArrow(
+            DrawList drawList, float fromX, float fromY, float tipX, float tipY, float size) {
+        float dx = tipX - fromX;
+        float dy = tipY - fromY;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
         if (length < 1e-4f) {
             return;
         }
         dx /= length;
         dy /= length;
-        float baseX = tip.x - dx * size;
-        float baseY = tip.y - dy * size;
+        float baseX = tipX - dx * size;
+        float baseY = tipY - dy * size;
         float half = size * ARROW_WIDTH_PER_LENGTH / 2;
         drawList.addTriangleFilled(
-                tip.x,
-                tip.y,
+                tipX,
+                tipY,
                 baseX - dy * half,
                 baseY + dx * half,
                 baseX + dy * half,
@@ -319,45 +363,47 @@ public record PathStroke(
      *
      * @param points The polyline.
      * @param corner How to turn corners.
-     * @return The new polyline, which may have more points.
+     * @param out Receives the new polyline, if any corner changes.
+     * @return The new polyline, which may have more points; the one given if it stays as it is.
      */
-    public static List<Vector2f> cornered(@NonNull List<Vector2f> points, @NonNull Corner corner) {
+    static Polyline cornered(
+            @NonNull Polyline points, @NonNull Corner corner, @NonNull Polyline out) {
         if (corner.kind() == CornerKind.SHARP || corner.size() <= 0 || points.size() < 3) {
             return points;
         }
-        List<Vector2f> result = new ArrayList<>();
-        result.add(new Vector2f(points.getFirst()));
+        out.clear();
+        out.add(points.x(0), points.y(0));
         for (int i = 1; i < points.size() - 1; ++i) {
-            Vector2f before = points.get(i - 1);
-            Vector2f at = points.get(i);
-            Vector2f after = points.get(i + 1);
-            float in = before.distance(at);
-            float out = at.distance(after);
+            final float x = points.x(i);
+            final float y = points.y(i);
+            final float in = points.length(i - 1);
+            final float leaving = points.length(i);
             // Each corner can use up to half of each side, so neighboring corners don't overlap
-            float size = Math.min(corner.size(), Math.min(in, out) / 2);
+            final float size = Math.min(corner.size(), Math.min(in, leaving) / 2);
             if (size <= 1e-4f) {
-                result.add(new Vector2f(at));
+                out.add(x, y);
                 continue;
             }
-            Vector2f enter = new Vector2f(before).sub(at).mul(size / in).add(at);
-            Vector2f leave = new Vector2f(after).sub(at).mul(size / out).add(at);
+            final float enterX = (points.x(i - 1) - x) * (size / in) + x;
+            final float enterY = (points.y(i - 1) - y) * (size / in) + y;
+            final float leaveX = (points.x(i + 1) - x) * (size / leaving) + x;
+            final float leaveY = (points.y(i + 1) - y) * (size / leaving) + y;
             if (corner.kind() == CornerKind.CHAMFER) {
-                result.add(enter);
-                result.add(leave);
+                out.add(enterX, enterY);
+                out.add(leaveX, leaveY);
             } else {
                 // A quadratic curve through the corner, close to a circular arc for right angles
                 for (int step = 0; step <= CURVE_STEPS; ++step) {
-                    float t = (float) step / CURVE_STEPS;
-                    float u = 1 - t;
-                    result.add(
-                            new Vector2f(
-                                    u * u * enter.x + 2 * u * t * at.x + t * t * leave.x,
-                                    u * u * enter.y + 2 * u * t * at.y + t * t * leave.y));
+                    final float t = (float) step / CURVE_STEPS;
+                    final float u = 1 - t;
+                    out.add(
+                            u * u * enterX + 2 * u * t * x + t * t * leaveX,
+                            u * u * enterY + 2 * u * t * y + t * t * leaveY);
                 }
             }
         }
-        result.add(new Vector2f(points.getLast()));
-        return result;
+        out.add(points.x(points.size() - 1), points.y(points.size() - 1));
+        return out;
     }
 
     /**
@@ -367,48 +413,44 @@ public record PathStroke(
      *
      * @param points The polyline.
      * @param distance How far to move it.
+     * @param out Receives the moved polyline.
      * @return The moved polyline.
      */
-    public static List<Vector2f> offset(@NonNull List<Vector2f> points, float distance) {
-        List<Vector2f> result = new ArrayList<>(points.size());
+    static Polyline offset(@NonNull Polyline points, float distance, @NonNull Polyline out) {
+        out.clear();
+        // The unit normal of the line into each point, pointing to its left; zero if there is none
+        float beforeX = 0;
+        float beforeY = 0;
         for (int i = 0; i < points.size(); ++i) {
-            Vector2f before = i > 0 ? normal(points.get(i - 1), points.get(i)) : null;
-            Vector2f after =
-                    i < points.size() - 1 ? normal(points.get(i), points.get(i + 1)) : null;
-            Vector2f shift;
-            if (before == null || after == null) {
-                Vector2f only = before != null ? before : after;
-                shift = only == null ? new Vector2f() : new Vector2f(only).mul(distance);
-            } else {
-                // A miter join: along the average normal, long enough to keep the strokes apart
-                Vector2f miter = new Vector2f(before).add(after);
-                if (miter.lengthSquared() < 1e-8f) {
-                    miter.set(after);
-                }
-                miter.normalize();
-                float cos = Math.max(0.25f, miter.dot(after));
-                shift = miter.mul(distance / cos);
+            float afterX = 0;
+            float afterY = 0;
+            final float length = i + 1 < points.size() ? points.length(i) : 0;
+            if (length >= 1e-6f) {
+                afterX = (points.y(i + 1) - points.y(i)) / length;
+                afterY = -(points.x(i + 1) - points.x(i)) / length;
             }
-            result.add(new Vector2f(points.get(i)).add(shift));
+            float shiftX = (beforeX + afterX) * distance;
+            float shiftY = (beforeY + afterY) * distance;
+            if ((beforeX != 0 || beforeY != 0) && (afterX != 0 || afterY != 0)) {
+                // A miter join: along the average normal, long enough to keep the strokes apart
+                float x = beforeX + afterX;
+                float y = beforeY + afterY;
+                if (x * x + y * y < 1e-8f) {
+                    x = afterX;
+                    y = afterY;
+                }
+                final float scale = 1 / (float) Math.sqrt(x * x + y * y);
+                x *= scale;
+                y *= scale;
+                final float cos = Math.max(0.25f, x * afterX + y * afterY);
+                shiftX = x * (distance / cos);
+                shiftY = y * (distance / cos);
+            }
+            out.add(points.x(i) + shiftX, points.y(i) + shiftY);
+            beforeX = afterX;
+            beforeY = afterY;
         }
-        return result;
-    }
-
-    /**
-     * The unit normal of a line, pointing to its left in screen coordinates.
-     *
-     * @param from The start.
-     * @param to The end.
-     * @return The normal, or null if the line has no length.
-     */
-    private static Vector2f normal(Vector2f from, Vector2f to) {
-        float dx = to.x - from.x;
-        float dy = to.y - from.y;
-        float length = (float) Math.sqrt(dx * dx + dy * dy);
-        if (length < 1e-6f) {
-            return null;
-        }
-        return new Vector2f(dy / length, -dx / length);
+        return out;
     }
 
     /**
@@ -417,10 +459,9 @@ public record PathStroke(
      *
      * @param points The polyline.
      * @param dash On and off lengths, or null or empty for a solid line.
-     * @return The lines.
+     * @param out The lines are added to it, each the x and y of its start, then of its end.
      */
-    public static List<Segment> segments(@NonNull List<Vector2f> points, float[] dash) {
-        List<Segment> result = new ArrayList<>();
+    static void addSegments(@NonNull Polyline points, float[] dash, @NonNull FloatArrayList out) {
         boolean solid = dash == null || dash.length == 0;
         float patternLength = 0;
         if (!solid) {
@@ -432,27 +473,21 @@ public record PathStroke(
         int dashIndex = 0;
         float dashLeft = solid ? 0 : dash[0];
         for (int i = 0; i + 1 < points.size(); ++i) {
-            Vector2f from = points.get(i);
-            Vector2f to = points.get(i + 1);
-            float length = from.distance(to);
+            final float length = points.length(i);
             if (solid) {
                 if (length > 0) {
-                    result.add(new Segment(from.x, from.y, to.x, to.y));
+                    out.addFloat(points.x(i));
+                    out.addFloat(points.y(i));
+                    out.addFloat(points.x(i + 1));
+                    out.addFloat(points.y(i + 1));
                 }
                 continue;
             }
             float walked = 0;
             while (walked < length) {
-                float step = Math.min(dashLeft, length - walked);
+                final float step = Math.min(dashLeft, length - walked);
                 if (dashIndex % 2 == 0 && step > 0) {
-                    float t1 = walked / length;
-                    float t2 = (walked + step) / length;
-                    result.add(
-                            new Segment(
-                                    from.x + (to.x - from.x) * t1,
-                                    from.y + (to.y - from.y) * t1,
-                                    from.x + (to.x - from.x) * t2,
-                                    from.y + (to.y - from.y) * t2));
+                    addSegment(points, i, walked / length, (walked + step) / length, out);
                 }
                 walked += step;
                 dashLeft -= step;
@@ -462,38 +497,52 @@ public record PathStroke(
                 }
             }
         }
-        return result;
+    }
+
+    /**
+     * Add part of the line from a point of a polyline to the next.
+     *
+     * @param points The polyline.
+     * @param index The point.
+     * @param from How far toward the next the part starts, from 0 to 1.
+     * @param to How far toward the next it ends.
+     * @param out Receives its start and end.
+     */
+    private static void addSegment(
+            @NonNull Polyline points,
+            int index,
+            float from,
+            float to,
+            @NonNull FloatArrayList out) {
+        final float x = points.x(index);
+        final float y = points.y(index);
+        final float dx = points.x(index + 1) - x;
+        final float dy = points.y(index + 1) - y;
+        out.addFloat(x + dx * from);
+        out.addFloat(y + dy * from);
+        out.addFloat(x + dx * to);
+        out.addFloat(y + dy * to);
     }
 
     /**
      * Flatten a cubic bezier curve into a polyline.
      *
-     * @param p0 The start.
-     * @param p1 The first control point.
-     * @param p2 The second control point.
-     * @param p3 The end.
+     * @param curve The start, the two control points and the end.
      * @param steps How many lines to use.
-     * @return The polyline, steps + 1 points.
+     * @param out Receives the polyline, steps + 1 points.
      */
-    public static List<Vector2f> flattenCubic(
-            @NonNull Vector2f p0,
-            @NonNull Vector2f p1,
-            @NonNull Vector2f p2,
-            @NonNull Vector2f p3,
-            int steps) {
-        List<Vector2f> result = new ArrayList<>(steps + 1);
+    static void flattenCubic(@NonNull Polyline curve, int steps, @NonNull Polyline out) {
+        out.clear();
         for (int i = 0; i <= steps; ++i) {
-            float t = (float) i / steps;
-            float u = 1 - t;
-            float a = u * u * u;
-            float b = 3 * u * u * t;
-            float c = 3 * u * t * t;
-            float d = t * t * t;
-            result.add(
-                    new Vector2f(
-                            a * p0.x + b * p1.x + c * p2.x + d * p3.x,
-                            a * p0.y + b * p1.y + c * p2.y + d * p3.y));
+            final float t = (float) i / steps;
+            final float u = 1 - t;
+            final float a = u * u * u;
+            final float b = 3 * u * u * t;
+            final float c = 3 * u * t * t;
+            final float d = t * t * t;
+            out.add(
+                    a * curve.x(0) + b * curve.x(1) + c * curve.x(2) + d * curve.x(3),
+                    a * curve.y(0) + b * curve.y(1) + c * curve.y(2) + d * curve.y(3));
         }
-        return result;
     }
 }

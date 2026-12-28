@@ -8,6 +8,7 @@ import com.ikalagaming.graphics.Allocations;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.ui.graph.Edge;
+import com.ikalagaming.graphics.ui.graph.Highlight;
 import com.ikalagaming.graphics.ui.graph.Port;
 import com.ikalagaming.graphics.ui.graph.Route;
 import com.ikalagaming.graphics.ui.style.Style;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
 
 /** A canvas's links are kept from frame to frame, but never drawn as they were before a change. */
 class CanvasEdgesDrawTest {
@@ -139,5 +141,42 @@ class CanvasEdgesDrawTest {
                             list.clear();
                             edges.draw(canvas, list, context);
                         }));
+    }
+
+    /** Links that follow a node being dragged allocate nothing. */
+    @Test
+    @Tag("slow")
+    void testDraggingAllocatesNothing() {
+        Allocations.requireMeaningfulCounts();
+        final Node<?> other = new Label("other", "Other");
+        canvas.add(other);
+        other.rect.set(300, 20, 340, 60);
+        final Style style =
+                Style.builder()
+                        .set(StyleKey.ARROW, "both")
+                        .set(StyleKey.CORNER, "round 6")
+                        .set(StyleKey.DASH, List.of(6f, 3f))
+                        .set(StyleKey.STROKES, 3f)
+                        .build();
+        canvas.connect("from", "to").style(style);
+        canvas.connect("from", "other");
+        canvas.connect("other", "to");
+        canvas.connect("to", "from").route(Route.CURVE);
+        final DrawList list = new DrawList("test");
+        final LayoutContext context = context(1);
+        final int[] frame = {0};
+        for (Highlight highlight : Highlight.values()) {
+            canvas.highlight = highlight;
+            assertEquals(
+                    0,
+                    Allocations.perRun(
+                            () -> {
+                                final float x = 200 + ++frame[0] % 100;
+                                to.rect.set(x, 150, x + 60, 190);
+                                list.clear();
+                                edges.draw(canvas, list, context);
+                            }),
+                    "With " + highlight);
+        }
     }
 }

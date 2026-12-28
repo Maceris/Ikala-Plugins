@@ -5,7 +5,7 @@ import com.ikalagaming.graphics.ui.graph.Edge;
 import com.ikalagaming.graphics.ui.graph.GraphColors;
 import com.ikalagaming.graphics.ui.graph.Highlight;
 import com.ikalagaming.graphics.ui.graph.PathStroke;
-import com.ikalagaming.graphics.ui.graph.Port;
+import com.ikalagaming.graphics.ui.graph.Polyline;
 import com.ikalagaming.graphics.ui.graph.Route;
 import com.ikalagaming.graphics.ui.graph.Router;
 import com.ikalagaming.graphics.ui.style.ComputedStyle;
@@ -14,7 +14,7 @@ import com.ikalagaming.graphics.ui.style.StyleState;
 import com.ikalagaming.util.FloatArrayList;
 
 import lombok.NonNull;
-import org.joml.Vector2f;
+import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,7 +24,8 @@ import java.util.Set;
 
 /**
  * Routes, styles and draws the links between a canvas's children. What was drawn is kept, and only
- * worked out again when something it depends on changed, so a canvas at rest allocates nothing.
+ * worked out again when something it depends on changed. While only where the nodes are changes, as
+ * when one is dragged, that allocates nothing either.
  */
 final class CanvasEdges {
     /** The line color when the theme doesn't set one. */
@@ -42,28 +43,71 @@ final class CanvasEdges {
     /** How far curves reach out from the nodes at least, in UI units. */
     private static final float CURVE_REACH = 30;
 
+    /** How many of the numbers compared are sizes the strokes depend on, before the nodes'. */
+    private static final int SIZE_NUMBERS = 2;
+
     /** The style states of a link that isn't related to the hovered node. */
     private static final Set<StyleState> NORMAL = Set.of();
 
     /** The style states of a link that lights up. */
     private static final Set<StyleState> RELATED = Set.of(StyleState.RELATED);
 
-    /**
-     * A link that will be drawn.
-     *
-     * @param edge The edge.
-     * @param link Where it goes.
-     * @param style Its computed style.
-     */
-    private record Drawn(Edge edge, Router.Link link, ComputedStyle style) {}
+    /** A link that will be drawn, kept until the links, their looks or the nodes change. */
+    @RequiredArgsConstructor
+    private static final class Drawn {
+        /** The edge. */
+        private final Edge edge;
+
+        /** The child it leaves. */
+        private final Node<?> from;
+
+        /** The child it enters. */
+        private final Node<?> to;
+
+        /** How it is routed. */
+        private final Route route;
+
+        /** Its computed style. */
+        private final ComputedStyle style;
+
+        /** Where it goes. */
+        private final Router.Link link = new Router.Link();
+
+        /** What is drawn of it. */
+        private final PathStroke.Shape shape = new PathStroke.Shape();
+
+        /** How it is drawn when it isn't lit up, or null until it is. */
+        private PathStroke normal;
+
+        /** How it is drawn when it is lit up, or null until it is. */
+        private PathStroke lit;
+    }
+
+    /** The links with both ends shown. */
+    private final List<Drawn> drawn = new ArrayList<>();
+
+    /** Where each of them goes. */
+    private final List<Router.Link> links = new ArrayList<>();
 
     /** The links' shapes, in drawing order. */
     private final List<PathStroke.Shape> shapes = new ArrayList<>();
 
-    /** The objects the shapes were worked out from, compared by identity. */
+    /** The path being worked out. */
+    private final Polyline path = new Polyline();
+
+    /** Paths to work in. */
+    private final PathStroke.Scratch scratch = new PathStroke.Scratch();
+
+    /** The child whose links lit up last time, or null. */
+    private Node<?> lastHovered;
+
+    /** Which links lit up last time. */
+    private Highlight lastHighlight;
+
+    /** The objects the links were worked out from, compared by identity. */
     private List<Object> lastObjects = new ArrayList<>();
 
-    /** The numbers they were worked out from. */
+    /** The numbers their shapes were worked out from: two for their looks, then the nodes. */
     private FloatArrayList lastNumbers = new FloatArrayList();
 
     /** Filled with this frame's objects to compare, then swapped with the last ones. */
@@ -83,30 +127,25 @@ final class CanvasEdges {
         if (canvas.edges.isEmpty() && shapes.isEmpty()) {
             return;
         }
-        if (changed(canvas, context)) {
-            shapes.clear();
-            addShapes(canvas, context);
-        }
+        update(canvas, context);
         for (int i = 0; i < shapes.size(); ++i) {
             shapes.get(i).draw(drawList);
         }
     }
 
     /**
-     * Gather everything the links' shapes depend on, and compare it with the last time.
+     * Gather everything the links' shapes depend on, compare it with the last time, and work out
+     * again what changed.
      *
      * @param canvas The canvas.
      * @param context The canvas's zoomed layout context.
-     * @return Whether anything changed.
      */
-    private boolean changed(Canvas canvas, LayoutContext context) {
+    private void update(Canvas canvas, LayoutContext context) {
         final List<Object> objects = spareObjects;
         final FloatArrayList numbers = spareNumbers;
         objects.clear();
         numbers.clear();
         objects.add(context.theme());
-        objects.add(canvas.highlight);
-        objects.add(hovered(canvas));
         numbers.addFloat(context.scale());
         numbers.addFloat(canvas.fontPixels * canvas.getZoom());
         for (int i = 0; i < canvas.edges.size(); ++i) {
@@ -128,18 +167,35 @@ final class CanvasEdges {
                 numbers.addFloat(child.rect.getBottom());
             }
         }
-        boolean same = objects.size() == lastObjects.size() && numbers.size() == lastNumbers.size();
-        for (int i = 0; same && i < objects.size(); ++i) {
-            same = objects.get(i) == lastObjects.get(i);
+        boolean sameLinks = objects.size() == lastObjects.size();
+        for (int i = 0; sameLinks && i < objects.size(); ++i) {
+            sameLinks = objects.get(i) == lastObjects.get(i);
         }
+        boolean same = numbers.size() == lastNumbers.size();
+        boolean sameSizes = same;
         for (int i = 0; same && i < numbers.size(); ++i) {
             same = Float.compare(numbers.getFloat(i), lastNumbers.getFloat(i)) == 0;
+            sameSizes = same || i >= SIZE_NUMBERS;
         }
         spareObjects = lastObjects;
         spareNumbers = lastNumbers;
         lastObjects = objects;
         lastNumbers = numbers;
-        return !same;
+        final Node<?> hovered = hovered(canvas);
+        if (sameLinks && same && hovered == lastHovered && canvas.highlight == lastHighlight) {
+            return;
+        }
+        lastHovered = hovered;
+        lastHighlight = canvas.highlight;
+        if (!sameLinks) {
+            findLinks(canvas, context);
+        } else if (!sameSizes) {
+            for (int i = 0; i < drawn.size(); ++i) {
+                drawn.get(i).normal = null;
+                drawn.get(i).lit = null;
+            }
+        }
+        updateShapes(canvas, context);
     }
 
     /**
@@ -153,23 +209,20 @@ final class CanvasEdges {
     }
 
     /**
-     * Work out the shapes of a canvas's links. Links that light up come last, so they are on top of
-     * any trunk they share.
+     * Find a canvas's links with both ends shown, and their styles.
      *
      * @param canvas The canvas.
      * @param context The canvas's zoomed layout context.
      */
-    private void addShapes(Canvas canvas, LayoutContext context) {
+    private void findLinks(Canvas canvas, LayoutContext context) {
+        drawn.clear();
+        links.clear();
         Map<String, Node<?>> children = new HashMap<>();
         for (Node<?> child : canvas.children) {
             if (child.visible) {
                 children.put(child.getId(), child);
             }
         }
-
-        List<Drawn> drawn = new ArrayList<>();
-        List<Router.Link> links = new ArrayList<>();
-        List<Highlight.Link> highlightLinks = new ArrayList<>();
         for (Edge edge : canvas.edges) {
             Node<?> from = children.get(edge.getFrom());
             Node<?> to = children.get(edge.getTo());
@@ -185,48 +238,68 @@ final class CanvasEdges {
             if (route == null) {
                 route = Route.ORTHOGONAL;
             }
-            Port fromPort = edge.getFromPort();
-            Port toPort = edge.getToPort();
-            Port.Side[] sides =
-                    Router.resolveSides(from.rect, fromPort.side(), to.rect, toPort.side());
-            Router.Link link =
-                    new Router.Link(
-                            from,
-                            sides[0],
-                            Router.anchor(from.rect, sides[0], fromPort.offset()),
-                            to,
-                            sides[1],
-                            Router.anchor(to.rect, sides[1], toPort.offset()),
-                            route);
-            drawn.add(new Drawn(edge, link, style));
-            links.add(link);
-            highlightLinks.add(new Highlight.Link(edge.getFrom(), edge.getTo()));
+            Drawn link = new Drawn(edge, from, to, route, style);
+            drawn.add(link);
+            links.add(link.link);
         }
+    }
 
-        List<Float> midlines = Router.midlines(links);
-        Node<?> hovered = hovered(canvas);
-        Set<Integer> related =
-                canvas.highlight.related(highlightLinks, hovered == null ? null : hovered.getId());
-        float unit = context.scale();
-        float font = canvas.fontPixels * canvas.getZoom();
-        // Everything else first, then the links that light up on top
-        for (boolean lit : new boolean[] {false, true}) {
-            for (int i = 0; i < drawn.size(); ++i) {
-                if (related.contains(i) != lit) {
-                    continue;
-                }
-                Drawn item = drawn.get(i);
-                PathStroke stroke = stroke(item.style(), lit, unit, font);
-                Router.Path path = Router.route(item.link(), midlines.get(i), CURVE_REACH * unit);
-                List<Vector2f> points = path.points();
-                if (path.curve()) {
-                    shapes.add(
-                            stroke.curve(
-                                    points.get(0), points.get(1), points.get(2), points.get(3)));
+    /**
+     * Work out the shapes of the links with the nodes where they are. Links that light up come
+     * last, so they are on top of any trunk they share. Allocates nothing once every link's strokes
+     * are known.
+     *
+     * @param canvas The canvas.
+     * @param context The canvas's zoomed layout context.
+     */
+    private void updateShapes(Canvas canvas, LayoutContext context) {
+        for (int i = 0; i < drawn.size(); ++i) {
+            final Drawn item = drawn.get(i);
+            item.link.connect(
+                    item.edge.getFrom(),
+                    item.from.rect,
+                    item.edge.getFromPort(),
+                    item.edge.getTo(),
+                    item.to.rect,
+                    item.edge.getToPort(),
+                    item.route);
+        }
+        Router.shareTrunks(links);
+        canvas.highlight.light(links, lastHovered == null ? null : lastHovered.getId());
+        shapes.clear();
+        addShapes(false, canvas, context);
+        addShapes(true, canvas, context);
+    }
+
+    /**
+     * Work out the shapes of the links that light up, or of the rest, and add them.
+     *
+     * @param lit Whether to do the ones that light up.
+     * @param canvas The canvas.
+     * @param context The canvas's zoomed layout context.
+     */
+    private void addShapes(boolean lit, Canvas canvas, LayoutContext context) {
+        final float unit = context.scale();
+        for (int i = 0; i < drawn.size(); ++i) {
+            final Drawn item = drawn.get(i);
+            if (item.link.isLit() != lit) {
+                continue;
+            }
+            PathStroke stroke = lit ? item.lit : item.normal;
+            if (stroke == null) {
+                stroke = stroke(item.style, lit, unit, canvas.fontPixels * canvas.getZoom());
+                if (lit) {
+                    item.lit = stroke;
                 } else {
-                    shapes.add(stroke.shape(points));
+                    item.normal = stroke;
                 }
             }
+            if (Router.route(item.link, CURVE_REACH * unit, path)) {
+                stroke.curve(path, scratch, item.shape);
+            } else {
+                stroke.shape(path, scratch, item.shape);
+            }
+            shapes.add(item.shape);
         }
     }
 
